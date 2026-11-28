@@ -37,7 +37,7 @@ export function transitionForIncoming(projection: TimelineProjection, clipId: st
   return matches[0] ?? null
 }
 
-/** Number of output pixel centers strictly to the left of the moving edge. */
+/** Number of output pixel centers strictly inside the reveal measured from its starting edge. */
 export function wipeEdge(width: number, time: Rational, cut: Rational, duration: Rational): number {
   const elapsed = subtract(time, cut)
   if (elapsed.numerator <= 0n) return 0
@@ -51,12 +51,13 @@ export function wipeEdge(width: number, time: Rational, cut: Rational, duration:
 export function wipeRegionsAt(projection: TimelineProjection, time: Rational, width: number) {
   const regions: Partial<Record<string, { x: number; width: number }>> = Object.create(null)
   for (const transition of projection.transitions) {
-    if (!transition.wipeLeftToRight) continue
+    if (!transition.wipeDirection) continue
     const incoming = projection.clips.find(clip => clip.clipId === transition.incomingClipId)
     if (!incoming || compare(time, incoming.start) < 0 || compare(time, add(incoming.start, transition.duration)) >= 0) continue
     const edge = wipeEdge(width, time, incoming.start, transition.duration)
-    regions[transition.incomingClipId] = { x: 0, width: edge }
-    regions[transition.outgoingClipId] = { x: edge, width: width - edge }
+    const fromRight = transition.wipeDirection === 'RIGHT_TO_LEFT'
+    regions[transition.incomingClipId] = { x: fromRight ? width - edge : 0, width: edge }
+    regions[transition.outgoingClipId] = { x: fromRight ? 0 : edge, width: width - edge }
   }
   return regions
 }

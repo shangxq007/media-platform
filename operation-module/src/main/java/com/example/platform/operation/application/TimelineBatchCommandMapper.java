@@ -15,6 +15,8 @@ import com.example.platform.operation.operation.OperationParameters;
 import com.example.platform.operation.operation.OperationRequest;
 import com.example.platform.operation.operation.OperationTargetRequest;
 import com.example.platform.shared.time.MediaTime;
+import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
+import java.util.Optional;
 import com.example.platform.timeline.canonical.CompositionAspectRatio;
 import com.example.platform.timeline.canonical.TimelineClipId;
 import com.example.platform.timeline.semantics.clip.MediaClip;
@@ -109,9 +111,16 @@ public final class TimelineBatchCommandMapper {
             }
             typed = TEXT_PARAMETERS.convertValue(fields, definition.parameterType());
         } else if (target instanceof OperationTargetRequest.TransitionTargetRequest transition) {
-            typed = definition.parameterType() == OperationParameters.TransitionUpdateParameters.class
-                    ? new OperationParameters.TransitionUpdateParameters(transition.transitionId(), time(parameters, "duration"))
-                    : new OperationParameters.TransitionDeleteParameters(transition.transitionId());
+            typed = switch (definition.definitionId().value()) {
+                case "timeline.transition.horizontal-wipe.update" -> new OperationParameters.HorizontalWipeUpdateParameters(
+                        transition.transitionId(), parameters.containsKey("duration")
+                                ? Optional.of(time(parameters, "duration")) : Optional.empty(),
+                        HorizontalWipeDirection.valueOf(requiredText(parameters, "direction")));
+                case "timeline.transition.cross-dissolve.update", "timeline.transition.audio-crossfade.update",
+                        "timeline.transition.wipe-left-to-right.update" ->
+                            new OperationParameters.TransitionUpdateParameters(transition.transitionId(), time(parameters, "duration"));
+                default -> new OperationParameters.TransitionDeleteParameters(transition.transitionId());
+            };
         } else {
             typed = parameters(definitionId, parameters, projectId,
                 baseRevisionId, baseContentHash, index);
@@ -230,6 +239,9 @@ public final class TimelineBatchCommandMapper {
             case "timeline.transition.cross-dissolve.create", "timeline.transition.audio-crossfade.create", "timeline.transition.wipe-left-to-right.create" -> new OperationParameters.TransitionCreateParameters(
                     requiredText(parameters, "transitionId"),
                     requiredText(parameters, "incomingClipId"), time(parameters, "duration"));
+            case "timeline.transition.horizontal-wipe.create" -> new OperationParameters.HorizontalWipeCreateParameters(
+                    requiredText(parameters, "transitionId"), requiredText(parameters, "incomingClipId"),
+                    time(parameters, "duration"), HorizontalWipeDirection.valueOf(requiredText(parameters, "direction")));
             case "timeline.clip.split" -> new OperationParameters.SplitParameters(
                     TimelineClipId.of(requiredText(parameters, "rightClipId")),
                     time(parameters, "splitTimelineTime"));

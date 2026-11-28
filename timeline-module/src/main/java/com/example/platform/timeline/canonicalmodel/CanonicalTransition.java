@@ -30,6 +30,8 @@ public record CanonicalTransition(
 
     public static final String CROSS_DISSOLVE = "video.cross-dissolve";
     public static final String WIPE_LEFT_TO_RIGHT = "video.wipe-left-to-right";
+    public static final String HORIZONTAL_WIPE = "video.horizontal-wipe";
+    public static final String HORIZONTAL_WIPE_VERSION = "1.0";
     public static final String WIPE_VERSION = "1.0";
     public static final String AUDIO_CROSSFADE = "audio.crossfade";
     public static final String CROSS_DISSOLVE_VERSION = "1.0";
@@ -51,17 +53,45 @@ public record CanonicalTransition(
                 outgoing, incoming, "VIDEO", duration, "START_AT_CUT", "USE_SOURCE_HANDLES", LINEAR_CURVE);
     }
 
+    public static CanonicalTransition horizontalWipe(String id, String outgoing, String incoming,
+            MediaTime duration, HorizontalWipeDirection direction) {
+        return new CanonicalTransition(id, HORIZONTAL_WIPE, HORIZONTAL_WIPE_VERSION,
+                outgoing, incoming, "VIDEO", duration, "START_AT_CUT", "USE_SOURCE_HANDLES",
+                Map.of("curve", "LINEAR", "direction", direction.name()));
+    }
+
+    @JsonIgnore
+    public boolean isHorizontalWipe() {
+        return isWipeLeftToRight() || HORIZONTAL_WIPE.equals(transitionDefinitionId);
+    }
+
+    /** Null for a non-wipe or an invalid direction. Legacy revisions have an implicit direction. */
+    @JsonIgnore
+    public HorizontalWipeDirection wipeDirection() {
+        if (isWipeLeftToRight()) return HorizontalWipeDirection.LEFT_TO_RIGHT;
+        String value = parameters.get("direction");
+        if (!HORIZONTAL_WIPE.equals(transitionDefinitionId) || !HorizontalWipeDirection.wireValues().contains(value == null ? "" : value)) {
+            return null;
+        }
+        return HorizontalWipeDirection.valueOf(value);
+    }
+
     public boolean isWipeLeftToRight() {
         return WIPE_LEFT_TO_RIGHT.equals(transitionDefinitionId);
     }
 
     public boolean isVideoTransition() {
-        return isCrossDissolve() || isWipeLeftToRight();
+        return isCrossDissolve() || isHorizontalWipe();
     }
 
     public boolean supportsVideoTransition() {
-        return supportsCrossDissolve() || (isWipeLeftToRight() && WIPE_VERSION.equals(transitionDefinitionVersion)
-                && "VIDEO".equals(mediaType) && LINEAR_CURVE.equals(parameters) && usesOutgoingHandle());
+        if (supportsCrossDissolve()) return true;
+        if (!"VIDEO".equals(mediaType) || !usesOutgoingHandle()) return false;
+        if (isWipeLeftToRight()) {
+            return WIPE_VERSION.equals(transitionDefinitionVersion) && LINEAR_CURVE.equals(parameters);
+        }
+        return HORIZONTAL_WIPE.equals(transitionDefinitionId) && HORIZONTAL_WIPE_VERSION.equals(transitionDefinitionVersion)
+                && parameters.size() == 2 && "LINEAR".equals(parameters.get("curve")) && wipeDirection() != null;
     }
 
     public static CanonicalTransition audioCrossfade(String id, String outgoing, String incoming, MediaTime duration) {

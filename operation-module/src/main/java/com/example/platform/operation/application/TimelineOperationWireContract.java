@@ -1,6 +1,8 @@
 package com.example.platform.operation.application;
 
 import com.example.platform.operation.operation.OperationDefinition;
+import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,7 +17,11 @@ public final class TimelineOperationWireContract {
             Map<String, Field> parameters, List<String> inputKinds, String atomicity, ResultContract result, String purpose, Map<String, String> permissions,
             String versionPolicy, List<String> validation) {}
 
-    public record Field(String type, boolean required) {}
+    public record Field(String type, boolean required, @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> allowedValues) {
+        public Field(String type, boolean required) {
+            this(type, required, List.of());
+        }
+    }
     public record ResultContract(List<String> outcomes, String revisionIdentity, String contentIdentity) {}
 
     public static Description describe(OperationDefinition definition) {
@@ -89,7 +95,15 @@ public final class TimelineOperationWireContract {
             }
             case "timeline.transition.cross-dissolve.create", "timeline.transition.audio-crossfade.create", "timeline.transition.wipe-left-to-right.create" -> fields(fields, "string", "transitionId", "duration", "incomingClipId");
             case "timeline.transition.cross-dissolve.update", "timeline.transition.audio-crossfade.update", "timeline.transition.wipe-left-to-right.update" -> fields(fields, "string", "duration");
-            case "timeline.transition.cross-dissolve.delete", "timeline.transition.audio-crossfade.delete", "timeline.transition.wipe-left-to-right.delete" -> {}
+            case "timeline.transition.horizontal-wipe.create" -> {
+                fields(fields, "string", "transitionId", "duration", "incomingClipId");
+                fields.put("direction", new Field("string", true, HorizontalWipeDirection.wireValues()));
+            }
+            case "timeline.transition.horizontal-wipe.update" -> {
+                fields.put("duration", new Field("string", false));
+                fields.put("direction", new Field("string", true, HorizontalWipeDirection.wireValues()));
+            }
+            case "timeline.transition.horizontal-wipe.delete", "timeline.transition.cross-dissolve.delete", "timeline.transition.audio-crossfade.delete", "timeline.transition.wipe-left-to-right.delete" -> {}
             case "timeline.temporal.set-rate" -> fields(fields, "integer", "numerator", "denominator");
             case "timeline.temporal.set-direction" -> fields(fields, "string", "direction");
             case "timeline.temporal.freeze" -> fields(fields, "string", "sourcePosition");
@@ -153,6 +167,10 @@ public final class TimelineOperationWireContract {
         }
         wire.parameters().forEach((name, field) -> {
             if (field.required() && !values.containsKey(name)) throw new IllegalArgumentException(name + " required");
+            if (!field.allowedValues().isEmpty() && values.containsKey(name)
+                    && (!(values.get(name) instanceof String value) || !field.allowedValues().contains(value))) {
+                throw new IllegalArgumentException(name + " must be one of " + field.allowedValues());
+            }
             if ("single-clip-id-array".equals(field.type()) && (!(values.get(name) instanceof List<?> ids) || ids.size() != 1)) {
                 throw new IllegalArgumentException("Ripple Insert requires exactly one clip in " + name);
             }

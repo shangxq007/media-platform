@@ -1,5 +1,6 @@
 package com.example.platform.render.domain.renderplan;
 
+import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
 import com.example.platform.audio.domain.mix.AudioMixInput;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.semantics.effect.ClipAudioFades;
@@ -93,10 +94,10 @@ public sealed interface RenderDependency permits
     }
     /** An incoming layer's authored linear transition and its explicit outgoing clip. */
     record Dissolve(String transitionId, String outgoingClipId, String incomingClipId,
-                    com.example.platform.shared.time.MediaTime duration, boolean wipeLeftToRight) {
+                    com.example.platform.shared.time.MediaTime duration, HorizontalWipeDirection wipeDirection) {
         public Dissolve(String transitionId, String outgoingClipId, String incomingClipId,
                         com.example.platform.shared.time.MediaTime duration) {
-            this(transitionId, outgoingClipId, incomingClipId, duration, false);
+            this(transitionId, outgoingClipId, incomingClipId, duration, null);
         }
 
         public Dissolve {
@@ -254,7 +255,7 @@ public sealed interface RenderDependency permits
                            com.example.platform.shared.time.MediaTime authoredEnd,
                            java.util.Optional<Dissolve> dissolve, java.util.Optional<OpacityRamp> opacityKeys,
                            Optional<PositionRamp> positionKeys, Optional<ScaleRamp> scaleKeys, Optional<GainRamp> gainKeys,
-                           AudioFades fades, MediaTime outgoingWipeDuration)
+                           AudioFades fades, MediaTime outgoingWipeDuration, HorizontalWipeDirection outgoingWipeDirection)
             implements RenderDependency {
         public TimedTrackInput(MediaTime start, MediaTime end, int layer, boolean audio,
                 com.example.platform.audio.domain.mix.AudioGain gain,
@@ -264,7 +265,7 @@ public sealed interface RenderDependency permits
                 MediaTime authoredStart, MediaTime authoredEnd, Optional<Dissolve> dissolve, Optional<OpacityRamp> opacityKeys,
                 Optional<PositionRamp> positionKeys, Optional<ScaleRamp> scaleKeys, Optional<GainRamp> gainKeys, AudioFades fades) {
             this(start, end, layer, audio, gain, mute, balance, transform, effect, authoredStart, authoredEnd,
-                    dissolve, opacityKeys, positionKeys, scaleKeys, gainKeys, fades, MediaTime.ZERO);
+                    dissolve, opacityKeys, positionKeys, scaleKeys, gainKeys, fades, MediaTime.ZERO, HorizontalWipeDirection.LEFT_TO_RIGHT);
         }
 
         public TimedTrackInput(MediaTime start, MediaTime end, int layer, boolean audio,
@@ -383,6 +384,10 @@ public sealed interface RenderDependency permits
                 throw new IllegalArgumentException("Invalid track placement or dissolve");
             }
             java.util.Objects.requireNonNull(outgoingWipeDuration, "outgoingWipeDuration");
+            java.util.Objects.requireNonNull(outgoingWipeDirection, "outgoingWipeDirection");
+            if (outgoingWipeDuration.ticks() == 0 && outgoingWipeDirection == HorizontalWipeDirection.RIGHT_TO_LEFT) {
+                throw new IllegalArgumentException("An outgoing wipe direction requires a wipe handle");
+            }
             if (outgoingWipeDuration.ticks() < 0 || (outgoingWipeDuration.ticks() > 0
                     && (audio || !authoredStart.isLessThan(authoredEnd.subtract(outgoingWipeDuration))))) {
                 throw new IllegalArgumentException("A wipe requires a video source handle after the authored cut");
@@ -421,20 +426,20 @@ public sealed interface RenderDependency permits
                 com.example.platform.shared.time.MediaTime authoredEnd, Optional<Dissolve> dissolve,
                 Optional<OpacityRamp> opacityKeys, Optional<PositionRamp> positionKeys, Optional<ScaleRamp> scaleKeys) {
             return video(start, end, layer, transform, effect, authoredStart, authoredEnd, dissolve,
-                    opacityKeys, positionKeys, scaleKeys, MediaTime.ZERO);
+                    opacityKeys, positionKeys, scaleKeys, MediaTime.ZERO, HorizontalWipeDirection.LEFT_TO_RIGHT);
         }
 
         public static TimedTrackInput video(MediaTime start, MediaTime end, int layer,
                 com.example.platform.timeline.semantics.effect.VideoTransform transform, VideoEffectSpec effect,
                 MediaTime authoredStart, MediaTime authoredEnd, Optional<Dissolve> dissolve,
                 Optional<OpacityRamp> opacityKeys, Optional<PositionRamp> positionKeys, Optional<ScaleRamp> scaleKeys,
-                MediaTime outgoingWipeDuration) {
+                MediaTime outgoingWipeDuration, HorizontalWipeDirection outgoingWipeDirection) {
             return new TimedTrackInput(start, end, layer, false,
                     com.example.platform.audio.domain.mix.AudioGain.defaultGain(),
                     com.example.platform.audio.domain.mix.AudioMute.defaultMute(),
                     com.example.platform.audio.domain.mix.StereoBalance.neutral(),
                     transform, effect, authoredStart, authoredEnd, dissolve, opacityKeys, positionKeys, scaleKeys,
-                    Optional.empty(), AudioFades.NONE, outgoingWipeDuration);
+                    Optional.empty(), AudioFades.NONE, outgoingWipeDuration, outgoingWipeDirection);
         }
 
         public VideoPlacement placement() {
@@ -494,8 +499,8 @@ public sealed interface RenderDependency permits
                     + dissolve.map(d -> ":" + d.transitionId().length() + ":" + d.transitionId()
                             + ":" + d.outgoingClipId().length() + ":" + d.outgoingClipId()
                             + ":" + d.incomingClipId().length() + ":" + d.incomingClipId()
-                            + ":" + d.duration()).orElse("")
-                    + (outgoingWipeDuration.ticks() > 0 ? ":outgoing-wipe:" + outgoingWipeDuration : "")
+                            + ":" + d.duration() + (d.wipeDirection() == null ? "" : ":" + d.wipeDirection())).orElse("")
+                    + (outgoingWipeDuration.ticks() > 0 ? ":outgoing-wipe:" + outgoingWipeDuration + ":" + outgoingWipeDirection : "")
                     + opacityKeys.map(k -> ":opacity:" + k.firstTime() + ":" + k.firstValue() + ":" + k.lastTime() + ":" + k.lastValue()).orElse("")
                     + positionKeys.map(p -> ":position:" + p.canonicalSamples()).orElse("")
                     + scaleKeys.map(k -> ":scale:" + k.canonicalSamples()).orElse("")

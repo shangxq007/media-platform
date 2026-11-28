@@ -1,5 +1,6 @@
 package com.example.platform.bmf;
 
+import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
 import com.example.platform.render.domain.renderplan.RenderDependency;
 import com.example.platform.execution.domain.ExecutionInputId;
 import com.example.platform.shared.time.MediaTime;
@@ -381,13 +382,15 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     if len(placement) > 17 and placement[17]:
                         clip, px, py = position_layer(clip, placement[17], start, fx[7])
                 if wipe:
-                    start_exact, _, elapsed_exact, authored, incoming, outgoing = map(Fraction, wipe)
+                    start_exact, _, elapsed_exact, authored, incoming, outgoing = map(Fraction, wipe[:6])
+                    in_dir, out_dir = wipe[6:] if len(wipe) == 8 else ('L', 'L')
                     origin = start_exact - elapsed_exact
                     # An outgoing placement's end includes its source handle. Both participants
                     # use the incoming cut, expressed on the same output frame lattice.
                     x = re.sub(r'\\bt\\b', 'T', str(px))
                     alpha = 'alpha(X,Y)'
-                    for test, cut, length in [('lt', origin, incoming), ('gte', origin + authored - outgoing, outgoing)]:
+                    for test, cut, length, direction in [('lt', origin, incoming, in_dir),
+                            ('gte', origin + authored - outgoing, outgoing, out_dir)]:
                         if not length:
                             continue
                         step = canvas_width / (length * output_rate)
@@ -395,7 +398,10 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         denom = math.lcm(edge0.denominator, step.denominator)
                         edge = '(' + str(int(edge0 * denom)) + '+(N+' + str(first_frame)
                         edge += ')*' + str(int(step * denom)) + ')'
-                        center = '(X+0.5+(' + x + '))*' + str(denom)
+                        center = '(X+0.5+(' + x + '))'
+                        if direction == 'R':
+                            center = '(' + str(canvas_width) + '-' + center + ')'
+                        center += '*' + str(denom)
                         alpha += '*' + test + '(' + center + ',' + edge + ')'
                     clip = ff.ff_filter(clip, 'geq', r='r(X,Y)', g='g(X,Y)', b='b(X,Y)',
                             a=alpha, interpolation='nearest')
@@ -524,11 +530,11 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 + seconds(input.elapsed()) + ";" + seconds(input.authoredDuration()) + ";"
                 + seconds(input.dissolveDuration()) + input.opacityKeys().map(k -> ";" + k.firstTime().toString()
                         + ";" + k.firstValue() + ";" + k.lastTime().subtract(k.firstTime()).toString() + ";" + k.lastValue()).orElse("")
-                + (input.wipeLeftToRight() || input.outgoingWipeDuration().ticks() > 0
+                + (input.wipeDirection() != null || input.outgoingWipeDuration().ticks() > 0
                     ? ";wipe=" + input.start() + "|" + input.end() + "|" + input.elapsed()
                         + "|" + input.authoredDuration()
-                        + "|" + (input.wipeLeftToRight() ? input.dissolveDuration() : MediaTime.ZERO)
-                        + "|" + input.outgoingWipeDuration() : "");
+                        + "|" + (input.wipeDirection() != null ? input.dissolveDuration() : MediaTime.ZERO)
+                        + "|" + input.outgoingWipeDuration() + wipeDirectionSuffix(input) : "");
     }
 
     private final Path python;
@@ -642,6 +648,12 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 .divide(rate, 9, RoundingMode.HALF_UP)
                 .stripTrailingZeros()
                 .toPlainString();
+    }
+
+    private static String wipeDirectionSuffix(BmfCpuTranscodePlan.TimedInput input) {
+        boolean incomingRight = input.wipeDirection() == HorizontalWipeDirection.RIGHT_TO_LEFT;
+        boolean outgoingRight = input.outgoingWipeDirection() == HorizontalWipeDirection.RIGHT_TO_LEFT;
+        return !incomingRight && !outgoingRight ? "" : (incomingRight ? "|R" : "|L") + (outgoingRight ? "|R" : "|L");
     }
 
     static String seconds(MediaTime time) {

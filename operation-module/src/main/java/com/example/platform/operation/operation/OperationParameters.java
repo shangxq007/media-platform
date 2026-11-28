@@ -9,6 +9,7 @@ import com.example.platform.timeline.canonical.TimelineClipId;
 import com.example.platform.timeline.semantics.relationship.GroupId;
 import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
 import com.example.platform.shared.time.MediaTime;
+import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
 
 import java.util.List;
 import java.util.Set;
@@ -56,6 +57,8 @@ public sealed interface OperationParameters permits
         OperationParameters.TransitionCreateParameters,
         OperationParameters.TransitionUpdateParameters,
         OperationParameters.TransitionDeleteParameters,
+        OperationParameters.HorizontalWipeCreateParameters,
+        OperationParameters.HorizontalWipeUpdateParameters,
         OperationParameters.CreateGroupParameters,
         OperationParameters.UpdateGroupMembershipParameters,
         OperationParameters.CreateSyncParameters,
@@ -451,6 +454,27 @@ public sealed interface OperationParameters permits
         public TransitionUpdateParameters {
             if (transitionId == null || transitionId.isBlank()) throw new IllegalArgumentException("transitionId required");
             if (duration == null) throw new IllegalArgumentException("duration required");
+        }
+    }
+
+    @org.springframework.modulith.NamedInterface("invocation")
+    record HorizontalWipeCreateParameters(String transitionId, String incomingClipId,
+            MediaTime duration, HorizontalWipeDirection direction) implements OperationParameters {
+        public HorizontalWipeCreateParameters {
+            if (transitionId == null || transitionId.isBlank()) throw new IllegalArgumentException("transitionId required");
+            if (incomingClipId == null || incomingClipId.isBlank()) throw new IllegalArgumentException("incomingClipId required");
+            java.util.Objects.requireNonNull(duration, "duration");
+            java.util.Objects.requireNonNull(direction, "direction");
+        }
+    }
+
+    @org.springframework.modulith.NamedInterface("invocation")
+    record HorizontalWipeUpdateParameters(String transitionId, java.util.Optional<MediaTime> duration,
+            HorizontalWipeDirection direction) implements OperationParameters {
+        public HorizontalWipeUpdateParameters {
+            if (transitionId == null || transitionId.isBlank()) throw new IllegalArgumentException("transitionId required");
+            java.util.Objects.requireNonNull(duration, "duration");
+            java.util.Objects.requireNonNull(direction, "direction");
         }
     }
 

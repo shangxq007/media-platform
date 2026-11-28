@@ -1,5 +1,6 @@
 package com.example.platform.render.domain.renderplan;
 
+import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
 import com.example.platform.audio.domain.mix.AudioMix;
 import com.example.platform.audio.domain.mix.AudioMixInput;
 import com.example.platform.audio.domain.mix.AudioRoute;
@@ -131,9 +132,9 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                 java.util.stream.Collectors.toMap(
                         com.example.platform.timeline.canonicalmodel.CanonicalTransition::incomingClipId,
                         t -> new RenderDependency.Dissolve(t.transitionId(), t.outgoingClipId(),
-                                t.incomingClipId(), t.duration(), t.isWipeLeftToRight())));
-        var outgoingWipes = revision.transitions().stream().filter(t -> t.isWipeLeftToRight()).collect(
-                java.util.stream.Collectors.toMap(t -> t.outgoingClipId(), t -> t.duration()));
+                                t.incomingClipId(), t.duration(), t.wipeDirection())));
+        var outgoingWipes = revision.transitions().stream().filter(t -> t.isHorizontalWipe()).collect(
+                java.util.stream.Collectors.toMap(t -> t.outgoingClipId(), java.util.function.Function.identity()));
         boolean hasBasicEffects = clips.stream().anyMatch(clip -> clip.effect().enabled() && !clip.effect().identity());
         boolean hasTransform = clips.stream().anyMatch(clip -> !clip.transform().equals(
                 com.example.platform.timeline.semantics.effect.VideoTransform.IDENTITY));
@@ -468,7 +469,10 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                                                 Optional.ofNullable(dissolvesByIncoming.get(clip.clipId())), revision.opacity(clip.clipId()).map(k ->
                                                         new RenderDependency.OpacityRamp(k.firstTime(), k.firstValue(), k.lastTime(), k.lastValue())),
                                                 revision.position(clip.clipId()).map(RenderDependency.PositionRamp::new), revision.scale(clip.clipId()).map(RenderDependency.ScaleRamp::new),
-                                                outgoingWipes.getOrDefault(clip.clipId(), MediaTime.ZERO))));
+                                                java.util.Optional.ofNullable(outgoingWipes.get(clip.clipId()))
+                                                        .map(t -> t.duration()).orElse(MediaTime.ZERO),
+                                                java.util.Optional.ofNullable(outgoingWipes.get(clip.clipId()))
+                                                        .map(t -> t.wipeDirection()).orElse(HorizontalWipeDirection.LEFT_TO_RIGHT))));
                                 RenderNodeId embedded = getEntry(embeddedAudioKeys, embeddedAudioValues, clip.clipId());
                                 if (embedded != null) {
                                     edges.add(new RenderDependencyEdge(embedded, compositeId,

@@ -1,5 +1,6 @@
 package com.example.platform.execution.binding;
 
+import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
 import com.example.platform.execution.domain.ExecutionEdgeId;
 import com.example.platform.execution.domain.ExecutionInputId;
 import com.example.platform.execution.domain.ExecutionOutputId;
@@ -585,7 +586,9 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                     .field("authoredStart", timed.authoredStart().toString())
                     .field("authoredEnd", timed.authoredEnd().toString())
                     .optional(timed.dissolve().isPresent(), timed.dissolve().map(dissolve ->
-                            new CanonicalWriter().tag(dissolve.wipeLeftToRight() ? "WipeLeftToRight" : "Dissolve")
+                            new CanonicalWriter().tag(dissolve.wipeDirection() == null ? "Dissolve"
+                                    : dissolve.wipeDirection() == HorizontalWipeDirection.LEFT_TO_RIGHT
+                                        ? "WipeLeftToRight" : "WipeRightToLeft")
                                     .field("transitionId", dissolve.transitionId())
                                     .field("outgoingClipId", dissolve.outgoingClipId())
                                     .field("incomingClipId", dissolve.incomingClipId())
@@ -614,6 +617,9 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                     .field("lastTime", k.lastTime().toString()).field("lastValue", Double.toString(k.lastValue())));
             if (timed.outgoingWipeDuration().ticks() > 0) {
                 writer.field("outgoingWipeDuration", timed.outgoingWipeDuration().toString());
+                if (timed.outgoingWipeDirection() == HorizontalWipeDirection.RIGHT_TO_LEFT) {
+                    writer.field("outgoingWipeDirection", timed.outgoingWipeDirection().name());
+                }
             }
             return writer.build();
         }
@@ -683,7 +689,8 @@ public final class PhysicalExecutionPlanCanonicalCodec {
         var outgoingWipe = reader.hasRemaining() ? MediaTime.parse(reader.field("outgoingWipeDuration")) : MediaTime.ZERO;
         return new RenderDependency.TimedTrackInput(start, end, layer, audio, gain, mute, balance, transform,
                 effect, authoredStart, authoredEnd, dissolve, animation.opacity(), animation.positions(), animation.scales(), gains, fades,
-                outgoingWipe);
+                outgoingWipe, reader.hasRemaining() ? HorizontalWipeDirection.valueOf(reader.field("outgoingWipeDirection"))
+                        : HorizontalWipeDirection.LEFT_TO_RIGHT);
     }
 
     private static TimedAutomation timedAutomation(FrameReader reader, String variant) {
@@ -706,12 +713,15 @@ public final class PhysicalExecutionPlanCanonicalCodec {
     private static Optional<RenderDependency.Dissolve> dissolve(FrameReader reader) {
         if (reader == null) return Optional.empty();
         String kind = reader.text();
-        if (!kind.equals("Dissolve") && !kind.equals("WipeLeftToRight")) {
-            throw new UnsupportedPersistedConstructException("unsupported video transition " + kind);
-        }
+        var direction = switch (kind) {
+            case "Dissolve" -> null;
+            case "WipeLeftToRight" -> HorizontalWipeDirection.LEFT_TO_RIGHT;
+            case "WipeRightToLeft" -> HorizontalWipeDirection.RIGHT_TO_LEFT;
+            default -> throw new UnsupportedPersistedConstructException("unsupported video transition " + kind);
+        };
         var value = new RenderDependency.Dissolve(reader.field("transitionId"),
                 reader.field("outgoingClipId"), reader.field("incomingClipId"),
-                MediaTime.parse(reader.field("duration")), kind.equals("WipeLeftToRight"));
+                MediaTime.parse(reader.field("duration")), direction);
         if (reader.hasRemaining()) {
             throw new UnsupportedPersistedConstructException("trailing video transition data");
         }

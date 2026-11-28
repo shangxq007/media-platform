@@ -26,10 +26,13 @@ export const IDENTITY_VIDEO_EFFECT: ProjectedVideoEffect = {
   fadeInSeconds: 0, fadeOutSeconds: 0, enabled: true,
 }
 
+export type WipeDirection = Extract<import('../../contracts/semantic-batch.generated').SemanticStep,
+  { definitionId: 'timeline.transition.horizontal-wipe.create' }>['parameters']['direction']
+
 export interface ProjectedTransition {
   readonly outgoingHandle?: boolean
   readonly audioCrossfade?: true
-  readonly wipeLeftToRight?: true
+  readonly wipeDirection?: WipeDirection
   readonly transitionId: string
   readonly outgoingClipId: string
   readonly incomingClipId: string
@@ -479,21 +482,26 @@ export function projectTimeline(document: unknown): TimelineProjection {
     const duration = exactTime(t.duration, 'transition duration')
     const outgoingHandle = t.alignment === 'START_AT_CUT' && t.temporalPolicy === 'USE_SOURCE_HANDLES'
     const audioCrossfade = t.transitionDefinitionId === 'audio.crossfade'
-    const wipeLeftToRight = t.transitionDefinitionId === 'video.wipe-left-to-right'
+    const parameters = object(t.parameters, 'transition parameters')
+    const directionalWipe = t.transitionDefinitionId === 'video.horizontal-wipe'
+    const legacyWipe = t.transitionDefinitionId === 'video.wipe-left-to-right'
+    const direction = legacyWipe ? 'LEFT_TO_RIGHT' : parameters.direction
+    const wipeDirection: WipeDirection | null = (legacyWipe || directionalWipe) && (direction === 'LEFT_TO_RIGHT' || direction === 'RIGHT_TO_LEFT') ? direction : null
     const supported = audioCrossfade ? t.mediaType === 'AUDIO' && outgoingHandle
-      : wipeLeftToRight ? t.mediaType === 'VIDEO' && outgoingHandle
+      : legacyWipe || directionalWipe ? !!wipeDirection && t.mediaType === 'VIDEO' && outgoingHandle
+        && Object.keys(parameters).length === (legacyWipe ? 1 : 2)
       : t.transitionDefinitionId === 'video.cross-dissolve' && t.mediaType === 'VIDEO'
         && (outgoingHandle || (t.alignment === 'START_AT_INCOMING' && t.temporalPolicy === 'OVERLAP_TIMELINE'))
     if (outgoingClipId === incomingClipId || duration.numerator <= 0n || incoming.has(incomingClipId)
         || !clips.some(clip => clip.clipId === incomingClipId) || !clips.some(clip => clip.clipId === outgoingClipId)
         || !supported || t.transitionDefinitionVersion !== '1.0'
-        || object(t.parameters, 'transition parameters').curve !== 'LINEAR') {
+        || parameters.curve !== 'LINEAR') {
       throw new Error('Unsupported Timeline transition')
     }
     incoming.add(incomingClipId)
     return { transitionId, outgoingClipId, incomingClipId, duration, ...(outgoingHandle ? { outgoingHandle } : {}),
       ...(audioCrossfade ? { audioCrossfade: true as const } : {}),
-      ...(wipeLeftToRight ? { wipeLeftToRight: true as const } : {}) }
+      ...(wipeDirection ? { wipeDirection } : {}) }
   })
   return { compositionAspectRatio: aspect, tracks, clips, audioRoutes, transitions, ...(subtitles.length ? { subtitles } : {}) }
 }

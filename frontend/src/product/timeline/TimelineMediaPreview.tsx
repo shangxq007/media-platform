@@ -427,14 +427,20 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
     if (projection && plan?.baseRevisionId === revisionId && step) {
       let transitions = projection.transitions
       if ((step.definitionId === 'timeline.transition.cross-dissolve.create'
-          || step.definitionId === 'timeline.transition.wipe-left-to-right.create') && 'clipId' in step.target) {
-        transitions = [...transitions, { ...step.parameters, outgoingClipId: step.target.clipId,
-          ...(step.definitionId === 'timeline.transition.wipe-left-to-right.create' ? { wipeLeftToRight: true } : {}),
+          || step.definitionId === 'timeline.transition.wipe-left-to-right.create'
+          || step.definitionId === 'timeline.transition.horizontal-wipe.create') && 'clipId' in step.target) {
+        const wipeDirection = step.definitionId === 'timeline.transition.horizontal-wipe.create' ? step.parameters.direction
+          : step.definitionId === 'timeline.transition.wipe-left-to-right.create' ? 'LEFT_TO_RIGHT' : undefined
+        transitions = [...transitions, { transitionId: step.parameters.transitionId, incomingClipId: step.parameters.incomingClipId,
+          outgoingClipId: step.target.clipId, wipeDirection,
           outgoingHandle: true, duration: parseRational(step.parameters.duration)! }]
-      } else if (step.definitionId === 'timeline.transition.cross-dissolve.update' || step.definitionId === 'timeline.transition.wipe-left-to-right.update') {
+      } else if (step.definitionId === 'timeline.transition.cross-dissolve.update' || step.definitionId === 'timeline.transition.wipe-left-to-right.update'
+          || step.definitionId === 'timeline.transition.horizontal-wipe.update') {
         transitions = transitions.map(t => t.transitionId === step.target.transitionId
-          ? { ...t, duration: parseRational(step.parameters.duration)! } : t)
-      } else if (step.definitionId === 'timeline.transition.cross-dissolve.delete' || step.definitionId === 'timeline.transition.wipe-left-to-right.delete') {
+          ? { ...t, duration: step.parameters.duration ? parseRational(step.parameters.duration)! : t.duration,
+            wipeDirection: step.definitionId === 'timeline.transition.horizontal-wipe.update' ? step.parameters.direction : t.wipeDirection } : t)
+      } else if (step.definitionId === 'timeline.transition.cross-dissolve.delete' || step.definitionId === 'timeline.transition.wipe-left-to-right.delete'
+          || step.definitionId === 'timeline.transition.horizontal-wipe.delete') {
         transitions = transitions.filter(t => t.transitionId !== step.target.transitionId)
       }
       projection = { ...projection, transitions }
@@ -474,7 +480,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
         ? Math.min(1, Math.max(0, (clipEnd - now) / effect.fadeOutSeconds)) : 1
       const transition = projection
         ? transitionForIncoming(projection, clip.clipId) : null
-      const transitionAlpha = transition && !transition.wipeLeftToRight
+      const transitionAlpha = transition && !transition.wipeDirection
         ? Math.min(1, Math.max(0, (now - clipStart) / toSeconds(transition.duration))) : 1
       const t = clip.transform
       const sourceWidth = media.videoWidth

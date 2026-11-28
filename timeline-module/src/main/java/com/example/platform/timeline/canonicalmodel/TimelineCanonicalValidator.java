@@ -323,7 +323,7 @@ public final class TimelineCanonicalValidator {
                     "Remove the outgoing fade-out before extending its video handle"));
             return;
         }
-        if (transition.isWipeLeftToRight() && transition.duration().isGreaterThan(incoming.duration())) {
+        if (transition.isHorizontalWipe() && transition.duration().isGreaterThan(incoming.duration())) {
             diagnostics.add(error(TimelineDiagnosticCode.TIMELINE_TRANSITION_INTERVAL_INVALID, path, id,
                     "Incoming source handle is short by " + transition.duration().subtract(incoming.duration())
                             + " s within the authored incoming clip"));

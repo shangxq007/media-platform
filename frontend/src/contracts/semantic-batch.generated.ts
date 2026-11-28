@@ -53,6 +53,9 @@ export type SemanticStep =
   | { definitionId: "timeline.transition.wipe-left-to-right.create"; parameters: { duration: string; incomingClipId: string; transitionId: string }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
   | { definitionId: "timeline.transition.wipe-left-to-right.update"; parameters: { duration: string }; target: { transitionId: string }; version?: "1.0" }
   | { definitionId: "timeline.transition.wipe-left-to-right.delete"; parameters?: {  }; target: { transitionId: string }; version?: "1.0" }
+  | { definitionId: "timeline.transition.horizontal-wipe.create"; parameters: { direction: "LEFT_TO_RIGHT" | "RIGHT_TO_LEFT"; duration: string; incomingClipId: string; transitionId: string }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
+  | { definitionId: "timeline.transition.horizontal-wipe.update"; parameters: { direction: "LEFT_TO_RIGHT" | "RIGHT_TO_LEFT"; duration?: string }; target: { transitionId: string }; version?: "1.0" }
+  | { definitionId: "timeline.transition.horizontal-wipe.delete"; parameters?: {  }; target: { transitionId: string }; version?: "1.0" }
   | { definitionId: "timeline.transition.audio-crossfade.create"; parameters: { duration: string; incomingClipId: string; transitionId: string }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
   | { definitionId: "timeline.transition.audio-crossfade.update"; parameters: { duration: string }; target: { transitionId: string }; version?: "1.0" }
   | { definitionId: "timeline.transition.audio-crossfade.delete"; parameters?: {  }; target: { transitionId: string }; version?: "1.0" }

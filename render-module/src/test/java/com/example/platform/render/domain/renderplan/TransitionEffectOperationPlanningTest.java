@@ -1,5 +1,6 @@
 package com.example.platform.render.domain.renderplan;
 
+import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -107,6 +108,41 @@ class TransitionEffectOperationPlanningTest {
                 .contains("TIMELINE_TRANSITION_INTERVAL_INVALID");
         assertThatThrownBy(() -> plan(candidate, OperationDefinition.V3.UPDATE_CROSS_DISSOLVE, "left", tooLong))
                 .isInstanceOf(PlanException.class);
+    }
+
+    @Test
+    void horizontalWipeDirectionEditUpgradesOnlyTheSelectedTransition() {
+        var left = clip("left", MediaTime.ZERO, MediaTime.parse("3/1"));
+        var right = clip("right", MediaTime.parse("3/1"), MediaTime.parse("5/1"));
+        var base = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
+                List.of(new TimelineTrack("v1", "V1", TrackType.VIDEO, List.of(left, right))),
+                TimelineMetadata.empty(), com.example.platform.audio.domain.mix.AudioMix.EMPTY, List.of());
+        var exact = MediaTime.parse("23/24");
+        var legacy = plan(base, OperationDefinition.V3.CREATE_WIPE, "left",
+                new OperationParameters.TransitionCreateParameters("wipe", "right", exact)).candidateTimeline();
+        var updated = plan(legacy, OperationDefinition.V3.UPDATE_HORIZONTAL_WIPE, "left",
+                new OperationParameters.HorizontalWipeUpdateParameters("wipe", java.util.Optional.empty(),
+                        HorizontalWipeDirection.RIGHT_TO_LEFT)).candidateTimeline();
+        assertThat(updated.getTracks()).isEqualTo(legacy.getTracks());
+        var prior = legacy.getTransitions().getFirst();
+        assertThat(prior.transitionDefinitionId()).isEqualTo("video.wipe-left-to-right");
+        assertThat(prior.parameters()).containsExactlyEntriesOf(java.util.Map.of("curve", "LINEAR"));
+        assertThat(prior.wipeDirection()).isEqualTo(HorizontalWipeDirection.LEFT_TO_RIGHT);
+        var next = updated.getTransitions().getFirst();
+        assertThat(next.transitionDefinitionId()).isEqualTo("video.horizontal-wipe");
+        assertThat(next.wipeDirection()).isEqualTo(HorizontalWipeDirection.RIGHT_TO_LEFT);
+        assertThat(next.parameters()).containsEntry("direction", "RIGHT_TO_LEFT");
+        assertThat(next.transitionId()).isEqualTo(prior.transitionId());
+        assertThat(next.outgoingClipId()).isEqualTo(prior.outgoingClipId());
+        assertThat(next.incomingClipId()).isEqualTo(prior.incomingClipId());
+        assertThat(next.duration()).isEqualTo(exact);
+        assertThat(validate(updated)).isEmpty();
+
+        var durationEdit = plan(updated, OperationDefinition.V3.UPDATE_HORIZONTAL_WIPE, "left",
+                new OperationParameters.HorizontalWipeUpdateParameters("wipe", java.util.Optional.of(MediaTime.parse("25/24")),
+                        HorizontalWipeDirection.LEFT_TO_RIGHT)).candidateTimeline().getTransitions().getFirst();
+        assertThat(durationEdit.duration()).isEqualTo(MediaTime.parse("25/24"));
+        assertThat(durationEdit.wipeDirection()).isEqualTo(HorizontalWipeDirection.LEFT_TO_RIGHT);
     }
 
     @Test
@@ -263,6 +299,8 @@ class TransitionEffectOperationPlanningTest {
                 definition.definitionId(), definition.version(), REV, hash,
                 parameters instanceof OperationParameters.TransitionUpdateParameters update
                         ? new OperationTarget.TransitionTarget(update.transitionId())
+                        : parameters instanceof OperationParameters.HorizontalWipeUpdateParameters wipe
+                        ? new OperationTarget.TransitionTarget(wipe.transitionId())
                         : parameters instanceof OperationParameters.TransitionDeleteParameters delete
                         ? new OperationTarget.TransitionTarget(delete.transitionId())
                         : new OperationTarget.ResolvedClipScopeTarget(new ResolvedScope(REV, hash,

@@ -55,7 +55,8 @@ public final class TimelineBatchSchema {
             parameters.put(name, name.equals("format") && definition.equals(OperationDefinition.V3.SET_VIDEO_TRANSFORM)
                     ? literal(VideoTransform.FORMAT) : definition.targetKind() == OperationDefinition.TargetKind.TEXT
                             ? com.example.platform.operation.application.TextParameterSchema.field(definition, name)
-                            : parameterType(field.type()));
+                            : field.allowedValues().isEmpty() ? parameterType(field.type())
+                                    : Map.of("type", field.type(), "enum", field.allowedValues()));
             if (definition.equals(OperationDefinition.V1.CREATE_GROUP) && name.equals("members")) {
                 parameters.put(name, Map.of("type", "array", "items", ID, "minItems", definition.minCardinality(), "uniqueItems", true));
             }
