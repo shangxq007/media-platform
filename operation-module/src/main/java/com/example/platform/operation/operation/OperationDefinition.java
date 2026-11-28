@@ -210,6 +210,16 @@ public record OperationDefinition(
                 OperationDefinitionId.of("timeline.transition.horizontal-wipe.delete"), OperationDefinitionVersion.of(1, 0),
                 Lifecycle.ACTIVE, TargetKind.TRANSITION, 1, 1, OperationParameters.TransitionDeleteParameters.class);
 
+        public static final OperationDefinition CREATE_VERTICAL_WIPE = new OperationDefinition(
+                OperationDefinitionId.of("timeline.transition.vertical-wipe.create"), OperationDefinitionVersion.of(1, 0),
+                Lifecycle.ACTIVE, TargetKind.CLIP_SCOPE, 1, 1, OperationParameters.VerticalWipeCreateParameters.class);
+        public static final OperationDefinition UPDATE_VERTICAL_WIPE = new OperationDefinition(
+                OperationDefinitionId.of("timeline.transition.vertical-wipe.update"), OperationDefinitionVersion.of(1, 0),
+                Lifecycle.ACTIVE, TargetKind.TRANSITION, 1, 1, OperationParameters.VerticalWipeUpdateParameters.class);
+        public static final OperationDefinition DELETE_VERTICAL_WIPE = new OperationDefinition(
+                OperationDefinitionId.of("timeline.transition.vertical-wipe.delete"), OperationDefinitionVersion.of(1, 0),
+                Lifecycle.ACTIVE, TargetKind.TRANSITION, 1, 1, OperationParameters.TransitionDeleteParameters.class);
+
         public static final OperationDefinition CREATE_CROSS_DISSOLVE = new OperationDefinition(
                 OperationDefinitionId.of("timeline.transition.cross-dissolve.create"), OperationDefinitionVersion.of(1, 0),
                 Lifecycle.ACTIVE, TargetKind.CLIP_SCOPE, 1, 1, OperationParameters.TransitionCreateParameters.class);
@@ -252,7 +262,8 @@ public record OperationDefinition(
                                 SPLIT_CLIP, PASTE_CLIPS, SLIDE_CLIP, SLIP_CLIP, REPLACE_VOICEOVER, ROLL_CUT, RIPPLE_INSERT, RIPPLE_DELETE, ADD_TRACK, RELOCATE_CLIP, SET_COMPOSITION_ASPECT, SET_OPACITY_KEYS, SET_POSITION_KEYS, SET_SCALE_KEYS, SET_GAIN_KEYS, SET_AUDIO_FADES, SET_SUBTITLE_CUE, REMOVE_SUBTITLE_CUE, SET_VIDEO_TRANSFORM,
                                 SET_VIDEO_EFFECT, REMOVE_VIDEO_EFFECT, CREATE_CROSS_DISSOLVE,
                                 UPDATE_CROSS_DISSOLVE, DELETE_CROSS_DISSOLVE, CREATE_WIPE, UPDATE_WIPE, DELETE_WIPE,
-                                CREATE_HORIZONTAL_WIPE, UPDATE_HORIZONTAL_WIPE, DELETE_HORIZONTAL_WIPE, CREATE_AUDIO_CROSSFADE, UPDATE_AUDIO_CROSSFADE, DELETE_AUDIO_CROSSFADE)).toList();
+                                CREATE_HORIZONTAL_WIPE, UPDATE_HORIZONTAL_WIPE, DELETE_HORIZONTAL_WIPE,
+                                CREATE_VERTICAL_WIPE, UPDATE_VERTICAL_WIPE, DELETE_VERTICAL_WIPE, CREATE_AUDIO_CROSSFADE, UPDATE_AUDIO_CROSSFADE, DELETE_AUDIO_CROSSFADE)).toList();
         private V3() {}
     }
 }

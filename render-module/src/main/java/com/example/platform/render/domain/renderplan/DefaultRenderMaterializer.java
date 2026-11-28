@@ -1,6 +1,6 @@
 package com.example.platform.render.domain.renderplan;
 
-import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
+import com.example.platform.timeline.canonicalmodel.CanonicalTransition;
 import com.example.platform.audio.domain.mix.AudioMix;
 import com.example.platform.audio.domain.mix.AudioMixInput;
 import com.example.platform.audio.domain.mix.AudioRoute;
@@ -43,9 +43,15 @@ import java.util.Optional;
  */
 public final class DefaultRenderMaterializer implements RenderMaterializer {
 
-    private static RenderDependency.WipeDirection renderWipeDirection(HorizontalWipeDirection direction) {
-        if (direction == null) return null;
-        return switch (direction) {
+    private static RenderDependency.WipeDirection renderWipeDirection(CanonicalTransition transition) {
+        if (transition.isVerticalWipe()) {
+            return switch (transition.verticalWipeDirection()) {
+                case TOP_TO_BOTTOM -> RenderDependency.WipeDirection.TOP_TO_BOTTOM;
+                case BOTTOM_TO_TOP -> RenderDependency.WipeDirection.BOTTOM_TO_TOP;
+            };
+        }
+        return switch (transition.wipeDirection()) {
+            case null -> null;
             case LEFT_TO_RIGHT -> RenderDependency.WipeDirection.LEFT_TO_RIGHT;
             case RIGHT_TO_LEFT -> RenderDependency.WipeDirection.RIGHT_TO_LEFT;
         };
@@ -140,8 +146,8 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                 java.util.stream.Collectors.toMap(
                         com.example.platform.timeline.canonicalmodel.CanonicalTransition::incomingClipId,
                         t -> new RenderDependency.Dissolve(t.transitionId(), t.outgoingClipId(),
-                                t.incomingClipId(), t.duration(), renderWipeDirection(t.wipeDirection()))));
-        var outgoingWipes = revision.transitions().stream().filter(t -> t.isHorizontalWipe()).collect(
+                                t.incomingClipId(), t.duration(), renderWipeDirection(t))));
+        var outgoingWipes = revision.transitions().stream().filter(CanonicalTransition::isWipe).collect(
                 java.util.stream.Collectors.toMap(t -> t.outgoingClipId(), java.util.function.Function.identity()));
         boolean hasBasicEffects = clips.stream().anyMatch(clip -> clip.effect().enabled() && !clip.effect().identity());
         boolean hasTransform = clips.stream().anyMatch(clip -> !clip.transform().equals(
@@ -480,7 +486,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                                                 java.util.Optional.ofNullable(outgoingWipes.get(clip.clipId()))
                                                         .map(t -> t.duration()).orElse(MediaTime.ZERO),
                                                 java.util.Optional.ofNullable(outgoingWipes.get(clip.clipId()))
-                                                        .map(t -> renderWipeDirection(t.wipeDirection())).orElse(RenderDependency.WipeDirection.LEFT_TO_RIGHT))));
+                                                        .map(DefaultRenderMaterializer::renderWipeDirection).orElse(RenderDependency.WipeDirection.LEFT_TO_RIGHT))));
                                 RenderNodeId embedded = getEntry(embeddedAudioKeys, embeddedAudioValues, clip.clipId());
                                 if (embedded != null) {
                                     edges.add(new RenderDependencyEdge(embedded, compositeId,

@@ -1,6 +1,7 @@
 package com.example.platform.render.domain.renderplan;
 
 import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
+import com.example.platform.timeline.canonicalmodel.VerticalWipeDirection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -143,6 +144,44 @@ class TransitionEffectOperationPlanningTest {
                         HorizontalWipeDirection.LEFT_TO_RIGHT)).candidateTimeline().getTransitions().getFirst();
         assertThat(durationEdit.duration()).isEqualTo(MediaTime.parse("25/24"));
         assertThat(durationEdit.wipeDirection()).isEqualTo(HorizontalWipeDirection.LEFT_TO_RIGHT);
+    }
+
+    @Test
+    void verticalDirectionOnlyPreservesIdentityAndExactDurationAndRejectsOtherTransitionFamilies() {
+        var left = clip("left", MediaTime.ZERO, MediaTime.parse("3/1"));
+        var right = clip("right", MediaTime.parse("3/1"), MediaTime.parse("5/1"));
+        var base = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
+                List.of(new TimelineTrack("v1", "V1", TrackType.VIDEO, List.of(left, right))),
+                TimelineMetadata.empty(), com.example.platform.audio.domain.mix.AudioMix.EMPTY, List.of());
+        var exact = MediaTime.parse("23/24");
+        var authored = plan(base, OperationDefinition.V3.CREATE_VERTICAL_WIPE, "left",
+                new OperationParameters.VerticalWipeCreateParameters("wipe", "right", exact,
+                        VerticalWipeDirection.TOP_TO_BOTTOM)).candidateTimeline();
+        var update = new OperationParameters.VerticalWipeUpdateParameters("wipe", java.util.Optional.empty(),
+                VerticalWipeDirection.BOTTOM_TO_TOP);
+        var switched = plan(authored, OperationDefinition.V3.UPDATE_VERTICAL_WIPE, "left", update).candidateTimeline();
+        assertThat(validate(authored)).isEmpty();
+        assertThat(validate(switched)).isEmpty();
+        assertThat(switched.getTracks()).isEqualTo(authored.getTracks());
+        var from = authored.getTransitions().getFirst();
+        var to = switched.getTransitions().getFirst();
+        assertThat(from.verticalWipeDirection()).isEqualTo(VerticalWipeDirection.TOP_TO_BOTTOM);
+        assertThat(to.verticalWipeDirection()).isEqualTo(VerticalWipeDirection.BOTTOM_TO_TOP);
+        assertThat(to.transitionDefinitionId()).isEqualTo("video.vertical-wipe");
+        assertThat(to.transitionDefinitionVersion()).isEqualTo("1.0");
+        assertThat(to.duration()).isEqualTo(exact);
+        assertThat(to.transitionId()).isEqualTo(from.transitionId());
+        assertThat(to.outgoingClipId()).isEqualTo(from.outgoingClipId());
+        assertThat(to.incomingClipId()).isEqualTo(from.incomingClipId());
+        var horizontal = plan(base, OperationDefinition.V3.CREATE_HORIZONTAL_WIPE, "left",
+                new OperationParameters.HorizontalWipeCreateParameters("wipe", "right", exact,
+                        HorizontalWipeDirection.RIGHT_TO_LEFT)).candidateTimeline();
+        assertThatThrownBy(() -> plan(horizontal, OperationDefinition.V3.UPDATE_VERTICAL_WIPE, "left", update))
+                .isInstanceOf(PlanException.class);
+        var resized = plan(switched, OperationDefinition.V3.UPDATE_VERTICAL_WIPE, "left",
+                new OperationParameters.VerticalWipeUpdateParameters("wipe", java.util.Optional.of(MediaTime.parse("25/24")),
+                        VerticalWipeDirection.BOTTOM_TO_TOP)).candidateTimeline().getTransitions().getFirst();
+        assertThat(resized.duration()).isEqualTo(MediaTime.parse("25/24"));
     }
 
     @Test
@@ -301,6 +340,8 @@ class TransitionEffectOperationPlanningTest {
                         ? new OperationTarget.TransitionTarget(update.transitionId())
                         : parameters instanceof OperationParameters.HorizontalWipeUpdateParameters wipe
                         ? new OperationTarget.TransitionTarget(wipe.transitionId())
+                        : parameters instanceof OperationParameters.VerticalWipeUpdateParameters vertical
+                        ? new OperationTarget.TransitionTarget(vertical.transitionId())
                         : parameters instanceof OperationParameters.TransitionDeleteParameters delete
                         ? new OperationTarget.TransitionTarget(delete.transitionId())
                         : new OperationTarget.ResolvedClipScopeTarget(new ResolvedScope(REV, hash,

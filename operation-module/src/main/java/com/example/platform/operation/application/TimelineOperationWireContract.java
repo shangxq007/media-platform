@@ -2,6 +2,7 @@ package com.example.platform.operation.application;
 
 import com.example.platform.operation.operation.OperationDefinition;
 import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
+import com.example.platform.timeline.canonicalmodel.VerticalWipeDirection;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -103,7 +104,15 @@ public final class TimelineOperationWireContract {
                 fields.put("duration", new Field("string", false));
                 fields.put("direction", new Field("string", true, HorizontalWipeDirection.wireValues()));
             }
-            case "timeline.transition.horizontal-wipe.delete", "timeline.transition.cross-dissolve.delete", "timeline.transition.audio-crossfade.delete", "timeline.transition.wipe-left-to-right.delete" -> {}
+            case "timeline.transition.vertical-wipe.create" -> {
+                fields(fields, "string", "transitionId", "duration", "incomingClipId");
+                fields.put("direction", new Field("string", true, VerticalWipeDirection.wireValues()));
+            }
+            case "timeline.transition.vertical-wipe.update" -> {
+                fields.put("duration", new Field("string", false));
+                fields.put("direction", new Field("string", true, VerticalWipeDirection.wireValues()));
+            }
+            case "timeline.transition.vertical-wipe.delete", "timeline.transition.horizontal-wipe.delete", "timeline.transition.cross-dissolve.delete", "timeline.transition.audio-crossfade.delete", "timeline.transition.wipe-left-to-right.delete" -> {}
             case "timeline.temporal.set-rate" -> fields(fields, "integer", "numerator", "denominator");
             case "timeline.temporal.set-direction" -> fields(fields, "string", "direction");
             case "timeline.temporal.freeze" -> fields(fields, "string", "sourcePosition");

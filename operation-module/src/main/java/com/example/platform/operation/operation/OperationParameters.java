@@ -10,6 +10,7 @@ import com.example.platform.timeline.semantics.relationship.GroupId;
 import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
+import com.example.platform.timeline.canonicalmodel.VerticalWipeDirection;
 
 import java.util.List;
 import java.util.Set;
@@ -59,6 +60,8 @@ public sealed interface OperationParameters permits
         OperationParameters.TransitionDeleteParameters,
         OperationParameters.HorizontalWipeCreateParameters,
         OperationParameters.HorizontalWipeUpdateParameters,
+        OperationParameters.VerticalWipeCreateParameters,
+        OperationParameters.VerticalWipeUpdateParameters,
         OperationParameters.CreateGroupParameters,
         OperationParameters.UpdateGroupMembershipParameters,
         OperationParameters.CreateSyncParameters,
@@ -472,6 +475,27 @@ public sealed interface OperationParameters permits
     record HorizontalWipeUpdateParameters(String transitionId, java.util.Optional<MediaTime> duration,
             HorizontalWipeDirection direction) implements OperationParameters {
         public HorizontalWipeUpdateParameters {
+            if (transitionId == null || transitionId.isBlank()) throw new IllegalArgumentException("transitionId required");
+            java.util.Objects.requireNonNull(duration, "duration");
+            java.util.Objects.requireNonNull(direction, "direction");
+        }
+    }
+
+    @org.springframework.modulith.NamedInterface("invocation")
+    record VerticalWipeCreateParameters(String transitionId, String incomingClipId,
+            MediaTime duration, VerticalWipeDirection direction) implements OperationParameters {
+        public VerticalWipeCreateParameters {
+            if (transitionId == null || transitionId.isBlank()) throw new IllegalArgumentException("transitionId required");
+            if (incomingClipId == null || incomingClipId.isBlank()) throw new IllegalArgumentException("incomingClipId required");
+            java.util.Objects.requireNonNull(duration, "duration");
+            java.util.Objects.requireNonNull(direction, "direction");
+        }
+    }
+
+    @org.springframework.modulith.NamedInterface("invocation")
+    record VerticalWipeUpdateParameters(String transitionId, java.util.Optional<MediaTime> duration,
+            VerticalWipeDirection direction) implements OperationParameters {
+        public VerticalWipeUpdateParameters {
             if (transitionId == null || transitionId.isBlank()) throw new IllegalArgumentException("transitionId required");
             java.util.Objects.requireNonNull(duration, "duration");
             java.util.Objects.requireNonNull(direction, "direction");

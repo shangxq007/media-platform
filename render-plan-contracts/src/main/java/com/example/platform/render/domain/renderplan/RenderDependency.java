@@ -92,7 +92,7 @@ public sealed interface RenderDependency permits
         }
     }
     /** Output-space orientation carried to a render provider for a paired wipe mask. */
-    enum WipeDirection { LEFT_TO_RIGHT, RIGHT_TO_LEFT }
+    enum WipeDirection { LEFT_TO_RIGHT, RIGHT_TO_LEFT, TOP_TO_BOTTOM, BOTTOM_TO_TOP }
 
     /** An incoming layer's authored linear transition and its explicit outgoing clip. */
     record Dissolve(String transitionId, String outgoingClipId, String incomingClipId,
@@ -387,7 +387,7 @@ public sealed interface RenderDependency permits
             }
             java.util.Objects.requireNonNull(outgoingWipeDuration, "outgoingWipeDuration");
             java.util.Objects.requireNonNull(outgoingWipeDirection, "outgoingWipeDirection");
-            if (outgoingWipeDuration.ticks() == 0 && outgoingWipeDirection == WipeDirection.RIGHT_TO_LEFT) {
+            if (outgoingWipeDuration.ticks() == 0 && outgoingWipeDirection != WipeDirection.LEFT_TO_RIGHT) {
                 throw new IllegalArgumentException("An outgoing wipe direction requires a wipe handle");
             }
             if (outgoingWipeDuration.ticks() < 0 || (outgoingWipeDuration.ticks() > 0

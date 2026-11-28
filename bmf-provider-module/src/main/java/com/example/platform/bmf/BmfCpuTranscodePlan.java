@@ -152,7 +152,7 @@ public record BmfCpuTranscodePlan(
             }
             Objects.requireNonNull(outgoingWipeDuration, "outgoingWipeDuration");
             Objects.requireNonNull(outgoingWipeDirection, "outgoingWipeDirection");
-            if (outgoingWipeDuration.ticks() == 0 && outgoingWipeDirection == WipeDirection.RIGHT_TO_LEFT) {
+            if (outgoingWipeDuration.ticks() == 0 && outgoingWipeDirection != WipeDirection.LEFT_TO_RIGHT) {
                 throw new IllegalArgumentException("An outgoing wipe direction requires a wipe handle");
             }
             if (outgoingWipeDuration.ticks() < 0 || (outgoingWipeDuration.ticks() > 0

@@ -16,6 +16,7 @@ import com.example.platform.operation.operation.OperationRequest;
 import com.example.platform.operation.operation.OperationTargetRequest;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
+import com.example.platform.timeline.canonicalmodel.VerticalWipeDirection;
 import java.util.Optional;
 import com.example.platform.timeline.canonical.CompositionAspectRatio;
 import com.example.platform.timeline.canonical.TimelineClipId;
@@ -116,6 +117,10 @@ public final class TimelineBatchCommandMapper {
                         transition.transitionId(), parameters.containsKey("duration")
                                 ? Optional.of(time(parameters, "duration")) : Optional.empty(),
                         HorizontalWipeDirection.valueOf(requiredText(parameters, "direction")));
+                case "timeline.transition.vertical-wipe.update" -> new OperationParameters.VerticalWipeUpdateParameters(
+                        transition.transitionId(), parameters.containsKey("duration")
+                                ? Optional.of(time(parameters, "duration")) : Optional.empty(),
+                        VerticalWipeDirection.valueOf(requiredText(parameters, "direction")));
                 case "timeline.transition.cross-dissolve.update", "timeline.transition.audio-crossfade.update",
                         "timeline.transition.wipe-left-to-right.update" ->
                             new OperationParameters.TransitionUpdateParameters(transition.transitionId(), time(parameters, "duration"));
@@ -242,6 +247,9 @@ public final class TimelineBatchCommandMapper {
             case "timeline.transition.horizontal-wipe.create" -> new OperationParameters.HorizontalWipeCreateParameters(
                     requiredText(parameters, "transitionId"), requiredText(parameters, "incomingClipId"),
                     time(parameters, "duration"), HorizontalWipeDirection.valueOf(requiredText(parameters, "direction")));
+            case "timeline.transition.vertical-wipe.create" -> new OperationParameters.VerticalWipeCreateParameters(
+                    requiredText(parameters, "transitionId"), requiredText(parameters, "incomingClipId"),
+                    time(parameters, "duration"), VerticalWipeDirection.valueOf(requiredText(parameters, "direction")));
             case "timeline.clip.split" -> new OperationParameters.SplitParameters(
                     TimelineClipId.of(requiredText(parameters, "rightClipId")),
                     time(parameters, "splitTimelineTime"));

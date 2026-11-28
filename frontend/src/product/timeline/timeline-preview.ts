@@ -48,16 +48,22 @@ export function wipeEdge(width: number, time: Rational, cut: Rational, duration:
 }
 
 /** Complementary canvas regions. The authored alpha of each clip is composited over the lower tracks. */
-export function wipeRegionsAt(projection: TimelineProjection, time: Rational, width: number) {
-  const regions: Partial<Record<string, { x: number; width: number }>> = Object.create(null)
+export function wipeRegionsAt(projection: TimelineProjection, time: Rational, width: number, height: number) {
+  const regions: Partial<Record<string, { x: number; y: number; width: number; height: number }>> = Object.create(null)
   for (const transition of projection.transitions) {
     if (!transition.wipeDirection) continue
     const incoming = projection.clips.find(clip => clip.clipId === transition.incomingClipId)
     if (!incoming || compare(time, incoming.start) < 0 || compare(time, add(incoming.start, transition.duration)) >= 0) continue
-    const edge = wipeEdge(width, time, incoming.start, transition.duration)
-    const fromRight = transition.wipeDirection === 'RIGHT_TO_LEFT'
-    regions[transition.incomingClipId] = { x: fromRight ? width - edge : 0, width: edge }
-    regions[transition.outgoingClipId] = { x: fromRight ? 0 : edge, width: width - edge }
+    const { wipeDirection } = transition
+    const vertical = wipeDirection === 'TOP_TO_BOTTOM' || wipeDirection === 'BOTTOM_TO_TOP'
+    const reverse = wipeDirection === 'RIGHT_TO_LEFT' || wipeDirection === 'BOTTOM_TO_TOP'
+    const extent = vertical ? height : width
+    const revealed = wipeEdge(extent, time, incoming.start, transition.duration)
+    const rectangle = (offset: number, length: number) => vertical
+      ? { x: 0, y: offset, width, height: length }
+      : { x: offset, y: 0, width: length, height }
+    regions[transition.incomingClipId] = rectangle(reverse ? extent - revealed : 0, revealed)
+    regions[transition.outgoingClipId] = rectangle(reverse ? 0 : revealed, extent - revealed)
   }
   return regions
 }

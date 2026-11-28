@@ -147,6 +147,14 @@ public final class ParameterDigest {
             return "horizontal-wipe-update" + framed(wipe.transitionId(), wipe.direction().name(),
                     wipe.duration().map(Object::toString).orElse(""));
         }
+        if (p instanceof OperationParameters.VerticalWipeCreateParameters wipe) {
+            return "vertical-wipe-create" + framed(wipe.transitionId(), wipe.incomingClipId(),
+                    wipe.duration().toString(), wipe.direction().name());
+        }
+        if (p instanceof OperationParameters.VerticalWipeUpdateParameters wipe) {
+            return "vertical-wipe-update" + framed(wipe.transitionId(), wipe.direction().name(),
+                    wipe.duration().map(Object::toString).orElse(""));
+        }
         if (p instanceof OperationParameters.TransitionDeleteParameters td) {
             return "transition-delete(" + td.transitionId() + ")";
         }

@@ -22,19 +22,29 @@ describe('timeline media preview time mapping', () => {
     const wiping = { ...projection, transitions: [{ transitionId: 'wipe', outgoingClipId: 'a',
       incomingClipId: 'b', duration: t('1/1'), outgoingHandle: true, wipeDirection: 'LEFT_TO_RIGHT' as const }] }
     for (const [time, edge] of [['3/1', 0], ['7/2', 160], ['95/24', 307]] as const) {
-      const regions = wipeRegionsAt(wiping, t(time), 320)
-      expect(regions.a).toEqual({ x: edge, width: 320 - edge })
-      expect(regions.b).toEqual({ x: 0, width: edge })
+      const regions = wipeRegionsAt(wiping, t(time), 320, 240)
+      expect(regions.a).toEqual({ x: edge, y: 0, width: 320 - edge, height: 240 })
+      expect(regions.b).toEqual({ x: 0, y: 0, width: edge, height: 240 })
     }
-    expect(Object.keys(wipeRegionsAt(wiping, t('71/24'), 320))).toHaveLength(0)
-    expect(Object.keys(wipeRegionsAt(wiping, t('4/1'), 320))).toHaveLength(0)
+    expect(Object.keys(wipeRegionsAt(wiping, t('71/24'), 320, 240))).toHaveLength(0)
+    expect(Object.keys(wipeRegionsAt(wiping, t('4/1'), 320, 240))).toHaveLength(0)
     const rightToLeft = { ...wiping, transitions: wiping.transitions.map(transition => ({
       ...transition, wipeDirection: 'RIGHT_TO_LEFT' as const,
     })) }
-    expect(wipeRegionsAt(rightToLeft, t('13/4'), 320)).toEqual({ a: { x: 0, width: 240 }, b: { x: 240, width: 80 } })
-    expect(wipeRegionsAt(rightToLeft, t('7/2'), 320)).toEqual({ a: { x: 0, width: 160 }, b: { x: 160, width: 160 } })
-    expect(wipeRegionsAt(rightToLeft, t('7/2'), 3)).toEqual({ a: { x: 0, width: 2 }, b: { x: 2, width: 1 } })
-    expect(wipeRegionsAt(rightToLeft, t('4/1'), 320)).toEqual({})
+    expect(wipeRegionsAt(rightToLeft, t('13/4'), 320, 240)).toEqual({ a: { x: 0, y: 0, width: 240, height: 240 }, b: { x: 240, y: 0, width: 80, height: 240 } })
+    expect(wipeRegionsAt(rightToLeft, t('7/2'), 320, 240)).toEqual({ a: { x: 0, y: 0, width: 160, height: 240 }, b: { x: 160, y: 0, width: 160, height: 240 } })
+    expect(wipeRegionsAt(rightToLeft, t('7/2'), 3, 240)).toEqual({ a: { x: 0, y: 0, width: 2, height: 240 }, b: { x: 2, y: 0, width: 1, height: 240 } })
+    expect(wipeRegionsAt(rightToLeft, t('4/1'), 320, 240)).toEqual({})
+    for (const direction of ['TOP_TO_BOTTOM', 'BOTTOM_TO_TOP'] as const) {
+      const vertical = { ...wiping, transitions: wiping.transitions.map(transition => ({ ...transition, wipeDirection: direction })) }
+      for (const [time, rows] of [['3/1', 0], ['13/4', 60], ['7/2', 120], ['15/4', 180], ['95/24', 230]] as const) {
+        const regions = wipeRegionsAt(vertical, t(time), 320, 240)
+        const reverse = direction === 'BOTTOM_TO_TOP'
+        expect(regions.a).toEqual({ x: 0, y: reverse ? 0 : rows, width: 320, height: 240 - rows })
+        expect(regions.b).toEqual({ x: 0, y: reverse ? 240 - rows : 0, width: 320, height: rows })
+      }
+      expect(wipeRegionsAt(vertical, t('4/1'), 320, 240)).toEqual({})
+    }
   })
   it('selects clips and gaps by Timeline time', () => {
     expect(activeClipAt(projection, t('1/2'))?.clipId).toBe('a')

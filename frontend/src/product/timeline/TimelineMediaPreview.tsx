@@ -428,25 +428,28 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
       let transitions = projection.transitions
       if ((step.definitionId === 'timeline.transition.cross-dissolve.create'
           || step.definitionId === 'timeline.transition.wipe-left-to-right.create'
-          || step.definitionId === 'timeline.transition.horizontal-wipe.create') && 'clipId' in step.target) {
-        const wipeDirection = step.definitionId === 'timeline.transition.horizontal-wipe.create' ? step.parameters.direction
+          || step.definitionId === 'timeline.transition.horizontal-wipe.create'
+          || step.definitionId === 'timeline.transition.vertical-wipe.create') && 'clipId' in step.target) {
+        const wipeDirection = (step.definitionId === 'timeline.transition.horizontal-wipe.create' || step.definitionId === 'timeline.transition.vertical-wipe.create') ? step.parameters.direction
           : step.definitionId === 'timeline.transition.wipe-left-to-right.create' ? 'LEFT_TO_RIGHT' : undefined
         transitions = [...transitions, { transitionId: step.parameters.transitionId, incomingClipId: step.parameters.incomingClipId,
           outgoingClipId: step.target.clipId, wipeDirection,
           outgoingHandle: true, duration: parseRational(step.parameters.duration)! }]
       } else if (step.definitionId === 'timeline.transition.cross-dissolve.update' || step.definitionId === 'timeline.transition.wipe-left-to-right.update'
-          || step.definitionId === 'timeline.transition.horizontal-wipe.update') {
+          || step.definitionId === 'timeline.transition.horizontal-wipe.update'
+          || step.definitionId === 'timeline.transition.vertical-wipe.update') {
         transitions = transitions.map(t => t.transitionId === step.target.transitionId
           ? { ...t, duration: step.parameters.duration ? parseRational(step.parameters.duration)! : t.duration,
-            wipeDirection: step.definitionId === 'timeline.transition.horizontal-wipe.update' ? step.parameters.direction : t.wipeDirection } : t)
+            wipeDirection: (step.definitionId === 'timeline.transition.horizontal-wipe.update' || step.definitionId === 'timeline.transition.vertical-wipe.update') ? step.parameters.direction : t.wipeDirection } : t)
       } else if (step.definitionId === 'timeline.transition.cross-dissolve.delete' || step.definitionId === 'timeline.transition.wipe-left-to-right.delete'
-          || step.definitionId === 'timeline.transition.horizontal-wipe.delete') {
+          || step.definitionId === 'timeline.transition.horizontal-wipe.delete'
+          || step.definitionId === 'timeline.transition.vertical-wipe.delete') {
         transitions = transitions.filter(t => t.transitionId !== step.target.transitionId)
       }
       projection = { ...projection, transitions }
     }
     const clips = projection ? activeClipsAt(projection, time) : []
-    const wipeRegions = projection ? wipeRegionsAt(projection, time, width) : null
+    const wipeRegions = projection ? wipeRegionsAt(projection, time, width, height) : null
     const top = clips.length ? clips[clips.length - 1] : null
     if (host.current) host.current.dataset.activeClip = top?.clipId ?? ''
     const activeIds = new Set(clips.map(clip => clip.clipId))
@@ -521,7 +524,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
       const region = wipeRegions?.[clip.clipId]
       if (region) {
         context.beginPath()
-        context.rect(region.x, 0, region.width, target.height)
+        context.rect(region.x, region.y, region.width, region.height)
         context.clip()
       }
       const override = transient.current

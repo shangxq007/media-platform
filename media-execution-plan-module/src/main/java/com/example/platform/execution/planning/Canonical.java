@@ -35,6 +35,10 @@ public final class Canonical {
     // ------------------------------------------------------------------
 
     /** Frame an arbitrary string: {@code len:value} — unambiguous, injective. */
+    private static String wipeDirection(WipeDirection direction) {
+        return direction.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-');
+    }
+
     public static String framed(String value) {
         String v = value == null ? "" : value;
         return v.length() + ":" + v;
@@ -268,10 +272,10 @@ public final class Canonical {
                     + timed.dissolve().map(dissolve -> "|" + framed(dissolve.transitionId())
                             + "|" + framed(dissolve.outgoingClipId()) + "|" + framed(dissolve.incomingClipId())
                             + "|" + framed(dissolve.duration().toString())
-                            + (dissolve.wipeDirection() == null ? "" : dissolve.wipeDirection() == WipeDirection.LEFT_TO_RIGHT
-                                    ? "|wipe-left-to-right" : "|wipe-right-to-left")).orElse("")
+                            + (dissolve.wipeDirection() == null ? ""
+                                    : "|wipe-" + wipeDirection(dissolve.wipeDirection()))).orElse("")
                     + (timed.outgoingWipeDuration().ticks() > 0 ? "|outgoing-wipe|" + framed(timed.outgoingWipeDuration().toString())
-                            + (timed.outgoingWipeDirection() == WipeDirection.RIGHT_TO_LEFT ? "|right-to-left" : "") : "")
+                            + (timed.outgoingWipeDirection() != WipeDirection.LEFT_TO_RIGHT ? "|" + wipeDirection(timed.outgoingWipeDirection()) : "") : "")
                     + timed.opacityKeys().map(k -> "|opacity|" + framed(k.firstTime().toString()) + "|" + k.firstValue()
                             + "|" + framed(k.lastTime().toString()) + "|" + k.lastValue()).orElse("")
                     + timed.positionKeys().map(p -> "|position|" + framed(p.canonicalSamples())).orElse("")

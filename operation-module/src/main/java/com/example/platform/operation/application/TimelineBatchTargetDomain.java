@@ -473,6 +473,8 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 || batch.operations().getFirst().parameters() instanceof OperationParameters.TransitionUpdateParameters
                 || batch.operations().getFirst().parameters() instanceof OperationParameters.HorizontalWipeCreateParameters
                 || batch.operations().getFirst().parameters() instanceof OperationParameters.HorizontalWipeUpdateParameters
+                || batch.operations().getFirst().parameters() instanceof OperationParameters.VerticalWipeCreateParameters
+                || batch.operations().getFirst().parameters() instanceof OperationParameters.VerticalWipeUpdateParameters
                 || batch.operations().getFirst().parameters() instanceof OperationParameters.TransitionDeleteParameters
                 || batch.operations().getFirst().parameters() instanceof OperationParameters.PasteClipsParameters
                 || batch.operations().getFirst().parameters() instanceof OperationParameters.SlideParameters
@@ -542,7 +544,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                         ? sourceValidator.validateRoutedVideo(binding, target.tenantId(), target.projectId())
                         : sourceValidator.validate(binding, target.tenantId(), target.projectId(), track.type());
                 if (!validation.valid()) {
-                    String side = transition != null && transition.isHorizontalWipe()
+                    String side = transition != null && transition.isWipe()
                             ? (transition.outgoingClipId().equals(id.value()) ? "Outgoing source handle" : "Incoming source handle")
                             : operation + " source";
                     throw new IllegalArgumentException(side + " " + id.value() + " is invalid: " + validation.violations());

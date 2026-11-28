@@ -586,9 +586,13 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                     .field("authoredStart", timed.authoredStart().toString())
                     .field("authoredEnd", timed.authoredEnd().toString())
                     .optional(timed.dissolve().isPresent(), timed.dissolve().map(dissolve ->
-                            new CanonicalWriter().tag(dissolve.wipeDirection() == null ? "Dissolve"
-                                    : dissolve.wipeDirection() == WipeDirection.LEFT_TO_RIGHT
-                                        ? "WipeLeftToRight" : "WipeRightToLeft")
+                            new CanonicalWriter().tag(switch (dissolve.wipeDirection()) {
+                                case null -> "Dissolve";
+                                case LEFT_TO_RIGHT -> "WipeLeftToRight";
+                                case RIGHT_TO_LEFT -> "WipeRightToLeft";
+                                case TOP_TO_BOTTOM -> "WipeTopToBottom";
+                                case BOTTOM_TO_TOP -> "WipeBottomToTop";
+                            })
                                     .field("transitionId", dissolve.transitionId())
                                     .field("outgoingClipId", dissolve.outgoingClipId())
                                     .field("incomingClipId", dissolve.incomingClipId())
@@ -617,7 +621,7 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                     .field("lastTime", k.lastTime().toString()).field("lastValue", Double.toString(k.lastValue())));
             if (timed.outgoingWipeDuration().ticks() > 0) {
                 writer.field("outgoingWipeDuration", timed.outgoingWipeDuration().toString());
-                if (timed.outgoingWipeDirection() == WipeDirection.RIGHT_TO_LEFT) {
+                if (timed.outgoingWipeDirection() != WipeDirection.LEFT_TO_RIGHT) {
                     writer.field("outgoingWipeDirection", timed.outgoingWipeDirection().name());
                 }
             }
@@ -717,6 +721,8 @@ public final class PhysicalExecutionPlanCanonicalCodec {
             case "Dissolve" -> null;
             case "WipeLeftToRight" -> WipeDirection.LEFT_TO_RIGHT;
             case "WipeRightToLeft" -> WipeDirection.RIGHT_TO_LEFT;
+            case "WipeTopToBottom" -> WipeDirection.TOP_TO_BOTTOM;
+            case "WipeBottomToTop" -> WipeDirection.BOTTOM_TO_TOP;
             default -> throw new UnsupportedPersistedConstructException("unsupported video transition " + kind);
         };
         var value = new RenderDependency.Dissolve(reader.field("transitionId"),

@@ -91,9 +91,9 @@ public final class OperationPlanner {
             case "timeline.clip.transform.set" -> planVideoTransform(instance, base, changes);
             case "timeline.clip.effect.set" -> planVideoEffectSet(instance, base, changes);
             case "timeline.clip.effect.remove" -> planVideoEffectRemove(instance, base, changes);
-            case "timeline.transition.cross-dissolve.create", "timeline.transition.audio-crossfade.create", "timeline.transition.wipe-left-to-right.create", "timeline.transition.horizontal-wipe.create" -> planTransitionCreate(instance, base, changes);
-            case "timeline.transition.cross-dissolve.update", "timeline.transition.audio-crossfade.update", "timeline.transition.wipe-left-to-right.update", "timeline.transition.horizontal-wipe.update" -> planTransitionUpdate(instance, base, changes);
-            case "timeline.transition.cross-dissolve.delete", "timeline.transition.audio-crossfade.delete", "timeline.transition.wipe-left-to-right.delete", "timeline.transition.horizontal-wipe.delete" -> planTransitionDelete(instance, base, changes);
+            case "timeline.transition.cross-dissolve.create", "timeline.transition.audio-crossfade.create", "timeline.transition.wipe-left-to-right.create", "timeline.transition.horizontal-wipe.create", "timeline.transition.vertical-wipe.create" -> planTransitionCreate(instance, base, changes);
+            case "timeline.transition.cross-dissolve.update", "timeline.transition.audio-crossfade.update", "timeline.transition.wipe-left-to-right.update", "timeline.transition.horizontal-wipe.update", "timeline.transition.vertical-wipe.update" -> planTransitionUpdate(instance, base, changes);
+            case "timeline.transition.cross-dissolve.delete", "timeline.transition.audio-crossfade.delete", "timeline.transition.wipe-left-to-right.delete", "timeline.transition.horizontal-wipe.delete", "timeline.transition.vertical-wipe.delete" -> planTransitionDelete(instance, base, changes);
             case "timeline.delete" -> planDelete(instance, base, changes);
             case "timeline.clip.ripple-delete" -> planRippleDelete(instance, base, changes);
             case "timeline.trim" -> planTrim(instance, base, changes);
@@ -1474,9 +1474,15 @@ public final class OperationPlanner {
     private TimelineDocument planTransitionCreate(OperationInstance inst, TimelineDocument base,
             List<PlannedChange> changes) {
         var wipe = inst.parameters() instanceof OperationParameters.HorizontalWipeCreateParameters direction ? direction : null;
-        var params = wipe != null
-                ? new OperationParameters.TransitionCreateParameters(wipe.transitionId(), wipe.incomingClipId(), wipe.duration())
-                : (OperationParameters.TransitionCreateParameters) inst.parameters();
+        var vertical = inst.parameters() instanceof OperationParameters.VerticalWipeCreateParameters direction ? direction : null;
+        var params = switch (inst.parameters()) {
+            case OperationParameters.TransitionCreateParameters p -> p;
+            case OperationParameters.HorizontalWipeCreateParameters p ->
+                    new OperationParameters.TransitionCreateParameters(p.transitionId(), p.incomingClipId(), p.duration());
+            case OperationParameters.VerticalWipeCreateParameters p ->
+                    new OperationParameters.TransitionCreateParameters(p.transitionId(), p.incomingClipId(), p.duration());
+            default -> throw new PlanException(PlanErrorCode.INVALID_PLAN, "transition parameters required");
+        };
         List<TimelineClipId> scope = scopeOf(inst);
         if (scope.size() != 1) {
             throw new PlanException(PlanErrorCode.INVALID_PLAN, "transition requires exactly one outgoing target");
@@ -1484,7 +1490,10 @@ public final class OperationPlanner {
         TimelineClip outgoing = clipOf(base, scope.get(0));
         TimelineClip incoming = clipOf(base, TimelineClipId.of(params.incomingClipId()));
         boolean sameTrack = base.getTracks().stream().anyMatch(t -> t.clips().contains(outgoing) && t.clips().contains(incoming));
-        CanonicalTransition transition = wipe != null
+        CanonicalTransition transition = vertical != null
+                ? CanonicalTransition.verticalWipe(params.transitionId(), outgoing.getClipId().value(),
+                        incoming.getClipId().value(), params.duration(), vertical.direction())
+                : wipe != null
                 ? CanonicalTransition.horizontalWipe(params.transitionId(), outgoing.getClipId().value(),
                         incoming.getClipId().value(), params.duration(), wipe.direction())
                 : isAudioCrossfadeOperation(inst)
@@ -1502,9 +1511,12 @@ public final class OperationPlanner {
 
     private TimelineDocument planTransitionUpdate(OperationInstance inst, TimelineDocument base,
             List<PlannedChange> changes) {
-        var wipe = inst.parameters() instanceof OperationParameters.HorizontalWipeUpdateParameters direction ? direction : null;
-        var update = wipe == null ? (OperationParameters.TransitionUpdateParameters) inst.parameters() : null;
-        String transitionId = wipe == null ? update.transitionId() : wipe.transitionId();
+        String transitionId = switch (inst.parameters()) {
+            case OperationParameters.HorizontalWipeUpdateParameters p -> p.transitionId();
+            case OperationParameters.VerticalWipeUpdateParameters p -> p.transitionId();
+            case OperationParameters.TransitionUpdateParameters p -> p.transitionId();
+            default -> throw new PlanException(PlanErrorCode.INVALID_PLAN, "transition update parameters required");
+        };
         if (!(inst.target() instanceof OperationTarget.TransitionTarget target)
                 || !target.transitionId().equals(transitionId)) {
             throw new PlanException(PlanErrorCode.INVALID_PLAN, "Transition identity mismatch");
@@ -1516,9 +1528,16 @@ public final class OperationPlanner {
                 if (!matchesTransitionOperation(t, inst)) {
                     throw new PlanException(PlanErrorCode.INVALID_PLAN, "transition definition mismatch");
                 }
-                transitions.add(wipe == null ? t.withDuration(update.duration())
-                        : CanonicalTransition.horizontalWipe(transitionId, t.outgoingClipId(), t.incomingClipId(),
-                                wipe.duration().orElse(t.duration()), wipe.direction()));
+                transitions.add(switch (inst.parameters()) {
+                    case OperationParameters.HorizontalWipeUpdateParameters p ->
+                            CanonicalTransition.horizontalWipe(transitionId, t.outgoingClipId(), t.incomingClipId(),
+                                    p.duration().orElse(t.duration()), p.direction());
+                    case OperationParameters.VerticalWipeUpdateParameters p ->
+                            CanonicalTransition.verticalWipe(transitionId, t.outgoingClipId(), t.incomingClipId(),
+                                    p.duration().orElse(t.duration()), p.direction());
+                    case OperationParameters.TransitionUpdateParameters p -> t.withDuration(p.duration());
+                    default -> throw new PlanException(PlanErrorCode.INVALID_PLAN, "transition update parameters required");
+                });
                 found = true;
             } else {
                 transitions.add(t);
@@ -1578,7 +1597,9 @@ public final class OperationPlanner {
         return isAudioCrossfadeOperation(inst) ? transition.isAudioCrossfade()
                 : isWipeOperation(inst) ? transition.isWipeLeftToRight()
                 : inst.definitionId().value().startsWith("timeline.transition.horizontal-wipe.")
-                    ? transition.isHorizontalWipe() : transition.isCrossDissolve();
+                    ? transition.isHorizontalWipe()
+                : inst.definitionId().value().startsWith("timeline.transition.vertical-wipe.")
+                    ? transition.isVerticalWipe() : transition.isCrossDissolve();
     }
 
     private static TimelineDocument withTransitions(TimelineDocument base,

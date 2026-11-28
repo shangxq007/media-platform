@@ -387,20 +387,23 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     origin = start_exact - elapsed_exact
                     # An outgoing placement's end includes its source handle. Both participants
                     # use the incoming cut, expressed on the same output frame lattice.
-                    x = re.sub(r'\\bt\\b', 'T', str(px))
                     alpha = 'alpha(X,Y)'
                     for test, cut, length, direction in [('lt', origin, incoming, in_dir),
                             ('gte', origin + authored - outgoing, outgoing, out_dir)]:
                         if not length:
                             continue
-                        step = canvas_width / (length * output_rate)
-                        edge0 = -cut * canvas_width / length
+                        vertical = direction in ('T', 'B')
+                        extent = canvas_height if vertical else canvas_width
+                        coordinate = 'Y' if vertical else 'X'
+                        offset = re.sub(r'\\bt\\b', 'T', str(py if vertical else px))
+                        step = extent / (length * output_rate)
+                        edge0 = -cut * extent / length
                         denom = math.lcm(edge0.denominator, step.denominator)
                         edge = '(' + str(int(edge0 * denom)) + '+(N+' + str(first_frame)
                         edge += ')*' + str(int(step * denom)) + ')'
-                        center = '(X+0.5+(' + x + '))'
-                        if direction == 'R':
-                            center = '(' + str(canvas_width) + '-' + center + ')'
+                        center = '(' + coordinate + '+0.5+(' + offset + '))'
+                        if direction in ('R', 'B'):
+                            center = '(' + str(extent) + '-' + center + ')'
                         center += '*' + str(denom)
                         alpha += '*' + test + '(' + center + ',' + edge + ')'
                     clip = ff.ff_filter(clip, 'geq', r='r(X,Y)', g='g(X,Y)', b='b(X,Y)',
@@ -651,9 +654,19 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
     }
 
     private static String wipeDirectionSuffix(BmfCpuTranscodePlan.TimedInput input) {
-        boolean incomingRight = input.wipeDirection() == WipeDirection.RIGHT_TO_LEFT;
-        boolean outgoingRight = input.outgoingWipeDirection() == WipeDirection.RIGHT_TO_LEFT;
-        return !incomingRight && !outgoingRight ? "" : (incomingRight ? "|R" : "|L") + (outgoingRight ? "|R" : "|L");
+        String incoming = wipeDirectionToken(input.wipeDirection());
+        String outgoing = wipeDirectionToken(input.outgoingWipeDirection());
+        return incoming.equals("L") && outgoing.equals("L") ? "" : "|" + incoming + "|" + outgoing;
+    }
+
+    private static String wipeDirectionToken(WipeDirection direction) {
+        return switch (direction) {
+            case null -> "L";
+            case LEFT_TO_RIGHT -> "L";
+            case RIGHT_TO_LEFT -> "R";
+            case TOP_TO_BOTTOM -> "T";
+            case BOTTOM_TO_TOP -> "B";
+        };
     }
 
     static String seconds(MediaTime time) {

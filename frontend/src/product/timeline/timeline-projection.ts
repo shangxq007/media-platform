@@ -26,8 +26,15 @@ export const IDENTITY_VIDEO_EFFECT: ProjectedVideoEffect = {
   fadeInSeconds: 0, fadeOutSeconds: 0, enabled: true,
 }
 
-export type WipeDirection = Extract<import('../../contracts/semantic-batch.generated').SemanticStep,
+export type HorizontalWipeDirection = Extract<import('../../contracts/semantic-batch.generated').SemanticStep,
   { definitionId: 'timeline.transition.horizontal-wipe.create' }>['parameters']['direction']
+export type VerticalWipeDirection = Extract<import('../../contracts/semantic-batch.generated').SemanticStep,
+  { definitionId: 'timeline.transition.vertical-wipe.create' }>['parameters']['direction']
+export type WipeDirection = HorizontalWipeDirection | VerticalWipeDirection
+
+export function isVerticalWipeDirection(value: unknown): value is VerticalWipeDirection {
+  return value === 'TOP_TO_BOTTOM' || value === 'BOTTOM_TO_TOP'
+}
 
 export interface ProjectedTransition {
   readonly outgoingHandle?: boolean
@@ -484,11 +491,13 @@ export function projectTimeline(document: unknown): TimelineProjection {
     const audioCrossfade = t.transitionDefinitionId === 'audio.crossfade'
     const parameters = object(t.parameters, 'transition parameters')
     const directionalWipe = t.transitionDefinitionId === 'video.horizontal-wipe'
+    const verticalWipe = t.transitionDefinitionId === 'video.vertical-wipe'
     const legacyWipe = t.transitionDefinitionId === 'video.wipe-left-to-right'
     const direction = legacyWipe ? 'LEFT_TO_RIGHT' : parameters.direction
-    const wipeDirection: WipeDirection | null = (legacyWipe || directionalWipe) && (direction === 'LEFT_TO_RIGHT' || direction === 'RIGHT_TO_LEFT') ? direction : null
+    const wipeDirection: WipeDirection | null = verticalWipe && isVerticalWipeDirection(direction) ? direction
+      : (legacyWipe || directionalWipe) && (direction === 'LEFT_TO_RIGHT' || direction === 'RIGHT_TO_LEFT') ? direction : null
     const supported = audioCrossfade ? t.mediaType === 'AUDIO' && outgoingHandle
-      : legacyWipe || directionalWipe ? !!wipeDirection && t.mediaType === 'VIDEO' && outgoingHandle
+      : legacyWipe || directionalWipe || verticalWipe ? !!wipeDirection && t.mediaType === 'VIDEO' && outgoingHandle
         && Object.keys(parameters).length === (legacyWipe ? 1 : 2)
       : t.transitionDefinitionId === 'video.cross-dissolve' && t.mediaType === 'VIDEO'
         && (outgoingHandle || (t.alignment === 'START_AT_INCOMING' && t.temporalPolicy === 'OVERLAP_TIMELINE'))
