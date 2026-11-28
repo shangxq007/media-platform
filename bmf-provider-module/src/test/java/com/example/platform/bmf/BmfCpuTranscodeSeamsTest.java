@@ -221,9 +221,13 @@ class BmfCpuTranscodeSeamsTest {
                 SandboxRuntimeCapabilities.unavailable("test"));
         var context = runtimeContext(TASK_ID);
         String placement = ",0,2,1,0,0,0,0,1,1,0,0,1,0,1,1,0;1;1;0;0;0;0;0.5;3;1;";
-        String valid = "wipe=0|2/1|1/2|1/1";
-        for (String token : List.of(valid, "wipe=0|2/1|0|1/1", "wipe=0|2/1|1/2|1/0",
-                "wipe=0|2/1|1/2|2/1", "wipe=0|2/1|1/2|1/1:other=1")) {
+        var valid = List.of("wipe=0|2/1|1/2|3/1|1/1|0", "wipe=0|2/1|1/2|3/1|0|1/1",
+                "wipe=0|2/1|1/2|3/1|1/1|1/1");
+        var tokens = new java.util.ArrayList<>(valid);
+        tokens.addAll(List.of("wipe=0|2/1|0|3/1|1/1|0", "wipe=0|2/1|1/2|3/1|1/0|0",
+                "wipe=0|2/1|1/2|3/1|2/1|0", "wipe=0|2/1|1/2|3/1|1/1|1/1:other=1",
+                "wipe=0|2/1|1/2|3/1|0|0", "wipe=0|2/1|1/2|3/1|1/1|9/4"));
+        for (String token : tokens) {
             for (String kind : List.of("V", "A")) {
                 var invocation = ProcessInvocationSpec.of(python.toString(),
                         List.of("-s", "-c", BmfCpuRuntimeAdapter.MULTITRACK_GRAPH_PROGRAM, "1",
@@ -232,7 +236,7 @@ class BmfCpuTranscodeSeamsTest {
                 var command = new ExecutionCommand(TASK_ID, context.providerBindingPin(),
                         context.platformExecutionAttemptId(), context.platformOwnershipGeneration(), 0, invocation);
                 assertThat(resolver.resolve(command, List.of())).isInstanceOfSatisfying(SandboxResolution.Rejected.class,
-                        rejection -> assertThat(rejection.failure().message()).contains(kind.equals("V") && token.equals(valid)
+                        rejection -> assertThat(rejection.failure().message()).contains(kind.equals("V") && valid.contains(token)
                                 ? "input count does not match the materialized inputs" : "placement is invalid"));
             }
         }

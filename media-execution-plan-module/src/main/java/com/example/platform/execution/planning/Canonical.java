@@ -268,6 +268,7 @@ public final class Canonical {
                             + "|" + framed(dissolve.outgoingClipId()) + "|" + framed(dissolve.incomingClipId())
                             + "|" + framed(dissolve.duration().toString())
                             + (dissolve.wipeLeftToRight() ? "|wipe-left-to-right" : "")).orElse("")
+                    + (timed.outgoingWipeDuration().ticks() > 0 ? "|outgoing-wipe|" + framed(timed.outgoingWipeDuration().toString()) : "")
                     + timed.opacityKeys().map(k -> "|opacity|" + framed(k.firstTime().toString()) + "|" + k.firstValue()
                             + "|" + framed(k.lastTime().toString()) + "|" + k.lastValue()).orElse("")
                     + timed.positionKeys().map(p -> "|position|" + framed(p.canonicalSamples())).orElse("")

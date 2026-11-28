@@ -354,8 +354,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 clip = ff.ff_filter(clip, 'tpad', stop='1', stop_mode='clone')
                 fx = placement[16].split(';')
                 wipe = fx.pop()[5:].split('|') if fx[-1].startswith('wipe=') else None
-                if wipe:
-                    fx[9] = '0'  # The wipe is a geometric mask, not a dissolve.
+                if wipe and Fraction(wipe[4]):
+                    fx[9] = '0'  # An incoming wipe masks authored alpha, rather than ramping it.
                 # Evaluate using timestamps relative to the authored clip, then place on output.
                 clip = ff.setpts(clip, 'PTS-STARTPTS+' + fx[7] + '/TB')
                 clip, px, py = transformed(clip, placement, fx, animated_scale)
@@ -381,18 +381,24 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     if len(placement) > 17 and placement[17]:
                         clip, px, py = position_layer(clip, placement[17], start, fx[7])
                 if wipe:
-                    start_exact, _, elapsed_exact, length = map(Fraction, wipe)
-                    cut = start_exact - elapsed_exact
-                    step = canvas_width / (length * output_rate)
-                    edge0 = (Fraction(first_frame) / output_rate - cut) * canvas_width / length
-                    denom = math.lcm(edge0.denominator, step.denominator)
-                    edge = '(' + str(int(edge0 * denom)) + '+N*' + str(int(step * denom)) + ')'
-                    # Position has already been resolved. Test the pixel center in output
-                    # canvas coordinates, not a translated or normalized source coordinate.
+                    start_exact, _, elapsed_exact, authored, incoming, outgoing = map(Fraction, wipe)
+                    origin = start_exact - elapsed_exact
+                    # An outgoing placement's end includes its source handle. Both participants
+                    # use the incoming cut, expressed on the same output frame lattice.
                     x = re.sub(r'\\bt\\b', 'T', str(px))
-                    left = '(X+0.5+(' + x + '))*' + str(denom)
+                    alpha = 'alpha(X,Y)'
+                    for test, cut, length in [('lt', origin, incoming), ('gte', origin + authored - outgoing, outgoing)]:
+                        if not length:
+                            continue
+                        step = canvas_width / (length * output_rate)
+                        edge0 = -cut * canvas_width / length
+                        denom = math.lcm(edge0.denominator, step.denominator)
+                        edge = '(' + str(int(edge0 * denom)) + '+(N+' + str(first_frame)
+                        edge += ')*' + str(int(step * denom)) + ')'
+                        center = '(X+0.5+(' + x + '))*' + str(denom)
+                        alpha += '*' + test + '(' + center + ',' + edge + ')'
                     clip = ff.ff_filter(clip, 'geq', r='r(X,Y)', g='g(X,Y)', b='b(X,Y)',
-                            a='alpha(X,Y)*lt(' + left + ',' + edge + ')', interpolation='nearest')
+                            a=alpha, interpolation='nearest')
                 canvas = ff.overlay(canvas, clip, x=str(px), y=str(py), enable=visible, format='rgb')
 
             def still_at_output_rate(path):
@@ -518,8 +524,11 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 + seconds(input.elapsed()) + ";" + seconds(input.authoredDuration()) + ";"
                 + seconds(input.dissolveDuration()) + input.opacityKeys().map(k -> ";" + k.firstTime().toString()
                         + ";" + k.firstValue() + ";" + k.lastTime().subtract(k.firstTime()).toString() + ";" + k.lastValue()).orElse("")
-                + (input.wipeLeftToRight() ? ";wipe=" + input.start() + "|" + input.end()
-                    + "|" + input.elapsed() + "|" + input.dissolveDuration() : "");
+                + (input.wipeLeftToRight() || input.outgoingWipeDuration().ticks() > 0
+                    ? ";wipe=" + input.start() + "|" + input.end() + "|" + input.elapsed()
+                        + "|" + input.authoredDuration()
+                        + "|" + (input.wipeLeftToRight() ? input.dissolveDuration() : MediaTime.ZERO)
+                        + "|" + input.outgoingWipeDuration() : "");
     }
 
     private final Path python;

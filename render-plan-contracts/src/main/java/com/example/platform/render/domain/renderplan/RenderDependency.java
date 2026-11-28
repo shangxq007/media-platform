@@ -254,8 +254,19 @@ public sealed interface RenderDependency permits
                            com.example.platform.shared.time.MediaTime authoredEnd,
                            java.util.Optional<Dissolve> dissolve, java.util.Optional<OpacityRamp> opacityKeys,
                            Optional<PositionRamp> positionKeys, Optional<ScaleRamp> scaleKeys, Optional<GainRamp> gainKeys,
-                           AudioFades fades)
+                           AudioFades fades, MediaTime outgoingWipeDuration)
             implements RenderDependency {
+        public TimedTrackInput(MediaTime start, MediaTime end, int layer, boolean audio,
+                com.example.platform.audio.domain.mix.AudioGain gain,
+                com.example.platform.audio.domain.mix.AudioMute mute,
+                com.example.platform.audio.domain.mix.StereoBalance balance,
+                com.example.platform.timeline.semantics.effect.VideoTransform transform, VideoEffectSpec effect,
+                MediaTime authoredStart, MediaTime authoredEnd, Optional<Dissolve> dissolve, Optional<OpacityRamp> opacityKeys,
+                Optional<PositionRamp> positionKeys, Optional<ScaleRamp> scaleKeys, Optional<GainRamp> gainKeys, AudioFades fades) {
+            this(start, end, layer, audio, gain, mute, balance, transform, effect, authoredStart, authoredEnd,
+                    dissolve, opacityKeys, positionKeys, scaleKeys, gainKeys, fades, MediaTime.ZERO);
+        }
+
         public TimedTrackInput(MediaTime start, MediaTime end, int layer, boolean audio,
                 com.example.platform.audio.domain.mix.AudioGain gain,
                 com.example.platform.audio.domain.mix.AudioMute mute,
@@ -371,7 +382,13 @@ public sealed interface RenderDependency permits
                     || layer < 0 || (audio && dissolve.isPresent())) {
                 throw new IllegalArgumentException("Invalid track placement or dissolve");
             }
-            if (dissolve.isPresent() && authoredStart.add(dissolve.get().duration()).isGreaterThan(authoredEnd)) {
+            java.util.Objects.requireNonNull(outgoingWipeDuration, "outgoingWipeDuration");
+            if (outgoingWipeDuration.ticks() < 0 || (outgoingWipeDuration.ticks() > 0
+                    && (audio || !authoredStart.isLessThan(authoredEnd.subtract(outgoingWipeDuration))))) {
+                throw new IllegalArgumentException("A wipe requires a video source handle after the authored cut");
+            }
+            if (dissolve.isPresent() && authoredStart.add(dissolve.get().duration())
+                    .isGreaterThan(authoredEnd.subtract(outgoingWipeDuration))) {
                 throw new IllegalArgumentException("Dissolve extends beyond the authored clip");
             }
         }
@@ -403,11 +420,21 @@ public sealed interface RenderDependency permits
                 VideoEffectSpec effect, com.example.platform.shared.time.MediaTime authoredStart,
                 com.example.platform.shared.time.MediaTime authoredEnd, Optional<Dissolve> dissolve,
                 Optional<OpacityRamp> opacityKeys, Optional<PositionRamp> positionKeys, Optional<ScaleRamp> scaleKeys) {
+            return video(start, end, layer, transform, effect, authoredStart, authoredEnd, dissolve,
+                    opacityKeys, positionKeys, scaleKeys, MediaTime.ZERO);
+        }
+
+        public static TimedTrackInput video(MediaTime start, MediaTime end, int layer,
+                com.example.platform.timeline.semantics.effect.VideoTransform transform, VideoEffectSpec effect,
+                MediaTime authoredStart, MediaTime authoredEnd, Optional<Dissolve> dissolve,
+                Optional<OpacityRamp> opacityKeys, Optional<PositionRamp> positionKeys, Optional<ScaleRamp> scaleKeys,
+                MediaTime outgoingWipeDuration) {
             return new TimedTrackInput(start, end, layer, false,
                     com.example.platform.audio.domain.mix.AudioGain.defaultGain(),
                     com.example.platform.audio.domain.mix.AudioMute.defaultMute(),
                     com.example.platform.audio.domain.mix.StereoBalance.neutral(),
-                    transform, effect, authoredStart, authoredEnd, dissolve, opacityKeys, positionKeys, scaleKeys);
+                    transform, effect, authoredStart, authoredEnd, dissolve, opacityKeys, positionKeys, scaleKeys,
+                    Optional.empty(), AudioFades.NONE, outgoingWipeDuration);
         }
 
         public VideoPlacement placement() {
@@ -468,6 +495,7 @@ public sealed interface RenderDependency permits
                             + ":" + d.outgoingClipId().length() + ":" + d.outgoingClipId()
                             + ":" + d.incomingClipId().length() + ":" + d.incomingClipId()
                             + ":" + d.duration()).orElse("")
+                    + (outgoingWipeDuration.ticks() > 0 ? ":outgoing-wipe:" + outgoingWipeDuration : "")
                     + opacityKeys.map(k -> ":opacity:" + k.firstTime() + ":" + k.firstValue() + ":" + k.lastTime() + ":" + k.lastValue()).orElse("")
                     + positionKeys.map(p -> ":position:" + p.canonicalSamples()).orElse("")
                     + scaleKeys.map(k -> ":scale:" + k.canonicalSamples()).orElse("")

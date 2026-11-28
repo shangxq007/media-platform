@@ -612,6 +612,9 @@ public final class PhysicalExecutionPlanCanonicalCodec {
             }
             timed.opacityKeys().ifPresent(k -> writer.field("firstTime", k.firstTime().toString()).field("firstValue", Double.toString(k.firstValue()))
                     .field("lastTime", k.lastTime().toString()).field("lastValue", Double.toString(k.lastValue())));
+            if (timed.outgoingWipeDuration().ticks() > 0) {
+                writer.field("outgoingWipeDuration", timed.outgoingWipeDuration().toString());
+            }
             return writer.build();
         }
         throw new UnsupportedPersistedConstructException(
@@ -677,8 +680,10 @@ public final class PhysicalExecutionPlanCanonicalCodec {
         var gains = samples.isEmpty() ? Optional.<RenderDependency.GainRamp>empty()
                 : Optional.of(RenderDependency.GainRamp.parseSamples(samples));
         var animation = timedAutomation(reader, variant);
+        var outgoingWipe = reader.hasRemaining() ? MediaTime.parse(reader.field("outgoingWipeDuration")) : MediaTime.ZERO;
         return new RenderDependency.TimedTrackInput(start, end, layer, audio, gain, mute, balance, transform,
-                effect, authoredStart, authoredEnd, dissolve, animation.opacity(), animation.positions(), animation.scales(), gains, fades);
+                effect, authoredStart, authoredEnd, dissolve, animation.opacity(), animation.positions(), animation.scales(), gains, fades,
+                outgoingWipe);
     }
 
     private static TimedAutomation timedAutomation(FrameReader reader, String variant) {

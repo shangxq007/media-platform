@@ -132,6 +132,8 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                         com.example.platform.timeline.canonicalmodel.CanonicalTransition::incomingClipId,
                         t -> new RenderDependency.Dissolve(t.transitionId(), t.outgoingClipId(),
                                 t.incomingClipId(), t.duration(), t.isWipeLeftToRight())));
+        var outgoingWipes = revision.transitions().stream().filter(t -> t.isWipeLeftToRight()).collect(
+                java.util.stream.Collectors.toMap(t -> t.outgoingClipId(), t -> t.duration()));
         boolean hasBasicEffects = clips.stream().anyMatch(clip -> clip.effect().enabled() && !clip.effect().identity());
         boolean hasTransform = clips.stream().anyMatch(clip -> !clip.transform().equals(
                 com.example.platform.timeline.semantics.effect.VideoTransform.IDENTITY));
@@ -465,7 +467,8 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                                                 clip.timelineRange().start(), clip.timelineRange().end(),
                                                 Optional.ofNullable(dissolvesByIncoming.get(clip.clipId())), revision.opacity(clip.clipId()).map(k ->
                                                         new RenderDependency.OpacityRamp(k.firstTime(), k.firstValue(), k.lastTime(), k.lastValue())),
-                                                revision.position(clip.clipId()).map(RenderDependency.PositionRamp::new), revision.scale(clip.clipId()).map(RenderDependency.ScaleRamp::new))));
+                                                revision.position(clip.clipId()).map(RenderDependency.PositionRamp::new), revision.scale(clip.clipId()).map(RenderDependency.ScaleRamp::new),
+                                                outgoingWipes.getOrDefault(clip.clipId(), MediaTime.ZERO))));
                                 RenderNodeId embedded = getEntry(embeddedAudioKeys, embeddedAudioValues, clip.clipId());
                                 if (embedded != null) {
                                     edges.add(new RenderDependencyEdge(embedded, compositeId,

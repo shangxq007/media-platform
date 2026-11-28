@@ -47,6 +47,20 @@ export function wipeEdge(width: number, time: Rational, cut: Rational, duration:
   return Number((2n * numerator + denominator - 1n) / (2n * denominator))
 }
 
+/** Complementary canvas regions. The authored alpha of each clip is composited over the lower tracks. */
+export function wipeRegionsAt(projection: TimelineProjection, time: Rational, width: number) {
+  const regions: Partial<Record<string, { x: number; width: number }>> = Object.create(null)
+  for (const transition of projection.transitions) {
+    if (!transition.wipeLeftToRight) continue
+    const incoming = projection.clips.find(clip => clip.clipId === transition.incomingClipId)
+    if (!incoming || compare(time, incoming.start) < 0 || compare(time, add(incoming.start, transition.duration)) >= 0) continue
+    const edge = wipeEdge(width, time, incoming.start, transition.duration)
+    regions[transition.incomingClipId] = { x: 0, width: edge }
+    regions[transition.outgoingClipId] = { x: edge, width: width - edge }
+  }
+  return regions
+}
+
 /** The topmost video clip covering a Timeline time, or null for a video gap. */
 export function activeClipAt(projection: TimelineProjection, timelineTime: Rational): ProjectedClip | null {
   return activeClipsAt(projection, timelineTime).length ? activeClipsAt(projection, timelineTime)[activeClipsAt(projection, timelineTime).length - 1] : null

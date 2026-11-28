@@ -399,21 +399,25 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
 
     private static boolean validWipeTiming(String token, String placedStart, String placedEnd, String[] fx) {
         String time = "(?:0|[0-9]{1,19}/[1-9][0-9]{0,18})";
-        if (token.length() > 170 || !token.matches("wipe=" + time + "(?:\\|" + time + "){3}")) return false;
+        if (token.length() > 250 || !token.matches("wipe=" + time + "(?:\\|" + time + "){5}")) return false;
         try {
             var fields = token.substring(5).split("\\|");
             var start = com.example.platform.shared.time.MediaTime.parse(fields[0]);
             var end = com.example.platform.shared.time.MediaTime.parse(fields[1]);
             var elapsed = com.example.platform.shared.time.MediaTime.parse(fields[2]);
-            var length = com.example.platform.shared.time.MediaTime.parse(fields[3]);
-            var authored = new BigDecimal(fx[8]);
-            return start.isLessThan(end) && length.ticks() > 0
+            var authored = com.example.platform.shared.time.MediaTime.parse(fields[3]);
+            var incoming = com.example.platform.shared.time.MediaTime.parse(fields[4]);
+            var outgoing = com.example.platform.shared.time.MediaTime.parse(fields[5]);
+            return start.isLessThan(end) && (incoming.ticks() > 0 || outgoing.ticks() > 0)
                     && BmfCpuRuntimeAdapter.seconds(start).equals(placedStart)
                     && BmfCpuRuntimeAdapter.seconds(end).equals(placedEnd)
                     && BmfCpuRuntimeAdapter.seconds(elapsed).equals(fx[7])
-                    && BmfCpuRuntimeAdapter.seconds(length).equals(fx[9])
-                    && new BigDecimal(fx[9]).compareTo(authored) <= 0
-                    && new BigDecimal(BmfCpuRuntimeAdapter.seconds(elapsed.add(end.subtract(start)))).compareTo(authored) <= 0;
+                    && BmfCpuRuntimeAdapter.seconds(authored).equals(fx[8])
+                    && (incoming.ticks() == 0 || BmfCpuRuntimeAdapter.seconds(incoming).equals(fx[9]))
+                    && outgoing.isLessThan(authored) && incoming.add(outgoing).isLessThanOrEqualTo(authored)
+                    && (incoming.ticks() > 0 || new BigDecimal(fx[9]).compareTo(
+                            new BigDecimal(BmfCpuRuntimeAdapter.seconds(authored.subtract(outgoing)))) <= 0)
+                    && elapsed.add(end.subtract(start)).isLessThanOrEqualTo(authored);
         } catch (IllegalArgumentException | ArithmeticException invalid) {
             return false;
         }

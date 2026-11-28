@@ -56,7 +56,7 @@ public record BmfCpuTranscodePlan(
                              Optional<RenderDependency.PositionRamp> positionKeys,
                              Optional<RenderDependency.ScaleRamp> scaleKeys,
                              Optional<RenderDependency.GainRamp> gainKeys, RenderDependency.AudioFades fades,
-                             boolean wipeLeftToRight) {
+                             boolean wipeLeftToRight, MediaTime outgoingWipeDuration) {
         public TimedInput(ExecutionInputId inputId, MediaTime start, MediaTime end, int layer, boolean audio,
                           double gain, boolean mute, double balance, VideoPlacement transform,
                           com.example.platform.render.domain.renderplan.VideoEffectSpec effect,
@@ -65,7 +65,7 @@ public record BmfCpuTranscodePlan(
                           Optional<RenderDependency.ScaleRamp> scaleKeys, Optional<RenderDependency.GainRamp> gainKeys,
                           RenderDependency.AudioFades fades) {
             this(inputId, start, end, layer, audio, gain, mute, balance, transform, effect, elapsed, authoredDuration,
-                    dissolveDuration, opacityKeys, positionKeys, scaleKeys, gainKeys, fades, false);
+                    dissolveDuration, opacityKeys, positionKeys, scaleKeys, gainKeys, fades, false, MediaTime.ZERO);
         }
 
         public TimedInput(ExecutionInputId inputId, MediaTime start, MediaTime end, int layer, boolean audio,
@@ -148,8 +148,13 @@ public record BmfCpuTranscodePlan(
             if (wipeLeftToRight && (audio || dissolveDuration.ticks() <= 0)) {
                 throw new IllegalArgumentException("A wipe requires a positive video transition duration");
             }
+            Objects.requireNonNull(outgoingWipeDuration, "outgoingWipeDuration");
+            if (outgoingWipeDuration.ticks() < 0 || (outgoingWipeDuration.ticks() > 0
+                    && (audio || !outgoingWipeDuration.isLessThan(authoredDuration)))) {
+                throw new IllegalArgumentException("Invalid outgoing wipe handle");
+            }
             if (elapsed.ticks() < 0 || dissolveDuration.ticks() < 0
-                    || dissolveDuration.isGreaterThan(authoredDuration)
+                    || dissolveDuration.isGreaterThan(authoredDuration.subtract(outgoingWipeDuration))
                     || elapsed.add(end.subtract(start)).isGreaterThan(authoredDuration)) {
                 throw new IllegalArgumentException("Invalid authored composition phase");
             }

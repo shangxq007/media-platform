@@ -7,7 +7,7 @@ import { Button } from '../../components/design-system'
 import { FormalRenderAPI } from '../../api/formal-render'
 import { assetGateway } from '../../api/app/asset.gateway'
 import { parseRational, add, compare, subtract, toSeconds, formatRational, ZERO, type Rational } from './trim'
-import { activeClipsAt, audioCrossfadePlacement, audioFadeEnvelope, decimalCursor, clockCursor, scaleAt, sourceTimeAt, timelineDuration, transitionForIncoming, wipeEdge } from './timeline-preview'
+import { activeClipsAt, audioCrossfadePlacement, audioFadeEnvelope, decimalCursor, clockCursor, scaleAt, sourceTimeAt, timelineDuration, transitionForIncoming, wipeRegionsAt } from './timeline-preview'
 import { audioRouteFor, projectSnapshotJson, type ProjectedAudioFades, type ProjectedVideoEffect, type ProjectedClip, type ProjectedTransition, type ScaleKey, type TimelineProjection } from './timeline-projection'
 import { projectId as validateProjectId } from './types'
 
@@ -440,6 +440,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
       projection = { ...projection, transitions }
     }
     const clips = projection ? activeClipsAt(projection, time) : []
+    const wipeRegions = projection ? wipeRegionsAt(projection, time, width) : null
     const top = clips.length ? clips[clips.length - 1] : null
     if (host.current) host.current.dataset.activeClip = top?.clipId ?? ''
     const activeIds = new Set(clips.map(clip => clip.clipId))
@@ -511,9 +512,10 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
         sample = surface
       }
       context.save()
-      if (transition?.wipeLeftToRight) {
+      const region = wipeRegions?.[clip.clipId]
+      if (region) {
         context.beginPath()
-        context.rect(0, 0, wipeEdge(target.width, time, clip.start, transition.duration), target.height)
+        context.rect(region.x, 0, region.width, target.height)
         context.clip()
       }
       const override = transient.current

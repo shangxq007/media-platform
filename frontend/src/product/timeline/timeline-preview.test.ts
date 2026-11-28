@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeClipAt, audioCrossfadePlacement, audioFadeEnvelope, clampTimelineTime, sourceTimeAt, timelineDuration, clockCursor, decimalCursor, scaleAt, wipeEdge } from './timeline-preview'
+import { activeClipAt, audioCrossfadePlacement, audioFadeEnvelope, clampTimelineTime, sourceTimeAt, timelineDuration, clockCursor, decimalCursor, scaleAt, wipeEdge, wipeRegionsAt } from './timeline-preview'
 import { decorationVisible, type SubtitleCue } from './subtitle-cues'
 import { projectTimeline } from './timeline-projection'
 import { compare, formatRational, parseRational } from './trim'
@@ -17,6 +17,17 @@ describe('timeline media preview time mapping', () => {
       .toEqual([0, 0, 80, 160, 240, 320])
     expect(wipeEdge(3, t('1/2'), t('0'), t('1'))).toBe(1)
     expect(wipeEdge(3, t('36028797018963969/72057594037927936'), t('0'), t('1'))).toBe(2)
+  })
+  it('clips both participants at the same edge throughout the half-open wipe', () => {
+    const wiping = { ...projection, transitions: [{ transitionId: 'wipe', outgoingClipId: 'a',
+      incomingClipId: 'b', duration: t('1/1'), outgoingHandle: true, wipeLeftToRight: true as const }] }
+    for (const [time, edge] of [['3/1', 0], ['7/2', 160], ['95/24', 307]] as const) {
+      const regions = wipeRegionsAt(wiping, t(time), 320)
+      expect(regions.a).toEqual({ x: edge, width: 320 - edge })
+      expect(regions.b).toEqual({ x: 0, width: edge })
+    }
+    expect(Object.keys(wipeRegionsAt(wiping, t('71/24'), 320))).toHaveLength(0)
+    expect(Object.keys(wipeRegionsAt(wiping, t('4/1'), 320))).toHaveLength(0)
   })
   it('selects clips and gaps by Timeline time', () => {
     expect(activeClipAt(projection, t('1/2'))?.clipId).toBe('a')
