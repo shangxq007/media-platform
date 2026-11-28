@@ -62,7 +62,7 @@ export function DissolveEdit({ tracks, transitions, onPreview, audio = false, ..
       disabled={!!saved} onChange={e => { setKind(e.target.value === 'wipe' ? 'wipe' : 'dissolve'); setInput(null) }}>
       <option value="dissolve">Cross-dissolve</option><option value="wipe">Horizontal wipe</option>
     </select></label>}
-    {cut && wipe && <label>Wipe direction <select value={direction} disabled={remove}
+    {cut && wipe && <label>Wipe direction <select aria-label="Wipe direction" value={direction} disabled={remove}
       onChange={e => setInput({ scope, duration: value, remove: false, direction: e.target.value === 'RIGHT_TO_LEFT' ? 'RIGHT_TO_LEFT' : 'LEFT_TO_RIGHT' })}>
       {Object.entries(directionLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select></label>}
