@@ -1,6 +1,5 @@
 package com.example.platform.render.domain.renderplan;
 
-import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
 import com.example.platform.audio.domain.mix.AudioMixInput;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.semantics.effect.ClipAudioFades;
@@ -92,9 +91,12 @@ public sealed interface RenderDependency permits
             return "TIMED_COMPOSITE_INPUT:" + start + ":" + end;
         }
     }
+    /** Output-space orientation carried to a render provider for a paired wipe mask. */
+    enum WipeDirection { LEFT_TO_RIGHT, RIGHT_TO_LEFT }
+
     /** An incoming layer's authored linear transition and its explicit outgoing clip. */
     record Dissolve(String transitionId, String outgoingClipId, String incomingClipId,
-                    com.example.platform.shared.time.MediaTime duration, HorizontalWipeDirection wipeDirection) {
+                    com.example.platform.shared.time.MediaTime duration, WipeDirection wipeDirection) {
         public Dissolve(String transitionId, String outgoingClipId, String incomingClipId,
                         com.example.platform.shared.time.MediaTime duration) {
             this(transitionId, outgoingClipId, incomingClipId, duration, null);
@@ -255,7 +257,7 @@ public sealed interface RenderDependency permits
                            com.example.platform.shared.time.MediaTime authoredEnd,
                            java.util.Optional<Dissolve> dissolve, java.util.Optional<OpacityRamp> opacityKeys,
                            Optional<PositionRamp> positionKeys, Optional<ScaleRamp> scaleKeys, Optional<GainRamp> gainKeys,
-                           AudioFades fades, MediaTime outgoingWipeDuration, HorizontalWipeDirection outgoingWipeDirection)
+                           AudioFades fades, MediaTime outgoingWipeDuration, WipeDirection outgoingWipeDirection)
             implements RenderDependency {
         public TimedTrackInput(MediaTime start, MediaTime end, int layer, boolean audio,
                 com.example.platform.audio.domain.mix.AudioGain gain,
@@ -265,7 +267,7 @@ public sealed interface RenderDependency permits
                 MediaTime authoredStart, MediaTime authoredEnd, Optional<Dissolve> dissolve, Optional<OpacityRamp> opacityKeys,
                 Optional<PositionRamp> positionKeys, Optional<ScaleRamp> scaleKeys, Optional<GainRamp> gainKeys, AudioFades fades) {
             this(start, end, layer, audio, gain, mute, balance, transform, effect, authoredStart, authoredEnd,
-                    dissolve, opacityKeys, positionKeys, scaleKeys, gainKeys, fades, MediaTime.ZERO, HorizontalWipeDirection.LEFT_TO_RIGHT);
+                    dissolve, opacityKeys, positionKeys, scaleKeys, gainKeys, fades, MediaTime.ZERO, WipeDirection.LEFT_TO_RIGHT);
         }
 
         public TimedTrackInput(MediaTime start, MediaTime end, int layer, boolean audio,
@@ -385,7 +387,7 @@ public sealed interface RenderDependency permits
             }
             java.util.Objects.requireNonNull(outgoingWipeDuration, "outgoingWipeDuration");
             java.util.Objects.requireNonNull(outgoingWipeDirection, "outgoingWipeDirection");
-            if (outgoingWipeDuration.ticks() == 0 && outgoingWipeDirection == HorizontalWipeDirection.RIGHT_TO_LEFT) {
+            if (outgoingWipeDuration.ticks() == 0 && outgoingWipeDirection == WipeDirection.RIGHT_TO_LEFT) {
                 throw new IllegalArgumentException("An outgoing wipe direction requires a wipe handle");
             }
             if (outgoingWipeDuration.ticks() < 0 || (outgoingWipeDuration.ticks() > 0
@@ -426,14 +428,14 @@ public sealed interface RenderDependency permits
                 com.example.platform.shared.time.MediaTime authoredEnd, Optional<Dissolve> dissolve,
                 Optional<OpacityRamp> opacityKeys, Optional<PositionRamp> positionKeys, Optional<ScaleRamp> scaleKeys) {
             return video(start, end, layer, transform, effect, authoredStart, authoredEnd, dissolve,
-                    opacityKeys, positionKeys, scaleKeys, MediaTime.ZERO, HorizontalWipeDirection.LEFT_TO_RIGHT);
+                    opacityKeys, positionKeys, scaleKeys, MediaTime.ZERO, WipeDirection.LEFT_TO_RIGHT);
         }
 
         public static TimedTrackInput video(MediaTime start, MediaTime end, int layer,
                 com.example.platform.timeline.semantics.effect.VideoTransform transform, VideoEffectSpec effect,
                 MediaTime authoredStart, MediaTime authoredEnd, Optional<Dissolve> dissolve,
                 Optional<OpacityRamp> opacityKeys, Optional<PositionRamp> positionKeys, Optional<ScaleRamp> scaleKeys,
-                MediaTime outgoingWipeDuration, HorizontalWipeDirection outgoingWipeDirection) {
+                MediaTime outgoingWipeDuration, WipeDirection outgoingWipeDirection) {
             return new TimedTrackInput(start, end, layer, false,
                     com.example.platform.audio.domain.mix.AudioGain.defaultGain(),
                     com.example.platform.audio.domain.mix.AudioMute.defaultMute(),

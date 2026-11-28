@@ -1,6 +1,6 @@
 package com.example.platform.bmf;
 
-import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
+import com.example.platform.render.domain.renderplan.RenderDependency.WipeDirection;
 import com.example.platform.render.domain.renderplan.RenderDependency;
 import com.example.platform.execution.domain.ExecutionInputId;
 import com.example.platform.shared.time.MediaTime;
@@ -651,8 +651,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
     }
 
     private static String wipeDirectionSuffix(BmfCpuTranscodePlan.TimedInput input) {
-        boolean incomingRight = input.wipeDirection() == HorizontalWipeDirection.RIGHT_TO_LEFT;
-        boolean outgoingRight = input.outgoingWipeDirection() == HorizontalWipeDirection.RIGHT_TO_LEFT;
+        boolean incomingRight = input.wipeDirection() == WipeDirection.RIGHT_TO_LEFT;
+        boolean outgoingRight = input.outgoingWipeDirection() == WipeDirection.RIGHT_TO_LEFT;
         return !incomingRight && !outgoingRight ? "" : (incomingRight ? "|R" : "|L") + (outgoingRight ? "|R" : "|L");
     }
 

@@ -43,6 +43,14 @@ import java.util.Optional;
  */
 public final class DefaultRenderMaterializer implements RenderMaterializer {
 
+    private static RenderDependency.WipeDirection renderWipeDirection(HorizontalWipeDirection direction) {
+        if (direction == null) return null;
+        return switch (direction) {
+            case LEFT_TO_RIGHT -> RenderDependency.WipeDirection.LEFT_TO_RIGHT;
+            case RIGHT_TO_LEFT -> RenderDependency.WipeDirection.RIGHT_TO_LEFT;
+        };
+    }
+
     private static final RenderPlanCanonicalCodec CODEC = RenderPlanFingerprintCalculator.codec();
 
     /** Synthetic mix input for audio edges that have no authored AudioMixInput (mix node internals). */
@@ -132,7 +140,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                 java.util.stream.Collectors.toMap(
                         com.example.platform.timeline.canonicalmodel.CanonicalTransition::incomingClipId,
                         t -> new RenderDependency.Dissolve(t.transitionId(), t.outgoingClipId(),
-                                t.incomingClipId(), t.duration(), t.wipeDirection())));
+                                t.incomingClipId(), t.duration(), renderWipeDirection(t.wipeDirection()))));
         var outgoingWipes = revision.transitions().stream().filter(t -> t.isHorizontalWipe()).collect(
                 java.util.stream.Collectors.toMap(t -> t.outgoingClipId(), java.util.function.Function.identity()));
         boolean hasBasicEffects = clips.stream().anyMatch(clip -> clip.effect().enabled() && !clip.effect().identity());
@@ -472,7 +480,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                                                 java.util.Optional.ofNullable(outgoingWipes.get(clip.clipId()))
                                                         .map(t -> t.duration()).orElse(MediaTime.ZERO),
                                                 java.util.Optional.ofNullable(outgoingWipes.get(clip.clipId()))
-                                                        .map(t -> t.wipeDirection()).orElse(HorizontalWipeDirection.LEFT_TO_RIGHT))));
+                                                        .map(t -> renderWipeDirection(t.wipeDirection())).orElse(RenderDependency.WipeDirection.LEFT_TO_RIGHT))));
                                 RenderNodeId embedded = getEntry(embeddedAudioKeys, embeddedAudioValues, clip.clipId());
                                 if (embedded != null) {
                                     edges.add(new RenderDependencyEdge(embedded, compositeId,

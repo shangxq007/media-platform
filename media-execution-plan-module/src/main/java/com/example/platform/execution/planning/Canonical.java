@@ -1,6 +1,6 @@
 package com.example.platform.execution.planning;
 
-import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
+import com.example.platform.render.domain.renderplan.RenderDependency.WipeDirection;
 import com.example.platform.colorimage.ColorDescription;
 import com.example.platform.colorimage.RasterSampleDescription;
 import com.example.platform.extension.domain.CapabilityRequirement;
@@ -268,10 +268,10 @@ public final class Canonical {
                     + timed.dissolve().map(dissolve -> "|" + framed(dissolve.transitionId())
                             + "|" + framed(dissolve.outgoingClipId()) + "|" + framed(dissolve.incomingClipId())
                             + "|" + framed(dissolve.duration().toString())
-                            + (dissolve.wipeDirection() == null ? "" : dissolve.wipeDirection() == HorizontalWipeDirection.LEFT_TO_RIGHT
+                            + (dissolve.wipeDirection() == null ? "" : dissolve.wipeDirection() == WipeDirection.LEFT_TO_RIGHT
                                     ? "|wipe-left-to-right" : "|wipe-right-to-left")).orElse("")
                     + (timed.outgoingWipeDuration().ticks() > 0 ? "|outgoing-wipe|" + framed(timed.outgoingWipeDuration().toString())
-                            + (timed.outgoingWipeDirection() == HorizontalWipeDirection.RIGHT_TO_LEFT ? "|right-to-left" : "") : "")
+                            + (timed.outgoingWipeDirection() == WipeDirection.RIGHT_TO_LEFT ? "|right-to-left" : "") : "")
                     + timed.opacityKeys().map(k -> "|opacity|" + framed(k.firstTime().toString()) + "|" + k.firstValue()
                             + "|" + framed(k.lastTime().toString()) + "|" + k.lastValue()).orElse("")
                     + timed.positionKeys().map(p -> "|position|" + framed(p.canonicalSamples())).orElse("")
