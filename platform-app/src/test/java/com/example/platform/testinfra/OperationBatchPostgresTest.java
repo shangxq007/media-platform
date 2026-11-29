@@ -350,6 +350,60 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void removingTwoVideoTransitionsPreservesTheOtherCutAndThePinnedEffectOnReplayAndRestore() {
+        var base = replacementFixture(true, true);
+        var before = saveService.findPayloadDocument(TENANT, base.revisionId()).orElseThrow();
+        var removals = List.of(deleteVerticalPush(base), deleteDissolve(base, "other-cut"));
+        var request = temporaryTransitionBatch("remove-two-video-transitions", base, removals);
+        var actor = mutation().actor();
+        var plan = batch.preview(request, OperationBatchContext.preview(actor, "test"));
+        assertEquals(2, plan.steps().size());
+        assertEquals(1, count("timeline.timeline_revision"));
+        assertEquals(0, count("timeline.apply_command"));
+
+        var context = OperationBatchContext.apply(request.batchId(), actor, null, "test", plan.batchDigest());
+        var first = batch.commit(request, context);
+        assertEquals(BatchCommitResult.APPLIED, first.status());
+        assertEquals(2, first.outcomes().size());
+        var saved = saveService.findById(TENANT, first.newRevisionId());
+        var expected = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION, before.getTracks(),
+                before.getMetadata(), before.getAudioMix(), before.getSemanticRelationships(), before.getTextElements(),
+                List.of(CanonicalTransition.cutDissolve("control-cut", "clip-e", "clip-f", time("1/1"))), before.getAutomations());
+        assertEquals(digester.digest(expected), saved.semanticContext().timelineContentDigest());
+        assertEquals(base.semanticContext().effectReference(), saved.semanticContext().effectReference());
+        var replay = batch.commit(request, context);
+        assertTrue(replay.replayed());
+        assertEquals(first.newRevisionId(), replay.newRevisionId());
+        assertEquals(first.outcomes(), replay.outcomes());
+        assertEquals(2, count("timeline.timeline_revision"));
+        assertEquals(1, count("timeline.apply_command"));
+
+        var undone = saveService.findById(TENANT, applyPrepared(restoreRequest("undo-batch-removal", saved, base)).newRevisionId());
+        assertEquals(base.semanticContext(), undone.semanticContext());
+        var redone = saveService.findById(TENANT, applyPrepared(restoreRequest("redo-batch-removal", undone, saved)).newRevisionId());
+        assertEquals(saved.semanticContext(), redone.semanticContext());
+        assertEquals(4, count("timeline.timeline_revision"));
+        assertEquals(3, count("timeline.apply_command"));
+    }
+
+    @Test
+    void aMissingSecondVideoTransitionDoesNotCommitTheFirstRemoval() {
+        var base = replacementFixture(true, true);
+        var error = assertThrows(BatchException.class, () -> commitMany("remove-with-missing-transition", base,
+                List.of(deleteVerticalPush(base), deleteDissolve(base, "missing-transition")), null));
+        assertEquals(1, error.stepIndex());
+        assertEquals(base.revisionId(), head());
+        assertEquals(1, count("timeline.timeline_revision"));
+        assertEquals(0, count("timeline.apply_command"));
+    }
+
+    private static OperationRequest deleteDissolve(TimelineRevision revision, String id) {
+        var op = OperationDefinition.V3.DELETE_CROSS_DISSOLVE;
+        return new OperationRequest(op.definitionId(), op.version(), new OperationTargetRequest.TransitionTargetRequest(id),
+                new OperationParameters.TransitionDeleteParameters(id), revision.revisionId(), hash(revision), null);
+    }
+
+    @Test
     void anotherCreateCannotHideAReplacementThatMovesTheOriginalIdToADifferentCut() {
         var base = replacementFixture(false, true);
         var create = clipRequest(OperationDefinition.V3.CREATE_CROSS_DISSOLVE, base, "clip-c",

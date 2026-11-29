@@ -804,6 +804,88 @@ describe('N44 paste a transition batch', () => {
   })
 })
 
+describe('N45 remove saved video transitions together', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  async function begin() {
+    renderBranchWorkspace('main', '7', true, head, true, true)
+    const snapshot = vi.mocked(FormalRenderAPI.snapshot).getMockImplementation()!
+    vi.mocked(FormalRenderAPI.snapshot).mockImplementation(async (...args) => {
+      const response = await snapshot(...args)
+      const doc = JSON.parse(response.canonicalTimelineJson)
+      const video = structuredClone(doc.tracks[1])
+      video.trackId = 'lower'; video.name = 'Lower'
+      video.clips[0].clipId = 'lower-out'; video.clips[1].clipId = 'lower-in'
+      doc.tracks.push(video)
+      const audio = structuredClone(video)
+      audio.trackId = 'audio'; audio.type = 'audio'
+      audio.clips[0].clipId = 'audio-out'; audio.clips[1].clipId = 'audio-in'
+      doc.tracks.push(audio)
+      doc.transitions.push(
+        { ...doc.transitions[0], transitionId: 'lower-dissolve', outgoingClipId: 'lower-out',
+          incomingClipId: 'lower-in', transitionDefinitionId: 'video.cross-dissolve', parameters: { curve: 'LINEAR' } },
+        { ...doc.transitions[0], transitionId: 'sound-fade', outgoingClipId: 'audio-out',
+          incomingClipId: 'audio-in', transitionDefinitionId: 'audio.crossfade', mediaType: 'AUDIO', parameters: { curve: 'LINEAR' } },
+      )
+      return { ...response, canonicalTimelineJson: JSON.stringify(doc) }
+    })
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+    fireEvent.click(await screen.findByRole('button', { name: /upper-out to upper-in at 7/ }))
+    click('Batch remove saved transitions')
+    const picks = within(screen.getByRole('group', { name: 'Saved video transitions to remove' }))
+    expect(picks.getAllByRole('checkbox')).toHaveLength(2)
+    expect(picks.queryByRole('checkbox', { name: /clip-0|sound-fade/ })).toBeNull()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Preview transition removal' }).disabled).toBe(true)
+    return { click, upper: picks.getByRole('checkbox', { name: /Upper.*upper-out → upper-in at 7.*Vertical push.*upper-transition/ }),
+      lower: picks.getByRole('checkbox', { name: /Lower.*lower-out → lower-in at 7.*Cross-dissolve.*lower-dissolve/ }) }
+  }
+
+  it('previews two typed deletions and replays the original request after an uncertain response', async () => {
+    const { upper, lower, click } = await begin()
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockResolvedValue({ batchDigest: HASH_C, steps: [] })
+    const commit = vi.spyOn(FormalRenderAPI, 'commitBatch').mockRejectedValueOnce(new Error('lost response')).mockResolvedValueOnce(head)
+    fireEvent.click(upper); fireEvent.click(lower)
+    click('Preview transition removal')
+    const confirm = await screen.findByRole('button', { name: 'Confirm transition removal' })
+    const body = preview.mock.calls[0][2]
+    expect(body).toMatchObject({
+      baseRevisionId: head.revisionId, baseContentHash: head.contentHash,
+      operations: [
+        { definitionId: 'timeline.transition.vertical-push.delete', target: { transitionId: 'upper-transition' } },
+        { definitionId: 'timeline.transition.cross-dissolve.delete', target: { transitionId: 'lower-dissolve' } },
+      ],
+    })
+    fireEvent.click(confirm)
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry confirmed transition removal' }))
+    await screen.findByText(/Transition removal created no revision/)
+    expect(commit.mock.calls).toHaveLength(2)
+    for (const call of commit.mock.calls) {
+      expect(call[2]).toBe(body)
+      expect(call.slice(3, 5)).toEqual([head.revisionId, HASH_C])
+    }
+  })
+
+  it('invalidates a pending confirmation on selection change, including delayed delivery', async () => {
+    const { upper, lower, click } = await begin()
+    const held = deferred<{ batchDigest: string; steps: never[] }>()
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockReturnValueOnce(held.promise)
+      .mockResolvedValue({ batchDigest: HASH_C, steps: [] })
+    const commit = vi.spyOn(FormalRenderAPI, 'commitBatch')
+    fireEvent.click(upper); fireEvent.click(lower); click('Preview transition removal')
+    fireEvent.click(lower)
+    expect(preview.mock.calls[0][3]?.aborted).toBe(true)
+    await act(async () => held.resolve({ batchDigest: HASH_C, steps: [] }))
+    expect(screen.queryByRole('button', { name: 'Confirm transition removal' })).toBeNull()
+    click('Preview transition removal')
+    await screen.findByRole('button', { name: 'Confirm transition removal' })
+    expect(preview.mock.calls[1][2].operations).toEqual([
+      { definitionId: 'timeline.transition.vertical-push.delete', target: { transitionId: 'upper-transition' } },
+    ])
+    click('Cancel transition removal')
+    expect(commit).not.toHaveBeenCalled()
+  })
+})
+
 describe('N12 opacity keys', () => {
   afterEach(() => vi.restoreAllMocks())
   it.each(['clip', 'key'])('withdraws a delayed preview when the %s changes away and back', async field => {

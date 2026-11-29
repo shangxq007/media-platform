@@ -13,6 +13,7 @@ import com.example.platform.operation.batch.OperationBatchRequest;
 import com.example.platform.operation.batch.VersionedAggregateRef;
 import com.example.platform.operation.operation.OperationInstance;
 import com.example.platform.operation.operation.OperationDefinition;
+import com.example.platform.operation.operation.OperationDefinitionId;
 import com.example.platform.operation.operation.OperationParameters;
 import com.example.platform.operation.operation.OperationRequest;
 import com.example.platform.operation.operation.OperationRequestResolver;
@@ -57,6 +58,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
@@ -591,9 +593,21 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 "A video transition replacement must stay on its original shared cut");
     }
 
+    private static final Set<OperationDefinitionId> VIDEO_TRANSITION_DELETES = Set.of(
+            OperationDefinition.V3.DELETE_CROSS_DISSOLVE.definitionId(), OperationDefinition.V3.DELETE_WIPE.definitionId(),
+            OperationDefinition.V3.DELETE_HORIZONTAL_WIPE.definitionId(), OperationDefinition.V3.DELETE_VERTICAL_WIPE.definitionId(),
+            OperationDefinition.V3.DELETE_EASING_WIPE.definitionId(), OperationDefinition.V3.DELETE_HORIZONTAL_PUSH.definitionId(),
+            OperationDefinition.V3.DELETE_VERTICAL_PUSH.definitionId());
+
+    private static boolean videoTransitionRemovalBatch(List<OperationRequest> operations) {
+        return !operations.isEmpty() && operations.stream().allMatch(operation ->
+                operation.parameters() instanceof OperationParameters.TransitionDeleteParameters
+                        && VIDEO_TRANSITION_DELETES.contains(operation.definitionId()));
+    }
+
     private static boolean preservesParentEffects(TransitionIntent intent) {
         var operations = intent.effectPolicyOperations();
-        return transitionPasteBatch(intent) || operations.size() == 1 && (operations.getFirst().parameters()
+        return transitionPasteBatch(intent) || videoTransitionRemovalBatch(operations) || operations.size() == 1 && (operations.getFirst().parameters()
                 instanceof OperationParameters.TrimParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.TransitionCreateParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.TransitionUpdateParameters

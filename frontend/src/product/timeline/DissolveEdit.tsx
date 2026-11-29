@@ -117,11 +117,17 @@ function savedVideoTransitionAt(transitions: readonly ProjectedTransition[], cut
     && t.outgoingClipId === cut.left.clipId && t.incomingClipId === cut.right.clipId)
 }
 
-export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, durationEdit, clipboard, audio = false, ...props }: ConfirmedEditProps & {
+function videoRemovalLabel(cut: SharedTransitionCut, saved: ProjectedTransition) {
+  return cutTrackLabel(cut) + ' · ' + cut.left.clipId + ' → ' + cut.right.clipId + ' at ' + exact(cut.time)
+    + ' s · ' + transitionNames[saved.definitionId ?? ''] + ' · ' + saved.transitionId
+}
+
+export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, durationEdit, clipboard, onBatchRemoveAccepted, audio = false, ...props }: ConfirmedEditProps & {
   audio?: boolean
   tracks: readonly ProjectedTrack[]
   cutSelection?: TransitionCutSelection
   clipboard?: TransitionClipboard
+  onBatchRemoveAccepted?: ConfirmedEditProps['onAccepted']
   durationEdit?: TransitionDurationEdit
   transitions: readonly ProjectedTransition[]
   onPreview: (batch: SemanticBatch | null) => void
@@ -135,13 +141,38 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
   const [choice, setChoice] = useState<{ scope: string; kind: VideoKind } | null>(null)
   const [paste, setPaste] = useState<{ scope: string; recipe: CopiedVideoTransition } | null>(null)
   const clipboardSource = clipboard?.copied
-  const batchScope = JSON.stringify([props.head?.revisionId, props.head?.contentHash, clipboardSource?.sourceCut])
-  const [batchSelection, setBatchSelection] = useState<{ scope: string; keys: string[] } | null>(null)
-  const batchMode = !!clipboardSource && batchSelection?.scope === batchScope
+  const pasteScope = JSON.stringify([props.head?.revisionId, props.head?.contentHash, clipboardSource?.sourceCut])
+  const removalScope = JSON.stringify([props.head?.revisionId, props.head?.contentHash])
+  const [batchSelection, setBatchSelection] = useState<{ kind: 'paste' | 'remove'; scope: string; keys: string[] } | null>(null)
+  const pasteBatch = !!clipboardSource && batchSelection?.kind === 'paste' && batchSelection.scope === pasteScope
+  const removeBatch = !!onBatchRemoveAccepted && batchSelection?.kind === 'remove' && batchSelection.scope === removalScope
+  const batchMode = pasteBatch || removeBatch
   const batchKeys = batchMode ? batchSelection.keys : []
-  const destinations = batchMode ? cuts.filter(c => c.key !== clipboardSource.sourceCut)
+  const removable = onBatchRemoveAccepted ? tracks.filter(t => t.type === 'VIDEO').flatMap(track => {
+    const clips = new Map(track.clips.map(clip => [clip.clipId, clip]))
+    return transitions.flatMap(saved => {
+      if (saved.audioCrossfade || !Object.prototype.hasOwnProperty.call(transitionNames, saved.definitionId ?? '')) return []
+      const left = clips.get(saved.outgoingClipId)
+      const right = clips.get(saved.incomingClipId)
+      if (!left || !right) return []
+      const cut: SharedTransitionCut = { left, right, trackId: track.trackId, trackName: track.name,
+        time: right.start, key: JSON.stringify([track.trackId, left.clipId, right.clipId]) }
+      return [{ cut, saved }]
+    })
+  }) : []
+  const destinations = pasteBatch ? cuts.filter(cut => cut.key !== clipboardSource.sourceCut)
     .map(cut => ({ cut, saved: savedVideoTransitionAt(transitions, cut) })) : []
   const selectedDestinations = destinations.filter(({ cut }) => batchKeys.includes(cut.key))
+  const selectedRemovals = removeBatch ? removable.filter(({ saved }) => batchKeys.includes(saved.transitionId)) : []
+  const toggleBatchCut = (key: string, checked: boolean) => {
+    setBatchSelection(previous => {
+      if (!previous || previous.scope !== (previous.kind === 'paste' ? pasteScope : removalScope)) return previous
+      const keys = new Set(previous.keys)
+      if (checked) keys.add(key)
+      else keys.delete(key)
+      return { ...previous, keys: [...keys] }
+    })
+  }
   const dragged = durationEdit?.transitionId === saved?.transitionId ? durationEdit?.draftDuration : null
   const savedKind: VideoKind = isVerticalPushDirection(saved?.pushDirection) ? 'vertical-push' : saved?.pushDirection ? 'push'
     : isVerticalWipeDirection(saved?.wipeDirection) ? 'vertical-wipe' : saved?.wipeDirection ? 'wipe' : 'dissolve'
@@ -167,12 +198,16 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
   const easing = wipe && (curve !== 'LINEAR' || editing?.wipeCurve !== undefined)
   const remove = !!editing && input?.scope === scope && input.remove
   const duration = remove && saved ? saved.duration : parseRational(value)
-  return <ConfirmedClipEdit {...props} edit={batchMode ? 'transition batch' : pasted ? 'pasted transition' : replacing ? 'transition replacement' : audio ? 'audio crossfade' : push ? 'push' : wipe ? 'wipe' : 'dissolve'} onPreview={onPreview}
-    onAccepted={(pasted || batchMode) && clipboard ? clipboard.onPasteAccepted : props.onAccepted}
+  return <ConfirmedClipEdit {...props} edit={removeBatch ? 'transition removal' : pasteBatch ? 'transition batch' : pasted ? 'pasted transition' : replacing ? 'transition replacement' : audio ? 'audio crossfade' : push ? 'push' : wipe ? 'wipe' : 'dissolve'} onPreview={onPreview}
+    onAccepted={removeBatch ? onBatchRemoveAccepted : (pasted || pasteBatch) && clipboard ? clipboard.onPasteAccepted : props.onAccepted}
     onDiscardDraft={batchMode ? undefined : pasted ? () => setPaste(null) : discardDrag}
     inputIdentity={JSON.stringify([scope, saved?.transitionId, value, remove, editKind, direction, pushDirection, curve, Boolean(dragged), pasted?.transitionId, pasted?.definitionId, batchMode,
-      batchMode ? batchScope : null, selectedDestinations.map(({ cut, saved }) => [cut.key, saved?.transitionId])])}
-    draft={batchMode ? selectedDestinations.length > 0 ? () => {
+      pasteBatch ? pasteScope : null, selectedDestinations.map(({ cut, saved }) => [cut.key, saved?.transitionId]),
+      removeBatch ? removalScope : null, selectedRemovals.map(({ cut, saved }) => [cut.key, saved.transitionId])])}
+    draft={removeBatch ? selectedRemovals.length > 0 ? () => {
+      const [first, ...rest] = selectedRemovals.map(({ saved }) => deleteSavedTransition(saved))
+      return { steps: [first, ...rest], ranges: selectedRemovals.map(({ cut, saved }) => 'Remove · ' + videoRemovalLabel(cut, saved)) }
+    } : null : pasteBatch ? selectedDestinations.length > 0 ? () => {
       const steps: SemanticStep[] = []
       const ranges: string[] = []
       for (const { cut, saved } of selectedDestinations) {
@@ -249,22 +284,26 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
       discardDrag?.(); setPaste({ scope, recipe: clipboardSource })
     }}>Paste copied transition</Button>}
     {!batchMode && clipboardSource && !pasted && cuts.some(c => c.key !== clipboardSource.sourceCut) && <Button type="button" onClick={() => {
-      discardDrag?.(); setBatchSelection({ scope: batchScope, keys: [] })
+      discardDrag?.(); setBatchSelection({ kind: 'paste', scope: pasteScope, keys: [] })
     }}>Batch paste copied transition</Button>}
-    {batchMode && <div role="group" aria-label="Transition batch destinations">
+    {!batchMode && !pasted && removable.length > 0 && <Button type="button" onClick={() => {
+      discardDrag?.(); setBatchSelection({ kind: 'remove', scope: removalScope, keys: [] })
+    }}>Batch remove saved transitions</Button>}
+    {removeBatch && <div role="group" aria-label="Saved video transitions to remove">
+      <p role="status">{selectedRemovals.length} transition(s) selected for removal.</p>
+      <ul>{removable.map(({ cut, saved }) => <li key={saved.transitionId}>
+        <label><input type="checkbox" checked={batchKeys.includes(saved.transitionId)}
+          onChange={event => toggleBatchCut(saved.transitionId, event.currentTarget.checked)} />
+          {videoRemovalLabel(cut, saved)}</label>
+      </li>)}</ul>
+      <Button type="button" onClick={() => setBatchSelection(null)}>Exit batch removal</Button>
+    </div>}
+    {pasteBatch && <div role="group" aria-label="Transition batch destinations">
       <p role="status">{selectedDestinations.length} destination(s) selected. The source cut is excluded.</p>
       <ul>
         {destinations.map(({ cut, saved }) => <li key={cut.key}>
-          <label><input type="checkbox" checked={batchKeys.includes(cut.key)} onChange={event => {
-            const checked = event.currentTarget.checked
-            setBatchSelection(previous => {
-              if (previous?.scope !== batchScope) return previous
-              const keys = new Set(previous.keys)
-              if (checked) keys.add(cut.key)
-              else keys.delete(cut.key)
-              return { scope: batchScope, keys: [...keys] }
-            })
-          }} />{videoDestinationLabel(cut, saved)}</label>
+          <label><input type="checkbox" checked={batchKeys.includes(cut.key)}
+            onChange={event => toggleBatchCut(cut.key, event.currentTarget.checked)} />{videoDestinationLabel(cut, saved)}</label>
         </li>)}
       </ul>
       <Button type="button" onClick={() => setBatchSelection(null)}>Exit batch paste</Button>
