@@ -12,6 +12,7 @@
     "build:prod": "npm run build:oidc",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:cut-suggestions-cli": "node --test scripts/generate-cut-suggestions.cli.test.mjs",
     "test:watch": "vitest",
     "architecture:guard": "node scripts/frontend-architecture-guard.mjs",
     "architecture:guard:test": "node scripts/frontend-architecture-guard.test.mjs",

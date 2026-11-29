@@ -1,6 +1,6 @@
 /** Offline example. Build with npm run build:cut-suggestions, then run with --help. */
 import { createHash } from 'node:crypto'
-import { readFile, writeFile } from 'node:fs/promises'
+import { open, readFile, unlink } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { generateCutSuggestions } from '../src/product/timeline/cut-suggestion-generation'
 import { projectSnapshotJson } from '../src/product/timeline/timeline-projection'
@@ -8,6 +8,35 @@ import { projectSnapshotJson } from '../src/product/timeline/timeline-projection
 const usage = 'Usage: node generate-cut-suggestions.mjs REVISION.json SNAPSHOT.json SHOT_LABELS.json SUGGESTIONS.json REPORT.json'
 const load = async file => JSON.parse(await readFile(file, 'utf8'))
 const text = value => typeof value === 'string' && value.length > 0 && value.trim() === value
+
+async function saveOutputPair(outputs) {
+  const owned = []
+  const failures = []
+  try {
+    // Reserve both names before writing. Only a successful exclusive open grants cleanup ownership.
+    for (const [file, value] of outputs) owned.push({ file, value, handle: await open(file, 'wx', 0o600) })
+    for (const { handle, value } of owned) await handle.writeFile(value, 'utf8')
+  } catch (err) {
+    failures.push(err)
+  }
+  for (const { handle } of owned) {
+    try { await handle.close() }
+    catch (err) { failures.push(err) }
+  }
+  if (!failures.length) return
+
+  // Release in reverse reservation order. Another run can claim a name only after its release.
+  const cleanupFailures = []
+  for (const { file } of owned.reverse()) {
+    try { await unlink(file) }
+    catch (err) { if (err.code !== 'ENOENT') cleanupFailures.push(err) }
+  }
+  if (cleanupFailures.length) {
+    throw new Error(failures[0].message + ' Cleanup failed: ' + cleanupFailures.map(e => e.message).join('. '),
+      { cause: failures[0] })
+  }
+  throw failures[0]
+}
 
 async function run(args) {
   if (args.length === 1 && args[0] === '--help') { console.log(usage); return }
@@ -32,9 +61,8 @@ async function run(args) {
 
   const { suggestions, report } = generateCutSuggestions({ projectId, baseRevisionId, baseContentHash },
     projectSnapshotJson(snapshot.canonicalTimelineJson), labels)
-  const save = (file, value) => writeFile(file, JSON.stringify(value, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
-  await save(suggestionsFile, suggestions)
-  await save(reportFile, report)
+  const encode = value => JSON.stringify(value, null, 2) + '\n'
+  await saveOutputPair([[suggestionsFile, encode(suggestions)], [reportFile, encode(report)]])
 }
 
 try { await run(process.argv.slice(2)) }
