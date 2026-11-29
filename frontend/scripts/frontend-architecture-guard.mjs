@@ -60,6 +60,7 @@ export const POST_H7_GOVERNED_PATHS = [
   'product/timeline/timeline-projection.ts',
   'product/timeline/trim.ts',
   'product/timeline/TimelineMediaPreview.tsx',
+  'product/timeline/TransitionDurationHandle.tsx',
   'product/timeline/TimelineNavigation.tsx',
   'product/timeline/editor-state.ts',
   'product/timeline/gateways.ts',
