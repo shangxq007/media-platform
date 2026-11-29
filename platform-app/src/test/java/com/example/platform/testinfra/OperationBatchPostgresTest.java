@@ -312,6 +312,58 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
                 saveService.findPayloadDocument(TENANT, head()).orElseThrow().getTransitions().getFirst().verticalPushDirection());
     }
 
+    @Test
+    void transitionPasteBatchCreatesAndReplacesInOneEffectPreservingRevision() {
+        var base = replacementFixture(false, true);
+        var initial = saveService.findPayloadDocument(TENANT, base.revisionId()).orElseThrow();
+        var create = clipRequest(OperationDefinition.V3.CREATE_VERTICAL_PUSH, base, "clip-c",
+                new OperationParameters.VerticalPushCreateParameters("new-push", "clip-d", time("25/24"),
+                        VerticalPushDirection.DOWN, WipeCurve.SMOOTHSTEP));
+        var replacement = clipRequest(OperationDefinition.V3.CREATE_CROSS_DISSOLVE, base, "clip-a",
+                new OperationParameters.TransitionCreateParameters("replace-me", "clip-b", time("25/24")));
+        var operations = List.of(create, deleteVerticalPush(base), replacement);
+        var applied = commitMany("transition-paste-batch", base, operations, null);
+        assertEquals(BatchCommitResult.APPLIED, applied.status());
+        assertEquals(base.revisionId(), applied.parentRevisionId());
+        var saved = saveService.findById(TENANT, applied.newRevisionId());
+        var doc = saveService.findPayloadDocument(TENANT, saved.revisionId()).orElseThrow();
+        assertEquals(base.semanticContext().effectReference(), saved.semanticContext().effectReference());
+        assertEquals(digester.digest(new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
+                        initial.getTracks(), initial.getMetadata(), initial.getAudioMix(),
+                        initial.getSemanticRelationships(), initial.getTextElements(), doc.getTransitions(), initial.getAutomations())),
+                digester.digest(doc));
+        assertEquals(Set.of(CanonicalTransition.cutDissolve("replace-me", "clip-a", "clip-b", time("25/24")),
+                CanonicalTransition.verticalPush("new-push", "clip-c", "clip-d", time("25/24"),
+                        VerticalPushDirection.DOWN, WipeCurve.SMOOTHSTEP),
+                CanonicalTransition.cutDissolve("control-cut", "clip-e", "clip-f", time("1/1"))),
+                Set.copyOf(doc.getTransitions()));
+        var request = new OperationBatchRequest("transition-paste-batch",
+                new VersionedAggregateRef("TIMELINE", TENANT, PROJECT, PROJECT, "main"),
+                base.revisionId(), operations, null);
+        var replay = batch.commit(request, OperationBatchContext.apply("transition-paste-batch",
+                mutation().actor(), null, "test", applied.batchDigest()));
+        assertTrue(replay.replayed());
+        assertEquals(saved.revisionId(), replay.newRevisionId());
+        assertEquals(2, count("timeline.timeline_revision"));
+        assertEquals(1, count("timeline.apply_command"));
+    }
+
+    @Test
+    void anotherCreateCannotHideAReplacementThatMovesTheOriginalIdToADifferentCut() {
+        var base = replacementFixture(false, true);
+        var create = clipRequest(OperationDefinition.V3.CREATE_CROSS_DISSOLVE, base, "clip-c",
+                new OperationParameters.TransitionCreateParameters("replace-me", "clip-d", time("25/24")));
+        var unrelated = clipRequest(OperationDefinition.V3.CREATE_CROSS_DISSOLVE, base, "clip-a",
+                new OperationParameters.TransitionCreateParameters("new-at-old-cut", "clip-b", time("1/1")));
+        var error = assertThrows(BatchException.class, () -> commitMany("batch-wrong-cut", base,
+                List.of(deleteVerticalPush(base), unrelated, create), null));
+        assertEquals(BatchErrorCode.FINAL_VALIDATION_FAILED, error.code());
+        assertTrue(error.getMessage().contains("original shared cut"));
+        assertEquals(base.revisionId(), head());
+        assertEquals(1, count("timeline.timeline_revision"));
+        assertEquals(0, count("timeline.apply_command"));
+    }
+
     private static OperationRequest deleteVerticalPush(TimelineRevision revision) {
         var op = OperationDefinition.V3.DELETE_VERTICAL_PUSH;
         return new OperationRequest(op.definitionId(), op.version(), new OperationTargetRequest.TransitionTargetRequest("replace-me"),
@@ -319,6 +371,10 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
     }
 
     private TimelineRevision replacementFixture(boolean withOther) {
+        return replacementFixture(withOther, false);
+    }
+
+    private TimelineRevision replacementFixture(boolean withOther, boolean withThird) {
         String pin = "a".repeat(64);
         jdbc.update("""
                 insert into artifacts.artifact(id,tenant_id,project_id,content_digest,byte_length,
@@ -333,9 +389,17 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
                 VerticalPushDirection.DOWN, WipeCurve.SMOOTHSTEP);
         List<CanonicalTransition> transitions = withOther
                 ? List.of(push, CanonicalTransition.cutDissolve("other-cut", "clip-c", "clip-d", time("1/1"))) : List.of(push);
-        var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION, List.of(track, other),
+        var tracks = new java.util.ArrayList<>(List.of(track, other));
+        if (withThird) {
+            tracks.add(new TimelineTrack("video-control", "Control", TrackType.VIDEO,
+                    List.of(replacementClip(pin, "clip-e", 0, 3), replacementClip(pin, "clip-f", 3, 5))));
+            var all = new java.util.ArrayList<>(transitions);
+            all.add(CanonicalTransition.cutDissolve("control-cut", "clip-e", "clip-f", time("1/1")));
+            transitions = all;
+        }
+        var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION, tracks,
                 TimelineMetadata.empty(), AudioMix.EMPTY, List.of(), List.of(), transitions, List.of());
-        return withOther ? saveWithEffects(doc, null, List.of(blur("n41-blur", "4"))) : saveRevision(doc);
+        return withOther || withThird ? saveWithEffects(doc, null, List.of(blur("n41-blur", "4"))) : saveRevision(doc);
     }
 
     private static TimelineClip replacementClip(String pin, String id, long start, long end) {

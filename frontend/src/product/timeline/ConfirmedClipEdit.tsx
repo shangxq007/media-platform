@@ -28,7 +28,7 @@ export function ConfirmedClipEdit({ edit, head, tenant, refId, disabled, access,
   edit: string
   refId?: string
   inputIdentity: string
-  draft: (() => ({ step: SemanticStep } | { steps: [SemanticStep, SemanticStep] }) & { ranges: string[] }) | null
+  draft: (() => ({ step: SemanticStep } | { steps: [SemanticStep, ...SemanticStep[]] }) & { ranges: string[] }) | null
   onPreview?: (batch: SemanticBatch | null) => void
   onDiscardDraft?: () => void
   children: ReactNode

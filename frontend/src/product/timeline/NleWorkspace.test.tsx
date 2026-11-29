@@ -728,6 +728,82 @@ describe('N43 copy a saved video transition', () => {
   })
 })
 
+describe('N44 paste a transition batch', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  async function selectBatch() {
+    renderBranchWorkspace('main', '7', true, head, true, true)
+    const snapshot = vi.mocked(FormalRenderAPI.snapshot).getMockImplementation()!
+    vi.mocked(FormalRenderAPI.snapshot).mockImplementation(async (...args) => {
+      const response = await snapshot(...args)
+      const doc = JSON.parse(response.canonicalTimelineJson)
+      const copy = structuredClone(doc.tracks[1])
+      copy.trackId = 'occupied'; copy.name = 'Occupied'
+      copy.clips[0].clipId = 'occupied-out'; copy.clips[1].clipId = 'occupied-in'
+      doc.tracks.push(copy)
+      doc.transitions.push({ ...doc.transitions[0], transitionId: 'existing-id', outgoingClipId: 'occupied-out',
+        incomingClipId: 'occupied-in', transitionDefinitionId: 'video.cross-dissolve', parameters: { curve: 'LINEAR' } })
+      return { ...response, canonicalTimelineJson: JSON.stringify(doc) }
+    })
+    fireEvent.click(await screen.findByRole('button', { name: /upper-out to upper-in at 7/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy saved transition' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Batch paste copied transition' }))
+    const group = within(screen.getByRole('group', { name: 'Transition batch destinations' }))
+    expect(group.queryByRole('checkbox', { name: /upper-out/ })).toBeNull()
+    return {
+      hard: group.getByRole('checkbox', { name: /Create transition .*clip-0 → clip-1 at 7/ }),
+      occupied: group.getByRole('checkbox', { name: /Replace transition .*occupied-out → occupied-in at 7/ }),
+      prepare: () => fireEvent.click(screen.getByRole('button', { name: 'Preview transition batch' })),
+    }
+  }
+
+  it('uses a single frozen request for a create and replacement, including an uncertain response retry', async () => {
+    const { hard, occupied, prepare } = await selectBatch()
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockResolvedValue({ batchDigest: HASH_C, steps: [] })
+    const commit = vi.spyOn(FormalRenderAPI, 'commitBatch').mockRejectedValueOnce(new Error('lost receipt')).mockResolvedValueOnce(head)
+    fireEvent.click(hard); fireEvent.click(occupied)
+    prepare()
+    const confirm = await screen.findByRole('button', { name: 'Confirm transition batch' })
+    const body = preview.mock.calls[0][2]
+    expect(body).toMatchObject({
+      baseRevisionId: head.revisionId, baseContentHash: head.contentHash,
+      operations: [
+        { definitionId: 'timeline.transition.vertical-push.create', target: { clipId: 'clip-0' },
+          parameters: { transitionId: expect.any(String), incomingClipId: 'clip-1', duration: '3/4', direction: 'UP', curve: 'LINEAR' } },
+        { definitionId: 'timeline.transition.cross-dissolve.delete', target: { transitionId: 'existing-id' } },
+        { definitionId: 'timeline.transition.vertical-push.create', target: { clipId: 'occupied-out' },
+          parameters: { transitionId: 'existing-id', incomingClipId: 'occupied-in', duration: '3/4', direction: 'UP', curve: 'LINEAR' } },
+      ],
+    })
+    fireEvent.click(confirm)
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry confirmed transition batch' }))
+    await screen.findByText(/Transition batch created no revision/)
+    expect(commit.mock.calls).toHaveLength(2)
+    for (const call of commit.mock.calls) {
+      expect(call.slice(2, 5)).toEqual([body, head.revisionId, HASH_C])
+      expect(call[2]).toBe(body)
+    }
+  })
+
+  it('drops the pending confirmation when a destination changes even if the preview resolves late', async () => {
+    const { hard, occupied, prepare } = await selectBatch()
+    const held = deferred<{ batchDigest: string; steps: never[] }>()
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockReturnValueOnce(held.promise)
+      .mockResolvedValue({ batchDigest: HASH_C, steps: [] })
+    const commit = vi.spyOn(FormalRenderAPI, 'commitBatch')
+    fireEvent.click(hard); fireEvent.click(occupied); prepare()
+    fireEvent.click(hard)
+    expect(preview.mock.calls[0][3]?.aborted).toBe(true)
+    await act(async () => held.resolve({ batchDigest: HASH_C, steps: [] }))
+    expect(screen.queryByRole('button', { name: 'Confirm transition batch' })).toBeNull()
+    prepare()
+    await screen.findByRole('button', { name: 'Confirm transition batch' })
+    expect(preview.mock.calls[1][2].operations).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel transition batch' }))
+    expect(commit).not.toHaveBeenCalled()
+  })
+})
+
 describe('N12 opacity keys', () => {
   afterEach(() => vi.restoreAllMocks())
   it.each(['clip', 'key'])('withdraws a delayed preview when the %s changes away and back', async field => {

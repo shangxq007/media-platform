@@ -467,15 +467,12 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 com.example.platform.operation.operation.OperationDefinition.V3.RIPPLE_DELETE.definitionId());
     }
 
-    // Reusing a transition ID in a delete/create batch is an in-place replacement, not a move.
-    private static String replacementId(OperationBatchRequest batch) {
-        var operations = batch.operations();
-        if (operations.size() != 2
-                || !(operations.getFirst().parameters() instanceof OperationParameters.TransitionDeleteParameters delete)) {
-            return null;
-        }
-        String created = switch (operations.getLast().parameters()) {
-            case OperationParameters.TransitionCreateParameters p -> p.transitionId();
+    private static String videoTransitionCreateId(OperationRequest operation) {
+        return switch (operation.parameters()) {
+            case OperationParameters.TransitionCreateParameters p ->
+                    operation.definitionId().equals(OperationDefinition.V3.CREATE_CROSS_DISSOLVE.definitionId())
+                            || operation.definitionId().equals(OperationDefinition.V3.CREATE_WIPE.definitionId())
+                            ? p.transitionId() : null;
             case OperationParameters.HorizontalWipeCreateParameters p -> p.transitionId();
             case OperationParameters.VerticalWipeCreateParameters p -> p.transitionId();
             case OperationParameters.EasingWipeCreateParameters p -> p.transitionId();
@@ -483,7 +480,28 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             case OperationParameters.VerticalPushCreateParameters p -> p.transitionId();
             default -> null;
         };
-        return delete.transitionId().equals(created) ? created : null;
+    }
+
+    // Reusing a transition ID is an in-place replacement, even in a larger batch.
+    private static java.util.Set<String> replacementIds(OperationBatchRequest batch) {
+        var removed = new java.util.LinkedHashSet<String>();
+        var created = new HashSet<String>();
+        for (var operation : batch.operations()) {
+            if (operation.parameters() instanceof OperationParameters.TransitionDeleteParameters delete) {
+                removed.add(delete.transitionId());
+            }
+            var creation = videoTransitionCreateId(operation);
+            if (creation != null) created.add(creation);
+        }
+        removed.retainAll(created);
+        return removed;
+    }
+
+    private static boolean transitionPasteBatch(OperationBatchRequest batch) {
+        var replacements = replacementIds(batch);
+        return batch.operations().stream().allMatch(operation -> videoTransitionCreateId(operation) != null
+                || operation.parameters() instanceof OperationParameters.TransitionDeleteParameters delete
+                        && replacements.contains(delete.transitionId()));
     }
 
     private static CanonicalTransition sharedVideoTransition(TimelineDocument timeline, String id) {
@@ -492,13 +510,26 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 .findFirst().orElseThrow(TimelineBatchTargetDomain::replacementScope);
     }
 
+    private record SharedCut(String track, MediaTime time) {}
+
+    private static SharedCut sharedCut(TimelineDocument timeline, CanonicalTransition transition) {
+        for (var track : timeline.getTracks()) {
+            for (var clip : track.clips()) {
+                if (clip.getClipId().value().equals(transition.outgoingClipId())) {
+                    return new SharedCut(track.trackId(), clip.getEndTime());
+                }
+            }
+        }
+        throw replacementScope();
+    }
+
     private static BatchException replacementScope() {
         return new BatchException(BatchErrorCode.FINAL_VALIDATION_FAILED, null,
                 "A video transition replacement must stay on its original shared cut");
     }
 
     private static boolean preservesParentEffects(OperationBatchRequest batch) {
-        return replacementId(batch) != null || batch.operations().size() == 1 && (batch.operations().getFirst().parameters()
+        return transitionPasteBatch(batch) || batch.operations().size() == 1 && (batch.operations().getFirst().parameters()
                 instanceof OperationParameters.TrimParameters
                 || batch.operations().getFirst().parameters() instanceof OperationParameters.TransitionCreateParameters
                 || batch.operations().getFirst().parameters() instanceof OperationParameters.TransitionUpdateParameters
@@ -594,16 +625,17 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
 
     @Override
     public void validateFinal(TimelineDocument candidate, OperationBatchRequest batch) {
-        String replacement = replacementId(batch);
-        if (replacement != null) {
+        var replacements = replacementIds(batch);
+        if (!replacements.isEmpty()) {
             var base = resolveBase(batch.target(), batch.baseRevisionId(), batch.baseContentHash());
-            var previous = sharedVideoTransition(base, replacement);
-            var destination = sharedVideoTransition(candidate, replacement);
-            // Clip IDs are unique in the canonical Timeline. Both typed steps only change
-            // transitions, so the identical pair also pins the same track and exact cut.
-            if (!previous.outgoingClipId().equals(destination.outgoingClipId())
-                    || !previous.incomingClipId().equals(destination.incomingClipId())) {
-                throw replacementScope();
+            for (String id : replacements) {
+                var previous = sharedVideoTransition(base, id);
+                var destination = sharedVideoTransition(candidate, id);
+                if (!previous.outgoingClipId().equals(destination.outgoingClipId())
+                        || !previous.incomingClipId().equals(destination.incomingClipId())
+                        || !sharedCut(base, previous).equals(sharedCut(candidate, destination))) {
+                    throw replacementScope();
+                }
             }
         }
         TimelineValidationResult result = timelineValidator.validateDocument(
@@ -618,8 +650,14 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             var incoming = TimelineClipId.of(transition.incomingClipId());
             var track = candidate.getTracks().stream().filter(t -> t.clips().stream()
                     .anyMatch(c -> c.getClipId().equals(outgoing))).findFirst().orElseThrow();
-            validateMediaRanges(batch, candidate, track.trackId(), List.of(outgoing, incoming),
-                    transition.isAudioCrossfade() ? "Audio crossfade source coverage" : "Cross dissolve", false, transition);
+            try {
+                validateMediaRanges(batch, candidate, track.trackId(), List.of(outgoing, incoming),
+                        transition.isAudioCrossfade() ? "Audio crossfade source coverage" : "Cross dissolve", false, transition);
+            } catch (BatchException failure) {
+                throw new BatchException(failure.code(), failure.stepIndex(),
+                        "Track " + track.trackId() + " · " + outgoing.value() + " → " + incoming.value()
+                                + ": " + failure.getMessage(), failure);
+            }
         }
         if (!RevisionRef.MAIN_REF.equals(batch.target().refId()) || preservesParentEffects(batch)) {
             try {
