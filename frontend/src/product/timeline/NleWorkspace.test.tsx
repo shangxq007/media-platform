@@ -465,6 +465,34 @@ describe('N13 shared-cut dissolve', () => {
 describe('N40 timeline cut selection', () => {
   afterEach(() => vi.restoreAllMocks())
 
+  it('packs overlapping cut hit areas into separate rows and reuses a row when the full widths touch', async () => {
+    renderBranchWorkspace('main')
+    const boundaries = ['0', '72/24', '73/24', '74/24', '33/10', '4/1']
+    vi.mocked(FormalRenderAPI.snapshot).mockImplementation(async (_project, selected) => ({
+      revisionId: selected, schemaVersion: 'timeline-1.0',
+      canonicalTimelineJson: JSON.stringify({ schemaVersion: 'timeline-1.0', tracks: [{
+        trackId: 'track-1', name: 'Video', type: 'video',
+        clips: ['A', 'B', 'C', 'D', 'E'].map((clipId, i) => ({
+          clipId, sourceKind: 'MEDIA_STREAM', artifactId: 'asset', mediaStreamId: 'stream', contentDigest: SOURCE_DIGEST,
+          startTime: boundaries[i], endTime: boundaries[i + 1], trimStart: '0', trimEnd: '4',
+          temporalMapping: { kind: 'CONSTANT_RATE', rate: { numerator: 1, denominator: 1 }, direction: 'FORWARD' },
+        })),
+      }] }),
+    }))
+    const targets = await screen.findAllByRole<HTMLButtonElement>('button', { name: /Video cut on/ })
+    expect(targets).toHaveLength(4)
+    expect(targets.map(button => parseFloat(button.style.top))).toEqual([41, 69, 97, 41])
+    const centers = targets.map(button => parseFloat(button.style.left))
+    expect(centers[0]).toBe(240)
+    expect(centers[1] - centers[0]).toBeCloseTo(80 / 24)
+    expect(centers[2] - centers[1]).toBeCloseTo(80 / 24)
+    expect(centers[3] - centers[0]).toBe(24)
+    expect(targets.map(button => button.style.width)).toEqual(Array(4).fill('24px'))
+    fireEvent.click(targets[1])
+    expect(screen.getByText('Video (track-1) · B → C at 73/24 s · Hard cut')).toBeTruthy()
+    expect(targets[1].getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('isolates same-time track cuts and cancels an in-flight preview without blocking a new one', async () => {
     const { readRef } = renderBranchWorkspace('main', '7', true, head, false, true)
     const initialClip = (await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Clip' }))

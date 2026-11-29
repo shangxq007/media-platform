@@ -2,7 +2,7 @@ import { aspectLabel, type CompositionAspectRatio } from '../../contracts/app/co
 import { COMPOSITION_PRESETS, customCompositionAspect } from './composition-raster'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { FormalRenderAPI, type ClipEdit } from '../../api/formal-render'
-import { audioRouteFor, cutTrackLabel, IDENTITY_VIDEO_EFFECT, IDENTITY_VIDEO_TRANSFORM, projectSnapshotJson, videoTransformParameters, type ProjectedClip, type ProjectedAudioRoute, type ProjectedTrack, type ProjectedTransition, type ProjectedVideoEffect, type ProjectedVideoTransform } from './timeline-projection'
+import { audioRouteFor, cutTrackLabel, IDENTITY_VIDEO_EFFECT, IDENTITY_VIDEO_TRANSFORM, projectSnapshotJson, videoTransformParameters, type ProjectedClip, type ProjectedAudioRoute, type ProjectedTrack, type ProjectedTransition, type SharedTransitionCut, type ProjectedVideoEffect, type ProjectedVideoTransform } from './timeline-projection'
 import { readEditingBranch } from '../../api/app/timeline-query.gateway'
 import { projectId } from './types'
 import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
@@ -41,6 +41,23 @@ interface Props {
 
 /** Horizontal scale of the trim strip: one second of timeline occupies this many pixels. */
 export const TRIM_PIXELS_PER_SECOND = TIMELINE_PIXELS_PER_SECOND
+
+const CUT_MARKER_SIZE = 24
+const CUT_MARKER_TOP = 41
+const CUT_MARKER_ROW_PITCH = 28
+const CUT_MARKER_SPAN: Rational = { numerator: BigInt(CUT_MARKER_SIZE), denominator: BigInt(TRIM_PIXELS_PER_SECOND) }
+
+function cutMarkerLayout(cuts: readonly SharedTransitionCut[]) {
+  const occupied: Rational[] = []
+  // The projection supplies cuts in chronological order within this track.
+  const markers = cuts.map(cut => {
+    const free = occupied.findIndex(end => compare(end, cut.time) <= 0)
+    const row = free === -1 ? occupied.length : free
+    occupied[row] = add(cut.time, CUT_MARKER_SPAN)
+    return { cut, top: CUT_MARKER_TOP + row * CUT_MARKER_ROW_PITCH }
+  })
+  return { markers, minHeight: occupied.length ? CUT_MARKER_TOP + (occupied.length - 1) * CUT_MARKER_ROW_PITCH + CUT_MARKER_SIZE + 3 : 46 }
+}
 
 interface PendingTrim { edge: TrimEdge; delta: Rational; match?: SnapMatch }
 interface PreviewedTrim extends PendingTrim { digest: string; command: ClipEdit }
@@ -1053,7 +1070,8 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
               const label = `${type === 'VIDEO' ? 'V' : 'A'}${group.indexOf(track) + 1}`
               const cuts = loadedScope === snapshotScope && videoCutSelection
                 ? videoCutSelection.cuts.filter(cut => cut.trackId === track.trackId) : []
-              return <div key={track.trackId} style={{ display: 'flex', minHeight: cuts.length ? 68 : 46, borderTop: '1px solid #374151' }}>
+              const cutLayout = cutMarkerLayout(cuts)
+              return <div key={track.trackId} style={{ display: 'flex', minHeight: cutLayout.minHeight, borderTop: '1px solid #374151' }}>
                 <Button type="button" aria-label={`${label} ${track.name} ${type.toLowerCase()} track`}
                   className="ff-nle-track-label" aria-pressed={selectedTrackId === track.trackId} onClick={() => onSelectTrack?.(track.trackId)}
                   style={{ flex: '0 0 100px', textAlign: 'left' }}>
@@ -1106,12 +1124,12 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
                            background: '#f59e0b', borderRadius: 2, touchAction: 'none', userSelect: 'none' }} /></>}
           </div>
         })}
-                  {cuts.map(cut => {
+                  {cutLayout.markers.map(({ cut, top }) => {
                     const saved = transitions.some(t => !t.audioCrossfade && t.outgoingHandle
                       && t.outgoingClipId === cut.left.clipId && t.incomingClipId === cut.right.clipId)
                     const label = `Video cut on ${cutTrackLabel(cut)}: ${cut.left.clipId} to ${cut.right.clipId} at ${formatRational(cut.time)} s`
                     return <button key={cut.key} type="button" className="ff-nle-cut-button" data-timeline-cut={cut.key}
-                      style={{ left: toSeconds(cut.time) * TRIM_PIXELS_PER_SECOND }}
+                      style={{ left: toSeconds(cut.time) * TRIM_PIXELS_PER_SECOND, top, width: CUT_MARKER_SIZE, height: CUT_MARKER_SIZE }}
                       title={label} aria-label={label} aria-controls={videoCutSelection?.inspectorId}
                       aria-pressed={videoCutSelection?.selected === cut.key} disabled={videoCutSelection?.locked}
                       onClick={() => videoCutSelection?.select(cut.key)}>
