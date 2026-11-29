@@ -275,8 +275,17 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         var saved = saveService.findById(TENANT, first.newRevisionId());
         var document = saveService.findPayloadDocument(TENANT, saved.revisionId()).orElseThrow();
         assertEquals(base.semanticContext().effectReference(), saved.semanticContext().effectReference());
-        assertEquals(original.getTracks(), document.getTracks());
-        assertTrue(document.getTransitions().contains(original.getTransitions().getLast()));
+        String outsideTransitions = """
+                select (doc.payload_json::jsonb - 'transitions')::text
+                from timeline.timeline_revision rev
+                join timeline.timeline_snapshot doc on doc.id = rev.snapshot_id
+                where rev.id = ?
+                """;
+        assertEquals(jdbc.queryForObject(outsideTransitions, String.class, base.revisionId()),
+                jdbc.queryForObject(outsideTransitions, String.class, saved.revisionId()));
+        var other = original.getTransitions().stream().filter(t -> t.transitionId().equals("other-cut"))
+                .findFirst().orElseThrow();
+        assertTrue(document.getTransitions().contains(other));
         assertTrue(document.getTransitions().contains(CanonicalTransition.cutDissolve("replace-me", "clip-a", "clip-b", time("25/24"))));
         assertEquals(2, document.getTransitions().size());
         var target = new VersionedAggregateRef("TIMELINE", TENANT, PROJECT, PROJECT, "main");
@@ -325,7 +334,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         List<CanonicalTransition> transitions = withOther
                 ? List.of(push, CanonicalTransition.cutDissolve("other-cut", "clip-c", "clip-d", time("1/1"))) : List.of(push);
         var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION, List.of(track, other),
-                TimelineMetadata.empty(), AudioMix.EMPTY, transitions);
+                TimelineMetadata.empty(), AudioMix.EMPTY, List.of(), List.of(), transitions, List.of());
         return withOther ? saveWithEffects(doc, null, List.of(blur("n41-blur", "4"))) : saveRevision(doc);
     }
 
