@@ -223,6 +223,7 @@ frontend/src/product/timeline/testing/mocks.ts	REUSE	TYPED_FAILURE_CAPABLE_PRODU
 frontend/src/product/timeline/timeline-navigation.css	REUSE	RESPONSIVE_NLE_NAVIGATION_AND_FULL_METADATA_PRESENTATION
 frontend/src/product/timeline/trim.test.ts	REUSE	EXACT_RATIONAL_TRIM_PROJECTION_EVIDENCE
 frontend/src/product/timeline/trim.ts	REUSE	EXACT_RATIONAL_TRIM_PROJECTION_AND_DRAG_CONVERSION
+frontend/src/product/timeline/useTrimHistory.test.ts	REUSE	REPLACEMENT_RECEIPT_RECOVERY_READBACK_EVIDENCE
 frontend/src/product/timeline/types.test.ts	REUSE	OPAQUE_ID_HASH_AND_RATIONAL_VALIDATION_EVIDENCE
 frontend/src/product/timeline/types.ts	REUSE	OPAQUE_TIMELINE_IDENTIFIERS_HASHES_AND_EXACT_MEDIA_TIME
 frontend/src/product/workflow-sketch/WorkflowSketch.tsx	REUSE	LOCAL_WORKFLOW_SKETCH_PRESENTATION_ONLY
