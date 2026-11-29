@@ -6,7 +6,7 @@ import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
 
 type Direction = 'Undo' | 'Redo'
 const editKinds = ['trim', 'ripple delete', 'ripple insert', 'roll', 'slip', 'slide', 'opacity', 'position', 'scale', 'gain',
-  'audio fades', 'subtitle', 'dissolve', 'wipe', 'push', 'audio crossfade', 'replace voiceover', 'transition replacement'] as const
+  'audio fades', 'subtitle', 'dissolve', 'wipe', 'push', 'audio crossfade', 'replace voiceover', 'transition replacement', 'transition duration'] as const
 type EditKind = typeof editKinds[number]
 interface History {
   scope: string
@@ -25,13 +25,15 @@ interface Attempt {
   digest: string
 }
 
+const canResumeTransitionHistory = (edits: readonly EditKind[]) => edits.includes('transition replacement') || edits.includes('transition duration')
+
 function readReplacementHistory(key: string, scope: string): History | null {
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null')
     if (saved?.scope !== scope || typeof saved.head !== 'string' || typeof saved.hash !== 'string'
         || !Array.isArray(saved.revisions) || !Array.isArray(saved.edits)
         || saved.revisions.length !== saved.edits.length + 1 || !saved.revisions.every((id: unknown) => typeof id === 'string' && !!id)
-        || !saved.edits.every((kind: EditKind) => editKinds.includes(kind)) || !saved.edits.includes('transition replacement')
+        || !saved.edits.every((kind: EditKind) => editKinds.includes(kind)) || !canResumeTransitionHistory(saved.edits)
         || !Number.isInteger(saved.cursor) || saved.cursor < 0 || saved.cursor >= saved.revisions.length) return null
     return saved
   } catch { return null }
@@ -102,7 +104,7 @@ export function useTrimHistory(scope: string, head: CanonicalHeadReference | nul
     // Persist synchronously before the caller starts the fallible HEAD read.
     if (sessionKey && liveSessionKey.current !== sessionKey) return
     if (historyScopeKey) {
-      writeReplacementHistory(historyScopeKey, next?.edits.includes('transition replacement') ? next : null)
+      writeReplacementHistory(historyScopeKey, next && canResumeTransitionHistory(next.edits) ? next : null)
     }
     updateHistory(next)
   }

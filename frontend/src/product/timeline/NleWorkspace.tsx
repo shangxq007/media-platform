@@ -33,7 +33,8 @@ import { ClipClipboard } from './ClipClipboard'
 import { ClipEditor } from './ClipEditor'
 import { FormalRenderAPI } from '../../api/formal-render'
 import { projectSnapshotJson, sharedTransitionCuts, timelineEnd, type ProjectedTrack } from './timeline-projection'
-import { add, formatRational, parseRational, toSeconds } from './trim'
+import { add, formatRational, parseRational, toSeconds, type Rational } from './trim'
+import type { TransitionDurationEdit } from './TransitionDurationHandle'
 import { NleRenderPanel } from './NleRenderPanel'
 import { TimelineMediaPreview } from './TimelineMediaPreview'
 import { RevisionComparison, frameCommentFromHash, readRevisionComparison, saveRevisionComparison } from './RevisionComparison'
@@ -398,6 +399,8 @@ export function NleWorkspace({
   const cutInspectorId = useId()
   const cutScope = JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch])
   const [cutChoice, setCutChoice] = useState<{ scope: string; key: string } | null>(null)
+  const [durationChoice, setDurationChoice] = useState<{ identity: string; duration: Rational } | null>(null)
+  const [projectFps, setProjectFps] = useState(24)
   useEffect(() => setCutChoice(null), [cutScope])
   const selectedVideoCut = cutChoice?.scope === cutScope ? cutChoice.key : ''
   const videoCuts = useMemo(() => loadedProjection && loadedProjection === requestedProjection
@@ -706,8 +709,24 @@ export function NleWorkspace({
       if (cutSelectionLocked || issuedCommand.current !== null || selectionPendingRef.current || applyInFlight.current
           || (key !== '' && !videoCuts.some(cut => cut.key === key))) return
       setCutChoice({ scope: cutScope, key })
+      if (key !== selectedVideoCut) setDurationChoice(null)
     },
   } : undefined
+  const resizeCut = videoCutSelection?.cuts.find(c => c.key === selectedVideoCut)
+  const resizeSaved = resizeCut && transitions.find(t => t.outgoingHandle && !t.audioCrossfade
+    && t.outgoingClipId === resizeCut.left.clipId && t.incomingClipId === resizeCut.right.clipId)
+  const resizeIdentity = JSON.stringify([cutScope, resizeCut?.key, resizeSaved?.transitionId,
+    editingHead?.revisionId, editingHead?.contentHash, projectFps])
+  const durationEdit: TransitionDurationEdit | undefined = resizeCut && resizeSaved && editingHead
+    && Number.isSafeInteger(projectFps) && projectFps > 0 ? {
+      identity: resizeIdentity, cut: resizeCut, transitionId: resizeSaved.transitionId, savedDuration: resizeSaved.duration,
+      draftDuration: durationChoice?.identity === resizeIdentity ? durationChoice.duration : null,
+      framesPerSecond: projectFps,
+      propose: duration => {
+        if (cutSelectionLocked || issuedCommand.current !== null || selectionPendingRef.current) return
+        setDurationChoice(duration ? { identity: resizeIdentity, duration } : null)
+      },
+    } : undefined
   const trimHistoryAccess = commandAccess('trim-history')
   const trimHistory = useTrimHistory(JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch]), editingHead,
     project.tenantId, trimHistoryAccess, loading || !!historyRevision || clipWriteLocked || trimHistoryAccess.blocked,
@@ -845,14 +864,15 @@ export function NleWorkspace({
               head={historyRevision ? null : editingHead} historicalRevisionId={historyRevision}
               editingBranch={editingBranch} trimAccess={commandAccess('trim')} onDraft={setClipDraft} onWriteLock={setClipWriteLocked} focusClipId={focusClipId} playhead={previewTime}
               snap={defaultBranch && snapEnabled} snapPlayhead={snapPlayhead} multiMove={gesture}
-              videoCutSelection={videoCutSelection}
+              videoCutSelection={videoCutSelection} transitionDurationEdit={cutSelectionLocked ? undefined : durationEdit}
               cutInspector={videoCutSelection && <div id={cutInspectorId} data-cut-inspector>
-                <DissolveEdit transitions={transitions} key={JSON.stringify([cutScope, selectedVideoCut])}
+                <DissolveEdit transitions={transitions} durationEdit={durationEdit} key={JSON.stringify([cutScope, selectedVideoCut])}
                   cutSelection={videoCutSelection} head={editingHead} tenant={project.tenantId} tracks={tracks}
                   disabled={!!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!scalePlan || !!subtitlePlan || !!opacityPlan || !!positionPlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
                   access={commandAccess('dissolve')} readback={() => loadHead('RANGE_READBACK')} onPreview={setDissolvePlan}
                   onAccepted={(base, hash, receipt, step, operations) => trimHistory.recordEdit(base, hash, receipt,
                     operations.length === 2 ? 'transition replacement' :
+                    durationEdit?.draftDuration ? 'transition duration' :
                     (step.definitionId.startsWith('timeline.transition.horizontal-push.') || step.definitionId.startsWith('timeline.transition.vertical-push.')) ? 'push' :
                     (step.definitionId.startsWith('timeline.transition.wipe-left-to-right.') || step.definitionId.startsWith('timeline.transition.horizontal-wipe.') || step.definitionId.startsWith('timeline.transition.vertical-wipe.') || step.definitionId.startsWith('timeline.transition.wipe-easing.')) ? 'wipe' : 'dissolve')} />
               </div>}
@@ -919,7 +939,7 @@ export function NleWorkspace({
         </>}
         {!historyRevision && <Panel title="Render and delivery" className="ff-operation-panel">
           {projectionError && <p role="alert">{projectionError}</p>}
-          <NleRenderPanel version={editingBranch} head={projectionError || loading || !loadedProjection || loadedProjection !== requestedProjection ? null : editingHead} aspectRatio={aspectRatio} timelineEndMillis={Math.ceil(
+          <NleRenderPanel version={editingBranch} fps={projectFps} setFps={value => { setProjectFps(value); setDurationChoice(null) }} head={projectionError || loading || !loadedProjection || loadedProjection !== requestedProjection ? null : editingHead} aspectRatio={aspectRatio} timelineEndMillis={Math.ceil(
             1000 * toSeconds(parseRational(appendStart) ?? { numerator: 0n, denominator: 1n })
           )} />
         </Panel>}

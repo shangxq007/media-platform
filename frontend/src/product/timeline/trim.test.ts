@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { draggedTransitionDuration } from './TransitionDurationHandle'
 import {
   clampTrimDelta, compare, formatRational, maximumTrim, parseRational, pixelsToDelta, projectTrim,
   rational, subtract, toSeconds, type ClipGeometry,
@@ -105,5 +106,23 @@ describe('drag coordinate conversion', () => {
     expect(formatRational(clampTrimDelta(clip, rational(99n, 1n)))).toBe(formatRational(maximum))
     expect(formatRational(clampTrimDelta(clip, rational(1n, 2n)))).toBe('1/2')
     expect(compare(subtract(clip.end, clip.start), rational(0n, 1n))).toBeGreaterThan(0)
+  })
+})
+
+describe('transition end frame grid', () => {
+  const cut = rational(3n, 1n)
+  const saved = rational(25n, 24n)
+
+  it('snaps pointer changes using the selected frame rate and leaves the cut fixed', () => {
+    expect(draggedTransitionDuration(cut, saved, 80 * 4 / 24, 24)).toEqual(rational(29n, 24n))
+    expect(draggedTransitionDuration(cut, saved, -80 * 4 / 24, 24)).toEqual(rational(7n, 8n))
+    expect(draggedTransitionDuration(cut, saved, -200, 24)).toEqual(rational(1n, 24n))
+    expect(draggedTransitionDuration(cut, rational(1n, 1n), 4, 30)).toEqual(rational(16n, 15n))
+  })
+
+  it('does not quantize an unchanged or sub-frame saved fraction', () => {
+    const exact = rational(25n, 29n)
+    expect(draggedTransitionDuration(cut, exact, 0, 24)).toBe(exact)
+    expect(draggedTransitionDuration(cut, exact, 1, 24)).toBe(exact)
   })
 })

@@ -160,6 +160,12 @@
 .ff-nle-cut-button:hover:not(:disabled) { border-color: #bae6fd; }
 .ff-nle-cut-button:focus-visible { outline: 2px solid #bae6fd; outline-offset: 1px; z-index: 5; }
 .ff-nle-cut-button:disabled { opacity: .55; cursor: default; }
+.ff-nle-transition-span { position: absolute; height: 2px; background: #7dd3fc; pointer-events: none; }
+.ff-nle-transition-end { position: absolute; transform: translateX(-50%); width: 24px; height: 24px;
+  display: grid; place-items: center; padding: 0; border: 1px solid #7dd3fc; border-radius: 4px;
+  color: #e0f2fe; background: #075985; cursor: ew-resize; user-select: none; touch-action: none; }
+.ff-nle-transition-end:focus-visible { outline: 2px solid #bae6fd; outline-offset: 1px; }
+.ff-nle-transition-length { position: absolute; left: 0; white-space: nowrap; color: #e0f2fe; font-size: 12px; pointer-events: none; }
 [data-cut-inspector] { margin-block: var(--space-3); }
 .ff-nle-cut-detail { overflow-wrap: anywhere; }
 

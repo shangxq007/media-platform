@@ -493,6 +493,29 @@ describe('N40 timeline cut selection', () => {
     expect(targets[1].getAttribute('aria-pressed')).toBe('true')
   })
 
+  it('routes a duration nudge to the saved transition without applying and discards it on cancel', async () => {
+    renderBranchWorkspace('main', '7', true, head, false, true)
+    fireEvent.click(await screen.findByRole('button', { name: /upper-out to upper-in at 7/ }))
+    const end = screen.getByRole('button', { name: /Transition end .*upper-out to upper-in/ })
+    const duration = () => screen.getByLabelText<HTMLInputElement>('Push duration (seconds)').value
+    expect(duration()).toBe('3/4')
+    fireEvent.keyDown(end, { key: 'ArrowRight' })
+    expect(duration()).toBe('19/24')
+    expect(screen.getByText('Proposed end 187/24 s · 19/24 s at 24 fps')).toBeTruthy()
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockResolvedValue({ batchDigest: HASH_C, steps: [] })
+    const commit = vi.spyOn(FormalRenderAPI, 'commitBatch')
+    fireEvent.click(screen.getByRole('button', { name: 'Preview push' }))
+    await screen.findByRole('button', { name: 'Confirm push' })
+    expect(preview.mock.calls[0][2]).toMatchObject({
+      baseRevisionId: head.revisionId, baseContentHash: head.contentHash,
+      operations: [{ definitionId: 'timeline.transition.vertical-push.update', target: { transitionId: 'upper-transition' },
+        parameters: { duration: '19/24', direction: 'UP', curve: 'LINEAR' } }],
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel push' }))
+    expect(duration()).toBe('3/4')
+    expect(commit).not.toHaveBeenCalled()
+  })
+
   it('previews a same-ID replacement as one ordered batch with the exact saved duration', async () => {
     renderBranchWorkspace('main', '7', true, head, false, true)
     const cut = await screen.findByRole('button', { name: /upper-out to upper-in at 7\/1 s/ })

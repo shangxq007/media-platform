@@ -24,12 +24,13 @@ export interface ConfirmedEditProps {
   onAccepted: (base: string, hash: string, receipt: { revisionId: string; contentHash: string }, step: SemanticStep, operations: readonly SemanticStep[]) => void
 }
 
-export function ConfirmedClipEdit({ edit, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, onPreview, children }: ConfirmedEditProps & {
+export function ConfirmedClipEdit({ edit, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, onPreview, onDiscardDraft, children }: ConfirmedEditProps & {
   edit: string
   refId?: string
   inputIdentity: string
   draft: (() => ({ step: SemanticStep } | { steps: [SemanticStep, SemanticStep] }) & { ranges: string[] }) | null
   onPreview?: (batch: SemanticBatch | null) => void
+  onDiscardDraft?: () => void
   children: ReactNode
 }) {
   const label = edit[0].toUpperCase() + edit.slice(1)
@@ -83,6 +84,7 @@ export function ConfirmedClipEdit({ edit, head, tenant, refId, disabled, access,
       if (!request.signal.aborted) {
         setFailed(true)
         setMessage((error as {response?: {data?: {detail?: string}}}).response?.data?.detail ?? label + ' preview unavailable.')
+        if ((error as { response?: { status?: number } }).response?.status === 422) onDiscardDraft?.()
       }
     } finally {
       reading.current = null
@@ -135,7 +137,7 @@ export function ConfirmedClipEdit({ edit, head, tenant, refId, disabled, access,
       <Button disabled={busy || !context} onClick={() => void preview()}>Preview {edit}</Button>
       {visible && <div aria-label={label + ' preview'}>{visible.ranges.map(line => <p key={line}>{line}</p>)}
         <Button disabled={busy} onClick={() => void confirm()}>Confirm {edit}</Button>
-        <Button disabled={busy} onClick={() => setPlan(null)}>Cancel {edit}</Button>
+        <Button disabled={busy} onClick={() => { setPlan(null); onDiscardDraft?.() }}>Cancel {edit}</Button>
       </div>}
     </fieldset>
     {retry && <Button disabled={busy || access.blocked} onClick={() => void confirm()}>Retry confirmed {edit}</Button>}

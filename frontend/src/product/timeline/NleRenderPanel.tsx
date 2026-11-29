@@ -16,9 +16,11 @@ function save(blob: Blob) {
   setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
-export function NleRenderPanel({ head, version, timelineEndMillis = 3000, aspectRatio = DEFAULT_COMPOSITION_ASPECT }: {
+export function NleRenderPanel({ head, version, fps, setFps, timelineEndMillis = 3000, aspectRatio = DEFAULT_COMPOSITION_ASPECT }: {
   head: CanonicalHeadReference | null
   version: string
+  fps: number
+  setFps: (value: number) => void
   timelineEndMillis?: number
   aspectRatio?: CompositionAspectRatio
 }) {
@@ -26,7 +28,6 @@ export function NleRenderPanel({ head, version, timelineEndMillis = 3000, aspect
   const [startMillis, setStartMillis] = useState(0)
   const [requestedEnd, setEndMillis] = useState<number | null>(null)
   const endMillis = requestedEnd ?? timelineEndMillis
-  const [fps, setFps] = useState(24)
   const [raster, setRaster] = useState<{ aspect: string; width: number; height: number } | null>(null)
   const aspect = aspectLabel(aspectRatio)
   const [profiles, setProfiles] = useState<RasterProfile[] | null>(null)
@@ -123,7 +124,7 @@ export function NleRenderPanel({ head, version, timelineEndMillis = 3000, aspect
       onChange={event => setRaster({ aspect, width: Number(event.target.value), height })} /></label>
     <label>Output height <Input type="number" min={16} max={1920} step={2} value={height || ''}
       onChange={event => setRaster({ aspect, width, height: Number(event.target.value) })} /></label>
-    <Button type="button" disabled={!head || !project.tenantId || busy || endMillis <= 0 || endMillis <= startMillis || startMillis < 0 || fps <= 0 || !!rasterError} onClick={submit}>Submit RenderJob</Button>
+    <Button type="button" disabled={!head || !project.tenantId || busy || endMillis <= 0 || endMillis <= startMillis || startMillis < 0 || !Number.isSafeInteger(fps) || fps <= 0 || !!rasterError} onClick={submit}>Submit RenderJob</Button>
     </div>
     {head && rasterError && <p role="alert">{rasterError}</p>}
     <Button type="button" disabled={busy} onClick={() => void refresh()}>Refresh jobs</Button>

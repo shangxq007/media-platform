@@ -16,6 +16,7 @@ import { describeMove, draggedStart, projectMove } from './move'
 import { DRAG_THRESHOLD_PX, TIMELINE_PIXELS_PER_SECOND, movePlacement, nearestSnap, shiftedRange, snapDescription, snapTargets, type SnapMatch } from './snapping'
 import type { MultiMoveGesture } from './MultiClipMove'
 import type { TransitionCutSelection } from './DissolveEdit'
+import { TransitionDurationHandle, type TransitionDurationEdit } from './TransitionDurationHandle'
 
 interface Props {
   head: CanonicalHeadReference | null
@@ -36,6 +37,7 @@ interface Props {
   selectedTrackId?: string | null
   onSelectTrack?: (trackId: string) => void
   videoCutSelection?: TransitionCutSelection
+  transitionDurationEdit?: TransitionDurationEdit
   cutInspector?: ReactNode
 }
 
@@ -94,7 +96,7 @@ function geometryOf(clips: readonly ProjectedClip[]): EditorClip[] {
 }
 
 export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTrimReadback, onTrimAccepted, onRippleAccepted, focusClipId = null, playhead = 0,
-  selectedTrackId, onSelectTrack, videoCutSelection, cutInspector, snap = false, snapPlayhead = null, multiMove, editingBranch = 'main', onDraft, onWriteLock, trimAccess }: Props) {
+  selectedTrackId, onSelectTrack, videoCutSelection, transitionDurationEdit, cutInspector, snap = false, snapPlayhead = null, multiMove, editingBranch = 'main', onDraft, onWriteLock, trimAccess }: Props) {
   const project = useProjectContext()
   const trimOnly = editingBranch !== "main"
   const [formChanged, setFormChanged] = useState(false)
@@ -996,7 +998,7 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
     const target = event.target as HTMLElement | null
     const tag = target?.tagName?.toLowerCase()
     if (tag === 'input' || tag === 'select' || tag === 'textarea' || target?.isContentEditable
-        || target?.closest('[data-timeline-cut], [data-cut-inspector]')) return
+        || target?.closest('[data-timeline-cut], [data-transition-end], [data-cut-inspector]')) return
     if (!selected || !canEdit()) return
     event.preventDefault()
     void deleteSelected()
@@ -1071,7 +1073,9 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
               const cuts = loadedScope === snapshotScope && videoCutSelection
                 ? videoCutSelection.cuts.filter(cut => cut.trackId === track.trackId) : []
               const cutLayout = cutMarkerLayout(cuts)
-              return <div key={track.trackId} style={{ display: 'flex', minHeight: cutLayout.minHeight, borderTop: '1px solid #374151' }}>
+              const durationEdit = !editsDisabled && transitionDurationEdit?.cut.trackId === track.trackId
+                ? transitionDurationEdit : null
+              return <div key={track.trackId} style={{ display: 'flex', minHeight: cutLayout.minHeight + (durationEdit ? 49 : 0), borderTop: '1px solid #374151' }}>
                 <Button type="button" aria-label={`${label} ${track.name} ${type.toLowerCase()} track`}
                   className="ff-nle-track-label" aria-pressed={selectedTrackId === track.trackId} onClick={() => onSelectTrack?.(track.trackId)}
                   style={{ flex: '0 0 100px', textAlign: 'left' }}>
@@ -1136,6 +1140,7 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
                       <span aria-hidden="true">{saved ? '◆' : '◇'}</span>
                     </button>
                   })}
+                  {durationEdit && <TransitionDurationHandle key={durationEdit.identity} edit={durationEdit} top={cutLayout.minHeight} />}
                 </div>
               </div>
             })}
