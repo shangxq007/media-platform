@@ -674,6 +674,60 @@ describe('N40 timeline cut selection', () => {
   })
 })
 
+describe('N43 copy a saved video transition', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('copies canonical settings read-only and binds the created transition to the selected track and clip pair', async () => {
+    renderBranchWorkspace('main', '7', true, head, false, true)
+    const source = await screen.findByRole('button', { name: 'Video cut on Upper (upper): upper-out to upper-in at 7/1 s' })
+    const target = screen.getByRole('button', { name: 'Video cut on Video (track-1): clip-0 to clip-1 at 7/1 s' })
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockResolvedValue({ batchDigest: HASH_C, steps: [] })
+    const commit = vi.spyOn(FormalRenderAPI, 'commitBatch')
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name, exact: true }))
+    fireEvent.click(source)
+    click('Copy saved transition')
+    expect(screen.queryByRole('button', { name: 'Paste copied transition' })).toBeNull()
+    fireEvent.click(target)
+    click('Paste copied transition')
+    expect(screen.getByText(/Create a transition at the selected cut · Vertical push · Push up · Linear · 3\/4 s/)).toBeTruthy()
+    expect(preview).not.toHaveBeenCalled()
+    click('Preview pasted transition')
+    await screen.findByRole('button', { name: 'Confirm pasted transition' })
+    const body = preview.mock.calls[0][2]
+    expect(body).toMatchObject({
+      baseRevisionId: head.revisionId, baseContentHash: head.contentHash,
+      operations: [{ definitionId: 'timeline.transition.vertical-push.create', target: { clipId: 'clip-0' },
+        parameters: { incomingClipId: 'clip-1', direction: 'UP', curve: 'LINEAR', duration: '3/4' } }],
+    })
+    expect(body.operations).toHaveLength(1)
+    expect(body.operations[0].parameters).toEqual(expect.objectContaining({ transitionId: expect.not.stringMatching(/^upper-transition$/) }))
+    click('Cancel pasted transition')
+    expect(screen.queryByRole('button', { name: 'Confirm pasted transition' })).toBeNull()
+    expect(screen.getByText('Video (track-1) · clip-0 → clip-1 at 7/1 s · Hard cut')).toBeTruthy()
+    expect(commit).not.toHaveBeenCalled()
+  })
+
+  it('aborts a pasted preview when the selected cut changes and retains the copied settings for a deliberate paste', async () => {
+    renderBranchWorkspace('main', '7', true, head, false, true)
+    const source = await screen.findByRole('button', { name: 'Video cut on Upper (upper): upper-out to upper-in at 7/1 s' })
+    const target = screen.getByRole('button', { name: 'Video cut on Video (track-1): clip-0 to clip-1 at 7/1 s' })
+    const held = deferred<{ batchDigest: string; steps: never[] }>()
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockReturnValueOnce(held.promise)
+    const commit = vi.spyOn(FormalRenderAPI, 'commitBatch')
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name, exact: true }))
+    fireEvent.click(source); click('Copy saved transition')
+    fireEvent.click(target); click('Paste copied transition'); click('Preview pasted transition')
+    fireEvent.click(source)
+    expect(preview.mock.calls[0][3]?.aborted).toBe(true)
+    await act(async () => held.resolve({ batchDigest: HASH_C, steps: [] }))
+    expect(screen.queryByRole('button', { name: 'Confirm pasted transition' })).toBeNull()
+    expect(screen.getByLabelText<HTMLInputElement>('Push duration (seconds)').value).toBe('3/4')
+    fireEvent.click(target)
+    expect(screen.getByRole('button', { name: 'Paste copied transition' })).toBeTruthy()
+    expect(commit).not.toHaveBeenCalled()
+  })
+})
+
 describe('N12 opacity keys', () => {
   afterEach(() => vi.restoreAllMocks())
   it.each(['clip', 'key'])('withdraws a delayed preview when the %s changes away and back', async field => {

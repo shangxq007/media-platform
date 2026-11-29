@@ -22,7 +22,7 @@ import { SemanticDiff } from './SemanticDiff'
 import { SourceBrowser } from './SourceBrowser'
 import { MultiClipMove } from './MultiClipMove'
 import { playheadTime } from './snapping'
-import { DissolveEdit, type TransitionCutSelection } from './DissolveEdit'
+import { DissolveEdit, type CopiedVideoTransition, type TransitionCutSelection } from './DissolveEdit'
 import { OpacityEdit } from './OpacityEdit'
 import { SubtitleEdit } from './SubtitleEdit'
 import type { SubtitleCue } from './subtitle-cues'
@@ -408,6 +408,7 @@ export function NleWorkspace({
   const [tracks, setTracks] = useState<readonly ProjectedTrack[]>([])
   const cutInspectorId = useId()
   const cutScope = JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch])
+  const [transitionCopy, setTransitionCopy] = useState<{ scope: string; recipe: CopiedVideoTransition } | null>(null)
   const [cutChoice, setCutChoice] = useState<{ scope: string; key: string } | null>(null)
   const [durationChoice, setDurationChoice] = useState<{ identity: string; duration: Rational } | null>(null)
   const editingRateKey = JSON.stringify(['nle-editing-frame-rate-v1', project.workspaceId, project.tenantId, project.projectId])
@@ -422,7 +423,7 @@ export function NleWorkspace({
     setDurationChoice(null)
     try { sessionStorage.setItem(editingRateKey, String(fps)) } catch { /* Keep the in-memory preference. */ }
   }
-  useEffect(() => setCutChoice(null), [cutScope])
+  useEffect(() => { setCutChoice(null); setTransitionCopy(null) }, [cutScope])
   const selectedVideoCut = cutChoice?.scope === cutScope ? cutChoice.key : ''
   const videoCuts = useMemo(() => loadedProjection && loadedProjection === requestedProjection
     ? sharedTransitionCuts(tracks, 'VIDEO') : [], [loadedProjection, requestedProjection, tracks])
@@ -892,7 +893,10 @@ export function NleWorkspace({
               videoCutSelection={videoCutSelection} transitionDurationEdit={cutSelectionLocked ? undefined : durationEdit}
               cutInspector={videoCutSelection && <div id={cutInspectorId} data-cut-inspector>
                 <DissolveEdit transitions={transitions} durationEdit={durationEdit} key={JSON.stringify([cutScope, selectedVideoCut])}
-                  cutSelection={videoCutSelection} head={editingHead} tenant={project.tenantId} tracks={tracks}
+                  cutSelection={videoCutSelection}
+                  clipboard={{ copied: transitionCopy?.scope === cutScope ? transitionCopy.recipe : null,
+                    copy: recipe => setTransitionCopy({ scope: cutScope, recipe }) }}
+                  head={editingHead} tenant={project.tenantId} tracks={tracks}
                   disabled={!!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!scalePlan || !!subtitlePlan || !!opacityPlan || !!positionPlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
                   access={commandAccess('dissolve')} readback={() => loadHead('RANGE_READBACK')} onPreview={setDissolvePlan}
                   onAccepted={(base, hash, receipt, step, operations) => trimHistory.recordEdit(base, hash, receipt,
