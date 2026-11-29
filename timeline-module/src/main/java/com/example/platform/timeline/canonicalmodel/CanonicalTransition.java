@@ -36,6 +36,8 @@ public record CanonicalTransition(
     public static final String VERTICAL_WIPE_VERSION = "1.0";
     public static final String EASING_WIPE = "video.wipe-easing";
     public static final String EASING_WIPE_VERSION = "1.0";
+    public static final String HORIZONTAL_PUSH = "video.horizontal-push";
+    public static final String HORIZONTAL_PUSH_VERSION = "1.0";
     public static final String WIPE_VERSION = "1.0";
     public static final String AUDIO_CROSSFADE = "audio.crossfade";
     public static final String CROSS_DISSOLVE_VERSION = "1.0";
@@ -122,7 +124,7 @@ public record CanonicalTransition(
 
     @JsonIgnore
     public WipeCurve resolvedWipeCurve() {
-        if (!isEasingWipe()) return WipeCurve.LINEAR;
+        if (!isEasingWipe() && !isHorizontalPush()) return WipeCurve.LINEAR;
         String value = parameters.get("curve");
         return value != null && WipeCurve.wireValues().contains(value) ? WipeCurve.valueOf(value) : null;
     }
@@ -139,12 +141,37 @@ public record CanonicalTransition(
                 ? VerticalWipeDirection.valueOf(value) : null;
     }
 
+    public static CanonicalTransition horizontalPush(String id, String outgoing, String incoming,
+            MediaTime duration, HorizontalPushDirection direction, WipeCurve curve) {
+        return new CanonicalTransition(id, HORIZONTAL_PUSH, HORIZONTAL_PUSH_VERSION,
+                outgoing, incoming, "VIDEO", duration, "START_AT_CUT", "USE_SOURCE_HANDLES",
+                Map.of("curve", curve.name(), "direction", direction.name()));
+    }
+
+    @JsonIgnore
+    public boolean isHorizontalPush() {
+        return HORIZONTAL_PUSH.equals(transitionDefinitionId);
+    }
+
+    @JsonIgnore
+    public HorizontalPushDirection pushDirection() {
+        String value = parameters.get("direction");
+        return isHorizontalPush() && value != null && HorizontalPushDirection.wireValues().contains(value)
+                ? HorizontalPushDirection.valueOf(value) : null;
+    }
+
+    /** Wipes and pushes use both participants through the extent of the effect. */
+    @JsonIgnore
+    public boolean isPairedPictureTransition() {
+        return isWipe() || isHorizontalPush();
+    }
+
     public boolean isWipeLeftToRight() {
         return WIPE_LEFT_TO_RIGHT.equals(transitionDefinitionId);
     }
 
     public boolean isVideoTransition() {
-        return isCrossDissolve() || isWipe();
+        return isCrossDissolve() || isPairedPictureTransition();
     }
 
     public boolean supportsVideoTransition() {
@@ -152,6 +179,10 @@ public record CanonicalTransition(
         if (!"VIDEO".equals(mediaType) || !usesOutgoingHandle()) return false;
         if (isWipeLeftToRight()) {
             return WIPE_VERSION.equals(transitionDefinitionVersion) && LINEAR_CURVE.equals(parameters);
+        }
+        if (isHorizontalPush()) {
+            return HORIZONTAL_PUSH_VERSION.equals(transitionDefinitionVersion) && parameters.size() == 2
+                    && pushDirection() != null && resolvedWipeCurve() != null;
         }
         if (isEasingWipe()) {
             return EASING_WIPE_VERSION.equals(transitionDefinitionVersion) && parameters.size() == 2

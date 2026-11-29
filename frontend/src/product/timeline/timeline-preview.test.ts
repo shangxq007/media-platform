@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeClipAt, audioCrossfadePlacement, audioFadeEnvelope, clampTimelineTime, sourceTimeAt, timelineDuration, clockCursor, decimalCursor, scaleAt, wipeEdge, wipeRegionsAt } from './timeline-preview'
+import { activeClipAt, audioCrossfadePlacement, audioFadeEnvelope, clampTimelineTime, sourceTimeAt, timelineDuration, clockCursor, decimalCursor, scaleAt, wipeEdge, wipeRegionsAt, pushOffsetsAt } from './timeline-preview'
 import { decorationVisible, type SubtitleCue } from './subtitle-cues'
 import { projectTimeline } from './timeline-projection'
 import { compare, formatRational, parseRational } from './trim'
@@ -53,6 +53,24 @@ describe('timeline media preview time mapping', () => {
         expect(regions.b).toEqual({ x: 0, y: reverse ? 240 - rows : 0, width: 320, height: rows })
       }
       expect(wipeRegionsAt(vertical, t('4/1'), 320, 240)).toEqual({})
+    }
+  })
+  it('moves just the push participants by the curved output-width displacement', () => {
+    for (const direction of ['LEFT', 'RIGHT'] as const) {
+      for (const curve of ['LINEAR', 'SMOOTHSTEP'] as const) {
+        const pushed = { ...projection, transitions: [{ transitionId: 'push', outgoingClipId: 'a',
+          incomingClipId: 'b', duration: t('1'), outgoingHandle: true, pushDirection: direction, wipeCurve: curve }] }
+        const sign = direction === 'LEFT' ? -1 : 1
+        const quarter = curve === 'LINEAR' ? 80 : 50
+        const point = (time: string) => ({ ...pushOffsetsAt(pushed, t(time), 320) })
+        expect(point('71/24')).toEqual({})
+        expect(point('3')).toEqual({ a: 0, b: -320 * sign })
+        expect(point('13/4')).toEqual({ a: quarter * sign, b: (quarter - 320) * sign })
+        expect(point('7/2')).toEqual({ a: 160 * sign, b: -160 * sign })
+        expect(point('15/4')).toEqual({ a: (320 - quarter) * sign, b: -quarter * sign })
+        expect(point('4')).toEqual({})
+        expect(wipeRegionsAt(pushed, t('13/4'), 320, 240)).toEqual({})
+      }
     }
   })
   it('selects clips and gaps by Timeline time', () => {

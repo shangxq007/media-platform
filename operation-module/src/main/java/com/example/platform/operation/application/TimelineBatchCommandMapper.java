@@ -17,6 +17,7 @@ import com.example.platform.operation.operation.OperationTargetRequest;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
 import com.example.platform.timeline.canonicalmodel.VerticalWipeDirection;
+import com.example.platform.timeline.canonicalmodel.HorizontalPushDirection;
 import com.example.platform.timeline.canonicalmodel.WipeCurve;
 import com.example.platform.timeline.canonicalmodel.WipeRevealDirection;
 import java.util.Optional;
@@ -119,6 +120,10 @@ public final class TimelineBatchCommandMapper {
                         transition.transitionId(), parameters.containsKey("duration")
                                 ? Optional.of(time(parameters, "duration")) : Optional.empty(),
                         HorizontalWipeDirection.valueOf(requiredText(parameters, "direction")));
+                case "timeline.transition.horizontal-push.update" -> new OperationParameters.HorizontalPushUpdateParameters(
+                        transition.transitionId(), time(parameters, "duration"),
+                        HorizontalPushDirection.valueOf(requiredText(parameters, "direction")),
+                        WipeCurve.valueOf(requiredText(parameters, "curve")));
                 case "timeline.transition.wipe-easing.update" -> new OperationParameters.EasingWipeUpdateParameters(
                         transition.transitionId(), parameters.containsKey("duration")
                                 ? Optional.of(time(parameters, "duration")) : Optional.empty(),
@@ -261,6 +266,10 @@ public final class TimelineBatchCommandMapper {
             case "timeline.transition.wipe-easing.create" -> new OperationParameters.EasingWipeCreateParameters(
                     requiredText(parameters, "transitionId"), requiredText(parameters, "incomingClipId"),
                     time(parameters, "duration"), WipeRevealDirection.valueOf(requiredText(parameters, "direction")),
+                    WipeCurve.valueOf(requiredText(parameters, "curve")));
+            case "timeline.transition.horizontal-push.create" -> new OperationParameters.HorizontalPushCreateParameters(
+                    requiredText(parameters, "transitionId"), requiredText(parameters, "incomingClipId"),
+                    time(parameters, "duration"), HorizontalPushDirection.valueOf(requiredText(parameters, "direction")),
                     WipeCurve.valueOf(requiredText(parameters, "curve")));
             case "timeline.clip.split" -> new OperationParameters.SplitParameters(
                     TimelineClipId.of(requiredText(parameters, "rightClipId")),

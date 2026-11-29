@@ -195,19 +195,27 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     expression += '+(' + delta + ')*clip((' + local + '-(' + left[0] + '))/(' + span + '),0,1)'
                 return expression
 
-            def position_layer(layer, samples, start, elapsed):
-                points = [sample.split(';') for sample in samples.split('|')]
-                moving = any(point[1:3] != points[0][1:3] for point in points[1:])
-                if not moving:
-                    return (layer, (int(points[0][1]) * canvas_width + 500000) // 1000000,
-                            (int(points[0][2]) * canvas_height + 500000) // 1000000)
+            def position_layer(layer, samples, start, elapsed, static_x=0, static_y=0, push=None):
+                points = [sample.split(';') for sample in samples.split('|')] if samples else []
+                moving = points and any(point[1:3] != points[0][1:3] for point in points[1:])
+                if points and not moving:
+                    static_x = (int(points[0][1]) * canvas_width + 500000) // 1000000
+                    static_y = (int(points[0][2]) * canvas_height + 500000) // 1000000
+                if not moving and not push:
+                    return layer, static_x, static_y
 
                 def coordinate(axis, pixels, clock):
                     # Both filters see the same output frame lattice. Keep the provider's
                     # placement precision at 1/256 output pixel and snap exact pixel holds.
-                    grid = '(floor(' + clock + '*(' + rate + ')+0.5)/(' + rate + '))'
-                    value = motion_expression(samples, axis, start, elapsed, grid)
-                    return 'floor((' + value + ')*' + str(pixels) + '*256/1000000+0.5)/256'
+                    frame = 'floor(' + clock + '*(' + rate + ')+0.5)'
+                    grid = '(' + frame + '/(' + rate + '))'
+                    value = str(static_x if axis == 1 else static_y)
+                    if moving:
+                        authored = motion_expression(samples, axis, start, elapsed, grid)
+                        value = 'floor((' + authored + ')*' + str(pixels) + '*256/1000000+0.5)/256'
+                    if axis == 1 and push:
+                        value = '(' + value + '+(' + push(frame) + '))'
+                    return value
 
                 x = coordinate(1, canvas_width, 't')
                 y = coordinate(2, canvas_height, 't')
@@ -253,7 +261,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     expression = 'if(lt(' + counter + ',' + str(end) + '),' + line + ',' + expression + ')'
                 return 'if(lt(' + counter + ',' + str(cuts[0]) + '),' + points[0][axis] + ',' + expression + ')'
 
-            def scaled_viewport(layer, placement, origin, first_frame, scales, static_x, static_y):
+            def scaled_viewport(layer, placement, origin, first_frame, scales, static_x, static_y, push=None):
                 positions = [sample.split(';') for sample in placement[17].split('|')] if placement[17] else []
                 moving = positions and any(p[1:3] != positions[0][1:3] for p in positions[1:])
                 if positions and not moving:
@@ -309,6 +317,9 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 rh = abs(sin) * float(width) + abs(cos) * float(height)
                 multiplier = '((' + frame_curve(scales, 1, origin, first_frame) + ')/1000000)'
                 x, y = coordinate(1, canvas_width, static_x), coordinate(2, canvas_height, static_y)
+                if push:
+                    # Compose in output coordinates before clipping the animated viewport.
+                    x = '(' + x + '+(' + push('(N+' + str(first_frame) + ')') + '))'
                 phase = ('if(eq(X,0),st(0,' + multiplier + ')+st(1,' + x + ')+st(2,' + y
                          + ')+st(3,' + str(rw / 2) + '*ld(0))+st(4,' + str(rh / 2) + '*ld(0))'
                          + '+st(5,' + texture_dimension(width, tw, 'ld(0)') + ')'
@@ -324,6 +335,27 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                                      b=phase + 'b' + sample_at, a=phase + 'alpha' + sample_at, interpolation='bilinear')
                 layer = ff.ff_filter(layer, 'unpremultiply', inplace=1)
                 return ff.ff_filter(layer, 'crop', 'w=' + str(canvas_width) + ':h=' + str(canvas_height) + ':x=0:y=0:exact=1')
+
+            def picture_sides(token):
+                if not token:
+                    return []
+                start, _, elapsed, authored, incoming, outgoing = map(Fraction, token[:6])
+                directions = token[6:8] if len(token) >= 8 else ('L', 'L')
+                curves = token[8:10] if len(token) == 10 else ('L', 'L')
+                origin = start - elapsed
+                return [(True, origin, incoming, directions[0], curves[0]),
+                        (False, origin + authored - outgoing, outgoing, directions[1], curves[1])]
+
+            def push_pixels(sides, frame):
+                parts = []
+                for incoming, cut, length, direction, curve in sides:
+                    p = 'clip((' + frame + '/(' + rate + ')-(' + str(cut) + '))/(' + str(length) + '),0,1)'
+                    q = p if curve == 'L' else '(' + p + '*' + p + '*(3-2*' + p + '))'
+                    # A left push travels toward -X and enters from the right.
+                    sign = '-' if direction == 'A' else ''
+                    amount = '(' + q + '-1)' if incoming else q
+                    parts.append('(' + sign + str(canvas_width) + '*' + amount + ')')
+                return '+'.join(parts)
 
             def frames_visible(onset, end):
                 number = 'floor(t*(' + rate + ')+0.5)'
@@ -356,8 +388,11 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 clip = ff.ff_filter(clip, 'tpad', stop='1', stop_mode='clone')
                 fx = placement[16].split(';')
                 wipe = fx.pop()[5:].split('|') if fx[-1].startswith('wipe=') else None
+                sides = [side for side in picture_sides(wipe) if side[2]]
+                pushes = [side for side in sides if side[3] in ('A', 'D')]
+                push = (lambda frame: push_pixels(pushes, frame)) if pushes else None
                 if wipe and Fraction(wipe[4]):
-                    fx[9] = '0'  # An incoming wipe masks authored alpha, rather than ramping it.
+                    fx[9] = '0'  # Paired picture transitions preserve authored alpha.
                 # Evaluate using timestamps relative to the authored clip, then place on output.
                 clip = ff.setpts(clip, 'PTS-STARTPTS+' + fx[7] + '/TB')
                 clip, px, py = transformed(clip, placement, fx, animated_scale)
@@ -365,7 +400,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     origin = Fraction(exact_start) - Fraction(elapsed)
                     clip = ff.ff_filter(clip, 'settb', 'expr=' + str(1 / output_rate))
                     clip = ff.setpts(clip, 'N+' + str(first_frame))
-                    clip = scaled_viewport(clip, placement, origin, first_frame, scales, px, py)
+                    clip = scaled_viewport(clip, placement, origin, first_frame, scales, px, py, push)
                     px, py = 0, 0
                     visible = frames_visible(first_frame, end_frame)
                 else:
@@ -380,20 +415,15 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     else:
                         clip = ff.setpts(clip, 'PTS-STARTPTS+' + start + '/TB')
                         visible = '(1+sgn(t-' + start + '+0.000000001))*(1-sgn(t-' + end + '+0.000000001))'
-                    if len(placement) > 17 and placement[17]:
-                        clip, px, py = position_layer(clip, placement[17], start, fx[7])
-                if wipe:
-                    start_exact, _, elapsed_exact, authored, incoming, outgoing = map(Fraction, wipe[:6])
-                    in_dir, out_dir = wipe[6:8] if len(wipe) >= 8 else ('L', 'L')
-                    in_curve, out_curve = wipe[8:10] if len(wipe) == 10 else ('L', 'L')
-                    origin = start_exact - elapsed_exact
-                    # An outgoing placement's end includes its source handle. Both participants
-                    # use the incoming cut, expressed on the same output frame lattice.
+                    position = placement[17] if len(placement) > 17 else ''
+                    if position or push:
+                        clip, px, py = position_layer(clip, position, start, fx[7], px, py, push)
+                masks = [side for side in sides if side[3] not in ('A', 'D')]
+                if masks:
+                    # Both participants use the shared cut on the exact output lattice.
                     alpha = 'alpha(X,Y)'
-                    for test, cut, length, direction, curve in [('lt', origin, incoming, in_dir, in_curve),
-                            ('gte', origin + authored - outgoing, outgoing, out_dir, out_curve)]:
-                        if not length:
-                            continue
+                    for incoming, cut, length, direction, curve in masks:
+                        test = 'lt' if incoming else 'gte'
                         vertical = direction in ('T', 'B')
                         extent = canvas_height if vertical else canvas_width
                         coordinate = 'Y' if vertical else 'X'
@@ -686,6 +716,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             case RIGHT_TO_LEFT -> "R";
             case TOP_TO_BOTTOM -> "T";
             case BOTTOM_TO_TOP -> "B";
+            case PUSH_LEFT -> "A";
+            case PUSH_RIGHT -> "D";
         };
     }
 

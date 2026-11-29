@@ -11,6 +11,7 @@ import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
 import com.example.platform.timeline.canonicalmodel.VerticalWipeDirection;
+import com.example.platform.timeline.canonicalmodel.HorizontalPushDirection;
 import com.example.platform.timeline.canonicalmodel.WipeCurve;
 import com.example.platform.timeline.canonicalmodel.WipeRevealDirection;
 
@@ -66,6 +67,8 @@ public sealed interface OperationParameters permits
         OperationParameters.VerticalWipeUpdateParameters,
         OperationParameters.EasingWipeCreateParameters,
         OperationParameters.EasingWipeUpdateParameters,
+        OperationParameters.HorizontalPushCreateParameters,
+        OperationParameters.HorizontalPushUpdateParameters,
         OperationParameters.CreateGroupParameters,
         OperationParameters.UpdateGroupMembershipParameters,
         OperationParameters.CreateSyncParameters,
@@ -522,6 +525,29 @@ public sealed interface OperationParameters permits
     record EasingWipeUpdateParameters(String transitionId, java.util.Optional<MediaTime> duration,
             java.util.Optional<WipeRevealDirection> direction, WipeCurve curve) implements OperationParameters {
         public EasingWipeUpdateParameters {
+            if (transitionId == null || transitionId.isBlank()) throw new IllegalArgumentException("transitionId required");
+            java.util.Objects.requireNonNull(duration, "duration");
+            java.util.Objects.requireNonNull(direction, "direction");
+            java.util.Objects.requireNonNull(curve, "curve");
+        }
+    }
+
+    @org.springframework.modulith.NamedInterface("invocation")
+    record HorizontalPushCreateParameters(String transitionId, String incomingClipId, MediaTime duration,
+            HorizontalPushDirection direction, WipeCurve curve) implements OperationParameters {
+        public HorizontalPushCreateParameters {
+            if (transitionId == null || transitionId.isBlank()) throw new IllegalArgumentException("transitionId required");
+            if (incomingClipId == null || incomingClipId.isBlank()) throw new IllegalArgumentException("incomingClipId required");
+            java.util.Objects.requireNonNull(duration, "duration");
+            java.util.Objects.requireNonNull(direction, "direction");
+            java.util.Objects.requireNonNull(curve, "curve");
+        }
+    }
+
+    @org.springframework.modulith.NamedInterface("invocation")
+    record HorizontalPushUpdateParameters(String transitionId, MediaTime duration,
+            HorizontalPushDirection direction, WipeCurve curve) implements OperationParameters {
+        public HorizontalPushUpdateParameters {
             if (transitionId == null || transitionId.isBlank()) throw new IllegalArgumentException("transitionId required");
             java.util.Objects.requireNonNull(duration, "duration");
             java.util.Objects.requireNonNull(direction, "direction");

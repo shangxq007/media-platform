@@ -31,6 +31,8 @@ export type HorizontalWipeDirection = Extract<import('../../contracts/semantic-b
 export type VerticalWipeDirection = Extract<import('../../contracts/semantic-batch.generated').SemanticStep,
   { definitionId: 'timeline.transition.vertical-wipe.create' }>['parameters']['direction']
 export type WipeDirection = HorizontalWipeDirection | VerticalWipeDirection
+export type PushDirection = Extract<import('../../contracts/semantic-batch.generated').SemanticStep,
+  { definitionId: 'timeline.transition.horizontal-push.create' }>['parameters']['direction']
 export type WipeCurve = Extract<import('../../contracts/semantic-batch.generated').SemanticStep,
   { definitionId: 'timeline.transition.wipe-easing.create' }>['parameters']['curve']
 
@@ -41,6 +43,7 @@ export function isVerticalWipeDirection(value: unknown): value is VerticalWipeDi
 export interface ProjectedTransition {
   readonly outgoingHandle?: boolean
   readonly audioCrossfade?: true
+  readonly pushDirection?: PushDirection
   readonly wipeDirection?: WipeDirection
   readonly wipeCurve?: WipeCurve
   readonly transitionId: string
@@ -496,13 +499,16 @@ export function projectTimeline(document: unknown): TimelineProjection {
     const directionalWipe = t.transitionDefinitionId === 'video.horizontal-wipe'
     const verticalWipe = t.transitionDefinitionId === 'video.vertical-wipe'
     const easingWipe = t.transitionDefinitionId === 'video.wipe-easing'
+    const horizontalPush = t.transitionDefinitionId === 'video.horizontal-push'
     const legacyWipe = t.transitionDefinitionId === 'video.wipe-left-to-right'
     const direction = legacyWipe ? 'LEFT_TO_RIGHT' : parameters.direction
     const wipeDirection: WipeDirection | null = (verticalWipe || easingWipe) && isVerticalWipeDirection(direction) ? direction
       : (legacyWipe || directionalWipe || easingWipe) && (direction === 'LEFT_TO_RIGHT' || direction === 'RIGHT_TO_LEFT') ? direction : null
-    const wipeCurve: WipeCurve | undefined = easingWipe && (parameters.curve === 'LINEAR' || parameters.curve === 'SMOOTHSTEP')
+    const pushDirection: PushDirection | undefined = horizontalPush && (direction === 'LEFT' || direction === 'RIGHT') ? direction : undefined
+    const wipeCurve: WipeCurve | undefined = (easingWipe || horizontalPush) && (parameters.curve === 'LINEAR' || parameters.curve === 'SMOOTHSTEP')
       ? parameters.curve : undefined
     const supported = audioCrossfade ? t.mediaType === 'AUDIO' && outgoingHandle
+      : horizontalPush ? !!pushDirection && t.mediaType === 'VIDEO' && outgoingHandle && Object.keys(parameters).length === 2
       : legacyWipe || directionalWipe || verticalWipe || easingWipe ? !!wipeDirection && t.mediaType === 'VIDEO' && outgoingHandle
         && Object.keys(parameters).length === (legacyWipe ? 1 : 2)
       : t.transitionDefinitionId === 'video.cross-dissolve' && t.mediaType === 'VIDEO'
@@ -510,13 +516,13 @@ export function projectTimeline(document: unknown): TimelineProjection {
     if (outgoingClipId === incomingClipId || duration.numerator <= 0n || incoming.has(incomingClipId)
         || !clips.some(clip => clip.clipId === incomingClipId) || !clips.some(clip => clip.clipId === outgoingClipId)
         || !supported || t.transitionDefinitionVersion !== '1.0'
-        || (easingWipe ? !wipeCurve : parameters.curve !== 'LINEAR')) {
+        || ((easingWipe || horizontalPush) ? !wipeCurve : parameters.curve !== 'LINEAR')) {
       throw new Error('Unsupported Timeline transition')
     }
     incoming.add(incomingClipId)
     return { transitionId, outgoingClipId, incomingClipId, duration, ...(outgoingHandle ? { outgoingHandle } : {}),
       ...(audioCrossfade ? { audioCrossfade: true as const } : {}),
-      ...(wipeDirection ? { wipeDirection } : {}), ...(wipeCurve ? { wipeCurve } : {}) }
+      ...(pushDirection ? { pushDirection } : {}), ...(wipeDirection ? { wipeDirection } : {}), ...(wipeCurve ? { wipeCurve } : {}) }
   })
   return { compositionAspectRatio: aspect, tracks, clips, audioRoutes, transitions, ...(subtitles.length ? { subtitles } : {}) }
 }

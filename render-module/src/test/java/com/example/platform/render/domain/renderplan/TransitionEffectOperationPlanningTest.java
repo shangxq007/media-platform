@@ -1,5 +1,6 @@
 package com.example.platform.render.domain.renderplan;
 
+import com.example.platform.timeline.canonicalmodel.HorizontalPushDirection;
 import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
 import com.example.platform.timeline.canonicalmodel.VerticalWipeDirection;
 import com.example.platform.timeline.canonicalmodel.WipeCurve;
@@ -221,6 +222,40 @@ class TransitionEffectOperationPlanningTest {
     }
 
     @Test
+    void pushDirectionCurveAndExactDurationUpdateOnlyTheDistinctTransition() {
+        var left = clip("left", MediaTime.ZERO, MediaTime.parse("3/1"));
+        var right = clip("right", MediaTime.parse("3/1"), MediaTime.parse("5/1"));
+        var base = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
+                List.of(new TimelineTrack("v1", "V1", TrackType.VIDEO, List.of(left, right))),
+                TimelineMetadata.empty(), com.example.platform.audio.domain.mix.AudioMix.EMPTY, List.of());
+        var created = plan(base, OperationDefinition.V3.CREATE_HORIZONTAL_PUSH, "left",
+                new OperationParameters.HorizontalPushCreateParameters("push", "right", MediaTime.parse("1/1"),
+                        HorizontalPushDirection.LEFT, WipeCurve.LINEAR)).candidateTimeline();
+        var exact = MediaTime.parse("23/24");
+        var updated = plan(created, OperationDefinition.V3.UPDATE_HORIZONTAL_PUSH, "left",
+                new OperationParameters.HorizontalPushUpdateParameters("push", exact,
+                        HorizontalPushDirection.RIGHT, WipeCurve.SMOOTHSTEP)).candidateTimeline();
+        var previous = created.getTransitions().getFirst();
+        var next = updated.getTransitions().getFirst();
+        assertThat(validate(updated)).isEmpty();
+        assertThat(updated.getTracks()).isEqualTo(base.getTracks());
+        assertThat(next.transitionDefinitionId()).isEqualTo("video.horizontal-push");
+        assertThat(next.transitionDefinitionVersion()).isEqualTo("1.0");
+        assertThat(next.isPairedPictureTransition()).isTrue();
+        assertThat(next.isWipe()).isFalse();
+        assertThat(next.transitionId()).isEqualTo(previous.transitionId());
+        assertThat(next.outgoingClipId()).isEqualTo(previous.outgoingClipId());
+        assertThat(next.incomingClipId()).isEqualTo(previous.incomingClipId());
+        assertThat(next.duration()).isEqualTo(exact);
+        assertThat(next.pushDirection()).isEqualTo(HorizontalPushDirection.RIGHT);
+        assertThat(next.resolvedWipeCurve()).isEqualTo(WipeCurve.SMOOTHSTEP);
+        var deleted = plan(updated, OperationDefinition.V3.DELETE_HORIZONTAL_PUSH, "left",
+                new OperationParameters.TransitionDeleteParameters("push")).candidateTimeline();
+        assertThat(deleted.getTransitions()).isEmpty();
+        assertThat(deleted.getTracks()).isEqualTo(base.getTracks());
+    }
+
+    @Test
     void canonicalGateRejectsCompetingIncomingTransitionsAndAcceptsASequentialChain() {
         TimelineDocument chain = withThirdClip();
         var first = dissolve(chain, "first", "clip-a", "clip-b", 1);
@@ -380,6 +415,8 @@ class TransitionEffectOperationPlanningTest {
                         ? new OperationTarget.TransitionTarget(vertical.transitionId())
                         : parameters instanceof OperationParameters.EasingWipeUpdateParameters easing
                         ? new OperationTarget.TransitionTarget(easing.transitionId())
+                        : parameters instanceof OperationParameters.HorizontalPushUpdateParameters push
+                        ? new OperationTarget.TransitionTarget(push.transitionId())
                         : parameters instanceof OperationParameters.TransitionDeleteParameters delete
                         ? new OperationTarget.TransitionTarget(delete.transitionId())
                         : new OperationTarget.ResolvedClipScopeTarget(new ResolvedScope(REV, hash,

@@ -163,6 +163,14 @@ public final class ParameterDigest {
             return "wipe-easing-update" + framed(wipe.transitionId(), wipe.curve().name(),
                     wipe.direction().map(Enum::name).orElse(""), wipe.duration().map(Object::toString).orElse(""));
         }
+        if (p instanceof OperationParameters.HorizontalPushCreateParameters push) {
+            return "horizontal-push-create" + framed(push.transitionId(), push.incomingClipId(),
+                    push.duration().toString(), push.direction().name(), push.curve().name());
+        }
+        if (p instanceof OperationParameters.HorizontalPushUpdateParameters push) {
+            return "horizontal-push-update" + framed(push.transitionId(),
+                    push.duration().toString(), push.direction().name(), push.curve().name());
+        }
         if (p instanceof OperationParameters.TransitionDeleteParameters td) {
             return "transition-delete(" + td.transitionId() + ")";
         }

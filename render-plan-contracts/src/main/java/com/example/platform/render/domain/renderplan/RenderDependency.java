@@ -92,7 +92,7 @@ public sealed interface RenderDependency permits
         }
     }
     /** Output-space orientation carried to a render provider for a paired wipe mask. */
-    enum WipeDirection { LEFT_TO_RIGHT, RIGHT_TO_LEFT, TOP_TO_BOTTOM, BOTTOM_TO_TOP }
+    enum WipeDirection { LEFT_TO_RIGHT, RIGHT_TO_LEFT, TOP_TO_BOTTOM, BOTTOM_TO_TOP, PUSH_LEFT, PUSH_RIGHT }
 
     enum WipeCurve { LINEAR, SMOOTHSTEP }
 

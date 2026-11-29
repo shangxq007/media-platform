@@ -7,7 +7,7 @@ import { Button } from '../../components/design-system'
 import { FormalRenderAPI } from '../../api/formal-render'
 import { assetGateway } from '../../api/app/asset.gateway'
 import { parseRational, add, compare, subtract, toSeconds, formatRational, ZERO, type Rational } from './trim'
-import { activeClipsAt, audioCrossfadePlacement, audioFadeEnvelope, decimalCursor, clockCursor, scaleAt, sourceTimeAt, timelineDuration, transitionForIncoming, wipeRegionsAt } from './timeline-preview'
+import { activeClipsAt, audioCrossfadePlacement, audioFadeEnvelope, decimalCursor, clockCursor, scaleAt, sourceTimeAt, timelineDuration, transitionForIncoming, pushOffsetsAt, wipeRegionsAt } from './timeline-preview'
 import { audioRouteFor, projectSnapshotJson, type ProjectedAudioFades, type ProjectedVideoEffect, type ProjectedClip, type ProjectedTransition, type ScaleKey, type TimelineProjection } from './timeline-projection'
 import { projectId as validateProjectId } from './types'
 
@@ -430,32 +430,40 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
           || step.definitionId === 'timeline.transition.wipe-left-to-right.create'
           || step.definitionId === 'timeline.transition.horizontal-wipe.create'
           || step.definitionId === 'timeline.transition.vertical-wipe.create'
-          || step.definitionId === 'timeline.transition.wipe-easing.create') && 'clipId' in step.target) {
+          || step.definitionId === 'timeline.transition.wipe-easing.create'
+          || step.definitionId === 'timeline.transition.horizontal-push.create') && 'clipId' in step.target) {
         const wipeDirection = (step.definitionId === 'timeline.transition.horizontal-wipe.create' || step.definitionId === 'timeline.transition.vertical-wipe.create' || step.definitionId === 'timeline.transition.wipe-easing.create') ? step.parameters.direction
           : step.definitionId === 'timeline.transition.wipe-left-to-right.create' ? 'LEFT_TO_RIGHT' : undefined
         transitions = [...transitions, { transitionId: step.parameters.transitionId, incomingClipId: step.parameters.incomingClipId,
           outgoingClipId: step.target.clipId, wipeDirection,
-          wipeCurve: step.definitionId === 'timeline.transition.wipe-easing.create' ? step.parameters.curve : undefined,
+          pushDirection: step.definitionId === 'timeline.transition.horizontal-push.create' ? step.parameters.direction : undefined,
+          wipeCurve: (step.definitionId === 'timeline.transition.wipe-easing.create'
+            || step.definitionId === 'timeline.transition.horizontal-push.create') ? step.parameters.curve : undefined,
           outgoingHandle: true, duration: parseRational(step.parameters.duration)! }]
       } else if (step.definitionId === 'timeline.transition.cross-dissolve.update' || step.definitionId === 'timeline.transition.wipe-left-to-right.update'
           || step.definitionId === 'timeline.transition.horizontal-wipe.update'
           || step.definitionId === 'timeline.transition.vertical-wipe.update'
-          || step.definitionId === 'timeline.transition.wipe-easing.update') {
+          || step.definitionId === 'timeline.transition.wipe-easing.update'
+          || step.definitionId === 'timeline.transition.horizontal-push.update') {
         transitions = transitions.map(t => t.transitionId === step.target.transitionId
           ? { ...t, duration: step.parameters.duration ? parseRational(step.parameters.duration)! : t.duration,
             wipeDirection: (step.definitionId === 'timeline.transition.horizontal-wipe.update' || step.definitionId === 'timeline.transition.vertical-wipe.update'
               || step.definitionId === 'timeline.transition.wipe-easing.update') ? step.parameters.direction ?? t.wipeDirection : t.wipeDirection,
-            wipeCurve: step.definitionId === 'timeline.transition.wipe-easing.update' ? step.parameters.curve : t.wipeCurve } : t)
+            pushDirection: step.definitionId === 'timeline.transition.horizontal-push.update' ? step.parameters.direction : t.pushDirection,
+            wipeCurve: (step.definitionId === 'timeline.transition.wipe-easing.update'
+              || step.definitionId === 'timeline.transition.horizontal-push.update') ? step.parameters.curve : t.wipeCurve } : t)
       } else if (step.definitionId === 'timeline.transition.cross-dissolve.delete' || step.definitionId === 'timeline.transition.wipe-left-to-right.delete'
           || step.definitionId === 'timeline.transition.horizontal-wipe.delete'
           || step.definitionId === 'timeline.transition.vertical-wipe.delete'
-          || step.definitionId === 'timeline.transition.wipe-easing.delete') {
+          || step.definitionId === 'timeline.transition.wipe-easing.delete'
+          || step.definitionId === 'timeline.transition.horizontal-push.delete') {
         transitions = transitions.filter(t => t.transitionId !== step.target.transitionId)
       }
       projection = { ...projection, transitions }
     }
     const clips = projection ? activeClipsAt(projection, time) : []
     const wipeRegions = projection ? wipeRegionsAt(projection, time, width, height) : null
+    const pushOffsets = projection ? pushOffsetsAt(projection, time, width) : null
     const top = clips.length ? clips[clips.length - 1] : null
     if (host.current) host.current.dataset.activeClip = top?.clipId ?? ''
     const activeIds = new Set(clips.map(clip => clip.clipId))
@@ -489,7 +497,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
         ? Math.min(1, Math.max(0, (clipEnd - now) / effect.fadeOutSeconds)) : 1
       const transition = projection
         ? transitionForIncoming(projection, clip.clipId) : null
-      const transitionAlpha = transition && !transition.wipeDirection
+      const transitionAlpha = transition && !transition.wipeDirection && !transition.pushDirection
         ? Math.min(1, Math.max(0, (now - clipStart) / toSeconds(transition.duration))) : 1
       const t = clip.transform
       const sourceWidth = media.videoWidth
@@ -553,7 +561,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
         positionX = (left.xMicros + fraction * (right.xMicros - left.xMicros)) / 1000000
         positionY = (left.yMicros + fraction * (right.yMicros - left.yMicros)) / 1000000
       }
-      context.translate(positionX * target.width + rotatedWidth / 2,
+      context.translate(positionX * target.width + rotatedWidth / 2 + (pushOffsets?.[clip.clipId] ?? 0),
         positionY * target.height + rotatedHeight / 2)
       context.rotate(radians)
       context.drawImage(sample, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh)

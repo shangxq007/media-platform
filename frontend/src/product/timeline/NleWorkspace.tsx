@@ -779,6 +779,7 @@ export function NleWorkspace({
             disabled={!!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!scalePlan || !!subtitlePlan || !!opacityPlan || !!positionPlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
             access={commandAccess('dissolve')} readback={() => loadHead('RANGE_READBACK')} onPreview={setDissolvePlan}
             onAccepted={(base, hash, receipt, step) => trimHistory.recordEdit(base, hash, receipt,
+              step.definitionId.startsWith('timeline.transition.horizontal-push.') ? 'push' :
               (step.definitionId.startsWith('timeline.transition.wipe-left-to-right.') || step.definitionId.startsWith('timeline.transition.horizontal-wipe.') || step.definitionId.startsWith('timeline.transition.vertical-wipe.') || step.definitionId.startsWith('timeline.transition.wipe-easing.')) ? 'wipe' : 'dissolve')} />}
           {defaultBranch && !historyRevision && <OpacityEdit key={JSON.stringify(['opacity', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
             head={editingHead} tenant={project.tenantId} tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}

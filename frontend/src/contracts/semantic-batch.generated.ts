@@ -62,6 +62,9 @@ export type SemanticStep =
   | { definitionId: "timeline.transition.wipe-easing.create"; parameters: { curve: "LINEAR" | "SMOOTHSTEP"; direction: "LEFT_TO_RIGHT" | "RIGHT_TO_LEFT" | "TOP_TO_BOTTOM" | "BOTTOM_TO_TOP"; duration: string; incomingClipId: string; transitionId: string }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
   | { definitionId: "timeline.transition.wipe-easing.update"; parameters: { curve: "LINEAR" | "SMOOTHSTEP"; direction?: "LEFT_TO_RIGHT" | "RIGHT_TO_LEFT" | "TOP_TO_BOTTOM" | "BOTTOM_TO_TOP"; duration?: string }; target: { transitionId: string }; version?: "1.0" }
   | { definitionId: "timeline.transition.wipe-easing.delete"; parameters?: {  }; target: { transitionId: string }; version?: "1.0" }
+  | { definitionId: "timeline.transition.horizontal-push.create"; parameters: { curve: "LINEAR" | "SMOOTHSTEP"; direction: "LEFT" | "RIGHT"; duration: string; incomingClipId: string; transitionId: string }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
+  | { definitionId: "timeline.transition.horizontal-push.update"; parameters: { curve: "LINEAR" | "SMOOTHSTEP"; direction: "LEFT" | "RIGHT"; duration: string }; target: { transitionId: string }; version?: "1.0" }
+  | { definitionId: "timeline.transition.horizontal-push.delete"; parameters?: {  }; target: { transitionId: string }; version?: "1.0" }
   | { definitionId: "timeline.transition.audio-crossfade.create"; parameters: { duration: string; incomingClipId: string; transitionId: string }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
   | { definitionId: "timeline.transition.audio-crossfade.update"; parameters: { duration: string }; target: { transitionId: string }; version?: "1.0" }
   | { definitionId: "timeline.transition.audio-crossfade.delete"; parameters?: {  }; target: { transitionId: string }; version?: "1.0" }

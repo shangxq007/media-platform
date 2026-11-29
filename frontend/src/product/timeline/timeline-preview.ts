@@ -40,15 +40,37 @@ export function transitionForIncoming(projection: TimelineProjection, clipId: st
 /** Number of output pixel centers strictly inside the reveal measured from its starting edge. */
 export function wipeEdge(width: number, time: Rational, cut: Rational, duration: Rational,
   curve: import('./timeline-projection').WipeCurve = 'LINEAR'): number {
+  const { numerator, denominator } = pictureProgress(time, cut, duration, curve)
+  const pixels = BigInt(width) * numerator
+  return Number((2n * pixels + denominator - 1n) / (2n * denominator))
+}
+
+/** Apply the curve to the exact elapsed fraction. Source time is independent of this progress. */
+function pictureProgress(time: Rational, cut: Rational, duration: Rational,
+  curve: import('./timeline-projection').WipeCurve): Rational {
   const elapsed = subtract(time, cut)
-  if (elapsed.numerator <= 0n) return 0
-  if (compare(elapsed, duration) >= 0) return width
+  if (elapsed.numerator <= 0n) return ZERO
+  if (compare(elapsed, duration) >= 0) return { numerator: 1n, denominator: 1n }
   const n = elapsed.numerator * duration.denominator
   const d = elapsed.denominator * duration.numerator
-  // Evaluate smoothstep as a rational before testing the output pixel centers.
-  const numerator = BigInt(width) * (curve === 'SMOOTHSTEP' ? n * n * (3n * d - 2n * n) : n)
-  const denominator = curve === 'SMOOTHSTEP' ? d * d * d : d
-  return Number((2n * numerator + denominator - 1n) / (2n * denominator))
+  return curve === 'SMOOTHSTEP'
+    ? { numerator: n * n * (3n * d - 2n * n), denominator: d * d * d }
+    : { numerator: n, denominator: d }
+}
+
+/** Output-space displacements of the two participants during the half-open push. */
+export function pushOffsetsAt(projection: TimelineProjection, time: Rational, width: number) {
+  const offsets: Partial<Record<string, number>> = Object.create(null)
+  for (const transition of projection.transitions) {
+    if (!transition.pushDirection) continue
+    const incoming = projection.clips.find(clip => clip.clipId === transition.incomingClipId)
+    if (!incoming || compare(time, incoming.start) < 0 || compare(time, add(incoming.start, transition.duration)) >= 0) continue
+    const progress = toSeconds(pictureProgress(time, incoming.start, transition.duration, transition.wipeCurve ?? 'LINEAR'))
+    const distance = transition.pushDirection === 'LEFT' ? -width : width
+    offsets[transition.outgoingClipId] = (offsets[transition.outgoingClipId] ?? 0) + distance * progress
+    offsets[transition.incomingClipId] = (offsets[transition.incomingClipId] ?? 0) + distance * (progress - 1)
+  }
+  return offsets
 }
 
 /** Complementary canvas regions. The authored alpha of each clip is composited over the lower tracks. */

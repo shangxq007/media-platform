@@ -43,7 +43,13 @@ import java.util.Optional;
  */
 public final class DefaultRenderMaterializer implements RenderMaterializer {
 
-    private static RenderDependency.WipeDirection renderWipeDirection(CanonicalTransition transition) {
+    private static RenderDependency.WipeDirection renderPictureDirection(CanonicalTransition transition) {
+        if (transition.isHorizontalPush()) {
+            return switch (transition.pushDirection()) {
+                case LEFT -> RenderDependency.WipeDirection.PUSH_LEFT;
+                case RIGHT -> RenderDependency.WipeDirection.PUSH_RIGHT;
+            };
+        }
         return switch (transition.resolvedWipeDirection()) {
             case TOP_TO_BOTTOM -> RenderDependency.WipeDirection.TOP_TO_BOTTOM;
             case BOTTOM_TO_TOP -> RenderDependency.WipeDirection.BOTTOM_TO_TOP;
@@ -149,8 +155,8 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                 java.util.stream.Collectors.toMap(
                         com.example.platform.timeline.canonicalmodel.CanonicalTransition::incomingClipId,
                         t -> new RenderDependency.Dissolve(t.transitionId(), t.outgoingClipId(),
-                                t.incomingClipId(), t.duration(), renderWipeDirection(t), renderWipeCurve(t))));
-        var outgoingWipes = revision.transitions().stream().filter(CanonicalTransition::isWipe).collect(
+                                t.incomingClipId(), t.duration(), renderPictureDirection(t), renderWipeCurve(t))));
+        var outgoingWipes = revision.transitions().stream().filter(CanonicalTransition::isPairedPictureTransition).collect(
                 java.util.stream.Collectors.toMap(t -> t.outgoingClipId(), java.util.function.Function.identity()));
         boolean hasBasicEffects = clips.stream().anyMatch(clip -> clip.effect().enabled() && !clip.effect().identity());
         boolean hasTransform = clips.stream().anyMatch(clip -> !clip.transform().equals(
@@ -489,7 +495,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                                                 java.util.Optional.ofNullable(outgoingWipes.get(clip.clipId()))
                                                         .map(t -> t.duration()).orElse(MediaTime.ZERO),
                                                 java.util.Optional.ofNullable(outgoingWipes.get(clip.clipId()))
-                                                        .map(DefaultRenderMaterializer::renderWipeDirection).orElse(RenderDependency.WipeDirection.LEFT_TO_RIGHT),
+                                                        .map(DefaultRenderMaterializer::renderPictureDirection).orElse(RenderDependency.WipeDirection.LEFT_TO_RIGHT),
                                                 java.util.Optional.ofNullable(outgoingWipes.get(clip.clipId()))
                                                         .map(DefaultRenderMaterializer::renderWipeCurve).orElse(RenderDependency.WipeCurve.LINEAR))));
                                 RenderNodeId embedded = getEntry(embeddedAudioKeys, embeddedAudioValues, clip.clipId());

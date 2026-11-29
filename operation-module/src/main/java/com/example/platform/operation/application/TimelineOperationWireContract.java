@@ -3,6 +3,7 @@ package com.example.platform.operation.application;
 import com.example.platform.operation.operation.OperationDefinition;
 import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
 import com.example.platform.timeline.canonicalmodel.VerticalWipeDirection;
+import com.example.platform.timeline.canonicalmodel.HorizontalPushDirection;
 import com.example.platform.timeline.canonicalmodel.WipeCurve;
 import com.example.platform.timeline.canonicalmodel.WipeRevealDirection;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -124,7 +125,13 @@ public final class TimelineOperationWireContract {
                 fields.put("direction", new Field("string", false, WipeRevealDirection.wireValues()));
                 fields.put("curve", new Field("string", true, WipeCurve.wireValues()));
             }
-            case "timeline.transition.wipe-easing.delete", "timeline.transition.vertical-wipe.delete", "timeline.transition.horizontal-wipe.delete", "timeline.transition.cross-dissolve.delete", "timeline.transition.audio-crossfade.delete", "timeline.transition.wipe-left-to-right.delete" -> {}
+            case "timeline.transition.horizontal-push.create", "timeline.transition.horizontal-push.update" -> {
+                if (id.endsWith(".create")) fields(fields, "string", "transitionId", "incomingClipId");
+                fields(fields, "string", "duration");
+                fields.put("direction", new Field("string", true, HorizontalPushDirection.wireValues()));
+                fields.put("curve", new Field("string", true, WipeCurve.wireValues()));
+            }
+            case "timeline.transition.horizontal-push.delete", "timeline.transition.wipe-easing.delete", "timeline.transition.vertical-wipe.delete", "timeline.transition.horizontal-wipe.delete", "timeline.transition.cross-dissolve.delete", "timeline.transition.audio-crossfade.delete", "timeline.transition.wipe-left-to-right.delete" -> {}
             case "timeline.temporal.set-rate" -> fields(fields, "integer", "numerator", "denominator");
             case "timeline.temporal.set-direction" -> fields(fields, "string", "direction");
             case "timeline.temporal.freeze" -> fields(fields, "string", "sourcePosition");
