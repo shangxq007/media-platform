@@ -50,7 +50,7 @@ export function useTrimHistory(scope: string, head: CanonicalHeadReference | nul
   const [history, setHistory] = useState<History | null>(null)
   const [observed, setObserved] = useState<{ scope: string; head: CanonicalHeadReference } | null>(null)
   const [sessionKey, setSessionKey] = useState<string | null>(null)
-  const storageKey = sessionKey && tenant && !refId ? 'nle-replacement-history-v1:' + JSON.stringify([sessionKey, scope]) : null
+  const historyScopeKey = sessionKey && tenant && !refId ? 'nle-replacement-history-v1:' + JSON.stringify([sessionKey, scope]) : null
   const [retry, setRetry] = useState<Attempt | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -73,17 +73,17 @@ export function useTrimHistory(scope: string, head: CanonicalHeadReference | nul
 
   useEffect(() => {
     // Session storage is only a hint. Activate it after exact, authoritative HEAD readback.
-    if (!storageKey || observed?.scope !== scope || !head
+    if (!historyScopeKey || observed?.scope !== scope || !head
         || head.revisionId !== observed.head.revisionId || head.contentHash !== observed.head.contentHash) return
     if (history?.scope === scope) {
       if (history.verified && history.head === head.revisionId && history.hash === head.contentHash) {
-        writeReplacementHistory(storageKey, history.edits.includes('transition replacement') ? history : null)
+        writeReplacementHistory(historyScopeKey, history.edits.includes('transition replacement') ? history : null)
       }
     } else {
-      const saved = readReplacementHistory(storageKey, head, scope)
+      const saved = readReplacementHistory(historyScopeKey, head, scope)
       if (saved) setHistory(previous => previous?.scope === scope ? previous : saved)
     }
-  }, [storageKey, head, scope, history, observed])
+  }, [historyScopeKey, head, scope, history, observed])
 
   function recordEdit(base: string, baseHash: string, accepted: { revisionId: string; contentHash: string }, kind: EditKind) {
     if (base === accepted.revisionId) return
@@ -135,7 +135,7 @@ export function useTrimHistory(scope: string, head: CanonicalHeadReference | nul
         const plan = await FormalRenderAPI.previewRestore(tenant, head.projectId, body, request.signal)
         if (request.signal.aborted) return
         if (plan.noOp) {
-          if (storageKey) writeReplacementHistory(storageKey, null)
+          if (historyScopeKey) writeReplacementHistory(historyScopeKey, null)
           setHistory(null)
           setMessage(direction + ' did not change the timeline.')
           return
@@ -163,7 +163,7 @@ export function useTrimHistory(scope: string, head: CanonicalHeadReference | nul
       const status = (error as { response?: { status?: number } })?.response?.status
       setFailed(true)
       if (status === 409 || status === 412) {
-        if (storageKey) writeReplacementHistory(storageKey, null)
+        if (historyScopeKey) writeReplacementHistory(historyScopeKey, null)
         setRetry(null); setHistory(null)
         setMessage(direction + ' conflict (HTTP ' + status + '). The editing head changed. Reload HEAD to continue.')
       } else if (attempt && (status === undefined || status >= 500 || status === 429)) {
