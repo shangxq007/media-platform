@@ -59,9 +59,15 @@ export function ConfirmedClipEdit({ edit, head, tenant, refId, disabled, access,
 
   async function preview() {
     if (!context || !tenant || !head || !draft || reading.current || writing.current || retry || !access.canStart()) return
+    let proposal: ReturnType<NonNullable<typeof draft>>
+    try { proposal = draft() }
+    catch (error) {
+      setPlan(null); setFailed(true)
+      setMessage(error instanceof Error ? error.message : label + ' proposal unavailable.')
+      return
+    }
     const request = new AbortController()
     reading.current = request
-    const proposal = draft()
     const operations = 'steps' in proposal ? proposal.steps : [proposal.step]
     const step = operations[0]
     const { ranges } = proposal

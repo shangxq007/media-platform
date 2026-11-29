@@ -1,0 +1,16 @@
+{
+  "tenantId": "tenant-id",
+  "projectId": "project-id",
+  "baseRevisionId": "immutable-revision-id",
+  "baseContentHash": "canonical-content-hash",
+  "transition": {
+    "definitionId": "video.vertical-push",
+    "duration": "25/24",
+    "direction": "DOWN",
+    "curve": "SMOOTHSTEP"
+  },
+  "targets": [
+    { "trackId": "upper", "outgoingClipId": "upper-out", "incomingClipId": "upper-in", "cutTime": "3/1" },
+    { "trackId": "lower", "outgoingClipId": "lower-out", "incomingClipId": "lower-in", "cutTime": "3/1" }
+  ]
+}
