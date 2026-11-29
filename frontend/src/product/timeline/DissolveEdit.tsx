@@ -1,9 +1,16 @@
 import { useState } from 'react'
 import type { SemanticBatch, SemanticStep } from '../../contracts/semantic-batch.generated'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
-import { isVerticalPushDirection, isVerticalWipeDirection, type ProjectedTrack, type ProjectedTransition, type WipeDirection, type PushDirection, type WipeCurve } from './timeline-projection'
+import { cutTrackLabel, sharedTransitionCuts, isVerticalPushDirection, isVerticalWipeDirection, type ProjectedTrack, type ProjectedTransition, type WipeDirection, type PushDirection, type SharedTransitionCut, type WipeCurve } from './timeline-projection'
 import { add, compare, formatRational as exact, parseRational } from './trim'
-import { cutTrackLabel, sharedTransitionCuts, type TransitionCutSelection } from './transition-cuts'
+
+export interface TransitionCutSelection {
+  inspectorId: string
+  cuts: readonly SharedTransitionCut[]
+  selected: string
+  locked: boolean
+  select: (key: string) => void
+}
 
 const transitionNames: Readonly<Record<string, string>> = {
   'video.cross-dissolve': 'Cross-dissolve',

@@ -2,7 +2,7 @@ import { aspectLabel, type CompositionAspectRatio } from '../../contracts/app/co
 import { COMPOSITION_PRESETS, customCompositionAspect } from './composition-raster'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { FormalRenderAPI, type ClipEdit } from '../../api/formal-render'
-import { audioRouteFor, IDENTITY_VIDEO_EFFECT, IDENTITY_VIDEO_TRANSFORM, projectSnapshotJson, videoTransformParameters, type ProjectedClip, type ProjectedAudioRoute, type ProjectedTrack, type ProjectedTransition, type ProjectedVideoEffect, type ProjectedVideoTransform } from './timeline-projection'
+import { audioRouteFor, cutTrackLabel, IDENTITY_VIDEO_EFFECT, IDENTITY_VIDEO_TRANSFORM, projectSnapshotJson, videoTransformParameters, type ProjectedClip, type ProjectedAudioRoute, type ProjectedTrack, type ProjectedTransition, type ProjectedVideoEffect, type ProjectedVideoTransform } from './timeline-projection'
 import { readEditingBranch } from '../../api/app/timeline-query.gateway'
 import { projectId } from './types'
 import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
@@ -15,7 +15,7 @@ import {
 import { describeMove, draggedStart, projectMove } from './move'
 import { DRAG_THRESHOLD_PX, TIMELINE_PIXELS_PER_SECOND, movePlacement, nearestSnap, shiftedRange, snapDescription, snapTargets, type SnapMatch } from './snapping'
 import type { MultiMoveGesture } from './MultiClipMove'
-import { cutTrackLabel, type TransitionCutSelection } from './transition-cuts'
+import type { TransitionCutSelection } from './DissolveEdit'
 
 interface Props {
   head: CanonicalHeadReference | null
