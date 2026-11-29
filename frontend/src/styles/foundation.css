@@ -153,6 +153,16 @@
 .ff-nle-clip-picker { display: flex; align-items: center; gap: var(--space-2); }
 .ff-nle-clip-picker select { min-width: 0; }
 .ff-nle-track-label[aria-pressed='true'] { background: var(--info-muted); color: var(--text-primary); }
+.ff-nle-cut-button { position: absolute; top: 41px; z-index: 2; transform: translateX(-50%); width: 24px; height: 24px;
+  display: grid; place-items: center; padding: 0; border: 1px solid #64748b; border-radius: 4px;
+  color: #e0f2fe; background: #1e293b; cursor: pointer; line-height: 1; }
+.ff-nle-cut-button[aria-pressed='true'] { background: #075985; border-color: #7dd3fc; }
+.ff-nle-cut-button:hover:not(:disabled) { border-color: #bae6fd; }
+.ff-nle-cut-button:focus-visible { outline: 2px solid #bae6fd; outline-offset: 1px; z-index: 5; }
+.ff-nle-cut-button:disabled { opacity: .55; cursor: default; }
+[data-cut-inspector] { margin-block: var(--space-3); }
+.ff-nle-cut-detail { overflow-wrap: anywhere; }
+
 .ff-head-identity code, .ff-operation-preview code { word-break: break-all; }
 .ff-revision-list { max-height: 330px; overflow: auto; list-style: none; margin: var(--space-2) 0 var(--space-4); padding: 0; }
 .ff-revision-list li + li { margin-top: var(--space-1); }

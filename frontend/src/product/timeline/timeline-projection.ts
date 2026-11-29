@@ -49,6 +49,7 @@ export function isVerticalWipeDirection(value: unknown): value is VerticalWipeDi
 }
 
 export interface ProjectedTransition {
+  readonly definitionId?: string
   readonly outgoingHandle?: boolean
   readonly audioCrossfade?: true
   readonly pushDirection?: PushDirection
@@ -502,15 +503,16 @@ export function projectTimeline(document: unknown): TimelineProjection {
     const incomingClipId = text(t.incomingClipId, 'incoming clip')
     const duration = exactTime(t.duration, 'transition duration')
     const outgoingHandle = t.alignment === 'START_AT_CUT' && t.temporalPolicy === 'USE_SOURCE_HANDLES'
-    const audioCrossfade = t.transitionDefinitionId === 'audio.crossfade'
+    const definitionId = text(t.transitionDefinitionId, 'transition definition')
+    const audioCrossfade = definitionId === 'audio.crossfade'
     const parameters = object(t.parameters, 'transition parameters')
-    const directionalWipe = t.transitionDefinitionId === 'video.horizontal-wipe'
-    const verticalWipe = t.transitionDefinitionId === 'video.vertical-wipe'
-    const easingWipe = t.transitionDefinitionId === 'video.wipe-easing'
-    const horizontalPush = t.transitionDefinitionId === 'video.horizontal-push'
-    const verticalPush = t.transitionDefinitionId === 'video.vertical-push'
+    const directionalWipe = definitionId === 'video.horizontal-wipe'
+    const verticalWipe = definitionId === 'video.vertical-wipe'
+    const easingWipe = definitionId === 'video.wipe-easing'
+    const horizontalPush = definitionId === 'video.horizontal-push'
+    const verticalPush = definitionId === 'video.vertical-push'
     const push = horizontalPush || verticalPush
-    const legacyWipe = t.transitionDefinitionId === 'video.wipe-left-to-right'
+    const legacyWipe = definitionId === 'video.wipe-left-to-right'
     const direction = legacyWipe ? 'LEFT_TO_RIGHT' : parameters.direction
     const wipeDirection: WipeDirection | null = (verticalWipe || easingWipe) && isVerticalWipeDirection(direction) ? direction
       : (legacyWipe || directionalWipe || easingWipe) && (direction === 'LEFT_TO_RIGHT' || direction === 'RIGHT_TO_LEFT') ? direction : null
@@ -522,7 +524,7 @@ export function projectTimeline(document: unknown): TimelineProjection {
       : push ? !!pushDirection && t.mediaType === 'VIDEO' && outgoingHandle && Object.keys(parameters).length === 2
       : legacyWipe || directionalWipe || verticalWipe || easingWipe ? !!wipeDirection && t.mediaType === 'VIDEO' && outgoingHandle
         && Object.keys(parameters).length === (legacyWipe ? 1 : 2)
-      : t.transitionDefinitionId === 'video.cross-dissolve' && t.mediaType === 'VIDEO'
+      : definitionId === 'video.cross-dissolve' && t.mediaType === 'VIDEO'
         && (outgoingHandle || (t.alignment === 'START_AT_INCOMING' && t.temporalPolicy === 'OVERLAP_TIMELINE'))
     if (outgoingClipId === incomingClipId || duration.numerator <= 0n || incoming.has(incomingClipId)
         || !clips.some(clip => clip.clipId === incomingClipId) || !clips.some(clip => clip.clipId === outgoingClipId)
@@ -531,7 +533,7 @@ export function projectTimeline(document: unknown): TimelineProjection {
       throw new Error('Unsupported Timeline transition')
     }
     incoming.add(incomingClipId)
-    return { transitionId, outgoingClipId, incomingClipId, duration, ...(outgoingHandle ? { outgoingHandle } : {}),
+    return { definitionId, transitionId, outgoingClipId, incomingClipId, duration, ...(outgoingHandle ? { outgoingHandle } : {}),
       ...(audioCrossfade ? { audioCrossfade: true as const } : {}),
       ...(pushDirection ? { pushDirection } : {}), ...(wipeDirection ? { wipeDirection } : {}), ...(wipeCurve ? { wipeCurve } : {}) }
   })

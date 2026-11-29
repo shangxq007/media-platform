@@ -81,7 +81,7 @@ async function prepareConfirmedPreview() {
   fireEvent.click(screen.getByLabelText(/I confirm this exact frozen draft/i))
 }
 
-function renderBranchWorkspace(initial: string, clipEnd = '6', withSecondClip = false, initialHead = head, withSlideNeighbors = false) {
+function renderBranchWorkspace(initial: string, clipEnd = '6', withSecondClip = false, initialHead = head, withSlideNeighbors = false, withStackedCut = false) {
   const queries = new ScriptedTimelineQueryGateway({
     head: { ok: true, value: head }, history: { ok: true, value: [revision, olderRevision] },
     detail: { ok: true, value: olderDetail }, comparison: { ok: true, value: comparison },
@@ -111,7 +111,16 @@ function renderBranchWorkspace(initial: string, clipEnd = '6', withSecondClip = 
         startTime: String(8+i*3), endTime: String(11+i*3), trimStart: '2', trimEnd: '5',
         temporalMapping: { kind: 'CONSTANT_RATE', rate: { numerator: 1, denominator: 1 }, direction: 'FORWARD' },
       })) : [])] },
-    ] }),
+      ...(withStackedCut ? [{ trackId: 'upper', name: 'Upper', type: 'video', clips: ['upper-out', 'upper-in'].map((clipId, i) => ({
+        clipId, sourceKind: 'MEDIA_STREAM', artifactId: 'upper-artifact', mediaStreamId: 'stream', contentDigest: SOURCE_DIGEST,
+        startTime: i ? '7' : '0', endTime: i ? '9' : '7', trimStart: '0', trimEnd: i ? '2' : '7',
+        temporalMapping: { kind: 'CONSTANT_RATE', rate: { numerator: 1, denominator: 1 }, direction: 'FORWARD' },
+      })) }] : []),
+    ], ...(withStackedCut ? { transitions: [{
+      transitionId: 'upper-transition', transitionDefinitionId: 'video.vertical-push', transitionDefinitionVersion: '1.0',
+      outgoingClipId: 'upper-out', incomingClipId: 'upper-in', mediaType: 'VIDEO', duration: '3/4',
+      alignment: 'START_AT_CUT', temporalPolicy: 'USE_SOURCE_HANDLES', parameters: { direction: 'UP', curve: 'LINEAR' },
+    }] } : {}) }),
   }))
   function Workspace() {
     const [branch, switchBranch] = useState(initial)
@@ -429,27 +438,85 @@ describe('N13 shared-cut dissolve', () => {
   it.each(['duration', 'cut'])('withdraws the old plan when the %s changes away and back', async field => {
     renderBranchWorkspace('main', '7', true, head, true)
     const first = await screen.findByRole<HTMLOptionElement>('option', { name: /clip-0 → clip-1/ })
-    const region = within(screen.getByRole('region', { name: 'Dissolve edit' }))
-    const second = region.getByRole<HTMLOptionElement>('option', { name: /clip-1 → clip-2/ })
-    const cut = (value: string) => fireEvent.change(region.getByLabelText('Shared video cut'), { target: { value } })
-    const duration = (value: string) => fireEvent.change(region.getByLabelText('Dissolve duration (seconds)'), { target: { value } })
+    const region = () => within(screen.getByRole('region', { name: 'Dissolve edit' }))
+    const second = region().getByRole<HTMLOptionElement>('option', { name: /clip-1 → clip-2/ })
+    const cut = (value: string) => fireEvent.change(region().getByLabelText('Shared video cut'), { target: { value } })
+    const duration = (value: string) => fireEvent.change(region().getByLabelText('Dissolve duration (seconds)'), { target: { value } })
     const held = deferred<{batchDigest: string; steps: never[]}>()
     const read = vi.spyOn(FormalRenderAPI, 'previewBatch').mockReturnValueOnce(held.promise).mockResolvedValue({batchDigest: HASH_C, steps: []})
     const write = vi.spyOn(FormalRenderAPI, 'commitBatch')
     cut(first.value)
-    fireEvent.click(region.getByRole('button', {name: 'Preview dissolve'}))
+    fireEvent.click(region().getByRole('button', {name: 'Preview dissolve'}))
     if (field === 'duration') { duration('1/2'); duration('1/1') }
     else { cut(second.value); cut(first.value) }
     await act(async () => held.resolve({batchDigest: HASH_C, steps: []}))
-    expect(region.queryByRole('button', {name: 'Confirm dissolve'})).toBeNull()
-    fireEvent.click(region.getByRole('button', {name: 'Preview dissolve'}))
-    await region.findByText('Blend [7/1, 8/1) s · duration 1/1 s')
+    expect(region().queryByRole('button', {name: 'Confirm dissolve'})).toBeNull()
+    fireEvent.click(region().getByRole('button', {name: 'Preview dissolve'}))
+    await region().findByText('Blend [7/1, 8/1) s · duration 1/1 s')
     expect(read).toHaveBeenCalledTimes(2)
     expect(write).not.toHaveBeenCalled()
     const opacity = within(screen.getByRole('region', { name: 'Opacity edit' }))
     expect(opacity.getByRole<HTMLFieldSetElement>('group').disabled).toBe(true)
-    fireEvent.click(region.getByRole('button', { name: 'Cancel dissolve' }))
+    fireEvent.click(region().getByRole('button', { name: 'Cancel dissolve' }))
     await waitFor(() => expect(opacity.getByRole<HTMLFieldSetElement>('group').disabled).toBe(false))
+  })
+})
+
+describe('N40 timeline cut selection', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('isolates same-time track cuts and cancels an in-flight preview without blocking a new one', async () => {
+    const { readRef } = renderBranchWorkspace('main', '7', true, head, false, true)
+    const initialClip = (await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Clip' }))
+    await waitFor(() => expect(initialClip.value).toBe('clip-0'))
+    const a = await screen.findByRole<HTMLButtonElement>('button', { name: 'Video cut on Video (track-1): clip-0 to clip-1 at 7/1 s' })
+    const b = screen.getByRole<HTMLButtonElement>('button', { name: 'Video cut on Upper (upper): upper-out to upper-in at 7/1 s' })
+    expect(a.getAttribute('aria-controls')).toBe(b.getAttribute('aria-controls'))
+    expect(document.getElementById(a.getAttribute('aria-controls')!)).not.toBeNull()
+
+    const old = deferred<{batchDigest: string; steps: never[]}>()
+    const previewBatch = vi.spyOn(FormalRenderAPI, 'previewBatch')
+      .mockReturnValueOnce(old.promise).mockResolvedValue({ batchDigest: HASH_C, steps: [] })
+    const response = deferred<{ revisionId: string; contentHash: string }>()
+    const commit = vi.spyOn(FormalRenderAPI, 'commitBatch').mockReturnValue(response.promise)
+    const deletion = vi.spyOn(FormalRenderAPI, 'previewOperation')
+    fireEvent.click(a)
+    expect(a.getAttribute('aria-pressed')).toBe('true')
+    expect(initialClip.value).toBe('clip-0')
+    fireEvent.keyDown(a, { key: 'Delete' })
+    expect(deletion).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Preview dissolve' }))
+    expect(previewBatch.mock.calls[0][2].operations[0]).toMatchObject({
+      definitionId: 'timeline.transition.cross-dissolve.create', target: { clipId: 'clip-0' }, parameters: { incomingClipId: 'clip-1' },
+    })
+    fireEvent.click(b)
+    expect(a.getAttribute('aria-pressed')).toBe('false')
+    expect(b.getAttribute('aria-pressed')).toBe('true')
+    expect(previewBatch.mock.calls[0][3]?.aborted).toBe(true)
+    expect(screen.getByText('Upper (upper) · upper-out → upper-in at 7/1 s · Vertical push')).toBeTruthy()
+    expect(screen.getByLabelText<HTMLInputElement>('Push duration (seconds)').value).toBe('3/4')
+    expect(screen.getByLabelText<HTMLSelectElement>('Push direction').value).toBe('UP')
+    expect(screen.getByLabelText<HTMLSelectElement>('Push curve').value).toBe('LINEAR')
+    fireEvent.change(screen.getByLabelText('Push direction'), { target: { value: 'DOWN' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Preview push' }))
+    const confirm = await screen.findByRole('button', { name: 'Confirm push' })
+    await act(async () => old.resolve({ batchDigest: 'd'.repeat(64), steps: [] }))
+    expect(screen.queryByRole('button', { name: 'Confirm dissolve' })).toBeNull()
+    expect(commit).not.toHaveBeenCalled()
+    expect(previewBatch.mock.calls[1][2].operations[0]).toEqual({
+      definitionId: 'timeline.transition.vertical-push.update', target: { transitionId: 'upper-transition' },
+      parameters: { direction: 'DOWN', curve: 'LINEAR', duration: '3/4' },
+    })
+    fireEvent.click(confirm)
+    expect(a.disabled).toBe(true)
+    expect(b.disabled).toBe(true)
+    expect(commit.mock.calls[0].slice(2,5)).toEqual([previewBatch.mock.calls[1][2], head.revisionId, HASH_C])
+    readRef.mockResolvedValue({ ok: true, value: { head: appliedHead, history: [appliedRevision, revision] } })
+    await act(async () => response.resolve({ revisionId: appliedHead.revisionId, contentHash: appliedHead.contentHash }))
+    const updatedMarker = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Video cut on Upper (upper): upper-out to upper-in at 7/1 s' })
+    await waitFor(() => expect(updatedMarker().disabled).toBe(false))
+    expect(updatedMarker().getAttribute('aria-pressed')).toBe('true')
+    expect(initialClip.value).toBe('clip-0')
   })
 })
 

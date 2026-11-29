@@ -1,6 +1,6 @@
 import { aspectLabel, type CompositionAspectRatio } from '../../contracts/app/composition-aspect'
 import { COMPOSITION_PRESETS, customCompositionAspect } from './composition-raster'
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { FormalRenderAPI, type ClipEdit } from '../../api/formal-render'
 import { audioRouteFor, IDENTITY_VIDEO_EFFECT, IDENTITY_VIDEO_TRANSFORM, projectSnapshotJson, videoTransformParameters, type ProjectedClip, type ProjectedAudioRoute, type ProjectedTrack, type ProjectedTransition, type ProjectedVideoEffect, type ProjectedVideoTransform } from './timeline-projection'
 import { readEditingBranch } from '../../api/app/timeline-query.gateway'
@@ -15,6 +15,7 @@ import {
 import { describeMove, draggedStart, projectMove } from './move'
 import { DRAG_THRESHOLD_PX, TIMELINE_PIXELS_PER_SECOND, movePlacement, nearestSnap, shiftedRange, snapDescription, snapTargets, type SnapMatch } from './snapping'
 import type { MultiMoveGesture } from './MultiClipMove'
+import { cutTrackLabel, type TransitionCutSelection } from './transition-cuts'
 
 interface Props {
   head: CanonicalHeadReference | null
@@ -34,6 +35,8 @@ interface Props {
   multiMove?: MultiMoveGesture
   selectedTrackId?: string | null
   onSelectTrack?: (trackId: string) => void
+  videoCutSelection?: TransitionCutSelection
+  cutInspector?: ReactNode
 }
 
 /** Horizontal scale of the trim strip: one second of timeline occupies this many pixels. */
@@ -74,7 +77,7 @@ function geometryOf(clips: readonly ProjectedClip[]): EditorClip[] {
 }
 
 export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTrimReadback, onTrimAccepted, onRippleAccepted, focusClipId = null, playhead = 0,
-  selectedTrackId, onSelectTrack, snap = false, snapPlayhead = null, multiMove, editingBranch = 'main', onDraft, onWriteLock, trimAccess }: Props) {
+  selectedTrackId, onSelectTrack, videoCutSelection, cutInspector, snap = false, snapPlayhead = null, multiMove, editingBranch = 'main', onDraft, onWriteLock, trimAccess }: Props) {
   const project = useProjectContext()
   const trimOnly = editingBranch !== "main"
   const [formChanged, setFormChanged] = useState(false)
@@ -975,7 +978,8 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
     if (event.key !== 'Delete' && event.key !== 'Backspace') return
     const target = event.target as HTMLElement | null
     const tag = target?.tagName?.toLowerCase()
-    if (tag === 'input' || tag === 'select' || tag === 'textarea' || target?.isContentEditable) return
+    if (tag === 'input' || tag === 'select' || tag === 'textarea' || target?.isContentEditable
+        || target?.closest('[data-timeline-cut], [data-cut-inspector]')) return
     if (!selected || !canEdit()) return
     event.preventDefault()
     void deleteSelected()
@@ -1019,7 +1023,7 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
 
   return <section aria-label={historicalRevisionId ? "Historical timeline" : "Edit existing clip"}
     data-viewed-revision={viewedRevisionId} tabIndex={historicalRevisionId ? undefined : 0}
-    onKeyDown={historicalRevisionId || trimOnly ? undefined : onSectionKeyDown} onChangeCapture={() => { if (canEdit()) setFormChanged(true) }}>
+    onKeyDown={historicalRevisionId || trimOnly ? undefined : onSectionKeyDown} onChangeCapture={event => { if (!(event.target as Element).closest('[data-cut-inspector]') && canEdit()) setFormChanged(true) }}>
     {!historicalRevisionId && <><div className="ff-nle-buttons">
     <Button type="button" disabled={!head || editsDisabled} onClick={() => { if (canEdit()) void refresh() }}>Refresh clips</Button>
     {!trimOnly && <><Button type="button" disabled={!head || editsDisabled || !project.tenantId} onClick={() => void addTrack('VIDEO')}>Add video track</Button>
@@ -1047,7 +1051,9 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
           return <div key={type} role="group" aria-label={type === 'VIDEO' ? 'Video tracks' : 'Audio tracks'}>
             {ordered.map(track => {
               const label = `${type === 'VIDEO' ? 'V' : 'A'}${group.indexOf(track) + 1}`
-              return <div key={track.trackId} style={{ display: 'flex', minHeight: 46, borderTop: '1px solid #374151' }}>
+              const cuts = loadedScope === snapshotScope && videoCutSelection
+                ? videoCutSelection.cuts.filter(cut => cut.trackId === track.trackId) : []
+              return <div key={track.trackId} style={{ display: 'flex', minHeight: cuts.length ? 68 : 46, borderTop: '1px solid #374151' }}>
                 <Button type="button" aria-label={`${label} ${track.name} ${type.toLowerCase()} track`}
                   className="ff-nle-track-label" aria-pressed={selectedTrackId === track.trackId} onClick={() => onSelectTrack?.(track.trackId)}
                   style={{ flex: '0 0 100px', textAlign: 'left' }}>
@@ -1100,6 +1106,18 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
                            background: '#f59e0b', borderRadius: 2, touchAction: 'none', userSelect: 'none' }} /></>}
           </div>
         })}
+                  {cuts.map(cut => {
+                    const saved = transitions.some(t => !t.audioCrossfade && t.outgoingHandle
+                      && t.outgoingClipId === cut.left.clipId && t.incomingClipId === cut.right.clipId)
+                    const label = `Video cut on ${cutTrackLabel(cut)}: ${cut.left.clipId} to ${cut.right.clipId} at ${formatRational(cut.time)} s`
+                    return <button key={cut.key} type="button" className="ff-nle-cut-button" data-timeline-cut={cut.key}
+                      style={{ left: toSeconds(cut.time) * TRIM_PIXELS_PER_SECOND }}
+                      title={label} aria-label={label} aria-controls={videoCutSelection?.inspectorId}
+                      aria-pressed={videoCutSelection?.selected === cut.key} disabled={videoCutSelection?.locked}
+                      onClick={() => videoCutSelection?.select(cut.key)}>
+                      <span aria-hidden="true">{saved ? '◆' : '◇'}</span>
+                    </button>
+                  })}
                 </div>
               </div>
             })}
@@ -1108,6 +1126,7 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
       </div>
     </div>
 
+    {cutInspector}
     {currentSnap && <p role="status" data-snap-feedback>{snapDescription(currentSnap)}</p>}
     {historicalRevisionId && message && <p role="alert">{message}</p>}
     {!historicalRevisionId && <>{projection && !projection.valid && <p role="alert">{projection.reason}</p>}

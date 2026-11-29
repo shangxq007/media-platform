@@ -1,8 +1,19 @@
 import { useState } from 'react'
 import type { SemanticBatch, SemanticStep } from '../../contracts/semantic-batch.generated'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
-import { isVerticalPushDirection, isVerticalWipeDirection, type ProjectedClip, type ProjectedTrack, type ProjectedTransition, type WipeDirection, type PushDirection, type WipeCurve } from './timeline-projection'
+import { isVerticalPushDirection, isVerticalWipeDirection, type ProjectedTrack, type ProjectedTransition, type WipeDirection, type PushDirection, type WipeCurve } from './timeline-projection'
 import { add, compare, formatRational as exact, parseRational } from './trim'
+import { cutTrackLabel, sharedTransitionCuts, type TransitionCutSelection } from './transition-cuts'
+
+const transitionNames: Readonly<Record<string, string>> = {
+  'video.cross-dissolve': 'Cross-dissolve',
+  'video.wipe-left-to-right': 'Left-to-right wipe',
+  'video.horizontal-wipe': 'Horizontal wipe',
+  'video.vertical-wipe': 'Vertical wipe',
+  'video.wipe-easing': 'Wipe with easing',
+  'video.horizontal-push': 'Horizontal push',
+  'video.vertical-push': 'Vertical push',
+}
 
 const directionLabels: Record<WipeDirection, string> = {
   LEFT_TO_RIGHT: 'Left to right',
@@ -15,26 +26,20 @@ const directionSummary: Record<WipeDirection, string> = {
   TOP_TO_BOTTOM: 'Top-to-bottom wipe', BOTTOM_TO_TOP: 'Bottom-to-top wipe',
 }
 const pushLabels: Record<PushDirection, string> = { LEFT: 'Push left', RIGHT: 'Push right', UP: 'Push up', DOWN: 'Push down' }
-const forward = (clip: ProjectedClip) => clip.direction === 'FORWARD' && clip.rate.numerator === clip.rate.denominator
 
-export function DissolveEdit({ tracks, transitions, onPreview, audio = false, ...props }: ConfirmedEditProps & {
+export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, audio = false, ...props }: ConfirmedEditProps & {
   audio?: boolean
   tracks: readonly ProjectedTrack[]
+  cutSelection?: TransitionCutSelection
   transitions: readonly ProjectedTransition[]
   onPreview: (batch: SemanticBatch | null) => void
 }) {
-  const cuts = tracks.filter(track => track.type === (audio ? 'AUDIO' : 'VIDEO')).flatMap(track => {
-    const clips = [...track.clips].sort((a, b) => compare(a.start, b.start))
-    return clips.flatMap((left, i) => {
-      const right = clips[i + 1]
-      return right && forward(left) && forward(right) && compare(left.end, right.start) === 0
-        ? [{ left, right, key: JSON.stringify([track.trackId, left.clipId, right.clipId]) }] : []
-    })
-  })
-  const [selection, select] = useState('')
+  const cuts = cutSelection?.cuts ?? sharedTransitionCuts(tracks, audio ? 'AUDIO' : 'VIDEO')
+  const [localSelection, selectLocal] = useState('')
+  const selection = cutSelection?.selected ?? localSelection
   const cut = cuts.find(c => c.key === selection)
   const saved = cut && transitions.find(t => t.outgoingClipId === cut.left.clipId && t.incomingClipId === cut.right.clipId && t.outgoingHandle && Boolean(t.audioCrossfade) === audio)
-  const scope = JSON.stringify([props.head?.revisionId, selection])
+  const scope = JSON.stringify([props.head?.revisionId, props.head?.contentHash, selection])
   const [kind, setKind] = useState<'dissolve' | 'wipe' | 'vertical-wipe' | 'push' | 'vertical-push'>('dissolve')
   const editKind = saved ? isVerticalPushDirection(saved.pushDirection) ? 'vertical-push' : saved.pushDirection ? 'push' : isVerticalWipeDirection(saved.wipeDirection) ? 'vertical-wipe'
     : saved.wipeDirection ? 'wipe' : 'dissolve' : kind
@@ -93,10 +98,19 @@ export function DissolveEdit({ tracks, transitions, onPreview, audio = false, ..
       return { step, ranges: [cut.left.clipId + ' → ' + cut.right.clipId + ' · cut ' + exact(cut.left.end) + ' s',
         (remove ? 'Remove ' : '') + (push ? pushLabels[pushDirection] : wipe ? directionSummary[direction] : 'Blend') + ' [' + exact(cut.left.end) + ', ' + exact(add(cut.left.end, duration)) + ') s · duration ' + exact(duration) + ' s' + ((wipe || push) && curve === 'SMOOTHSTEP' ? ' · Ease in/out' : '')] }
     } : null}>
-    <label>{audio ? 'Shared audio cut' : 'Shared video cut'} <select aria-label={audio ? 'Shared audio cut' : undefined} value={cut?.key ?? ''} onChange={e => { select(e.target.value); setInput(null) }}>
+    <label>{audio ? 'Shared audio cut' : 'Shared video cut'} <select aria-label={audio ? 'Shared audio cut' : 'Shared video cut'}
+      value={cut?.key ?? ''} disabled={cutSelection?.locked}
+      onChange={e => {
+        if (cutSelection) cutSelection.select(e.target.value)
+        else { selectLocal(e.target.value); setInput(null) }
+      }}>
       <option value="">Choose a cut</option>{cuts.map(c => <option key={c.key} value={c.key}>
-        {c.left.clipId} → {c.right.clipId} at {exact(c.left.end)} s</option>)}
+        {c.left.clipId} → {c.right.clipId} at {exact(c.time)} s</option>)}
     </select></label>
+    {!audio && cut && <p role="status" className="ff-nle-cut-detail">
+      {cutTrackLabel(cut)} · {cut.left.clipId} → {cut.right.clipId} at {exact(cut.time)} s
+      {saved ? ` · ${transitionNames[saved.definitionId ?? ''] ?? 'Saved transition'}` : ' · Hard cut'}
+    </p>}
     {audio && cut && (cut.left.audioFades?.fadeOut.numerator || cut.right.audioFades?.fadeIn.numerator)
       ? <p role="status">Remove the outgoing fade-out or incoming fade-in before using an audio crossfade.</p> : null}
     {!audio && cut && <label>Video transition <select aria-label="Video transition" value={editKind}

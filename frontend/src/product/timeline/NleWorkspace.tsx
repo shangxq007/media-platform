@@ -1,6 +1,6 @@
 import { DEFAULT_COMPOSITION_ASPECT, type CompositionAspectRatio } from '../../contracts/app/composition-aspect'
 import { ReplaceVoiceoverEdit } from './ReplaceVoiceoverEdit'
-import { useEffect, useMemo, useReducer, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useId, useMemo, useReducer, useRef, useState, type ChangeEvent } from 'react'
 import { operationGateway as defaultOperationGateway } from '../../api/app/operation.gateway'
 import { listEditingBranches, readEditingBranch, timelineQueryGateway as defaultTimelineQueryGateway } from '../../api/app/timeline-query.gateway'
 import { Button, EmptyState, Input, Panel, PropertyRow, Skeleton, Status } from '../../components/design-system'
@@ -23,6 +23,7 @@ import { SourceBrowser } from './SourceBrowser'
 import { MultiClipMove } from './MultiClipMove'
 import { playheadTime } from './snapping'
 import { DissolveEdit } from './DissolveEdit'
+import { sharedTransitionCuts, type TransitionCutSelection } from './transition-cuts'
 import { OpacityEdit } from './OpacityEdit'
 import { SubtitleEdit } from './SubtitleEdit'
 import type { SubtitleCue } from './subtitle-cues'
@@ -395,6 +396,13 @@ export function NleWorkspace({
   const [subtitles, setSubtitles] = useState<readonly SubtitleCue[]>([])
   const [subtitlePlan, setSubtitlePlan] = useState<SemanticBatch | null>(null)
   const [tracks, setTracks] = useState<readonly ProjectedTrack[]>([])
+  const cutInspectorId = useId()
+  const cutScope = JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch])
+  const [cutChoice, setCutChoice] = useState<{ scope: string; key: string } | null>(null)
+  useEffect(() => setCutChoice(null), [cutScope])
+  const selectedVideoCut = cutChoice?.scope === cutScope ? cutChoice.key : ''
+  const videoCuts = useMemo(() => loadedProjection && loadedProjection === requestedProjection
+    ? sharedTransitionCuts(tracks, 'VIDEO') : [], [loadedProjection, requestedProjection, tracks])
   const [previewTime, setPreviewTime] = useState(0)
   const [snapEnabled, setSnapEnabled] = useState(false)
   const [initializing, setInitializing] = useState(false)
@@ -691,6 +699,16 @@ export function NleWorkspace({
   const selectedRevision = editingHead ? state.server.selected?.revision.id : undefined
   const historyRevision = selectedRevision && selectedRevision !== editingHead?.revisionId ? selectedRevision : undefined
   const viewedRevision = historyRevision ?? editingHead?.revisionId
+  const cutSelectionLocked = revisionSelectionLocked || selectionPending || loading || applyInFlight.current
+  const videoCutSelection: TransitionCutSelection | undefined = defaultBranch && !historyRevision ? {
+    inspectorId: cutInspectorId, selected: selectedVideoCut, cuts: videoCuts, locked: cutSelectionLocked,
+    select: key => {
+      // Preview does not own the write lock. An Apply or exact retry must retain its original cut.
+      if (cutSelectionLocked || issuedCommand.current !== null || selectionPendingRef.current || applyInFlight.current
+          || (key !== '' && !videoCuts.some(cut => cut.key === key))) return
+      setCutChoice({ scope: cutScope, key })
+    },
+  } : undefined
   const trimHistoryAccess = commandAccess('trim-history')
   const trimHistory = useTrimHistory(JSON.stringify([project.tenantId, project.projectId, editingBranch]), editingHead,
     project.tenantId, trimHistoryAccess, loading || !!historyRevision || clipWriteLocked || trimHistoryAccess.blocked,
@@ -774,13 +792,6 @@ export function NleWorkspace({
             disabled={!!voiceoverPlan || !!dissolvePlan || !!fadePlan || !!gainPlan || !!scalePlan || !!subtitlePlan || !!opacityPlan || !!positionPlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
             access={commandAccess('audio crossfade')} readback={() => loadHead('RANGE_READBACK')} onPreview={setAudioCrossfadePlan}
             onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'audio crossfade')} />}
-          {defaultBranch && !historyRevision && <DissolveEdit transitions={transitions} key={JSON.stringify(['dissolve', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
-            head={editingHead} tenant={project.tenantId} tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
-            disabled={!!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!scalePlan || !!subtitlePlan || !!opacityPlan || !!positionPlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
-            access={commandAccess('dissolve')} readback={() => loadHead('RANGE_READBACK')} onPreview={setDissolvePlan}
-            onAccepted={(base, hash, receipt, step) => trimHistory.recordEdit(base, hash, receipt,
-              (step.definitionId.startsWith('timeline.transition.horizontal-push.') || step.definitionId.startsWith('timeline.transition.vertical-push.')) ? 'push' :
-              (step.definitionId.startsWith('timeline.transition.wipe-left-to-right.') || step.definitionId.startsWith('timeline.transition.horizontal-wipe.') || step.definitionId.startsWith('timeline.transition.vertical-wipe.') || step.definitionId.startsWith('timeline.transition.wipe-easing.')) ? 'wipe' : 'dissolve')} />}
           {defaultBranch && !historyRevision && <OpacityEdit key={JSON.stringify(['opacity', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
             head={editingHead} tenant={project.tenantId} tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
             disabled={!!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!scalePlan || !!subtitlePlan || !!dissolvePlan || !!positionPlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
@@ -835,6 +846,16 @@ export function NleWorkspace({
               head={historyRevision ? null : editingHead} historicalRevisionId={historyRevision}
               editingBranch={editingBranch} trimAccess={commandAccess('trim')} onDraft={setClipDraft} onWriteLock={setClipWriteLocked} focusClipId={focusClipId} playhead={previewTime}
               snap={defaultBranch && snapEnabled} snapPlayhead={snapPlayhead} multiMove={gesture}
+              videoCutSelection={videoCutSelection}
+              cutInspector={videoCutSelection && <div id={cutInspectorId} data-cut-inspector>
+                <DissolveEdit transitions={transitions} key={JSON.stringify([cutScope, selectedVideoCut])}
+                  cutSelection={videoCutSelection} head={editingHead} tenant={project.tenantId} tracks={tracks}
+                  disabled={!!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!scalePlan || !!subtitlePlan || !!opacityPlan || !!positionPlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
+                  access={commandAccess('dissolve')} readback={() => loadHead('RANGE_READBACK')} onPreview={setDissolvePlan}
+                  onAccepted={(base, hash, receipt, step) => trimHistory.recordEdit(base, hash, receipt,
+                    (step.definitionId.startsWith('timeline.transition.horizontal-push.') || step.definitionId.startsWith('timeline.transition.vertical-push.')) ? 'push' :
+                    (step.definitionId.startsWith('timeline.transition.wipe-left-to-right.') || step.definitionId.startsWith('timeline.transition.horizontal-wipe.') || step.definitionId.startsWith('timeline.transition.vertical-wipe.') || step.definitionId.startsWith('timeline.transition.wipe-easing.')) ? 'wipe' : 'dissolve')} />
+              </div>}
               selectedTrackId={state.presentation.selectedTrackId}
               onSelectTrack={trackId => dispatch({ type: 'TRACK_SELECTED', trackId })}
               onRevisionChanged={async () => { await loadHead('CLIP_READBACK') }}
