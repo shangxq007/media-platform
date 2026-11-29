@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "platform.shot-labels.v1",
+  "projectId": "project-id",
+  "baseRevisionId": "immutable-revision-id",
+  "baseContentHash": "canonical-content-hash",
+  "shots": [
+    { "trackId": "story", "clipId": "interview-cut", "label": "INTERVIEW" },
+    { "trackId": "story", "clipId": "garden-cut", "label": "GARDEN_WIDE" },
+    { "trackId": "story", "clipId": "chapter-cut", "label": "CHAPTER_OPENING" }
+  ]
+}

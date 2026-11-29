@@ -1,0 +1,23 @@
+# Generate offline cut suggestions
+
+This is an offline generator for the editor's **Review cut suggestions** panel. It does not initiate any network calls, request access, preview an operation, or change the project.
+
+Use these two JSON responses from ordinary authorized reads of the same project and immutable revision. Keep the response files intact.
+
+| File | GET path |
+| --- | --- |
+| `revision.json` | `/api/timeline-git/products/{project}/revisions/{revision}` |
+| `snapshot.json` | `/api/render/projects/{project}/timeline/revisions/{revision}/snapshot` |
+
+Copy `shot-labels.example.json`. Set its project ID, base revision ID, and base content hash to the response's `productId`, `revisionId`, and `timelineContentHash`. Label video clips by track and clip ID using `INTERVIEW`, `GARDEN_WIDE`, `CHAPTER_OPENING`, or `OTHER`. The generator reads exact subtitle bounds and adjacent video cuts from the snapshot rather than from the label file. It verifies the snapshot revision ID and checks the SHA-256 of the original canonical bytes against the pin. The authenticated API still owns all authorization and acceptance.
+
+Run from `frontend` after installing its dependencies. Use new files for both outputs.
+
+```bash
+npm run --silent build:cut-suggestions -- --outfile=/tmp/generate-cut-suggestions.mjs
+node /tmp/generate-cut-suggestions.mjs revision.json snapshot.json shot-labels.json suggestions.json report.json
+```
+
+Paste `suggestions.json` in **Review cut suggestions** on the same project and revision. Locate and preview each suggestion before accepting or skipping it. If HEAD moves, export the new revision and check the labels before regenerating.
+
+The `shot-label-and-subtitle-v1` policy keeps an existing transition. At a hard cut, it suggests a half-second dissolve for an interview into a garden wide shot, and a smooth downward push of 25/24 s into a chapter opening. Unlabeled or unmatched cuts stay hard. A cue that starts before and ends after a candidate cut keeps that cut hard so a transition doesn't compete with the ongoing subtitle. A cue ending exactly at the cut does not block it. A candidate whose incoming clip is shorter than the proposed duration also stays hard. The generation report lists every eligible cut in exact time order, with track and clip IDs breaking ties. The normal Preview operation validates source handles and the complete edit.
