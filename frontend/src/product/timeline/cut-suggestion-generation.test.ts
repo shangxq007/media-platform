@@ -4,7 +4,7 @@ import { generateCutSuggestions, SHOT_LABELS_SCHEMA } from './cut-suggestion-gen
 import { projectTimeline, type ProjectedTransition, type TimelineProjection } from './timeline-projection'
 import { parseRational } from './trim'
 
-const pin = { projectId: 'p-1', baseRevisionId: 'rev-1', baseContentHash: 'hash-a' }
+const pin = { projectId: 'project-one', baseRevisionId: 'rev-1', baseContentHash: 'hash-a' }
 const source = { sourceKind: 'MEDIA_STREAM', artifactId: 'artifact', mediaStreamId: 'stream', contentDigest: 'a'.repeat(64),
   temporalMapping: { kind: 'CONSTANT_RATE', rate: { numerator: 1, denominator: 1 }, direction: 'FORWARD' } }
 const clip = (clipId: string, startTime: string, endTime: string) => ({
@@ -79,7 +79,7 @@ describe('offline cut suggestion generation', () => {
   })
 
   it.each([
-    ['different project', { ...observations, projectId: 'p-2' }],
+    ['different project', { ...observations, projectId: 'project-two' }],
     ['pinned revision', { ...observations, baseRevisionId: 'rev-2' }],
     ['content hash', { ...observations, baseContentHash: 'hash-b' }],
     ['not in the pinned revision', { ...observations, shots: [{ ...observations.shots[0], trackId: 'insert' }] }],
