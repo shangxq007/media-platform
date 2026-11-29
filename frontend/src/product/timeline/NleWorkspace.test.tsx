@@ -886,6 +886,58 @@ describe('N45 remove saved video transitions together', () => {
   })
 })
 
+describe('N48 bind the selected timeline cut to chapter-entry', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it.each(['switch', 'round trip'] as const)('discards the delayed Preview after a cut %s', async sequence => {
+    renderBranchWorkspace('main', '7', true, head, true, true)
+    const cutA = await screen.findByRole('button', { name: /clip-0 to clip-1 at 7/ })
+    const cutB = screen.getByRole('button', { name: /upper-out to upper-in at 7/ })
+    const held = deferred<{ batchDigest: string; steps: never[] }>()
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockReturnValueOnce(held.promise)
+      .mockResolvedValue({ batchDigest: HASH_C, steps: [] })
+    const apply = vi.spyOn(FormalRenderAPI, 'commitBatch')
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+    const bind = () => click('Bind selected cut to chapter-entry')
+    const previewRole = () => click('Preview chapter-entry transition')
+    const confirm = () => screen.queryByRole('button', { name: 'Confirm chapter-entry transition' })
+
+    fireEvent.click(cutA); bind()
+    const a = within(screen.getByRole('group', { name: 'Chapter-entry role binding' }))
+    expect(a.getByText(/Video .*clip-0 → clip-1 at 7\/1 s/)).toBeTruthy()
+    expect(a.getByText('Vertical push · DOWN · SMOOTHSTEP · 25/24 s')).toBeTruthy()
+    expect(preview).not.toHaveBeenCalled()
+    previewRole()
+
+    fireEvent.click(cutB); bind()
+    expect(preview.mock.calls[0][3]?.aborted).toBe(true)
+    if (sequence === 'round trip') { fireEvent.click(cutA); bind() }
+    await act(async () => held.resolve({ batchDigest: HASH_C, steps: [] }))
+    expect(confirm()).toBeNull()
+    expect(apply).not.toHaveBeenCalled()
+    previewRole()
+    await screen.findByRole('button', { name: 'Confirm chapter-entry transition' })
+    const body = preview.mock.calls[1][2]
+    expect(body).toMatchObject({ baseRevisionId: head.revisionId, baseContentHash: head.contentHash })
+    if (sequence === 'switch') expect(body.operations).toEqual([
+      { definitionId: 'timeline.transition.vertical-push.delete', target: { transitionId: 'upper-transition' } },
+      { definitionId: 'timeline.transition.vertical-push.create', target: { clipId: 'upper-out' },
+        parameters: { transitionId: 'upper-transition', incomingClipId: 'upper-in', duration: '25/24', direction: 'DOWN', curve: 'SMOOTHSTEP' } },
+    ])
+    else {
+      expect(body.operations).toEqual([
+        { definitionId: 'timeline.transition.vertical-push.create', target: { clipId: 'clip-0' },
+          parameters: { transitionId: expect.any(String), incomingClipId: 'clip-1', duration: '25/24', direction: 'DOWN', curve: 'SMOOTHSTEP' } },
+      ])
+      expect(body.batchId).not.toEqual(preview.mock.calls[0][2].batchId)
+      expect(body.operations[0].parameters).not.toEqual(preview.mock.calls[0][2].operations[0].parameters)
+    }
+    click('Cancel chapter-entry transition')
+    expect(confirm()).toBeNull()
+    expect(apply).not.toHaveBeenCalled()
+  })
+})
+
 describe('N12 opacity keys', () => {
   afterEach(() => vi.restoreAllMocks())
   it.each(['clip', 'key'])('withdraws a delayed preview when the %s changes away and back', async field => {

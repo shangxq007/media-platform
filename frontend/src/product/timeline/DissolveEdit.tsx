@@ -1,10 +1,12 @@
 import { useLayoutEffect, useState } from 'react'
+import chapterEntryTemplate from '../../../scripts/chapter-entry.template.json'
 import type { SemanticBatch, SemanticStep } from '../../contracts/semantic-batch.generated'
 import { Button } from '../../components/design-system'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import { cutTrackLabel, sharedTransitionCuts, isVerticalPushDirection, isVerticalWipeDirection, type ProjectedTrack, type ProjectedTransition, type WipeDirection, type PushDirection, type SharedTransitionCut, type WipeCurve } from './timeline-projection'
 import { add, compare, formatRational as exact, parseRational } from './trim'
 import type { TransitionDurationEdit } from './TransitionDurationHandle'
+import { readCutRoleBinding } from './template-cut-binding'
 import { bindTransitionCut, deleteSavedTransition, planVideoTransitionBatch, recipeFromSaved, savedVideoTransitionAt } from './transition-paste-plan'
 
 export interface TransitionCutSelection {
@@ -72,12 +74,13 @@ function videoRemovalLabel(cut: SharedTransitionCut, saved: ProjectedTransition)
     + ' s · ' + transitionNames[saved.definitionId ?? ''] + ' · ' + saved.transitionId
 }
 
-export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, durationEdit, clipboard, onBatchRemoveAccepted, audio = false, ...props }: ConfirmedEditProps & {
+export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, durationEdit, clipboard, onBatchRemoveAccepted, onTemplateAccepted, audio = false, ...props }: ConfirmedEditProps & {
   audio?: boolean
   tracks: readonly ProjectedTrack[]
   cutSelection?: TransitionCutSelection
   clipboard?: TransitionClipboard
   onBatchRemoveAccepted?: ConfirmedEditProps['onAccepted']
+  onTemplateAccepted?: ConfirmedEditProps['onAccepted']
   durationEdit?: TransitionDurationEdit
   transitions: readonly ProjectedTransition[]
   onPreview: (batch: SemanticBatch | null) => void
@@ -87,7 +90,8 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
   const selection = cutSelection?.selected ?? localSelection
   const cut = cuts.find(c => c.key === selection)
   const saved = cut && transitions.find(t => t.outgoingClipId === cut.left.clipId && t.incomingClipId === cut.right.clipId && t.outgoingHandle && Boolean(t.audioCrossfade) === audio)
-  const scope = JSON.stringify([props.head?.revisionId, props.head?.contentHash, selection, saved?.transitionId])
+  const scope = JSON.stringify([props.head?.revisionId, props.head?.contentHash, selection, cut && exact(cut.time), saved?.transitionId])
+  const [chapterScope, setChapterScope] = useState<string | null>(null)
   const [choice, setChoice] = useState<{ scope: string; kind: VideoKind } | null>(null)
   const [paste, setPaste] = useState<{ scope: string; recipe: CopiedVideoTransition } | null>(null)
   const clipboardSource = clipboard?.copied
@@ -126,6 +130,18 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
   const dragged = durationEdit?.transitionId === saved?.transitionId ? durationEdit?.draftDuration : null
   const savedKind: VideoKind = isVerticalPushDirection(saved?.pushDirection) ? 'vertical-push' : saved?.pushDirection ? 'push'
     : isVerticalWipeDirection(saved?.wipeDirection) ? 'vertical-wipe' : saved?.wipeDirection ? 'wipe' : 'dissolve'
+  const chapter = !dragged && onTemplateAccepted && cut && props.head && props.tenant && chapterScope === scope
+    ? readCutRoleBinding(chapterEntryTemplate, {
+      tenantId: props.tenant, projectId: props.head.projectId,
+      baseRevisionId: props.head.revisionId, baseContentHash: props.head.contentHash,
+      bindings: [{ role: chapterEntryTemplate.role, projectId: props.head.projectId, ...bindTransitionCut(cut) }],
+    }) : null
+  const chapterSettings = chapter && [
+    transitionNames[chapter.recipe.definitionId],
+    'direction' in chapter.recipe && chapter.recipe.direction,
+    'curve' in chapter.recipe && chapter.recipe.curve,
+    chapter.recipe.duration + ' s',
+  ].filter(Boolean).join(' · ')
   const pasted = !dragged && paste?.scope === scope ? paste.recipe.transition : undefined
   const canCopy = !!(clipboard && cut && saved && recipeFromSaved(saved))
   const clipboardRecipe = clipboardSource && recipeFromSaved(clipboardSource.transition)
@@ -139,7 +155,7 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
   const push = !audio && (editKind === 'push' || verticalPush)
   const wipe = !audio && (editKind === 'wipe' || vertical)
   const [input, setInput] = useState<{scope: string; duration: string; remove: boolean; direction: WipeDirection; pushDirection: PushDirection; curve: WipeCurve} | null>(null)
-  useLayoutEffect(() => { if (dragged) { setInput(null); setChoice(null); setPaste(null); setBatchSelection(null) } }, [dragged])
+  useLayoutEffect(() => { if (dragged) { setInput(null); setChoice(null); setPaste(null); setBatchSelection(null); setChapterScope(null) } }, [dragged])
   const discardDrag = dragged ? () => durationEdit?.propose(null) : undefined
   const manual = (value: NonNullable<typeof input>) => { discardDrag?.(); setInput(value) }
   const value = dragged ? exact(dragged) : input?.scope === scope ? input.duration : saved ? exact(saved.duration) : '1/1'
@@ -149,13 +165,19 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
   const easing = wipe && (curve !== 'LINEAR' || editing?.wipeCurve !== undefined)
   const remove = !!editing && input?.scope === scope && input.remove
   const duration = remove && saved ? saved.duration : parseRational(value)
-  return <ConfirmedClipEdit {...props} edit={removeBatch ? 'transition removal' : pasteBatch ? 'transition batch' : pasted ? 'pasted transition' : replacing ? 'transition replacement' : audio ? 'audio crossfade' : push ? 'push' : wipe ? 'wipe' : 'dissolve'} onPreview={onPreview}
-    onAccepted={removeBatch ? onBatchRemoveAccepted : (pasted || pasteBatch) && clipboard ? clipboard.onPasteAccepted : props.onAccepted}
-    onDiscardDraft={batchMode ? undefined : pasted ? () => setPaste(null) : discardDrag}
+  return <ConfirmedClipEdit {...props} edit={chapter ? 'chapter-entry transition' : removeBatch ? 'transition removal' : pasteBatch ? 'transition batch' : pasted ? 'pasted transition' : replacing ? 'transition replacement' : audio ? 'audio crossfade' : push ? 'push' : wipe ? 'wipe' : 'dissolve'} onPreview={onPreview}
+    onAccepted={chapter && onTemplateAccepted ? onTemplateAccepted : removeBatch ? onBatchRemoveAccepted : (pasted || pasteBatch) && clipboard ? clipboard.onPasteAccepted : props.onAccepted}
+    onDiscardDraft={chapter || batchMode ? undefined : pasted ? () => setPaste(null) : discardDrag}
     inputIdentity={JSON.stringify([scope, saved?.transitionId, value, remove, editKind, direction, pushDirection, curve, Boolean(dragged), pasted?.transitionId, pasted?.definitionId, batchMode,
       pasteBatch ? pasteScope : null, selectedDestinations.map(({ cut, saved }) => [cut.key, saved?.transitionId]),
-      removeBatch ? removalScope : null, selectedRemovals.map(({ cut, saved }) => [cut.key, saved.transitionId])])}
-    draft={removeBatch ? selectedRemovals.length > 0 ? () => {
+      removeBatch ? removalScope : null, selectedRemovals.map(({ cut, saved }) => [cut.key, saved.transitionId]), chapter])}
+    draft={chapter && cut ? () => ({
+      steps: planVideoTransitionBatch(tracks, transitions, chapter.recipe, [chapter.resolvedRole], () => crypto.randomUUID()),
+      ranges: [
+        'Role ' + chapter.resolvedRole.role + ' · ' + videoDestinationLabel(cut, saved),
+        chapterSettings ?? '',
+      ],
+    }) : removeBatch ? selectedRemovals.length > 0 ? () => {
       const [first, ...rest] = selectedRemovals.map(({ saved }) => deleteSavedTransition(saved))
       return { steps: [first, ...rest], ranges: selectedRemovals.map(({ cut, saved }) => 'Remove · ' + videoRemovalLabel(cut, saved)) }
     } : null : pasteBatch ? selectedDestinations.length > 0 && clipboardRecipe ? () => ({
@@ -223,15 +245,25 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
     </p>}
     {audio && cut && (cut.left.audioFades?.fadeOut.numerator || cut.right.audioFades?.fadeIn.numerator)
       ? <p role="status">Remove the outgoing fade-out or incoming fade-in before using an audio crossfade.</p> : null}
-    {clipboardSource && <p role="status">Copied transition · {copiedSettings(clipboardSource.transition)}</p>}
-    {!batchMode && canCopy && cut && saved && <Button type="button" onClick={() => clipboard?.copy({ sourceCut: cut.key, transition: saved })}>Copy saved transition</Button>}
-    {!batchMode && canPaste && clipboardSource && !pasted && <Button type="button" onClick={() => {
+    {onTemplateAccepted && cut && props.head && props.tenant && !chapter && !batchMode && !pasted &&
+      <Button type="button" onClick={() => { discardDrag?.(); setChapterScope(scope) }}>
+        Bind selected cut to {chapterEntryTemplate.role}
+      </Button>}
+    {chapter && cut && <div role="group" aria-label="Chapter-entry role binding">
+      <p>Role · {chapter.resolvedRole.role}</p>
+      <p>{videoDestinationLabel(cut, saved)}</p>
+      <p>{chapterSettings}</p>
+      <Button type="button" onClick={() => setChapterScope(null)}>Clear role binding</Button>
+    </div>}
+    {!chapter && clipboardSource && <p role="status">Copied transition · {copiedSettings(clipboardSource.transition)}</p>}
+    {!chapter && !batchMode && canCopy && cut && saved && <Button type="button" onClick={() => clipboard?.copy({ sourceCut: cut.key, transition: saved })}>Copy saved transition</Button>}
+    {!chapter && !batchMode && canPaste && clipboardSource && !pasted && <Button type="button" onClick={() => {
       discardDrag?.(); setPaste({ scope, recipe: clipboardSource })
     }}>Paste copied transition</Button>}
-    {!batchMode && clipboardSource && !pasted && cuts.some(c => c.key !== clipboardSource.sourceCut) && <Button type="button" onClick={() => {
+    {!chapter && !batchMode && clipboardSource && !pasted && cuts.some(c => c.key !== clipboardSource.sourceCut) && <Button type="button" onClick={() => {
       discardDrag?.(); setBatchSelection({ kind: 'paste', scope: pasteScope, keys: [] })
     }}>Batch paste copied transition</Button>}
-    {!batchMode && !pasted && removable.length > 0 && <Button type="button" onClick={() => {
+    {!chapter && !batchMode && !pasted && removable.length > 0 && <Button type="button" onClick={() => {
       discardDrag?.(); setBatchSelection({ kind: 'remove', scope: removalScope, keys: [] })
     }}>Batch remove saved transitions</Button>}
     {removeBatch && <div role="group" aria-label="Saved video transitions to remove">
@@ -253,11 +285,11 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
       </ul>
       <Button type="button" onClick={() => setBatchSelection(null)}>Exit batch paste</Button>
     </div>}
-    {!batchMode && pasted && <div>
+    {!chapter && !batchMode && pasted && <div>
       <p>{saved ? 'Replace the selected transition' : 'Create a transition at the selected cut'} · {copiedSettings(pasted)}. The timeline is unchanged until confirmation.</p>
       <Button type="button" onClick={() => setPaste(null)}>Discard copied settings</Button>
     </div>}
-    {!batchMode && !pasted && <>
+    {!chapter && !batchMode && !pasted && <>
     {!audio && cut && <label>Video transition <select aria-label="Video transition" value={editKind}
       disabled={remove} onChange={e => {
         const next = e.target.value

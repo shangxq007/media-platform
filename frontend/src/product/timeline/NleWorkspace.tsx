@@ -897,6 +897,7 @@ export function NleWorkspace({
                   clipboard={{ copied: transitionCopy?.scope === cutScope ? transitionCopy.recipe : null,
                     copy: recipe => setTransitionCopy({ scope: cutScope, recipe }),
                     onPasteAccepted: (base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'transition paste') }}
+                  onTemplateAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'chapter-entry transition')}
                   onBatchRemoveAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'transition removal')}
                   head={editingHead} tenant={project.tenantId} tracks={tracks}
                   disabled={!!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!scalePlan || !!subtitlePlan || !!opacityPlan || !!positionPlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
