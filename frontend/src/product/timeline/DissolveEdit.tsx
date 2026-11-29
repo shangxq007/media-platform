@@ -22,6 +22,7 @@ export interface CopiedVideoTransition {
 interface TransitionClipboard {
   copied: CopiedVideoTransition | null
   copy: (value: CopiedVideoTransition) => void
+  onPasteAccepted: ConfirmedEditProps['onAccepted']
 }
 
 const transitionNames: Readonly<Record<string, string>> = {
@@ -150,6 +151,7 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
   const remove = !!editing && input?.scope === scope && input.remove
   const duration = remove && saved ? saved.duration : parseRational(value)
   return <ConfirmedClipEdit {...props} edit={pasted ? 'pasted transition' : replacing ? 'transition replacement' : audio ? 'audio crossfade' : push ? 'push' : wipe ? 'wipe' : 'dissolve'} onPreview={onPreview}
+    onAccepted={pasted && clipboard ? clipboard.onPasteAccepted : props.onAccepted}
     onDiscardDraft={pasted ? () => setPaste(null) : discardDrag}
     inputIdentity={JSON.stringify([scope, saved?.transitionId, value, remove, editKind, direction, pushDirection, curve, Boolean(dragged), pasted?.transitionId, pasted?.definitionId])}
     draft={cut && pasted ? () => {

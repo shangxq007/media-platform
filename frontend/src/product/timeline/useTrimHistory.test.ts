@@ -28,15 +28,15 @@ async function mount(initialHead: CanonicalHeadReference | null, viewScope = sco
   return hook
 }
 
-async function leavePendingReceipt() {
+async function leavePendingReceipt(kind: 'transition replacement' | 'transition paste' = 'transition replacement') {
   const hook = await mount(base)
   act(() => hook.result.current.observeHead(base))
   act(() => {
-    hook.result.current.recordEdit(base.revisionId, base.contentHash, accepted, 'transition replacement')
+    hook.result.current.recordEdit(base.revisionId, base.contentHash, accepted, kind)
     const stored = sessionStorage.getItem(historyKey)
     expect(stored).not.toBeNull()
     expect(JSON.parse(stored!)).toMatchObject({ scope, head: accepted.revisionId, hash: accepted.contentHash,
-      verified: false, revisions: [base.revisionId, accepted.revisionId], edits: ['transition replacement'], cursor: 1 })
+      verified: false, revisions: [base.revisionId, accepted.revisionId], edits: [kind], cursor: 1 })
   })
   // A failed GET calls no observeHead, and a prior or cached projection is not proof.
   expect(hook.result.current.can('Undo')).toBe(false)
@@ -54,16 +54,16 @@ describe('confirmed replacement recovery across refresh', () => {
     vi.restoreAllMocks()
   })
 
-  it('persists the pending receipt synchronously and activates it only after exact authoritative HEAD', async () => {
+  it.each(['transition replacement', 'transition paste'] as const)('persists the pending %s receipt and activates it only after exact authoritative HEAD', async kind => {
     const write = vi.spyOn(FormalRenderAPI, 'commitBatch')
     const restore = vi.spyOn(FormalRenderAPI, 'previewRestore')
-    await leavePendingReceipt()
+    await leavePendingReceipt(kind)
     const tab = await mount(null)
     tab.rerender({ head: accepted })
     expect(tab.result.current.can('Undo')).toBe(false)
     act(() => tab.result.current.observeHead(accepted))
     expect(tab.result.current.can('Undo')).toBe(true)
-    expect(tab.result.current.kindFor('Undo')).toBe('transition replacement')
+    expect(tab.result.current.kindFor('Undo')).toBe(kind)
     expect(tab.result.current.can('Redo')).toBe(false)
     expect(write).not.toHaveBeenCalled()
     expect(restore).not.toHaveBeenCalled()

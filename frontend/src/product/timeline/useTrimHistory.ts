@@ -6,7 +6,7 @@ import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
 
 type Direction = 'Undo' | 'Redo'
 const editKinds = ['trim', 'ripple delete', 'ripple insert', 'roll', 'slip', 'slide', 'opacity', 'position', 'scale', 'gain',
-  'audio fades', 'subtitle', 'dissolve', 'wipe', 'push', 'audio crossfade', 'replace voiceover', 'transition replacement', 'transition duration'] as const
+  'audio fades', 'subtitle', 'dissolve', 'wipe', 'push', 'audio crossfade', 'replace voiceover', 'transition replacement', 'transition duration', 'transition paste'] as const
 type EditKind = typeof editKinds[number]
 interface History {
   scope: string
@@ -25,7 +25,7 @@ interface Attempt {
   digest: string
 }
 
-const canResumeTransitionHistory = (edits: readonly EditKind[]) => edits.includes('transition replacement') || edits.includes('transition duration')
+const canResumeTransitionHistory = (edits: readonly EditKind[]) => edits.includes('transition replacement') || edits.includes('transition duration') || edits.includes('transition paste')
 
 function readReplacementHistory(key: string, scope: string): History | null {
   try {
