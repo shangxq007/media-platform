@@ -429,21 +429,27 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
       if ((step.definitionId === 'timeline.transition.cross-dissolve.create'
           || step.definitionId === 'timeline.transition.wipe-left-to-right.create'
           || step.definitionId === 'timeline.transition.horizontal-wipe.create'
-          || step.definitionId === 'timeline.transition.vertical-wipe.create') && 'clipId' in step.target) {
-        const wipeDirection = (step.definitionId === 'timeline.transition.horizontal-wipe.create' || step.definitionId === 'timeline.transition.vertical-wipe.create') ? step.parameters.direction
+          || step.definitionId === 'timeline.transition.vertical-wipe.create'
+          || step.definitionId === 'timeline.transition.wipe-easing.create') && 'clipId' in step.target) {
+        const wipeDirection = (step.definitionId === 'timeline.transition.horizontal-wipe.create' || step.definitionId === 'timeline.transition.vertical-wipe.create' || step.definitionId === 'timeline.transition.wipe-easing.create') ? step.parameters.direction
           : step.definitionId === 'timeline.transition.wipe-left-to-right.create' ? 'LEFT_TO_RIGHT' : undefined
         transitions = [...transitions, { transitionId: step.parameters.transitionId, incomingClipId: step.parameters.incomingClipId,
           outgoingClipId: step.target.clipId, wipeDirection,
+          wipeCurve: step.definitionId === 'timeline.transition.wipe-easing.create' ? step.parameters.curve : undefined,
           outgoingHandle: true, duration: parseRational(step.parameters.duration)! }]
       } else if (step.definitionId === 'timeline.transition.cross-dissolve.update' || step.definitionId === 'timeline.transition.wipe-left-to-right.update'
           || step.definitionId === 'timeline.transition.horizontal-wipe.update'
-          || step.definitionId === 'timeline.transition.vertical-wipe.update') {
+          || step.definitionId === 'timeline.transition.vertical-wipe.update'
+          || step.definitionId === 'timeline.transition.wipe-easing.update') {
         transitions = transitions.map(t => t.transitionId === step.target.transitionId
           ? { ...t, duration: step.parameters.duration ? parseRational(step.parameters.duration)! : t.duration,
-            wipeDirection: (step.definitionId === 'timeline.transition.horizontal-wipe.update' || step.definitionId === 'timeline.transition.vertical-wipe.update') ? step.parameters.direction : t.wipeDirection } : t)
+            wipeDirection: (step.definitionId === 'timeline.transition.horizontal-wipe.update' || step.definitionId === 'timeline.transition.vertical-wipe.update'
+              || step.definitionId === 'timeline.transition.wipe-easing.update') ? step.parameters.direction ?? t.wipeDirection : t.wipeDirection,
+            wipeCurve: step.definitionId === 'timeline.transition.wipe-easing.update' ? step.parameters.curve : t.wipeCurve } : t)
       } else if (step.definitionId === 'timeline.transition.cross-dissolve.delete' || step.definitionId === 'timeline.transition.wipe-left-to-right.delete'
           || step.definitionId === 'timeline.transition.horizontal-wipe.delete'
-          || step.definitionId === 'timeline.transition.vertical-wipe.delete') {
+          || step.definitionId === 'timeline.transition.vertical-wipe.delete'
+          || step.definitionId === 'timeline.transition.wipe-easing.delete') {
         transitions = transitions.filter(t => t.transitionId !== step.target.transitionId)
       }
       projection = { ...projection, transitions }

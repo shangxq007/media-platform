@@ -38,12 +38,16 @@ export function transitionForIncoming(projection: TimelineProjection, clipId: st
 }
 
 /** Number of output pixel centers strictly inside the reveal measured from its starting edge. */
-export function wipeEdge(width: number, time: Rational, cut: Rational, duration: Rational): number {
+export function wipeEdge(width: number, time: Rational, cut: Rational, duration: Rational,
+  curve: import('./timeline-projection').WipeCurve = 'LINEAR'): number {
   const elapsed = subtract(time, cut)
   if (elapsed.numerator <= 0n) return 0
   if (compare(elapsed, duration) >= 0) return width
-  const numerator = elapsed.numerator * duration.denominator * BigInt(width)
-  const denominator = elapsed.denominator * duration.numerator
+  const n = elapsed.numerator * duration.denominator
+  const d = elapsed.denominator * duration.numerator
+  // Evaluate smoothstep as a rational before testing the output pixel centers.
+  const numerator = BigInt(width) * (curve === 'SMOOTHSTEP' ? n * n * (3n * d - 2n * n) : n)
+  const denominator = curve === 'SMOOTHSTEP' ? d * d * d : d
   return Number((2n * numerator + denominator - 1n) / (2n * denominator))
 }
 
@@ -58,7 +62,7 @@ export function wipeRegionsAt(projection: TimelineProjection, time: Rational, wi
     const vertical = wipeDirection === 'TOP_TO_BOTTOM' || wipeDirection === 'BOTTOM_TO_TOP'
     const reverse = wipeDirection === 'RIGHT_TO_LEFT' || wipeDirection === 'BOTTOM_TO_TOP'
     const extent = vertical ? height : width
-    const revealed = wipeEdge(extent, time, incoming.start, transition.duration)
+    const revealed = wipeEdge(extent, time, incoming.start, transition.duration, transition.wipeCurve)
     const rectangle = (offset: number, length: number) => vertical
       ? { x: 0, y: offset, width, height: length }
       : { x: offset, y: 0, width: length, height }

@@ -1,6 +1,7 @@
 package com.example.platform.execution.binding;
 
 import com.example.platform.render.domain.renderplan.RenderDependency.WipeDirection;
+import com.example.platform.render.domain.renderplan.RenderDependency.WipeCurve;
 import com.example.platform.execution.domain.ExecutionEdgeId;
 import com.example.platform.execution.domain.ExecutionInputId;
 import com.example.platform.execution.domain.ExecutionOutputId;
@@ -585,8 +586,8 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                     .field("effectEnabled", Boolean.toString(timed.effect().enabled()))
                     .field("authoredStart", timed.authoredStart().toString())
                     .field("authoredEnd", timed.authoredEnd().toString())
-                    .optional(timed.dissolve().isPresent(), timed.dissolve().map(dissolve ->
-                            new CanonicalWriter().tag(switch (dissolve.wipeDirection()) {
+                    .optional(timed.dissolve().isPresent(), timed.dissolve().map(dissolve -> {
+                            var transition = new CanonicalWriter().tag(switch (dissolve.wipeDirection()) {
                                 case null -> "Dissolve";
                                 case LEFT_TO_RIGHT -> "WipeLeftToRight";
                                 case RIGHT_TO_LEFT -> "WipeRightToLeft";
@@ -596,7 +597,12 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                                     .field("transitionId", dissolve.transitionId())
                                     .field("outgoingClipId", dissolve.outgoingClipId())
                                     .field("incomingClipId", dissolve.incomingClipId())
-                                    .field("duration", dissolve.duration().toString()).build()).orElse(null));
+                                    .field("duration", dissolve.duration().toString());
+                            if (dissolve.wipeCurve() != WipeCurve.LINEAR) {
+                                transition.field("wipeCurve", dissolve.wipeCurve().name());
+                            }
+                            return transition.build();
+                        }).orElse(null));
             if (timed.fades().active()) {
                 writer.field("audioFadeIn", timed.fades().in().toString())
                         .field("audioFadeOut", timed.fades().out().toString());
@@ -621,8 +627,11 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                     .field("lastTime", k.lastTime().toString()).field("lastValue", Double.toString(k.lastValue())));
             if (timed.outgoingWipeDuration().ticks() > 0) {
                 writer.field("outgoingWipeDuration", timed.outgoingWipeDuration().toString());
-                if (timed.outgoingWipeDirection() != WipeDirection.LEFT_TO_RIGHT) {
+                if (timed.outgoingWipeDirection() != WipeDirection.LEFT_TO_RIGHT || timed.outgoingWipeCurve() != WipeCurve.LINEAR) {
                     writer.field("outgoingWipeDirection", timed.outgoingWipeDirection().name());
+                }
+                if (timed.outgoingWipeCurve() != WipeCurve.LINEAR) {
+                    writer.field("outgoingWipeCurve", timed.outgoingWipeCurve().name());
                 }
             }
             return writer.build();
@@ -694,7 +703,8 @@ public final class PhysicalExecutionPlanCanonicalCodec {
         return new RenderDependency.TimedTrackInput(start, end, layer, audio, gain, mute, balance, transform,
                 effect, authoredStart, authoredEnd, dissolve, animation.opacity(), animation.positions(), animation.scales(), gains, fades,
                 outgoingWipe, reader.hasRemaining() ? WipeDirection.valueOf(reader.field("outgoingWipeDirection"))
-                        : WipeDirection.LEFT_TO_RIGHT);
+                        : WipeDirection.LEFT_TO_RIGHT, reader.hasRemaining() ? WipeCurve.valueOf(reader.field("outgoingWipeCurve"))
+                        : WipeCurve.LINEAR);
     }
 
     private static TimedAutomation timedAutomation(FrameReader reader, String variant) {
@@ -727,7 +737,8 @@ public final class PhysicalExecutionPlanCanonicalCodec {
         };
         var value = new RenderDependency.Dissolve(reader.field("transitionId"),
                 reader.field("outgoingClipId"), reader.field("incomingClipId"),
-                MediaTime.parse(reader.field("duration")), direction);
+                MediaTime.parse(reader.field("duration")), direction,
+                reader.hasRemaining() ? WipeCurve.valueOf(reader.field("wipeCurve")) : WipeCurve.LINEAR);
         if (reader.hasRemaining()) {
             throw new UnsupportedPersistedConstructException("trailing video transition data");
         }

@@ -18,6 +18,15 @@ describe('timeline media preview time mapping', () => {
     expect(wipeEdge(3, t('1/2'), t('0'), t('1'))).toBe(1)
     expect(wipeEdge(3, t('36028797018963969/72057594037927936'), t('0'), t('1'))).toBe(2)
   })
+  it('uses exact clamped smoothstep and the existing strict pixel-center rule', () => {
+    const phases = ['71/24','3','13/4','7/2','15/4','95/24','4','97/24']
+    expect(phases.map(time => wipeEdge(320, t(time), t('3'), t('1'), 'SMOOTHSTEP')))
+      .toEqual([0,0,50,160,270,318,320,320])
+    expect(phases.map(time => wipeEdge(240, t(time), t('3'), t('1'), 'SMOOTHSTEP')))
+      .toEqual([0,0,37,120,202,239,240,240])
+    expect(wipeEdge(3, t('1/2'), t('0'), t('1'), 'SMOOTHSTEP')).toBe(1)
+    expect(wipeEdge(3, t('36028797018963969/72057594037927936'), t('0'),t('1'), 'SMOOTHSTEP')).toBe(2)
+  })
   it('clips both participants at the same edge throughout the half-open wipe', () => {
     const wiping = { ...projection, transitions: [{ transitionId: 'wipe', outgoingClipId: 'a',
       incomingClipId: 'b', duration: t('1/1'), outgoingHandle: true, wipeDirection: 'LEFT_TO_RIGHT' as const }] }

@@ -1,6 +1,7 @@
 package com.example.platform.bmf;
 
 import com.example.platform.render.domain.renderplan.RenderDependency.WipeDirection;
+import com.example.platform.render.domain.renderplan.RenderDependency.WipeCurve;
 import com.example.platform.render.domain.renderplan.RenderDependency;
 import com.example.platform.execution.domain.ExecutionInputId;
 import com.example.platform.shared.time.MediaTime;
@@ -383,24 +384,39 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         clip, px, py = position_layer(clip, placement[17], start, fx[7])
                 if wipe:
                     start_exact, _, elapsed_exact, authored, incoming, outgoing = map(Fraction, wipe[:6])
-                    in_dir, out_dir = wipe[6:] if len(wipe) == 8 else ('L', 'L')
+                    in_dir, out_dir = wipe[6:8] if len(wipe) >= 8 else ('L', 'L')
+                    in_curve, out_curve = wipe[8:10] if len(wipe) == 10 else ('L', 'L')
                     origin = start_exact - elapsed_exact
                     # An outgoing placement's end includes its source handle. Both participants
                     # use the incoming cut, expressed on the same output frame lattice.
                     alpha = 'alpha(X,Y)'
-                    for test, cut, length, direction in [('lt', origin, incoming, in_dir),
-                            ('gte', origin + authored - outgoing, outgoing, out_dir)]:
+                    for test, cut, length, direction, curve in [('lt', origin, incoming, in_dir, in_curve),
+                            ('gte', origin + authored - outgoing, outgoing, out_dir, out_curve)]:
                         if not length:
                             continue
                         vertical = direction in ('T', 'B')
                         extent = canvas_height if vertical else canvas_width
                         coordinate = 'Y' if vertical else 'X'
                         offset = re.sub(r'\\bt\\b', 'T', str(py if vertical else px))
-                        step = extent / (length * output_rate)
-                        edge0 = -cut * extent / length
+                        # Only the mask edge is eased. Decode, source PTS and placement stay linear.
+                        magnitude = 1 if curve == 'S' else extent
+                        step = magnitude / (length * output_rate)
+                        edge0 = -cut * magnitude / length
                         denom = math.lcm(edge0.denominator, step.denominator)
                         edge = '(' + str(int(edge0 * denom)) + '+(N+' + str(first_frame)
                         edge += ')*' + str(int(step * denom)) + ')'
+                        if curve == 'S':
+                            # Compare in integer space at ordinary frame lattices, including center ties.
+                            # Normalize unusually large periods before multiplying the cubic.
+                            if 6 * extent * denom**3 < 2**53:
+                                d = str(denom)
+                                n = 'clip(' + edge + ',0,' + d + ')'
+                                edge = str(extent) + '*' + n + '*' + n + '*(3*' + d + '-2*' + n + ')'
+                                denom = denom**3
+                            else:
+                                p = 'clip(' + edge + '/' + str(denom) + ',0,1)'
+                                edge = str(extent) + '*' + p + '*' + p + '*(3-2*' + p + ')'
+                                denom = 1
                         center = '(' + coordinate + '+0.5+(' + offset + '))'
                         if direction in ('R', 'B'):
                             center = '(' + str(extent) + '-' + center + ')'
@@ -656,7 +672,11 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
     private static String wipeDirectionSuffix(BmfCpuTranscodePlan.TimedInput input) {
         String incoming = wipeDirectionToken(input.wipeDirection());
         String outgoing = wipeDirectionToken(input.outgoingWipeDirection());
-        return incoming.equals("L") && outgoing.equals("L") ? "" : "|" + incoming + "|" + outgoing;
+        boolean smoothIn = input.wipeCurve() == WipeCurve.SMOOTHSTEP;
+        boolean smoothOut = input.outgoingWipeCurve() == WipeCurve.SMOOTHSTEP;
+        String axes = "|" + incoming + "|" + outgoing;
+        if (smoothIn || smoothOut) return axes + (smoothIn ? "|S" : "|L") + (smoothOut ? "|S" : "|L");
+        return incoming.equals("L") && outgoing.equals("L") ? "" : axes;
     }
 
     private static String wipeDirectionToken(WipeDirection direction) {

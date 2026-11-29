@@ -155,6 +155,14 @@ public final class ParameterDigest {
             return "vertical-wipe-update" + framed(wipe.transitionId(), wipe.direction().name(),
                     wipe.duration().map(Object::toString).orElse(""));
         }
+        if (p instanceof OperationParameters.EasingWipeCreateParameters wipe) {
+            return "wipe-easing-create" + framed(wipe.transitionId(), wipe.incomingClipId(),
+                    wipe.duration().toString(), wipe.direction().name(), wipe.curve().name());
+        }
+        if (p instanceof OperationParameters.EasingWipeUpdateParameters wipe) {
+            return "wipe-easing-update" + framed(wipe.transitionId(), wipe.curve().name(),
+                    wipe.direction().map(Enum::name).orElse(""), wipe.duration().map(Object::toString).orElse(""));
+        }
         if (p instanceof OperationParameters.TransitionDeleteParameters td) {
             return "transition-delete(" + td.transitionId() + ")";
         }

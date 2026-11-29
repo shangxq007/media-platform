@@ -2,6 +2,8 @@ package com.example.platform.render.domain.renderplan;
 
 import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
 import com.example.platform.timeline.canonicalmodel.VerticalWipeDirection;
+import com.example.platform.timeline.canonicalmodel.WipeCurve;
+import com.example.platform.timeline.canonicalmodel.WipeRevealDirection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -185,6 +187,40 @@ class TransitionEffectOperationPlanningTest {
     }
 
     @Test
+    void curveOnlyUpdateUpgradesOnlyTheWipeAndRetainsExactTimingForEveryDirection() {
+        var left = clip("left", MediaTime.ZERO, MediaTime.parse("3/1"));
+        var right = clip("right", MediaTime.parse("3/1"), MediaTime.parse("5/1"));
+        var base = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
+                List.of(new TimelineTrack("v1", "V1", TrackType.VIDEO, List.of(left, right))),
+                TimelineMetadata.empty(), com.example.platform.audio.domain.mix.AudioMix.EMPTY, List.of());
+        var exact = MediaTime.parse("23/24");
+        for (var direction : WipeRevealDirection.values()) {
+            var created = direction.vertical()
+                    ? plan(base, OperationDefinition.V3.CREATE_VERTICAL_WIPE, "left",
+                            new OperationParameters.VerticalWipeCreateParameters("wipe", "right", exact,
+                                    VerticalWipeDirection.valueOf(direction.name()))).candidateTimeline()
+                    : plan(base, OperationDefinition.V3.CREATE_HORIZONTAL_WIPE, "left",
+                            new OperationParameters.HorizontalWipeCreateParameters("wipe", "right", exact,
+                                    HorizontalWipeDirection.valueOf(direction.name()))).candidateTimeline();
+            var previous = created.getTransitions().getFirst();
+            var curve = new OperationParameters.EasingWipeUpdateParameters("wipe", java.util.Optional.empty(),
+                    java.util.Optional.empty(), WipeCurve.SMOOTHSTEP);
+            var updated = plan(created, OperationDefinition.V3.UPDATE_EASING_WIPE, "left", curve).candidateTimeline();
+            var next = updated.getTransitions().getFirst();
+            assertThat(validate(updated)).isEmpty();
+            assertThat(updated.getTracks()).isEqualTo(created.getTracks());
+            assertThat(next.transitionDefinitionId()).isEqualTo("video.wipe-easing");
+            assertThat(next.transitionId()).isEqualTo(previous.transitionId());
+            assertThat(next.duration()).isEqualTo(exact);
+            assertThat(next.outgoingClipId()).isEqualTo(previous.outgoingClipId());
+            assertThat(next.incomingClipId()).isEqualTo(previous.incomingClipId());
+            assertThat(next.resolvedWipeDirection()).isEqualTo(direction);
+            assertThat(next.resolvedWipeCurve()).isEqualTo(WipeCurve.SMOOTHSTEP);
+            assertThat(previous.resolvedWipeCurve()).isEqualTo(WipeCurve.LINEAR);
+        }
+    }
+
+    @Test
     void canonicalGateRejectsCompetingIncomingTransitionsAndAcceptsASequentialChain() {
         TimelineDocument chain = withThirdClip();
         var first = dissolve(chain, "first", "clip-a", "clip-b", 1);
@@ -342,6 +378,8 @@ class TransitionEffectOperationPlanningTest {
                         ? new OperationTarget.TransitionTarget(wipe.transitionId())
                         : parameters instanceof OperationParameters.VerticalWipeUpdateParameters vertical
                         ? new OperationTarget.TransitionTarget(vertical.transitionId())
+                        : parameters instanceof OperationParameters.EasingWipeUpdateParameters easing
+                        ? new OperationTarget.TransitionTarget(easing.transitionId())
                         : parameters instanceof OperationParameters.TransitionDeleteParameters delete
                         ? new OperationTarget.TransitionTarget(delete.transitionId())
                         : new OperationTarget.ResolvedClipScopeTarget(new ResolvedScope(REV, hash,

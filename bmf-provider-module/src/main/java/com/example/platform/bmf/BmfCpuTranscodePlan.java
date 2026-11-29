@@ -1,6 +1,7 @@
 package com.example.platform.bmf;
 
 import com.example.platform.render.domain.renderplan.RenderDependency.WipeDirection;
+import com.example.platform.render.domain.renderplan.RenderDependency.WipeCurve;
 import com.example.platform.render.domain.renderplan.RenderRaster;
 import com.example.platform.render.domain.renderplan.RenderDependency;
 import com.example.platform.execution.domain.ExecutionInputId;
@@ -57,8 +58,8 @@ public record BmfCpuTranscodePlan(
                              Optional<RenderDependency.PositionRamp> positionKeys,
                              Optional<RenderDependency.ScaleRamp> scaleKeys,
                              Optional<RenderDependency.GainRamp> gainKeys, RenderDependency.AudioFades fades,
-                             WipeDirection wipeDirection, MediaTime outgoingWipeDuration,
-                             WipeDirection outgoingWipeDirection) {
+                             WipeDirection wipeDirection, WipeCurve wipeCurve, MediaTime outgoingWipeDuration,
+                             WipeDirection outgoingWipeDirection, WipeCurve outgoingWipeCurve) {
         public TimedInput(ExecutionInputId inputId, MediaTime start, MediaTime end, int layer, boolean audio,
                           double gain, boolean mute, double balance, VideoPlacement transform,
                           com.example.platform.render.domain.renderplan.VideoEffectSpec effect,
@@ -67,7 +68,8 @@ public record BmfCpuTranscodePlan(
                           Optional<RenderDependency.ScaleRamp> scaleKeys, Optional<RenderDependency.GainRamp> gainKeys,
                           RenderDependency.AudioFades fades) {
             this(inputId, start, end, layer, audio, gain, mute, balance, transform, effect, elapsed, authoredDuration,
-                    dissolveDuration, opacityKeys, positionKeys, scaleKeys, gainKeys, fades, null, MediaTime.ZERO, WipeDirection.LEFT_TO_RIGHT);
+                    dissolveDuration, opacityKeys, positionKeys, scaleKeys, gainKeys, fades, null, WipeCurve.LINEAR, MediaTime.ZERO,
+                    WipeDirection.LEFT_TO_RIGHT, WipeCurve.LINEAR);
         }
 
         public TimedInput(ExecutionInputId inputId, MediaTime start, MediaTime end, int layer, boolean audio,
@@ -147,12 +149,18 @@ public record BmfCpuTranscodePlan(
                 fades.requireFits(authoredDuration);
             }
             Objects.requireNonNull(dissolveDuration, "dissolveDuration");
+            Objects.requireNonNull(wipeCurve, "wipeCurve");
+            if (wipeDirection == null && wipeCurve != WipeCurve.LINEAR) {
+                throw new IllegalArgumentException("An easing curve requires a wipe");
+            }
             if (wipeDirection != null && (audio || dissolveDuration.ticks() <= 0)) {
                 throw new IllegalArgumentException("A wipe requires a positive video transition duration");
             }
             Objects.requireNonNull(outgoingWipeDuration, "outgoingWipeDuration");
             Objects.requireNonNull(outgoingWipeDirection, "outgoingWipeDirection");
-            if (outgoingWipeDuration.ticks() == 0 && outgoingWipeDirection != WipeDirection.LEFT_TO_RIGHT) {
+            Objects.requireNonNull(outgoingWipeCurve, "outgoingWipeCurve");
+            if (outgoingWipeDuration.ticks() == 0 && (outgoingWipeDirection != WipeDirection.LEFT_TO_RIGHT
+                    || outgoingWipeCurve != WipeCurve.LINEAR)) {
                 throw new IllegalArgumentException("An outgoing wipe direction requires a wipe handle");
             }
             if (outgoingWipeDuration.ticks() < 0 || (outgoingWipeDuration.ticks() > 0

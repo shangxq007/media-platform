@@ -43,7 +43,9 @@ public final class SemanticDefinitionController {
                 creative("TRANSITION", com.example.platform.timeline.canonicalmodel.CanonicalTransition.HORIZONTAL_WIPE,
                         com.example.platform.timeline.canonicalmodel.CanonicalTransition.HORIZONTAL_WIPE_VERSION, OperationDefinition.V3.CREATE_HORIZONTAL_WIPE),
                 creative("TRANSITION", com.example.platform.timeline.canonicalmodel.CanonicalTransition.VERTICAL_WIPE,
-                        com.example.platform.timeline.canonicalmodel.CanonicalTransition.VERTICAL_WIPE_VERSION, OperationDefinition.V3.CREATE_VERTICAL_WIPE));
+                        com.example.platform.timeline.canonicalmodel.CanonicalTransition.VERTICAL_WIPE_VERSION, OperationDefinition.V3.CREATE_VERTICAL_WIPE),
+                creative("TRANSITION", com.example.platform.timeline.canonicalmodel.CanonicalTransition.EASING_WIPE,
+                        com.example.platform.timeline.canonicalmodel.CanonicalTransition.EASING_WIPE_VERSION, OperationDefinition.V3.CREATE_EASING_WIPE));
     }
 
     private static CreativeDefinition creative(String kind, String id, String format, OperationDefinition operation) {

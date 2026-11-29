@@ -166,12 +166,14 @@ public final class OperationRequestResolver {
                         || def.equals(OperationDefinition.V3.DELETE_HORIZONTAL_WIPE);
                 boolean verticalWipe = def.equals(OperationDefinition.V3.UPDATE_VERTICAL_WIPE)
                         || def.equals(OperationDefinition.V3.DELETE_VERTICAL_WIPE);
+                boolean easingWipe = def.equals(OperationDefinition.V3.UPDATE_EASING_WIPE)
+                        || def.equals(OperationDefinition.V3.DELETE_EASING_WIPE);
                 if (!(target instanceof OperationTargetRequest.TransitionTargetRequest t)
                         || base.timeline().getTransitions().stream().filter(x -> x.transitionId().equals(t.transitionId())
                             && (audio ? x.isAudioCrossfade()
                                 : (def.equals(OperationDefinition.V3.UPDATE_WIPE) || def.equals(OperationDefinition.V3.DELETE_WIPE))
                                     ? x.isWipeLeftToRight() : horizontalWipe ? x.isHorizontalWipe()
-                                    : verticalWipe ? x.isVerticalWipe() : x.isCrossDissolve())).count() != 1) {
+                                    : verticalWipe ? x.isVerticalWipe() : easingWipe ? x.isWipe() : x.isCrossDissolve())).count() != 1) {
                     throw new OperationResolutionException(OperationErrorCode.INVALID_SCOPE, "Transition unavailable");
                 }
                 return new OperationTarget.TransitionTarget(t.transitionId());

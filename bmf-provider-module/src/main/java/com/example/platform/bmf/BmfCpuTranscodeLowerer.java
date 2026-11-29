@@ -124,7 +124,8 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
                     timed.scaleKeys().map(k -> k.relativeTo(timed.authoredStart())),
                     timed.gainKeys().map(k -> k.relativeTo(timed.authoredStart())), timed.fades(),
                     timed.dissolve().map(RenderDependency.Dissolve::wipeDirection).orElse(null),
-                    timed.outgoingWipeDuration(), timed.outgoingWipeDirection()));
+                    timed.dissolve().map(RenderDependency.Dissolve::wipeCurve).orElse(RenderDependency.WipeCurve.LINEAR),
+                    timed.outgoingWipeDuration(), timed.outgoingWipeDirection(), timed.outgoingWipeCurve()));
         }
         inputs.sort(java.util.Comparator.comparingInt(BmfCpuTranscodePlan.TimedInput::layer)
                 .thenComparing(BmfCpuTranscodePlan.TimedInput::start));

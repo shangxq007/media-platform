@@ -475,6 +475,8 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 || batch.operations().getFirst().parameters() instanceof OperationParameters.HorizontalWipeUpdateParameters
                 || batch.operations().getFirst().parameters() instanceof OperationParameters.VerticalWipeCreateParameters
                 || batch.operations().getFirst().parameters() instanceof OperationParameters.VerticalWipeUpdateParameters
+                || batch.operations().getFirst().parameters() instanceof OperationParameters.EasingWipeCreateParameters
+                || batch.operations().getFirst().parameters() instanceof OperationParameters.EasingWipeUpdateParameters
                 || batch.operations().getFirst().parameters() instanceof OperationParameters.TransitionDeleteParameters
                 || batch.operations().getFirst().parameters() instanceof OperationParameters.PasteClipsParameters
                 || batch.operations().getFirst().parameters() instanceof OperationParameters.SlideParameters

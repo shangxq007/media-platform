@@ -220,6 +220,16 @@ public record OperationDefinition(
                 OperationDefinitionId.of("timeline.transition.vertical-wipe.delete"), OperationDefinitionVersion.of(1, 0),
                 Lifecycle.ACTIVE, TargetKind.TRANSITION, 1, 1, OperationParameters.TransitionDeleteParameters.class);
 
+        public static final OperationDefinition CREATE_EASING_WIPE = new OperationDefinition(
+                OperationDefinitionId.of("timeline.transition.wipe-easing.create"), OperationDefinitionVersion.of(1, 0),
+                Lifecycle.ACTIVE, TargetKind.CLIP_SCOPE, 1, 1, OperationParameters.EasingWipeCreateParameters.class);
+        public static final OperationDefinition UPDATE_EASING_WIPE = new OperationDefinition(
+                OperationDefinitionId.of("timeline.transition.wipe-easing.update"), OperationDefinitionVersion.of(1, 0),
+                Lifecycle.ACTIVE, TargetKind.TRANSITION, 1, 1, OperationParameters.EasingWipeUpdateParameters.class);
+        public static final OperationDefinition DELETE_EASING_WIPE = new OperationDefinition(
+                OperationDefinitionId.of("timeline.transition.wipe-easing.delete"), OperationDefinitionVersion.of(1, 0),
+                Lifecycle.ACTIVE, TargetKind.TRANSITION, 1, 1, OperationParameters.TransitionDeleteParameters.class);
+
         public static final OperationDefinition CREATE_CROSS_DISSOLVE = new OperationDefinition(
                 OperationDefinitionId.of("timeline.transition.cross-dissolve.create"), OperationDefinitionVersion.of(1, 0),
                 Lifecycle.ACTIVE, TargetKind.CLIP_SCOPE, 1, 1, OperationParameters.TransitionCreateParameters.class);
@@ -263,7 +273,8 @@ public record OperationDefinition(
                                 SET_VIDEO_EFFECT, REMOVE_VIDEO_EFFECT, CREATE_CROSS_DISSOLVE,
                                 UPDATE_CROSS_DISSOLVE, DELETE_CROSS_DISSOLVE, CREATE_WIPE, UPDATE_WIPE, DELETE_WIPE,
                                 CREATE_HORIZONTAL_WIPE, UPDATE_HORIZONTAL_WIPE, DELETE_HORIZONTAL_WIPE,
-                                CREATE_VERTICAL_WIPE, UPDATE_VERTICAL_WIPE, DELETE_VERTICAL_WIPE, CREATE_AUDIO_CROSSFADE, UPDATE_AUDIO_CROSSFADE, DELETE_AUDIO_CROSSFADE)).toList();
+                                CREATE_VERTICAL_WIPE, UPDATE_VERTICAL_WIPE, DELETE_VERTICAL_WIPE,
+                                CREATE_EASING_WIPE, UPDATE_EASING_WIPE, DELETE_EASING_WIPE, CREATE_AUDIO_CROSSFADE, UPDATE_AUDIO_CROSSFADE, DELETE_AUDIO_CROSSFADE)).toList();
         private V3() {}
     }
 }

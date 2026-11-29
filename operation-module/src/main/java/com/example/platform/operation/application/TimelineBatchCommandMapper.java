@@ -17,6 +17,8 @@ import com.example.platform.operation.operation.OperationTargetRequest;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
 import com.example.platform.timeline.canonicalmodel.VerticalWipeDirection;
+import com.example.platform.timeline.canonicalmodel.WipeCurve;
+import com.example.platform.timeline.canonicalmodel.WipeRevealDirection;
 import java.util.Optional;
 import com.example.platform.timeline.canonical.CompositionAspectRatio;
 import com.example.platform.timeline.canonical.TimelineClipId;
@@ -117,6 +119,12 @@ public final class TimelineBatchCommandMapper {
                         transition.transitionId(), parameters.containsKey("duration")
                                 ? Optional.of(time(parameters, "duration")) : Optional.empty(),
                         HorizontalWipeDirection.valueOf(requiredText(parameters, "direction")));
+                case "timeline.transition.wipe-easing.update" -> new OperationParameters.EasingWipeUpdateParameters(
+                        transition.transitionId(), parameters.containsKey("duration")
+                                ? Optional.of(time(parameters, "duration")) : Optional.empty(),
+                        parameters.containsKey("direction")
+                                ? Optional.of(WipeRevealDirection.valueOf(requiredText(parameters, "direction"))) : Optional.empty(),
+                        WipeCurve.valueOf(requiredText(parameters, "curve")));
                 case "timeline.transition.vertical-wipe.update" -> new OperationParameters.VerticalWipeUpdateParameters(
                         transition.transitionId(), parameters.containsKey("duration")
                                 ? Optional.of(time(parameters, "duration")) : Optional.empty(),
@@ -250,6 +258,10 @@ public final class TimelineBatchCommandMapper {
             case "timeline.transition.vertical-wipe.create" -> new OperationParameters.VerticalWipeCreateParameters(
                     requiredText(parameters, "transitionId"), requiredText(parameters, "incomingClipId"),
                     time(parameters, "duration"), VerticalWipeDirection.valueOf(requiredText(parameters, "direction")));
+            case "timeline.transition.wipe-easing.create" -> new OperationParameters.EasingWipeCreateParameters(
+                    requiredText(parameters, "transitionId"), requiredText(parameters, "incomingClipId"),
+                    time(parameters, "duration"), WipeRevealDirection.valueOf(requiredText(parameters, "direction")),
+                    WipeCurve.valueOf(requiredText(parameters, "curve")));
             case "timeline.clip.split" -> new OperationParameters.SplitParameters(
                     TimelineClipId.of(requiredText(parameters, "rightClipId")),
                     time(parameters, "splitTimelineTime"));

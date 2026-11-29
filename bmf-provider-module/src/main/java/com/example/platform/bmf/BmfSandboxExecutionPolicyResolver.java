@@ -399,7 +399,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
 
     private static boolean validWipeTiming(String token, String placedStart, String placedEnd, String[] fx) {
         String time = "(?:0|[0-9]{1,19}/[1-9][0-9]{0,18})";
-        if (token.length() > 250 || !token.matches("wipe=" + time + "(?:\\|" + time + "){5}(?:\\|[LRTB]\\|[LRTB])?")) return false;
+        if (token.length() > 250 || !token.matches("wipe=" + time + "(?:\\|" + time + "){5}(?:\\|[LRTB]\\|[LRTB](?:\\|[LS]\\|[LS])?)?")) return false;
         try {
             var fields = token.substring(5).split("\\|");
             var start = com.example.platform.shared.time.MediaTime.parse(fields[0]);
@@ -410,7 +410,9 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             var outgoing = com.example.platform.shared.time.MediaTime.parse(fields[5]);
             boolean validDirections = fields.length == 6 || ((fields[6].equals("L") || incoming.ticks() > 0)
                     && (fields[7].equals("L") || outgoing.ticks() > 0));
-            return validDirections && start.isLessThan(end) && (incoming.ticks() > 0 || outgoing.ticks() > 0)
+            boolean validCurves = fields.length < 10 || ((fields[8].equals("L") || incoming.ticks() > 0)
+                    && (fields[9].equals("L") || outgoing.ticks() > 0));
+            return validDirections && validCurves && start.isLessThan(end) && (incoming.ticks() > 0 || outgoing.ticks() > 0)
                     && BmfCpuRuntimeAdapter.seconds(start).equals(placedStart)
                     && BmfCpuRuntimeAdapter.seconds(end).equals(placedEnd)
                     && BmfCpuRuntimeAdapter.seconds(elapsed).equals(fx[7])

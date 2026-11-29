@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { SemanticBatch, SemanticStep } from '../../contracts/semantic-batch.generated'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
-import { isVerticalWipeDirection, type ProjectedClip, type ProjectedTrack, type ProjectedTransition, type WipeDirection } from './timeline-projection'
+import { isVerticalWipeDirection, type ProjectedClip, type ProjectedTrack, type ProjectedTransition, type WipeDirection, type WipeCurve } from './timeline-projection'
 import { add, compare, formatRational as exact, parseRational } from './trim'
 
 const directionLabels: Record<WipeDirection, string> = {
@@ -39,19 +39,28 @@ export function DissolveEdit({ tracks, transitions, onPreview, audio = false, ..
     : saved.wipeDirection ? 'wipe' : 'dissolve' : kind
   const vertical = !audio && editKind === 'vertical-wipe'
   const wipe = !audio && editKind !== 'dissolve'
-  const [input, setInput] = useState<{scope: string; duration: string; remove: boolean; direction: WipeDirection} | null>(null)
+  const [input, setInput] = useState<{scope: string; duration: string; remove: boolean; direction: WipeDirection; curve: WipeCurve} | null>(null)
   const value = input?.scope === scope ? input.duration : saved ? exact(saved.duration) : '1/1'
   const direction = input?.scope === scope ? input.direction : saved?.wipeDirection ?? (vertical ? 'TOP_TO_BOTTOM' : 'LEFT_TO_RIGHT')
+  const curve = input?.scope === scope ? input.curve : saved?.wipeCurve ?? 'LINEAR'
+  const easing = wipe && (curve !== 'LINEAR' || saved?.wipeCurve !== undefined)
   const remove = !!saved && input?.scope === scope && input.remove
   const duration = remove && saved ? saved.duration : parseRational(value)
   return <ConfirmedClipEdit {...props} edit={audio ? 'audio crossfade' : wipe ? 'wipe' : 'dissolve'} onPreview={onPreview}
-    inputIdentity={JSON.stringify([scope, saved?.transitionId, value, remove, wipe, direction])}
+    inputIdentity={JSON.stringify([scope, saved?.transitionId, value, remove, wipe, direction, curve])}
     draft={cut && duration && duration.numerator > 0n ? () => {
       const id = saved?.transitionId ?? crypto.randomUUID()
       const step: SemanticStep = remove
         ? { definitionId: audio ? 'timeline.transition.audio-crossfade.delete'
+          : easing ? 'timeline.transition.wipe-easing.delete'
           : vertical ? 'timeline.transition.vertical-wipe.delete'
           : wipe ? 'timeline.transition.horizontal-wipe.delete' : 'timeline.transition.cross-dissolve.delete', target: { transitionId: id } }
+        : easing ? saved
+          ? { definitionId: 'timeline.transition.wipe-easing.update', target: { transitionId: id },
+            parameters: { curve, ...(direction === saved.wipeDirection ? {} : { direction }),
+              ...(compare(saved.duration, duration) === 0 ? {} : { duration: exact(duration) }) } }
+          : { definitionId: 'timeline.transition.wipe-easing.create', target: { clipId: cut.left.clipId },
+            parameters: { curve, direction, transitionId: id, incomingClipId: cut.right.clipId, duration: exact(duration) } }
         : wipe && isVerticalWipeDirection(direction) ? saved
           ? { definitionId: 'timeline.transition.vertical-wipe.update', target: { transitionId: id },
             parameters: { direction, ...(compare(saved.duration, duration) === 0 ? {} : { duration: exact(duration) }) } }
@@ -66,7 +75,7 @@ export function DissolveEdit({ tracks, transitions, onPreview, audio = false, ..
         : { definitionId: audio ? 'timeline.transition.audio-crossfade.create' : 'timeline.transition.cross-dissolve.create', target: { clipId: cut.left.clipId },
           parameters: { transitionId: id, incomingClipId: cut.right.clipId, duration: exact(duration) } }
       return { step, ranges: [cut.left.clipId + ' → ' + cut.right.clipId + ' · cut ' + exact(cut.left.end) + ' s',
-        (remove ? 'Remove ' : '') + (wipe ? directionSummary[direction] : 'Blend') + ' [' + exact(cut.left.end) + ', ' + exact(add(cut.left.end, duration)) + ') s · duration ' + exact(duration) + ' s'] }
+        (remove ? 'Remove ' : '') + (wipe ? directionSummary[direction] : 'Blend') + ' [' + exact(cut.left.end) + ', ' + exact(add(cut.left.end, duration)) + ') s · duration ' + exact(duration) + ' s' + (wipe && curve === 'SMOOTHSTEP' ? ' · Ease in/out' : '')] }
     } : null}>
     <label>{audio ? 'Shared audio cut' : 'Shared video cut'} <select aria-label={audio ? 'Shared audio cut' : undefined} value={cut?.key ?? ''} onChange={e => { select(e.target.value); setInput(null) }}>
       <option value="">Choose a cut</option>{cuts.map(c => <option key={c.key} value={c.key}>
@@ -83,15 +92,21 @@ export function DissolveEdit({ tracks, transitions, onPreview, audio = false, ..
       onChange={e => {
         const selected = e.target.value
         if (isVerticalWipeDirection(selected) || selected === 'LEFT_TO_RIGHT' || selected === 'RIGHT_TO_LEFT') {
-          setInput({ scope, duration: value, remove: false, direction: selected })
+          setInput({ scope, duration: value, remove: false, direction: selected, curve })
         }
       }}>
       {(vertical ? ['TOP_TO_BOTTOM', 'BOTTOM_TO_TOP'] as const : ['LEFT_TO_RIGHT', 'RIGHT_TO_LEFT'] as const)
         .map(key => <option key={key} value={key}>{directionLabels[key]}</option>)}
     </select></label>}
+    {cut && wipe && <label>Wipe curve <select aria-label="Wipe curve" value={curve} disabled={remove}
+      style={{ colorScheme: 'dark' }}
+      onChange={e => setInput({ scope, duration: value, remove: false, direction,
+        curve: e.target.value === 'SMOOTHSTEP' ? 'SMOOTHSTEP' : 'LINEAR' })}>
+      <option value="LINEAR">Linear</option><option value="SMOOTHSTEP">Ease in/out</option>
+    </select></label>}
     {cut && <label>{audio ? 'Crossfade duration (seconds)' : wipe ? 'Wipe duration (seconds)' : 'Dissolve duration (seconds)'} <input value={value} disabled={remove}
-      onChange={e => setInput({ scope, duration: e.target.value, remove: false, direction })} /></label>}
+      onChange={e => setInput({ scope, duration: e.target.value, remove: false, direction, curve })} /></label>}
     {saved && <label><input type="checkbox" checked={remove}
-      onChange={e => setInput({ scope, duration: value, remove: e.target.checked, direction })} />{audio ? 'Remove saved crossfade' : wipe ? 'Remove saved wipe' : 'Remove saved dissolve'}</label>}
+      onChange={e => setInput({ scope, duration: value, remove: e.target.checked, direction, curve })} />{audio ? 'Remove saved crossfade' : wipe ? 'Remove saved wipe' : 'Remove saved dissolve'}</label>}
   </ConfirmedClipEdit>
 }

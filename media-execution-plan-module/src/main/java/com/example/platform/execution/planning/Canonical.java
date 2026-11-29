@@ -1,6 +1,7 @@
 package com.example.platform.execution.planning;
 
 import com.example.platform.render.domain.renderplan.RenderDependency.WipeDirection;
+import com.example.platform.render.domain.renderplan.RenderDependency.WipeCurve;
 import com.example.platform.colorimage.ColorDescription;
 import com.example.platform.colorimage.RasterSampleDescription;
 import com.example.platform.extension.domain.CapabilityRequirement;
@@ -273,9 +274,11 @@ public final class Canonical {
                             + "|" + framed(dissolve.outgoingClipId()) + "|" + framed(dissolve.incomingClipId())
                             + "|" + framed(dissolve.duration().toString())
                             + (dissolve.wipeDirection() == null ? ""
-                                    : "|wipe-" + wipeDirection(dissolve.wipeDirection()))).orElse("")
+                                    : "|wipe-" + wipeDirection(dissolve.wipeDirection()))
+                            + (dissolve.wipeCurve() == WipeCurve.LINEAR ? "" : "|wipe-curve|" + dissolve.wipeCurve())).orElse("")
                     + (timed.outgoingWipeDuration().ticks() > 0 ? "|outgoing-wipe|" + framed(timed.outgoingWipeDuration().toString())
-                            + (timed.outgoingWipeDirection() != WipeDirection.LEFT_TO_RIGHT ? "|" + wipeDirection(timed.outgoingWipeDirection()) : "") : "")
+                            + (timed.outgoingWipeDirection() != WipeDirection.LEFT_TO_RIGHT ? "|" + wipeDirection(timed.outgoingWipeDirection()) : "")
+                            + (timed.outgoingWipeCurve() == WipeCurve.LINEAR ? "" : "|wipe-curve|" + timed.outgoingWipeCurve()) : "")
                     + timed.opacityKeys().map(k -> "|opacity|" + framed(k.firstTime().toString()) + "|" + k.firstValue()
                             + "|" + framed(k.lastTime().toString()) + "|" + k.lastValue()).orElse("")
                     + timed.positionKeys().map(p -> "|position|" + framed(p.canonicalSamples())).orElse("")

@@ -34,6 +34,8 @@ public record CanonicalTransition(
     public static final String HORIZONTAL_WIPE_VERSION = "1.0";
     public static final String VERTICAL_WIPE = "video.vertical-wipe";
     public static final String VERTICAL_WIPE_VERSION = "1.0";
+    public static final String EASING_WIPE = "video.wipe-easing";
+    public static final String EASING_WIPE_VERSION = "1.0";
     public static final String WIPE_VERSION = "1.0";
     public static final String AUDIO_CROSSFADE = "audio.crossfade";
     public static final String CROSS_DISSOLVE_VERSION = "1.0";
@@ -90,9 +92,44 @@ public record CanonicalTransition(
         return VERTICAL_WIPE.equals(transitionDefinitionId);
     }
 
+    public static CanonicalTransition easingWipe(String id, String outgoing, String incoming,
+            MediaTime duration, WipeRevealDirection direction, WipeCurve curve) {
+        return new CanonicalTransition(id, EASING_WIPE, EASING_WIPE_VERSION,
+                outgoing, incoming, "VIDEO", duration, "START_AT_CUT", "USE_SOURCE_HANDLES",
+                Map.of("curve", curve.name(), "direction", direction.name()));
+    }
+
+    @JsonIgnore
+    public boolean isEasingWipe() {
+        return EASING_WIPE.equals(transitionDefinitionId);
+    }
+
+    /** The direction of any supported wipe, including the implicit N34 direction. */
+    @JsonIgnore
+    public WipeRevealDirection resolvedWipeDirection() {
+        if (isEasingWipe()) {
+            String value = parameters.get("direction");
+            return value != null && WipeRevealDirection.wireValues().contains(value)
+                    ? WipeRevealDirection.valueOf(value) : null;
+        }
+        if (isVerticalWipe()) {
+            var direction = verticalWipeDirection();
+            return direction == null ? null : WipeRevealDirection.valueOf(direction.name());
+        }
+        var direction = wipeDirection();
+        return direction == null ? null : WipeRevealDirection.valueOf(direction.name());
+    }
+
+    @JsonIgnore
+    public WipeCurve resolvedWipeCurve() {
+        if (!isEasingWipe()) return WipeCurve.LINEAR;
+        String value = parameters.get("curve");
+        return value != null && WipeCurve.wireValues().contains(value) ? WipeCurve.valueOf(value) : null;
+    }
+
     @JsonIgnore
     public boolean isWipe() {
-        return isHorizontalWipe() || isVerticalWipe();
+        return isHorizontalWipe() || isVerticalWipe() || isEasingWipe();
     }
 
     @JsonIgnore
@@ -115,6 +152,10 @@ public record CanonicalTransition(
         if (!"VIDEO".equals(mediaType) || !usesOutgoingHandle()) return false;
         if (isWipeLeftToRight()) {
             return WIPE_VERSION.equals(transitionDefinitionVersion) && LINEAR_CURVE.equals(parameters);
+        }
+        if (isEasingWipe()) {
+            return EASING_WIPE_VERSION.equals(transitionDefinitionVersion) && parameters.size() == 2
+                    && resolvedWipeDirection() != null && resolvedWipeCurve() != null;
         }
         if (parameters.size() != 2 || !"LINEAR".equals(parameters.get("curve"))) return false;
         if (isVerticalWipe()) {
