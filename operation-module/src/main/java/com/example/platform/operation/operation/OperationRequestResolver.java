@@ -170,12 +170,15 @@ public final class OperationRequestResolver {
                         || def.equals(OperationDefinition.V3.DELETE_EASING_WIPE);
                 boolean push = def.equals(OperationDefinition.V3.UPDATE_HORIZONTAL_PUSH)
                         || def.equals(OperationDefinition.V3.DELETE_HORIZONTAL_PUSH);
+                boolean verticalPush = def.equals(OperationDefinition.V3.UPDATE_VERTICAL_PUSH)
+                        || def.equals(OperationDefinition.V3.DELETE_VERTICAL_PUSH);
                 if (!(target instanceof OperationTargetRequest.TransitionTargetRequest t)
                         || base.timeline().getTransitions().stream().filter(x -> x.transitionId().equals(t.transitionId())
                             && (audio ? x.isAudioCrossfade()
                                 : (def.equals(OperationDefinition.V3.UPDATE_WIPE) || def.equals(OperationDefinition.V3.DELETE_WIPE))
                                     ? x.isWipeLeftToRight() : horizontalWipe ? x.isHorizontalWipe()
-                                    : verticalWipe ? x.isVerticalWipe() : easingWipe ? x.isWipe() : push ? x.isHorizontalPush() : x.isCrossDissolve())).count() != 1) {
+                                    : verticalWipe ? x.isVerticalWipe() : easingWipe ? x.isWipe() : push ? x.isHorizontalPush()
+                                    : verticalPush ? x.isVerticalPush() : x.isCrossDissolve())).count() != 1) {
                     throw new OperationResolutionException(OperationErrorCode.INVALID_SCOPE, "Transition unavailable");
                 }
                 return new OperationTarget.TransitionTarget(t.transitionId());

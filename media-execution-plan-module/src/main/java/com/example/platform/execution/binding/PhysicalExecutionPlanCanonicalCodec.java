@@ -595,6 +595,8 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                                 case BOTTOM_TO_TOP -> "WipeBottomToTop";
                                 case PUSH_LEFT -> "PushLeft";
                                 case PUSH_RIGHT -> "PushRight";
+                                case PUSH_UP -> "PushUp";
+                                case PUSH_DOWN -> "PushDown";
                             })
                                     .field("transitionId", dissolve.transitionId())
                                     .field("outgoingClipId", dissolve.outgoingClipId())
@@ -737,6 +739,8 @@ public final class PhysicalExecutionPlanCanonicalCodec {
             case "WipeBottomToTop" -> WipeDirection.BOTTOM_TO_TOP;
             case "PushLeft" -> WipeDirection.PUSH_LEFT;
             case "PushRight" -> WipeDirection.PUSH_RIGHT;
+            case "PushUp" -> WipeDirection.PUSH_UP;
+            case "PushDown" -> WipeDirection.PUSH_DOWN;
             default -> throw new UnsupportedPersistedConstructException("unsupported video transition " + kind);
         };
         var value = new RenderDependency.Dissolve(reader.field("transitionId"),

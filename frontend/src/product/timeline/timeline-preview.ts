@@ -59,16 +59,22 @@ function pictureProgress(time: Rational, cut: Rational, duration: Rational,
 }
 
 /** Output-space displacements of the two participants during the half-open push. */
-export function pushOffsetsAt(projection: TimelineProjection, time: Rational, width: number) {
-  const offsets: Partial<Record<string, number>> = Object.create(null)
+export function pushOffsetsAt(projection: TimelineProjection, time: Rational, width: number, height: number) {
+  const offsets: Partial<Record<string, { x: number; y: number }>> = Object.create(null)
   for (const transition of projection.transitions) {
     if (!transition.pushDirection) continue
     const incoming = projection.clips.find(clip => clip.clipId === transition.incomingClipId)
     if (!incoming || compare(time, incoming.start) < 0 || compare(time, add(incoming.start, transition.duration)) >= 0) continue
     const progress = toSeconds(pictureProgress(time, incoming.start, transition.duration, transition.wipeCurve ?? 'LINEAR'))
-    const distance = transition.pushDirection === 'LEFT' ? -width : width
-    offsets[transition.outgoingClipId] = (offsets[transition.outgoingClipId] ?? 0) + distance * progress
-    offsets[transition.incomingClipId] = (offsets[transition.incomingClipId] ?? 0) + distance * (progress - 1)
+    const direction = transition.pushDirection
+    const axis = direction === 'UP' || direction === 'DOWN' ? 'y' : 'x'
+    const signedExtent = (axis === 'y' ? height : width) * (direction === 'LEFT' || direction === 'UP' ? -1 : 1)
+    const move = (id: string, displacement: number) => {
+      const offset = offsets[id] ??= { x: 0, y: 0 }
+      offset[axis] += displacement
+    }
+    move(transition.outgoingClipId, signedExtent * progress)
+    move(transition.incomingClipId, signedExtent * (progress - 1))
   }
   return offsets
 }

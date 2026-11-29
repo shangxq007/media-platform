@@ -37,7 +37,9 @@ public record CanonicalTransition(
     public static final String EASING_WIPE = "video.wipe-easing";
     public static final String EASING_WIPE_VERSION = "1.0";
     public static final String HORIZONTAL_PUSH = "video.horizontal-push";
+    public static final String VERTICAL_PUSH = "video.vertical-push";
     public static final String HORIZONTAL_PUSH_VERSION = "1.0";
+    public static final String VERTICAL_PUSH_VERSION = "1.0";
     public static final String WIPE_VERSION = "1.0";
     public static final String AUDIO_CROSSFADE = "audio.crossfade";
     public static final String CROSS_DISSOLVE_VERSION = "1.0";
@@ -124,7 +126,7 @@ public record CanonicalTransition(
 
     @JsonIgnore
     public WipeCurve resolvedWipeCurve() {
-        if (!isEasingWipe() && !isHorizontalPush()) return WipeCurve.LINEAR;
+        if (!isEasingWipe() && !isHorizontalPush() && !isVerticalPush()) return WipeCurve.LINEAR;
         String value = parameters.get("curve");
         return value != null && WipeCurve.wireValues().contains(value) ? WipeCurve.valueOf(value) : null;
     }
@@ -160,10 +162,29 @@ public record CanonicalTransition(
                 ? HorizontalPushDirection.valueOf(value) : null;
     }
 
+    public static CanonicalTransition verticalPush(String id, String outgoing, String incoming,
+            MediaTime duration, VerticalPushDirection direction, WipeCurve curve) {
+        return new CanonicalTransition(id, VERTICAL_PUSH, VERTICAL_PUSH_VERSION,
+                outgoing, incoming, "VIDEO", duration, "START_AT_CUT", "USE_SOURCE_HANDLES",
+                Map.of("curve", curve.name(), "direction", direction.name()));
+    }
+
+    @JsonIgnore
+    public boolean isVerticalPush() {
+        return VERTICAL_PUSH.equals(transitionDefinitionId);
+    }
+
+    @JsonIgnore
+    public VerticalPushDirection verticalPushDirection() {
+        String value = parameters.get("direction");
+        return isVerticalPush() && value != null && VerticalPushDirection.wireValues().contains(value)
+                ? VerticalPushDirection.valueOf(value) : null;
+    }
+
     /** Wipes and pushes use both participants through the extent of the effect. */
     @JsonIgnore
     public boolean isPairedPictureTransition() {
-        return isWipe() || isHorizontalPush();
+        return isWipe() || isHorizontalPush() || isVerticalPush();
     }
 
     public boolean isWipeLeftToRight() {
@@ -183,6 +204,10 @@ public record CanonicalTransition(
         if (isHorizontalPush()) {
             return HORIZONTAL_PUSH_VERSION.equals(transitionDefinitionVersion) && parameters.size() == 2
                     && pushDirection() != null && resolvedWipeCurve() != null;
+        }
+        if (isVerticalPush()) {
+            return VERTICAL_PUSH_VERSION.equals(transitionDefinitionVersion) && parameters.size() == 2
+                    && verticalPushDirection() != null && resolvedWipeCurve() != null;
         }
         if (isEasingWipe()) {
             return EASING_WIPE_VERSION.equals(transitionDefinitionVersion) && parameters.size() == 2

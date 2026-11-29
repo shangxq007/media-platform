@@ -31,8 +31,16 @@ export type HorizontalWipeDirection = Extract<import('../../contracts/semantic-b
 export type VerticalWipeDirection = Extract<import('../../contracts/semantic-batch.generated').SemanticStep,
   { definitionId: 'timeline.transition.vertical-wipe.create' }>['parameters']['direction']
 export type WipeDirection = HorizontalWipeDirection | VerticalWipeDirection
-export type PushDirection = Extract<import('../../contracts/semantic-batch.generated').SemanticStep,
+export type HorizontalPushDirection = Extract<import('../../contracts/semantic-batch.generated').SemanticStep,
   { definitionId: 'timeline.transition.horizontal-push.create' }>['parameters']['direction']
+export type VerticalPushDirection = Extract<import('../../contracts/semantic-batch.generated').SemanticStep,
+  { definitionId: 'timeline.transition.vertical-push.create' }>['parameters']['direction']
+export type PushDirection = HorizontalPushDirection | VerticalPushDirection
+
+export function isVerticalPushDirection(value: unknown): value is VerticalPushDirection {
+  return value === 'UP' || value === 'DOWN'
+}
+
 export type WipeCurve = Extract<import('../../contracts/semantic-batch.generated').SemanticStep,
   { definitionId: 'timeline.transition.wipe-easing.create' }>['parameters']['curve']
 
@@ -500,15 +508,18 @@ export function projectTimeline(document: unknown): TimelineProjection {
     const verticalWipe = t.transitionDefinitionId === 'video.vertical-wipe'
     const easingWipe = t.transitionDefinitionId === 'video.wipe-easing'
     const horizontalPush = t.transitionDefinitionId === 'video.horizontal-push'
+    const verticalPush = t.transitionDefinitionId === 'video.vertical-push'
+    const push = horizontalPush || verticalPush
     const legacyWipe = t.transitionDefinitionId === 'video.wipe-left-to-right'
     const direction = legacyWipe ? 'LEFT_TO_RIGHT' : parameters.direction
     const wipeDirection: WipeDirection | null = (verticalWipe || easingWipe) && isVerticalWipeDirection(direction) ? direction
       : (legacyWipe || directionalWipe || easingWipe) && (direction === 'LEFT_TO_RIGHT' || direction === 'RIGHT_TO_LEFT') ? direction : null
-    const pushDirection: PushDirection | undefined = horizontalPush && (direction === 'LEFT' || direction === 'RIGHT') ? direction : undefined
-    const wipeCurve: WipeCurve | undefined = (easingWipe || horizontalPush) && (parameters.curve === 'LINEAR' || parameters.curve === 'SMOOTHSTEP')
+    const pushDirection: PushDirection | undefined = horizontalPush && (direction === 'LEFT' || direction === 'RIGHT') ? direction
+      : verticalPush && isVerticalPushDirection(direction) ? direction : undefined
+    const wipeCurve: WipeCurve | undefined = (easingWipe || push) && (parameters.curve === 'LINEAR' || parameters.curve === 'SMOOTHSTEP')
       ? parameters.curve : undefined
     const supported = audioCrossfade ? t.mediaType === 'AUDIO' && outgoingHandle
-      : horizontalPush ? !!pushDirection && t.mediaType === 'VIDEO' && outgoingHandle && Object.keys(parameters).length === 2
+      : push ? !!pushDirection && t.mediaType === 'VIDEO' && outgoingHandle && Object.keys(parameters).length === 2
       : legacyWipe || directionalWipe || verticalWipe || easingWipe ? !!wipeDirection && t.mediaType === 'VIDEO' && outgoingHandle
         && Object.keys(parameters).length === (legacyWipe ? 1 : 2)
       : t.transitionDefinitionId === 'video.cross-dissolve' && t.mediaType === 'VIDEO'
@@ -516,7 +527,7 @@ export function projectTimeline(document: unknown): TimelineProjection {
     if (outgoingClipId === incomingClipId || duration.numerator <= 0n || incoming.has(incomingClipId)
         || !clips.some(clip => clip.clipId === incomingClipId) || !clips.some(clip => clip.clipId === outgoingClipId)
         || !supported || t.transitionDefinitionVersion !== '1.0'
-        || ((easingWipe || horizontalPush) ? !wipeCurve : parameters.curve !== 'LINEAR')) {
+        || ((easingWipe || push) ? !wipeCurve : parameters.curve !== 'LINEAR')) {
       throw new Error('Unsupported Timeline transition')
     }
     incoming.add(incomingClipId)

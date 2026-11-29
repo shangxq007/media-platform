@@ -65,6 +65,9 @@ export type SemanticStep =
   | { definitionId: "timeline.transition.horizontal-push.create"; parameters: { curve: "LINEAR" | "SMOOTHSTEP"; direction: "LEFT" | "RIGHT"; duration: string; incomingClipId: string; transitionId: string }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
   | { definitionId: "timeline.transition.horizontal-push.update"; parameters: { curve: "LINEAR" | "SMOOTHSTEP"; direction: "LEFT" | "RIGHT"; duration: string }; target: { transitionId: string }; version?: "1.0" }
   | { definitionId: "timeline.transition.horizontal-push.delete"; parameters?: {  }; target: { transitionId: string }; version?: "1.0" }
+  | { definitionId: "timeline.transition.vertical-push.create"; parameters: { curve: "LINEAR" | "SMOOTHSTEP"; direction: "UP" | "DOWN"; duration: string; incomingClipId: string; transitionId: string }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
+  | { definitionId: "timeline.transition.vertical-push.update"; parameters: { curve: "LINEAR" | "SMOOTHSTEP"; direction: "UP" | "DOWN"; duration: string }; target: { transitionId: string }; version?: "1.0" }
+  | { definitionId: "timeline.transition.vertical-push.delete"; parameters?: {  }; target: { transitionId: string }; version?: "1.0" }
   | { definitionId: "timeline.transition.audio-crossfade.create"; parameters: { duration: string; incomingClipId: string; transitionId: string }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
   | { definitionId: "timeline.transition.audio-crossfade.update"; parameters: { duration: string }; target: { transitionId: string }; version?: "1.0" }
   | { definitionId: "timeline.transition.audio-crossfade.delete"; parameters?: {  }; target: { transitionId: string }; version?: "1.0" }

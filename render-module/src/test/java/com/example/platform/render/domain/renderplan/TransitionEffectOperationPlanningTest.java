@@ -1,6 +1,7 @@
 package com.example.platform.render.domain.renderplan;
 
 import com.example.platform.timeline.canonicalmodel.HorizontalPushDirection;
+import com.example.platform.timeline.canonicalmodel.VerticalPushDirection;
 import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
 import com.example.platform.timeline.canonicalmodel.VerticalWipeDirection;
 import com.example.platform.timeline.canonicalmodel.WipeCurve;
@@ -256,6 +257,43 @@ class TransitionEffectOperationPlanningTest {
     }
 
     @Test
+    void verticalPushPreservesTheCutAndCannotUpdateTheHorizontalContract() {
+        var left = clip("left", MediaTime.ZERO, MediaTime.parse("3/1"));
+        var right = clip("right", MediaTime.parse("3/1"), MediaTime.parse("5/1"));
+        var base = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
+                List.of(new TimelineTrack("v1", "V1", TrackType.VIDEO, List.of(left, right))),
+                TimelineMetadata.empty(), com.example.platform.audio.domain.mix.AudioMix.EMPTY, List.of());
+        var created = plan(base, OperationDefinition.V3.CREATE_VERTICAL_PUSH, "left",
+                new OperationParameters.VerticalPushCreateParameters("push", "right", MediaTime.parse("1/1"),
+                        VerticalPushDirection.UP, WipeCurve.LINEAR)).candidateTimeline();
+        var exact = MediaTime.parse("23/24");
+        var updated = plan(created, OperationDefinition.V3.UPDATE_VERTICAL_PUSH, "left",
+                new OperationParameters.VerticalPushUpdateParameters("push", exact,
+                        VerticalPushDirection.DOWN, WipeCurve.SMOOTHSTEP)).candidateTimeline();
+        var previous = created.getTransitions().getFirst();
+        var next = updated.getTransitions().getFirst();
+        assertThat(validate(updated)).isEmpty();
+        assertThat(updated.getTracks()).isEqualTo(base.getTracks());
+        assertThat(next.transitionDefinitionId()).isEqualTo("video.vertical-push");
+        assertThat(next.transitionDefinitionVersion()).isEqualTo("1.0");
+        assertThat(next.isPairedPictureTransition()).isTrue();
+        assertThat(next.isWipe()).isFalse();
+        assertThat(next.transitionId()).isEqualTo(previous.transitionId());
+        assertThat(next.outgoingClipId()).isEqualTo(previous.outgoingClipId());
+        assertThat(next.incomingClipId()).isEqualTo(previous.incomingClipId());
+        assertThat(next.duration()).isEqualTo(exact);
+        assertThat(next.verticalPushDirection()).isEqualTo(VerticalPushDirection.DOWN);
+        assertThat(next.resolvedWipeCurve()).isEqualTo(WipeCurve.SMOOTHSTEP);
+        assertThatThrownBy(() -> plan(updated, OperationDefinition.V3.UPDATE_HORIZONTAL_PUSH, "left",
+                new OperationParameters.HorizontalPushUpdateParameters("push", exact,
+                        HorizontalPushDirection.LEFT, WipeCurve.LINEAR))).isInstanceOf(PlanException.class);
+        var deleted = plan(updated, OperationDefinition.V3.DELETE_VERTICAL_PUSH, "left",
+                new OperationParameters.TransitionDeleteParameters("push")).candidateTimeline();
+        assertThat(deleted.getTransitions()).isEmpty();
+        assertThat(deleted.getTracks()).isEqualTo(base.getTracks());
+    }
+
+    @Test
     void canonicalGateRejectsCompetingIncomingTransitionsAndAcceptsASequentialChain() {
         TimelineDocument chain = withThirdClip();
         var first = dissolve(chain, "first", "clip-a", "clip-b", 1);
@@ -416,6 +454,8 @@ class TransitionEffectOperationPlanningTest {
                         : parameters instanceof OperationParameters.EasingWipeUpdateParameters easing
                         ? new OperationTarget.TransitionTarget(easing.transitionId())
                         : parameters instanceof OperationParameters.HorizontalPushUpdateParameters push
+                        ? new OperationTarget.TransitionTarget(push.transitionId())
+                        : parameters instanceof OperationParameters.VerticalPushUpdateParameters push
                         ? new OperationTarget.TransitionTarget(push.transitionId())
                         : parameters instanceof OperationParameters.TransitionDeleteParameters delete
                         ? new OperationTarget.TransitionTarget(delete.transitionId())

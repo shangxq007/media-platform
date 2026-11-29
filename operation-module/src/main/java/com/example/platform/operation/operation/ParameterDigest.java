@@ -171,6 +171,14 @@ public final class ParameterDigest {
             return "horizontal-push-update" + framed(push.transitionId(),
                     push.duration().toString(), push.direction().name(), push.curve().name());
         }
+        if (p instanceof OperationParameters.VerticalPushCreateParameters push) {
+            return "vertical-push-create" + framed(push.transitionId(), push.incomingClipId(),
+                    push.duration().toString(), push.direction().name(), push.curve().name());
+        }
+        if (p instanceof OperationParameters.VerticalPushUpdateParameters push) {
+            return "vertical-push-update" + framed(push.transitionId(),
+                    push.duration().toString(), push.direction().name(), push.curve().name());
+        }
         if (p instanceof OperationParameters.TransitionDeleteParameters td) {
             return "transition-delete(" + td.transitionId() + ")";
         }

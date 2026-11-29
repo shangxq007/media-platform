@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { SemanticBatch, SemanticStep } from '../../contracts/semantic-batch.generated'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
-import { isVerticalWipeDirection, type ProjectedClip, type ProjectedTrack, type ProjectedTransition, type WipeDirection, type PushDirection, type WipeCurve } from './timeline-projection'
+import { isVerticalPushDirection, isVerticalWipeDirection, type ProjectedClip, type ProjectedTrack, type ProjectedTransition, type WipeDirection, type PushDirection, type WipeCurve } from './timeline-projection'
 import { add, compare, formatRational as exact, parseRational } from './trim'
 
 const directionLabels: Record<WipeDirection, string> = {
@@ -14,7 +14,7 @@ const directionSummary: Record<WipeDirection, string> = {
   LEFT_TO_RIGHT: 'Left-to-right wipe', RIGHT_TO_LEFT: 'Right-to-left wipe',
   TOP_TO_BOTTOM: 'Top-to-bottom wipe', BOTTOM_TO_TOP: 'Bottom-to-top wipe',
 }
-const pushLabels: Record<PushDirection, string> = { LEFT: 'Push left', RIGHT: 'Push right' }
+const pushLabels: Record<PushDirection, string> = { LEFT: 'Push left', RIGHT: 'Push right', UP: 'Push up', DOWN: 'Push down' }
 const forward = (clip: ProjectedClip) => clip.direction === 'FORWARD' && clip.rate.numerator === clip.rate.denominator
 
 export function DissolveEdit({ tracks, transitions, onPreview, audio = false, ...props }: ConfirmedEditProps & {
@@ -35,16 +35,17 @@ export function DissolveEdit({ tracks, transitions, onPreview, audio = false, ..
   const cut = cuts.find(c => c.key === selection)
   const saved = cut && transitions.find(t => t.outgoingClipId === cut.left.clipId && t.incomingClipId === cut.right.clipId && t.outgoingHandle && Boolean(t.audioCrossfade) === audio)
   const scope = JSON.stringify([props.head?.revisionId, selection])
-  const [kind, setKind] = useState<'dissolve' | 'wipe' | 'vertical-wipe' | 'push'>('dissolve')
-  const editKind = saved ? saved.pushDirection ? 'push' : isVerticalWipeDirection(saved.wipeDirection) ? 'vertical-wipe'
+  const [kind, setKind] = useState<'dissolve' | 'wipe' | 'vertical-wipe' | 'push' | 'vertical-push'>('dissolve')
+  const editKind = saved ? isVerticalPushDirection(saved.pushDirection) ? 'vertical-push' : saved.pushDirection ? 'push' : isVerticalWipeDirection(saved.wipeDirection) ? 'vertical-wipe'
     : saved.wipeDirection ? 'wipe' : 'dissolve' : kind
   const vertical = !audio && editKind === 'vertical-wipe'
-  const push = !audio && editKind === 'push'
+  const verticalPush = !audio && editKind === 'vertical-push'
+  const push = !audio && (editKind === 'push' || verticalPush)
   const wipe = !audio && (editKind === 'wipe' || vertical)
   const [input, setInput] = useState<{scope: string; duration: string; remove: boolean; direction: WipeDirection; pushDirection: PushDirection; curve: WipeCurve} | null>(null)
   const value = input?.scope === scope ? input.duration : saved ? exact(saved.duration) : '1/1'
   const direction = input?.scope === scope ? input.direction : saved?.wipeDirection ?? (vertical ? 'TOP_TO_BOTTOM' : 'LEFT_TO_RIGHT')
-  const pushDirection = input?.scope === scope ? input.pushDirection : saved?.pushDirection ?? 'LEFT'
+  const pushDirection = input?.scope === scope ? input.pushDirection : saved?.pushDirection ?? (verticalPush ? 'UP' : 'LEFT')
   const curve = input?.scope === scope ? input.curve : saved?.wipeCurve ?? 'LINEAR'
   const easing = wipe && (curve !== 'LINEAR' || saved?.wipeCurve !== undefined)
   const remove = !!saved && input?.scope === scope && input.remove
@@ -55,11 +56,17 @@ export function DissolveEdit({ tracks, transitions, onPreview, audio = false, ..
       const id = saved?.transitionId ?? crypto.randomUUID()
       const step: SemanticStep = remove
         ? { definitionId: audio ? 'timeline.transition.audio-crossfade.delete'
+          : verticalPush ? 'timeline.transition.vertical-push.delete'
           : push ? 'timeline.transition.horizontal-push.delete'
           : easing ? 'timeline.transition.wipe-easing.delete'
           : vertical ? 'timeline.transition.vertical-wipe.delete'
           : wipe ? 'timeline.transition.horizontal-wipe.delete' : 'timeline.transition.cross-dissolve.delete', target: { transitionId: id } }
-        : push ? saved
+        : push && isVerticalPushDirection(pushDirection) ? saved
+          ? { definitionId: 'timeline.transition.vertical-push.update', target: { transitionId: id },
+            parameters: { curve, direction: pushDirection, duration: exact(duration) } }
+          : { definitionId: 'timeline.transition.vertical-push.create', target: { clipId: cut.left.clipId },
+            parameters: { curve, direction: pushDirection, duration: exact(duration), transitionId: id, incomingClipId: cut.right.clipId } }
+        : push && !isVerticalPushDirection(pushDirection) ? saved
           ? { definitionId: 'timeline.transition.horizontal-push.update', target: { transitionId: id },
             parameters: { curve, direction: pushDirection, duration: exact(duration) } }
           : { definitionId: 'timeline.transition.horizontal-push.create', target: { clipId: cut.left.clipId },
@@ -93,8 +100,8 @@ export function DissolveEdit({ tracks, transitions, onPreview, audio = false, ..
     {audio && cut && (cut.left.audioFades?.fadeOut.numerator || cut.right.audioFades?.fadeIn.numerator)
       ? <p role="status">Remove the outgoing fade-out or incoming fade-in before using an audio crossfade.</p> : null}
     {!audio && cut && <label>Video transition <select aria-label="Video transition" value={editKind}
-      disabled={!!saved} onChange={e => { setKind(e.target.value === 'push' ? 'push' : e.target.value === 'vertical-wipe' ? 'vertical-wipe' : e.target.value === 'wipe' ? 'wipe' : 'dissolve'); setInput(null) }}>
-      <option value="dissolve">Cross-dissolve</option><option value="wipe">Horizontal wipe</option><option value="vertical-wipe">Vertical wipe</option><option value="push">Horizontal push</option>
+      disabled={!!saved} onChange={e => { setKind(e.target.value === 'vertical-push' ? 'vertical-push' : e.target.value === 'push' ? 'push' : e.target.value === 'vertical-wipe' ? 'vertical-wipe' : e.target.value === 'wipe' ? 'wipe' : 'dissolve'); setInput(null) }}>
+      <option value="dissolve">Cross-dissolve</option><option value="wipe">Horizontal wipe</option><option value="vertical-wipe">Vertical wipe</option><option value="push">Horizontal push</option><option value="vertical-push">Vertical push</option>
     </select></label>}
     {cut && wipe && <label>Wipe direction <select aria-label="Wipe direction" value={direction} disabled={remove}
       style={{ colorScheme: 'dark' }}
@@ -108,9 +115,13 @@ export function DissolveEdit({ tracks, transitions, onPreview, audio = false, ..
         .map(key => <option key={key} value={key}>{directionLabels[key]}</option>)}
     </select></label>}
     {cut && push && <label>Push direction <select aria-label="Push direction" value={pushDirection} disabled={remove} style={{ colorScheme: 'dark' }}
-      onChange={e => setInput({ scope, duration: value, remove: false, direction, curve,
-        pushDirection: e.target.value === 'RIGHT' ? 'RIGHT' : 'LEFT' })}>
-      {(['LEFT', 'RIGHT'] as const).map(key => <option key={key} value={key}>{pushLabels[key]}</option>)}
+      onChange={e => {
+        const next = e.target.value
+        if ((verticalPush && isVerticalPushDirection(next)) || (!verticalPush && (next === 'LEFT' || next === 'RIGHT'))) {
+          setInput({ scope, duration: value, remove: false, direction, curve, pushDirection: next })
+        }
+      }}>
+      {(verticalPush ? ['UP', 'DOWN'] as const : ['LEFT', 'RIGHT'] as const).map(key => <option key={key} value={key}>{pushLabels[key]}</option>)}
     </select></label>}
     {cut && (wipe || push) && <label>{push ? 'Push curve' : 'Wipe curve'} <select aria-label={push ? 'Push curve' : 'Wipe curve'} value={curve} disabled={remove}
       style={{ colorScheme: 'dark' }}

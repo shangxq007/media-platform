@@ -431,39 +431,46 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
           || step.definitionId === 'timeline.transition.horizontal-wipe.create'
           || step.definitionId === 'timeline.transition.vertical-wipe.create'
           || step.definitionId === 'timeline.transition.wipe-easing.create'
-          || step.definitionId === 'timeline.transition.horizontal-push.create') && 'clipId' in step.target) {
+          || step.definitionId === 'timeline.transition.horizontal-push.create'
+          || step.definitionId === 'timeline.transition.vertical-push.create') && 'clipId' in step.target) {
         const wipeDirection = (step.definitionId === 'timeline.transition.horizontal-wipe.create' || step.definitionId === 'timeline.transition.vertical-wipe.create' || step.definitionId === 'timeline.transition.wipe-easing.create') ? step.parameters.direction
           : step.definitionId === 'timeline.transition.wipe-left-to-right.create' ? 'LEFT_TO_RIGHT' : undefined
         transitions = [...transitions, { transitionId: step.parameters.transitionId, incomingClipId: step.parameters.incomingClipId,
           outgoingClipId: step.target.clipId, wipeDirection,
-          pushDirection: step.definitionId === 'timeline.transition.horizontal-push.create' ? step.parameters.direction : undefined,
+          pushDirection: (step.definitionId === 'timeline.transition.horizontal-push.create'
+            || step.definitionId === 'timeline.transition.vertical-push.create') ? step.parameters.direction : undefined,
           wipeCurve: (step.definitionId === 'timeline.transition.wipe-easing.create'
-            || step.definitionId === 'timeline.transition.horizontal-push.create') ? step.parameters.curve : undefined,
+            || step.definitionId === 'timeline.transition.horizontal-push.create'
+            || step.definitionId === 'timeline.transition.vertical-push.create') ? step.parameters.curve : undefined,
           outgoingHandle: true, duration: parseRational(step.parameters.duration)! }]
       } else if (step.definitionId === 'timeline.transition.cross-dissolve.update' || step.definitionId === 'timeline.transition.wipe-left-to-right.update'
           || step.definitionId === 'timeline.transition.horizontal-wipe.update'
           || step.definitionId === 'timeline.transition.vertical-wipe.update'
           || step.definitionId === 'timeline.transition.wipe-easing.update'
-          || step.definitionId === 'timeline.transition.horizontal-push.update') {
+          || step.definitionId === 'timeline.transition.horizontal-push.update'
+          || step.definitionId === 'timeline.transition.vertical-push.update') {
         transitions = transitions.map(t => t.transitionId === step.target.transitionId
           ? { ...t, duration: step.parameters.duration ? parseRational(step.parameters.duration)! : t.duration,
             wipeDirection: (step.definitionId === 'timeline.transition.horizontal-wipe.update' || step.definitionId === 'timeline.transition.vertical-wipe.update'
               || step.definitionId === 'timeline.transition.wipe-easing.update') ? step.parameters.direction ?? t.wipeDirection : t.wipeDirection,
-            pushDirection: step.definitionId === 'timeline.transition.horizontal-push.update' ? step.parameters.direction : t.pushDirection,
+            pushDirection: (step.definitionId === 'timeline.transition.horizontal-push.update'
+              || step.definitionId === 'timeline.transition.vertical-push.update') ? step.parameters.direction : t.pushDirection,
             wipeCurve: (step.definitionId === 'timeline.transition.wipe-easing.update'
-              || step.definitionId === 'timeline.transition.horizontal-push.update') ? step.parameters.curve : t.wipeCurve } : t)
+              || step.definitionId === 'timeline.transition.horizontal-push.update'
+              || step.definitionId === 'timeline.transition.vertical-push.update') ? step.parameters.curve : t.wipeCurve } : t)
       } else if (step.definitionId === 'timeline.transition.cross-dissolve.delete' || step.definitionId === 'timeline.transition.wipe-left-to-right.delete'
           || step.definitionId === 'timeline.transition.horizontal-wipe.delete'
           || step.definitionId === 'timeline.transition.vertical-wipe.delete'
           || step.definitionId === 'timeline.transition.wipe-easing.delete'
-          || step.definitionId === 'timeline.transition.horizontal-push.delete') {
+          || step.definitionId === 'timeline.transition.horizontal-push.delete'
+          || step.definitionId === 'timeline.transition.vertical-push.delete') {
         transitions = transitions.filter(t => t.transitionId !== step.target.transitionId)
       }
       projection = { ...projection, transitions }
     }
     const clips = projection ? activeClipsAt(projection, time) : []
     const wipeRegions = projection ? wipeRegionsAt(projection, time, width, height) : null
-    const pushOffsets = projection ? pushOffsetsAt(projection, time, width) : null
+    const pushOffsets = projection ? pushOffsetsAt(projection, time, width, height) : null
     const top = clips.length ? clips[clips.length - 1] : null
     if (host.current) host.current.dataset.activeClip = top?.clipId ?? ''
     const activeIds = new Set(clips.map(clip => clip.clipId))
@@ -561,8 +568,9 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
         positionX = (left.xMicros + fraction * (right.xMicros - left.xMicros)) / 1000000
         positionY = (left.yMicros + fraction * (right.yMicros - left.yMicros)) / 1000000
       }
-      context.translate(positionX * target.width + rotatedWidth / 2 + (pushOffsets?.[clip.clipId] ?? 0),
-        positionY * target.height + rotatedHeight / 2)
+      const pushOffset = pushOffsets?.[clip.clipId]
+      context.translate(positionX * target.width + rotatedWidth / 2 + (pushOffset?.x ?? 0),
+        positionY * target.height + rotatedHeight / 2 + (pushOffset?.y ?? 0))
       context.rotate(radians)
       context.drawImage(sample, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh)
       context.restore()

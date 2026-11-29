@@ -44,6 +44,12 @@ import java.util.Optional;
 public final class DefaultRenderMaterializer implements RenderMaterializer {
 
     private static RenderDependency.WipeDirection renderPictureDirection(CanonicalTransition transition) {
+        if (transition.isVerticalPush()) {
+            return switch (transition.verticalPushDirection()) {
+                case UP -> RenderDependency.WipeDirection.PUSH_UP;
+                case DOWN -> RenderDependency.WipeDirection.PUSH_DOWN;
+            };
+        }
         if (transition.isHorizontalPush()) {
             return switch (transition.pushDirection()) {
                 case LEFT -> RenderDependency.WipeDirection.PUSH_LEFT;

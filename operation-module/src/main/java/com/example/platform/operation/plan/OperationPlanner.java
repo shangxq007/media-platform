@@ -91,9 +91,9 @@ public final class OperationPlanner {
             case "timeline.clip.transform.set" -> planVideoTransform(instance, base, changes);
             case "timeline.clip.effect.set" -> planVideoEffectSet(instance, base, changes);
             case "timeline.clip.effect.remove" -> planVideoEffectRemove(instance, base, changes);
-            case "timeline.transition.cross-dissolve.create", "timeline.transition.audio-crossfade.create", "timeline.transition.wipe-left-to-right.create", "timeline.transition.horizontal-wipe.create", "timeline.transition.vertical-wipe.create", "timeline.transition.wipe-easing.create", "timeline.transition.horizontal-push.create" -> planTransitionCreate(instance, base, changes);
-            case "timeline.transition.cross-dissolve.update", "timeline.transition.audio-crossfade.update", "timeline.transition.wipe-left-to-right.update", "timeline.transition.horizontal-wipe.update", "timeline.transition.vertical-wipe.update", "timeline.transition.wipe-easing.update", "timeline.transition.horizontal-push.update" -> planTransitionUpdate(instance, base, changes);
-            case "timeline.transition.cross-dissolve.delete", "timeline.transition.audio-crossfade.delete", "timeline.transition.wipe-left-to-right.delete", "timeline.transition.horizontal-wipe.delete", "timeline.transition.vertical-wipe.delete", "timeline.transition.wipe-easing.delete", "timeline.transition.horizontal-push.delete" -> planTransitionDelete(instance, base, changes);
+            case "timeline.transition.cross-dissolve.create", "timeline.transition.audio-crossfade.create", "timeline.transition.wipe-left-to-right.create", "timeline.transition.horizontal-wipe.create", "timeline.transition.vertical-wipe.create", "timeline.transition.wipe-easing.create", "timeline.transition.horizontal-push.create", "timeline.transition.vertical-push.create" -> planTransitionCreate(instance, base, changes);
+            case "timeline.transition.cross-dissolve.update", "timeline.transition.audio-crossfade.update", "timeline.transition.wipe-left-to-right.update", "timeline.transition.horizontal-wipe.update", "timeline.transition.vertical-wipe.update", "timeline.transition.wipe-easing.update", "timeline.transition.horizontal-push.update", "timeline.transition.vertical-push.update" -> planTransitionUpdate(instance, base, changes);
+            case "timeline.transition.cross-dissolve.delete", "timeline.transition.audio-crossfade.delete", "timeline.transition.wipe-left-to-right.delete", "timeline.transition.horizontal-wipe.delete", "timeline.transition.vertical-wipe.delete", "timeline.transition.wipe-easing.delete", "timeline.transition.horizontal-push.delete", "timeline.transition.vertical-push.delete" -> planTransitionDelete(instance, base, changes);
             case "timeline.delete" -> planDelete(instance, base, changes);
             case "timeline.clip.ripple-delete" -> planRippleDelete(instance, base, changes);
             case "timeline.trim" -> planTrim(instance, base, changes);
@@ -1477,9 +1477,12 @@ public final class OperationPlanner {
         var vertical = inst.parameters() instanceof OperationParameters.VerticalWipeCreateParameters direction ? direction : null;
         var easing = inst.parameters() instanceof OperationParameters.EasingWipeCreateParameters p ? p : null;
         var push = inst.parameters() instanceof OperationParameters.HorizontalPushCreateParameters p ? p : null;
+        var verticalPush = inst.parameters() instanceof OperationParameters.VerticalPushCreateParameters p ? p : null;
         var params = switch (inst.parameters()) {
             case OperationParameters.TransitionCreateParameters p -> p;
             case OperationParameters.HorizontalPushCreateParameters p ->
+                    new OperationParameters.TransitionCreateParameters(p.transitionId(), p.incomingClipId(), p.duration());
+            case OperationParameters.VerticalPushCreateParameters p ->
                     new OperationParameters.TransitionCreateParameters(p.transitionId(), p.incomingClipId(), p.duration());
             case OperationParameters.EasingWipeCreateParameters p ->
                     new OperationParameters.TransitionCreateParameters(p.transitionId(), p.incomingClipId(), p.duration());
@@ -1499,6 +1502,9 @@ public final class OperationPlanner {
         CanonicalTransition transition = push != null
                 ? CanonicalTransition.horizontalPush(params.transitionId(), outgoing.getClipId().value(),
                         incoming.getClipId().value(), params.duration(), push.direction(), push.curve())
+                : verticalPush != null
+                ? CanonicalTransition.verticalPush(params.transitionId(), outgoing.getClipId().value(),
+                        incoming.getClipId().value(), params.duration(), verticalPush.direction(), verticalPush.curve())
                 : easing != null
                 ? CanonicalTransition.easingWipe(params.transitionId(), outgoing.getClipId().value(),
                         incoming.getClipId().value(), params.duration(), easing.direction(), easing.curve())
@@ -1528,6 +1534,7 @@ public final class OperationPlanner {
             case OperationParameters.VerticalWipeUpdateParameters p -> p.transitionId();
             case OperationParameters.EasingWipeUpdateParameters p -> p.transitionId();
             case OperationParameters.HorizontalPushUpdateParameters p -> p.transitionId();
+            case OperationParameters.VerticalPushUpdateParameters p -> p.transitionId();
             case OperationParameters.TransitionUpdateParameters p -> p.transitionId();
             default -> throw new PlanException(PlanErrorCode.INVALID_PLAN, "transition update parameters required");
         };
@@ -1552,6 +1559,9 @@ public final class OperationPlanner {
                     case OperationParameters.EasingWipeUpdateParameters p -> updateWipeEasing(t, p);
                     case OperationParameters.HorizontalPushUpdateParameters p ->
                             CanonicalTransition.horizontalPush(transitionId, t.outgoingClipId(), t.incomingClipId(),
+                                    p.duration(), p.direction(), p.curve());
+                    case OperationParameters.VerticalPushUpdateParameters p ->
+                            CanonicalTransition.verticalPush(transitionId, t.outgoingClipId(), t.incomingClipId(),
                                     p.duration(), p.direction(), p.curve());
                     case OperationParameters.TransitionUpdateParameters p -> t.withDuration(p.duration());
                     default -> throw new PlanException(PlanErrorCode.INVALID_PLAN, "transition update parameters required");
@@ -1633,7 +1643,9 @@ public final class OperationPlanner {
                 : inst.definitionId().value().startsWith("timeline.transition.wipe-easing.")
                     ? transition.isWipe()
                 : inst.definitionId().value().startsWith("timeline.transition.horizontal-push.")
-                    ? transition.isHorizontalPush() : transition.isCrossDissolve();
+                    ? transition.isHorizontalPush()
+                : inst.definitionId().value().startsWith("timeline.transition.vertical-push.")
+                    ? transition.isVerticalPush() : transition.isCrossDissolve();
     }
 
     private static TimelineDocument withTransitions(TimelineDocument base,

@@ -56,18 +56,21 @@ describe('timeline media preview time mapping', () => {
     }
   })
   it('moves just the push participants by the curved output-width displacement', () => {
-    for (const direction of ['LEFT', 'RIGHT'] as const) {
+    for (const direction of ['LEFT', 'RIGHT', 'UP', 'DOWN'] as const) {
       for (const curve of ['LINEAR', 'SMOOTHSTEP'] as const) {
         const pushed = { ...projection, transitions: [{ transitionId: 'push', outgoingClipId: 'a',
           incomingClipId: 'b', duration: t('1'), outgoingHandle: true, pushDirection: direction, wipeCurve: curve }] }
-        const sign = direction === 'LEFT' ? -1 : 1
-        const quarter = curve === 'LINEAR' ? 80 : 50
-        const point = (time: string) => ({ ...pushOffsetsAt(pushed, t(time), 320) })
+        const vertical = direction === 'UP' || direction === 'DOWN'
+        const sign = direction === 'LEFT' || direction === 'UP' ? -1 : 1
+        const extent = vertical ? 240 : 320
+        const quarter = curve === 'LINEAR' ? extent / 4 : extent * 5 / 32
+        const displacement = (n: number) => vertical ? { x: 0, y: n } : { x: n, y: 0 }
+        const point = (time: string) => ({ ...pushOffsetsAt(pushed, t(time), 320, 240) })
         expect(point('71/24')).toEqual({})
-        expect(point('3')).toEqual({ a: 0, b: -320 * sign })
-        expect(point('13/4')).toEqual({ a: quarter * sign, b: (quarter - 320) * sign })
-        expect(point('7/2')).toEqual({ a: 160 * sign, b: -160 * sign })
-        expect(point('15/4')).toEqual({ a: (320 - quarter) * sign, b: -quarter * sign })
+        expect(point('3')).toEqual({ a: displacement(0), b: displacement(-extent * sign) })
+        expect(point('13/4')).toEqual({ a: displacement(quarter * sign), b: displacement((quarter - extent) * sign) })
+        expect(point('7/2')).toEqual({ a: displacement(extent / 2 * sign), b: displacement(-extent / 2 * sign) })
+        expect(point('15/4')).toEqual({ a: displacement((extent - quarter) * sign), b: displacement(-quarter * sign) })
         expect(point('4')).toEqual({})
         expect(wipeRegionsAt(pushed, t('13/4'), 320, 240)).toEqual({})
       }
