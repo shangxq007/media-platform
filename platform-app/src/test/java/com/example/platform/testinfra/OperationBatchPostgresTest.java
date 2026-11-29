@@ -94,6 +94,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -362,6 +363,112 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         assertEquals(base.revisionId(), head());
         assertEquals(1, count("timeline.timeline_revision"));
         assertEquals(0, count("timeline.apply_command"));
+    }
+
+    @Test
+    void temporaryTransitionPreviewAndApplyKeepHeadAndReplayTheDurableNoOp() {
+        var base = replacementFixture(false, true);
+        var request = temporaryTransitionBatch("temp-created-and-deleted", base,
+                List.of(createTemporaryPush(base), deleteTemporaryPush(base)));
+        var actor = mutation().actor();
+        var preview = batch.preview(request, OperationBatchContext.preview(actor, "test"));
+        assertTrue(preview.noOp());
+        assertEquals(hash(base), preview.finalCandidateHash());
+        assertEquals(2, preview.steps().size());
+        assertEquals(0, count("timeline.apply_command"));
+        var context = OperationBatchContext.apply(request.batchId(), actor, null, "test", preview.batchDigest());
+        var first = batch.commit(request, context);
+        assertEquals(BatchCommitResult.NO_OP, first.status());
+        assertEquals(hash(base), first.newContentHash());
+        assertNull(first.newRevisionId());
+        assertFalse(first.replayed());
+        assertEquals(base.revisionId(), head());
+        assertEquals(1, count("timeline.timeline_revision"));
+        assertEquals(1, count("timeline.apply_command"));
+        assertEquals("NO_OP", jdbc.queryForObject("select result_status from timeline.apply_command where apply_command_id = ?",
+                String.class, request.batchId()));
+        var replay = batch.commit(request, context);
+        assertTrue(replay.replayed());
+        assertEquals(first.batchDigest(), replay.batchDigest());
+        assertEquals(first.newContentHash(), replay.newContentHash());
+        assertEquals(first.outcomes(), replay.outcomes());
+        assertEquals(1, count("timeline.timeline_revision"));
+        assertEquals(1, count("timeline.apply_command"));
+    }
+
+    @Test
+    void temporaryTransitionDoesNotMaskAnEffectiveEditOrLoseThePinnedParentEffects() {
+        var base = replacementFixture(false, true);
+        var edit = updateControlTransition(base);
+        var request = temporaryTransitionBatch("temp-with-effective-edit", base,
+                List.of(createTemporaryPush(base), edit, deleteTemporaryPush(base)));
+        var actor = mutation().actor();
+        var preview = batch.preview(request, OperationBatchContext.preview(actor, "test"));
+        assertFalse(preview.noOp());
+        assertEquals(3, preview.steps().size());
+        var context = OperationBatchContext.apply(request.batchId(), actor, null, "test", preview.batchDigest());
+        var first = batch.commit(request, context);
+        assertEquals(BatchCommitResult.APPLIED, first.status());
+        assertEquals(base.revisionId(), first.parentRevisionId());
+        var accepted = saveService.findById(TENANT, first.newRevisionId());
+        assertEquals(base.semanticContext().effectReference(), accepted.semanticContext().effectReference());
+        assertEquals(2, count("timeline.timeline_revision"));
+        assertEquals(1, count("timeline.apply_command"));
+        var replay = batch.commit(request, context);
+        assertTrue(replay.replayed());
+        assertEquals(first.newRevisionId(), replay.newRevisionId());
+        assertEquals(first.newContentHash(), replay.newContentHash());
+        assertEquals(2, count("timeline.timeline_revision"));
+        assertEquals(1, count("timeline.apply_command"));
+
+        var restored = saveService.findById(TENANT,
+                applyPrepared(restoreRequest("temp-restore-control", accepted, base)).newRevisionId());
+        assertEquals(base.semanticContext(), restored.semanticContext());
+        var control = commit("temp-control-edit-only", restored, updateControlTransition(restored), null);
+        var payload = "select doc.payload_json::jsonb::text from timeline.timeline_revision rev "
+                + "join timeline.timeline_snapshot doc on doc.id = rev.snapshot_id where rev.id = ?";
+        assertEquals(jdbc.queryForObject(payload, String.class, control.newRevisionId()),
+                jdbc.queryForObject(payload, String.class, first.newRevisionId()));
+        assertEquals(first.newContentHash(), control.newContentHash());
+        assertEquals(accepted.semanticContext(), saveService.findById(TENANT, control.newRevisionId()).semanticContext());
+    }
+
+    @Test
+    void temporaryRecognitionDoesNotBypassAnInvalidIntermediateOperation() {
+        var base = replacementFixture(false, true);
+        var request = temporaryTransitionBatch("temp-invalid-order", base,
+                List.of(deleteTemporaryPush(base), createTemporaryPush(base)));
+        var failure = assertThrows(BatchException.class, () ->
+                batch.preview(request, OperationBatchContext.preview(mutation().actor(), "test")));
+        assertEquals(Integer.valueOf(0), failure.stepIndex());
+        assertEquals(base.revisionId(), head());
+        assertEquals(1, count("timeline.timeline_revision"));
+        assertEquals(0, count("timeline.apply_command"));
+    }
+
+    private OperationBatchRequest temporaryTransitionBatch(String id, TimelineRevision base,
+                                                          List<OperationRequest> operations) {
+        return new OperationBatchRequest(id, new VersionedAggregateRef("TIMELINE", TENANT, PROJECT, PROJECT, "main"),
+                base.revisionId(), operations, null);
+    }
+
+    private OperationRequest createTemporaryPush(TimelineRevision base) {
+        return clipRequest(OperationDefinition.V3.CREATE_VERTICAL_PUSH, base, "clip-c",
+                new OperationParameters.VerticalPushCreateParameters("temporary-T", "clip-d", time("25/24"),
+                        VerticalPushDirection.DOWN, WipeCurve.SMOOTHSTEP));
+    }
+
+    private static OperationRequest deleteTemporaryPush(TimelineRevision base) {
+        var op = OperationDefinition.V3.DELETE_VERTICAL_PUSH;
+        return new OperationRequest(op.definitionId(), op.version(), new OperationTargetRequest.TransitionTargetRequest("temporary-T"),
+                new OperationParameters.TransitionDeleteParameters("temporary-T"), base.revisionId(), hash(base), null);
+    }
+
+    private static OperationRequest updateControlTransition(TimelineRevision base) {
+        var op = OperationDefinition.V3.UPDATE_CROSS_DISSOLVE;
+        return new OperationRequest(op.definitionId(), op.version(), new OperationTargetRequest.TransitionTargetRequest("control-cut"),
+                new OperationParameters.TransitionUpdateParameters("control-cut", time("3/4")),
+                base.revisionId(), hash(base), null);
     }
 
     private static OperationRequest deleteVerticalPush(TimelineRevision revision) {

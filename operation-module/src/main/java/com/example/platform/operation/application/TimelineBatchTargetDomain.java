@@ -49,8 +49,12 @@ import com.example.platform.timeline.revisioncommand.RevisionRef;
 import com.example.platform.timeline.version.TimelineConflictException;
 import com.example.platform.timeline.version.TimelineRevision;
 import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
@@ -482,26 +486,67 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
         };
     }
 
-    // Reusing a transition ID is an in-place replacement, even in a larger batch.
-    private static java.util.Set<String> replacementIds(OperationBatchRequest batch) {
-        var removed = new java.util.LinkedHashSet<String>();
-        var created = new HashSet<String>();
-        for (var operation : batch.operations()) {
-            if (operation.parameters() instanceof OperationParameters.TransitionDeleteParameters delete) {
-                removed.add(delete.transitionId());
-            }
-            var creation = videoTransitionCreateId(operation);
-            if (creation != null) created.add(creation);
+    private record ReplacementAnchor(CanonicalTransition transition, SharedCut cut) {}
+    private record TransitionIntent(Map<String, ReplacementAnchor> replacements,
+                                    List<OperationRequest> effectPolicyOperations) {}
+
+    // Classify lifetimes on the pinned base, in submitted order. The reduced list
+    // is only for deciding whether to preserve the base Effect reference. Every
+    // submitted operation still runs through the planner, validation and digest.
+    private TransitionIntent transitionIntent(OperationBatchRequest batch) {
+        var operations = batch.operations();
+        if (operations.stream().noneMatch(op -> op.parameters() instanceof OperationParameters.TransitionDeleteParameters)
+                || operations.stream().noneMatch(op -> videoTransitionCreateId(op) != null)) {
+            return new TransitionIntent(Map.of(), operations);
         }
-        removed.retainAll(created);
-        return removed;
+        var base = resolveBase(batch.target(), batch.baseRevisionId(), batch.baseContentHash());
+        var baseIds = new HashSet<String>();
+        base.getTransitions().forEach(t -> baseIds.add(t.transitionId()));
+        var deletedBase = new HashSet<String>();
+        var replacements = new LinkedHashMap<String, ReplacementAnchor>();
+        var temporaryLifetimes = new HashMap<String, List<Integer>>();
+        var closedLifetimeSteps = new BitSet(operations.size());
+        for (int index = 0; index < operations.size(); index++) {
+            var operation = operations.get(index);
+            String createId = videoTransitionCreateId(operation);
+            if (operation.parameters() instanceof OperationParameters.TransitionDeleteParameters delete) {
+                String id = delete.transitionId();
+                if (baseIds.contains(id)) {
+                    deletedBase.add(id);
+                } else {
+                    var lifetime = temporaryLifetimes.remove(id);
+                    if (lifetime != null) {
+                        lifetime.forEach(closedLifetimeSteps::set);
+                        closedLifetimeSteps.set(index);
+                    }
+                }
+            } else if (createId != null) {
+                String id = createId;
+                if (deletedBase.contains(id)) {
+                    replacements.computeIfAbsent(id, key -> {
+                        var prior = sharedVideoTransition(base, key);
+                        return new ReplacementAnchor(prior, sharedCut(base, prior));
+                    });
+                } else if (!baseIds.contains(id)) {
+                    temporaryLifetimes.put(id, new ArrayList<>(List.of(index)));
+                }
+            } else if (operation.target() instanceof com.example.platform.operation.operation.OperationTargetRequest.TransitionTargetRequest target) {
+                var lifetime = temporaryLifetimes.get(target.transitionId());
+                if (lifetime != null) lifetime.add(index);
+            }
+        }
+        var remaining = new ArrayList<OperationRequest>(operations.size());
+        for (int index = 0; index < operations.size(); index++) {
+            if (!closedLifetimeSteps.get(index)) remaining.add(operations.get(index));
+        }
+        return new TransitionIntent(replacements, remaining);
     }
 
-    private static boolean transitionPasteBatch(OperationBatchRequest batch) {
-        var replacements = replacementIds(batch);
-        return batch.operations().stream().allMatch(operation -> videoTransitionCreateId(operation) != null
+    private static boolean transitionPasteBatch(TransitionIntent intent) {
+        var operations = intent.effectPolicyOperations();
+        return !operations.isEmpty() && operations.stream().allMatch(operation -> videoTransitionCreateId(operation) != null
                 || operation.parameters() instanceof OperationParameters.TransitionDeleteParameters delete
-                        && replacements.contains(delete.transitionId()));
+                        && intent.replacements().containsKey(delete.transitionId()));
     }
 
     private static CanonicalTransition sharedVideoTransition(TimelineDocument timeline, String id) {
@@ -528,35 +573,36 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 "A video transition replacement must stay on its original shared cut");
     }
 
-    private static boolean preservesParentEffects(OperationBatchRequest batch) {
-        return transitionPasteBatch(batch) || batch.operations().size() == 1 && (batch.operations().getFirst().parameters()
+    private static boolean preservesParentEffects(TransitionIntent intent) {
+        var operations = intent.effectPolicyOperations();
+        return transitionPasteBatch(intent) || operations.size() == 1 && (operations.getFirst().parameters()
                 instanceof OperationParameters.TrimParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.TransitionCreateParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.TransitionUpdateParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.HorizontalWipeCreateParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.HorizontalWipeUpdateParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.VerticalWipeCreateParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.VerticalWipeUpdateParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.EasingWipeCreateParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.EasingWipeUpdateParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.HorizontalPushCreateParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.HorizontalPushUpdateParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.VerticalPushCreateParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.VerticalPushUpdateParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.TransitionDeleteParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.PasteClipsParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.SlideParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.OpacityParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.SubtitleCueParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.RemoveSubtitleCueParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.PositionParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.GainParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.AudioFadeParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.ScaleParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.ReplaceVoiceoverParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.SlipParameters
-                || batch.operations().getFirst().parameters() instanceof OperationParameters.RollCutParameters
-                || multiMove(batch.operations().getFirst()) || rippleDelete(batch.operations().getFirst()));
+                || operations.getFirst().parameters() instanceof OperationParameters.TransitionCreateParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.TransitionUpdateParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.HorizontalWipeCreateParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.HorizontalWipeUpdateParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.VerticalWipeCreateParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.VerticalWipeUpdateParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.EasingWipeCreateParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.EasingWipeUpdateParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.HorizontalPushCreateParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.HorizontalPushUpdateParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.VerticalPushCreateParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.VerticalPushUpdateParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.TransitionDeleteParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.PasteClipsParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.SlideParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.OpacityParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.SubtitleCueParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.RemoveSubtitleCueParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.PositionParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.GainParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.AudioFadeParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.ScaleParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.ReplaceVoiceoverParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.SlipParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.RollCutParameters
+                || multiMove(operations.getFirst()) || rippleDelete(operations.getFirst()));
     }
 
     private void validatePaste(OperationBatchRequest batch, OperationParameters.PasteClipsParameters paste,
@@ -625,17 +671,14 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
 
     @Override
     public void validateFinal(TimelineDocument candidate, OperationBatchRequest batch) {
-        var replacements = replacementIds(batch);
-        if (!replacements.isEmpty()) {
-            var base = resolveBase(batch.target(), batch.baseRevisionId(), batch.baseContentHash());
-            for (String id : replacements) {
-                var previous = sharedVideoTransition(base, id);
-                var destination = sharedVideoTransition(candidate, id);
-                if (!previous.outgoingClipId().equals(destination.outgoingClipId())
-                        || !previous.incomingClipId().equals(destination.incomingClipId())
-                        || !sharedCut(base, previous).equals(sharedCut(candidate, destination))) {
-                    throw replacementScope();
-                }
+        var intent = transitionIntent(batch);
+        for (var entry : intent.replacements().entrySet()) {
+            var previous = entry.getValue().transition();
+            var destination = sharedVideoTransition(candidate, entry.getKey());
+            if (!previous.outgoingClipId().equals(destination.outgoingClipId())
+                    || !previous.incomingClipId().equals(destination.incomingClipId())
+                    || !entry.getValue().cut().equals(sharedCut(candidate, destination))) {
+                throw replacementScope();
             }
         }
         TimelineValidationResult result = timelineValidator.validateDocument(
@@ -659,7 +702,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                                 + ": " + failure.getMessage(), failure);
             }
         }
-        if (!RevisionRef.MAIN_REF.equals(batch.target().refId()) || preservesParentEffects(batch)) {
+        if (!RevisionRef.MAIN_REF.equals(batch.target().refId()) || preservesParentEffects(intent)) {
             try {
                 revisions.validateEditingBranchCandidate(new RevisionRef(batch.target().tenantId(),
                         batch.target().projectId(), batch.target().refId()), batch.baseRevisionId(), candidate);
@@ -695,7 +738,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
         TimelineRevisionCommands.RevisionWriteCommand command = new TimelineRevisionCommands.RevisionWriteCommand(
                 context.applyCommandId(), plan.batchDigest(),
                 OperationBatchDigest.fingerprint(plan, context),
-                BATCH_COMMAND_DOMAIN, tenantId, preservesParentEffects(batch));
+                BATCH_COMMAND_DOMAIN, tenantId, preservesParentEffects(transitionIntent(batch)));
         TimelineMutationContext mutationContext =
                 new TimelineMutationContext(tenantId, projectId, context.actor());
         RevisionRef targetRef = new RevisionRef(tenantId, projectId, batch.target().refId());
