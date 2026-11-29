@@ -128,8 +128,11 @@ function renderBranchWorkspace(initial: string, clipEnd = '6', withSecondClip = 
       queryGateway={queries} commandGateway={commandGateway} />
   }
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={client}><ProjectContextProvider workspaceId="workspace-1" projectId="project-1"><Workspace /></ProjectContextProvider></QueryClientProvider>)
-  return { queries, readRef }
+  const tree = (project = 'project-1', workspace = 'workspace-1') => <QueryClientProvider client={client}>
+    <ProjectContextProvider workspaceId={workspace} projectId={project}><Workspace /></ProjectContextProvider>
+  </QueryClientProvider>
+  const view = render(tree())
+  return { queries, readRef, unmount: view.unmount, showProject: (project: string, workspace?: string) => view.rerender(tree(project, workspace)) }
 }
 
 async function prepareNamedTrim() {
@@ -459,6 +462,79 @@ describe('N13 shared-cut dissolve', () => {
     expect(opacity.getByRole<HTMLFieldSetElement>('group').disabled).toBe(true)
     fireEvent.click(region().getByRole('button', { name: 'Cancel dissolve' }))
     await waitFor(() => expect(opacity.getByRole<HTMLFieldSetElement>('group').disabled).toBe(false))
+  })
+})
+
+describe('N42-F1 editing and export frame rates', () => {
+  const input = (label: string) => screen.getByLabelText<HTMLInputElement>(label)
+  const editing = () => input('Editing frame rate (fps)')
+  const exporting = () => input('Export frame rate (fps)')
+  const duration = () => input('Push duration (seconds)')
+  const refresh = () => renderBranchWorkspace('main', '7', true, head, false, true)
+  const pick = async () => fireEvent.click(await screen.findByRole('button', { name: /upper-out to upper-in at 7/ }))
+
+  afterEach(() => {
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith('["nle-editing-frame-rate-v1"')) sessionStorage.removeItem(key)
+    vi.restoreAllMocks()
+  })
+
+  it('keeps the selected cut, exact proposal and confirm request when only export fps changes', async () => {
+    refresh()
+    await pick()
+    const end = screen.getByRole('button', { name: /Transition end .*upper-out to upper-in/ })
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockResolvedValue({ batchDigest: HASH_C, steps: [] })
+    const commit = vi.spyOn(FormalRenderAPI, 'commitBatch').mockResolvedValue(head)
+    fireEvent.keyDown(end, { key: 'ArrowRight' })
+    fireEvent.change(exporting(), { target: { value: '60' } })
+    expect(editing().value).toBe('24')
+    expect(duration().value).toBe('19/24')
+    expect(parseFloat(end.style.left)).toBeCloseTo(187 * 80 / 24)
+    expect(screen.getByRole('button', { name: /upper-out to upper-in at 7/, pressed: true })).toBeTruthy()
+    expect(preview).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Preview push' }))
+    const confirm = await screen.findByRole('button', { name: 'Confirm push' })
+    fireEvent.change(exporting(), { target: { value: '24' } })
+    expect(screen.getByRole('button', { name: 'Confirm push' })).toBe(confirm)
+    expect(duration().value).toBe('19/24')
+    expect(commit).not.toHaveBeenCalled()
+    fireEvent.click(confirm)
+    expect(preview.mock.calls[0][2].operations).toEqual([
+      { definitionId: 'timeline.transition.vertical-push.update', target: { transitionId: 'upper-transition' },
+        parameters: { duration: '19/24', direction: 'UP', curve: 'LINEAR' } },
+    ])
+    expect(commit.mock.calls[0][2]).toEqual(preview.mock.calls[0][2])
+    await screen.findByText(/Push created no revision/)
+  })
+
+  it('remembers the editing grid across remount without changing the saved duration or export fps', async () => {
+    const first = refresh()
+    await pick()
+    const handle = () => screen.getByRole('button', { name: /Transition end .*upper-out to upper-in/ })
+    fireEvent.keyDown(handle(), { key: 'ArrowRight' })
+    fireEvent.change(editing(), { target: { value: '60' } })
+    expect(duration().value).toBe('3/4')
+    expect(exporting().value).toBe('24')
+    first.unmount()
+    refresh()
+    await pick()
+    expect(editing().value).toBe('60')
+    expect(duration().value).toBe('3/4')
+    fireEvent.keyDown(handle(), { key: 'ArrowRight' })
+    expect(duration().value).toBe('23/30')
+  })
+
+  it('does not use a different project or workspace editing preference', async () => {
+    const view = refresh()
+    const ready = await screen.findByLabelText<HTMLInputElement>('Editing frame rate (fps)')
+    await waitFor(() => expect(ready.disabled).toBe(false))
+    fireEvent.change(ready, { target: { value: '60' } })
+    expect(editing().value).toBe('60')
+    view.showProject('project-2')
+    expect(editing().value).toBe('24')
+    view.showProject('project-1', 'workspace-2')
+    expect(editing().value).toBe('24')
+    view.showProject('project-1')
+    await waitFor(() => expect(editing().value).toBe('60'))
   })
 })
 

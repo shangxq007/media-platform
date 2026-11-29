@@ -74,6 +74,16 @@ interface ManualFields {
   direction: '' | 'FORWARD' | 'REVERSE'
 }
 
+const DEFAULT_EDITING_FPS = 24
+
+function readEditingFrameRate(preferenceKey: string): number {
+  try {
+    const saved = Number(sessionStorage.getItem(preferenceKey))
+    if (Number.isSafeInteger(saved) && saved > 0) return saved
+  } catch { /* The timeline can still edit when browser preferences are unavailable. */ }
+  return DEFAULT_EDITING_FPS
+}
+
 const emptyFields: ManualFields = {
   trackId: '', clipId: '', mediaAssetId: '', mediaStreamId: '', artifactId: '', contentDigest: '',
   sourceStart: '', sourceEnd: '', timelineStart: '', timelineEnd: '', rateNumerator: '', rateDenominator: '', direction: '',
@@ -400,7 +410,18 @@ export function NleWorkspace({
   const cutScope = JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch])
   const [cutChoice, setCutChoice] = useState<{ scope: string; key: string } | null>(null)
   const [durationChoice, setDurationChoice] = useState<{ identity: string; duration: Rational } | null>(null)
-  const [projectFps, setProjectFps] = useState(24)
+  const editingRateKey = JSON.stringify(['nle-editing-frame-rate-v1', project.workspaceId, project.tenantId, project.projectId])
+  const savedEditingFps = useMemo(() => readEditingFrameRate(editingRateKey), [editingRateKey])
+  const [editingRate, setEditingRate] = useState<{ key: string; fps: number } | null>(null)
+  const editingFps = editingRate?.key === editingRateKey ? editingRate.fps : savedEditingFps
+  const [exportFps, setExportFps] = useState(24)
+
+  function changeEditingFrameRate(fps: number) {
+    if (!project.tenantId || !Number.isSafeInteger(fps) || fps < 1 || fps === editingFps) return
+    setEditingRate({ key: editingRateKey, fps })
+    setDurationChoice(null)
+    try { sessionStorage.setItem(editingRateKey, String(fps)) } catch { /* Keep the in-memory preference. */ }
+  }
   useEffect(() => setCutChoice(null), [cutScope])
   const selectedVideoCut = cutChoice?.scope === cutScope ? cutChoice.key : ''
   const videoCuts = useMemo(() => loadedProjection && loadedProjection === requestedProjection
@@ -716,12 +737,11 @@ export function NleWorkspace({
   const resizeSaved = resizeCut && transitions.find(t => t.outgoingHandle && !t.audioCrossfade
     && t.outgoingClipId === resizeCut.left.clipId && t.incomingClipId === resizeCut.right.clipId)
   const resizeIdentity = JSON.stringify([cutScope, resizeCut?.key, resizeSaved?.transitionId,
-    editingHead?.revisionId, editingHead?.contentHash, projectFps])
-  const durationEdit: TransitionDurationEdit | undefined = resizeCut && resizeSaved && editingHead
-    && Number.isSafeInteger(projectFps) && projectFps > 0 ? {
+    editingHead?.revisionId, editingHead?.contentHash, editingFps])
+  const durationEdit: TransitionDurationEdit | undefined = resizeCut && resizeSaved && editingHead ? {
       identity: resizeIdentity, cut: resizeCut, transitionId: resizeSaved.transitionId, savedDuration: resizeSaved.duration,
       draftDuration: durationChoice?.identity === resizeIdentity ? durationChoice.duration : null,
-      framesPerSecond: projectFps,
+      framesPerSecond: editingFps,
       propose: duration => {
         if (cutSelectionLocked || issuedCommand.current !== null || selectionPendingRef.current) return
         setDurationChoice(duration ? { identity: resizeIdentity, duration } : null)
@@ -791,6 +811,11 @@ export function NleWorkspace({
           <TimelineMediaPreview suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} onTime={setPreviewTime} />
         </Panel>
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
+          {defaultBranch && !historyRevision && <div className="ff-nle-clip-controls">
+            <label>Editing frame rate (fps) <Input type="number" min={1} step={1} value={editingFps}
+              disabled={!project.tenantId || cutSelectionLocked}
+              onChange={event => changeEditingFrameRate(event.target.valueAsNumber)} /></label>
+          </div>}
           {!historyRevision && <section aria-label={defaultBranch ? "Confirmed trim history" : "Confirmed alternate edit history"}>
             {(['Undo', 'Redo'] as const).map(direction => <Button key={direction}
               disabled={loading || revisionSelectionLocked || selectionPending || trimHistory.busy || !trimHistory.can(direction)}
@@ -939,7 +964,7 @@ export function NleWorkspace({
         </>}
         {!historyRevision && <Panel title="Render and delivery" className="ff-operation-panel">
           {projectionError && <p role="alert">{projectionError}</p>}
-          <NleRenderPanel version={editingBranch} fps={projectFps} setFps={value => { setProjectFps(value); setDurationChoice(null) }} head={projectionError || loading || !loadedProjection || loadedProjection !== requestedProjection ? null : editingHead} aspectRatio={aspectRatio} timelineEndMillis={Math.ceil(
+          <NleRenderPanel version={editingBranch} fps={exportFps} setFps={setExportFps} head={projectionError || loading || !loadedProjection || loadedProjection !== requestedProjection ? null : editingHead} aspectRatio={aspectRatio} timelineEndMillis={Math.ceil(
             1000 * toSeconds(parseRational(appendStart) ?? { numerator: 0n, denominator: 1n })
           )} />
         </Panel>}

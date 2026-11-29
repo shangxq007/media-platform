@@ -119,7 +119,7 @@ export function NleRenderPanel({ head, version, fps, setFps, timelineEndMillis =
     <div className="ff-nle-render-controls">
     <label>Output start (ms) <Input type="number" min={0} value={startMillis} onChange={event => setStartMillis(Number(event.target.value))} /></label>
     <label>Output end (ms) <Input type="number" min={1} value={endMillis} onChange={event => setEndMillis(Number(event.target.value))} /></label>
-    <label>Frame rate <Input type="number" min={1} value={fps} onChange={event => setFps(Number(event.target.value))} /></label>
+    <label>Export frame rate (fps) <Input type="number" min={1} step={1} value={fps} onChange={event => setFps(Number(event.target.value))} /></label>
     <label>Output width <Input type="number" min={16} max={1920} step={2} value={width || ''}
       onChange={event => setRaster({ aspect, width: Number(event.target.value), height })} /></label>
     <label>Output height <Input type="number" min={16} max={1920} step={2} value={height || ''}
