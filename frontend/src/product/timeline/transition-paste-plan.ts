@@ -109,6 +109,22 @@ export function savedVideoTransitionAt(transitions: readonly ProjectedTransition
   return matches[0]
 }
 
+export function resolveVideoTransitionCut(cuts: readonly SharedTransitionCut[], target: TransitionCutBinding): SharedTransitionCut {
+  if (!target || ![target.trackId, target.outgoingClipId, target.incomingClipId]
+    .every(id => typeof id === 'string' && id.trim())) {
+    throw new Error('Every target must bind a track and both clip IDs')
+  }
+  const time = parseRational(target.cutTime)
+  if (!time) throw new Error('Every target must bind an exact cut time')
+  const matches = cuts.filter(c => c.trackId === target.trackId && c.left.clipId === target.outgoingClipId
+    && c.right.clipId === target.incomingClipId && compare(c.time, time) === 0)
+  if (matches.length !== 1) {
+    throw new Error((matches.length === 0 ? 'Missing' : 'Ambiguous') + ' video cut on ' + target.trackId
+      + ' for ' + target.outgoingClipId + ' → ' + target.incomingClipId + ' at ' + formatRational(time) + ' s')
+  }
+  return matches[0]
+}
+
 /** Prepare wire steps only. The server owns handle validation, persistence, and preview digests. */
 export function planVideoTransitionBatch(
   tracks: readonly ProjectedTrack[], transitions: readonly ProjectedTransition[],
@@ -119,19 +135,7 @@ export function planVideoTransitionBatch(
   const cuts = sharedTransitionCuts(tracks, 'VIDEO')
   const seen = new Set<string>()
   const bound = targets.map(target => {
-    if (!target || ![target.trackId, target.outgoingClipId, target.incomingClipId]
-      .every(id => typeof id === 'string' && id.trim())) {
-      throw new Error('Every target must bind a track and both clip IDs')
-    }
-    const time = parseRational(target.cutTime)
-    if (!time) throw new Error('Every target must bind an exact cut time')
-    const matches = cuts.filter(c => c.trackId === target.trackId && c.left.clipId === target.outgoingClipId
-      && c.right.clipId === target.incomingClipId && compare(c.time, time) === 0)
-    if (matches.length !== 1) {
-      throw new Error((matches.length === 0 ? 'Missing' : 'Ambiguous') + ' video cut on ' + target.trackId
-        + ' for ' + target.outgoingClipId + ' → ' + target.incomingClipId + ' at ' + formatRational(time) + ' s')
-    }
-    const cut = matches[0]
+    const cut = resolveVideoTransitionCut(cuts, target)
     if (seen.has(cut.key)) throw new Error('Ambiguous selection: the same video cut was supplied twice')
     seen.add(cut.key)
     return { cut, saved: savedVideoTransitionAt(transitions, cut) }

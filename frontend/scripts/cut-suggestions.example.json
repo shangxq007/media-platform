@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "platform.cut-suggestions.v1",
+  "suggestions": [{
+    "id": "chapter-entry-emphasis",
+    "projectId": "project-id",
+    "baseRevisionId": "immutable-revision-id",
+    "baseContentHash": "canonical-content-hash",
+    "trackId": "video-track",
+    "outgoingClipId": "chapter-out",
+    "incomingClipId": "chapter-in",
+    "cutTime": "3/1",
+    "transition": {
+      "definitionId": "video.vertical-push",
+      "duration": "25/24",
+      "direction": "DOWN",
+      "curve": "SMOOTHSTEP"
+    },
+    "reason": "Ease into the next chapter without moving the cut."
+  }]
+}

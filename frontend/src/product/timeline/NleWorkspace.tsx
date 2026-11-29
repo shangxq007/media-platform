@@ -39,6 +39,8 @@ import { NleRenderPanel } from './NleRenderPanel'
 import { TimelineMediaPreview } from './TimelineMediaPreview'
 import { RevisionComparison, frameCommentFromHash, readRevisionComparison, saveRevisionComparison } from './RevisionComparison'
 import { timelineCommentSource, type SavedFrameComment } from '../timeline-review/api'
+import { CutSuggestionReview } from './CutSuggestionReview'
+import { locateCutSuggestion, suggestionPinIssue, type LocatedCutSuggestion } from './cut-suggestions'
 import { RestoreRevisionControl } from './RestoreRevisionControl'
 import { useTrimHistory } from './useTrimHistory'
 import { CreateEditingBranch } from './CreateEditingBranch'
@@ -409,6 +411,8 @@ export function NleWorkspace({
   const cutInspectorId = useId()
   const cutScope = JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch])
   const [transitionCopy, setTransitionCopy] = useState<{ scope: string; recipe: CopiedVideoTransition } | null>(null)
+  const [locatedSuggestion, setLocatedSuggestion] = useState<{ scope: string; target: LocatedCutSuggestion } | null>(null)
+  const suggestionVisit = useRef(0)
   const [cutChoice, setCutChoice] = useState<{ scope: string; key: string } | null>(null)
   const [durationChoice, setDurationChoice] = useState<{ identity: string; duration: Rational } | null>(null)
   const editingRateKey = JSON.stringify(['nle-editing-frame-rate-v1', project.workspaceId, project.tenantId, project.projectId])
@@ -423,7 +427,7 @@ export function NleWorkspace({
     setDurationChoice(null)
     try { sessionStorage.setItem(editingRateKey, String(fps)) } catch { /* Keep the in-memory preference. */ }
   }
-  useEffect(() => { setCutChoice(null); setTransitionCopy(null) }, [cutScope])
+  useEffect(() => { setCutChoice(null); setTransitionCopy(null); setLocatedSuggestion(null) }, [cutScope])
   const selectedVideoCut = cutChoice?.scope === cutScope ? cutChoice.key : ''
   const videoCuts = useMemo(() => loadedProjection && loadedProjection === requestedProjection
     ? sharedTransitionCuts(tracks, 'VIDEO') : [], [loadedProjection, requestedProjection, tracks])
@@ -724,16 +728,23 @@ export function NleWorkspace({
   const historyRevision = selectedRevision && selectedRevision !== editingHead?.revisionId ? selectedRevision : undefined
   const viewedRevision = historyRevision ?? editingHead?.revisionId
   const cutSelectionLocked = revisionSelectionLocked || selectionPending || loading || applyInFlight.current
+  function selectVideoCut(key: string) {
+    // Preview does not own the write lock. An Apply or exact retry retains its original cut.
+    if (cutSelectionLocked || issuedCommand.current !== null || selectionPendingRef.current || applyInFlight.current
+        || (key !== '' && !videoCuts.some(cut => cut.key === key))) return false
+    setCutChoice({ scope: cutScope, key })
+    if (key !== selectedVideoCut) {
+      setDurationChoice(null)
+      setLocatedSuggestion(null)
+    }
+    return true
+  }
   const videoCutSelection: TransitionCutSelection | undefined = defaultBranch && !historyRevision ? {
     inspectorId: cutInspectorId, selected: selectedVideoCut, cuts: videoCuts, locked: cutSelectionLocked,
-    select: key => {
-      // Preview does not own the write lock. An Apply or exact retry must retain its original cut.
-      if (cutSelectionLocked || issuedCommand.current !== null || selectionPendingRef.current || applyInFlight.current
-          || (key !== '' && !videoCuts.some(cut => cut.key === key))) return
-      setCutChoice({ scope: cutScope, key })
-      if (key !== selectedVideoCut) setDurationChoice(null)
-    },
+    select: selectVideoCut,
   } : undefined
+  const activeSuggestion = locatedSuggestion?.scope === cutScope && locatedSuggestion.target.cutKey === selectedVideoCut
+    && !suggestionPinIssue(locatedSuggestion.target.suggestion, editingHead) ? locatedSuggestion.target : undefined
   const resizeCut = videoCutSelection?.cuts.find(c => c.key === selectedVideoCut)
   const resizeSaved = resizeCut && transitions.find(t => t.outgoingHandle && !t.audioCrossfade
     && t.outgoingClipId === resizeCut.left.clipId && t.incomingClipId === resizeCut.right.clipId)
@@ -812,6 +823,18 @@ export function NleWorkspace({
           <TimelineMediaPreview suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} onTime={setPreviewTime} />
         </Panel>
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
+          {videoCutSelection && <CutSuggestionReview key={'suggestions:' + cutScope}
+            head={editingHead} disabled={cutSelectionLocked}
+            onClear={() => setLocatedSuggestion(null)}
+            onLocate={suggestion => {
+              setLocatedSuggestion(null)
+              if (!editingHead || !project.tenantId) throw new Error('Load the current editing revision first.')
+              const target = locateCutSuggestion(suggestion, editingHead, project.tenantId, videoCuts, transitions)
+              if (!selectVideoCut(target.cutKey)) throw new Error('The cut selection is currently locked.')
+              setDurationChoice(null)
+              setLocatedSuggestion({ scope: cutScope, target: { ...target, visit: ++suggestionVisit.current } })
+              requestAnimationFrame(() => document.getElementById(cutInspectorId)?.scrollIntoView?.({ block: 'nearest' }))
+            }} />}
           {defaultBranch && !historyRevision && <div className="ff-nle-clip-controls">
             <label>Editing frame rate (fps) <Input type="number" min={1} step={1} value={editingFps}
               disabled={!project.tenantId || cutSelectionLocked}
@@ -897,6 +920,8 @@ export function NleWorkspace({
                   clipboard={{ copied: transitionCopy?.scope === cutScope ? transitionCopy.recipe : null,
                     copy: recipe => setTransitionCopy({ scope: cutScope, recipe }),
                     onPasteAccepted: (base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'transition paste') }}
+                  suggestion={activeSuggestion}
+                  onSuggestionAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'cut suggestion')}
                   onTemplateAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'chapter-entry transition')}
                   onBatchRemoveAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'transition removal')}
                   head={editingHead} tenant={project.tenantId} tracks={tracks}

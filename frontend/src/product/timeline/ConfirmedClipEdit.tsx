@@ -24,8 +24,9 @@ export interface ConfirmedEditProps {
   onAccepted: (base: string, hash: string, receipt: { revisionId: string; contentHash: string }, step: SemanticStep, operations: readonly SemanticStep[]) => void
 }
 
-export function ConfirmedClipEdit({ edit, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, onPreview, onDiscardDraft, children }: ConfirmedEditProps & {
+export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, onPreview, onDiscardDraft, children }: ConfirmedEditProps & {
   edit: string
+  confirmLabel?: string
   refId?: string
   inputIdentity: string
   draft: (() => ({ step: SemanticStep } | { steps: [SemanticStep, ...SemanticStep[]] }) & { ranges: string[] }) | null
@@ -142,7 +143,7 @@ export function ConfirmedClipEdit({ edit, head, tenant, refId, disabled, access,
       {children}
       <Button disabled={busy || !context} onClick={() => void preview()}>Preview {edit}</Button>
       {visible && <div aria-label={label + ' preview'}>{visible.ranges.map(line => <p key={line}>{line}</p>)}
-        <Button disabled={busy} onClick={() => void confirm()}>Confirm {edit}</Button>
+        <Button disabled={busy} onClick={() => void confirm()}>{confirmLabel ?? 'Confirm ' + edit}</Button>
         <Button disabled={busy} onClick={() => { setPlan(null); onDiscardDraft?.() }}>Cancel {edit}</Button>
       </div>}
     </fieldset>

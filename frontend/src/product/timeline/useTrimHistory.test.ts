@@ -28,7 +28,7 @@ async function mount(initialHead: CanonicalHeadReference | null, viewScope = sco
   return hook
 }
 
-async function leavePendingReceipt(kind: 'transition replacement' | 'transition paste' | 'transition removal' | 'chapter-entry transition' = 'transition replacement') {
+async function leavePendingReceipt(kind: 'transition replacement' | 'transition paste' | 'transition removal' | 'chapter-entry transition' | 'cut suggestion' = 'transition replacement') {
   const hook = await mount(base)
   act(() => hook.result.current.observeHead(base))
   act(() => {
@@ -54,7 +54,7 @@ describe('confirmed replacement recovery across refresh', () => {
     vi.restoreAllMocks()
   })
 
-  it.each(['transition replacement', 'transition paste', 'transition removal', 'chapter-entry transition'] as const)('persists the pending %s receipt and activates it only after exact authoritative HEAD', async kind => {
+  it.each(['transition replacement', 'transition paste', 'transition removal', 'chapter-entry transition', 'cut suggestion'] as const)('persists the pending %s receipt and activates it only after exact authoritative HEAD', async kind => {
     const write = vi.spyOn(FormalRenderAPI, 'commitBatch')
     const restore = vi.spyOn(FormalRenderAPI, 'previewRestore')
     await leavePendingReceipt(kind)

@@ -132,7 +132,7 @@ function renderBranchWorkspace(initial: string, clipEnd = '6', withSecondClip = 
     <ProjectContextProvider workspaceId={workspace} projectId={project}><Workspace /></ProjectContextProvider>
   </QueryClientProvider>
   const view = render(tree())
-  return { queries, readRef, unmount: view.unmount, showProject: (project: string, workspace?: string) => view.rerender(tree(project, workspace)) }
+  return { queries, readRef, container: view.container, unmount: view.unmount, showProject: (project: string, workspace?: string) => view.rerender(tree(project, workspace)) }
 }
 
 async function prepareNamedTrim() {
@@ -935,6 +935,60 @@ describe('N48 bind the selected timeline cut to chapter-entry', () => {
     click('Cancel chapter-entry transition')
     expect(confirm()).toBeNull()
     expect(apply).not.toHaveBeenCalled()
+  })
+})
+
+describe('N49 review pinned cut suggestions', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it.each(['switch', 'round trip'] as const)('withdraws the late proposal after a suggestion %s', async sequence => {
+    const view = renderBranchWorkspace('main', '7', true, head, true, true)
+    const ui = within(view.container)
+    await ui.findByRole('button', { name: /upper-out to upper-in at 7/ })
+    const held = deferred<{ batchDigest: string; steps: never[] }>()
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockReturnValueOnce(held.promise)
+      .mockResolvedValue({ batchDigest: HASH_C, steps: [] })
+    const commit = vi.spyOn(FormalRenderAPI, 'commitBatch')
+    const button = (name: string) => ui.getByRole('button', { name })
+    const pin = { projectId: head.projectId, baseRevisionId: head.revisionId, baseContentHash: head.contentHash }
+    const item = (id: string, trackId: string, outgoingClipId: string, incomingClipId: string, direction: string) => ({
+      ...pin, id, trackId, outgoingClipId, incomingClipId, cutTime: '7/1', reason: 'Reason ' + id,
+      transition: { definitionId: 'video.vertical-push', duration: '25/24', direction, curve: 'SMOOTHSTEP' },
+    })
+    fireEvent.click(button('Review cut suggestions'))
+    fireEvent.change(ui.getByLabelText('Cut suggestions JSON'), { target: { value: JSON.stringify({
+      schemaVersion: 'platform.cut-suggestions.v1', suggestions: [item('A', 'track-1', 'clip-0', 'clip-1', 'DOWN'),
+        item('B', 'upper', 'upper-out', 'upper-in', 'UP')],
+    }) } })
+    fireEvent.click(button('Load suggestions'))
+    const select = (value: string) => fireEvent.change(ui.getByLabelText('Suggestion', { exact: true }), { target: { value } })
+    const locate = () => fireEvent.click(button('Locate cut'))
+    const canAccept = () => ui.queryByRole('button', { name: 'Accept cut suggestion' })
+
+    locate()
+    fireEvent.click(button('Preview cut suggestion'))
+    select('B')
+    expect(preview.mock.calls[0][3]?.aborted).toBe(true)
+    expect(canAccept()).toBeNull()
+    locate()
+    if (sequence === 'round trip') { select('A'); locate() }
+    await act(async () => held.resolve({ batchDigest: HASH_C, steps: [] }))
+    expect(canAccept()).toBeNull()
+    const active = within(ui.getByRole('group', { name: 'Located cut suggestion' }))
+    expect(active.getByText(sequence === 'switch' ? 'Reason · Reason B' : 'Reason · Reason A')).toBeTruthy()
+    fireEvent.click(button('Preview cut suggestion'))
+    await ui.findByRole('button', { name: 'Accept cut suggestion' })
+    const body = preview.mock.calls[1][2]
+    const plan = body.operations[body.operations.length - 1]
+    expect(plan).toMatchObject({
+      definitionId: 'timeline.transition.vertical-push.create',
+      target: { clipId: sequence === 'switch' ? 'upper-out' : 'clip-0' },
+      parameters: { direction: sequence === 'switch' ? 'UP' : 'DOWN', duration: '25/24' },
+    })
+    fireEvent.click(button('Skip suggestion'))
+    expect(canAccept()).toBeNull()
+    expect(commit).not.toHaveBeenCalled()
+    view.unmount()
   })
 })
 
