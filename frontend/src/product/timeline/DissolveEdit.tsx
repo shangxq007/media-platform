@@ -107,12 +107,12 @@ export function DissolveEdit({ tracks, transitions, onPreview, audio = false, ..
       {(vertical ? ['TOP_TO_BOTTOM', 'BOTTOM_TO_TOP'] as const : ['LEFT_TO_RIGHT', 'RIGHT_TO_LEFT'] as const)
         .map(key => <option key={key} value={key}>{directionLabels[key]}</option>)}
     </select></label>}
-    {cut && push && <label>Push direction <select value={pushDirection} disabled={remove} style={{ colorScheme: 'dark' }}
+    {cut && push && <label>Push direction <select aria-label="Push direction" value={pushDirection} disabled={remove} style={{ colorScheme: 'dark' }}
       onChange={e => setInput({ scope, duration: value, remove: false, direction, curve,
         pushDirection: e.target.value === 'RIGHT' ? 'RIGHT' : 'LEFT' })}>
       {(['LEFT', 'RIGHT'] as const).map(key => <option key={key} value={key}>{pushLabels[key]}</option>)}
     </select></label>}
-    {cut && (wipe || push) && <label>{push ? 'Push curve' : 'Wipe curve'} <select value={curve} disabled={remove}
+    {cut && (wipe || push) && <label>{push ? 'Push curve' : 'Wipe curve'} <select aria-label={push ? 'Push curve' : 'Wipe curve'} value={curve} disabled={remove}
       style={{ colorScheme: 'dark' }}
       onChange={e => setInput({ scope, duration: value, remove: false, direction, pushDirection,
         curve: e.target.value === 'SMOOTHSTEP' ? 'SMOOTHSTEP' : 'LINEAR' })}>
