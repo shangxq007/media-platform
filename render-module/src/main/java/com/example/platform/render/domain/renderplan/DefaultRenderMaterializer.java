@@ -177,7 +177,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
         if ((animated || hasTransform || hasBasicEffects || !dissolvesByIncoming.isEmpty())
                 && !hasExactEditorialFrameGrid(audioCrossfades.isEmpty() ? clips : clips.stream()
                         .filter(c -> revision.track(c.trackId()).type() == com.example.platform.timeline.canonical.TrackType.VIDEO)
-                        .toList(), request.extent())) {
+                        .toList(), request.extent(), outgoingWipes)) {
             diagnostics.add(RenderPlanningDiagnostic.diagnostic(
                     RenderPlanningDiagnosticCode.PLANNING_UNSUPPORTED, RenderDiagnosticSeverity.ERROR,
                     "Editorial composition requires clip and output boundaries aligned to the output frame rate"));
@@ -596,7 +596,8 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
         return result;
     }
 
-    private static boolean hasExactEditorialFrameGrid(List<MediaClip> clips, RenderExtent extent) {
+    private static boolean hasExactEditorialFrameGrid(List<MediaClip> clips, RenderExtent extent,
+            Map<String, CanonicalTransition> outgoingPairedPictures) {
         try {
             extent.start().toFrameExact(extent.frameRate());
             extent.end().toFrameExact(extent.frameRate());
@@ -604,7 +605,14 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                 if (clip.timelineRange().end().isGreaterThan(extent.start())
                         && clip.timelineRange().start().isLessThan(extent.end())) {
                     clip.timelineRange().start().toFrameExact(extent.frameRate());
-                    clip.timelineRange().end().toFrameExact(extent.frameRate());
+                    var end = clip.timelineRange().end();
+                    var transition = outgoingPairedPictures.get(clip.clipId());
+                    if (transition != null && transition.usesOutgoingHandle()) {
+                        // Validate the authored cut, not the derived end of the outgoing handle.
+                        // Paired-picture composition samples the exact interval on the output grid.
+                        end = end.subtract(transition.duration());
+                    }
+                    end.toFrameExact(extent.frameRate());
                 }
             }
             return true;
