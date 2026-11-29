@@ -53,6 +53,9 @@ import com.example.platform.timeline.canonical.TimelineClip;
 import com.example.platform.timeline.canonical.TimelineClipId;
 import com.example.platform.timeline.canonical.TimelineContentDigester;
 import com.example.platform.timeline.canonical.TimelineDocument;
+import com.example.platform.timeline.canonicalmodel.CanonicalTransition;
+import com.example.platform.timeline.canonicalmodel.VerticalPushDirection;
+import com.example.platform.timeline.canonicalmodel.WipeCurve;
 import com.example.platform.timeline.canonical.TimelineMetadata;
 import com.example.platform.timeline.canonical.TimelineTrack;
 import com.example.platform.timeline.canonical.TrackType;
@@ -255,6 +258,81 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         TimelineClip clip = committed.getTracks().get(0).clips().get(0);
         assertEquals(MediaTime.ofRational(2, 1), clip.getStartTime());
         assertEquals(MediaTime.ofRational(3, 1), clip.getEndTime());
+    }
+
+    @Test
+    void replacingVideoTransitionCommitsOneRevisionAndPreservesTheOtherCutAndParentEffects() {
+        var base = replacementFixture(true);
+        var original = saveService.findPayloadDocument(TENANT, base.revisionId()).orElseThrow();
+        var dissolve = clipRequest(OperationDefinition.V3.CREATE_CROSS_DISSOLVE, base, "clip-a",
+                new OperationParameters.TransitionCreateParameters("replace-me", "clip-b", time("25/24")));
+        var remove = deleteVerticalPush(base);
+        var first = commit("replace-video", base, remove, dissolve, null);
+        assertEquals(BatchCommitResult.APPLIED, first.status());
+        assertEquals(base.revisionId(), first.parentRevisionId());
+        assertEquals(2, count("timeline.timeline_revision"));
+        assertEquals(1, count("timeline.apply_command"));
+        var saved = saveService.findById(TENANT, first.newRevisionId());
+        var document = saveService.findPayloadDocument(TENANT, saved.revisionId()).orElseThrow();
+        assertEquals(base.semanticContext().effectReference(), saved.semanticContext().effectReference());
+        assertEquals(original.getTracks(), document.getTracks());
+        assertTrue(document.getTransitions().contains(original.getTransitions().getLast()));
+        assertTrue(document.getTransitions().contains(CanonicalTransition.cutDissolve("replace-me", "clip-a", "clip-b", time("25/24"))));
+        assertEquals(2, document.getTransitions().size());
+        var target = new VersionedAggregateRef("TIMELINE", TENANT, PROJECT, PROJECT, "main");
+        var request = new OperationBatchRequest("replace-video", target, base.revisionId(), List.of(remove, dissolve), null);
+        var replay = batch.commit(request, OperationBatchContext.apply("replace-video", mutation().actor(), null, "test", first.batchDigest()));
+        assertTrue(replay.replayed());
+        assertEquals(saved.revisionId(), replay.newRevisionId());
+        assertEquals(2, count("timeline.timeline_revision"));
+        assertEquals(1, count("timeline.apply_command"));
+    }
+
+    @Test
+    void replacementCannotReuseTheSameTransitionIdOnADifferentTrackAtTheSameTime() {
+        var base = replacementFixture(false);
+        var crossed = clipRequest(OperationDefinition.V3.CREATE_CROSS_DISSOLVE, base, "clip-c",
+                new OperationParameters.TransitionCreateParameters("replace-me", "clip-d", time("25/24")));
+        var failure = assertThrows(BatchException.class, () -> commit("replace-wrong-cut", base, deleteVerticalPush(base), crossed, null));
+        assertEquals(BatchErrorCode.FINAL_VALIDATION_FAILED, failure.code());
+        assertTrue(failure.getMessage().contains("original shared cut"));
+        assertEquals(base.revisionId(), head());
+        assertEquals(1, count("timeline.timeline_revision"));
+        assertEquals(0, count("timeline.apply_command"));
+        assertEquals(VerticalPushDirection.DOWN,
+                saveService.findPayloadDocument(TENANT, head()).orElseThrow().getTransitions().getFirst().verticalPushDirection());
+    }
+
+    private static OperationRequest deleteVerticalPush(TimelineRevision revision) {
+        var op = OperationDefinition.V3.DELETE_VERTICAL_PUSH;
+        return new OperationRequest(op.definitionId(), op.version(), new OperationTargetRequest.TransitionTargetRequest("replace-me"),
+                new OperationParameters.TransitionDeleteParameters("replace-me"), revision.revisionId(), hash(revision), null);
+    }
+
+    private TimelineRevision replacementFixture(boolean withOther) {
+        String pin = "a".repeat(64);
+        jdbc.update("""
+                insert into artifacts.artifact(id,tenant_id,project_id,content_digest,byte_length,
+                    media_type,artifact_kind,state,schema_version,created_at)
+                values ('n41-source',?,?,?,1024,'VIDEO','SOURCE_MEDIA','AVAILABLE',1,now())
+                """, TENANT, PROJECT, pin);
+        var track = new TimelineTrack("video-main", "Upper", TrackType.VIDEO,
+                List.of(replacementClip(pin, "clip-a", 0, 3), replacementClip(pin, "clip-b", 3, 5)));
+        var other = new TimelineTrack("video-other", "Lower", TrackType.VIDEO,
+                List.of(replacementClip(pin, "clip-c", 0, 3), replacementClip(pin, "clip-d", 3, 5)));
+        var push = CanonicalTransition.verticalPush("replace-me", "clip-a", "clip-b", time("25/24"),
+                VerticalPushDirection.DOWN, WipeCurve.SMOOTHSTEP);
+        List<CanonicalTransition> transitions = withOther
+                ? List.of(push, CanonicalTransition.cutDissolve("other-cut", "clip-c", "clip-d", time("1/1"))) : List.of(push);
+        var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION, List.of(track, other),
+                TimelineMetadata.empty(), AudioMix.EMPTY, transitions);
+        return withOther ? saveWithEffects(doc, null, List.of(blur("n41-blur", "4"))) : saveRevision(doc);
+    }
+
+    private static TimelineClip replacementClip(String pin, String id, long start, long end) {
+        return new TimelineClip(id, "n41-source", "video-stream", "n41-source", pin,
+                MediaTime.ofRational(start, 1), MediaTime.ofRational(end, 1), MediaTime.ZERO,
+                MediaTime.ofRational(end - start, 1), "MEDIA_STREAM", ConstantRateTemporalMapping.identity());
     }
 
     @Test

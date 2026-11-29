@@ -21,14 +21,14 @@ export interface ConfirmedEditProps {
   disabled: boolean
   access: EditorCommandAccess
   readback: () => Promise<CanonicalHeadReference | undefined>
-  onAccepted: (base: string, hash: string, receipt: { revisionId: string; contentHash: string }, step: SemanticStep) => void
+  onAccepted: (base: string, hash: string, receipt: { revisionId: string; contentHash: string }, step: SemanticStep, operations: readonly SemanticStep[]) => void
 }
 
 export function ConfirmedClipEdit({ edit, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, onPreview, children }: ConfirmedEditProps & {
   edit: string
   refId?: string
   inputIdentity: string
-  draft: (() => { step: SemanticStep; ranges: string[] }) | null
+  draft: (() => ({ step: SemanticStep } | { steps: [SemanticStep, SemanticStep] }) & { ranges: string[] }) | null
   onPreview?: (batch: SemanticBatch | null) => void
   children: ReactNode
 }) {
@@ -60,9 +60,12 @@ export function ConfirmedClipEdit({ edit, head, tenant, refId, disabled, access,
     if (!context || !tenant || !head || !draft || reading.current || writing.current || retry || !access.canStart()) return
     const request = new AbortController()
     reading.current = request
-    const { step, ranges } = draft()
+    const proposal = draft()
+    const operations = 'steps' in proposal ? proposal.steps : [proposal.step]
+    const step = operations[0]
+    const { ranges } = proposal
     const body: SemanticBatch = { batchId: crypto.randomUUID(), baseRevisionId: head.revisionId,
-      baseContentHash: head.contentHash, ...(refId ? { refId } : {}), operations: [step] }
+      baseContentHash: head.contentHash, ...(refId ? { refId } : {}), operations }
     setBusy(true); setPlan(null); setMessage(''); setFailed(false)
     try {
       const result = await FormalRenderAPI.previewBatch(tenant, head.projectId, body, request.signal)
@@ -99,7 +102,8 @@ export function ConfirmedClipEdit({ edit, head, tenant, refId, disabled, access,
         attempt.body.baseRevisionId, attempt.digest, request.signal)
       if (request.signal.aborted) return
       setPlan(null); setRetry(null)
-      onAccepted(attempt.body.baseRevisionId, attempt.body.baseContentHash, receipt, attempt.body.operations[0])
+      const operations = attempt.body.operations
+      onAccepted(attempt.body.baseRevisionId, attempt.body.baseContentHash, receipt, operations[operations.length - 1], operations)
       const current = await readback().catch(() => undefined)
       setMessage((receipt.revisionId === attempt.body.baseRevisionId ? label + ' created no revision at ' : label + ' accepted at revision ')
         + receipt.revisionId + '.' + (current ? (current.revisionId === receipt.revisionId && current.contentHash === receipt.contentHash

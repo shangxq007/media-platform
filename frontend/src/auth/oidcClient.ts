@@ -150,6 +150,11 @@ export async function getOidcUser(): Promise<User | null> {
   }
 }
 
+/** A browser reload can resume presentation state in the same verified OIDC session. */
+export async function getOidcSessionKey(): Promise<string | null> {
+  return sessionContinuity(await getOidcUser())
+}
+
 export async function getAccessToken(): Promise<string | null> {
   const user = await getOidcUser()
   if (!user || user.expired) return null

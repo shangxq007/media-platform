@@ -42,6 +42,7 @@ import com.example.platform.fonttext.typography.SubtitleTextRange;
 import com.example.platform.fonttext.text.TextRange;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.canonical.TimelineTrack;
+import com.example.platform.timeline.canonicalmodel.CanonicalTransition;
 import com.example.platform.timeline.canonicalmodel.TimelineDiagnostic;
 import com.example.platform.timeline.canonicalmodel.TimelineValidationResult;
 import com.example.platform.timeline.revisioncommand.RevisionRef;
@@ -466,8 +467,38 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 com.example.platform.operation.operation.OperationDefinition.V3.RIPPLE_DELETE.definitionId());
     }
 
+    // Reusing a transition ID in a delete/create batch is an in-place replacement, not a move.
+    private static String replacementId(OperationBatchRequest batch) {
+        var operations = batch.operations();
+        if (operations.size() != 2
+                || !(operations.getFirst().parameters() instanceof OperationParameters.TransitionDeleteParameters delete)) {
+            return null;
+        }
+        String created = switch (operations.getLast().parameters()) {
+            case OperationParameters.TransitionCreateParameters p -> p.transitionId();
+            case OperationParameters.HorizontalWipeCreateParameters p -> p.transitionId();
+            case OperationParameters.VerticalWipeCreateParameters p -> p.transitionId();
+            case OperationParameters.EasingWipeCreateParameters p -> p.transitionId();
+            case OperationParameters.HorizontalPushCreateParameters p -> p.transitionId();
+            case OperationParameters.VerticalPushCreateParameters p -> p.transitionId();
+            default -> null;
+        };
+        return delete.transitionId().equals(created) ? created : null;
+    }
+
+    private static CanonicalTransition sharedVideoTransition(TimelineDocument timeline, String id) {
+        return timeline.getTransitions().stream()
+                .filter(t -> t.transitionId().equals(id) && t.isVideoTransition() && t.usesOutgoingHandle())
+                .findFirst().orElseThrow(TimelineBatchTargetDomain::replacementScope);
+    }
+
+    private static BatchException replacementScope() {
+        return new BatchException(BatchErrorCode.FINAL_VALIDATION_FAILED, null,
+                "A video transition replacement must stay on its original shared cut");
+    }
+
     private static boolean preservesParentEffects(OperationBatchRequest batch) {
-        return batch.operations().size() == 1 && (batch.operations().getFirst().parameters()
+        return replacementId(batch) != null || batch.operations().size() == 1 && (batch.operations().getFirst().parameters()
                 instanceof OperationParameters.TrimParameters
                 || batch.operations().getFirst().parameters() instanceof OperationParameters.TransitionCreateParameters
                 || batch.operations().getFirst().parameters() instanceof OperationParameters.TransitionUpdateParameters
@@ -563,6 +594,18 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
 
     @Override
     public void validateFinal(TimelineDocument candidate, OperationBatchRequest batch) {
+        String replacement = replacementId(batch);
+        if (replacement != null) {
+            var base = resolveBase(batch.target(), batch.baseRevisionId(), batch.baseContentHash());
+            var previous = sharedVideoTransition(base, replacement);
+            var destination = sharedVideoTransition(candidate, replacement);
+            // Clip IDs are unique in the canonical Timeline. Both typed steps only change
+            // transitions, so the identical pair also pins the same track and exact cut.
+            if (!previous.outgoingClipId().equals(destination.outgoingClipId())
+                    || !previous.incomingClipId().equals(destination.incomingClipId())) {
+                throw replacementScope();
+            }
+        }
         TimelineValidationResult result = timelineValidator.validateDocument(
                 batch.target().projectId(), candidate);
         if (result.hasFatalErrors()) {

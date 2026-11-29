@@ -493,6 +493,33 @@ describe('N40 timeline cut selection', () => {
     expect(targets[1].getAttribute('aria-pressed')).toBe('true')
   })
 
+  it('previews a same-ID replacement as one ordered batch with the exact saved duration', async () => {
+    renderBranchWorkspace('main', '7', true, head, false, true)
+    const cut = await screen.findByRole('button', { name: /upper-out to upper-in at 7\/1 s/ })
+    fireEvent.click(cut)
+    fireEvent.change(screen.getByLabelText('Video transition'), { target: { value: 'dissolve' } })
+    expect(screen.getByLabelText<HTMLInputElement>('Dissolve duration (seconds)').value).toBe('3/4')
+    expect(screen.queryByLabelText('Push direction')).toBeNull()
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockResolvedValue({ batchDigest: HASH_C, steps: [] })
+    const apply = vi.spyOn(FormalRenderAPI, 'commitBatch')
+    fireEvent.click(screen.getByRole('button', { name: 'Preview transition replacement' }))
+    await screen.findByRole('button', { name: 'Confirm transition replacement' })
+    expect(preview.mock.calls[0][2]).toMatchObject({
+      baseRevisionId: head.revisionId, baseContentHash: head.contentHash,
+      operations: [
+        { definitionId: 'timeline.transition.vertical-push.delete', target: { transitionId: 'upper-transition' } },
+        { definitionId: 'timeline.transition.cross-dissolve.create', target: { clipId: 'upper-out' },
+          parameters: { transitionId: 'upper-transition', incomingClipId: 'upper-in', duration: '3/4' } },
+      ],
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel transition replacement' }))
+    expect(apply).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('Video transition'), { target: { value: 'wipe' } })
+    expect(screen.getByLabelText<HTMLSelectElement>('Wipe direction').value).toBe('LEFT_TO_RIGHT')
+    expect(screen.getByLabelText<HTMLSelectElement>('Wipe curve').value).toBe('LINEAR')
+    expect(screen.getByLabelText<HTMLInputElement>('Wipe duration (seconds)').value).toBe('3/4')
+  })
+
   it('isolates same-time track cuts and cancels an in-flight preview without blocking a new one', async () => {
     const { readRef } = renderBranchWorkspace('main', '7', true, head, false, true)
     const initialClip = (await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Clip' }))

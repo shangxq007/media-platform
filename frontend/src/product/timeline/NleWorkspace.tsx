@@ -709,7 +709,7 @@ export function NleWorkspace({
     },
   } : undefined
   const trimHistoryAccess = commandAccess('trim-history')
-  const trimHistory = useTrimHistory(JSON.stringify([project.tenantId, project.projectId, editingBranch]), editingHead,
+  const trimHistory = useTrimHistory(JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch]), editingHead,
     project.tenantId, trimHistoryAccess, loading || !!historyRevision || clipWriteLocked || trimHistoryAccess.blocked,
     () => loadHead('TRIM_HISTORY_READBACK'), defaultBranch ? undefined : editingBranch)
   return (
@@ -851,7 +851,8 @@ export function NleWorkspace({
                   cutSelection={videoCutSelection} head={editingHead} tenant={project.tenantId} tracks={tracks}
                   disabled={!!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!scalePlan || !!subtitlePlan || !!opacityPlan || !!positionPlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
                   access={commandAccess('dissolve')} readback={() => loadHead('RANGE_READBACK')} onPreview={setDissolvePlan}
-                  onAccepted={(base, hash, receipt, step) => trimHistory.recordEdit(base, hash, receipt,
+                  onAccepted={(base, hash, receipt, step, operations) => trimHistory.recordEdit(base, hash, receipt,
+                    operations.length === 2 ? 'transition replacement' :
                     (step.definitionId.startsWith('timeline.transition.horizontal-push.') || step.definitionId.startsWith('timeline.transition.vertical-push.')) ? 'push' :
                     (step.definitionId.startsWith('timeline.transition.wipe-left-to-right.') || step.definitionId.startsWith('timeline.transition.horizontal-wipe.') || step.definitionId.startsWith('timeline.transition.vertical-wipe.') || step.definitionId.startsWith('timeline.transition.wipe-easing.')) ? 'wipe' : 'dissolve')} />
               </div>}
