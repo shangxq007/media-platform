@@ -53,6 +53,7 @@ import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -493,7 +494,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
     // Classify lifetimes on the pinned base, in submitted order. The reduced list
     // is only for deciding whether to preserve the base Effect reference. Every
     // submitted operation still runs through the planner, validation and digest.
-    private TransitionIntent transitionIntent(OperationBatchRequest batch) {
+    private TransitionIntent transitionIntent(OperationBatchRequest batch, TimelineDocument candidate) {
         var operations = batch.operations();
         if (operations.stream().noneMatch(op -> op.parameters() instanceof OperationParameters.TransitionDeleteParameters)
                 || operations.stream().noneMatch(op -> videoTransitionCreateId(op) != null)) {
@@ -502,8 +503,8 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
         var base = resolveBase(batch.target(), batch.baseRevisionId(), batch.baseContentHash());
         var baseIds = new HashSet<String>();
         base.getTransitions().forEach(t -> baseIds.add(t.transitionId()));
-        var deletedBase = new HashSet<String>();
-        var replacements = new LinkedHashMap<String, ReplacementAnchor>();
+        var lastBaselineDelete = new HashMap<String, Integer>();
+        var recreatedBaseline = new LinkedHashSet<String>();
         var temporaryLifetimes = new HashMap<String, List<Integer>>();
         var closedLifetimeSteps = new BitSet(operations.size());
         for (int index = 0; index < operations.size(); index++) {
@@ -512,7 +513,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             if (operation.parameters() instanceof OperationParameters.TransitionDeleteParameters delete) {
                 String id = delete.transitionId();
                 if (baseIds.contains(id)) {
-                    deletedBase.add(id);
+                    lastBaselineDelete.put(id, index);
                 } else {
                     var lifetime = temporaryLifetimes.remove(id);
                     if (lifetime != null) {
@@ -522,11 +523,8 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 }
             } else if (createId != null) {
                 String id = createId;
-                if (deletedBase.contains(id)) {
-                    replacements.computeIfAbsent(id, key -> {
-                        var prior = sharedVideoTransition(base, key);
-                        return new ReplacementAnchor(prior, sharedCut(base, prior));
-                    });
+                if (lastBaselineDelete.containsKey(id)) {
+                    recreatedBaseline.add(id);
                 } else if (!baseIds.contains(id)) {
                     temporaryLifetimes.put(id, new ArrayList<>(List.of(index)));
                 }
@@ -535,9 +533,29 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 if (lifetime != null) lifetime.add(index);
             }
         }
+        var finalIds = new HashSet<String>();
+        candidate.getTransitions().forEach(t -> finalIds.add(t.transitionId()));
+        var replacements = new LinkedHashMap<String, ReplacementAnchor>();
+        var terminalDeletes = new HashMap<String, Integer>();
+        for (String id : recreatedBaseline) {
+            if (finalIds.contains(id)) {
+                var prior = sharedVideoTransition(base, id);
+                replacements.put(id, new ReplacementAnchor(prior, sharedCut(base, prior)));
+            } else {
+                // For effect preservation this lifecycle is just a deletion,
+                // regardless of how often the baseline ID was recreated.
+                terminalDeletes.put(id, lastBaselineDelete.get(id));
+            }
+        }
         var remaining = new ArrayList<OperationRequest>(operations.size());
         for (int index = 0; index < operations.size(); index++) {
-            if (!closedLifetimeSteps.get(index)) remaining.add(operations.get(index));
+            var operation = operations.get(index);
+            String id = operation.target() instanceof com.example.platform.operation.operation.OperationTargetRequest.TransitionTargetRequest target
+                    ? target.transitionId() : videoTransitionCreateId(operation);
+            Integer terminalDelete = terminalDeletes.get(id);
+            if (!closedLifetimeSteps.get(index) && (terminalDelete == null || terminalDelete == index)) {
+                remaining.add(operation);
+            }
         }
         return new TransitionIntent(replacements, remaining);
     }
@@ -671,7 +689,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
 
     @Override
     public void validateFinal(TimelineDocument candidate, OperationBatchRequest batch) {
-        var intent = transitionIntent(batch);
+        var intent = transitionIntent(batch, candidate);
         for (var entry : intent.replacements().entrySet()) {
             var previous = entry.getValue().transition();
             var destination = sharedVideoTransition(candidate, entry.getKey());
@@ -738,7 +756,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
         TimelineRevisionCommands.RevisionWriteCommand command = new TimelineRevisionCommands.RevisionWriteCommand(
                 context.applyCommandId(), plan.batchDigest(),
                 OperationBatchDigest.fingerprint(plan, context),
-                BATCH_COMMAND_DOMAIN, tenantId, preservesParentEffects(transitionIntent(batch)));
+                BATCH_COMMAND_DOMAIN, tenantId, preservesParentEffects(transitionIntent(batch, verified.finalCandidate())));
         TimelineMutationContext mutationContext =
                 new TimelineMutationContext(tenantId, projectId, context.actor());
         RevisionRef targetRef = new RevisionRef(tenantId, projectId, batch.target().refId());

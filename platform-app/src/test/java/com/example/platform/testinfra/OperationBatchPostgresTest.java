@@ -366,6 +366,88 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void baselineTransitionEndingDeletedMatchesSingleDeleteAndKeepsPinnedEffects() {
+        var base = replacementFixture(false, true);
+        var request = temporaryTransitionBatch("baseline-three-step-delete", base,
+                List.of(deleteVerticalPush(base), recreateBaselinePush(base, "clip-a", "clip-b"), deleteVerticalPush(base)));
+        var actor = mutation().actor();
+        var plan = batch.preview(request, OperationBatchContext.preview(actor, "test"));
+        assertEquals(3, plan.steps().size());
+        assertFalse(plan.noOp());
+        assertEquals(0, count("timeline.apply_command"));
+        var context = OperationBatchContext.apply(request.batchId(), actor, null, "test", plan.batchDigest());
+        var first = batch.commit(request, context);
+        assertEquals(BatchCommitResult.APPLIED, first.status());
+        assertEquals(3, first.outcomes().size());
+        var deleted = saveService.findById(TENANT, first.newRevisionId());
+        assertEquals(base.semanticContext().effectReference(), deleted.semanticContext().effectReference());
+        assertTrue(saveService.findPayloadDocument(TENANT, deleted.revisionId()).orElseThrow().getTransitions()
+                .stream().noneMatch(t -> t.transitionId().equals("replace-me")));
+        assertEquals(2, count("timeline.timeline_revision"));
+        assertEquals(1, count("timeline.apply_command"));
+        var replay = batch.commit(request, context);
+        assertTrue(replay.replayed());
+        assertEquals(first.newRevisionId(), replay.newRevisionId());
+        assertEquals(first.newContentHash(), replay.newContentHash());
+        assertEquals(first.batchDigest(), replay.batchDigest());
+        assertEquals(first.outcomes(), replay.outcomes());
+        assertEquals(2, count("timeline.timeline_revision"));
+        assertEquals(1, count("timeline.apply_command"));
+
+        var restored = saveService.findById(TENANT,
+                applyPrepared(restoreRequest("restore-before-single-delete", deleted, base)).newRevisionId());
+        assertEquals(base.semanticContext(), restored.semanticContext());
+        var single = commit("baseline-single-delete", restored, deleteVerticalPush(restored), null);
+        var payload = "select doc.payload_json::jsonb::text from timeline.timeline_revision rev "
+                + "join timeline.timeline_snapshot doc on doc.id = rev.snapshot_id where rev.id = ?";
+        assertEquals(jdbc.queryForObject(payload, String.class, single.newRevisionId()),
+                jdbc.queryForObject(payload, String.class, first.newRevisionId()));
+        assertEquals(first.newContentHash(), single.newContentHash());
+        assertEquals(deleted.semanticContext(), saveService.findById(TENANT, single.newRevisionId()).semanticContext());
+    }
+
+    @Test
+    void baselineTransitionCanSurviveRepeatedCyclesAtItsExactOriginalCut() {
+        var base = replacementFixture(false, true);
+        var create = recreateBaselinePush(base, "clip-a", "clip-b");
+        var applied = commitMany("baseline-four-step-cycle", base,
+                List.of(deleteVerticalPush(base), create, deleteVerticalPush(base), create), null);
+        assertEquals(4, applied.outcomes().size());
+        var saved = saveService.findById(TENANT, applied.newRevisionId());
+        assertEquals(base.semanticContext().effectReference(), saved.semanticContext().effectReference());
+        var transition = saveService.findPayloadDocument(TENANT, saved.revisionId()).orElseThrow().getTransitions()
+                .stream().filter(t -> t.transitionId().equals("replace-me")).findFirst().orElseThrow();
+        assertEquals(CanonicalTransition.verticalPush("replace-me", "clip-a", "clip-b", time("3/4"),
+                VerticalPushDirection.UP, WipeCurve.LINEAR), transition);
+        assertEquals(2, count("timeline.timeline_revision"));
+        assertEquals(1, count("timeline.apply_command"));
+    }
+
+    @Test
+    void repeatedCycleCannotConcealACrossCutMoveOrCommitTheOtherEdit() {
+        var base = replacementFixture(false, true);
+        var request = temporaryTransitionBatch("baseline-cycle-wrong-cut", base,
+                List.of(deleteVerticalPush(base), recreateBaselinePush(base, "clip-a", "clip-b"),
+                        deleteVerticalPush(base), updateControlTransition(base), recreateBaselinePush(base, "clip-c", "clip-d")));
+        var before = saveService.findPayloadDocument(TENANT, base.revisionId()).orElseThrow();
+        var error = assertThrows(BatchException.class, () -> batch.preview(request,
+                OperationBatchContext.preview(mutation().actor(), "test")));
+        assertEquals(BatchErrorCode.FINAL_VALIDATION_FAILED, error.code());
+        assertTrue(error.getMessage().contains("original shared cut"));
+        assertEquals(base.revisionId(), head());
+        assertEquals(base.semanticContext(), saveService.findById(TENANT, head()).semanticContext());
+        assertEquals(digester.digest(before), digester.digest(saveService.findPayloadDocument(TENANT, head()).orElseThrow()));
+        assertEquals(1, count("timeline.timeline_revision"));
+        assertEquals(0, count("timeline.apply_command"));
+    }
+
+    private OperationRequest recreateBaselinePush(TimelineRevision base, String outgoing, String incoming) {
+        return clipRequest(OperationDefinition.V3.CREATE_VERTICAL_PUSH, base, outgoing,
+                new OperationParameters.VerticalPushCreateParameters("replace-me", incoming, time("3/4"),
+                        VerticalPushDirection.UP, WipeCurve.LINEAR));
+    }
+
+    @Test
     void temporaryTransitionPreviewAndApplyKeepHeadAndReplayTheDurableNoOp() {
         var base = replacementFixture(false, true);
         var request = temporaryTransitionBatch("temp-created-and-deleted", base,
