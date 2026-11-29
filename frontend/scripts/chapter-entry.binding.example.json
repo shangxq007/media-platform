@@ -1,0 +1,16 @@
+{
+  "tenantId": "tenant-id",
+  "projectId": "project-id",
+  "baseRevisionId": "immutable-revision-id",
+  "baseContentHash": "canonical-content-hash",
+  "bindings": [
+    {
+      "role": "chapter-entry",
+      "projectId": "project-id",
+      "trackId": "chapter-video",
+      "outgoingClipId": "chapter-out",
+      "incomingClipId": "chapter-in",
+      "cutTime": "3/1"
+    }
+  ]
+}

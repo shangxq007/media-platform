@@ -1,0 +1,9 @@
+{
+  "role": "chapter-entry",
+  "transition": {
+    "definitionId": "video.vertical-push",
+    "duration": "25/24",
+    "direction": "DOWN",
+    "curve": "SMOOTHSTEP"
+  }
+}
