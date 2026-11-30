@@ -4,7 +4,7 @@ import { useState, type ComponentProps } from 'react'
 import { WorkspaceSessionProvider } from '../../foundation/workspaceSession'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FormalRenderAPI } from '../../api/formal-render'
 import * as editingRefs from '../../api/app/timeline-query.gateway'
 import { assetGateway } from '../../api/app/asset.gateway'
@@ -31,6 +31,13 @@ import {
   revisionId,
   timelineId,
 } from './types'
+
+import * as transitionCatalog from '../../api/app/transition-catalog'
+import { sampleCatalog } from './testing/video-transition-catalog'
+
+beforeEach(() => {
+  vi.spyOn(transitionCatalog, 'loadVideoTransitionCatalog').mockResolvedValue(sampleCatalog)
+})
 
 const HASH_A = 'A'.repeat(43) + '='
 const HASH_B = 'B'.repeat(42) + 'E='
@@ -503,7 +510,7 @@ describe('N42-F1 editing and export frame rates', () => {
     expect(commit).not.toHaveBeenCalled()
     fireEvent.click(confirm)
     expect(preview.mock.calls[0][2].operations).toEqual([
-      { definitionId: 'timeline.transition.vertical-push.update', target: { transitionId: 'upper-transition' },
+      { definitionId: 'timeline.transition.vertical-push.update', version: '1.0', target: { transitionId: 'upper-transition' },
         parameters: { duration: '19/24', direction: 'UP', curve: 'LINEAR' } },
     ])
     expect(commit.mock.calls[0][2]).toEqual(preview.mock.calls[0][2])
@@ -588,7 +595,7 @@ describe('N40 timeline cut selection', () => {
     await screen.findByRole('button', { name: 'Confirm push' })
     expect(preview.mock.calls[0][2]).toMatchObject({
       baseRevisionId: head.revisionId, baseContentHash: head.contentHash,
-      operations: [{ definitionId: 'timeline.transition.vertical-push.update', target: { transitionId: 'upper-transition' },
+      operations: [{ definitionId: 'timeline.transition.vertical-push.update', version: '1.0', target: { transitionId: 'upper-transition' },
         parameters: { duration: '19/24', direction: 'UP', curve: 'LINEAR' } }],
     })
     fireEvent.click(screen.getByRole('button', { name: 'Cancel push' }))
@@ -662,7 +669,7 @@ describe('N40 timeline cut selection', () => {
     expect(screen.queryByRole('button', { name: 'Confirm dissolve' })).toBeNull()
     expect(commit).not.toHaveBeenCalled()
     expect(previewBatch.mock.calls[1][2].operations[0]).toEqual({
-      definitionId: 'timeline.transition.vertical-push.update', target: { transitionId: 'upper-transition' },
+      definitionId: 'timeline.transition.vertical-push.update', version: '1.0', target: { transitionId: 'upper-transition' },
       parameters: { direction: 'DOWN', curve: 'LINEAR', duration: '3/4' },
     })
     fireEvent.click(confirm)
@@ -675,6 +682,46 @@ describe('N40 timeline cut selection', () => {
     await waitFor(() => expect(updatedMarker().disabled).toBe(false))
     expect(updatedMarker().getAttribute('aria-pressed')).toBe('true')
     expect(initialClip.value).toBe('clip-0')
+  })
+})
+
+describe('N53 registered transition catalog', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('takes its editor choices and defaults from the authorized catalog and converts editing frames exactly', async () => {
+    vi.mocked(transitionCatalog.loadVideoTransitionCatalog).mockResolvedValue(sampleCatalog
+      .filter(row => row.definitionId === 'video.horizontal-push')
+      .map(row => ({ ...row, transition: { ...row.transition, label: 'Registered push',
+        defaults: { duration: '1/2', direction: 'RIGHT', curve: 'SMOOTHSTEP' },
+        create: { ...row.transition.create, parameters: { ...row.transition.create.parameters,
+          direction: { type: 'string', required: true, allowedValues: ['RIGHT'] } } },
+      } })))
+    renderBranchWorkspace('main', '7', true, head, false, true)
+    fireEvent.click(await screen.findByRole('button', { name: /clip-0 to clip-1 at 7/ }))
+    const picker = await screen.findByLabelText<HTMLSelectElement>('Video transition')
+    expect([...picker.options].map(o => o.textContent)).toEqual(['Registered push'])
+    expect(screen.getByLabelText<HTMLSelectElement>('Push direction').value).toBe('RIGHT')
+    expect(screen.getByLabelText<HTMLSelectElement>('Push curve').value).toBe('SMOOTHSTEP')
+    const frames = screen.getByLabelText<HTMLInputElement>('Transition duration (editing frames)', { exact: false })
+    expect(frames.value).toBe('12')
+    fireEvent.change(frames, { target: { value: '18' } })
+    expect(screen.getByLabelText<HTMLInputElement>('Push duration (seconds)').value).toBe('3/4')
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockResolvedValue({ batchDigest: HASH_C, steps: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'Preview push' }))
+    await screen.findByRole('button', { name: 'Confirm push' })
+    expect(preview.mock.calls[0][2].operations[0]).toMatchObject({
+      definitionId: 'timeline.transition.horizontal-push.create', version: '1.0', target: { clipId: 'clip-0' },
+      parameters: { duration: '3/4', direction: 'RIGHT', curve: 'SMOOTHSTEP' },
+    })
+  })
+
+  it('does not submit a direct edit when the catalog is unavailable', async () => {
+    vi.mocked(transitionCatalog.loadVideoTransitionCatalog).mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue(sampleCatalog)
+    renderBranchWorkspace('main', '7', true, head, false, true)
+    fireEvent.click(await screen.findByRole('button', { name: /clip-0 to clip-1 at 7/ }))
+    expect((await screen.findByRole<HTMLButtonElement>('button', { name: 'Preview dissolve' })).disabled).toBe(true)
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload transition catalog' }))
+    await screen.findByLabelText('Video transition')
   })
 })
 

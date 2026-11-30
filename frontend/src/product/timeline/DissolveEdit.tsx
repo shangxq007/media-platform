@@ -3,8 +3,10 @@ import chapterEntryTemplate from '../../../scripts/chapter-entry.template.json'
 import type { SemanticBatch, SemanticStep } from '../../contracts/semantic-batch.generated'
 import { Button } from '../../components/design-system'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
-import { cutTrackLabel, sharedTransitionCuts, isVerticalPushDirection, isVerticalWipeDirection, type ProjectedTrack, type ProjectedTransition, type WipeDirection, type PushDirection, type SharedTransitionCut, type WipeCurve } from './timeline-projection'
-import { add, compare, formatRational as exact, parseRational } from './trim'
+import { cutTrackLabel, sharedTransitionCuts, type ProjectedTrack, type ProjectedTransition, type SharedTransitionCut } from './timeline-projection'
+import type { VideoTransitionDefinition } from '../../api/app/transition-catalog'
+import { controlId, describeIncomingHandle, isPush, isWipe, planCatalogTransition, savedVideoDefinition, transitionValueLabel } from './transition-catalog-edit'
+import { add, formatRational as exact, parseRational, rational } from './trim'
 import type { TransitionDurationEdit } from './TransitionDurationHandle'
 import type { LocatedCutSuggestion } from './cut-suggestions'
 import { readCutRoleBinding } from './template-cut-binding'
@@ -29,40 +31,14 @@ interface TransitionClipboard {
   onPasteAccepted: ConfirmedEditProps['onAccepted']
 }
 
-const transitionNames: Readonly<Record<string, string>> = {
-  'video.cross-dissolve': 'Cross-dissolve',
-  'video.wipe-left-to-right': 'Left-to-right wipe',
-  'video.horizontal-wipe': 'Horizontal wipe',
-  'video.vertical-wipe': 'Vertical wipe',
-  'video.wipe-easing': 'Wipe with easing',
-  'video.horizontal-push': 'Horizontal push',
-  'video.vertical-push': 'Vertical push',
-}
+const emptyCatalog: readonly VideoTransitionDefinition[] = []
+const label = (key: string) => transitionValueLabel[key] ?? key
 
-const videoKinds = {
-  dissolve: 'Cross-dissolve', wipe: 'Horizontal wipe', 'vertical-wipe': 'Vertical wipe',
-  push: 'Horizontal push', 'vertical-push': 'Vertical push',
-} as const
-type VideoKind = keyof typeof videoKinds
-
-const directionLabels: Record<WipeDirection, string> = {
-  LEFT_TO_RIGHT: 'Left to right',
-  RIGHT_TO_LEFT: 'Right to left',
-  TOP_TO_BOTTOM: 'Top to bottom',
-  BOTTOM_TO_TOP: 'Bottom to top',
-}
-const directionSummary: Record<WipeDirection, string> = {
-  LEFT_TO_RIGHT: 'Left-to-right wipe', RIGHT_TO_LEFT: 'Right-to-left wipe',
-  TOP_TO_BOTTOM: 'Top-to-bottom wipe', BOTTOM_TO_TOP: 'Bottom-to-top wipe',
-}
-const pushLabels: Record<PushDirection, string> = { LEFT: 'Push left', RIGHT: 'Push right', UP: 'Push up', DOWN: 'Push down' }
-
-function copiedSettings(saved: ProjectedTransition): string {
-  const name = transitionNames[saved.definitionId ?? ''] ?? 'Saved transition'
-  return [name, saved.pushDirection && pushLabels[saved.pushDirection],
-    saved.wipeDirection && directionLabels[saved.wipeDirection],
-    saved.wipeCurve && (saved.wipeCurve === 'SMOOTHSTEP' ? 'Ease in/out' : 'Linear'),
-    exact(saved.duration) + ' s'].filter(Boolean).join(' · ')
+function copiedSettings(saved: ProjectedTransition, definitions: readonly VideoTransitionDefinition[]): string {
+  const direction = saved.pushDirection ?? saved.wipeDirection
+  return [savedVideoDefinition(definitions, saved)?.transition.label ?? saved.definitionId ?? 'Saved transition',
+    direction && label(direction),
+    saved.wipeCurve && label(saved.wipeCurve), exact(saved.duration) + ' s'].filter(Boolean).join(' · ')
 }
 
 function videoDestinationLabel(cut: SharedTransitionCut, saved: ProjectedTransition | undefined) {
@@ -70,13 +46,17 @@ function videoDestinationLabel(cut: SharedTransitionCut, saved: ProjectedTransit
     + ' · ' + cut.left.clipId + ' → ' + cut.right.clipId + ' at ' + exact(cut.time) + ' s'
 }
 
-function videoRemovalLabel(cut: SharedTransitionCut, saved: ProjectedTransition) {
+function videoRemovalLabel(cut: SharedTransitionCut, saved: ProjectedTransition, catalog: readonly VideoTransitionDefinition[]) {
   return cutTrackLabel(cut) + ' · ' + cut.left.clipId + ' → ' + cut.right.clipId + ' at ' + exact(cut.time)
-    + ' s · ' + transitionNames[saved.definitionId ?? ''] + ' · ' + saved.transitionId
+    + ' s · ' + savedVideoDefinition(catalog, saved)?.transition.label + ' · ' + saved.transitionId
 }
 
-export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, durationEdit, clipboard, onBatchRemoveAccepted, onTemplateAccepted, suggestion, onSuggestionAccepted, audio = false, ...props }: ConfirmedEditProps & {
+export function DissolveEdit({ tracks, transitions, catalog = emptyCatalog, catalogFailed, reloadCatalog, editingFps = 24, onPreview, cutSelection, durationEdit, clipboard, onBatchRemoveAccepted, onTemplateAccepted, suggestion, onSuggestionAccepted, audio = false, ...props }: ConfirmedEditProps & {
   audio?: boolean
+  catalog?: readonly VideoTransitionDefinition[]
+  catalogFailed?: boolean
+  reloadCatalog?: () => void
+  editingFps?: number
   tracks: readonly ProjectedTrack[]
   cutSelection?: TransitionCutSelection
   clipboard?: TransitionClipboard
@@ -95,7 +75,7 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
   const saved = cut && transitions.find(t => t.outgoingClipId === cut.left.clipId && t.incomingClipId === cut.right.clipId && t.outgoingHandle && Boolean(t.audioCrossfade) === audio)
   const scope = JSON.stringify([props.head?.revisionId, props.head?.contentHash, selection, cut && exact(cut.time), saved?.transitionId])
   const [chapterScope, setChapterScope] = useState<string | null>(null)
-  const [choice, setChoice] = useState<{ scope: string; kind: VideoKind } | null>(null)
+  const [choice, setChoice] = useState<{ scope: string; definitionId: string } | null>(null)
   const [paste, setPaste] = useState<{ scope: string; recipe: CopiedVideoTransition } | null>(null)
   const clipboardSource = clipboard?.copied
   const pasteScope = JSON.stringify([props.head?.revisionId, props.head?.contentHash, clipboardSource?.sourceCut])
@@ -108,7 +88,7 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
   const removable = onBatchRemoveAccepted ? tracks.filter(t => t.type === 'VIDEO').flatMap(track => {
     const clips = new Map(track.clips.map(clip => [clip.clipId, clip]))
     return transitions.flatMap(saved => {
-      if (saved.audioCrossfade || !Object.prototype.hasOwnProperty.call(transitionNames, saved.definitionId ?? '')) return []
+      if (saved.audioCrossfade || !recipeFromSaved(saved)) return []
       const left = clips.get(saved.outgoingClipId)
       const right = clips.get(saved.incomingClipId)
       if (!left || !right) return []
@@ -131,8 +111,7 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
     })
   }
   const dragged = durationEdit?.transitionId === saved?.transitionId ? durationEdit?.draftDuration : null
-  const savedKind: VideoKind = isVerticalPushDirection(saved?.pushDirection) ? 'vertical-push' : saved?.pushDirection ? 'push'
-    : isVerticalWipeDirection(saved?.wipeDirection) ? 'vertical-wipe' : saved?.wipeDirection ? 'wipe' : 'dissolve'
+  const savedDefinition = saved && savedVideoDefinition(catalog, saved)
   const chapter = !dragged && onTemplateAccepted && cut && props.head && props.tenant && chapterScope === scope
     ? readCutRoleBinding(chapterEntryTemplate, {
       tenantId: props.tenant, projectId: props.head.projectId,
@@ -142,7 +121,7 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
   const suggested = suggestion?.cutKey === cut?.key && suggestion && onSuggestionAccepted && !dragged ? suggestion : null
   const boundRecipe = suggested?.claim ?? chapter
   const recipeSettings = boundRecipe && [
-    transitionNames[boundRecipe.recipe.definitionId],
+    catalog.find(row => row.definitionId === boundRecipe.recipe.definitionId)?.transition.label ?? boundRecipe.recipe.definitionId,
     'direction' in boundRecipe.recipe && boundRecipe.recipe.direction,
     'curve' in boundRecipe.recipe && boundRecipe.recipe.curve,
     boundRecipe.recipe.duration + ' s',
@@ -152,29 +131,44 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
   const clipboardRecipe = clipboardSource && recipeFromSaved(clipboardSource.transition)
   const canPaste = !!(cut && clipboardSource && clipboardSource.sourceCut !== cut.key
     && clipboardRecipe)
-  const editKind = !dragged && choice?.scope === scope ? choice.kind : savedKind
-  const replacing = !audio && !!saved && editKind !== savedKind
-  const editing = replacing ? undefined : saved
-  const vertical = !audio && editKind === 'vertical-wipe'
-  const verticalPush = !audio && editKind === 'vertical-push'
-  const push = !audio && (editKind === 'push' || verticalPush)
-  const wipe = !audio && (editKind === 'wipe' || vertical)
-  const [input, setInput] = useState<{scope: string; duration: string; remove: boolean; direction: WipeDirection; pushDirection: PushDirection; curve: WipeCurve} | null>(null)
+  const selected = !dragged && choice?.scope === scope
+    ? catalog.find(row => row.definitionId === choice.definitionId)
+    : saved ? savedDefinition : catalog[0]
+  const editing = saved && (audio || selected === savedDefinition) ? saved : undefined
+  const push = isPush(selected)
+  const wipe = isWipe(selected)
+  const [input, setInput] = useState<{ scope: string; duration: string; remove: boolean; direction?: string; curve?: string } | null>(null)
   useLayoutEffect(() => { if (dragged) { setInput(null); setChoice(null); setPaste(null); setBatchSelection(null); setChapterScope(null) } }, [dragged])
   const discardDrag = dragged ? () => durationEdit?.propose(null) : undefined
   const manual = (value: NonNullable<typeof input>) => { discardDrag?.(); setInput(value) }
-  const value = dragged ? exact(dragged) : input?.scope === scope ? input.duration : saved ? exact(saved.duration) : '1/1'
-  const direction = input?.scope === scope ? input.direction : editing?.wipeDirection ?? (vertical ? 'TOP_TO_BOTTOM' : 'LEFT_TO_RIGHT')
-  const pushDirection = input?.scope === scope ? input.pushDirection : editing?.pushDirection ?? (verticalPush ? 'UP' : 'LEFT')
-  const curve = input?.scope === scope ? input.curve : editing?.wipeCurve ?? 'LINEAR'
-  const easing = wipe && (curve !== 'LINEAR' || editing?.wipeCurve !== undefined)
-  const remove = !!editing && input?.scope === scope && input.remove
-  const duration = remove && saved ? saved.duration : parseRational(value)
+  const activeInput = !dragged && input?.scope === scope ? input : null
+  const selectedContract = selected?.transition
+  const value = dragged ? exact(dragged) : activeInput?.duration ?? (saved ? exact(saved.duration) : selectedContract?.defaults.duration ?? '1/1')
+  const direction = activeInput?.direction ?? editing?.pushDirection ?? editing?.wipeDirection
+    ?? selectedContract?.defaults.direction ?? selectedContract?.fixedParameters.direction
+  const curve = activeInput?.curve ?? editing?.wipeCurve ?? selectedContract?.defaults.curve ?? selectedContract?.fixedParameters.curve
+  // Preserve the existing curve shortcut on directional wipes. Selecting a different curve
+  // is an explicit replacement with the registered easing definition, not an incompatible update.
+  const easing = wipe && direction && selectedContract?.fixedParameters.curve
+    && selectedContract.create.parameters.direction
+    ? catalog.find(row => isWipe(row) && row.transition.create.parameters.curve?.allowedValues?.length
+      && row.transition.create.parameters.direction?.allowedValues?.includes(direction))
+    : undefined
+  const destination = easing && curve !== selectedContract?.fixedParameters.curve ? easing : selected
+  const replacing = !audio && !!savedDefinition && !!destination && destination !== savedDefinition
+  const removing = !!editing && !replacing && !!activeInput?.remove
+  const duration = removing && saved ? saved.duration : parseRational(value)
+  const frames = duration && duration.numerator * BigInt(editingFps) % duration.denominator === 0n
+    ? String(duration.numerator * BigInt(editingFps) / duration.denominator) : ''
+  const setDuration = (duration: string) => manual({ scope, duration, remove: false, direction, curve })
+  const setParameter = (key: 'direction' | 'curve', next: string) =>
+    manual({ scope, duration: value, remove: false, direction, curve, [key]: next })
+  const actualSettings = cut && destination && (!saved || savedDefinition) && duration && duration.numerator > 0n
   return <ConfirmedClipEdit {...props} confirmLabel={suggested ? 'Accept cut suggestion' : undefined}
     edit={suggested ? 'cut suggestion' : chapter ? 'chapter-entry transition' : removeBatch ? 'transition removal' : pasteBatch ? 'transition batch' : pasted ? 'pasted transition' : replacing ? 'transition replacement' : audio ? 'audio crossfade' : push ? 'push' : wipe ? 'wipe' : 'dissolve'} onPreview={onPreview}
     onAccepted={suggested && onSuggestionAccepted ? onSuggestionAccepted : chapter && onTemplateAccepted ? onTemplateAccepted : removeBatch ? onBatchRemoveAccepted : (pasted || pasteBatch) && clipboard ? clipboard.onPasteAccepted : props.onAccepted}
     onDiscardDraft={boundRecipe || batchMode ? undefined : pasted ? () => setPaste(null) : discardDrag}
-    inputIdentity={JSON.stringify([scope, saved?.transitionId, value, remove, editKind, direction, pushDirection, curve, Boolean(dragged), pasted?.transitionId, pasted?.definitionId, batchMode,
+    inputIdentity={JSON.stringify([scope, saved?.transitionId, value, removing, destination?.definitionId, destination?.format, direction, curve, Boolean(dragged), pasted?.transitionId, pasted?.definitionId, batchMode,
       pasteBatch ? pasteScope : null, selectedDestinations.map(({ cut, saved }) => [cut.key, saved?.transitionId]),
       removeBatch ? removalScope : null, selectedRemovals.map(({ cut, saved }) => [cut.key, saved.transitionId]), chapter, suggested])}
     draft={boundRecipe && cut ? () => ({
@@ -186,7 +180,7 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
       ],
     }) : removeBatch ? selectedRemovals.length > 0 ? () => {
       const [first, ...rest] = selectedRemovals.map(({ saved }) => deleteSavedTransition(saved))
-      return { steps: [first, ...rest], ranges: selectedRemovals.map(({ cut, saved }) => 'Remove · ' + videoRemovalLabel(cut, saved)) }
+      return { steps: [first, ...rest], ranges: selectedRemovals.map(({ cut, saved }) => 'Remove · ' + videoRemovalLabel(cut, saved, catalog)) }
     } : null : pasteBatch ? selectedDestinations.length > 0 && clipboardRecipe ? () => ({
       steps: planVideoTransitionBatch(tracks, transitions, clipboardRecipe,
         selectedDestinations.map(({ cut }) => bindTransitionCut(cut)), () => crypto.randomUUID()),
@@ -194,48 +188,28 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
     }) : null : cut && pasted ? () => {
       const ranges = [
         cutTrackLabel(cut) + ' · ' + cut.left.clipId + ' → ' + cut.right.clipId + ' at ' + exact(cut.time) + ' s',
-        (saved ? 'Replace with ' : 'Create ') + copiedSettings(pasted),
+        (saved ? 'Replace with ' : 'Create ') + copiedSettings(pasted, catalog),
       ]
       return { steps: planVideoTransitionBatch(tracks, transitions, recipeFromSaved(pasted)!,
         [bindTransitionCut(cut)], () => crypto.randomUUID()), ranges }
-    } : cut && duration && duration.numerator > 0n ? () => {
+    } : cut && duration && duration.numerator > 0n && (audio || actualSettings) ? () => {
+      const timing = exact(duration)
+      const ranges = [cut.left.clipId + ' → ' + cut.right.clipId + ' · cut ' + exact(cut.time) + ' s',
+        (removing ? 'Remove ' : '') + ((push || wipe) ? destination?.transition.label : 'Blend') + ' [' + exact(cut.time)
+          + ', ' + exact(add(cut.time, duration)) + ') s · duration ' + timing + ' s'
+          + (direction ? ' · ' + label(direction) : '') + ((push || wipe) && curve ? ' · ' + label(curve) : ''),
+        ...(!audio ? ['Availability · Validated by Preview for this cut and revision.'] : [])]
+      if (!audio && destination) return {
+        steps: planCatalogTransition(destination, cut, { duration: timing, direction, curve },
+          saved && savedDefinition ? { saved, definition: savedDefinition } : undefined, removing, () => crypto.randomUUID()),
+        ranges,
+      }
       const id = saved?.transitionId ?? crypto.randomUUID()
-      const step: SemanticStep = remove
-        ? deleteSavedTransition(saved!)
-        : push && isVerticalPushDirection(pushDirection) ? editing
-          ? { definitionId: 'timeline.transition.vertical-push.update', target: { transitionId: id },
-            parameters: { curve, direction: pushDirection, duration: exact(duration) } }
-          : { definitionId: 'timeline.transition.vertical-push.create', target: { clipId: cut.left.clipId },
-            parameters: { curve, direction: pushDirection, duration: exact(duration), transitionId: id, incomingClipId: cut.right.clipId } }
-        : push && !isVerticalPushDirection(pushDirection) ? editing
-          ? { definitionId: 'timeline.transition.horizontal-push.update', target: { transitionId: id },
-            parameters: { curve, direction: pushDirection, duration: exact(duration) } }
-          : { definitionId: 'timeline.transition.horizontal-push.create', target: { clipId: cut.left.clipId },
-            parameters: { curve, direction: pushDirection, duration: exact(duration), transitionId: id, incomingClipId: cut.right.clipId } }
-        : easing ? editing
-          ? { definitionId: 'timeline.transition.wipe-easing.update', target: { transitionId: id },
-            parameters: { curve, ...(direction === editing.wipeDirection ? {} : { direction }),
-              ...(compare(editing.duration, duration) === 0 ? {} : { duration: exact(duration) }) } }
-          : { definitionId: 'timeline.transition.wipe-easing.create', target: { clipId: cut.left.clipId },
-            parameters: { curve, direction, transitionId: id, incomingClipId: cut.right.clipId, duration: exact(duration) } }
-        : wipe && isVerticalWipeDirection(direction) ? editing
-          ? { definitionId: 'timeline.transition.vertical-wipe.update', target: { transitionId: id },
-            parameters: { direction, ...(compare(editing.duration, duration) === 0 ? {} : { duration: exact(duration) }) } }
-          : { definitionId: 'timeline.transition.vertical-wipe.create', target: { clipId: cut.left.clipId },
-            parameters: { direction, transitionId: id, incomingClipId: cut.right.clipId, duration: exact(duration) } }
-        : wipe && editing?.definitionId === 'video.wipe-left-to-right' && direction === 'LEFT_TO_RIGHT'
-          ? { definitionId: 'timeline.transition.wipe-left-to-right.update', target: { transitionId: id }, parameters: { duration: exact(duration) } }
-        : wipe && !isVerticalWipeDirection(direction) ? editing
-          ? { definitionId: 'timeline.transition.horizontal-wipe.update', target: { transitionId: id },
-            parameters: { direction, ...(compare(editing.duration, duration) === 0 ? {} : { duration: exact(duration) }) } }
-          : { definitionId: 'timeline.transition.horizontal-wipe.create', target: { clipId: cut.left.clipId },
-            parameters: { direction, transitionId: id, incomingClipId: cut.right.clipId, duration: exact(duration) } }
-        : editing ? { definitionId: audio ? 'timeline.transition.audio-crossfade.update' : 'timeline.transition.cross-dissolve.update', target: { transitionId: id }, parameters: { duration: exact(duration) } }
-        : { definitionId: audio ? 'timeline.transition.audio-crossfade.create' : 'timeline.transition.cross-dissolve.create', target: { clipId: cut.left.clipId },
-          parameters: { transitionId: id, incomingClipId: cut.right.clipId, duration: exact(duration) } }
-      const ranges = [cut.left.clipId + ' → ' + cut.right.clipId + ' · cut ' + exact(cut.left.end) + ' s',
-        (remove ? 'Remove ' : '') + (push ? pushLabels[pushDirection] : wipe ? directionSummary[direction] : 'Blend') + ' [' + exact(cut.left.end) + ', ' + exact(add(cut.left.end, duration)) + ') s · duration ' + exact(duration) + ' s' + ((wipe || push) && curve === 'SMOOTHSTEP' ? ' · Ease in/out' : '')]
-      return replacing && saved ? { steps: [deleteSavedTransition(saved), step], ranges } : { step, ranges }
+      const step: SemanticStep = removing && saved ? deleteSavedTransition(saved)
+        : saved ? { definitionId: 'timeline.transition.audio-crossfade.update', target: { transitionId: id }, parameters: { duration: timing } }
+        : { definitionId: 'timeline.transition.audio-crossfade.create', target: { clipId: cut.left.clipId },
+          parameters: { transitionId: id, incomingClipId: cut.right.clipId, duration: timing } }
+      return { step, ranges }
     } : null}>
     <label>{audio ? 'Shared audio cut' : 'Shared video cut'} <select aria-label={audio ? 'Shared audio cut' : 'Shared video cut'}
       value={cut?.key ?? ''} disabled={cutSelection?.locked}
@@ -244,11 +218,11 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
         else { selectLocal(e.target.value); setInput(null); setChoice(null) }
       }}>
       <option value="">Choose a cut</option>{cuts.map(c => <option key={c.key} value={c.key}>
-        {c.left.clipId} → {c.right.clipId} at {exact(c.time)} s</option>)}
+        {cutTrackLabel(c)} · {c.left.clipId} → {c.right.clipId} at {exact(c.time)} s</option>)}
     </select></label>
     {!audio && cut && <p role="status" className="ff-nle-cut-detail">
       {cutTrackLabel(cut)} · {cut.left.clipId} → {cut.right.clipId} at {exact(cut.time)} s
-      {saved ? ` · ${transitionNames[saved.definitionId ?? ''] ?? 'Saved transition'}` : ' · Hard cut'}
+      {saved ? ` · ${savedVideoDefinition(catalog, saved)?.transition.label ?? 'Saved transition'}` : ' · Hard cut'}
     </p>}
     {audio && cut && (cut.left.audioFades?.fadeOut.numerator || cut.right.audioFades?.fadeIn.numerator)
       ? <p role="status">Remove the outgoing fade-out or incoming fade-in before using an audio crossfade.</p> : null}
@@ -268,7 +242,7 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
       <p>{recipeSettings}</p>
       <Button type="button" onClick={() => setChapterScope(null)}>Clear role binding</Button>
     </div>}
-    {!boundRecipe && clipboardSource && <p role="status">Copied transition · {copiedSettings(clipboardSource.transition)}</p>}
+    {!boundRecipe && clipboardSource && <p role="status">Copied transition · {copiedSettings(clipboardSource.transition, catalog)}</p>}
     {!boundRecipe && !batchMode && canCopy && cut && saved && <Button type="button" onClick={() => clipboard?.copy({ sourceCut: cut.key, transition: saved })}>Copy saved transition</Button>}
     {!boundRecipe && !batchMode && canPaste && clipboardSource && !pasted && <Button type="button" onClick={() => {
       discardDrag?.(); setPaste({ scope, recipe: clipboardSource })
@@ -284,7 +258,7 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
       <ul>{removable.map(({ cut, saved }) => <li key={saved.transitionId}>
         <label><input type="checkbox" checked={batchKeys.includes(saved.transitionId)}
           onChange={event => toggleBatchCut(saved.transitionId, event.currentTarget.checked)} />
-          {videoRemovalLabel(cut, saved)}</label>
+          {videoRemovalLabel(cut, saved, catalog)}</label>
       </li>)}</ul>
       <Button type="button" onClick={() => setBatchSelection(null)}>Exit batch removal</Button>
     </div>}
@@ -299,49 +273,60 @@ export function DissolveEdit({ tracks, transitions, onPreview, cutSelection, dur
       <Button type="button" onClick={() => setBatchSelection(null)}>Exit batch paste</Button>
     </div>}
     {!boundRecipe && !batchMode && pasted && <div>
-      <p>{saved ? 'Replace the selected transition' : 'Create a transition at the selected cut'} · {copiedSettings(pasted)}. The timeline is unchanged until confirmation.</p>
+      <p>{saved ? 'Replace the selected transition' : 'Create a transition at the selected cut'} · {copiedSettings(pasted, catalog)}. The timeline is unchanged until confirmation.</p>
       <Button type="button" onClick={() => setPaste(null)}>Discard copied settings</Button>
     </div>}
     {!boundRecipe && !batchMode && !pasted && <>
-    {!audio && cut && <label>Video transition <select aria-label="Video transition" value={editKind}
-      disabled={remove} onChange={e => {
-        const next = e.target.value
-        if (!Object.prototype.hasOwnProperty.call(videoKinds, next)) return
-        discardDrag?.(); setChoice({ scope, kind: next as VideoKind }); setInput(null)
-      }}>
-      {Object.entries(videoKinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-    </select></label>}
-    {replacing && <p>Replace with {videoKinds[editKind]}. The saved transition is unchanged until confirmation.</p>}
-    {cut && wipe && <label>Wipe direction <select aria-label="Wipe direction" value={direction} disabled={remove}
-      style={{ colorScheme: 'dark' }}
-      onChange={e => {
-        const selected = e.target.value
-        if (isVerticalWipeDirection(selected) || selected === 'LEFT_TO_RIGHT' || selected === 'RIGHT_TO_LEFT') {
-          manual({ scope, duration: value, remove: false, direction: selected, pushDirection, curve })
-        }
-      }}>
-      {(vertical ? ['TOP_TO_BOTTOM', 'BOTTOM_TO_TOP'] as const : ['LEFT_TO_RIGHT', 'RIGHT_TO_LEFT'] as const)
-        .map(key => <option key={key} value={key}>{directionLabels[key]}</option>)}
-    </select></label>}
-    {cut && push && <label>Push direction <select aria-label="Push direction" value={pushDirection} disabled={remove} style={{ colorScheme: 'dark' }}
-      onChange={e => {
-        const next = e.target.value
-        if ((verticalPush && isVerticalPushDirection(next)) || (!verticalPush && (next === 'LEFT' || next === 'RIGHT'))) {
-          manual({ scope, duration: value, remove: false, direction, curve, pushDirection: next })
-        }
-      }}>
-      {(verticalPush ? ['UP', 'DOWN'] as const : ['LEFT', 'RIGHT'] as const).map(key => <option key={key} value={key}>{pushLabels[key]}</option>)}
-    </select></label>}
-    {cut && (wipe || push) && <label>{push ? 'Push curve' : 'Wipe curve'} <select aria-label={push ? 'Push curve' : 'Wipe curve'} value={curve} disabled={remove}
-      style={{ colorScheme: 'dark' }}
-      onChange={e => manual({ scope, duration: value, remove: false, direction, pushDirection,
-        curve: e.target.value === 'SMOOTHSTEP' ? 'SMOOTHSTEP' : 'LINEAR' })}>
-      <option value="LINEAR">Linear</option><option value="SMOOTHSTEP">Ease in/out</option>
-    </select></label>}
-    {cut && <label>{audio ? 'Crossfade duration (seconds)' : push ? 'Push duration (seconds)' : wipe ? 'Wipe duration (seconds)' : 'Dissolve duration (seconds)'} <input value={value} disabled={remove}
-      onChange={e => manual({ scope, duration: e.target.value, remove: false, direction, pushDirection, curve })} /></label>}
-    {editing && <label><input type="checkbox" checked={remove}
-      onChange={e => manual({ scope, duration: value, remove: e.target.checked, direction, pushDirection, curve })} />{audio ? 'Remove saved crossfade' : push ? 'Remove saved push' : wipe ? 'Remove saved wipe' : 'Remove saved dissolve'}</label>}
+    {!audio && cut && <>
+      {catalogFailed ? <p role="alert">Transition catalog unavailable. <Button type="button" onClick={reloadCatalog}>Reload transition catalog</Button></p>
+        : !catalog.length ? <p role="status">Loading transition catalog…</p>
+        : <label>Video transition <select aria-label="Video transition" value={selected ? controlId(selected.definitionId) : ''}
+          disabled={removing || (!!saved && !savedDefinition)} onChange={e => {
+            const next = catalog.find(row => controlId(row.definitionId) === e.target.value)
+            if (next) { discardDrag?.(); setChoice({ scope, definitionId: next.definitionId }); setInput(null) }
+          }}>
+          {!selected && <option value="">Saved definition unavailable</option>}
+          {catalog.map(row => <option key={row.definitionId} value={controlId(row.definitionId)}>{row.transition.label}</option>)}
+        </select></label>}
+      {saved && <p>Saved definition · {saved.definitionId} v{saved.definitionVersion} · {exact(saved.duration)} s</p>}
+      {replacing && <p>Replace with {destination?.transition.label}. The saved transition is unchanged until confirmation.</p>}
+      {selectedContract?.create.parameters.direction && <label>{push ? 'Push direction' : 'Wipe direction'}
+        <select aria-label={push ? 'Push direction' : 'Wipe direction'} value={direction} disabled={removing}
+          style={{ colorScheme: 'dark' }} onChange={e => setParameter('direction', e.target.value)}>
+          {selectedContract.create.parameters.direction.allowedValues?.map(key => <option key={key} value={key}>{label(key)}</option>)}
+        </select></label>}
+      {(selectedContract?.create.parameters.curve ?? easing?.transition.create.parameters.curve)?.allowedValues && <label>{push ? 'Push curve' : 'Wipe curve'}
+        <select aria-label={push ? 'Push curve' : 'Wipe curve'} value={curve} disabled={removing}
+          style={{ colorScheme: 'dark' }} onChange={e => setParameter('curve', e.target.value)}>
+          {(selectedContract?.create.parameters.curve ?? easing?.transition.create.parameters.curve)?.allowedValues?.map(
+            key => <option key={key} value={key}>{label(key)}</option>)}
+        </select></label>}
+    </>}
+    {cut && (audio || selected) && <label>{audio ? 'Crossfade duration (seconds)' : push ? 'Push duration (seconds)' : wipe ? 'Wipe duration (seconds)' : 'Dissolve duration (seconds)'} <input value={value} disabled={removing}
+      onChange={e => setDuration(e.target.value)} /></label>}
+    {!audio && cut && selected && <label>Transition duration (editing frames) <input
+      aria-label="Transition duration (editing frames)" inputMode="numeric" value={frames} disabled={removing} aria-describedby="cut-editing-frame-rate"
+      onChange={e => setDuration(/^\d+$/.test(e.target.value) ? exact(rational(BigInt(e.target.value), BigInt(editingFps))) : '')} />
+      <small id="cut-editing-frame-rate">At {editingFps} fps. Use seconds to keep a fractional frame exact.</small>
+    </label>}
+    {editing && !replacing && <label><input type="checkbox" checked={removing}
+      onChange={e => manual({ scope, duration: value, remove: e.target.checked, direction, curve })} />{audio ? 'Remove saved crossfade' : push ? 'Remove saved push' : wipe ? 'Remove saved wipe' : 'Remove saved dissolve'}</label>}
+    {!audio && cut && destination && <section aria-label="Transition catalog for selected cut">
+      <p>Proposed definition · {destination.transition.label} · {destination.definitionId} v{destination.format}</p>
+      {!removing && duration && duration.numerator > 0n && <p>Cut availability · {describeIncomingHandle(cut, duration)}. Preview verifies the outgoing source handle and final availability.</p>}
+      <details>
+        <summary>Transition catalog · {catalog.length} registered video types</summary>
+        <ul>{catalog.map(row => <li key={row.definitionId}>
+          <strong>{row.transition.label}</strong> · <code>{row.definitionId} v{row.format}</code>
+          <ul>{Object.entries(row.transition.create.parameters).filter(([name]) => name !== 'transitionId' && name !== 'incomingClipId').map(([name, field]) =>
+            <li key={name}>{name}{field.allowedValues?.length ? ' · ' + field.allowedValues.map(label).join(' / ') : ''}
+              {row.transition.defaults[name] && ' · default ' + label(row.transition.defaults[name])}</li>)}
+            {Object.entries(row.transition.fixedParameters).map(([name, fixed]) => <li key={name}>{name} · fixed {label(fixed)}</li>)}
+          </ul>
+        </li>)}</ul>
+        <ul>{destination.transition.constraints.map(text => <li key={text}>{text}</li>)}</ul>
+      </details>
+    </section>}
     </>}
   </ConfirmedClipEdit>
 }

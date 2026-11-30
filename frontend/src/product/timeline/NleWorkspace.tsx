@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query'
+import { loadVideoTransitionCatalog } from '../../api/app/transition-catalog'
 import { DEFAULT_COMPOSITION_ASPECT, type CompositionAspectRatio } from '../../contracts/app/composition-aspect'
 import { ReplaceVoiceoverEdit } from './ReplaceVoiceoverEdit'
 import { useEffect, useId, useMemo, useReducer, useRef, useState, type ChangeEvent } from 'react'
@@ -239,6 +241,12 @@ export function NleWorkspace({
   const [clipWriteLocked, setClipWriteLocked] = useState(false)
   const [restoreDraft, setRestoreDraft] = useState(false)
   const defaultBranch = editingBranch === 'main'
+  const transitionCatalog = useQuery({
+    queryKey: ['video-transition-catalog', project.workspaceId, project.tenantId, project.projectId],
+    queryFn: ({ signal }) => loadVideoTransitionCatalog(project.tenantId!, project.projectId, signal),
+    enabled: defaultBranch && !!project.tenantId,
+    staleTime: Infinity,
+  })
   const reviewKey = JSON.stringify(['revision-comparison', project.tenantId, project.projectId])
   const [reviewing, setReviewing] = useState(() => !!onSwitchBranch && readRevisionComparison(reviewKey).open)
   const [linkHash, setLinkHash] = useState(() => window.location.hash)
@@ -938,7 +946,9 @@ export function NleWorkspace({
               videoCutSelection={videoCutSelection} transitionDurationEdit={cutSelectionLocked ? undefined : durationEdit}
               cutInspector={videoCutSelection && <div id={cutInspectorId} data-cut-inspector>
                 <DissolveEdit transitions={transitions} durationEdit={durationEdit} key={JSON.stringify([cutScope, selectedVideoCut])}
-                  cutSelection={videoCutSelection}
+                  cutSelection={videoCutSelection} editingFps={editingFps}
+                  catalog={transitionCatalog.data} catalogFailed={transitionCatalog.isError}
+                  reloadCatalog={() => void transitionCatalog.refetch()}
                   clipboard={{ copied: transitionCopy?.scope === cutScope ? transitionCopy.recipe : null,
                     copy: recipe => setTransitionCopy({ scope: cutScope, recipe }),
                     onPasteAccepted: (base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'transition paste') }}

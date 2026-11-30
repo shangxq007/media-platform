@@ -80,6 +80,7 @@ export function isVerticalWipeDirection(value: unknown): value is VerticalWipeDi
 
 export interface ProjectedTransition {
   readonly definitionId?: string
+  readonly definitionVersion?: string
   readonly outgoingHandle?: boolean
   readonly audioCrossfade?: true
   readonly pushDirection?: PushDirection
@@ -563,7 +564,7 @@ export function projectTimeline(document: unknown): TimelineProjection {
       throw new Error('Unsupported Timeline transition')
     }
     incoming.add(incomingClipId)
-    return { definitionId, transitionId, outgoingClipId, incomingClipId, duration, ...(outgoingHandle ? { outgoingHandle } : {}),
+    return { definitionId, definitionVersion: t.transitionDefinitionVersion, transitionId, outgoingClipId, incomingClipId, duration, ...(outgoingHandle ? { outgoingHandle } : {}),
       ...(audioCrossfade ? { audioCrossfade: true as const } : {}),
       ...(pushDirection ? { pushDirection } : {}), ...(wipeDirection ? { wipeDirection } : {}), ...(wipeCurve ? { wipeCurve } : {}) }
   })
