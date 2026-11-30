@@ -64,20 +64,6 @@ public final class OperationPlanner {
 
     public OperationPlan plan(
             OperationInstance instance, String hydratedBaseRevisionId, TimelineDocument base) {
-        return plan(instance, hydratedBaseRevisionId, base, (com.example.platform.timeline.canonical.CompositionAspectRatio) null);
-    }
-
-    /** Only the application path with verified still-photo source facts supplies an aspect. */
-    public OperationPlan planStillPhotoPlacement(OperationInstance instance, String hydratedBaseRevisionId,
-            TimelineDocument base, com.example.platform.timeline.canonical.CompositionAspectRatio photoAspect) {
-        if (!(instance.parameters() instanceof OperationParameters.AddMediaClipParameters)) {
-            throw new PlanException(PlanErrorCode.INVALID_PLAN, "Still photo placement requires an add-media-clip operation");
-        }
-        return plan(instance, hydratedBaseRevisionId, base, java.util.Objects.requireNonNull(photoAspect));
-    }
-
-    private OperationPlan plan(OperationInstance instance, String hydratedBaseRevisionId, TimelineDocument base,
-            com.example.platform.timeline.canonical.CompositionAspectRatio photoAspect) {
         if (!instance.baseRevisionId().equals(hydratedBaseRevisionId)) {
             throw new PlanException(PlanErrorCode.STALE_BASE_REVISION,
                     "instance base " + instance.baseRevisionId()
@@ -92,7 +78,7 @@ public final class OperationPlanner {
             case "timeline.clip.roll" -> planRollCut(instance, base, changes);
             case "timeline.clip.paste" -> planPasteClips(instance, base, changes, false);
             case "timeline.clip.ripple-insert" -> planPasteClips(instance, base, changes, true);
-            case "timeline.media-clip.add" -> planAddMediaClip(instance, base, changes, photoAspect);
+            case "timeline.media-clip.add" -> planAddMediaClip(instance, base, changes);
             case "timeline.move" -> planMove(instance, base, changes);
             case "timeline.clip.relocate" -> planRelocate(instance, base, changes);
             case "timeline.composition.aspect.set" -> planCompositionAspect(instance, base, changes);
@@ -346,8 +332,7 @@ public final class OperationPlanner {
     }
 
     private TimelineDocument planAddMediaClip(
-            OperationInstance instance, TimelineDocument base, List<PlannedChange> changes,
-            com.example.platform.timeline.canonical.CompositionAspectRatio photoAspect) {
+            OperationInstance instance, TimelineDocument base, List<PlannedChange> changes) {
         if (!(instance.target() instanceof OperationTarget.TimelineTarget)) {
             throw new PlanException(PlanErrorCode.INVALID_PLAN,
                     "ADD_MEDIA_CLIP requires Timeline target");
@@ -369,19 +354,6 @@ public final class OperationPlanner {
                 parameters.clipId().value(), parameters.trackId(), parameters.placement(),
                 binding.sourceRange(), parameters.temporalMapping(), binding);
         TimelineClip added = TimelineClip.fromSemanticClip(semanticClip);
-        if (photoAspect != null) {
-            var canvas = base.getMetadata().effectiveCompositionAspectRatio();
-            double widthRelativeToCanvas = (double) photoAspect.numerator() * canvas.denominator()
-                    / ((double) photoAspect.denominator() * canvas.numerator());
-            int unit = VideoTransform.UNIT;
-            int x = (int) Math.max(1, Math.round(unit * Math.min(1, widthRelativeToCanvas)));
-            int y = (int) Math.max(1, Math.round(unit * Math.min(1, 1 / widthRelativeToCanvas)));
-            var fit = new VideoTransform((unit - x) / 2, (unit - y) / 2, x, y, 0, 0, unit, 0, unit, unit);
-            added = new TimelineClip(added.getClipId().value(), added.getMediaAssetId(), added.getMediaStreamId(),
-                    added.getArtifactId(), added.getContentDigest(), added.getStartTime(), added.getEndTime(),
-                    added.getTrimStart(), added.getTrimEnd(), added.getSourceKind(), added.getTemporalMapping(),
-                    added.getEffects(), fit);
-        }
 
         boolean found = false;
         List<TimelineTrack> tracks = new ArrayList<>();

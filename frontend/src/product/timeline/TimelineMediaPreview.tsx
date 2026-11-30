@@ -704,7 +704,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
         const videosReady = videoClips.map(async clip => {
           const blob = blobs['get'](clip.artifactId)!
           const stream = verifiedSources.get(clip.artifactId)?.streams.find(item => item.streamId === clip.mediaStreamId)
-          if (stream?.stillImage) {
+          if (stream?.stillImageAspect) {
             if (blob.type !== 'image/jpeg') throw new Error('Still-photo content did not match the verified JPEG pin.')
             const photo = await createImageBitmap(blob, { imageOrientation: 'none' })
             if (signal.aborted) { photo.close(); return }

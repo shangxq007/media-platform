@@ -251,7 +251,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                         "Select the single supported audio stream from an authorized source version in this project");
             }
         }
-        var photoAspect = validateSource(instance, batch, currentCandidate, projectId);
+        validateSource(instance, batch, currentCandidate, projectId);
         final OperationPlan plan;
         try {
             if (instance.parameters() instanceof OperationParameters.RestoreRevisionParameters restore) {
@@ -269,8 +269,6 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 var span = SubtitleTextEditSpan.between(namedCue.styledText().content().value(), set.text());
                 plan = planner.planNamedSubtitleText(instance, currentCandidate, namedCue,
                         TextRange.of(span.prefix(), span.suffixStart()));
-            } else if (photoAspect != null) {
-                plan = planner.planStillPhotoPlacement(instance, batch.baseRevisionId(), currentCandidate, photoAspect);
             } else {
                 plan = planner.plan(instance, batch.baseRevisionId(), currentCandidate, fonts);
             }
@@ -867,7 +865,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
         }
     }
 
-    private com.example.platform.timeline.canonical.CompositionAspectRatio validateSource(OperationInstance instance, OperationBatchRequest batch,
+    private void validateSource(OperationInstance instance, OperationBatchRequest batch,
                                 TimelineDocument currentCandidate, String projectId) {
         if (instance.parameters() instanceof OperationParameters.CompositionAspectParameters aspect && aspect.input() != null) {
             var pin = aspect.input();
@@ -886,7 +884,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             }
         }
         if (!(instance.parameters() instanceof OperationParameters.AddMediaClipParameters add)) {
-            return null;
+            return;
         }
         TimelineTrack track = currentCandidate.getTracks().stream()
                 .filter(candidate -> candidate.trackId().equals(add.trackId()))
@@ -899,9 +897,6 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
                     "source reference invalid: " + String.join("; ", validation.violations()));
         }
-        var source = add.sourceBinding();
-        return StillPhotoSource.aspect(sourceFacts, batch.target().tenantId(), projectId,
-                source.artifactId(), source.contentDigest(), source.mediaStreamId().value()).orElse(null);
     }
 
     private static TimelineClipId explicitClip(OperationRequest operation) {
@@ -932,10 +927,11 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 .filter(track -> track.type() == com.example.platform.timeline.canonical.TrackType.VIDEO)
                 .flatMap(track -> track.clips().stream()).filter(clip -> id.equals(clip.getClipId()))
                 .filter(clip -> "MEDIA_STREAM".equals(clip.getSourceKind()))
-                .anyMatch(clip -> StillPhotoSource.aspect(sourceFacts, batch.target().tenantId(), batch.target().projectId(),
+                .anyMatch(clip -> sourceFacts.find(batch.target().tenantId(), batch.target().projectId(),
                         new com.example.platform.shared.identity.ArtifactId(clip.getArtifactId()),
-                        com.example.platform.shared.digest.ContentDigest.sha256(clip.getContentDigest()),
-                        clip.getMediaStreamId()).isPresent());
+                        com.example.platform.shared.digest.ContentDigest.sha256(clip.getContentDigest()))
+                        .stream().flatMap(facts -> facts.streams().stream())
+                        .anyMatch(stream -> stream.stillImage() && stream.streamId().equals(clip.getMediaStreamId())));
     }
 
     private static String targetIdentity(OperationTarget target) {

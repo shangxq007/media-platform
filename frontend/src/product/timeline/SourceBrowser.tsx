@@ -53,7 +53,7 @@ export function SourceBrowser({ tenantId, project, onSelect, existingAudioOnly =
     {message && <p role={uploadFailed ? 'alert' : 'status'}>{message}</p>}
     {choices.length === 0 ? <p>No accepted source media in this project.</p> : <ul>{choices.map(source =>
       <li key={source.artifactId}><button type="button" aria-pressed={selected === source.artifactId} onClick={() => { setSelected(source.artifactId); onSelect(source) }}>
-        {source.name} · {source.streams.map(stream => stream.stillImage ? "Still JPEG" : stream.kind).join(', ')} · {source.duration} · {source.byteLength} bytes
+        {source.name} · {source.streams.map(stream => stream.stillImageAspect ? "Still JPEG" : stream.kind).join(', ')} · {source.duration} · {source.byteLength} bytes
       </button><small> Artifact {source.artifactId}</small></li>)}</ul>}
   </section>
 }

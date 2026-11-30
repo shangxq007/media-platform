@@ -6,7 +6,7 @@ import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
 
 type Direction = 'Undo' | 'Redo'
 const editKinds = ['trim', 'ripple delete', 'ripple insert', 'roll', 'slip', 'slide', 'opacity', 'position', 'scale', 'gain',
-  'audio fades', 'subtitle', 'dissolve', 'wipe', 'push', 'audio crossfade', 'replace voiceover', 'transition replacement', 'transition duration', 'transition paste', 'transition removal', 'chapter-entry transition', 'cut suggestion', 'photo framing'] as const
+  'audio fades', 'subtitle', 'dissolve', 'wipe', 'push', 'audio crossfade', 'replace voiceover', 'transition replacement', 'transition duration', 'transition paste', 'transition removal', 'chapter-entry transition', 'cut suggestion', 'photo framing', 'photo placement'] as const
 type EditKind = typeof editKinds[number]
 interface History {
   scope: string

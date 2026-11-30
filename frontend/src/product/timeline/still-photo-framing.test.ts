@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_COMPOSITION_ASPECT as canvas } from '../../contracts/app/composition-aspect'
-import { initialPhotoFrame, photoFrames, photoMotion, solvePhotoFrame } from './still-photo-framing'
+import { initialPhotoFrame, photoFrames, photoMotion, photoPlacement, solvePhotoFrame } from './still-photo-framing'
 import { formatRational, parseRational } from './trim'
 import { IDENTITY_VIDEO_TRANSFORM, type ProjectedClip } from './timeline-projection'
 
@@ -25,6 +25,15 @@ describe('still-photo framing', () => {
     expect(t.opacity).toBe(0.6)
     expect(photoFrames({ ...clip, end: parseRational('49/24')! }, 24)).toBeNull()
     expect(photoFrames({ ...clip, end: parseRational('97/24')! }, 24)?.map(formatRational)).toEqual(['2/1', '4/1'])
+  })
+
+  it('fits the native aspect as an ordinary authored transform in the placement batch', () => {
+    const [add, fit] = photoPlacement({ clipId: 'photo', trackId: 'video', artifactId: 'art', mediaAssetId: 'art',
+      mediaStreamId: 'art:s0', contentDigest: 'a'.repeat(64), sourceStart: '0/1', sourceEnd: '4/1',
+      timelineStart: '2/1', timelineEnd: '6/1', rateNumerator: 1, rateDenominator: 1 }, '640:427', canvas)
+    expect(add.definitionId).toBe('timeline.media-clip.add')
+    expect(fit).toMatchObject({ definitionId: 'timeline.clip.transform.set', target: { clipId: 'photo' },
+      parameters: { scaleXMicros: 1000000, scaleYMicros: 889583, positionXMicros: 0, positionYMicros: 55208 } })
   })
 
   it('resolves a point in the authored crop and preserves the existing rotated wide placement', () => {

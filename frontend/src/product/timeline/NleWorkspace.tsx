@@ -41,7 +41,8 @@ import type { TransitionDurationEdit } from './TransitionDurationHandle'
 import { NleRenderPanel } from './NleRenderPanel'
 import { TimelineMediaPreview, type PreviewTransport } from './TimelineMediaPreview'
 import { StillPhotoFraming } from './StillPhotoFraming'
-import type { FramingMotion } from './still-photo-framing'
+import { ConfirmedClipEdit } from './ConfirmedClipEdit'
+import { photoPlacement, type FramingMotion } from './still-photo-framing'
 import { RevisionComparison, frameCommentFromHash, readRevisionComparison, saveRevisionComparison } from './RevisionComparison'
 import { timelineCommentSource, type SavedFrameComment } from '../timeline-review/api'
 import { CutSuggestionReview } from './CutSuggestionReview'
@@ -339,8 +340,12 @@ export function NleWorkspace({
 
   const [state, dispatch] = useReducer(timelineEditorReducer, initialTimelineEditorState)
   const [fields, setFields] = useState<ManualFields>(emptyFields)
+  const [photoSource, setPhotoSource] = useState<{ tenant: string | null; project: string; artifact: string; stream: string; digest: string; aspect: string } | null>(null)
+  const fitPhoto = photoSource && photoSource.tenant === project.tenantId && photoSource.project === project.projectId
+    && photoSource.artifact === fields.artifactId && photoSource.stream === fields.mediaStreamId
+    && photoSource.digest === fields.contentDigest && photoSource
   const [loading, setLoading] = useState(true)
-  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'multi-move'
+  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'multi-move'
   const issuedCommand = useRef<EditorCommand | null>(null)
   const [commandOwner, setCommandOwner] = useState<EditorCommand | null>(null)
   const [selectionPending, setSelectionPending] = useState(false)
@@ -492,7 +497,7 @@ export function NleWorkspace({
     const ownReadback = (issuedCommand.current === 'restore' && reason === 'RESTORE_READBACK')
       || (issuedCommand.current === 'trim' && reason === 'CLIP_READBACK')
       || (issuedCommand.current === 'trim-history' && reason === 'TRIM_HISTORY_READBACK')
-      || ((issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover') && reason === 'RANGE_READBACK')
+      || ((issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'photo placement' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover') && reason === 'RANGE_READBACK')
       || (issuedCommand.current === 'paste' && reason === 'PASTE_READBACK')
       || (issuedCommand.current === 'multi-move' && reason === 'MULTI_MOVE_READBACK')
     const authoritativeTransitionOwned = (issuedCommand.current !== null && !ownReadback) || applyInFlight.current
@@ -996,10 +1001,12 @@ export function NleWorkspace({
             const selectedTrack = tracks.find(track => track.trackId === state.presentation.selectedTrackId)
             const selectedStream = source.streams.find(item => item.kind === selectedTrack?.type)
             const stream = selectedStream ?? source.streams.find(item => item.kind === 'VIDEO') ?? source.streams[0]
-            const duration = stream.stillImage ? { numerator: 4n, denominator: 1n }
+            const duration = stream.stillImageAspect ? { numerator: 4n, denominator: 1n }
               : parseRational(stream.duration) ?? { numerator: 0n, denominator: 1n }
             const start = parseRational(appendStart) ?? { numerator: 0n, denominator: 1n }
             const preferred = selectedStream ? selectedTrack : tracks.find(track => track.type === stream.kind)
+            setPhotoSource(stream.stillImageAspect ? { tenant: project.tenantId, project: project.projectId, artifact: source.artifactId, stream: stream.streamId,
+              digest: source.contentDigest, aspect: stream.stillImageAspect } : null)
             setFields({ trackId: preferred?.trackId ?? '', clipId: `clip-${crypto.randomUUID()}`,
               mediaAssetId: source.mediaAssetId, mediaStreamId: stream.streamId, artifactId: source.artifactId,
               contentDigest: source.contentDigest, sourceStart: '0', sourceEnd: formatRational(duration),
@@ -1008,7 +1015,7 @@ export function NleWorkspace({
             setStableCommandId(null); setConfirmed(false); dispatch({ type: 'ROLLBACK_DRAFT' })
           }} />
           {!project.tenantId ? <div className="ff-operation-notice ff-operation-notice--danger" role="alert"><strong>TENANT CONTEXT UNAVAILABLE</strong><p>The authenticated Workspace projection did not supply a tenant. Preview and apply remain disabled.</p></div> : null}
-          <form onSubmit={event => { event.preventDefault(); void preview() }}>
+          <form onSubmit={event => { event.preventDefault(); if (!fitPhoto) void preview() }}>
             <fieldset disabled={commandOwner !== null || !state.server.head || !project.tenantId
               || state.phase.kind === 'PendingPreview' || state.phase.kind === 'PendingApply'}>
               <legend>Canonical source and placement pins</legend>
@@ -1017,10 +1024,28 @@ export function NleWorkspace({
               <datalist id="nle-track-options">{tracks.map(track =>
                 <option key={track.trackId} value={track.trackId}>{track.name} · {track.type}</option>)}</datalist>
               {formError ? <p className="ff-form-error" role="alert">{formError}</p> : null}
-              <div className="ff-operation-actions"><Button type="submit" variant="primary">Preview operation</Button><Button type="button" onClick={() => { setFields(emptyFields); setStableCommandId(null); setConfirmed(false); dispatch({ type: 'ROLLBACK_DRAFT' }) }}>Discard draft</Button></div>
+              <div className="ff-operation-actions">{!fitPhoto && <Button type="submit" variant="primary">Preview operation</Button>}<Button type="button" onClick={() => { setFields(emptyFields); setStableCommandId(null); setConfirmed(false); dispatch({ type: 'ROLLBACK_DRAFT' }) }}>Discard draft</Button></div>
             </fieldset>
           </form>
-          {state.draft.preview && state.draft.command ? <section className="ff-operation-preview" aria-label="Server operation preview">
+          {fitPhoto && <ConfirmedClipEdit edit="photo placement"
+            head={editingHead} tenant={project.tenantId}
+            disabled={loading || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
+            access={commandAccess('photo placement')} readback={() => loadHead('RANGE_READBACK')}
+            inputIdentity={JSON.stringify([fields, aspectRatio, fitPhoto.aspect])}
+            draft={() => {
+              if (!editingHead) throw new Error('Saved timeline required.')
+              const { baseRevisionId: _base, baseContentHash: _hash, ...parameters } = buildDraft(fields, editingHead)
+              if (!tracks.some(track => track.type === 'VIDEO' && track.trackId === parameters.trackId)) {
+                throw new Error('Choose a video track for the photo.')
+              }
+              return { steps: photoPlacement(parameters, fitPhoto.aspect, aspectRatio),
+                ranges: ['Place ' + parameters.clipId + ' at ' + parameters.timelineStart + ' – ' + parameters.timelineEnd
+                  + ' s and fit the original photo to the output canvas.'] }
+            }}
+            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'photo placement')}>
+            <p>The original JPEG will be fitted to the output canvas at its native proportions.</p>
+          </ConfirmedClipEdit>}
+          {!fitPhoto && state.draft.preview && state.draft.command ? <section className="ff-operation-preview" aria-label="Server operation preview">
             <h3>Server preview</h3>
             <section aria-label="Frontend-known canonical operation metadata">
               <h4>Frontend-known canonical operation metadata</h4>

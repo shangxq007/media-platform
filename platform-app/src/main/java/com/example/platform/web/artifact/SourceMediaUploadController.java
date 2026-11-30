@@ -175,7 +175,8 @@ public class SourceMediaUploadController {
                 placement.committedDigest().canonicalValue(), placement.committedLength(),
                 acceptedFacts.duration().toString(), acceptedFacts.streams().stream()
                         .map(stream -> new SourceStream(stream.streamId(), stream.kind().name(),
-                                stream.duration().toString(), stream.stillImage())).toList());
+                                stream.duration().toString(), stream.stillImage(),
+                                stream.stillImage() ? stream.displayAspectRatio() : null)).toList());
     }
 
     @GetMapping
@@ -186,7 +187,8 @@ public class SourceMediaUploadController {
                 .map(item -> new UploadResult(item.artifactId().value(), item.artifactId().value(), item.name(),
                         item.digest().canonicalValue(), item.byteLength(), item.facts().duration().toString(),
                         item.facts().streams().stream().map(stream -> new SourceStream(stream.streamId(),
-                                stream.kind().name(), stream.duration().toString(), stream.stillImage())).toList()))
+                                stream.kind().name(), stream.duration().toString(), stream.stillImage(),
+                                stream.stillImage() ? stream.displayAspectRatio() : null)).toList()))
                 .toList();
     }
 
@@ -220,5 +222,7 @@ public class SourceMediaUploadController {
                                String duration, List<SourceStream> streams) {}
     public record SourceStream(String streamId, String kind, String duration,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-            boolean stillImage) {}
+            boolean stillImage,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            String stillImageAspect) {}
 }

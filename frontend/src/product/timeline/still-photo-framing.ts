@@ -77,3 +77,20 @@ export function photoMotion(
       parameters: { keys: scale.map(k => ({ ...k, time: formatRational(k.time) })) } },
   ] }
 }
+
+type PhotoPlacement = Extract<SemanticStep, { definitionId: 'timeline.media-clip.add' }>['parameters']
+
+/** Initial fit is a normal authored transform, not a new renderer or clip type. */
+export function photoPlacement(parameters: PhotoPlacement, sourceAspect: string, canvas: CompositionAspectRatio):
+  [SemanticStep, SemanticStep] {
+  const [width, height] = sourceAspect.split(':').map(Number)
+  const relative = width / height / plane(canvas)
+  const scaleXMicros = Math.max(1, Math.round(unit * Math.min(1, relative)))
+  const scaleYMicros = Math.max(1, Math.round(unit * Math.min(1, 1 / relative)))
+  return [{ definitionId: 'timeline.media-clip.add', parameters },
+    { definitionId: 'timeline.clip.transform.set', target: { clipId: parameters.clipId },
+      parameters: { format: 'composition-transform-micro-v1',
+        positionXMicros: Math.floor((unit - scaleXMicros) / 2), positionYMicros: Math.floor((unit - scaleYMicros) / 2),
+        scaleXMicros, scaleYMicros, rotationMicroDegrees: 0, cropLeftMicros: 0, cropRightMicros: unit,
+        cropTopMicros: 0, cropBottomMicros: unit, opacityMicros: unit } }]
+}
