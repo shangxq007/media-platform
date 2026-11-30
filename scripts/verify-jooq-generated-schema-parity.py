@@ -4,7 +4,7 @@
 CANONICAL_SCHEMA_DEFINES_GENERATED_SCHEMA_EXPECTATION_V1:
 
 * expected identities come only from complete
-  ``CREATE TABLE [IF NOT EXISTS] name (...) ;`` declarations in the canonical
+  ``CREATE TABLE [IF NOT EXISTS] [schema.]name (...) ;`` declarations in the canonical
   migration; the consolidated canonical schema declares final table names
   directly, and any unrecognized ``CREATE ... TABLE`` form fails closed;
 * generated table identities come from the no-argument table constructors'
@@ -210,7 +210,7 @@ def _is_word(token: SqlToken, expected: str) -> bool:
     return token.kind == "WORD" and token.value.casefold() == expected
 
 
-def _parse_create_table_statement(tokens: Sequence[SqlToken], terminated: bool) -> str:
+def _parse_create_table_statement(tokens: Sequence[SqlToken], terminated: bool) -> tuple[str, str]:
     start = tokens[0].offset
     if not terminated:
         raise _sql_error("CREATE TABLE declaration is not semicolon-terminated", start)
@@ -232,6 +232,11 @@ def _parse_create_table_statement(tokens: Sequence[SqlToken], terminated: bool) 
         raise _sql_error("invalid unquoted table identifier", name.offset)
     identity = name.value.casefold() if name.kind == "WORD" else name.value
     body_index = name_index + 1
+    schema = "public"
+    if body_index + 1 < len(tokens) and tokens[body_index].kind == ".":
+        schema = identity
+        identity = _sql_identifier(tokens[body_index + 1], "CREATE TABLE name")
+        body_index += 2
     if body_index >= len(tokens) or tokens[body_index].kind != "(":
         raise _sql_error(
             "CREATE TABLE identifier must be followed by '('",
@@ -254,7 +259,7 @@ def _parse_create_table_statement(tokens: Sequence[SqlToken], terminated: bool) 
         raise _sql_error("CREATE TABLE has no matching closing ')'", start)
     if closing_index != len(tokens) - 1:
         raise _sql_error("tokens after CREATE TABLE closing ')' are not recognized", tokens[closing_index + 1].offset)
-    return identity
+    return schema, identity
 
 
 def _sql_statements(sql: str) -> list[tuple[list[SqlToken], bool]]:
@@ -272,17 +277,17 @@ def _sql_statements(sql: str) -> list[tuple[list[SqlToken], bool]]:
     return statements
 
 
-def parse_canonical_table_identities(sql: str) -> list[str]:
+def _parse_canonical_table_declarations(sql: str) -> list[tuple[str, str]]:
     """Parse the canonical migration's bounded CREATE TABLE grammar.
 
     The consolidated canonical schema declares final table names directly; it
     contains no ``ALTER TABLE ... RENAME TO`` sequence. A statement that starts
     with ``CREATE`` and mentions ``TABLE`` but is not a complete
-    ``CREATE TABLE [IF NOT EXISTS] name (...) ;`` declaration fails closed.
+    ``CREATE TABLE [IF NOT EXISTS] [schema.]name (...) ;`` declaration fails closed.
     """
     statements = _sql_statements(sql)
 
-    declared: list[str] = []
+    declared: list[tuple[str, str]] = []
     for tokens, terminated in statements:
         create_positions = [
             index
@@ -302,8 +307,12 @@ def parse_canonical_table_identities(sql: str) -> list[str]:
                 tokens[0].offset,
             )
 
-    _reject_duplicates_or_empty("CANONICAL_TABLE", declared)
+    _reject_duplicates_or_empty("CANONICAL_TABLE", [name for _, name in declared])
     return declared
+
+
+def parse_canonical_table_identities(sql: str) -> list[str]:
+    return [name for _, name in _parse_canonical_table_declarations(sql)]
 
 
 def _sql_identifier(token: SqlToken, context: str) -> str:
@@ -410,7 +419,7 @@ def parse_canonical_owner_unique_keys(
         contains_table = any(_is_word(token, "table") for token in tokens)
         if not contains_table:
             continue
-        table_name = _parse_create_table_statement(tokens, terminated)
+        _, table_name = _parse_create_table_statement(tokens, terminated)
         depth = 0
         for index, token in enumerate(tokens):
             if token.kind == "(":
@@ -758,7 +767,7 @@ def verify_identity_parity(
 
 
 def final_table_schemas(sql: str) -> dict[str, str]:
-    owners = dict.fromkeys(parse_canonical_table_identities(sql), "public")
+    owners = {name: schema for schema, name in _parse_canonical_table_declarations(sql)}
     for tokens, terminated in _sql_statements(sql):
         words = [token.value.lower() for token in tokens]
         if words[:2] != ["alter", "table"] or words[-3:-1] != ["set", "schema"]:

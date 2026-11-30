@@ -3,6 +3,7 @@ import { Button } from '../../components/design-system'
 import { generateCutSuggestions } from './cut-suggestion-generation'
 import { readShotLabels, shotLabelsPacket, SHOT_LABELS_SCHEMA, type ShotLabel } from './shot-labels'
 import { ShotLabelEditor } from './ShotLabelEditor'
+import { useProjectShotLabels } from './useProjectShotLabels'
 import type { CanonicalHeadReference } from './gateways'
 import { CUT_SUGGESTIONS_SCHEMA, readCutSuggestions, suggestionPinIssue, type CutSuggestion } from './cut-suggestions'
 import type { TimelineProjection } from './timeline-projection'
@@ -27,10 +28,11 @@ function downloadJson(name: string, value: unknown) {
   }
 }
 
-export function CutSuggestionReview({ head, timeline, disabled, snapshotRejected, onReloadSnapshot, onLocate, onClear }: {
-  head: CanonicalHeadReference | null
+export function CutSuggestionReview({ head, timeline, disabled, historical = false, snapshotRejected, onReloadSnapshot, onLocate, onClear }: {
+  head: Pick<CanonicalHeadReference, 'projectId' | 'revisionId' | 'contentHash'> | null
   timeline: TimelineProjection | null
   disabled: boolean
+  historical?: boolean
   snapshotRejected: boolean
   onReloadSnapshot: () => void
   onLocate: (suggestion: CutSuggestion) => void
@@ -55,6 +57,11 @@ export function CutSuggestionReview({ head, timeline, disabled, snapshotRejected
   const pinIssue = selected ? suggestionPinIssue(selected, head) : null
   const isSkipped = !!selected && skipped.has(selected.id)
   const visibleResult = generated && generated.timeline === timeline ? generated.result : null
+  const persistence = useProjectShotLabels(pin, draftScope, timeline, labels, next => {
+    reset()
+    clearFile()
+    setDraft({ scope: draftScope, labels: next })
+  })
 
   useLayoutEffect(() => {
     setGenerating(false)
@@ -98,7 +105,8 @@ export function CutSuggestionReview({ head, timeline, disabled, snapshotRejected
   }
 
   function setLabel(key: string, label: ShotLabel | null) {
-    if (!pin || !timeline || disabled) return
+    if (!pin || !timeline || disabled || historical) return
+    persistence.invalidateLoad()
     const next = new Map(labels)
     if (label === null) next.delete(key)
     else next.set(key, label)
@@ -115,6 +123,7 @@ export function CutSuggestionReview({ head, timeline, disabled, snapshotRejected
 
   async function readObservations(generateAfter: boolean) {
     if (!pin || !timeline || !observationFile || disabled) return
+    persistence.invalidateLoad()
     reset()
     const visit = generation.current
     setGenerating(true)
@@ -122,6 +131,7 @@ export function CutSuggestionReview({ head, timeline, disabled, snapshotRejected
       const raw = await observationFile.text()
       if (visit !== generation.current) return
       const next = readShotLabels(JSON.parse(raw), pin, timeline)
+      persistence.invalidateLoad()
       setDraft({ scope: draftScope, labels: next })
       clearFile()
       if (generateAfter) showSuggestions(pin, timeline, next)
@@ -146,6 +156,7 @@ export function CutSuggestionReview({ head, timeline, disabled, snapshotRejected
     <Button type="button" aria-expanded={open} disabled={disabled} onClick={() => {
       if (open) {
         onClear()
+        persistence.invalidateLoad()
         generation.current += 1
         setGenerating(false)
         clearFile()
@@ -154,11 +165,26 @@ export function CutSuggestionReview({ head, timeline, disabled, snapshotRejected
     }}>{open ? 'Close cut suggestions' : 'Review cut suggestions'}</Button>
     {open && <>
       <p>Author shot labels or import a {SHOT_LABELS_SCHEMA} file for the current saved revision.</p>
-      {pin && timeline && <ShotLabelEditor key={draftScope} timeline={timeline} labels={labels} disabled={disabled}
+      {pin && timeline && <ShotLabelEditor key={draftScope} timeline={timeline} labels={labels} disabled={disabled} readOnly={historical}
         onChange={setLabel} onDownload={() => downloadJson('shot-labels.json', shotLabelsPacket(pin, timeline, labels))} />}
+      {pin && timeline && <section aria-label="Saved project shot labels">
+        <p role="status">{persistence.dirty ? 'Unsaved shot label changes'
+          : persistence.version ? 'Saved shot labels · version ' + persistence.version
+            : 'No unsaved shot label changes'}</p>
+        <Button type="button" disabled={disabled || persistence.loading || persistence.saving || persistence.retry}
+          onClick={() => void persistence.load()}>Load saved shot labels</Button>
+        {!historical && <Button type="button" disabled={disabled || persistence.loading || persistence.saving || persistence.conflict
+          || (!persistence.retry && !persistence.dirty)} onClick={() => void persistence.save()}>
+          {persistence.retry ? 'Retry shot label save' : 'Save shot labels'}
+        </Button>}
+        <Button type="button" disabled={disabled || persistence.saving || persistence.retry || (!persistence.dirty && !persistence.conflict)}
+          onClick={persistence.discard}>Discard shot label draft</Button>
+        {persistence.loading && <p role="status">Loading saved shot labels…</p>}
+        {persistence.message && <p role={persistence.message.error ? 'alert' : 'status'}>{persistence.message.text}</p>}
+      </section>}
       <div className="ff-nle-clip-controls">
         <label>Shot labels file <input ref={fileInput} type="file" accept=".json,application/json" disabled={disabled || !pin || !timeline}
-          onChange={e => { reset(); setObservationFile(e.currentTarget.files?.[0] ?? null) }} /></label>
+          onChange={e => { persistence.invalidateLoad(); reset(); setObservationFile(e.currentTarget.files?.[0] ?? null) }} /></label>
         <Button type="button" disabled={disabled || generating || !pin || !timeline || !observationFile}
           onClick={() => void readObservations(false)}>Import shot labels</Button>
         <Button type="button" disabled={disabled || generating || !pin || !timeline}
@@ -200,7 +226,7 @@ export function CutSuggestionReview({ head, timeline, disabled, snapshotRejected
         <p>{recipeLabel(selected.transition)}</p>
         {pinIssue && <p role="status">{pinIssue}</p>}
         {isSkipped && <p role="status">Skipped in this editor.</p>}
-        <Button type="button" disabled={disabled || !timeline || isSkipped || !!pinIssue} onClick={() => {
+        <Button type="button" disabled={disabled || historical || !timeline || isSkipped || !!pinIssue} onClick={() => {
           setIssue('')
           try { onLocate(selected) }
           catch (error) { setIssue(error instanceof Error ? error.message : 'Cut unavailable.') }

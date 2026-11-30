@@ -194,8 +194,8 @@ class H7V2CanonicalOwnershipInvariantTest extends PostgresTestContainerSupport {
     }
 
     @Test
-    @DisplayName("REAL_CANONICAL_V1_POSTGRES_TESTING=PASS (server major 18, exact classpath Flyway V1)")
-    void postgresqlServerMajorIs18AndOnlyExactClasspathFlywayV1IsApplied() {
+    @DisplayName("REAL_CANONICAL_V1_POSTGRES_TESTING=PASS (server major 18, exact classpath Flyway inventory)")
+    void postgresqlServerMajorIs18AndExactClasspathFlywayInventoryIsApplied() {
         Integer serverMajor = jdbc.queryForObject(
                 "select current_setting('server_version_num')::integer / 10000", Integer.class);
         assertEquals(18, serverMajor, "H7 V2 matrix requires PostgreSQL server major 18");
@@ -203,7 +203,8 @@ class H7V2CanonicalOwnershipInvariantTest extends PostgresTestContainerSupport {
         var applied = Arrays.stream(flyway.info().applied())
                 .filter(info -> info.getVersion() != null)
                 .toList();
-        assertEquals(2, applied.size(), "canonical V1 and domain V2");
+        assertEquals(3, applied.size(), "canonical V1, domain V2 and revision shot labels V3");
+        assertEquals("V3__revision_shot_labels.sql", applied.get(2).getScript());
         assertEquals("V2__domain_schemas.sql", applied.get(1).getScript());
         assertEquals("1", applied.get(0).getVersion().getVersion());
         assertEquals("V1__baseline.sql", applied.get(0).getScript());

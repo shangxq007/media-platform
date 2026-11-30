@@ -59,6 +59,7 @@ import {
   applyCommandId,
   artifactId,
   clipId,
+  contentHash,
   exactMediaTime,
   mediaAssetId,
   mediaStreamId,
@@ -766,6 +767,37 @@ export function NleWorkspace({
   const selectedRevision = editingHead ? state.server.selected?.revision.id : undefined
   const historyRevision = selectedRevision && selectedRevision !== editingHead?.revisionId ? selectedRevision : undefined
   const viewedRevision = historyRevision ?? editingHead?.revisionId
+  const historicalLabelScope = historyRevision
+    ? JSON.stringify([project.workspaceId, project.tenantId, project.projectId, historyRevision, projectionReload]) : null
+  const [historicalLabels, setHistoricalLabels] = useState<{
+    scope: string
+    head: Pick<CanonicalHeadReference, 'projectId' | 'revisionId' | 'contentHash'>
+    timeline: ReturnType<typeof projectSnapshotJson> | null
+  } | null>(null)
+  const [historicalLabelsError, setHistoricalLabelsError] = useState<string | null>(null)
+  const historicalLabelView = historicalLabelScope && historicalLabels?.scope === historicalLabelScope ? historicalLabels : null
+  useEffect(() => {
+    if (!historyRevision || !historicalLabelScope) return
+    const visit = new AbortController()
+    void (async () => {
+      try {
+        const [canonical, snapshot] = await Promise.all([
+          FormalRenderAPI.revision(project.projectId, historyRevision, visit.signal),
+          FormalRenderAPI.snapshot(project.projectId, historyRevision, visit.signal),
+        ])
+        const matches = await verifySavedSnapshotContent(snapshot.canonicalTimelineJson, canonical.contentHash)
+        if (visit.signal.aborted) return
+        const head = { projectId: projectId(project.projectId), revisionId: historyRevision, contentHash: contentHash(canonical.contentHash) }
+        setHistoricalLabelsError(null)
+        setHistoricalLabels({ scope: historicalLabelScope, head,
+          timeline: matches ? projectSnapshotJson(snapshot.canonicalTimelineJson) : null })
+      } catch {
+        if (!visit.signal.aborted) setHistoricalLabelsError(historicalLabelScope)
+      }
+    })()
+    return () => visit.abort()
+  }, [historicalLabelScope])
+
   const cutSelectionLocked = revisionSelectionLocked || selectionPending || loading || applyInFlight.current
   function selectVideoCut(key: string) {
     // Preview does not own the write lock. An Apply or exact retry retains its original cut.
@@ -864,10 +896,13 @@ export function NleWorkspace({
           <TimelineMediaPreview suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
         </Panel>
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
-          {videoCutSelection && <CutSuggestionReview key={'suggestions:' + cutScope}
-            head={editingHead} disabled={cutSelectionLocked}
-            timeline={verifiedSuggestionProjection?.timeline ?? null}
-            snapshotRejected={suggestionSnapshotRejected} onReloadSnapshot={() => void loadHead()}
+          {(videoCutSelection || historyRevision) && <CutSuggestionReview key={'suggestions:' + cutScope + ':' + (historyRevision ?? '')}
+            historical={!!historyRevision} head={historyRevision ? historicalLabelView?.head ?? null : editingHead}
+            disabled={cutSelectionLocked}
+            timeline={historyRevision ? historicalLabelView?.timeline ?? null : verifiedSuggestionProjection?.timeline ?? null}
+            snapshotRejected={historyRevision ? (!historicalLabelView?.timeline && (historicalLabelView !== null || historicalLabelsError === historicalLabelScope))
+              : suggestionSnapshotRejected}
+            onReloadSnapshot={() => historyRevision ? setProjectionReload(previous => previous + 1) : void loadHead()}
             onClear={() => setLocatedSuggestion(null)}
             onLocate={suggestion => {
               setLocatedSuggestion(null)

@@ -60,7 +60,7 @@ export function readCutSuggestions(value: unknown): CutSuggestion[] {
   })
 }
 
-export function suggestionPinIssue(suggestion: Pick<CutSuggestion, 'projectId' | 'baseRevisionId' | 'baseContentHash'>, head: CanonicalHeadReference | null): string | null {
+export function suggestionPinIssue(suggestion: Pick<CutSuggestion, 'projectId' | 'baseRevisionId' | 'baseContentHash'>, head: Pick<CanonicalHeadReference, 'projectId' | 'revisionId' | 'contentHash'> | null): string | null {
   if (!head) return 'Load the current editing revision to locate this suggestion.'
   if (suggestion.projectId !== head.projectId) return 'Suggestion belongs to another project.'
   if (suggestion.baseRevisionId !== head.revisionId || suggestion.baseContentHash !== head.contentHash) {

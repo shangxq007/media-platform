@@ -60,6 +60,9 @@ class UserWorkflowDefinitionV1SchemaMigrationTest extends PostgresTestContainerS
                 assertTrue(rs.next(), "domain relocation must be applied");
                 assertEquals("2", rs.getString("version"));
                 assertEquals("V2__domain_schemas.sql", rs.getString("script"));
+                assertTrue(rs.next(), "revision shot labels must be installed");
+                assertEquals("3", rs.getString("version"));
+                assertEquals("V3__revision_shot_labels.sql", rs.getString("script"));
                 assertFalse(rs.next(), "unexpected migration");
             }
         }

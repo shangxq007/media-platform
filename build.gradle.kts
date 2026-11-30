@@ -1560,8 +1560,8 @@ tasks.register("verifyGcr2ArtifactAuthority") {
 
         // ── 8. Owner-adopted single greenfield V1 baseline ──
         val migrationDir = file("platform-app/src/main/resources/db/migration")
-        val migrations = migrationDir.listFiles { f -> f.name.endsWith(".sql") } ?: emptyArray()
-        require(migrations.map { it.name }.toSet() == setOf("V1__baseline.sql", "V2__domain_schemas.sql")) {
+        val migrations = migrationDir.listFiles { f -> f.name.startsWith("V") && f.name.endsWith(".sql") } ?: emptyArray()
+        require(migrations.map { it.name }.toSet() == setOf("V1__baseline.sql", "V2__domain_schemas.sql", "V3__revision_shot_labels.sql")) {
             "FAIL: unexpected Flyway migration inventory: ${migrations.map { it.name }}"
         }
         val appliedV1Hash = java.security.MessageDigest.getInstance("SHA-256")
@@ -1663,7 +1663,7 @@ tasks.register("verifyGcr5Gcr6DatabaseCanonicalization") {
         // 1. Exact adopted migration inventory, with no backup/unclassified migrations.
         val migrationDir = file("platform-app/src/main/resources/db/migration")
         val scripts = migrationDir.listFiles().orEmpty().filter { it.name.startsWith("V") && it.name.endsWith(".sql") }
-        require(scripts.map { it.name }.toSet() == setOf("V1__baseline.sql", "V2__domain_schemas.sql")) {
+        require(scripts.map { it.name }.toSet() == setOf("V1__baseline.sql", "V2__domain_schemas.sql", "V3__revision_shot_labels.sql")) {
             "FAIL: unexpected Flyway migration inventory: ${scripts.map { it.name }}"
         }
         val legacyMigrationDir = file("platform-app/src/main/resources/db/artifact-migration")

@@ -10,6 +10,7 @@ import com.example.platform.typedschema.jooq.generated.timeline.Indexes;
 import com.example.platform.typedschema.jooq.generated.timeline.Keys;
 import com.example.platform.typedschema.jooq.generated.timeline.Timeline;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ApplyCommand.ApplyCommandPath;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.RevisionShotLabels.RevisionShotLabelsPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineRevisionParent.TimelineRevisionParentPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineRevisionRef.TimelineRevisionRefPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineSnapshot.TimelineSnapshotPath;
@@ -331,6 +332,19 @@ public class TimelineRevision extends TableImpl<TimelineRevisionRecord> {
             _fkApplyCommandResultRevision = new ApplyCommandPath(this, null, Keys.APPLY_COMMAND__FK_APPLY_COMMAND_RESULT_REVISION.getInverseKey());
 
         return _fkApplyCommandResultRevision;
+    }
+
+    private transient RevisionShotLabelsPath _revisionShotLabels;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>timeline.revision_shot_labels</code> table
+     */
+    public RevisionShotLabelsPath revisionShotLabels() {
+        if (_revisionShotLabels == null)
+            _revisionShotLabels = new RevisionShotLabelsPath(this, null, Keys.REVISION_SHOT_LABELS__FK_REVISION_SHOT_LABELS_REVISION.getInverseKey());
+
+        return _revisionShotLabels;
     }
 
     private transient TimelineRevisionParentPath _fkTimelineRevisionParentParent;

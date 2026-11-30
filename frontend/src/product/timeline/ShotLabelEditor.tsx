@@ -4,10 +4,11 @@ import { isShotLabel, SHOT_LABELS, videoShotClips, type ShotLabel } from './shot
 import type { TimelineProjection } from './timeline-projection'
 import { formatRational } from './trim'
 
-export function ShotLabelEditor({ timeline, labels, disabled, onChange, onDownload }: {
+export function ShotLabelEditor({ timeline, labels, disabled, readOnly = false, onChange, onDownload }: {
   timeline: TimelineProjection
   labels: ReadonlyMap<string, ShotLabel>
   disabled: boolean
+  readOnly?: boolean
   onChange: (key: string, label: ShotLabel | null) => void
   onDownload: () => void
 }) {
@@ -18,7 +19,7 @@ export function ShotLabelEditor({ timeline, labels, disabled, onChange, onDownlo
 
   return <section aria-label="Shot label draft">
     <h3>Shot label draft</h3>
-    <p>Labels stay in this editor for this saved revision. Download them before switching projects or revisions.</p>
+    <p>Local label changes are not saved until you save to this project revision.</p>
     {clips.length === 0 && <p>No video clips on this saved revision.</p>}
     <div className="ff-nle-clip-controls">
       <label>Video clip <select aria-label="Shot label clip" value={selected?.key ?? ''} disabled={disabled || clips.length === 0}
@@ -28,14 +29,14 @@ export function ShotLabelEditor({ timeline, labels, disabled, onChange, onDownlo
           {clip.trackId} · {clip.clipId} at {formatRational(clip.time)} s{labels.has(clip.key) ? ' · ' + labels.get(clip.key) : ''}
         </option>)}
       </select></label>
-      <label>Shot label <select aria-label="Shot label" value={current ?? ''} disabled={disabled || !selected}
+      <label>Shot label <select aria-label="Shot label" value={current ?? ''} disabled={disabled || readOnly || !selected}
         onChange={e => {
           if (selected && isShotLabel(e.target.value)) onChange(selected.key, e.target.value)
         }}>
         <option value="" disabled>Unlabeled</option>
         {SHOT_LABELS.map(label => <option key={label}>{label}</option>)}
       </select></label>
-      <Button type="button" disabled={disabled || !selected || current === undefined}
+      <Button type="button" disabled={disabled || readOnly || !selected || current === undefined}
         onClick={() => { if (selected) onChange(selected.key, null) }}>Clear shot label</Button>
       <Button type="button" disabled={disabled} onClick={onDownload}>Download shot labels</Button>
     </div>

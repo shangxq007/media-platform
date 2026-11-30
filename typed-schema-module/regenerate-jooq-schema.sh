@@ -201,8 +201,8 @@ if [[ ! -f "$SCHEMA_FILE" ]]; then
 fi
 
 mapfile -t migrations < <(find "$MIGRATION_DIR" -maxdepth 1 -type f -name 'V*__*.sql' -printf '%f\n' | sort -V)
-if [[ "${migrations[*]}" != "V1__baseline.sql V2__domain_schemas.sql" ]]; then
-    echo "FAIL: active migration inventory must contain the canonical V1 and domain V2" >&2
+if [[ "${migrations[*]}" != "V1__baseline.sql V2__domain_schemas.sql V3__revision_shot_labels.sql" ]]; then
+    echo "FAIL: active migration inventory must match the approved V1–V3 inventory" >&2
     printf '  found: %s\n' "${migrations[@]}" >&2
     exit 1
 fi
@@ -351,11 +351,13 @@ public class FlywayRunner {
         for (var info : applied) {
             System.out.println("FLYWAY_APPLIED=" + info.getVersion() + "|" + info.getScript() + "|" + info.getState());
         }
-        if (result.migrationsExecuted != 2 || applied.length != 2
+        if (result.migrationsExecuted != 3 || applied.length != 3
                 || !"1".equals(applied[0].getVersion().getVersion())
                 || !"V1__baseline.sql".equals(applied[0].getScript())
                 || !"2".equals(applied[1].getVersion().getVersion())
-                || !"V2__domain_schemas.sql".equals(applied[1].getScript())) {
+                || !"V2__domain_schemas.sql".equals(applied[1].getScript())
+                || !"3".equals(applied[2].getVersion().getVersion())
+                || !"V3__revision_shot_labels.sql".equals(applied[2].getScript())) {
             throw new IllegalStateException("Unexpected Flyway result");
         }
     }
@@ -389,8 +391,8 @@ podman rm -f "$FLYWAY_RUN_CONTAINER" >/dev/null 2>&1 || true
 
 HISTORY_COUNT="$(podman exec "$PG_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -At -c "select count(*) from flyway_schema_history")"
 HISTORY_SUCCESS="$(podman exec "$PG_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -At -c "select count(*) from flyway_schema_history where success")"
-if [[ "$HISTORY_COUNT" != "2" || "$HISTORY_SUCCESS" != "2" ]]; then
-    echo "FAIL: Flyway history must contain both successful versioned migrations" >&2
+if [[ "$HISTORY_COUNT" != "3" || "$HISTORY_SUCCESS" != "3" ]]; then
+    echo "FAIL: Flyway history must contain the three successful versioned migrations" >&2
     exit 1
 fi
 

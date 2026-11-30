@@ -79,6 +79,14 @@ class CanonicalSqlParserTest(unittest.TestCase):
         """
         self.assertEqual(["alpha", "user"], verifier.parse_canonical_table_identities(sql))
 
+    def test_relies_on_explicit_schema_for_post_relocation_tables(self) -> None:
+        sql = ("CREATE TABLE legacy (id int); ALTER TABLE public.legacy SET SCHEMA timeline;"+
+               "CREATE TABLE timeline.revision_shot_labels (id int);")
+        self.assertEqual({"legacy": "timeline", "revision_shot_labels": "timeline"},
+                         verifier.final_table_schemas(sql))
+        with self.assertRaisesRegex(verifier.VerificationError, "CANONICAL_SQL_UNRECOGNIZED"):
+            verifier.final_table_schemas("CREATE TABLE timeline..broken (id int);")
+
     def test_malformed_create_table_fails_closed(self) -> None:
         with self.assertRaisesRegex(verifier.VerificationError, "CANONICAL_SQL_UNRECOGNIZED"):
             verifier.parse_canonical_table_identities("CREATE TABLE broken id integer);\n")

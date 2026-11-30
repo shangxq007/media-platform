@@ -9,6 +9,7 @@ import com.example.platform.typedschema.jooq.generated.timeline.tables.ApplyComm
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ProjectRevisionCounter;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ReviewDecision;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ReviewThread;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.RevisionShotLabels;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineComment;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineReview;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineRevision;
@@ -57,6 +58,11 @@ public class Timeline extends SchemaImpl {
      * The table <code>timeline.review_thread</code>.
      */
     public final ReviewThread REVIEW_THREAD = ReviewThread.REVIEW_THREAD;
+
+    /**
+     * The table <code>timeline.revision_shot_labels</code>.
+     */
+    public final RevisionShotLabels REVISION_SHOT_LABELS = RevisionShotLabels.REVISION_SHOT_LABELS;
 
     /**
      * The table <code>timeline.timeline_comment</code>.
@@ -108,6 +114,7 @@ public class Timeline extends SchemaImpl {
             ProjectRevisionCounter.PROJECT_REVISION_COUNTER,
             ReviewDecision.REVIEW_DECISION,
             ReviewThread.REVIEW_THREAD,
+            RevisionShotLabels.REVISION_SHOT_LABELS,
             TimelineComment.TIMELINE_COMMENT,
             TimelineReview.TIMELINE_REVIEW,
             TimelineRevision.TIMELINE_REVISION,
