@@ -46,7 +46,7 @@ export function useProjectShotLabels(pin: ShotLabelsPin | null, scope: string, t
     setLoading(false)
   }
 
-  async function load() {
+  async function load(preserveDraft = false) {
     if (!pin || !timeline || reading.current || writing.current || pending) return
     const request = new AbortController()
     reading.current = request
@@ -56,7 +56,7 @@ export function useProjectShotLabels(pin: ShotLabelsPin | null, scope: string, t
       if (reading.current !== request || request.signal.aborted) return
       const labels = readShotLabels(data.document, pin, timeline)
       setSaved({ scope, version: data.version, labels })
-      install(labels)
+      install(preserveDraft ? new Map([...labels, ...draft]) : labels)
       setReview(null)
       setMessage({ text: data.version ? 'Loaded saved shot labels.' : 'No shot labels saved for this revision.' })
     } catch {
@@ -128,6 +128,6 @@ export function useProjectShotLabels(pin: ShotLabelsPin | null, scope: string, t
     setMessage({ text: 'Shot label draft discarded.' })
   }
 
-  return { version: baseline?.version, dirty, loading, saving, retry: !!pending, conflict: !!resolution, message,
+  return { version: baseline?.version, original, dirty, loading, saving, retry: !!pending, conflict: !!resolution, message,
     resolution, ready, draftLocked: saving || !!pending || !!resolution, load, save, choose, invalidateLoad, discard }
 }

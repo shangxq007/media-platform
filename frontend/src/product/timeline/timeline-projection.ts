@@ -240,6 +240,7 @@ export interface ProjectedClip {
   readonly audioFades?: ProjectedAudioFades
   readonly clipId: string
   readonly trackId: string
+  readonly mediaAssetId?: string
   readonly artifactId: string
   readonly contentDigest: string
   readonly mediaStreamId: string
@@ -303,6 +304,7 @@ function projectClip(value: unknown, trackId: string): ProjectedClip {
   if (!/^[a-f0-9]{64}$/.test(contentDigest)) throw new Error('Invalid clip content digest')
   return {
     clipId: text(clip.clipId, 'clip identity'), trackId, start, end, sourceStart, sourceEnd,
+    ...(typeof clip.mediaAssetId === 'string' && clip.mediaAssetId ? { mediaAssetId: clip.mediaAssetId } : {}),
     artifactId: text(clip.artifactId, 'clip artifact'), contentDigest,
     mediaStreamId: text(clip.mediaStreamId, 'clip media stream'),
     rate: { numerator: BigInt(numerator), denominator: BigInt(denominator) },

@@ -3,6 +3,7 @@ package com.example.platform.web.render;
 import com.example.platform.shared.web.TenantContext;
 import com.example.platform.timeline.api.shotlabels.TimelineShotLabels;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.List;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -24,11 +25,27 @@ public class TimelineShotLabelController {
 
     @GetMapping
     public ResponseEntity<TimelineShotLabels.Saved> read(@PathVariable String projectId, @PathVariable String revisionId,
-                                                         @RequestParam String contentHash) {
+                                                         @RequestParam String contentHash,
+                                                         @RequestParam(required = false) Integer version) {
         String tenant = TenantContext.get();
         authorization.requireRead(tenant, projectId);
-        var saved = labels.load(tenant, projectId, revisionId, contentHash).orElseThrow(TimelineShotLabelController::missing);
+        var saved = labels.load(tenant, projectId, revisionId, contentHash, version).orElseThrow(TimelineShotLabelController::missing);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(saved);
+    }
+
+    @GetMapping("/sources")
+    public ResponseEntity<List<TimelineShotLabels.Source>> sources(
+            @PathVariable String projectId, @PathVariable String revisionId, @RequestParam String contentHash,
+            @RequestParam(required = false) Integer beforeRevision, @RequestParam(required = false) Integer beforeVersion) {
+        String tenant = TenantContext.get();
+        authorization.requireRead(tenant, projectId);
+        if ((beforeRevision == null) != (beforeVersion == null)) {
+            throw new IllegalArgumentException("A saved shot label cursor requires both numbers");
+        }
+        var before = beforeRevision == null ? null : new TimelineShotLabels.Before(beforeRevision, beforeVersion);
+        var sources = labels.sources(tenant, projectId, revisionId, contentHash, before)
+                .orElseThrow(TimelineShotLabelController::missing);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(sources);
     }
 
     @PutMapping

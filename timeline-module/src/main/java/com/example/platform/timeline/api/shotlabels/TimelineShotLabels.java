@@ -16,6 +16,11 @@ public interface TimelineShotLabels {
     record Saved(int version, Document document) {}
     record Result(boolean conflict, Saved saved) {}
 
-    Optional<Saved> load(String tenantId, String projectId, String revisionId, String contentHash);
+    record Source(String revisionId, String contentHash, int revisionNumber, int version) {}
+    record Before(int revisionNumber, int version) {}
+
+    Optional<List<Source>> sources(String tenantId, String projectId, String destinationRevisionId,
+                                   String contentHash, Before before);
+    Optional<Saved> load(String tenantId, String projectId, String revisionId, String contentHash, Integer version);
     Optional<Result> save(String tenantId, String projectId, String revisionId, String actorId, Save save);
 }

@@ -3,6 +3,7 @@ import { Button } from '../../components/design-system'
 import { generateCutSuggestions } from './cut-suggestion-generation'
 import { readShotLabels, shotLabelsPacket, videoShotClips, SHOT_LABELS_SCHEMA, type ShotLabel } from './shot-labels'
 import { ShotLabelEditor } from './ShotLabelEditor'
+import { ShotLabelReuse } from './ShotLabelReuse'
 import { useProjectShotLabels } from './useProjectShotLabels'
 import type { CanonicalHeadReference } from './gateways'
 import { CUT_SUGGESTIONS_SCHEMA, readCutSuggestions, suggestionPinIssue, type CutSuggestion } from './cut-suggestions'
@@ -202,6 +203,16 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
         {persistence.loading && <p role="status">Loading saved shot labels…</p>}
         {persistence.message && <p role={persistence.message.error ? 'alert' : 'status'}>{persistence.message.text}</p>}
       </section>}
+      {!historical && pin && timeline && <ShotLabelReuse key={draftScope} pin={pin} timeline={timeline}
+        labels={labels} saved={persistence.original} version={persistence.version} loadingBase={persistence.loading}
+        disabled={disabled || generating || persistence.draftLocked}
+        onLoadBase={() => { void persistence.load(true) }}
+        onStage={next => {
+          persistence.invalidateLoad()
+          reset()
+          clearFile()
+          setDraft({ scope: draftScope, labels: next })
+        }} />}
       <div className="ff-nle-clip-controls">
         <label>Shot labels file <input ref={fileInput} type="file" accept=".json,application/json" disabled={disabled || persistence.draftLocked || !pin || !timeline}
           onChange={e => { persistence.invalidateLoad(); reset(); setObservationFile(e.currentTarget.files?.[0] ?? null) }} /></label>

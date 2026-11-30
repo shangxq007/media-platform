@@ -10,13 +10,22 @@ export type ShotLabelSave = {
 }
 
 const savedLabels = z.object({ version: z.number().int().nonnegative().max(2147483647), document: z.unknown() })
+const source = z.object({ revisionId: z.string().min(1), contentHash: z.string().min(1),
+  revisionNumber: z.number().int().nonnegative(), version: z.number().int().positive() })
+export type ShotLabelSource = z.infer<typeof source>
+
 const route = (p: ShotLabelsPin) =>
   '/render/projects/' + encodeURIComponent(p.projectId) + '/timeline/revisions/' + encodeURIComponent(p.baseRevisionId) + '/shot-labels'
 
 export const projectShotLabels = {
-  async load(pin: ShotLabelsPin, signal?: AbortSignal) {
+  async load(pin: ShotLabelsPin, signal?: AbortSignal, version?: number) {
     return savedLabels.parse(await sessionBoundRequest(c => versionlessApi.get(route(pin),
-      { ...c, params: { contentHash: pin.baseContentHash } }), signal))
+      { ...c, params: { contentHash: pin.baseContentHash, version } }), signal))
+  },
+  async sources(pin: ShotLabelsPin, signal: AbortSignal, before?: ShotLabelSource) {
+    return source.array().parse(await sessionBoundRequest(c => versionlessApi.get(route(pin) + '/sources',
+      { ...c, params: { contentHash: pin.baseContentHash, beforeRevision: before?.revisionNumber,
+        beforeVersion: before?.version } }), signal))
   },
   async save(body: ShotLabelSave, signal?: AbortSignal) {
     return sessionBoundRequest(async c => {

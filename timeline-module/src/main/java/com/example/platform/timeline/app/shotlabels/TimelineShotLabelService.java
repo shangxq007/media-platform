@@ -25,11 +25,24 @@ public final class TimelineShotLabelService implements TimelineShotLabels {
     }
 
     @Override
-    public Optional<Saved> load(String tenant, String project, String revision, String hash) {
-        return revisions.findById(project, tenant, revision).map(info -> {
+    public Optional<List<Source>> sources(String tenant, String project, String destination, String hash, Before before) {
+        if (before != null && (before.revisionNumber() < 0 || before.version() < 1)) {
+            throw new IllegalArgumentException("Invalid saved shot label cursor");
+        }
+        return revisions.findById(project, tenant, destination).map(info -> {
+            requireHash(info, hash);
+            return versions.sources(tenant, project, info.revisionNumber(), before);
+        });
+    }
+
+    @Override
+    public Optional<Saved> load(String tenant, String project, String revision, String hash, Integer version) {
+        if (version != null && version < 1) throw new IllegalArgumentException("Invalid saved shot label version");
+        return revisions.findById(project, tenant, revision).flatMap(info -> {
             requireHash(info, hash);
             var scope = new Scope(tenant, project, revision);
-            return saved(scope, info.contentHash(), latest(scope));
+            return version == null ? Optional.of(saved(scope, info.contentHash(), latest(scope)))
+                    : versions.find(scope, version).map(found -> saved(scope, info.contentHash(), found));
         });
     }
 
