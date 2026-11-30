@@ -4,6 +4,7 @@ The N57 review archive contains `REPRODUCE.md`, the frozen source media,
 their checksums and provenance, and the controlled Chrome/PostgreSQL/BMF
 launcher. Use those inputs with the matching commit. No credentials or
 pre-existing project are required beyond the isolated workstation setup.
+Use N57_PREPARED.sha256 to verify the five inputs before restoration.
 The launcher creates a new project and walks the visible editor controls.
 Restoration creates new artifact, project and revision IDs.
 
