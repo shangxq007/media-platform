@@ -72,6 +72,7 @@ public final class TimelineOperationWireContract {
                 fields.put("fontRuns", new Field("cue-font-runs", false));
                 fields.put("selectedTextFade", new Field("cue-selected-text-fade", false));
                 fields.put("decoration", new Field("cue-decoration", false));
+                fields.put("animation", new Field("cue-animation", false));
                 fields(fields, "cue-width", "width");
                 fields(fields, "cue-font-size", "fontSize");
                 fields(fields, "cue-key-array", "keys");

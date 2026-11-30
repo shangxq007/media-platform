@@ -26,4 +26,10 @@ batch = dict(schema, properties={key: value for key, value in schema["properties
 lines = ["// Generated from timeline-batch-v2.schema.json by scripts/api/generate-operation-types.py.",
          "export type SemanticStep ="] + ["  | " + ts(step) for step in steps]
 lines.append("export type SemanticBatch = " + ts(batch) + " & { operations: SemanticStep[] }")
+for step in steps:
+    params = step["properties"]["parameters"]["properties"]
+    animation = params.get("animation")
+    if animation and "x-slide-y-micros" in animation:
+        lines.append("export const SUBTITLE_ANIMATION_SLIDE_Y_MICROS = " + str(animation["x-slide-y-micros"]))
+        break
 (ROOT / "frontend/src/contracts/semantic-batch.generated.ts").write_text("\n".join(lines) + "\n")

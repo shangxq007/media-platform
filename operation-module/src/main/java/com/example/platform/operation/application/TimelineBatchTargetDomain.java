@@ -23,6 +23,9 @@ import com.example.platform.operation.operation.OperationTargetRequest;
 import com.example.platform.operation.plan.AuthorizationDecision;
 import com.example.platform.operation.plan.OperationPlan;
 import com.example.platform.operation.plan.OperationPlanner;
+import com.example.platform.operation.plan.OperationPlanDigest;
+import com.example.platform.operation.plan.PlannedChange;
+import com.example.platform.operation.plan.PlanErrorCode;
 import com.example.platform.operation.plan.PlanException;
 import com.example.platform.timeline.api.composition.TimelineCanonicalRejectionException;
 import com.example.platform.timeline.api.composition.TimelineSourceValidation;
@@ -37,6 +40,7 @@ import com.example.platform.timeline.canonical.TimelineContentDigester;
 import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.timeline.canonical.TextElement;
 import com.example.platform.timeline.canonical.SubtitleCueMotion;
+import com.example.platform.timeline.canonical.SubtitleCueAnimation;
 import com.example.platform.fonttext.typography.FontRational;
 import com.example.platform.fonttext.typography.SubtitleFontRun;
 import com.example.platform.fonttext.typography.SubtitleTextRange;
@@ -252,9 +256,13 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             }
         }
         validateSource(instance, batch, currentCandidate, projectId);
-        final OperationPlan plan;
+        OperationPlan plan;
         try {
-            if (instance.parameters() instanceof OperationParameters.RestoreRevisionParameters restore) {
+            if (instance.parameters() instanceof OperationParameters.SubtitleCueParameters cue && cue.motion().animation() != null) {
+                var saved = requireSubtitleAnimationTarget(batch.target().refId(), currentCandidate, cue);
+                var animation = cue.motion().animation();
+                plan = subtitleAnimationPlan(instance, currentCandidate, currentCandidate, saved, animation.active() ? animation : null);
+            } else if (instance.parameters() instanceof OperationParameters.RestoreRevisionParameters restore) {
                 if (batch.operations().size() != 1) {
                     throw new BatchException(BatchErrorCode.UNSUPPORTED_BATCH_OPERATION, null,
                             "Restore requires a single-operation batch");
@@ -271,6 +279,18 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                         TextRange.of(span.prefix(), span.suffixStart()));
             } else {
                 plan = planner.plan(instance, batch.baseRevisionId(), currentCandidate, fonts);
+            }
+            if (instance.parameters() instanceof OperationParameters.SubtitleCueParameters cue && cue.motion().animation() == null) {
+                // Existing cue edits omit the new field. Keep it pinned, including after a text-only edit.
+                var oldAnimation = currentCandidate.getTextElements().stream()
+                        .filter(e -> e.id().value().equals(cue.cueId()) && e.subtitleCue() != null)
+                        .map(e -> e.subtitleCue().animation()).filter(Objects::nonNull).findFirst().orElse(null);
+                if (oldAnimation != null) {
+                    var edited = findSubtitle(plan.candidateTimeline(), cue.cueId());
+                    if (!oldAnimation.equals(edited.subtitleCue().animation())) {
+                        plan = subtitleAnimationPlan(instance, currentCandidate, plan.candidateTimeline(), edited, oldAnimation);
+                    }
+                }
             }
         } catch (PlanException failure) {
             throw new BatchException(BatchErrorCode.STEP_PLAN_FAILED, null,
@@ -368,6 +388,57 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
     private static BatchException namedSubtitleScope() {
         return new BatchException(BatchErrorCode.REF_NOT_SUPPORTED, null,
                 "On a named branch, only the text of one existing subtitle cue can be changed");
+    }
+
+    static TextElement requireSubtitleAnimationTarget(String ref, TimelineDocument base,
+            OperationParameters.SubtitleCueParameters cue) {
+        if (!RevisionRef.MAIN_REF.equals(ref)) throw namedSubtitleScope();
+        var saved = base.getTextElements().stream().filter(e -> e.id().value().equals(cue.cueId()) && e.subtitleCue() != null)
+                .findFirst().orElseThrow(() -> new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
+                        "Select a saved subtitle cue to animate"));
+        var old = saved.subtitleCue();
+        var input = cue.motion();
+        var start = fontTime(saved.start());
+        if (!start.equals(cue.start()) || !start.add(fontTime(saved.duration())).equals(cue.end())
+                || !saved.styledText().content().value().equals(cue.text())
+                || !saved.frame().widthConstraint().equals(FontRational.whole(cue.width()))
+                || !saved.styledText().styleRuns().getFirst().style().fontSize().value().equals(FontRational.whole(cue.fontSize()))
+                || (!cue.useDefault() && !old.effectiveFontProfile().equals(input.effectiveFontProfile()))
+                || !old.keys().equals(input.keys())
+                || (cue.fontRunsSupplied() && !old.fontRuns().equals(input.fontRuns()))
+                || (cue.decorationSupplied() && !Objects.equals(old.decoration(), input.decoration()))
+                || (cue.fadeIntent() != OperationParameters.SubtitleCueParameters.FadeIntent.PRESERVE
+                    && !Objects.equals(old.selectedTextFade(), input.selectedTextFade()))) {
+            throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
+                    "Save other subtitle changes separately before editing entrance or exit animation");
+        }
+        return saved;
+    }
+
+    private static MediaTime fontTime(FontRational time) {
+        return MediaTime.ofRational(time.numerator().longValueExact(), time.denominator().longValueExact());
+    }
+
+    private OperationPlan subtitleAnimationPlan(OperationInstance instance, TimelineDocument base,
+            TimelineDocument document, TextElement cue, SubtitleCueAnimation animation) {
+        try {
+            if (animation != null) animation.requireInside(fontTime(cue.duration()));
+        } catch (IllegalArgumentException invalid) {
+            throw new PlanException(PlanErrorCode.INVALID_PLAN, invalid.getMessage());
+        }
+        var updated = new TextElement(cue.id(), cue.start(), cue.duration(), cue.styledText(), cue.frame(),
+                cue.fallbackPolicy(), cue.resolvedFontRuns(), cue.subtitleCue().withAnimation(animation));
+        var elements = document.getTextElements().stream().map(e -> e.id().equals(cue.id()) ? updated : e).toList();
+        var candidate = new TimelineDocument(document.getSchemaVersion(), document.getTracks(), document.getMetadata(),
+                document.getAudioMix(), document.getSemanticRelationships(), elements, document.getTransitions(), document.getAutomations());
+        var candidateHash = digester.digest(candidate);
+        boolean noOp = candidateHash.equals(digester.digest(base));
+        List<PlannedChange> changes = noOp ? List.of() : List.of(new PlannedChange.TextElementReplaced(cue.id()));
+        var digest = OperationPlanDigest.compute(instance.baseRevisionId(), instance.baseContentHash(), instance.definitionId().value(),
+                instance.version().toString(), instance.parameterDigest(), List.of(targetIdentity(instance.target())),
+                OperationPlanDigest.changeKeys(changes), candidateHash);
+        return new OperationPlan(OperationPlan.FORMAT_VERSION, instance.baseRevisionId(), instance.baseContentHash(), instance,
+                changes, candidate, candidateHash, true, digest, noOp, false);
     }
 
     private static TextElement findSubtitle(TimelineDocument base, String cue) {

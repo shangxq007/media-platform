@@ -1,5 +1,6 @@
 package com.example.platform.bmf;
 
+import com.example.platform.render.domain.renderplan.TimedTextMaterializationRequirement.AnimationRaster;
 import com.example.platform.render.domain.renderplan.TimedTextMaterializationRequirement.BlockRasterRecipe;
 import com.example.platform.render.domain.renderplan.TimedTextMaterializationRequirement.FadeRaster;
 import com.example.platform.render.domain.renderplan.TimedTextMaterializationRequirement.DecorationRaster;
@@ -248,6 +249,11 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
                                 + "," + decoration.offset(subtitle.recipe().width(), raster.width())
                                 + ",/sandbox-inputs/input-" + mounts.indexOf(decorationPaths.get(index));
                     }
+                    if (subtitle.animation() != null) {
+                        if (subtitle.decoration() == null) token += subtitle.fade() == null ? ",,,,,,," : ",,,,";
+                        token += "," + subtitle.animation().phaseToken() + ","
+                                + (subtitle.decoration() == null ? 0 : subtitle.decoration().size(raster.width()));
+                    }
                     args.add(token);
                 }
             } else {
@@ -427,13 +433,14 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
         }
     }
 
-    private record SubtitleInput(String timing, BlockRasterRecipe recipe, FadeRaster fade, DecorationRaster decoration) {}
+    private record SubtitleInput(String timing, BlockRasterRecipe recipe, FadeRaster fade,
+                                 DecorationRaster decoration, AnimationRaster animation) {}
 
     private static SubtitleInput parseSubtitle(String block) {
-        if (block.length() > 3_600 + 3_201 + 90 + 80) return null;
-        String[] values = block.split(",", 12);
+        if (block.length() > 3_600 + 3_201 + 90 + 80 + 200) return null;
+        String[] values = block.split(",", -1);
         String timeShape = "(?:0|[0-9]{1,19}/[1-9][0-9]{0,18})";
-        if ((values.length < 8 || values.length > 12) || !values[0].matches("[0-9]{1,10}") || !values[1].matches("[0-9]{1,10}")
+        if ((values.length < 8 || values.length > 13) || !values[0].matches("[0-9]{1,10}") || !values[1].matches("[0-9]{1,10}")
                 || Long.parseLong(values[0]) >= Long.parseLong(values[1])
                 || !values[2].matches(timeShape) || !values[3].matches(timeShape)
                 || !values[5].matches("[1-9][0-9]{1,2}") || !values[6].matches("[1-9][0-9]")
@@ -456,13 +463,14 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(decoded)).toString();
             int width = Integer.parseInt(values[5]);
             int size = Integer.parseInt(values[6]);
-            var decoration = DecorationRaster.parse(values.length == 12 ? values[11] : null);
+            var decoration = DecorationRaster.parse(values.length >= 12 && !values[11].isEmpty() ? values[11] : null);
+            var animation = AnimationRaster.parse(values.length == 13 ? values[12] : null);
             if (decoration != null && (decoration.firstFrame() < Long.parseLong(values[0])
                     || decoration.endFrame() > Long.parseLong(values[1]))) return null;
             return new SubtitleInput(String.join(",", java.util.Arrays.copyOf(values, 5)),
                     BlockRasterRecipe.fromEncodedRuns(text, width, size, values.length >= 9 ? values[8] : null,
                             values.length >= 10 && !values[9].isEmpty() ? values[9] : null),
-                    FadeRaster.parse(values.length >= 11 && !values[10].isEmpty() ? values[10] : null), decoration);
+                    FadeRaster.parse(values.length >= 11 && !values[10].isEmpty() ? values[10] : null), decoration, animation);
         } catch (ArithmeticException | IllegalArgumentException | java.nio.charset.CharacterCodingException malformed) {
             return null;
         }

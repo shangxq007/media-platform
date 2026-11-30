@@ -2854,6 +2854,68 @@
             "parameters" : {
               "additionalProperties" : false,
               "properties" : {
+                "animation" : {
+                  "additionalProperties" : false,
+                  "allOf" : [ {
+                    "else" : {
+                      "required" : [ "entranceDuration" ]
+                    },
+                    "if" : {
+                      "properties" : {
+                        "entrance" : {
+                          "enum" : [ "NONE" ],
+                          "type" : "string"
+                        }
+                      }
+                    },
+                    "then" : {
+                      "not" : {
+                        "required" : [ "entranceDuration" ]
+                      }
+                    }
+                  }, {
+                    "else" : {
+                      "required" : [ "exitDuration" ]
+                    },
+                    "if" : {
+                      "properties" : {
+                        "exit" : {
+                          "enum" : [ "NONE" ],
+                          "type" : "string"
+                        }
+                      }
+                    },
+                    "then" : {
+                      "not" : {
+                        "required" : [ "exitDuration" ]
+                      }
+                    }
+                  } ],
+                  "description" : "Edit whole-cue animation on a saved cue. Omit to preserve; choose NONE for both edges to clear. Active durations are positive exact seconds, and their sum may not exceed the half-open cue interval.",
+                  "properties" : {
+                    "entrance" : {
+                      "enum" : [ "NONE", "FADE_IN", "SLIDE_UP" ]
+                    },
+                    "entranceDuration" : {
+                      "pattern" : "^[1-9][0-9]{0,18}/[1-9][0-9]{0,18}$",
+                      "type" : "string"
+                    },
+                    "exit" : {
+                      "enum" : [ "NONE", "FADE_OUT" ]
+                    },
+                    "exitDuration" : {
+                      "pattern" : "^[1-9][0-9]{0,18}/[1-9][0-9]{0,18}$",
+                      "type" : "string"
+                    },
+                    "format" : {
+                      "enum" : [ "subtitle-cue-animation-v1" ],
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "entrance", "exit", "format" ],
+                  "type" : "object",
+                  "x-slide-y-micros" : 50000
+                },
                 "cueId" : {
                   "type" : "string"
                 },

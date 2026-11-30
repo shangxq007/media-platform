@@ -24,6 +24,7 @@ import com.example.platform.timeline.canonicalmodel.WipeRevealDirection;
 import java.util.Optional;
 import com.example.platform.timeline.canonical.CompositionAspectRatio;
 import com.example.platform.timeline.canonical.TimelineClipId;
+import com.example.platform.timeline.canonical.SubtitleCueAnimation;
 import com.example.platform.timeline.semantics.clip.MediaClip;
 import com.example.platform.timeline.semantics.relationship.AlignmentAttribute;
 import com.example.platform.timeline.semantics.relationship.AlignmentAttributeValue;
@@ -542,7 +543,7 @@ public final class TimelineBatchCommandMapper {
         return new OperationParameters.SubtitleCueParameters(requiredText(p,"cueId"), MediaTime.parse(start), MediaTime.parse(end),
                 requiredText(p,"text"), cueInteger(p,"width"),cueInteger(p,"fontSize"),
                 new com.example.platform.timeline.canonical.SubtitleCueMotion(
-                        p.containsKey("fontProfile") ? requiredText(p, "fontProfile") : null, frames, runs, fade, decoration(p)),
+                        p.containsKey("fontProfile") ? requiredText(p, "fontProfile") : null, frames, runs, fade, decoration(p), animation(p)),
                 !p.containsKey("fontProfile"), false, p.containsKey("fontRuns"), fadeIntent, p.containsKey("decoration"));
     }
 
@@ -555,6 +556,21 @@ public final class TimelineBatchCommandMapper {
         }
         return new com.example.platform.timeline.canonical.SubtitleCueMotion.SelectedTextFade(
                 cueInteger(fade, "start"), cueInteger(fade, "end"), time, duration);
+    }
+
+    private static SubtitleCueAnimation animation(Map<String, Object> parameters) {
+        if (!parameters.containsKey("animation")) return null;
+        if (!(parameters.get("animation") instanceof Map<?, ?> value)
+                || !Set.of("format", "entrance", "entranceDuration", "exit", "exitDuration").containsAll(value.keySet())
+                || !(value.get("format") instanceof String format)
+                || !(value.get("entrance") instanceof String entrance)
+                || !(value.get("exit") instanceof String exit)
+                || (value.containsKey("entranceDuration") && !(value.get("entranceDuration") instanceof String))
+                || (value.containsKey("exitDuration") && !(value.get("exitDuration") instanceof String))) {
+            throw new IllegalArgumentException("Invalid subtitle cue animation fields");
+        }
+        return new SubtitleCueAnimation(format, SubtitleCueAnimation.Entrance.valueOf(entrance),
+                (String) value.get("entranceDuration"), SubtitleCueAnimation.Exit.valueOf(exit), (String) value.get("exitDuration"));
     }
 
     private static com.example.platform.timeline.canonical.SubtitleCueMotion.Decoration decoration(Map<String, Object> p) {

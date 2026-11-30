@@ -206,13 +206,13 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     expression += '+(' + delta + ')*clip((' + local + '-(' + left[0] + '))/(' + span + '),0,1)'
                 return expression
 
-            def position_layer(layer, samples, start, elapsed, static_x=0, static_y=0, pushes=()):
+            def position_layer(layer, samples, start, elapsed, static_x=0, static_y=0, pushes=(), vertical=None):
                 points = [sample.split(';') for sample in samples.split('|')] if samples else []
                 moving = points and any(point[1:3] != points[0][1:3] for point in points[1:])
                 if points and not moving:
                     static_x = (int(points[0][1]) * canvas_width + 500000) // 1000000
                     static_y = (int(points[0][2]) * canvas_height + 500000) // 1000000
-                if not moving and not pushes:
+                if not moving and not pushes and vertical is None:
                     return layer, static_x, static_y
 
                 def coordinate(axis, pixels, clock):
@@ -224,6 +224,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     if moving:
                         authored = motion_expression(samples, axis, start, elapsed, grid)
                         value = 'floor((' + authored + ')*' + str(pixels) + '*256/1000000+0.5)/256'
+                    if axis == 2 and vertical is not None:
+                        value = '(' + value + '+floor((' + vertical(frame) + ')*256+0.5)/256)'
                     translation = push_pixels(pushes, axis, frame)
                     if translation:
                         value = '(' + value + '+(' + translation + '))'
@@ -487,12 +489,24 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 raster_paths = {fields[index] for fields in subtitles for index in (5, 8, 12) if len(fields) > index and fields[index]}
                 print('BMF_SUBTITLE_RASTERS unique=' + str(len(raster_paths)) + ' layers=' + str(len(subtitles))
                       + ' bytes=' + str(sum(os.path.getsize(path) for path in raster_paths)), flush=True)
-            def cue_opacity(layer, samples, start, elapsed):
-                if not any(point.split(';')[3] != '1000000' for point in samples.split('|')):
+            def cue_opacity(layer, samples, start, elapsed, envelope=None):
+                authored = any(point.split(';')[3] != '1000000' for point in samples.split('|'))
+                if not authored and envelope is None:
                     return layer
-                alpha = motion_expression(samples, 3, start, elapsed, 'T')
+                alpha = motion_expression(samples, 3, start, elapsed, 'T') if authored else '1000000'
+                gain = '(' + alpha + ')/1000000'
+                if envelope is not None:
+                    gain += '*(' + envelope('N') + ')'
                 return ff.ff_filter(layer, 'geq', r='r(X,Y)', g='g(X,Y)', b='b(X,Y)',
-                                    a='alpha(X,Y)*(' + alpha + ')/1000000', interpolation='nearest')
+                                    a='alpha(X,Y)*' + gain, interpolation='nearest')
+
+            def cue_progress(origin, length, frame):
+                # N is the output frame count for this still raster, including a cropped render.
+                # Convert the exact origin and length to that lattice before AVExpr evaluation.
+                origin, length = origin * output_rate, length * output_rate
+                denominator = math.lcm(origin.denominator, length.denominator)
+                return ('clip(((' + frame + ')*' + str(denominator) + '-(' + str(int(origin * denominator))
+                        + '))/(' + str(int(length * denominator)) + '),0,1)')
 
             for onset, end, start, elapsed, samples, path, *style in subtitles:
                 block = still_at_output_rate(path)
@@ -505,10 +519,35 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                                             a='alpha(X,Y)*' + local, interpolation='nearest')
                     block = ff.overlay(block, selected, x='0', y='0', format='rgb')
                     block = ff.ff_filter(block, 'format', 'rgba')
-                block, px, py = position_layer(cue_opacity(block, samples, start, elapsed), samples, start, elapsed)
+                animation = style[7].split(';') if len(style) > 7 else None
+                decoration = style[3:7] if len(style) >= 7 and style[3] else None
+                alpha, vertical = None, None
+                if animation:
+                    cue_duration, entrance, exit, fade_in, slide = map(Fraction, animation)
+                    cue_origin = Fraction(start) - Fraction(elapsed)
+                    if fade_in or exit:
+                        def alpha(frame):
+                            gain = cue_progress(cue_origin, entrance, frame) if fade_in else '1'
+                            if exit:
+                                gain += '*(1-' + cue_progress(cue_origin + cue_duration - exit, exit, frame) + ')'
+                            return gain
+                    if slide:
+                        def vertical(frame):
+                            return (str(slide * canvas_height / 1000000) + '*(1-'
+                                    + cue_progress(cue_origin, entrance, frame) + ')')
+                    if decoration:
+                        first, last, offset, sprite_path = decoration
+                        size = style[8]
+                        block = ff.ff_filter(block, 'pad', 'w=max(iw,' + str(int(offset) + int(size))
+                                             + '):h=max(ih,' + size + '):x=0:y=0:color=black@0')
+                        block = ff.overlay(block, still_at_output_rate(sprite_path), x=offset, y='0',
+                                           enable=frames_visible(first, last), format='rgb')
+                        block = ff.ff_filter(block, 'format', 'rgba')
+                block, px, py = position_layer(cue_opacity(block, samples, start, elapsed, alpha), samples, start, elapsed,
+                                               vertical=vertical)
                 canvas = ff.overlay(canvas, block, x=str(px), y=str(py), enable=frames_visible(onset, end), format='rgb')
-                if len(style) == 7:
-                    first, last, offset, sprite_path = style[3:]
+                if decoration and not animation:
+                    first, last, offset, sprite_path = decoration
                     sprite = cue_opacity(still_at_output_rate(sprite_path), samples, start, elapsed)
                     sprite, sprite_x, sprite_y = position_layer(sprite, samples, start, elapsed)
                     canvas = ff.overlay(canvas, sprite, x='(' + str(sprite_x) + ')+' + offset, y=str(sprite_y),

@@ -159,7 +159,11 @@ class BmfArchitectureGuardTest {
                 .TimedTextMaterializationRequirement.CueRaster.class.getRecordComponents();
         assertThat(Arrays.stream(rasterComponents).map(c -> c.getName() + ":" + c.getType().getSimpleName()))
                 .containsExactly("firstFrame:long", "endFrame:long", "start:MediaTime",
-                        "elapsed:MediaTime", "samples:String", "recipe:BlockRasterRecipe", "fade:FadeRaster", "decoration:DecorationRaster");
+                        "elapsed:MediaTime", "samples:String", "recipe:BlockRasterRecipe", "fade:FadeRaster", "decoration:DecorationRaster", "animation:AnimationRaster");
+        var phases = com.example.platform.render.domain.renderplan.TimedTextMaterializationRequirement.AnimationRaster.class.getRecordComponents();
+        assertThat(Arrays.stream(phases).map(c -> c.getName() + ":" + c.getType().getSimpleName()))
+                .containsExactly("cueDuration:MediaTime", "entranceDuration:MediaTime", "exitDuration:MediaTime",
+                        "fadeIn:boolean", "slideHeightMicros:int");
         assertThat(BmfCpuTranscodePlan.class.getRecordComponents())
                 .filteredOn(c -> c.getName().equals("subtitles"))
                 .singleElement().satisfies(c -> assertThat(c.getGenericType().getTypeName())

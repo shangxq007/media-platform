@@ -130,6 +130,15 @@ public final class CanonicalBatchInvocationService implements BatchInvocationPor
             throw new BatchException(BatchErrorCode.UNSUPPORTED_BATCH_OPERATION, 0,
                     "Submit the complete subtitle edit as one operation");
         }
+        if (cue.motion().animation() != null) {
+            // An animation-only edit retains the immutable font pin without catalog re-resolution.
+            var base = domain.resolveBase(request.target(), request.baseRevisionId(), request.baseContentHash());
+            var saved = TimelineBatchTargetDomain.requireSubtitleAnimationTarget(request.target().refId(), base, cue);
+            var motion = cue.withResolvedFont(saved.subtitleCue().fontProfile()).motion().withAnimation(cue.motion().animation());
+            return replaceCue(request, new SubtitleCueParameters(cue.cueId(), cue.start(), cue.end(), cue.text(),
+                    cue.width(), cue.fontSize(), motion, cue.useDefault(), false, cue.fontRunsSupplied(),
+                    cue.fadeIntent(), cue.decorationSupplied()));
+        }
         if (!com.example.platform.timeline.revisioncommand.RevisionRef.MAIN_REF.equals(request.target().refId())) {
             var base = domain.resolveBase(request.target(), request.baseRevisionId(), request.baseContentHash());
             var saved = TimelineBatchTargetDomain.requireNamedSubtitleText(base, cue);

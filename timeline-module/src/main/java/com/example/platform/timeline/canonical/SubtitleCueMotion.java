@@ -15,7 +15,13 @@ public record SubtitleCueMotion(
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         SelectedTextFade selectedTextFade,
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        Decoration decoration) {
+        Decoration decoration,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        SubtitleCueAnimation animation) {
+    public SubtitleCueMotion(String fontProfile, List<Key> keys, List<SubtitleFontRun> fontRuns,
+                             SelectedTextFade selectedTextFade, Decoration decoration) {
+        this(fontProfile, keys, fontRuns, selectedTextFade, decoration, null);
+    }
     public SubtitleCueMotion(String fontProfile, List<Key> keys, List<SubtitleFontRun> fontRuns, SelectedTextFade selectedTextFade) {
         this(fontProfile, keys, fontRuns, selectedTextFade, null);
     }
@@ -139,6 +145,10 @@ public record SubtitleCueMotion(
         }
     }
 
+    public SubtitleCueMotion withAnimation(SubtitleCueAnimation value) {
+        return new SubtitleCueMotion(fontProfile, keys, fontRuns, selectedTextFade, decoration, value);
+    }
+
     /** Compatibility only. The mutable authoring default never participates in saved revisions. */
     public String effectiveFontProfile() {
         return SubtitleBlockLayout.resolveProfile(fontProfile);
@@ -154,6 +164,7 @@ public record SubtitleCueMotion(
                 throw new IllegalArgumentException("Selected text fade must lie inside the cue");
             }
             if (decoration != null) decoration.requireInside(duration);
+            if (animation != null) animation.requireInside(duration);
         } catch (ArithmeticException overflow) {
             throw new IllegalArgumentException("Subtitle timing exceeds the exact arithmetic range", overflow);
         }

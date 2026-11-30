@@ -1,10 +1,10 @@
 import { ambiguousCanonicalSubtitleStyle, anchoredSubtitleRanges, editRangeFonts, setRangeFont, subtitleSelection, textareaText, type FontRun, type TextInputSpan } from './subtitle-font-runs'
 import { useEffect, useRef, useState } from 'react'
 import { FormalRenderAPI, type SubtitleDecorationCatalog, type SubtitleFontCatalog } from '../../api/formal-render'
-import type { SemanticBatch, SemanticStep } from '../../contracts/semantic-batch.generated'
+import { SUBTITLE_ANIMATION_SLIDE_Y_MICROS, type SemanticBatch, type SemanticStep } from '../../contracts/semantic-batch.generated'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
-import { savedSubtitleFont, type SelectedTextFade, type SubtitleCue, type SubtitleDecoration } from './subtitle-cues'
-import { add, compare, formatRational, parseRational, subtract } from './trim'
+import { NO_SUBTITLE_ANIMATION, savedSubtitleFont, subtitleAnimationDurations, type SelectedTextFade, type SubtitleAnimation, type SubtitleCue, type SubtitleDecoration } from './subtitle-cues'
+import { add, compare, formatRational, multiply, parseRational, rational, subtract } from './trim'
 
 type Row = { id: string; time: string; x: string; y: string; opacity: string }
 type Form = { scope: string; text: string; start: string; end: string; width: string; fontSize: string; fontProfile: string; fontRuns: FontRun[]; selectedTextFade?: SelectedTextFade; decoration?: SubtitleDecoration; keys: Row[]; remove: boolean }
@@ -21,13 +21,14 @@ type SubtitleEditProps = ConfirmedEditProps & {
   cues: readonly SubtitleCue[]
   onPreview: (batch: SemanticBatch | null) => void
   refId?: string
+  editingFps?: number
 }
 
 export function SubtitleEdit(props: SubtitleEditProps) {
   return props.refId ? <NamedSubtitleTextEdit {...props} /> : <DefaultSubtitleEdit {...props} />
 }
 
-function NamedSubtitleTextEdit({ cues, onPreview, ...props }: SubtitleEditProps) {
+function NamedSubtitleTextEdit({ cues, onPreview, editingFps: _editingFps, ...props }: SubtitleEditProps) {
   const [selected, select] = useState('')
   const [draft, change] = useState<{ scope: string; text: string } | null>(null)
   const saved = cues.find(cue => cue.cueId === selected)
@@ -70,7 +71,7 @@ function NamedSubtitleTextEdit({ cues, onPreview, ...props }: SubtitleEditProps)
   </ConfirmedClipEdit>
 }
 
-function DefaultSubtitleEdit({ cues, onPreview, ...props }: SubtitleEditProps) {
+function DefaultSubtitleEdit({ cues, onPreview, editingFps = 24, ...props }: SubtitleEditProps) {
   const [selected, select] = useState('')
   const [draft, update] = useState<Form | null>(null)
   const [selection, setSelection] = useState<{ scope: string; text: string; from: number; to: number } | null>(null)
@@ -103,13 +104,41 @@ function DefaultSubtitleEdit({ cues, onPreview, ...props }: SubtitleEditProps) {
   const saved = cues.find(c => c.cueId === selected)
   const savedProfile = saved ? savedSubtitleFont(saved.fontProfile) : ''
   const scope = JSON.stringify([project, props.tenant, props.head?.revisionId, props.head?.contentHash, selected])
-  const form = draft?.scope === scope ? draft : {
+  const initialForm: Form = {
     scope, text: saved?.text ?? '', start: saved?.start ?? '', end: saved?.end ?? '',
     width: String(saved?.width ?? 240), fontSize: String(saved?.fontSize ?? 24), fontProfile: savedProfile, fontRuns: saved?.fontRuns ?? [], selectedTextFade: saved?.selectedTextFade ?? undefined,
     decoration: saved?.decoration ?? undefined, remove: false,
     keys: saved?.keys.map((k,i) => ({ id: String(i), time: k.time, x: String(k.xMicros / 10000),
       y: String(k.yMicros / 10000), opacity: String(k.opacityMicros / 10000) })) ?? [],
   }
+  const form = draft?.scope === scope ? draft : initialForm
+  const [animationDraft, setAnimationDraft] = useState<{
+    scope: string; entrance: SubtitleAnimation['entrance']; exit: SubtitleAnimation['exit']
+    entranceFrames?: string; exitFrames?: string
+  } | null>(null)
+  const animationScope = JSON.stringify([scope, editingFps])
+  const pendingAnimation = animationDraft?.scope === animationScope ? animationDraft : null
+  const savedAnimation = saved?.animation ?? NO_SUBTITLE_ANIMATION
+  const edges = pendingAnimation ?? { scope: animationScope, entrance: savedAnimation.entrance, exit: savedAnimation.exit }
+  const changeAnimation = (delta: Partial<typeof edges>) => setAnimationDraft({ ...edges, ...delta })
+  const rate = BigInt(editingFps)
+  const exactFrames = (field?: string) => {
+    const time = parseRational(field)
+    if (!time) return ''
+    const frame = multiply(time, rational(rate, 1n))
+    return frame.denominator === 1n ? String(frame.numerator) : formatRational(frame)
+  }
+  const duration = (frames: string | undefined, savedTime: string | undefined, fallback: number) => {
+    if (frames === undefined && savedTime) return savedTime
+    const input = frames ?? String(fallback)
+    if (!/^[1-9][0-9]{0,9}$/.test(input)) return undefined
+    return formatRational(rational(BigInt(input), rate))
+  }
+  const entranceDuration = duration(edges.entranceFrames, savedAnimation.entranceDuration, 6)
+  const exitDuration = duration(edges.exitFrames, savedAnimation.exitDuration, 8)
+  const animation: SubtitleAnimation = { format: NO_SUBTITLE_ANIMATION.format, entrance: edges.entrance, exit: edges.exit,
+    ...(edges.entrance === 'NONE' ? {} : { entranceDuration }),
+    ...(edges.exit === 'NONE' ? {} : { exitDuration }) }
   const textarea = useRef<HTMLTextAreaElement>(null)
   const pendingInput = useRef<(TextInputSpan & { scope: string; value: string }) | null>(null)
   const clearInput = () => { pendingInput.current = null }
@@ -150,14 +179,19 @@ function DefaultSubtitleEdit({ cues, onPreview, ...props }: SubtitleEditProps) {
   const validDecoration = !decoration || (interval && !!decorationStart && !!decorationEnd
     && decorationStart.numerator >= 0n && compare(decorationStart, decorationEnd) < 0
     && compare(decorationEnd, subtract(end, start)) <= 0)
-  const valid = interval && validFade && validDecoration && form.fontRuns.length <= 64 && form.text.trim().length > 0 && form.text.length <= 384
+  const animationDurations = subtitleAnimationDurations(animation)
+  const animationConflict = !!animationDurations && interval
+    && compare(add(animationDurations.entrance, animationDurations.exit), subtract(end, start)) > 0
+  const otherChanges = !!pendingAnimation && JSON.stringify(form) !== JSON.stringify(initialForm)
+  const valid = interval && validFade && validDecoration && !!animationDurations && !animationConflict && !otherChanges && form.fontRuns.length <= 64 && form.text.trim().length > 0 && form.text.length <= 384
     && integer(form.width, 40, 304) && integer(form.fontSize, 12, 44)
     && keys.length === form.keys.length && keys.every((k, i) => compare(k.time, subtract(end, start)) < 0
       && (!i || compare(keys[i - 1].time, k.time) < 0))
   const remove = form.remove && !!saved
-  const eligible = !!catalog && (!form.fontProfile || form.fontProfile === savedProfile
-    || catalog.some(font => font.id === form.fontProfile))
-  return <ConfirmedClipEdit {...props} edit="subtitle" inputIdentity={JSON.stringify([scope, attempt, form])} onPreview={onPreview}
+  const eligible = !!pendingAnimation || (!!catalog && (!form.fontProfile || form.fontProfile === savedProfile
+    || catalog.some(font => font.id === form.fontProfile)))
+  return <ConfirmedClipEdit {...props} edit="subtitle" inputIdentity={JSON.stringify([scope, attempt, form, animationScope, pendingAnimation])}
+    onPreview={onPreview} onDiscardDraft={() => setAnimationDraft(null)}
     draft={remove || (valid && eligible) ? () => {
       const cueId = saved?.cueId ?? crypto.randomUUID()
       const step: SemanticStep = remove ? { definitionId: 'timeline.subtitle.cue.remove', parameters: { cueId } }
@@ -172,14 +206,47 @@ function DefaultSubtitleEdit({ cues, onPreview, ...props }: SubtitleEditProps) {
             start: formatRational(decorationStart!), end: formatRational(decorationEnd!) } }
             : saved?.decoration ? { decoration: null } : {}),
           keys: keys.map(key => ({ ...key, time: formatRational(key.time) })),
+          ...(pendingAnimation ? { animation } : {}),
         } }
       return { step, ranges: [remove ? 'Remove the selected subtitle.' : `Subtitle [${formatRational(start!)}, ${formatRational(end!)}) s`] }
     } : null}>
-    <label>Subtitle cue <select aria-label="Subtitle cue" value={saved?.cueId ?? ''} onChange={e => { select(e.target.value); update(null) }}>
+    <label>Subtitle cue <select aria-label="Subtitle cue" value={saved?.cueId ?? ''} onChange={e => { select(e.target.value); update(null); setAnimationDraft(null) }}>
       <option value="">New subtitle</option>
       {cues.map(c => <option key={c.cueId} value={c.cueId}>{c.text.split(/\r?\n/, 1)[0]} · {c.start} s</option>)}
     </select></label>
     {saved && <label><input type="checkbox" checked={remove} onChange={e => change({ remove: e.target.checked })} />Remove saved subtitle</label>}
+    {saved && <fieldset disabled={remove}>
+      <legend>Entrance and exit animation</legend>
+      <label>Subtitle entrance <select value={edges.entrance} onChange={e =>
+        changeAnimation({ entrance: e.target.value as SubtitleAnimation['entrance'] })}>
+        <option value="NONE">None</option>
+        <option value="FADE_IN">Fade in</option>
+        <option value="SLIDE_UP">Slide up into place</option>
+      </select></label>
+      {edges.entrance !== 'NONE' && <>
+        <label>Entrance duration (editing frames) <input inputMode="numeric"
+          value={edges.entranceFrames ?? (exactFrames(savedAnimation.entranceDuration) || '6')}
+          onChange={e => changeAnimation({ entranceFrames: e.target.value })} /></label>
+        <output aria-label="Exact entrance duration">{entranceDuration ? entranceDuration + ' s' : 'Invalid duration'}</output>
+      </>}
+      <label>Subtitle exit <select value={edges.exit} onChange={e =>
+        changeAnimation({ exit: e.target.value as SubtitleAnimation['exit'] })}>
+        <option value="NONE">None</option>
+        <option value="FADE_OUT">Fade out</option>
+      </select></label>
+      {edges.exit !== 'NONE' && <>
+        <label>Exit duration (editing frames) <input inputMode="numeric"
+          value={edges.exitFrames ?? (exactFrames(savedAnimation.exitDuration) || '8')}
+          onChange={e => changeAnimation({ exitFrames: e.target.value })} /></label>
+        <output aria-label="Exact exit duration">{exitDuration ? exitDuration + ' s' : 'Invalid duration'}</output>
+      </>}
+      {edges.entrance === 'SLIDE_UP' &&
+        <p>Slide starts {SUBTITLE_ANIMATION_SLIDE_Y_MICROS / 10_000}% of the output height below the authored position.</p>}
+      {!animationDurations && <p role="alert">Enter a positive whole number of editing frames for each active effect.</p>}
+      {animationConflict && <p role="alert">Subtitle entrance and exit durations together exceed the cue interval.</p>}
+      {otherChanges && <p role="alert">Save other subtitle changes separately before editing entrance or exit animation.</p>}
+      {pendingAnimation && <button type="button" onClick={() => setAnimationDraft(null)}>Discard animation changes</button>}
+    </fieldset>}
     <fieldset disabled={remove}>
       <label>Subtitle text <textarea aria-label="Subtitle text" maxLength={384} ref={textarea} value={textareaText(form.text)} onBlur={clearInput}
         onCompositionStart={clearInput} onCompositionEnd={clearInput}
@@ -271,7 +338,7 @@ function DefaultSubtitleEdit({ cues, onPreview, ...props }: SubtitleEditProps) {
       {form.keys.length > 0 && form.keys.length < 16 && <button type="button" onClick={() => change({
         keys: [...form.keys, { id: crypto.randomUUID(), time: '', x: '25', y: '62.5', opacity: '60' }],
       })}>Add subtitle key</button>}
-      {form.text && form.start && form.end && !valid && <p role="alert">Use increasing cue times and valid motion keys inside the cue.</p>}
+      {form.text && form.start && form.end && !valid && animationDurations && !animationConflict && !otherChanges && <p role="alert">Use increasing cue times and valid motion keys inside the cue.</p>}
     </fieldset>
   </ConfirmedClipEdit>
 }

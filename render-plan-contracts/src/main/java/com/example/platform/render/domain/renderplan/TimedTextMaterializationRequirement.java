@@ -7,6 +7,7 @@ import com.example.platform.fonttext.typography.FontRational;
 import com.example.platform.fonttext.typography.TextFrame;
 import com.example.platform.timeline.canonical.TextElement;
 import com.example.platform.timeline.canonical.SubtitleCueMotion;
+import com.example.platform.timeline.canonical.SubtitleCueAnimation;
 import com.example.platform.fonttext.typography.SubtitleFontRun;
 import com.example.platform.fonttext.typography.SubtitleBlockLayout;
 import com.example.platform.shared.time.MediaTime;
@@ -172,6 +173,11 @@ public record TimedTextMaterializationRequirement(
             return SubtitleBlockLayout.decorationPng(assetId, destinationWidth);
         }
 
+        public int size(int destinationWidth) {
+            var asset = SubtitleBlockLayout.decoration(assetId);
+            return Math.max(1, (int) Math.round(asset.size() * (double) destinationWidth / asset.referenceWidth()));
+        }
+
         public int offset(int width, int destinationWidth) {
             var asset = SubtitleBlockLayout.decoration(assetId);
             double scale = (double) destinationWidth / asset.referenceWidth();
@@ -179,9 +185,60 @@ public record TimedTextMaterializationRequirement(
         }
     }
 
+    /** Exact authored duration is independent of the clipped render frame bounds. */
+    public record AnimationRaster(MediaTime cueDuration, MediaTime entranceDuration, MediaTime exitDuration,
+                                  boolean fadeIn, int slideHeightMicros) {
+        public AnimationRaster {
+            if (cueDuration == null || cueDuration.ticks() <= 0 || entranceDuration == null || exitDuration == null
+                    || (slideHeightMicros != 0 && slideHeightMicros != SubtitleCueAnimation.SLIDE_HEIGHT_MICROS)
+                    || fadeIn && slideHeightMicros != 0
+                    || (entranceDuration.ticks() > 0) != (fadeIn || slideHeightMicros > 0)
+                    || (entranceDuration.ticks() == 0 && exitDuration.ticks() == 0)
+                    || compare(offset(exact(entranceDuration), exact(exitDuration), false), exact(cueDuration)) > 0) {
+                throw new IllegalArgumentException("Invalid subtitle animation raster");
+            }
+        }
+
+        public static AnimationRaster from(SubtitleCueAnimation animation, MediaTime duration) {
+            if (animation == null || !animation.active()) return null;
+            return new AnimationRaster(duration,
+                    animation.entranceDuration() == null ? MediaTime.ZERO : MediaTime.parse(animation.entranceDuration()),
+                    animation.exitDuration() == null ? MediaTime.ZERO : MediaTime.parse(animation.exitDuration()),
+                    animation.entrance() == SubtitleCueAnimation.Entrance.FADE_IN,
+                    animation.entrance() == SubtitleCueAnimation.Entrance.SLIDE_UP ? SubtitleCueAnimation.SLIDE_HEIGHT_MICROS : 0);
+        }
+
+        public static AnimationRaster parse(String encoded) {
+            if (encoded == null) return null;
+            var values = encoded.split(";", -1);
+            if (values.length != 6 || !SubtitleCueAnimation.FORMAT.equals(values[0])
+                    || !values[1].matches(SubtitleCueAnimation.POSITIVE_RATIONAL)
+                    || !values[2].matches("0|" + SubtitleCueAnimation.POSITIVE_RATIONAL)
+                    || !values[3].matches("0|" + SubtitleCueAnimation.POSITIVE_RATIONAL)
+                    || !values[4].matches("[01]") || !values[5].matches("[0-9]{1,6}")) {
+                throw new IllegalArgumentException("Malformed subtitle animation recipe");
+            }
+            return new AnimationRaster(MediaTime.parse(values[1]), MediaTime.parse(values[2]), MediaTime.parse(values[3]),
+                    "1".equals(values[4]), Integer.parseInt(values[5]));
+        }
+
+        public String encoded() { return SubtitleCueAnimation.FORMAT + ";" + phaseToken(); }
+
+        // Provider receives already defined envelope coefficients, not an independently chosen travel.
+        public String phaseToken() {
+            return cueDuration + ";" + entranceDuration + ";" + exitDuration
+                    + ";" + (fadeIn ? "1" : "0") + ";" + slideHeightMicros;
+        }
+    }
+
     /** Provider-facing bounded raster recipe and placement. The time is relative to the render extent. */
     public record CueRaster(long firstFrame, long endFrame, MediaTime start, MediaTime elapsed,
-                            String samples, BlockRasterRecipe recipe, FadeRaster fade, DecorationRaster decoration) {
+                            String samples, BlockRasterRecipe recipe, FadeRaster fade, DecorationRaster decoration,
+                            AnimationRaster animation) {
+        public CueRaster(long firstFrame, long endFrame, MediaTime start, MediaTime elapsed,
+                String samples, BlockRasterRecipe recipe, FadeRaster fade, DecorationRaster decoration) {
+            this(firstFrame, endFrame, start, elapsed, samples, recipe, fade, decoration, null);
+        }
         public CueRaster(long firstFrame, long endFrame, MediaTime start, MediaTime elapsed,
                 String samples, BlockRasterRecipe recipe) {
             this(firstFrame, endFrame, start, elapsed, samples, recipe, null, null);
@@ -189,9 +246,10 @@ public record TimedTextMaterializationRequirement(
 
         public String encodedStyleSuffix() {
             String runs = recipe.encodedRunsSuffix();
-            if (fade == null && decoration == null) return runs;
+            if (fade == null && decoration == null && animation == null) return runs;
             String style = (runs.isEmpty() ? "," : runs) + "," + (fade == null ? "" : fade.encoded());
-            return decoration == null ? style : style + "," + decoration.encoded();
+            if (animation == null) return decoration == null ? style : style + "," + decoration.encoded();
+            return style + "," + (decoration == null ? "" : decoration.encoded()) + "," + animation.encoded();
         }
     }
 
@@ -219,7 +277,8 @@ public record TimedTextMaterializationRequirement(
         return java.util.Optional.of(new CueRaster(firstFrame, endFrame, boundedTime(relativeStart),
                 boundedTime(offset(visibleStart, start, true)), cueSamples(), new BlockRasterRecipe(styledText.content().value(),
                         width.numerator().intValueExact(), size.numerator().intValueExact(), subtitleCue.effectiveFontProfile(), subtitleCue.fontRuns()),
-                FadeRaster.from(subtitleCue.selectedTextFade()), decorationRaster(extent, firstFrame, endFrame)));
+                FadeRaster.from(subtitleCue.selectedTextFade()), decorationRaster(extent, firstFrame, endFrame),
+                AnimationRaster.from(subtitleCue.animation(), boundedTime(duration))));
     }
 
     private DecorationRaster decorationRaster(RenderExtent extent, long firstFrame, long endFrame) {

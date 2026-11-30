@@ -914,10 +914,11 @@ export function NleWorkspace({
             access={commandAccess('audio fades')} readback={() => loadHead('RANGE_READBACK')} onPreview={setFadePlan}
             onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'audio fades')} />}
           {!historyRevision && <SubtitleEdit key={JSON.stringify(['subtitle', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
-            head={editingHead} tenant={project.tenantId} refId={defaultBranch ? undefined : editingBranch} cues={loadedProjection && loadedProjection === requestedProjection ? subtitles : []}
+            head={editingHead} tenant={project.tenantId} refId={defaultBranch ? undefined : editingBranch} editingFps={editingFps} cues={loadedProjection && loadedProjection === requestedProjection ? subtitles : []}
             disabled={!!picturePlan || !!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
             access={commandAccess('subtitle')} readback={() => loadHead('RANGE_READBACK')} onPreview={setSubtitlePlan}
-            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'subtitle')} />}
+            onAccepted={(base, hash, receipt, step) => trimHistory.recordEdit(base, hash, receipt,
+              step.definitionId === 'timeline.subtitle.cue.set' && step.parameters.animation ? 'subtitle animation' : 'subtitle')} />}
           {defaultBranch && !historyRevision && (['roll', 'slip', 'slide'] as const).map(edit => <SourceRangeEdit edit={edit} key={JSON.stringify([edit, project.workspaceId, project.tenantId, project.projectId, editingBranch])}
             head={editingHead} tenant={project.tenantId} tracks={loadedProjection === requestedProjection && loadedProjection ? tracks : []}
             disabled={loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}

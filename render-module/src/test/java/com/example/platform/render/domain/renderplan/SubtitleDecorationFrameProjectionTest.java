@@ -5,6 +5,7 @@ import com.example.platform.fonttext.typography.TextFrame;
 import com.example.platform.shared.time.FrameRate;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.canonical.SubtitleCueMotion;
+import com.example.platform.timeline.canonical.SubtitleCueAnimation;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -44,5 +45,25 @@ class SubtitleDecorationFrameProjectionTest {
             assertEquals(MediaTime.parse("499999999/1000000000"), clippedStart.elapsed());
         }
         assertNull(cue("1/1000000000", false).cueRaster(extent(0, 16_000)).orElseThrow().decoration());
+    }
+
+    @Test
+    void wholeCueEnvelopeRetainsAuthoredDurationAndExactPhaseAcrossCropAndRate() {
+        var old = cue("0", true);
+        var animation = new SubtitleCueAnimation(SubtitleCueAnimation.FORMAT, SubtitleCueAnimation.Entrance.SLIDE_UP,
+                "1/1", SubtitleCueAnimation.Exit.FADE_OUT, "1/3");
+        var active = new TimedTextMaterializationRequirement(old.id(), old.start(), old.duration(), old.styledText(),
+                old.frame(), old.fallbackPolicy(), old.resolvedFontRuns(), old.subtitleCue().withAnimation(animation));
+        var full = active.cueRaster(extent(0, 16_000)).orElseThrow();
+        assertEquals(289, full.firstFrame());
+        assertEquals(384, full.endFrame());
+        var crop = active.cueRaster(new RenderExtent(MediaTime.ofMillis(12_500), MediaTime.ofMillis(16_000),
+                FrameRate.of(48, 1))).orElseThrow();
+        assertEquals(0, crop.firstFrame());
+        assertEquals(168, crop.endFrame());
+        assertEquals(MediaTime.parse("499999999/1000000000"), crop.elapsed());
+        assertEquals(full.animation(), crop.animation());
+        assertEquals("3999999999/1000000000;1/1;1/3;0;50000", crop.animation().phaseToken());
+        assertEquals(crop.animation(), TimedTextMaterializationRequirement.AnimationRaster.parse(crop.animation().encoded()));
     }
 }

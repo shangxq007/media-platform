@@ -1,4 +1,4 @@
-import { decorationVisible, savedSubtitleFont, selectedTextAlpha, subtitlePose, type SubtitleCue } from './subtitle-cues'
+import { decorationVisible, savedSubtitleFont, selectedTextAlpha, subtitleAnimationActive, subtitlePose, type SubtitleCue } from './subtitle-cues'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import { DEFAULT_COMPOSITION_ASPECT } from '../../contracts/app/composition-aspect'
 import { previewRaster } from './composition-raster'
@@ -72,7 +72,10 @@ function effectiveSubtitleCues(projection: TimelineProjection, plan: SemanticBat
   const replacement = edit?.definitionId === 'timeline.subtitle.cue.set' || edit?.definitionId === 'timeline.subtitle.cue.remove'
     ? edit.parameters.cueId : null
   const cues = (projection.subtitles ?? []).filter(cue => cue.cueId !== replacement)
-  if (edit?.definitionId === 'timeline.subtitle.cue.set') cues.push(edit.parameters)
+  if (edit?.definitionId === 'timeline.subtitle.cue.set') {
+    const saved = projection.subtitles?.find(cue => cue.cueId === replacement)
+    cues.push({ ...edit.parameters, animation: edit.parameters.animation ?? saved?.animation })
+  }
   return { cues, replacement }
 }
 
@@ -598,25 +601,38 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
       const moving = cue.keys.some(key => key.xMicros !== cue.keys[0].xMicros || key.yMicros !== cue.keys[0].yMicros)
       context.save()
       context.globalAlpha = pose.alpha
-      context.translate(moving ? x : Math.round(x), moving ? y : Math.round(y))
-      if (image.selected) {
+      const sliding = cue.animation?.entrance === 'SLIDE_UP'
+      // Static placement retains the existing integer anchor, with a fractional slide on top.
+      const rest = sliding && !moving ? subtitlePose({ ...cue, animation: undefined }, time)! : null
+      context.translate(moving ? x : Math.round(x), rest
+        ? Math.round(rest.y * target.height) + (pose.y - rest.y) * target.height : moving ? y : Math.round(y))
+      const decoration = decorationVisible(cue, time) ? image.decoration : undefined
+      const composedDecoration = subtitleAnimationActive(cue.animation) ? decoration : undefined
+      const decorationX = image.fixed.width + (decoration?.gap ?? 0)
+      if (image.selected || composedDecoration) {
         const surface = session.subtitleSurface ??= document.createElement('canvas')
-        if (surface.width !== image.fixed.width || surface.height !== image.fixed.height) {
-          surface.width = image.fixed.width
-          surface.height = image.fixed.height
+        const width = composedDecoration ? Math.max(image.fixed.width, decorationX + composedDecoration.image.width) : image.fixed.width
+        const height = Math.max(image.fixed.height, composedDecoration?.image.height ?? 0)
+        if (surface.width !== width || surface.height !== height) {
+          surface.width = width
+          surface.height = height
         }
         const layers = surface.getContext('2d')!
         layers.globalAlpha = 1
         layers.clearRect(0, 0, surface.width, surface.height)
         layers.drawImage(image.fixed, 0, 0)
-        layers.globalAlpha = selectedTextAlpha(cue, time)
-        layers.drawImage(image.selected, 0, 0)
+        if (image.selected) {
+          layers.globalAlpha = selectedTextAlpha(cue, time)
+          layers.drawImage(image.selected, 0, 0)
+          layers.globalAlpha = 1
+        }
+        if (composedDecoration) layers.drawImage(composedDecoration.image, decorationX, 0)
         context.drawImage(surface, 0, 0)
       } else {
         context.drawImage(image.fixed, 0, 0)
       }
-      if (image.decoration && decorationVisible(cue, time)) {
-        context.drawImage(image.decoration.image, image.fixed.width + image.decoration.gap, 0)
+      if (decoration) {
+        if (!composedDecoration) context.drawImage(decoration.image, decorationX, 0)
         visibleDecorations.push(cue.cueId)
       }
       context.restore()

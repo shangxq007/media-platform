@@ -454,6 +454,10 @@ public final class RenderPlanCanonicalCodec {
                     s(sb, "subtitle-decoration-v1");
                     s(sb, text.subtitleCue().decoration().canonical());
                 }
+                if (text.subtitleCue().animation() != null) {
+                    s(sb, "subtitle-cue-animation");
+                    s(sb, text.subtitleCue().animation().canonical());
+                }
             }
         } else {
             // R3-M1: unknown sealed variant fails closed — a future

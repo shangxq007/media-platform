@@ -87,6 +87,30 @@ public final class TimelineBatchSchema {
         };
     }
 
+    private static Map<String, Object> cueAnimation() {
+        var length = Map.<String, Object>of("type", "string", "pattern", "^" +
+                com.example.platform.timeline.canonical.SubtitleCueAnimation.POSITIVE_RATIONAL + "$");
+        var fields = Map.<String, Object>of(
+                "format", literal(com.example.platform.timeline.canonical.SubtitleCueAnimation.FORMAT),
+                "entrance", Map.of("enum", java.util.Arrays.stream(com.example.platform.timeline.canonical.SubtitleCueAnimation.Entrance.values())
+                        .map(Enum::name).toList()),
+                "entranceDuration", length,
+                "exit", Map.of("enum", java.util.Arrays.stream(com.example.platform.timeline.canonical.SubtitleCueAnimation.Exit.values())
+                        .map(Enum::name).toList()),
+                "exitDuration", length);
+        var schema = new java.util.LinkedHashMap<>(object(fields, List.of("format", "entrance", "exit")));
+        schema.put("description", "Edit whole-cue animation on a saved cue. Omit to preserve; choose NONE for both edges to clear. "
+                + "Active durations are positive exact seconds, and their sum may not exceed the half-open cue interval.");
+        schema.put("x-slide-y-micros", com.example.platform.timeline.canonical.SubtitleCueAnimation.SLIDE_HEIGHT_MICROS);
+        // Require an active edge's duration and prohibit a duration on an inactive edge.
+        var conditions = List.of("entrance", "exit").stream().map(side -> Map.of(
+                "if", Map.of("properties", Map.of(side, literal("NONE"))),
+                "then", Map.of("not", Map.of("required", List.of(side + "Duration"))),
+                "else", Map.of("required", List.of(side + "Duration")))).toList();
+        schema.put("allOf", conditions);
+        return schema;
+    }
+
     private static Map<String, Object> parameterType(String type) {
         return switch (type) {
             case "integer", "number", "boolean", "string" -> Map.of("type", type);
@@ -107,6 +131,7 @@ public final class TimelineBatchSchema {
                     "start", integerRange(0,383), "end", integerRange(1,384), "time", parameterType("cue-time"),
                     "duration", Map.of("type", "string", "pattern", "^[1-9][0-9]{0,18}/[1-9][0-9]{0,18}$")),
                     List.of("start","end","time","duration"))));
+            case "cue-animation" -> cueAnimation();
             case "cue-decoration" -> Map.of("description", "Omit to preserve, supply a complete configuration, or send null to remove.",
                     "oneOf", List.of(Map.of("type", "null"), object(Map.of(
                             "assetId", Map.of("type", "string", "maxLength", SubtitleBlockLayout.MAX_DECORATION_ID_LENGTH,

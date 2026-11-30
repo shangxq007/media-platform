@@ -9,7 +9,7 @@ import { decodeCompositionAspect, DEFAULT_COMPOSITION_ASPECT, type CompositionAs
  * from the same snapshot bytes at any time.
  */
 import { add, compare, formatRational, parseRational, subtract, ZERO, type Rational } from './trim'
-import { savedSubtitleFont, type SubtitleCue } from './subtitle-cues'
+import { readSubtitleAnimation, savedSubtitleFont, type SubtitleCue } from './subtitle-cues'
 
 export interface SharedTransitionCut {
   key: string
@@ -320,6 +320,7 @@ function projectSubtitle(raw: unknown): SubtitleCue {
     return rational
   }
   const start = fontRational(element.start), duration = fontRational(element.duration)
+  const animation = readSubtitleAnimation(motion.animation, duration)
   const styled = object(element.styledText, 'styled subtitle')
   const frame = object(element.frame, 'subtitle frame')
   const styleRuns = entries(styled.styleRuns, 'subtitle style runs').map(run => object(run, 'subtitle style run'))
@@ -384,7 +385,7 @@ function projectSubtitle(raw: unknown): SubtitleCue {
   return { cueId: text(element.id, 'subtitle identity'), text: text(styled.content, 'subtitle text'),
     start: formatRational(start), end: formatRational(add(start, duration)), width: Number(width.numerator),
     fontSize: Number(size.numerator), fontProfile, keys, canonicalStyleRuns, hasPinnedTextRanges,
-    ...(fontRuns.length ? { fontRuns } : {}), ...(selectedTextFade && { selectedTextFade }), ...(decoration && { decoration }) }
+    ...(fontRuns.length ? { fontRuns } : {}), ...(selectedTextFade && { selectedTextFade }), ...(decoration && { decoration }), ...(animation && { animation }) }
 }
 
 /** Reject unsupported semantics at the read-only projection boundary. */
