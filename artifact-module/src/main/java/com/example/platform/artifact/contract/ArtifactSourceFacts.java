@@ -37,9 +37,13 @@ public record ArtifactSourceFacts(MediaTime duration, List<Stream> streams, Stre
             throw new IllegalArgumentException("stream duration exceeds source duration");
         }
     }
-    public record Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio) {
+    public record Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio, boolean stillImage) {
         public Stream(String streamId, Kind kind, MediaTime duration) {
-            this(streamId, kind, duration, null);
+            this(streamId, kind, duration, null, false);
+        }
+
+        public Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio) {
+            this(streamId, kind, duration, displayAspectRatio, false);
         }
 
         public Stream {
@@ -47,6 +51,9 @@ public record ArtifactSourceFacts(MediaTime duration, List<Stream> streams, Stre
             Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(duration, "duration");
             if (!duration.isGreaterThan(MediaTime.ZERO)) throw new IllegalArgumentException("positive stream duration required");
+            if (stillImage && (kind != Kind.VIDEO || displayAspectRatio == null)) {
+                throw new IllegalArgumentException("A still-image projection requires a verified display aspect");
+            }
             if (displayAspectRatio != null && (kind != Kind.VIDEO
                     || !displayAspectRatio.matches("[1-9][0-9]{0,9}:[1-9][0-9]{0,9}"))) {
                 throw new IllegalArgumentException("Invalid source display aspect fact");

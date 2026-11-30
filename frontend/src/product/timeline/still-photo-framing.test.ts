@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_COMPOSITION_ASPECT as canvas } from '../../contracts/app/composition-aspect'
+import { initialPhotoFrame, photoFrames, photoMotion, solvePhotoFrame } from './still-photo-framing'
+import { formatRational, parseRational } from './trim'
+import { IDENTITY_VIDEO_TRANSFORM, type ProjectedClip } from './timeline-projection'
+
+const t = { ...IDENTITY_VIDEO_TRANSFORM, scaleY: 0.889583, positionY: 0.055208, opacity: 0.6 }
+const clip = { clipId: 'photo', start: parseRational('2/1')!, end: parseRational('6/1')!, transform: t } as ProjectedClip
+
+describe('still-photo framing', () => {
+  it('uses the last visible clip-local editing frame and exact absolute times for both ordinary operations', () => {
+    const frames = photoFrames(clip, 24)!
+    expect(frames.map(formatRational)).toEqual(['2/1', '143/24'])
+    const motion = photoMotion(clip, canvas, 'saved', frames, [
+      { x: '50', y: '50', zoom: '1' }, { x: '37', y: '40', zoom: '1.75' },
+    ])!
+    expect(motion.steps).toEqual([
+      { definitionId: 'timeline.clip.position.keyframes.set', target: { clipId: 'photo' }, parameters: { keys: [
+        { time: '2/1', xMicros: 0, yMicros: 55208 }, { time: '143/24', xMicros: -147500, yMicros: -122708 },
+      ] } },
+      { definitionId: 'timeline.clip.scale.keyframes.set', target: { clipId: 'photo' }, parameters: { keys: [
+        { time: '2/1', multiplierMicros: 1000000 }, { time: '143/24', multiplierMicros: 1750000 },
+      ] } },
+    ])
+    expect(t.opacity).toBe(0.6)
+    expect(photoFrames({ ...clip, end: parseRational('49/24')! }, 24)).toBeNull()
+    expect(photoFrames({ ...clip, end: parseRational('97/24')! }, 24)?.map(formatRational)).toEqual(['2/1', '4/1'])
+  })
+
+  it('resolves a point in the authored crop and preserves the existing rotated wide placement', () => {
+    const authored = { ...t, positionX: 0.12, positionY: 0.14, scaleX: .6, scaleY: .5,
+      cropLeft: .2, cropRight: .8, cropTop: .1, cropBottom: .9, rotationDegrees: 30 }
+    const wide = initialPhotoFrame(authored, canvas)
+    expect(solvePhotoFrame(authored, canvas, wide)).toEqual({ xMicros: 120000, yMicros: 140000, multiplierMicros: 1000000 })
+    expect(solvePhotoFrame(authored, canvas, { x: '15', y: '50', zoom: '1' })).toBeNull()
+    expect(solvePhotoFrame(authored, canvas, { x: '50', y: '50', zoom: '0' })).toBeNull()
+  })
+})

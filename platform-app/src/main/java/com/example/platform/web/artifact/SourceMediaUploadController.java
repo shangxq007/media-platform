@@ -96,8 +96,9 @@ public class SourceMediaUploadController {
         } catch (IllegalArgumentException invalid) {
             throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported source MIME");
         }
-        if (format.mediaType() != ArtifactMediaType.VIDEO && format.mediaType() != ArtifactMediaType.AUDIO) {
-            throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "timed video or audio required");
+        if (format.mediaType() != ArtifactMediaType.VIDEO && format.mediaType() != ArtifactMediaType.AUDIO
+                && format != ArtifactOutputFormat.JPEG) {
+            throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "timed video, audio or a supported JPEG required");
         }
         try (var signature = file.getInputStream()) {
             format.validate(signature, file.getSize());
@@ -138,7 +139,13 @@ public class SourceMediaUploadController {
                 new ArtifactLifecycleFacts(ArtifactState.AVAILABLE, now),
                 new ArtifactLineageFacts(List.of(), "source-upload", 1),
                 idempotencyKey, "pending-quota");
-        var prepared = artifacts.prepare(preflight);
+        final ArtifactUploadAdmissionPort.PreparedSource prepared;
+        try {
+            prepared = artifacts.prepare(preflight);
+        } catch (IllegalArgumentException invalid) {
+            if (format != ArtifactOutputFormat.JPEG) throw invalid;
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "JPEG must be a supported single still frame");
+        }
         var result = transaction.execute(status -> {
             // Recheck under the same lock and transaction as the quota consumption and Artifact commit.
             var currentDecision = commercial.decideForAcceptance(admissionRequest);
@@ -168,7 +175,7 @@ public class SourceMediaUploadController {
                 placement.committedDigest().canonicalValue(), placement.committedLength(),
                 acceptedFacts.duration().toString(), acceptedFacts.streams().stream()
                         .map(stream -> new SourceStream(stream.streamId(), stream.kind().name(),
-                                stream.duration().toString())).toList());
+                                stream.duration().toString(), stream.stillImage())).toList());
     }
 
     @GetMapping
@@ -179,7 +186,7 @@ public class SourceMediaUploadController {
                 .map(item -> new UploadResult(item.artifactId().value(), item.artifactId().value(), item.name(),
                         item.digest().canonicalValue(), item.byteLength(), item.facts().duration().toString(),
                         item.facts().streams().stream().map(stream -> new SourceStream(stream.streamId(),
-                                stream.kind().name(), stream.duration().toString())).toList()))
+                                stream.kind().name(), stream.duration().toString(), stream.stillImage())).toList()))
                 .toList();
     }
 
@@ -211,5 +218,7 @@ public class SourceMediaUploadController {
 
     public record UploadResult(String artifactId, String mediaAssetId, String name, String contentDigest, long byteLength,
                                String duration, List<SourceStream> streams) {}
-    public record SourceStream(String streamId, String kind, String duration) {}
+    public record SourceStream(String streamId, String kind, String duration,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+            boolean stillImage) {}
 }

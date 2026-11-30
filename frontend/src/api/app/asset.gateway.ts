@@ -12,7 +12,7 @@ const Source = z.object({
   byteLength: z.number().int().positive(),
   duration: z.string().regex(/^[0-9]+(?:\/[1-9][0-9]*)?$/),
   streams: z.array(z.object({ streamId: z.string().min(1).max(64), kind: z.enum(['VIDEO', 'AUDIO']),
-    duration: z.string().regex(/^[0-9]+(?:\/[1-9][0-9]*)?$/) })).min(1),
+    duration: z.string().regex(/^[0-9]+(?:\/[1-9][0-9]*)?$/), stillImage: z.boolean().optional() })).min(1),
 })
 
 function pin(value: z.infer<typeof Source>): AssetSourcePin {
@@ -22,7 +22,7 @@ function pin(value: z.infer<typeof Source>): AssetSourcePin {
     name: value.name, contentDigest: sourceContentDigest(value.contentDigest),
     byteLength: value.byteLength, duration: exactMediaTime(value.duration),
     streams: value.streams.map(stream => ({ streamId: mediaStreamId(stream.streamId), kind: stream.kind,
-      duration: exactMediaTime(stream.duration) })),
+      duration: exactMediaTime(stream.duration), ...(stream.stillImage ? { stillImage: true } : {}) })),
     mediaStreamId: mediaStreamId(value.streams.find(stream => stream.kind === 'VIDEO')?.streamId ?? value.streams[0].streamId),
   }
 }
@@ -70,8 +70,8 @@ export const assetGateway: AssetGateway = {
       if (!(data instanceof Blob) || data.size === 0) {
         return responseValidationFailure('Source media response did not contain bytes.')
       }
-      if (!/^(video|audio)\//.test(data.type)) {
-        return responseValidationFailure('Source media response was not an audio or video representation.')
+      if (!/^(video|audio)\//.test(data.type) && data.type !== 'image/jpeg') {
+        return responseValidationFailure('Source media response was not an audio, video or supported JPEG representation.')
       }
       return { ok: true, value: data }
     } catch (error) { return gatewayFailure(error) }

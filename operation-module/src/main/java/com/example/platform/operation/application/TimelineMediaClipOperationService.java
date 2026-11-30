@@ -77,6 +77,7 @@ public class TimelineMediaClipOperationService {
     private final TimelineValidation timelineValidator;
     private final AuthorizationDecisionPort authorizationPort;
     private final OperationPlanApplyService applyService;
+    private final com.example.platform.artifact.app.ArtifactSourceFactsQuery sourceFacts;
     private final OperationPlanner planner = new OperationPlanner();
 
     public TimelineMediaClipOperationService(
@@ -85,6 +86,16 @@ public class TimelineMediaClipOperationService {
             TimelineValidation timelineValidator,
             AuthorizationDecisionPort authorizationPort,
             OperationPlanApplyService applyService) {
+        this(revisionSaveService, sourceValidator, timelineValidator, authorizationPort, applyService,
+                (tenant, project, artifact, digest) -> java.util.Optional.empty());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public TimelineMediaClipOperationService(TimelineRevisionCommands revisionSaveService,
+            TimelineSourceValidation sourceValidator, TimelineValidation timelineValidator,
+            AuthorizationDecisionPort authorizationPort, OperationPlanApplyService applyService,
+            com.example.platform.artifact.app.ArtifactSourceFactsQuery sourceFacts) {
+        this.sourceFacts = Objects.requireNonNull(sourceFacts, "sourceFacts");
         this.revisionSaveService = Objects.requireNonNull(revisionSaveService, "revisionSaveService");
         this.sourceValidator = Objects.requireNonNull(sourceValidator, "sourceValidator");
         this.timelineValidator = Objects.requireNonNull(timelineValidator, "timelineValidator");
@@ -529,7 +540,12 @@ public class TimelineMediaClipOperationService {
 
         final OperationPlan plan;
         try {
-            plan = planner.plan(instance, baseRevision.revisionId(), exactBase);
+            var pin = parameters.sourceBinding();
+            var aspect = StillPhotoSource.aspect(sourceFacts, tenantId, projectId, pin.artifactId(),
+                    pin.contentDigest(), pin.mediaStreamId().value());
+            plan = aspect.isPresent()
+                    ? planner.planStillPhotoPlacement(instance, baseRevision.revisionId(), exactBase, aspect.orElseThrow())
+                    : planner.plan(instance, baseRevision.revisionId(), exactBase);
         } catch (PlanException failure) {
             throw translatePlanFailure(failure);
         }

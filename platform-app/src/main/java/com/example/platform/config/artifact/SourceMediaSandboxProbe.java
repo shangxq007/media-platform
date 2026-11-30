@@ -23,6 +23,8 @@ import org.springframework.stereotype.Component;
 /** The Artifact upload boundary probes verified bytes in the existing bounded local sandbox. */
 @Component
 public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
+    // An editorial hold limit, not duration claimed by the original JPEG bytes.
+    private static final MediaTime STILL_HOLD_LIMIT = MediaTime.ofTicks(60, 1);
     private final MediaProbeNormalizer normalizer = new FfprobeMediaProbeNormalizer();
 
     @Override
@@ -33,8 +35,11 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
             workspace = Files.createTempDirectory("source-probe-").toAbsolutePath().normalize();
             source = workspace.resolve("source.bin");
             Files.copy(verifiedSource, source);
-            var result = LocalSandboxProcess.execute(List.of("ffprobe", "-v", "error", "-show_format",
-                            "-show_streams", "-of", "json", source.toString()), workspace, workspace,
+            boolean jpeg = "image/jpeg".equals(mimeType);
+            var command = new java.util.ArrayList<>(List.of("ffprobe", "-v", "error", "-show_format", "-show_streams"));
+            if (jpeg) command.addAll(List.of("-max_alloc", "67108864", "-count_frames", "-err_detect", "explode"));
+            command.addAll(List.of("-of", "json", source.toString()));
+            var result = LocalSandboxProcess.execute(List.copyOf(command), workspace, workspace,
                     Set.of(source), Map.of("PATH", "/usr/bin:/bin",
                             "LD_LIBRARY_PATH", "/usr/lib/x86_64-linux-gnu/blas:/usr/lib/x86_64-linux-gnu/lapack:/usr/lib/x86_64-linux-gnu",
                             "LANG", "C", "LC_ALL", "C"),
@@ -43,11 +48,12 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                     || result.exitCode().getAsInt() != 0 || result.stdout().truncated()) {
                 throw new IllegalArgumentException("source probe failed or exceeded its limits");
             }
+            var probe = new com.fasterxml.jackson.databind.ObjectMapper().readTree(result.stdout().bytes());
+            if (jpeg) return stillImage(id, probe);
             var normalized = normalizer.normalize(new MediaProbeObservation("ffprobe",
                     result.stdout().utf8(), true, false, false, List.of(), null), id);
             if (normalized.duration() == null) throw new IllegalArgumentException("source duration unavailable");
-            var rawStreams = new com.fasterxml.jackson.databind.ObjectMapper()
-                    .readTree(result.stdout().bytes()).path("streams");
+            var rawStreams = probe.path("streams");
             var streams = new java.util.ArrayList<ArtifactSourceFacts.Stream>();
             for (var stream : normalized.streams()) {
                 if (stream.kind() != StreamKind.VIDEO && stream.kind() != StreamKind.AUDIO) continue;
@@ -84,6 +90,26 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                 }
             }
         }
+    }
+
+    static ArtifactSourceFacts stillImage(ArtifactId id, JsonNode probe) {
+        var streams = probe.path("streams");
+        var frame = streams.path(0);
+        int w = frame.path("width").asInt(), h = frame.path("height").asInt();
+        String container = probe.path("format").path("format_name").asText();
+        if (!streams.isArray() || streams.size() != 1 || frame.path("index").asInt(-1) != 0
+                || !"video".equals(frame.path("codec_type").asText())
+                || !"mjpeg".equals(frame.path("codec_name").asText())
+                || !("jpeg_pipe".equals(container) || "image2".equals(container))
+                || !"1".equals(frame.path("nb_read_frames").asText())
+                || w < 2 || h < 2 || w > 4096 || h > 4096) {
+            throw new IllegalArgumentException("JPEG must decode to one bounded video frame");
+        }
+        // Both consumers use encoded pixel orientation. No source bytes or hashes are rewritten.
+        var aspect = new com.example.platform.timeline.canonical.CompositionAspectRatio(w, h);
+        return new ArtifactSourceFacts(STILL_HOLD_LIMIT, List.of(new ArtifactSourceFacts.Stream(
+                id.value() + ":s0", ArtifactSourceFacts.Kind.VIDEO, STILL_HOLD_LIMIT, aspect.toString(), true)),
+                new ArtifactSourceFacts.StreamCounts(1, 0));
     }
 
     private static MediaTime duration(JsonNode stream) {

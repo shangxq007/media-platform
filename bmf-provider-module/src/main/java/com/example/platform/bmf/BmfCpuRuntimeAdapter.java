@@ -49,7 +49,18 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 ff.encode(None, audio, options).run()
             else:
                 video = streams['video']
-                if float(duration) > 0:
+                # Verified original JPEGs are the only untimed pictures admitted by the source path.
+                # Still samples are identical throughout the bounded source window, including a crop.
+                with open(source, 'rb') as ingress:
+                    still = operation == 'decode' and ingress.read(3) == bytes((255, 216, 255))
+                if still:
+                    if not 0 < float(duration) <= 60:
+                        raise ValueError('Invalid still-photo source window')
+                    video = ff.ff_filter(video, 'scale', 'ceil(iw/2)*2:ceil(ih/2)*2')
+                    video = ff.ff_filter(video, 'tpad', stop_duration=str(float(duration) + 0.1), stop_mode='clone')
+                    video = ff.fps(video, '24')
+                    video = ff.setpts(ff.trim(video, duration=duration), 'PTS-STARTPTS')
+                elif float(duration) > 0:
                     video = ff.setpts(ff.trim(video, start=start, duration=duration), 'PTS-STARTPTS')
                 if operation in ('encode', 'encode-multitrack'):
                     video = ff.scale(video, raster)

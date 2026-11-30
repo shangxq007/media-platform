@@ -189,7 +189,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 throw new BatchException(BatchErrorCode.REF_NOT_SUPPORTED, null,
                         edit + " is only available on the default editing branch");
             }
-            if (batch.operations().size() != 1
+            if ((batch.operations().size() != 1 && !validStillPhotoFraming(batch, currentCandidate))
                     || !(operation.target() instanceof com.example.platform.operation.operation.OperationTargetRequest.ClipSelectionTargetRequest request)
                     || !(request.selectionSpec() instanceof com.example.platform.timeline.semantics.selection.SelectionSpec.ExplicitObjectSelection selection)
                     || selection.clipIds().size() != 1) {
@@ -251,7 +251,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                         "Select the single supported audio stream from an authorized source version in this project");
             }
         }
-        validateSource(instance, batch, currentCandidate, projectId);
+        var photoAspect = validateSource(instance, batch, currentCandidate, projectId);
         final OperationPlan plan;
         try {
             if (instance.parameters() instanceof OperationParameters.RestoreRevisionParameters restore) {
@@ -269,6 +269,8 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 var span = SubtitleTextEditSpan.between(namedCue.styledText().content().value(), set.text());
                 plan = planner.planNamedSubtitleText(instance, currentCandidate, namedCue,
                         TextRange.of(span.prefix(), span.suffixStart()));
+            } else if (photoAspect != null) {
+                plan = planner.planStillPhotoPlacement(instance, batch.baseRevisionId(), currentCandidate, photoAspect);
             } else {
                 plan = planner.plan(instance, batch.baseRevisionId(), currentCandidate, fonts);
             }
@@ -607,7 +609,8 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
 
     private static boolean preservesParentEffects(TransitionIntent intent) {
         var operations = intent.effectPolicyOperations();
-        return transitionPasteBatch(intent) || videoTransitionRemovalBatch(operations) || operations.size() == 1 && (operations.getFirst().parameters()
+        return transitionPasteBatch(intent) || videoTransitionRemovalBatch(operations)
+                || photoFramingTarget(operations) != null || operations.size() == 1 && (operations.getFirst().parameters()
                 instanceof OperationParameters.TrimParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.TransitionCreateParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.TransitionUpdateParameters
@@ -864,7 +867,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
         }
     }
 
-    private void validateSource(OperationInstance instance, OperationBatchRequest batch,
+    private com.example.platform.timeline.canonical.CompositionAspectRatio validateSource(OperationInstance instance, OperationBatchRequest batch,
                                 TimelineDocument currentCandidate, String projectId) {
         if (instance.parameters() instanceof OperationParameters.CompositionAspectParameters aspect && aspect.input() != null) {
             var pin = aspect.input();
@@ -883,7 +886,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             }
         }
         if (!(instance.parameters() instanceof OperationParameters.AddMediaClipParameters add)) {
-            return;
+            return null;
         }
         TimelineTrack track = currentCandidate.getTracks().stream()
                 .filter(candidate -> candidate.trackId().equals(add.trackId()))
@@ -896,6 +899,43 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
                     "source reference invalid: " + String.join("; ", validation.violations()));
         }
+        var source = add.sourceBinding();
+        return StillPhotoSource.aspect(sourceFacts, batch.target().tenantId(), projectId,
+                source.artifactId(), source.contentDigest(), source.mediaStreamId().value()).orElse(null);
+    }
+
+    private static TimelineClipId explicitClip(OperationRequest operation) {
+        if (operation.target() instanceof OperationTargetRequest.ClipSelectionTargetRequest request
+                && request.selectionSpec() instanceof com.example.platform.timeline.semantics.selection.SelectionSpec.ExplicitObjectSelection selection
+                && selection.clipIds().size() == 1) {
+            return selection.clipIds().getFirst();
+        }
+        return null;
+    }
+
+    /** The only new batch form is two paired endpoints for one explicitly selected still photo. */
+    private static TimelineClipId photoFramingTarget(List<OperationRequest> steps) {
+        if (steps.size() != 2
+                || !(steps.getFirst().parameters() instanceof OperationParameters.PositionParameters position)
+                || !(steps.getLast().parameters() instanceof OperationParameters.ScaleParameters scale)
+                || position.keys().keys().size() != 2 || scale.keys().keys().size() != 2
+                || java.util.stream.IntStream.range(0,2).anyMatch(i ->
+                        !position.keys().keys().get(i).time().equals(scale.keys().keys().get(i).time()))) return null;
+        var selected = explicitClip(steps.getFirst());
+        return selected != null && selected.equals(explicitClip(steps.getLast())) ? selected : null;
+    }
+
+    private boolean validStillPhotoFraming(OperationBatchRequest batch, TimelineDocument candidate) {
+        var id = photoFramingTarget(batch.operations());
+        if (id == null) return false;
+        return candidate.getTracks().stream()
+                .filter(track -> track.type() == com.example.platform.timeline.canonical.TrackType.VIDEO)
+                .flatMap(track -> track.clips().stream()).filter(clip -> id.equals(clip.getClipId()))
+                .filter(clip -> "MEDIA_STREAM".equals(clip.getSourceKind()))
+                .anyMatch(clip -> StillPhotoSource.aspect(sourceFacts, batch.target().tenantId(), batch.target().projectId(),
+                        new com.example.platform.shared.identity.ArtifactId(clip.getArtifactId()),
+                        com.example.platform.shared.digest.ContentDigest.sha256(clip.getContentDigest()),
+                        clip.getMediaStreamId()).isPresent());
     }
 
     private static String targetIdentity(OperationTarget target) {

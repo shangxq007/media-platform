@@ -42,6 +42,7 @@ interface PreviewSession {
   videos: Map<string, HTMLVideoElement>
   subtitleBlocks: Map<string, SubtitleBitmaps>
   subtitleSurface?: HTMLCanvasElement
+  photos: Map<string, ImageBitmap>
   audioClips: AudioClip[]
   voiceoverAudition?: AudioClip
   scheduled: ScheduledAudio[]
@@ -141,7 +142,7 @@ export interface ComparisonPreview {
   onEnd(): void
 }
 
-export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan }: {
+export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan }: {
   revisionId: string | undefined
   tenantId: string | null
   projectId: string
@@ -155,6 +156,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
   gainPreview?: { revisionId: string; clipId: string; keys: readonly ScaleKey[] } | null
   fadePreview?: ({ revisionId: string; clipId: string } & Partial<ProjectedAudioFades>) | null
   onTime?: (time: number, exactTime: Rational) => void
+  onStillPhotos?: (value: { tenantId: string; projectId: string; revisionId: string; clips: readonly string[] }) => void
   transportRef?: Ref<PreviewTransport>
   comparison?: ComparisonPreview
   suspended?: boolean
@@ -275,6 +277,8 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
   }, [subtitlePlan, tenantId, projectId, revisionId, cueTarget])
   const timeCallback = useRef(onTime)
   timeCallback.current = onTime
+  const stillCallback = useRef(onStillPhotos)
+  stillCallback.current = onStillPhotos
   const comparisonRef = useRef(comparison)
   comparisonRef.current = comparison
   const suspendedRef = useRef(suspended)
@@ -482,19 +486,22 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
     context.fillRect(0, 0, target.width, target.height)
     for (const clip of clips) {
       const media = session.videos['get'](clip.clipId)
-      if (!media) continue
-      const offset = Math.max(0, toSeconds(sourceTimeAt(clip, time)))
-      const rate = toSeconds(clip.rate)
-      if (Math.abs(media.currentTime - offset) > (forceSeek || !session.playing ? 0.001 : 0.12)) {
-        media.currentTime = offset
+      const photo = session.photos['get'](clip.clipId)
+      if (!media && !photo) continue
+      if (media) {
+        const offset = Math.max(0, toSeconds(sourceTimeAt(clip, time)))
+        const rate = toSeconds(clip.rate)
+        if (Math.abs(media.currentTime - offset) > (forceSeek || !session.playing ? 0.001 : 0.12)) {
+          media.currentTime = offset
+        }
+        if (session.playing && clip.direction === 'FORWARD' && media.paused && !media.seeking) {
+          media.playbackRate = rate
+          void media.play().catch(error => {
+            if (session.playing && error.name !== 'AbortError') fail(session, error)
+          })
+        }
+        if (media.seeking || media.readyState < 2) continue
       }
-      if (session.playing && clip.direction === 'FORWARD' && media.paused && !media.seeking) {
-        media.playbackRate = rate
-        void media.play().catch(error => {
-          if (session.playing && error.name !== 'AbortError') fail(session, error)
-        })
-      }
-      if (media.seeking || media.readyState < 2) continue
       const effect = clip.effect.enabled ? clip.effect : null
       const now = toSeconds(time)
       const clipStart = toSeconds(clip.start)
@@ -508,8 +515,8 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
       const transitionAlpha = transition && !transition.wipeDirection && !transition.pushDirection
         ? Math.min(1, Math.max(0, (now - clipStart) / toSeconds(transition.duration))) : 1
       const t = clip.transform
-      const sourceWidth = media.videoWidth
-      const sourceHeight = media.videoHeight
+      const sourceWidth = photo?.width ?? media?.videoWidth
+      const sourceHeight = photo?.height ?? media?.videoHeight
       if (!sourceWidth || !sourceHeight) {
         fail(session, new Error('Source video dimensions are unavailable.'))
         return
@@ -525,7 +532,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
       const radians = t.rotationDegrees * Math.PI / 180
       const rotatedWidth = Math.abs(dw * Math.cos(radians)) + Math.abs(dh * Math.sin(radians))
       const rotatedHeight = Math.abs(dw * Math.sin(radians)) + Math.abs(dh * Math.cos(radians))
-      let sample: CanvasImageSource = media
+      let sample: CanvasImageSource = photo ?? media!
       if (effect && (effect.brightness !== 0 || effect.contrast !== 1
           || effect.saturation !== 1 || effect.grayscale)) {
         const surface = session.colorSurface ??= document.createElement('canvas')
@@ -536,7 +543,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
         const colorContext = surface.getContext('2d', { willReadFrequently: true })
         if (!colorContext) { fail(session, new Error('Preview color surface unavailable.')); return }
         colorContext.clearRect(0, 0, sourceWidth, sourceHeight)
-        colorContext.drawImage(media, 0, 0)
+        colorContext.drawImage(sample, 0, 0)
         const frame = colorContext.getImageData(0, 0, sourceWidth, sourceHeight)
         applyBasicVideoColor(frame.data, effect)
         colorContext.putImageData(frame, 0, 0)
@@ -624,7 +631,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
 
   useEffect(() => {
     const session: PreviewSession = {
-      revisionId, controller: new AbortController(), urls: [], videos: new Map(), subtitleBlocks: new Map(), audioClips: [], scheduled: [],
+      revisionId, controller: new AbortController(), urls: [], videos: new Map(), photos: new Map(), subtitleBlocks: new Map(), audioClips: [], scheduled: [],
       duration: 0, end: ZERO, seekInputEnd: 0, cursor: 0, cursorExact: ZERO, origin: 0, playing: false, starting: false, playAttempt: 0,
     }
     current.current = session
@@ -694,7 +701,16 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
           blobs.set(id, result.value)
         }
         const videoUrls = new Map<string, string>()
-        const videosReady = videoClips.map(clip => {
+        const videosReady = videoClips.map(async clip => {
+          const blob = blobs['get'](clip.artifactId)!
+          const stream = verifiedSources.get(clip.artifactId)?.streams.find(item => item.streamId === clip.mediaStreamId)
+          if (stream?.stillImage) {
+            if (blob.type !== 'image/jpeg') throw new Error('Still-photo content did not match the verified JPEG pin.')
+            const photo = await createImageBitmap(blob, { imageOrientation: 'none' })
+            if (signal.aborted) { photo.close(); return }
+            session.photos.set(clip.clipId, photo)
+            return
+          }
           let url = videoUrls['get'](clip.artifactId)
           if (!url) {
             url = URL.createObjectURL(blobs['get'](clip.artifactId)!)
@@ -712,6 +728,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
         })
         await Promise.all(videosReady)
         if (signal.aborted) return
+        stillCallback.current?.({ tenantId: tenant, projectId, revisionId: revision, clips: Array.from(session.photos.keys()) })
         if (audioClips.length) {
           const context = sharedAudio ? sharedAudio() : new AudioContext({ sampleRate: 48_000 })
           session.audio = context
@@ -762,6 +779,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
         media.load()
       }
       for (const bitmap of session.subtitleBlocks.values()) closeSubtitle(bitmap)
+      for (const photo of session.photos.values()) photo.close()
       for (const url of session.urls) URL.revokeObjectURL(url)
       if (sharedAudio) session.output?.disconnect()
       else if (session.audio) void session.audio.close()

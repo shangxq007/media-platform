@@ -98,9 +98,17 @@ public class ArtifactUploadAdmissionService implements ArtifactUploadAdmissionPo
         ArtifactSourceFacts.Kind expectedKind = switch (format.mediaType()) {
             case VIDEO -> ArtifactSourceFacts.Kind.VIDEO;
             case AUDIO -> ArtifactSourceFacts.Kind.AUDIO;
-            default -> throw new IllegalArgumentException("source upload requires timed video or audio");
+            case IMAGE -> {
+                if (format != ArtifactOutputFormat.JPEG || structure.streams().size() != 1
+                        || !structure.streams().getFirst().stillImage()) {
+                    throw new IllegalArgumentException("unsupported source image");
+                }
+                yield ArtifactSourceFacts.Kind.VIDEO;
+            }
+            default -> throw new IllegalArgumentException("unsupported source media");
         };
-        if (structure.streams().stream().noneMatch(stream -> stream.kind() == expectedKind)) {
+        if (structure.streams().stream().noneMatch(stream -> stream.kind() == expectedKind
+                && stream.stillImage() == (format == ArtifactOutputFormat.JPEG))) {
             throw new IllegalArgumentException("source has no matching timed stream");
         }
         return new PreparedSourceProof(this, admission, id, structure);

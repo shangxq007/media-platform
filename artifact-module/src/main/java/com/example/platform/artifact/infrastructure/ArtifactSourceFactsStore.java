@@ -137,7 +137,8 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                     .forEach(stream -> { var node = streams.addObject(); node.put("id", stream.streamId());
                         node.put("kind", stream.kind().name()); node.put("durationTicks", stream.duration().ticks());
                         node.put("durationScale", stream.duration().timeScale());
-                        if (includeDisplayAspect && stream.displayAspectRatio() != null) {
+                        if (stream.stillImage()) node.put("stillImageV1", true);
+                        if ((includeDisplayAspect || stream.stillImage()) && stream.displayAspectRatio() != null) {
                             node.put("displayAspectV1", stream.displayAspectRatio());
                         }
                     });
@@ -160,10 +161,12 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                 if (display != null && !display.isTextual()) {
                     throw new IllegalArgumentException("invalid source display aspect fact");
                 }
+                var still = node.get("stillImageV1");
+                if (still != null && !still.isBoolean()) throw new IllegalArgumentException("invalid still-image fact");
                 streams.add(new ArtifactSourceFacts.Stream(node.path("id").asText(),
                         ArtifactSourceFacts.Kind.valueOf(node.path("kind").asText()),
                         MediaTime.ofTicks(node.path("durationTicks").longValue(), node.path("durationScale").longValue()),
-                        display == null ? null : display.textValue()));
+                        display == null ? null : display.textValue(), still != null && still.booleanValue()));
             }
             ArtifactSourceFacts.StreamCounts counts = null;
             if (root.has("streamCountsV1")) {

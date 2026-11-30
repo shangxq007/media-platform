@@ -45,7 +45,7 @@ export function SourceBrowser({ tenantId, project, onSelect, existingAudioOnly =
   const choices = existingAudioOnly ? sources.filter(source => source.streams.some(stream => stream.kind === 'AUDIO')) : sources
   return <section aria-label="Source media">
     <h3>Source media</h3>
-    {!existingAudioOnly && <><label>Upload video or audio (64 MiB maximum) <input type="file" accept="video/mp4,video/webm,video/quicktime,audio/wav,audio/mpeg,audio/flac"
+    {!existingAudioOnly && <><label>Upload video, audio or JPEG (64 MiB maximum) <input type="file" accept="video/mp4,video/webm,video/quicktime,audio/wav,audio/mpeg,audio/flac,image/jpeg"
       onChange={event => { setFile(event.target.files?.[0] ?? null); key.current = null; setProgress(0); setMessage('') }} /></label>
     <button type="button" disabled={!file || !tenantId || busy} onClick={() => void upload()}>{busy ? 'Uploading…' : 'Upload source'}</button>
     {busy && <progress aria-label="Upload progress" max={100} value={progress}>{progress}%</progress>}</>}
@@ -53,7 +53,7 @@ export function SourceBrowser({ tenantId, project, onSelect, existingAudioOnly =
     {message && <p role={uploadFailed ? 'alert' : 'status'}>{message}</p>}
     {choices.length === 0 ? <p>No accepted source media in this project.</p> : <ul>{choices.map(source =>
       <li key={source.artifactId}><button type="button" aria-pressed={selected === source.artifactId} onClick={() => { setSelected(source.artifactId); onSelect(source) }}>
-        {source.name} · {source.streams.map(stream => stream.kind).join(', ')} · {source.duration} · {source.byteLength} bytes
+        {source.name} · {source.streams.map(stream => stream.stillImage ? "Still JPEG" : stream.kind).join(', ')} · {source.duration} · {source.byteLength} bytes
       </button><small> Artifact {source.artifactId}</small></li>)}</ul>}
   </section>
 }
