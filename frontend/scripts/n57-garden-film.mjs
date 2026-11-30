@@ -126,7 +126,10 @@ export async function runGardenFilm(ctx) {
   await page.goto(url)
   await waitRevision(initial.revisionId)
   assert.equal(await field(page, 'Editing frame rate (fps)').inputValue(), '24')
-  const placement = page.getByRole('region', { name: 'Add media clip', exact: true })
+  const placement = page.locator('section.ff-operation-panel').filter({
+    has: page.getByRole('heading', { name: 'Add media clip', exact: true }),
+  })
+  save()
   const sources = page.getByRole('region', { name: 'Source media', exact: true })
   async function place(file, clip, track, start, end, sourceStart, sourceEnd) {
     const upload = wire(base+scope+'/source-media')
