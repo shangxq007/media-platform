@@ -195,7 +195,7 @@ class H7V2CanonicalOwnershipInvariantTest extends PostgresTestContainerSupport {
 
     @Test
     @DisplayName("REAL_CANONICAL_V1_POSTGRES_TESTING=PASS (server major 18, exact classpath Flyway inventory)")
-    void postgresqlServerMajorIs18AndExactClasspathFlywayInventoryIsApplied() {
+    void postgresqlServerMajorIs18AndOnlyExactClasspathFlywayV1IsApplied() {
         Integer serverMajor = jdbc.queryForObject(
                 "select current_setting('server_version_num')::integer / 10000", Integer.class);
         assertEquals(18, serverMajor, "H7 V2 matrix requires PostgreSQL server major 18");

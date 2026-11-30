@@ -42,9 +42,9 @@ public class ShotLabelVersions {
 
     public boolean hasSaveId(Scope scope, UUID saveId) {
         var t = REVISION_SHOT_LABELS;
-        return dsl.fetchExists(dsl.selectOne().from(t)
-                .where(t.TENANT_ID.eq(scope.tenant()).and(t.PROJECT_ID.eq(scope.project()))
-                        .and(t.REVISION_ID.eq(scope.revision())).and(t.SAVE_ID.eq(saveId)));
+        var request = t.TENANT_ID.eq(scope.tenant()).and(t.PROJECT_ID.eq(scope.project()))
+                .and(t.REVISION_ID.eq(scope.revision())).and(t.SAVE_ID.eq(saveId));
+        return dsl.fetchExists(dsl.selectOne().from(t).where(request));
     }
 
     /** Only one writer can append the next version, including on an empty scope. */
