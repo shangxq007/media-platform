@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../components/design-system'
 import { generateCutSuggestions } from './cut-suggestion-generation'
-import { readShotLabels, shotLabelsPacket, SHOT_LABELS_SCHEMA, type ShotLabel } from './shot-labels'
+import { readShotLabels, shotLabelsPacket, videoShotClips, SHOT_LABELS_SCHEMA, type ShotLabel } from './shot-labels'
 import { ShotLabelEditor } from './ShotLabelEditor'
 import { useProjectShotLabels } from './useProjectShotLabels'
 import type { CanonicalHeadReference } from './gateways'
@@ -105,7 +105,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
   }
 
   function setLabel(key: string, label: ShotLabel | null) {
-    if (!pin || !timeline || disabled || historical) return
+    if (!pin || !timeline || disabled || historical || persistence.draftLocked) return
     persistence.invalidateLoad()
     const next = new Map(labels)
     if (label === null) next.delete(key)
@@ -122,7 +122,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
   }
 
   async function readObservations(generateAfter: boolean) {
-    if (!pin || !timeline || !observationFile || disabled) return
+    if (!pin || !timeline || !observationFile || disabled || persistence.draftLocked) return
     persistence.invalidateLoad()
     reset()
     const visit = generation.current
@@ -145,7 +145,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
   }
 
   function generate() {
-    if (!pin || !timeline || disabled) return
+    if (!pin || !timeline || disabled || persistence.draftLocked) return
     if (observationFile) { void readObservations(true); return }
     reset()
     try { showSuggestions(pin, timeline, labels) }
@@ -165,29 +165,49 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     }}>{open ? 'Close cut suggestions' : 'Review cut suggestions'}</Button>
     {open && <>
       <p>Author shot labels or import a {SHOT_LABELS_SCHEMA} file for the current saved revision.</p>
-      {pin && timeline && <ShotLabelEditor key={draftScope} timeline={timeline} labels={labels} disabled={disabled} readOnly={historical}
+      {pin && timeline && <ShotLabelEditor key={draftScope} timeline={timeline} labels={labels} disabled={disabled} readOnly={historical || persistence.draftLocked}
         onChange={setLabel} onDownload={() => downloadJson('shot-labels.json', shotLabelsPacket(pin, timeline, labels))} />}
       {pin && timeline && <section aria-label="Saved project shot labels">
         <p role="status">{persistence.dirty ? 'Unsaved shot label changes'
           : persistence.version ? 'Saved shot labels · version ' + persistence.version
             : 'No unsaved shot label changes'}</p>
-        <Button type="button" disabled={disabled || persistence.loading || persistence.saving || persistence.retry}
+        <Button type="button" disabled={disabled || generating || persistence.loading || persistence.saving || persistence.retry || persistence.conflict}
           onClick={() => void persistence.load()}>Load saved shot labels</Button>
-        {!historical && <Button type="button" disabled={disabled || persistence.loading || persistence.saving || persistence.conflict
-          || (!persistence.retry && !persistence.dirty)} onClick={() => void persistence.save()}>
+        {!historical && <Button type="button" disabled={disabled || generating || persistence.loading || persistence.saving
+          || (!persistence.retry && (persistence.conflict ? !persistence.ready : !persistence.dirty))} onClick={() => void persistence.save()}>
           {persistence.retry ? 'Retry shot label save' : 'Save shot labels'}
         </Button>}
         <Button type="button" disabled={disabled || persistence.saving || persistence.retry || (!persistence.dirty && !persistence.conflict)}
           onClick={persistence.discard}>Discard shot label draft</Button>
+        {persistence.resolution && <section aria-label="Shot label conflicts">
+          {persistence.resolution.conflicts.length === 0
+            ? <p>Independent label changes combined. Save to confirm.</p>
+            : <p>Choose a value for each conflicting shot. Independent changes are kept.</p>}
+          {persistence.resolution.conflicts.map(row => {
+            const shot = videoShotClips(timeline).find(clip => clip.key === row.key)
+            if (!shot) return null
+            const current = persistence.resolution?.choices.get(row.key)
+            const locked = disabled || persistence.saving || persistence.retry
+            return <fieldset key={row.key}>
+              <legend>{shot.trackId} · {shot.clipId}</legend>
+              <p>Server value · {row.server ?? 'Unlabeled'}</p>
+              <p>Your draft value · {row.local ?? 'Unlabeled'}</p>
+              <Button type="button" disabled={locked} aria-pressed={current === 'server'}
+                onClick={() => persistence.choose(row.key, 'server')}>Keep server</Button>
+              <Button type="button" disabled={locked} aria-pressed={current === 'local'}
+                onClick={() => persistence.choose(row.key, 'local')}>Keep my draft</Button>
+            </fieldset>
+          })}
+        </section>}
         {persistence.loading && <p role="status">Loading saved shot labels…</p>}
         {persistence.message && <p role={persistence.message.error ? 'alert' : 'status'}>{persistence.message.text}</p>}
       </section>}
       <div className="ff-nle-clip-controls">
-        <label>Shot labels file <input ref={fileInput} type="file" accept=".json,application/json" disabled={disabled || !pin || !timeline}
+        <label>Shot labels file <input ref={fileInput} type="file" accept=".json,application/json" disabled={disabled || persistence.draftLocked || !pin || !timeline}
           onChange={e => { persistence.invalidateLoad(); reset(); setObservationFile(e.currentTarget.files?.[0] ?? null) }} /></label>
-        <Button type="button" disabled={disabled || generating || !pin || !timeline || !observationFile}
+        <Button type="button" disabled={disabled || persistence.draftLocked || generating || !pin || !timeline || !observationFile}
           onClick={() => void readObservations(false)}>Import shot labels</Button>
-        <Button type="button" disabled={disabled || generating || !pin || !timeline}
+        <Button type="button" disabled={disabled || persistence.draftLocked || generating || !pin || !timeline}
           onClick={generate}>Generate cut suggestions</Button>
       </div>
       {generating && <p role="status">Reading shot labels…</p>}

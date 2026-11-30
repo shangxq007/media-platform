@@ -1,10 +1,18 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { projectShotLabels, type ShotLabelSave } from '../../api/project-shot-labels'
-import { readShotLabels, shotLabelsPacket, type ShotLabel, type ShotLabelsPin } from './shot-labels'
+import { mergeShotLabels, readShotLabels, shotLabelsPacket, type ShotLabel, type ShotLabelsPin } from './shot-labels'
 import type { TimelineProjection } from './timeline-projection'
 
 const empty: ReadonlyMap<string, ShotLabel> = new Map()
 type Baseline = { scope: string; version: number; labels: ReadonlyMap<string, ShotLabel> }
+type Side = 'server' | 'local'
+type Resolution = ReturnType<typeof mergeShotLabels> & { scope: string; choices: ReadonlyMap<string, Side> }
+type Attempt = {
+  body: ShotLabelSave
+  base: ReadonlyMap<string, ShotLabel>
+  submitted: ReadonlyMap<string, ShotLabel>
+  resolved: boolean
+}
 
 export function useProjectShotLabels(pin: ShotLabelsPin | null, scope: string, timeline: TimelineProjection | null,
   draft: ReadonlyMap<string, ShotLabel>, install: (labels: ReadonlyMap<string, ShotLabel>) => void) {
@@ -12,16 +20,18 @@ export function useProjectShotLabels(pin: ShotLabelsPin | null, scope: string, t
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [pending, setPending] = useState<ShotLabelSave | null>(null)
-  const [conflict, setConflict] = useState(false)
+  const [pending, setPending] = useState<Attempt | null>(null)
+  const [review, setReview] = useState<Resolution | null>(null)
   const reading = useRef<AbortController | null>(null)
   const writing = useRef<AbortController | null>(null)
   const baseline = saved?.scope === scope ? saved : null
   const original = baseline?.labels ?? empty
+  const resolution = review?.scope === scope ? review : null
+  const ready = resolution?.conflicts.every(row => resolution.choices.has(row.key)) ?? false
   const dirty = original.size !== draft.size || [...draft].some(([key, label]) => original.get(key) !== label)
 
   useLayoutEffect(() => {
-    setSaved(null); setMessage(null); setLoading(false); setSaving(false); setPending(null); setConflict(false)
+    setSaved(null); setMessage(null); setLoading(false); setSaving(false); setPending(null); setReview(null)
     return () => {
       reading.current?.abort()
       writing.current?.abort()
@@ -47,7 +57,7 @@ export function useProjectShotLabels(pin: ShotLabelsPin | null, scope: string, t
       const labels = readShotLabels(data.document, pin, timeline)
       setSaved({ scope, version: data.version, labels })
       install(labels)
-      setConflict(false)
+      setReview(null)
       setMessage({ text: data.version ? 'Loaded saved shot labels.' : 'No shot labels saved for this revision.' })
     } catch {
       if (reading.current === request && !request.signal.aborted) {
@@ -58,22 +68,45 @@ export function useProjectShotLabels(pin: ShotLabelsPin | null, scope: string, t
     }
   }
 
+  function choose(key: string, side: Side) {
+    if (pending || writing.current) return
+    setReview(current => current?.scope === scope && current.conflicts.some(row => row.key === key)
+      ? { ...current, choices: new Map(current.choices).set(key, side) } : current)
+  }
+
   async function save() {
-    if (!pin || !timeline || reading.current || writing.current || conflict || (!pending && !dirty)) return
-    const body = pending ?? { saveId: crypto.randomUUID(), expectedVersion: baseline?.version ?? 0,
-      document: shotLabelsPacket(pin, timeline, draft) }
+    if (!pin || !timeline || reading.current || writing.current || (!pending && (resolution ? !ready : !dirty))) return
+    let attempt = pending
+    if (!attempt) {
+      const submitted = new Map(resolution?.labels ?? draft)
+      for (const row of resolution?.conflicts ?? []) {
+        const side = resolution?.choices.get(row.key)
+        if (!side) return
+        const value = row[side]
+        if (value === null) submitted.delete(row.key)
+        else submitted.set(row.key, value)
+      }
+      attempt = { body: { saveId: crypto.randomUUID(), expectedVersion: baseline?.version ?? 0,
+        document: shotLabelsPacket(pin, timeline, submitted) }, base: original, submitted, resolved: !!resolution }
+    }
     const request = new AbortController()
     writing.current = request
-    setPending(body); setSaving(true); setMessage(null)
+    setPending(attempt); setSaving(true); setMessage(null)
     try {
-      const result = await projectShotLabels.save(body, request.signal)
+      const result = await projectShotLabels.save(attempt.body, request.signal)
       if (writing.current !== request || request.signal.aborted) return
       const labels = readShotLabels(result.saved.document, pin, timeline)
       setSaved({ scope, version: result.saved.version, labels })
       setPending(null)
-      setConflict(result.conflict)
-      setMessage(result.conflict ? { text: 'Another editor saved newer shot labels. Your draft was kept.', error: true }
-        : { text: 'Shot labels saved.' })
+      if (result.conflict) {
+        // Rebase the exact proposed choices, not the stale draft before the last resolution.
+        setReview({ ...mergeShotLabels(attempt.base, attempt.submitted, labels), scope, choices: new Map() })
+        setMessage({ text: 'Another editor saved newer shot labels. Your draft was kept.', error: true })
+      } else {
+        setReview(null)
+        if (attempt.resolved) install(labels)
+        setMessage({ text: 'Shot labels saved.' })
+      }
     } catch (error) {
       if (writing.current !== request || request.signal.aborted) return
       const status = (error as { response?: { status: number } }).response?.status
@@ -91,10 +124,10 @@ export function useProjectShotLabels(pin: ShotLabelsPin | null, scope: string, t
     if (pending || writing.current) return
     invalidateLoad()
     install(original)
-    setConflict(false)
+    setReview(null)
     setMessage({ text: 'Shot label draft discarded.' })
   }
 
-  return { version: baseline?.version, dirty, loading, saving, retry: !!pending, conflict, message,
-    load, save, invalidateLoad, discard }
+  return { version: baseline?.version, dirty, loading, saving, retry: !!pending, conflict: !!resolution, message,
+    resolution, ready, draftLocked: saving || !!pending || !!resolution, load, save, choose, invalidateLoad, discard }
 }

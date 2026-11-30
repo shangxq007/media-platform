@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { projectShotLabels } from '../../api/project-shot-labels'
-import { shotLabelKey, shotLabelsPacket, type ShotLabel } from './shot-labels'
+import { mergeShotLabels, shotLabelKey, shotLabelsPacket, type ShotLabel } from './shot-labels'
 import { useProjectShotLabels } from './useProjectShotLabels'
 import { rational } from './trim'
 import { DEFAULT_COMPOSITION_ASPECT } from '../../contracts/app/composition-aspect'
@@ -67,4 +67,55 @@ describe('revision-bound project shot labels', () => {
     act(() => hook.result.current.discard())
     expect(install).toHaveBeenCalledWith(interview)
   })
+
+  it('merges per track and clip and distinguishes a clear from a conflict', () => {
+    const onlyA = shotLabelKey('other track', 'clip')
+    const onlyB = shotLabelKey('video', 'only B')
+    const bothClear = shotLabelKey('video', 'both clear')
+    const bothSame = shotLabelKey('video', 'both same')
+    const base = new Map<string, ShotLabel>([[key, 'INTERVIEW'], [onlyA, 'GARDEN_WIDE'], [onlyB, 'OTHER'],
+      [bothClear, 'OTHER'], [bothSame, 'GARDEN_WIDE']])
+    const local = new Map(base)
+    local.delete(key); local.delete(onlyB); local.delete(bothClear); local.set(bothSame, 'OTHER')
+    const server = new Map(base)
+    server.set(key, 'OTHER'); server.set(onlyA, 'INTERVIEW'); server.delete(bothClear); server.set(bothSame, 'OTHER')
+    const result = mergeShotLabels(base, local, server)
+    expect(result.conflicts).toEqual([{ key, server: 'OTHER', local: null }])
+    expect(Object.fromEntries(result.labels)).toEqual({ [onlyA]: 'INTERVIEW', [bothSame]: 'OTHER' })
+  })
+
+  it('rechecks the selected clear on the next authority conflict and freezes the final retry', async () => {
+    const saved = (version: number, doc: ReadonlyMap<string, ShotLabel>) => ({ version, document: packet(doc) })
+    vi.spyOn(projectShotLabels, 'load').mockResolvedValue(saved(1, interview))
+    const command = vi.spyOn(projectShotLabels, 'save')
+      .mockResolvedValueOnce({ saved: saved(2, other), conflict: true })
+      .mockResolvedValueOnce({ saved: saved(3, new Map([[key, 'CHAPTER_OPENING']])), conflict: true })
+      .mockRejectedValueOnce(new Error('response lost'))
+      .mockResolvedValueOnce({ saved: saved(4, new Map()), conflict: false })
+    const install = vi.fn()
+    const hook = renderHook(({ draft }: { draft: ReadonlyMap<string, ShotLabel> }) =>
+      useProjectShotLabels(pin, 'r1', timeline, draft, install), { initialProps: { draft: interview } })
+    await act(async () => hook.result.current.load())
+    hook.rerender({ draft: new Map() })
+    await act(async () => hook.result.current.save())
+    expect(hook.result.current.resolution?.conflicts).toEqual([{ key, server: 'OTHER', local: null }])
+    expect(hook.result.current.ready).toBe(false)
+    act(() => hook.result.current.choose(key, 'local'))
+    expect(command).toHaveBeenCalledTimes(1)
+    await act(async () => hook.result.current.save())
+    expect(command.mock.calls[1][0].expectedVersion).toBe(2)
+    expect(hook.result.current.resolution?.conflicts).toEqual([{ key, server: 'CHAPTER_OPENING', local: null }])
+    expect(hook.result.current.ready).toBe(false)
+    act(() => hook.result.current.choose(key, 'local'))
+    await act(async () => hook.result.current.save())
+    expect(hook.result.current.retry).toBe(true)
+    await act(async () => hook.result.current.save())
+    expect(command.mock.calls[2][0]).toBe(command.mock.calls[3][0])
+    expect(new Set(command.mock.calls.slice(0, 3).map(([body]) => body.saveId)).size).toBe(3)
+    expect(command.mock.calls[3][0]).toMatchObject({ expectedVersion: 3, document: packet(new Map()) })
+    expect(hook.result.current.version).toBe(4)
+    expect(hook.result.current.resolution).toBeNull()
+    expect(install.mock.lastCall?.[0]).toEqual(new Map())
+  })
+
 })

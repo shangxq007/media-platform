@@ -58,3 +58,25 @@ export function shotLabelsPacket(pin: ShotLabelsPin, timeline: TimelineProjectio
   })
   return { schemaVersion: SHOT_LABELS_SCHEMA, ...pin, shots }
 }
+
+export type ShotLabelValue = ShotLabel | null
+export type ShotLabelConflict = { key: string; server: ShotLabelValue; local: ShotLabelValue }
+
+export function mergeShotLabels(base: ReadonlyMap<string, ShotLabel>, draft: ReadonlyMap<string, ShotLabel>,
+  server: ReadonlyMap<string, ShotLabel>) {
+  const labels = new Map<string, ShotLabel>()
+  const conflicts: ShotLabelConflict[] = []
+  for (const key of [...new Set([...base.keys(), ...draft.keys(), ...server.keys()])].sort()) {
+    // Absence is the Unlabeled value on every side, including an explicit clear.
+    const previous = base.get(key) ?? null
+    const local = draft.get(key) ?? null
+    const remote = server.get(key) ?? null
+    if (local !== previous && remote !== previous && local !== remote) {
+      conflicts.push({ key, server: remote, local })
+      continue
+    }
+    const value = local === previous ? remote : local
+    if (value !== null) labels.set(key, value)
+  }
+  return { labels, conflicts }
+}
