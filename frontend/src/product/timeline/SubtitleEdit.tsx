@@ -217,7 +217,7 @@ function DefaultSubtitleEdit({ cues, onPreview, editingFps = 24, ...props }: Sub
     {saved && <label><input type="checkbox" checked={remove} onChange={e => change({ remove: e.target.checked })} />Remove saved subtitle</label>}
     {saved && <fieldset disabled={remove}>
       <legend>Entrance and exit animation</legend>
-      <label>Subtitle entrance <select value={edges.entrance} onChange={e =>
+      <label>Subtitle entrance <select aria-label="Subtitle entrance" value={edges.entrance} onChange={e =>
         changeAnimation({ entrance: e.target.value as SubtitleAnimation['entrance'] })}>
         <option value="NONE">None</option>
         <option value="FADE_IN">Fade in</option>
@@ -229,7 +229,7 @@ function DefaultSubtitleEdit({ cues, onPreview, editingFps = 24, ...props }: Sub
           onChange={e => changeAnimation({ entranceFrames: e.target.value })} /></label>
         <output aria-label="Exact entrance duration">{entranceDuration ? entranceDuration + ' s' : 'Invalid duration'}</output>
       </>}
-      <label>Subtitle exit <select value={edges.exit} onChange={e =>
+      <label>Subtitle exit <select aria-label="Subtitle exit" value={edges.exit} onChange={e =>
         changeAnimation({ exit: e.target.value as SubtitleAnimation['exit'] })}>
         <option value="NONE">None</option>
         <option value="FADE_OUT">Fade out</option>
