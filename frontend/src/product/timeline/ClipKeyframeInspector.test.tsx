@@ -162,5 +162,76 @@ describe('N59 photo interval easing', () => {
     await act(async () => held.resolve(result))
     expect(f.panel().queryByRole('button', { name: 'Confirm position' })).toBeNull()
     expect(preview.mock.calls[0][3]?.aborted).toBe(true)
+    f.press('Preview position')
+    const confirm = await f.panel().findByRole('button', { name: 'Confirm position' })
+    const lines = within(f.panel().getByLabelText('Position preview')).getAllByText(/ · (Linear|Smoothstep) → /)
+    expect(lines.map(line => line.textContent)).toEqual(['Position · 2/1 → 5/2 · Linear → Smoothstep'])
+    expect(f.panel().getByText('2/1 s · X 70% · Y 37.5%', { selector: 'p' })).toBeTruthy()
+    expect(f.panel().getByLabelText<HTMLSelectElement>('Keyframe interval').value).toBe('5/2 → 7/2')
+    const sent = preview.mock.calls[1][2]
+    expect(sent.operations).toEqual(preview.mock.calls[0][2].operations)
+    expect([sent.baseRevisionId, sent.baseContentHash]).toEqual([head.revisionId, head.contentHash])
+    const apply = vi.spyOn(FormalRenderAPI, 'commitBatch').mockResolvedValue({ revisionId: revisionId('r2'), contentHash: head.contentHash })
+    fireEvent.click(confirm)
+    await f.panel().findByText(/Position accepted at revision/)
+    expect(apply.mock.calls[0].slice(0, 5)).toEqual(['tenant', head.projectId, sent, head.revisionId, result.batchDigest])
+  })
+
+  it('lists all proposed Scale interval changes in time order and omits a reverted draft', async () => {
+    const f = fixture({ ...clip, end: t('6'), scaleKeys: [
+      { time: t('2'), multiplierMicros: 1000000 },
+      { time: t('4'), multiplierMicros: 1500000 },
+      { time: t('11/2'), multiplierMicros: 1750000 },
+    ] }, '4', true)
+    const preview = f.propose()
+    f.edit('Keyframe property', 'scale')
+    const set = (interval: string, mode: string) => {
+      f.edit('Keyframe interval', interval)
+      f.edit('Interval easing', mode)
+    }
+    const show = async () => {
+      f.press('Preview scale')
+      const region = await f.panel().findByLabelText('Scale preview')
+      return within(region).getAllByText(/Scale · .* · .* → /).map(line => line.textContent)
+    }
+    // Edit out of chronological order to prove the summary follows the operation.
+    set('4/1 → 11/2', 'SMOOTHSTEP')
+    set('2/1 → 4/1', 'SMOOTHSTEP')
+    expect(await show()).toEqual([
+      'Scale · 2/1 → 4/1 · Linear → Smoothstep', 'Scale · 4/1 → 11/2 · Linear → Smoothstep',
+    ])
+    expect(preview.mock.lastCall?.[2].operations).toEqual([{
+      definitionId: 'timeline.clip.scale.keyframes.set', target: { clipId: 'clip-A' },
+      parameters: { keys: [{ time: '2/1', multiplierMicros: 1000000, easing: 'SMOOTHSTEP' },
+        { time: '4/1', multiplierMicros: 1500000, easing: 'SMOOTHSTEP' }, { time: '11/2', multiplierMicros: 1750000 }] },
+    }])
+    set('2/1 → 4/1', 'LINEAR')
+    expect(f.panel().queryByRole('button', { name: 'Confirm scale' })).toBeNull()
+    expect(await show()).toEqual(['Scale · 4/1 → 11/2 · Linear → Smoothstep'])
+    expect(preview.mock.lastCall?.[2].operations).toEqual([{
+      definitionId: 'timeline.clip.scale.keyframes.set', target: { clipId: 'clip-A' },
+      parameters: { keys: [{ time: '2/1', multiplierMicros: 1000000 },
+        { time: '4/1', multiplierMicros: 1500000, easing: 'SMOOTHSTEP' }, { time: '11/2', multiplierMicros: 1750000 }] },
+    }])
+  })
+
+  it('describes omission in the operation as a change back to Linear only when saved Smoothstep', async () => {
+    const f = fixture({ ...clip, positionKeys: [
+      { time: t('2'), xMicros: 100000, yMicros: 0, easing: 'SMOOTHSTEP' },
+      { time: t('5/2'), xMicros: 250000, yMicros: 0 },
+      { time: t('7/2'), xMicros: 450000, yMicros: 0 },
+    ] }, '5/2', true)
+    const preview = f.propose()
+    f.edit('Keyframe interval', '2/1 → 5/2')
+    f.edit('Interval easing', 'LINEAR')
+    f.press('Preview position')
+    const region = await f.panel().findByLabelText('Position preview')
+    const summaries = within(region).getAllByText(/Position · .* · .* → /)
+    expect(summaries.map(p => p.textContent)).toEqual(['Position · 2/1 → 5/2 · Smoothstep → Linear'])
+    expect(preview.mock.lastCall?.[2].operations[0]).toMatchObject({
+      parameters: { keys: [{ time: '2/1', xMicros: 100000, yMicros: 0 },
+        { time: '5/2', xMicros: 250000, yMicros: 0 }, { time: '7/2', xMicros: 450000, yMicros: 0 }] },
+    })
+    expect(JSON.stringify(preview.mock.lastCall?.[2].operations[0])).not.toContain('easing')
   })
 })

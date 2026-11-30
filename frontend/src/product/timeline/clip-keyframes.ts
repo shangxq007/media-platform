@@ -37,6 +37,24 @@ export function savedKeyRows(clip: ProjectedClip, property: KeyProperty): KeyRow
   return k ? [{ time: k.firstTime, value: String(k.firstValue) }, { time: k.lastTime, value: String(k.lastValue) }] : []
 }
 
+/** Compare adjacent endpoints from the wire operation, not the interval picker. */
+export function keyframeEasingChanges(clip: ProjectedClip, step: SemanticStep) {
+  if (step.definitionId !== 'timeline.clip.position.keyframes.set'
+      && step.definitionId !== 'timeline.clip.scale.keyframes.set') return []
+  const property = step.definitionId === 'timeline.clip.position.keyframes.set' ? 'position' : 'scale'
+  const saved = savedKeyRows(clip, property)
+  const proposed = step.parameters.keys
+  const interval = (start: string, end: string) => start + ' → ' + end
+  const oldModes = new Map(saved.slice(0, -1).map((key, i) =>
+    [interval(keyId(key), keyId(saved[i + 1])), key.easing ?? 'LINEAR']))
+  return proposed.slice(0, -1).flatMap((key, i) => {
+    const times = interval(key.time, proposed[i + 1].time)
+    const previous = oldModes.get(times) ?? 'LINEAR'
+    const next = key.easing ?? 'LINEAR'
+    return previous === next ? [] : [{ property, times, previous, next } as const]
+  })
+}
+
 function fixed(value: string, decimals: number) {
   const matched = /^([+-]?)(\d{1,9})(?:\.(\d+))?$/.exec(value.trim())
   if (!matched || (matched[3]?.length ?? 0) > decimals) return null

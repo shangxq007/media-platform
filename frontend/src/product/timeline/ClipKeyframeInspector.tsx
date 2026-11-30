@@ -2,7 +2,7 @@ import { useLayoutEffect, useState } from 'react'
 import { Button, Input } from '../../components/design-system'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
-import { atLocalFrame, clipContainsKey, keyframeStep, keyId, keyLimit, keyProperties, keyPropertyLabel,
+import { atLocalFrame, clipContainsKey, keyframeEasingChanges, keyframeStep, keyId, keyLimit, keyProperties, keyPropertyLabel,
   localFrame, sampleKey, savedKeyRows, sortedKeys, type KeyProperty, type KeyRow } from './clip-keyframes'
 import type { ProjectedClip } from './timeline-projection'
 import { compare, formatRational, subtract, type Rational } from './trim'
@@ -12,6 +12,7 @@ const instructions: Record<KeyProperty, string> = {
   scale: 'A multiplier of 1 keeps the static scale. Both axes scale together. Two to sixteen keys, or remove them all to restore static scale.',
   opacity: 'The ramp replaces static opacity. Exactly two keys are required to save. A deleted key needs a replacement before you can confirm.',
 }
+const easingLabels = { LINEAR: 'Linear', SMOOTHSTEP: 'Smoothstep' } as const
 const LONG_MAX = 9223372036854775807n
 const segmentId = (left: KeyRow, right: KeyRow) => keyId(left) + ' → ' + keyId(right)
 const representable = (time: Rational) => time.numerator <= LONG_MAX && time.denominator <= LONG_MAX
@@ -81,7 +82,9 @@ export function ClipKeyframeInspector({ clip, stillPhoto = false, playhead, edit
         step: proposed,
         ranges: rows.length ? [clip.clipId + ' · ' + keyPropertyLabel[property],
           ...rows.map(key => formatRational(key.time) + ' s · ' + displayKey(key)),
-          ...(selectedInterval ? [selectedInterval.id + ' s · ' + (selectedInterval.left.easing === 'SMOOTHSTEP' ? 'Smoothstep' : 'Linear')] : [])] : [clip.clipId + ' · Restore the static ' + property + '.'],
+          ...keyframeEasingChanges(clip, proposed).map(({ property, times, previous, next }) =>
+            keyPropertyLabel[property] + ' · ' + times + ' · ' + easingLabels[previous] + ' → ' + easingLabels[next])]
+          : [clip.clipId + ' · Restore the static ' + property + '.'],
       }) : null}>
       <label>Keyframe property <select aria-label="Keyframe property" value={property}
         onChange={e => setProperty(e.target.value as KeyProperty)}>

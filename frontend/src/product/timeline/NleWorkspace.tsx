@@ -26,7 +26,7 @@ import { MultiClipMove } from './MultiClipMove'
 import { playheadTime } from './snapping'
 import { DissolveEdit, type CopiedVideoTransition, type TransitionCutSelection } from './DissolveEdit'
 import { ClipKeyframeInspector } from './ClipKeyframeInspector'
-import type { KeyProperty } from './clip-keyframes'
+import { keyframeEasingChanges, type KeyProperty } from './clip-keyframes'
 import { SubtitleEdit } from './SubtitleEdit'
 import type { SubtitleCue } from './subtitle-cues'
 import { AudioFadeEdit, GainEdit } from './AudioAutomationEdit'
@@ -986,7 +986,8 @@ export function NleWorkspace({
                   <ClipKeyframeInspector key={cutScope} head={editingHead} tenant={project.tenantId}
                     clip={clip} stillPhoto={isStill} playhead={keyframePlayhead} editingFps={editingFps} disabled={disabled || !!photoPlan || !!photoDraft}
                     access={commandAccess('keyframes')} readback={() => loadHead('RANGE_READBACK')} onPreview={setKeyframePlan}
-                    onAccepted={(base, hash, receipt, step) => trimHistory.recordEdit(base, hash, receipt, step.definitionId.split('.')[2] as KeyProperty)} />
+                    onAccepted={(base, hash, receipt, step) => trimHistory.recordEdit(base, hash, receipt,
+                      isStill && clip && keyframeEasingChanges(clip, step).length ? 'photo easing' : step.definitionId.split('.')[2] as KeyProperty)} />
                 </>
               } : undefined}
               onSelectTrack={trackId => dispatch({ type: 'TRACK_SELECTED', trackId })}
