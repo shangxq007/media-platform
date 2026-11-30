@@ -6,7 +6,7 @@ import { add, compare, formatRational, rational, subtract, toSeconds, type Ratio
 export type KeyProperty = 'position' | 'scale' | 'opacity'
 export const keyProperties: readonly KeyProperty[] = ['position', 'scale', 'opacity']
 export const keyPropertyLabel = { position: 'Position', scale: 'Scale', opacity: 'Opacity' } as const
-export type KeyRow = { time: Rational; value: string; y?: string; easing?: PhotoKeyframeEasing }
+export type KeyRow = { time: Rational; value: string; y?: string; easing?: PhotoKeyframeEasing; savedTime?: string }
 export const keyId = (row: KeyRow) => formatRational(row.time)
 export const keyLimit = (property: KeyProperty) => property === 'opacity' ? 2 : 16
 const LONG_MAX = 9223372036854775807n
@@ -28,31 +28,64 @@ export function atLocalFrame(clip: ProjectedClip, frame: string, fps: number) {
 
 export function savedKeyRows(clip: ProjectedClip, property: KeyProperty): KeyRow[] {
   if (property === 'position') return clip.positionKeys?.map(k => ({
-    time: k.time, value: String(k.xMicros / 10000), y: String(k.yMicros / 10000), easing: k.easing,
+    time: k.time, savedTime: formatRational(k.time), value: String(k.xMicros / 10000), y: String(k.yMicros / 10000), easing: k.easing,
   })) ?? []
   if (property === 'scale') return clip.scaleKeys?.map(k => ({
-    time: k.time, value: String(k.multiplierMicros / 1_000_000), easing: k.easing,
+    time: k.time, savedTime: formatRational(k.time), value: String(k.multiplierMicros / 1_000_000), easing: k.easing,
   })) ?? []
   const k = clip.opacityKeys
   return k ? [{ time: k.firstTime, value: String(k.firstValue) }, { time: k.lastTime, value: String(k.lastValue) }] : []
 }
 
-/** Compare adjacent endpoints from the wire operation, not the interval picker. */
-export function keyframeEasingChanges(clip: ProjectedClip, step: SemanticStep) {
+const easingLabels = { LINEAR: 'Linear', SMOOTHSTEP: 'Smoothstep' } as const
+const interval = (start: string, end: string) => start + ' → ' + end
+
+/** Describe the pinned base and wire operation. Draft identity can prove one move, never its mode. */
+export function keyframeChangeSummary(clip: ProjectedClip, step: SemanticStep, rows: readonly KeyRow[] = []) {
   if (step.definitionId !== 'timeline.clip.position.keyframes.set'
-      && step.definitionId !== 'timeline.clip.scale.keyframes.set') return []
-  const property = step.definitionId === 'timeline.clip.position.keyframes.set' ? 'position' : 'scale'
-  const saved = savedKeyRows(clip, property)
+      && step.definitionId !== 'timeline.clip.scale.keyframes.set') return { lines: [], affectsEasing: false }
+  const channel = step.definitionId === 'timeline.clip.position.keyframes.set' ? 'position' : 'scale'
+  const property = keyPropertyLabel[channel]
+  const saved = savedKeyRows(clip, channel)
   const proposed = step.parameters.keys
-  const interval = (start: string, end: string) => start + ' → ' + end
+  const savedTimes = new Set(saved.map(keyId))
+  const proposedTimes = new Set(proposed.map(key => key.time))
+  const removed = [...savedTimes].filter(time => !proposedTimes.has(time))
+  const added = [...proposedTimes].filter(time => !savedTimes.has(time))
+  const moved = rows.filter(row => row.savedTime !== undefined && row.savedTime !== keyId(row))
+  // A lone explicit move with exactly these two unmatched times is unambiguous.
+  // A delete/insert of the same values is not a move.
+  const move = removed.length === 1 && added.length === 1 && moved.length === 1
+      && moved[0].savedTime === removed[0] && keyId(moved[0]) === added[0]
+    ? { from: removed[0], to: added[0] } : undefined
+  const oldTime = (time: string) => move && time === move.to ? move.from : time
+  // With several moves, even a reused timestamp may now belong to another key.
+  const ambiguousTimes = new Set(move ? [] : moved.flatMap(row => [row.savedTime, keyId(row)]))
   const oldModes = new Map(saved.slice(0, -1).map((key, i) =>
     [interval(keyId(key), keyId(saved[i + 1])), key.easing ?? 'LINEAR']))
-  return proposed.slice(0, -1).flatMap((key, i) => {
-    const times = interval(key.time, proposed[i + 1].time)
-    const previous = oldModes.get(times) ?? 'LINEAR'
+  let affectsEasing = false
+  const changes = proposed.slice(0, -1).flatMap((key, i) => {
+    const end = proposed[i + 1].time
+    const times = interval(key.time, end)
+    const oldTimes = interval(oldTime(key.time), oldTime(end))
+    const previous = ambiguousTimes.has(key.time) || ambiguousTimes.has(end) ? undefined : oldModes.get(oldTimes)
     const next = key.easing ?? 'LINEAR'
-    return previous === next ? [] : [{ property, times, previous, next } as const]
+    if (previous === undefined) {
+      affectsEasing ||= next === 'SMOOTHSTEP'
+      return [property + ' · Proposed interval ' + times + ' · ' + easingLabels[next]]
+    }
+    oldModes.delete(oldTimes)
+    if (oldTimes === times && previous === next) return []
+    affectsEasing ||= previous === 'SMOOTHSTEP' || next === 'SMOOTHSTEP'
+    const mode = previous === next ? easingLabels[next] + ' (unchanged)' : easingLabels[previous] + ' → ' + easingLabels[next]
+    return [property + ' · ' + (oldTimes === times ? times : oldTimes + ' becomes ' + times) + ' · ' + mode]
   })
+  const savedOnly = [...oldModes].map(([times, mode]) => {
+    affectsEasing ||= mode === 'SMOOTHSTEP'
+    return property + ' · Saved interval ' + times + ' · ' + easingLabels[mode]
+  })
+  return { lines: [...(move ? [property + ' · Key moved · ' + move.from + ' → ' + move.to + ' s'] : []), ...savedOnly, ...changes],
+    affectsEasing }
 }
 
 function fixed(value: string, decimals: number) {

@@ -235,3 +235,107 @@ describe('N59 photo interval easing', () => {
     expect(JSON.stringify(preview.mock.lastCall?.[2].operations[0])).not.toContain('easing')
   })
 })
+
+describe('N59-F2 retiming summaries', () => {
+  const scale = { ...clip, end: t('6'), scaleKeys: [
+    { time: t('2'), multiplierMicros: 1000000, easing: 'SMOOTHSTEP' as const },
+    { time: t('4'), multiplierMicros: 1500000 },
+    { time: t('11/2'), multiplierMicros: 1750000 },
+  ] }
+  function move(f: ReturnType<typeof fixture>, from: RegExp, frame: string) {
+    f.press(from)
+    f.edit('Clip-local editing frame', frame)
+    f.press('Move selected key')
+  }
+  async function summary(f: ReturnType<typeof fixture>, property: 'Position' | 'Scale') {
+    f.press('Preview ' + property.toLowerCase())
+    const region = await f.panel().findByLabelText(property + ' preview')
+    return [...region.querySelectorAll('p')].map(p => p.textContent)
+  }
+
+  it.each([false, true])('reports the actual modes of retimed Scale intervals (change mode: %s)', async change => {
+    const f = fixture(scale, '4', true)
+    f.edit('Keyframe property', 'scale')
+    move(f, /Key at 4\/1 s/, '54')
+    f.edit('Keyframe interval', '2/1 → 17/4')
+    if (change) f.edit('Interval easing', 'LINEAR')
+    const preview = f.propose()
+    expect(await summary(f, 'Scale')).toEqual([
+      'clip-A · Scale', '2/1 s · 1×', '17/4 s · 1.5×', '11/2 s · 1.75×',
+      'Scale · Key moved · 4/1 → 17/4 s',
+      'Scale · 2/1 → 4/1 becomes 2/1 → 17/4 · ' + (change ? 'Smoothstep → Linear' : 'Smoothstep (unchanged)'),
+      'Scale · 4/1 → 11/2 becomes 17/4 → 11/2 · Linear (unchanged)',
+    ])
+    expect(preview.mock.lastCall?.[2].operations).toEqual([{
+      definitionId: 'timeline.clip.scale.keyframes.set', target: { clipId: 'clip-A' },
+      parameters: { keys: [
+        { time: '2/1', multiplierMicros: 1000000, ...(change ? {} : { easing: 'SMOOTHSTEP' }) },
+        { time: '17/4', multiplierMicros: 1500000 }, { time: '11/2', multiplierMicros: 1750000 },
+      ] },
+    }])
+  })
+
+  it('separates saved and proposed Position intervals for an ambiguous multi-key edit', async () => {
+    const f = fixture({ ...clip, end: t('6'), positionKeys: [
+      { time: t('2'), xMicros: 700000, yMicros: 375000, easing: 'SMOOTHSTEP' },
+      { time: t('4'), xMicros: 250000, yMicros: 300000 },
+      { time: t('11/2'), xMicros: 450000, yMicros: 400000, easing: 'SMOOTHSTEP' },
+      { time: t('23/4'), xMicros: 500000, yMicros: 410000 },
+    ] }, '4', true)
+    move(f, /Key at 4\/1 s/, '54')
+    move(f, /Key at 11\/2 s/, '78')
+    const preview = f.propose()
+    expect((await summary(f, 'Position')).slice(5)).toEqual([
+      'Position · Saved interval 2/1 → 4/1 · Smoothstep',
+      'Position · Saved interval 4/1 → 11/2 · Linear',
+      'Position · Saved interval 11/2 → 23/4 · Smoothstep',
+      'Position · Proposed interval 2/1 → 17/4 · Smoothstep',
+      'Position · Proposed interval 17/4 → 21/4 · Linear',
+      'Position · Proposed interval 21/4 → 23/4 · Smoothstep',
+    ])
+    expect(preview.mock.lastCall?.[2].operations).toEqual([{
+      definitionId: 'timeline.clip.position.keyframes.set', target: { clipId: 'clip-A' },
+      parameters: { keys: [
+        { time: '2/1', xMicros: 700000, yMicros: 375000, easing: 'SMOOTHSTEP' },
+        { time: '17/4', xMicros: 250000, yMicros: 300000 },
+        { time: '21/4', xMicros: 450000, yMicros: 400000, easing: 'SMOOTHSTEP' },
+        { time: '23/4', xMicros: 500000, yMicros: 410000 },
+      ] },
+    }])
+  })
+
+  it('does not match an interval by time alone when multiple moves reuse a timestamp', async () => {
+    const f = fixture(scale, '4', true)
+    f.edit('Keyframe property', 'scale')
+    move(f, /Key at 4\/1 s/, '54')
+    move(f, /Key at 11\/2 s/, '48')
+    move(f, /Key at 17\/4 s/, '84')
+    const preview = f.propose()
+    expect((await summary(f, 'Scale')).slice(4)).toEqual([
+      'Scale · Saved interval 2/1 → 4/1 · Smoothstep', 'Scale · Saved interval 4/1 → 11/2 · Linear',
+      'Scale · Proposed interval 2/1 → 4/1 · Smoothstep', 'Scale · Proposed interval 4/1 → 11/2 · Linear',
+    ])
+    expect(preview.mock.lastCall?.[2].operations[0]).toMatchObject({ parameters: { keys: [
+      { time: '2/1', multiplierMicros: 1000000, easing: 'SMOOTHSTEP' },
+      { time: '4/1', multiplierMicros: 1750000 }, { time: '11/2', multiplierMicros: 1500000 },
+    ] } })
+  })
+
+  it('does not call a delete and equal-value insert a move', async () => {
+    const f = fixture({ ...scale, scaleKeys: scale.scaleKeys.map(key => ({ ...key, multiplierMicros: 1000000 })) }, '4', true)
+    f.edit('Keyframe property', 'scale')
+    f.press(/Key at 4\/1 s/)
+    f.press('Delete selected key')
+    f.seek(t('17/4'))
+    f.press('Add key at playhead')
+    const preview = f.propose()
+    expect((await summary(f, 'Scale')).slice(4)).toEqual([
+      'Scale · Saved interval 2/1 → 4/1 · Smoothstep', 'Scale · Saved interval 4/1 → 11/2 · Linear',
+      'Scale · Proposed interval 2/1 → 17/4 · Smoothstep', 'Scale · Proposed interval 17/4 → 11/2 · Linear',
+    ])
+    expect(preview.mock.lastCall?.[2].operations[0]).toMatchObject({ parameters: { keys: [
+      { time: '2/1', multiplierMicros: 1000000, easing: 'SMOOTHSTEP' },
+      { time: '17/4', multiplierMicros: 1000000 }, { time: '11/2', multiplierMicros: 1000000 },
+    ] } })
+  })
+})
