@@ -1,6 +1,6 @@
 import type { CompositionAspectRatio } from '../../contracts/app/composition-aspect'
 import type { SemanticStep } from '../../contracts/semantic-batch.generated'
-import { scaleMultiplierBounds, type ProjectedClip, type ProjectedVideoTransform, type PositionKey, type ScaleKey } from './timeline-projection'
+import { scaleMultiplierBounds, videoTransformParameters, type ProjectedClip, type ProjectedVideoTransform, type PositionKey, type ScaleKey } from './timeline-projection'
 import { add, formatRational, rational, subtract, type Rational } from './trim'
 
 export interface PhotoFrame {
@@ -8,6 +8,9 @@ export interface PhotoFrame {
   y: string
   zoom: string
 }
+
+/** Null is an untouched endpoint, not a request to centre the default focus. */
+export type PhotoEndpoints = readonly [PhotoFrame | null, PhotoFrame | null]
 
 export interface FramingMotion {
   revisionId: string
@@ -35,8 +38,8 @@ export function photoFrames(clip: ProjectedClip, fps: number): [Rational, Ration
 }
 
 export function initialPhotoFrame(t: ProjectedVideoTransform, aspect: CompositionAspectRatio): PhotoFrame {
-  // Invert the authored pose at the centre of the composition. The wide default
-  // exactly recovers the existing static placement when that point is on the picture.
+  // Seed the controls for an explicit edit. If the canvas centre falls outside
+  // the crop, this clamped focus cannot describe the authored placement.
   const { w, c, s, dw, dh, rw, rh } = axes(t, aspect, 1)
   const dx = w / 2 - (t.positionX * w + rw / 2), dy = 0.5 - (t.positionY + rh / 2)
   const u = (dx * c + dy * s) / dw + 0.5, v = (dy * c - dx * s) / dh + 0.5
@@ -62,10 +65,11 @@ export function solvePhotoFrame(t: ProjectedVideoTransform, aspect: CompositionA
 
 export function photoMotion(
   clip: ProjectedClip, aspect: CompositionAspectRatio, head: string,
-  frames: [Rational, Rational], poses: [PhotoFrame, PhotoFrame],
+  frames: [Rational, Rational], poses: PhotoEndpoints,
 ): { draw: FramingMotion; steps: [SemanticStep, SemanticStep] } | null {
-  const start = solvePhotoFrame(clip.transform, aspect, poses[0])
-  const end = solvePhotoFrame(clip.transform, aspect, poses[1])
+  const { positionXMicros: xMicros, positionYMicros: yMicros } = videoTransformParameters(clip.transform)
+  const authored = { xMicros, yMicros, multiplierMicros: unit }
+  const [start, end] = poses.map(pose => pose === null ? authored : solvePhotoFrame(clip.transform, aspect, pose))
   if (!start || !end) return null
   const target = { clipId: clip.clipId }
   const position = [start, end].map(({ xMicros, yMicros }, i) => ({ time: frames[i], xMicros, yMicros }))

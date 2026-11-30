@@ -27,6 +27,28 @@ describe('still-photo framing', () => {
     expect(photoFrames({ ...clip, end: parseRational('97/24')! }, 24)?.map(formatRational)).toEqual(['2/1', '4/1'])
   })
 
+  it('preserves the exact untouched off-center pose at either end of the motion', () => {
+    const placed = { ...clip, transform: { ...IDENTITY_VIDEO_TRANSFORM, positionX: 0.70, positionY: 0.375,
+      scaleX: 0.25, scaleY: 0.25 } }
+    const frames = photoFrames(placed, 24)!
+    const focused = { x: '37', y: '40', zoom: '1.75' }
+    expect(initialPhotoFrame(placed.transform, canvas).x).toBe('0') // The input seed is clipped to the photo.
+    const authored = { xMicros: 700000, yMicros: 375000 }
+    const explicit = { xMicros: 338125, yMicros: 325000 }
+    for (const [poses, values, zoom] of [
+      [[null, focused], [authored, explicit], [1000000, 1750000]],
+      [[focused, null], [explicit, authored], [1750000, 1000000]],
+      [[null, null], [authored, authored], [1000000, 1000000]],
+    ] as const) {
+      const result = photoMotion(placed, canvas, 'saved', frames, poses)!
+      const times = ['2/1', '143/24']
+      expect(result.steps.map(step => step.parameters)).toEqual([
+        { keys: times.map((time, i) => ({ time, ...values[i] })) },
+        { keys: times.map((time, i) => ({ time, multiplierMicros: zoom[i] })) },
+      ])
+    }
+  })
+
   it('fits the native aspect as an ordinary authored transform in the placement batch', () => {
     const [add, fit] = photoPlacement({ clipId: 'photo', trackId: 'video', artifactId: 'art', mediaAssetId: 'art',
       mediaStreamId: 'art:s0', contentDigest: 'a'.repeat(64), sourceStart: '0/1', sourceEnd: '4/1',

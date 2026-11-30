@@ -25,7 +25,7 @@ interface Attempt {
   digest: string
 }
 
-const canResumeTransitionHistory = (edits: readonly EditKind[]) => edits.includes('transition replacement') || edits.includes('transition duration') || edits.includes('transition paste') || edits.includes('transition removal') || edits.includes('chapter-entry transition') || edits.includes('cut suggestion')
+const canResumeHistory = (edits: readonly EditKind[]) => edits.includes('transition replacement') || edits.includes('transition duration') || edits.includes('transition paste') || edits.includes('transition removal') || edits.includes('chapter-entry transition') || edits.includes('cut suggestion') || edits.includes('photo framing')
 
 function readReplacementHistory(key: string, scope: string): History | null {
   try {
@@ -33,7 +33,7 @@ function readReplacementHistory(key: string, scope: string): History | null {
     if (saved?.scope !== scope || typeof saved.head !== 'string' || typeof saved.hash !== 'string'
         || !Array.isArray(saved.revisions) || !Array.isArray(saved.edits)
         || saved.revisions.length !== saved.edits.length + 1 || !saved.revisions.every((id: unknown) => typeof id === 'string' && !!id)
-        || !saved.edits.every((kind: EditKind) => editKinds.includes(kind)) || !canResumeTransitionHistory(saved.edits)
+        || !saved.edits.every((kind: EditKind) => editKinds.includes(kind)) || !canResumeHistory(saved.edits)
         || !Number.isInteger(saved.cursor) || saved.cursor < 0 || saved.cursor >= saved.revisions.length) return null
     return saved
   } catch { return null }
@@ -104,7 +104,7 @@ export function useTrimHistory(scope: string, head: CanonicalHeadReference | nul
     // Persist synchronously before the caller starts the fallible HEAD read.
     if (sessionKey && liveSessionKey.current !== sessionKey) return
     if (historyScopeKey) {
-      writeReplacementHistory(historyScopeKey, next && canResumeTransitionHistory(next.edits) ? next : null)
+      writeReplacementHistory(historyScopeKey, next && canResumeHistory(next.edits) ? next : null)
     }
     updateHistory(next)
   }
