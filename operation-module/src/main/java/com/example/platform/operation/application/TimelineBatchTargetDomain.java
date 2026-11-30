@@ -201,6 +201,15 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                         edit + " requires one explicitly selected clip and must be the only operation in its batch");
             }
         }
+        boolean easedPhotoKeys = switch (instance.parameters()) {
+            case OperationParameters.PositionParameters p -> p.keys().hasEasing();
+            case OperationParameters.ScaleParameters p -> p.keys().hasEasing();
+            default -> false;
+        };
+        if (easedPhotoKeys && !verifiedStillPhoto(batch, currentCandidate, explicitClip(operation))) {
+            throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
+                    "Smoothstep position and scale intervals require a verified still photo");
+        }
         if (instance.parameters() instanceof OperationParameters.MoveParameters
                 && instance.target() instanceof OperationTarget.ResolvedClipScopeTarget clips
                 && clips.resolvedScope().resolvedClipIds().size() > 1) {
@@ -992,7 +1001,10 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
     }
 
     private boolean validStillPhotoFraming(OperationBatchRequest batch, TimelineDocument candidate) {
-        var id = photoFramingTarget(batch.operations());
+        return verifiedStillPhoto(batch, candidate, photoFramingTarget(batch.operations()));
+    }
+
+    private boolean verifiedStillPhoto(OperationBatchRequest batch, TimelineDocument candidate, TimelineClipId id) {
         if (id == null) return false;
         return candidate.getTracks().stream()
                 .filter(track -> track.type() == com.example.platform.timeline.canonical.TrackType.VIDEO)

@@ -614,6 +614,17 @@ public final class TimelineBatchCommandMapper {
         }
         return new OperationParameters.GainParameters(new com.example.platform.timeline.semantics.effect.GainKeys(keys));
     }
+    private static boolean photoKeyFields(Map<?, ?> key, java.util.Set<String> required) {
+        return key.keySet().containsAll(required)
+                && key.keySet().stream().allMatch(field -> required.contains(field) || "easing".equals(field));
+    }
+
+    private static com.example.platform.timeline.semantics.effect.PhotoKeyframeEasing photoEasing(Map<?, ?> key) {
+        if (!key.containsKey("easing")) return com.example.platform.timeline.semantics.effect.PhotoKeyframeEasing.LINEAR;
+        if (!(key.get("easing") instanceof String value)) throw new IllegalArgumentException("Photo key easing must be a string");
+        return com.example.platform.timeline.semantics.effect.PhotoKeyframeEasing.parse(value);
+    }
+
     private static OperationParameters.ScaleParameters scaleKeys(Map<String, Object> parameters) {
         if (!(parameters.get("keys") instanceof List<?> raw)
                 || raw.size() > com.example.platform.timeline.semantics.effect.ScaleKeys.MAX_KEYS) {
@@ -621,11 +632,11 @@ public final class TimelineBatchCommandMapper {
         }
         var keys = new java.util.ArrayList<com.example.platform.timeline.semantics.effect.ScaleKeys.Key>();
         for (Object item : raw) {
-            if (!(item instanceof Map<?, ?> key) || !key.keySet().equals(java.util.Set.of("time", "multiplierMicros"))
+            if (!(item instanceof Map<?, ?> key) || !photoKeyFields(key, java.util.Set.of("time", "multiplierMicros"))
                     || !(key.get("time") instanceof String time) || !time.matches("[0-9]{1,19}/[1-9][0-9]{0,18}")) {
                 throw new IllegalArgumentException("Each scale key requires a nonnegative rational time and multiplierMicros");
             }
-            keys.add(new com.example.platform.timeline.semantics.effect.ScaleKeys.Key(MediaTime.parse(time), requiredLong(key, "multiplierMicros")));
+            keys.add(new com.example.platform.timeline.semantics.effect.ScaleKeys.Key(MediaTime.parse(time), requiredLong(key, "multiplierMicros"), photoEasing(key)));
         }
         return new OperationParameters.ScaleParameters(new com.example.platform.timeline.semantics.effect.ScaleKeys(keys));
     }
@@ -637,7 +648,7 @@ public final class TimelineBatchCommandMapper {
         }
         var keys = new java.util.ArrayList<com.example.platform.timeline.semantics.effect.PositionKeys.Key>();
         for (Object item : raw) {
-            if (!(item instanceof Map<?, ?> key) || !key.keySet().equals(java.util.Set.of("time", "xMicros", "yMicros"))) {
+            if (!(item instanceof Map<?, ?> key) || !photoKeyFields(key, java.util.Set.of("time", "xMicros", "yMicros"))) {
                 throw new IllegalArgumentException("Each position key requires time, xMicros and yMicros");
             }
             if (!(key.get("time") instanceof String time) || !time.matches("[0-9]+/[1-9][0-9]*")) {
@@ -648,7 +659,7 @@ public final class TimelineBatchCommandMapper {
             if (x < -limit || x > limit || y < -limit || y > limit) {
                 throw new IllegalArgumentException("Position key offsets must be within 16 composition dimensions");
             }
-            keys.add(new com.example.platform.timeline.semantics.effect.PositionKeys.Key(MediaTime.parse(time), (int) x, (int) y));
+            keys.add(new com.example.platform.timeline.semantics.effect.PositionKeys.Key(MediaTime.parse(time), (int) x, (int) y, photoEasing(key)));
         }
         return new OperationParameters.PositionParameters(new com.example.platform.timeline.semantics.effect.PositionKeys(keys));
     }

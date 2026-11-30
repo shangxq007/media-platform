@@ -1,3 +1,4 @@
+import type { PhotoKeyframeEasing } from './photo-keyframe-easing'
 import { subtitleDecorationId } from '../../contracts/app/render-job'
 import type { SemanticStep } from '../../contracts/semantic-batch.generated'
 import { decodeCompositionAspect, DEFAULT_COMPOSITION_ASPECT, type CompositionAspectRatio } from '../../contracts/app/composition-aspect'
@@ -202,12 +203,14 @@ function projectEffect(value: unknown): ProjectedVideoEffect {
 
 export interface PositionKey {
   readonly time: Rational
+  readonly easing?: PhotoKeyframeEasing
   readonly xMicros: number
   readonly yMicros: number
 }
 
 export interface ScaleKey {
   readonly time: Rational
+  readonly easing?: PhotoKeyframeEasing
   readonly multiplierMicros: number
 }
 
@@ -421,12 +424,13 @@ export function projectTimeline(document: unknown): TimelineProjection {
             const time = exactTime(a.time, 'position time')
             const xMicros = projectedNumber(a.value, 'X position', -16000000, 16000000)
             const yMicros = projectedNumber(b.value, 'Y position', -16000000, 16000000)
-            if (a.interpolation !== 'LINEAR' || b.interpolation !== 'LINEAR'
+            const eased = a.interpolation === 'SMOOTHSTEP' && i < xKeys.length - 1
+            if ((!eased && a.interpolation !== 'LINEAR') || a.interpolation !== b.interpolation
               || compare(time, exactTime(b.time, 'position time')) !== 0
               || compare(time, clip.start) < 0 || compare(time, clip.end) >= 0
               || !Number.isInteger(xMicros) || !Number.isInteger(yMicros))
               throw new Error('Invalid position key')
-            return { time, xMicros, yMicros }
+            return { time, xMicros, yMicros, ...(eased ? { easing: 'SMOOTHSTEP' as const } : {}) }
           })
           if (positionKeys.some((key, i) => i > 0 && compare(positionKeys[i - 1].time, key.time) >= 0))
             throw new Error('Position key times must strictly increase')
@@ -442,13 +446,14 @@ export function projectTimeline(document: unknown): TimelineProjection {
             throw new Error('Invalid scale channel')
           }
           const limits = scaleMultiplierBounds(clip.transform)
-          const scaleKeys = keys.map(raw => {
+          const scaleKeys = keys.map((raw, i) => {
             const key = object(raw, 'scale key')
             const time = exactTime(key.time, 'scale time')
             const multiplierMicros = projectedNumber(key.value, 'scale multiplier', limits.min, limits.max)
-            if (key.interpolation !== 'LINEAR' || !Number.isSafeInteger(multiplierMicros)
+            const eased = key.interpolation === 'SMOOTHSTEP' && i < keys.length - 1
+            if ((!eased && key.interpolation !== 'LINEAR') || !Number.isSafeInteger(multiplierMicros)
               || compare(time, clip.start) < 0 || compare(time, clip.end) >= 0) throw new Error('Invalid scale key')
-            return { time, multiplierMicros }
+            return { time, multiplierMicros, ...(eased ? { easing: 'SMOOTHSTEP' as const } : {}) }
           })
           if (scaleKeys.some((key, i) => i > 0 && compare(scaleKeys[i - 1].time, key.time) >= 0))
             throw new Error('Scale key times must strictly increase')

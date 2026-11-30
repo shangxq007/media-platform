@@ -1,3 +1,4 @@
+import { easedKeyframeProgress } from './photo-keyframe-easing'
 /**
  * Read-only Timeline media-preview helpers. Preview is a derived view of the canonical snapshot;
  * this module never mutates the Timeline or performs a write.
@@ -157,7 +158,7 @@ export function scaleAt(keys: readonly ScaleKey[] | undefined, time: Rational): 
   const right = index < 0 ? keys[keys.length - 1] : keys[index]
   const left = index <= 0 ? right : keys[index - 1]
   const fraction = left === right ? 0 : toSeconds(subtract(time, left.time)) / toSeconds(subtract(right.time, left.time))
-  return (left.multiplierMicros + fraction * (right.multiplierMicros - left.multiplierMicros)) / 1_000_000
+  return (left.multiplierMicros + easedKeyframeProgress(fraction, left.easing) * (right.multiplierMicros - left.multiplierMicros)) / 1_000_000
 }
 
 /** Schedule the edge envelope separately from manual gain so their product is exact. */

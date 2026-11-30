@@ -1,3 +1,4 @@
+import { easedKeyframeProgress } from './photo-keyframe-easing'
 import { decorationVisible, savedSubtitleFont, selectedTextAlpha, subtitleAnimationActive, subtitlePose, type SubtitleCue } from './subtitle-cues'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import { DEFAULT_COMPOSITION_ASPECT } from '../../contracts/app/composition-aspect'
@@ -576,7 +577,8 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
         const index = positions.findIndex(key => compare(time, key.time) <= 0)
         const right = index < 0 ? positions[positions.length - 1] : positions[index]
         const left = index <= 0 ? right : positions[index - 1]
-        const fraction = left === right ? 0 : toSeconds(subtract(time, left.time)) / toSeconds(subtract(right.time, left.time))
+        const fraction = left === right ? 0 : easedKeyframeProgress(
+          toSeconds(subtract(time, left.time)) / toSeconds(subtract(right.time, left.time)), left.easing)
         positionX = (left.xMicros + fraction * (right.xMicros - left.xMicros)) / 1000000
         positionY = (left.yMicros + fraction * (right.yMicros - left.yMicros)) / 1000000
       }

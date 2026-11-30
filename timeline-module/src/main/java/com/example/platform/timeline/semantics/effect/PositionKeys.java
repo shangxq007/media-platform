@@ -14,8 +14,12 @@ public record PositionKeys(List<Key> keys) {
     public static final int LIMIT = 16 * VideoTransform.UNIT;
     public static final int MAX_KEYS = 16;
 
-    public record Key(MediaTime time, int xMicros, int yMicros) {
+    public record Key(MediaTime time, int xMicros, int yMicros, PhotoKeyframeEasing easing) {
+        public Key(MediaTime time, int xMicros, int yMicros) {
+            this(time, xMicros, yMicros, PhotoKeyframeEasing.LINEAR);
+        }
         public Key {
+            java.util.Objects.requireNonNull(easing, "photo key easing");
             if (time.ticks() < 0 || xMicros < -LIMIT || xMicros > LIMIT || yMicros < -LIMIT || yMicros > LIMIT) {
                 throw new IllegalArgumentException("Position keys require nonnegative times and offsets within 16 composition dimensions");
             }
@@ -24,6 +28,9 @@ public record PositionKeys(List<Key> keys) {
 
     public PositionKeys {
         keys = List.copyOf(keys);
+        if (!keys.isEmpty() && keys.getLast().easing() != PhotoKeyframeEasing.LINEAR) {
+            throw new IllegalArgumentException("The last key has no outgoing interval to ease");
+        }
         if (keys.size() == 1 || keys.size() > MAX_KEYS) {
             throw new IllegalArgumentException("Specify two to sixteen position keys, or clear them all");
         }
@@ -36,6 +43,10 @@ public record PositionKeys(List<Key> keys) {
         } catch (ArithmeticException overflow) {
             throw new IllegalArgumentException("Position key times exceed the exact time arithmetic range", overflow);
         }
+    }
+
+    public boolean hasEasing() {
+        return keys.stream().anyMatch(k -> k.easing() != PhotoKeyframeEasing.LINEAR);
     }
 
     public void requireInside(MediaTime start, MediaTime end) {
@@ -71,9 +82,8 @@ public record PositionKeys(List<Key> keys) {
         var horizontal = x.get();
         var vertical = y.get();
         for (var curve : bound) {
-            if (!curve.valueType().equals("float") || !curve.extrapolation().equals("HOLD")
-                    || curve.keyframes().stream().anyMatch(k -> !k.interpolation().equals("LINEAR"))) {
-                throw new IllegalArgumentException("Position supports only linear keys with hold extrapolation");
+            if (!curve.valueType().equals("float") || !curve.extrapolation().equals("HOLD")) {
+                throw new IllegalArgumentException("Position requires float keys with hold extrapolation");
             }
         }
         if (horizontal.keyframes().size() < 2 || horizontal.keyframes().size() != vertical.keyframes().size()) {
@@ -84,7 +94,10 @@ public record PositionKeys(List<Key> keys) {
             var a = horizontal.keyframes().get(i);
             var b = vertical.keyframes().get(i);
             if (!a.time().equals(b.time())) throw new IllegalArgumentException("X and Y must have matching position key times");
-            keys.add(new Key(a.time(), micros(a.value()), micros(b.value())));
+            if (!a.interpolation().equals(b.interpolation())) {
+                throw new IllegalArgumentException("X and Y must have matching position interval easing");
+            }
+            keys.add(new Key(a.time(), micros(a.value()), micros(b.value()), PhotoKeyframeEasing.parse(a.interpolation())));
         }
         return Optional.of(new PositionKeys(keys));
     }
@@ -103,21 +116,21 @@ public record PositionKeys(List<Key> keys) {
             String keyId = previous == null ? id + "/" + k.time() : previous.keyframes().stream()
                     .filter(old -> old.time().equals(k.time())).map(CanonicalAutomationKeyframe::keyframeId)
                     .findFirst().orElse(id + "/" + k.time());
-            return new CanonicalAutomationKeyframe(keyId, k.time(), xAxis ? k.xMicros() : k.yMicros(), "LINEAR");
+            return new CanonicalAutomationKeyframe(keyId, k.time(), xAxis ? k.xMicros() : k.yMicros(), k.easing().name());
         }).toList();
         return new CanonicalAutomationCurve(id, clipId, path, "float", "HOLD", frames);
     }
 
     public String canonicalSamples() {
-        return keys.stream().map(k -> k.time() + ";" + k.xMicros() + ";" + k.yMicros())
+        return keys.stream().map(k -> k.time() + ";" + k.xMicros() + ";" + k.yMicros() + k.easing().sampleSuffix())
                 .collect(java.util.stream.Collectors.joining("|"));
     }
 
     public static PositionKeys parseSamples(String samples) {
         return new PositionKeys(java.util.Arrays.stream(samples.split("\\|", -1)).map(part -> {
             var values = part.split(";", -1);
-            if (values.length != 3) throw new IllegalArgumentException("Invalid position key sample");
-            return new Key(MediaTime.parse(values[0]), Integer.parseInt(values[1]), Integer.parseInt(values[2]));
+            var easing = PhotoKeyframeEasing.parseSample(values, 3);
+            return new Key(MediaTime.parse(values[0]), Integer.parseInt(values[1]), Integer.parseInt(values[2]), easing);
         }).toList());
     }
 }

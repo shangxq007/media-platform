@@ -21,13 +21,13 @@ function hold<T>() {
 }
 const head = { projectId: projectId('project'), timelineId: timelineId('timeline'),
   revisionId: revisionId('r1'), contentHash: contentHash('A'.repeat(43) + '=') }
-function fixture(initial: ProjectedClip = clip, start = '5/2') {
+function fixture(initial: ProjectedClip = clip, start = '5/2', stillPhoto = false) {
   const props: ConfirmedEditProps = { head, tenant: 'tenant', disabled: false,
     access: { blocked: false, claim: () => true, canStart: () => true, release: () => {} },
     readback: async () => head, onAccepted: vi.fn() }
   let active = initial, playhead = t(start)
   const onPreview = vi.fn()
-  const surface = () => <ClipKeyframeInspector {...props} clip={active} playhead={playhead} editingFps={24} onPreview={onPreview} />
+  const surface = () => <ClipKeyframeInspector {...props} stillPhoto={stillPhoto} clip={active} playhead={playhead} editingFps={24} onPreview={onPreview} />
   const view = render(surface())
   const panel = () => within(screen.getByRole('region', { name: 'Clip keyframe inspector' }))
   const press = (name: string | RegExp) => fireEvent.click(panel().getByRole('button', { name }))
@@ -135,5 +135,32 @@ describe('N54 unified clip keyframes', () => {
     expect(f.panel().getByRole<HTMLButtonElement>('button', { name: 'Preview opacity' }).disabled).toBe(true)
     f.press('Discard keyframe draft')
     expect(f.panel().getByRole('button', { name: /Key at 5\/2 s/ })).toBeTruthy()
+  })
+})
+
+describe('N59 photo interval easing', () => {
+  it('binds an easing Preview to both ordered key times and leaves the adjacent interval untouched', async () => {
+    const f = fixture({ ...clip, positionKeys: [
+      { time: t('2'), xMicros: 700000, yMicros: 375000 },
+      { time: t('5/2'), xMicros: 250000, yMicros: 300000 },
+      { time: t('7/2'), xMicros: 450000, yMicros: 400000 },
+    ] }, '5/2', true)
+    const held = hold<typeof result>()
+    const preview = f.propose().mockReturnValueOnce(held.promise)
+    f.edit('Keyframe interval', '2/1 → 5/2')
+    f.edit('Interval easing', 'SMOOTHSTEP')
+    f.press('Preview position')
+    expect(preview.mock.calls[0][2].operations[0]).toMatchObject({ parameters: {
+      keys: [
+        { time: '2/1', xMicros: 700000, yMicros: 375000, easing: 'SMOOTHSTEP' },
+        { time: '5/2', xMicros: 250000, yMicros: 300000 },
+        { time: '7/2', xMicros: 450000, yMicros: 400000 },
+      ],
+    } })
+    f.edit('Keyframe interval', '5/2 → 7/2')
+    expect(f.panel().getByLabelText<HTMLSelectElement>('Interval easing').value).toBe('LINEAR')
+    await act(async () => held.resolve(result))
+    expect(f.panel().queryByRole('button', { name: 'Confirm position' })).toBeNull()
+    expect(preview.mock.calls[0][3]?.aborted).toBe(true)
   })
 })

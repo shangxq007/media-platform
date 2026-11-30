@@ -204,6 +204,9 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                                          + ':d=' + str(dissolve_duration) + ':alpha=1')
                 return video, px, py
 
+            def smoothstep_expression(u):
+                return '((' + u + ')*(' + u + ')*(3-2*(' + u + ')))'
+
             def motion_expression(samples, axis, start, elapsed, clock):
                 points = [sample.split(';') for sample in samples.split('|')]
                 local = '(' + clock + '-(' + start + ')+(' + elapsed + '))'
@@ -211,7 +214,9 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 for left, right in zip(points, points[1:]):
                     delta = str(int(right[axis]) - int(left[axis]))
                     span = str(Fraction(right[0]) - Fraction(left[0]))
-                    expression += '+(' + delta + ')*clip((' + local + '-(' + left[0] + '))/(' + span + '),0,1)'
+                    u = 'clip((' + local + '-(' + left[0] + '))/(' + span + '),0,1)'
+                    q = smoothstep_expression(u) if left[-1] == 'S' else u
+                    expression += '+(' + delta + ')*' + q
                 return expression
 
             def position_layer(layer, samples, start, elapsed, static_x=0, static_y=0, pushes=(), vertical=None):
@@ -275,11 +280,20 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     if first == end:
                         continue  # No output sample in this exact half-open interval.
                     left, right = int(points[i][axis]), int(points[i+1][axis])
-                    step = Fraction(right - left) / (knots[i+1] - knots[i])
-                    value = left + step * (first + first_frame - knots[i])
-                    line = str(value)
-                    if end - first > 1 and step:
-                        line += '+(' + counter + '-(' + str(first) + '))*(' + str(step) + ')'
+                    span = knots[i+1] - knots[i]
+                    phase = first + first_frame - knots[i]
+                    if points[i][-1] == 'S' and left != right:
+                        u0 = phase / span
+                        if end - first == 1:
+                            line = str(left + (right - left) * u0 * u0 * (3 - 2 * u0))
+                        else:
+                            u = '((' + str(u0) + ')+(' + counter + '-(' + str(first) + '))/(' + str(span) + '))'
+                            line = str(left) + '+(' + str(right - left) + ')*' + smoothstep_expression(u)
+                    else:
+                        step = Fraction(right - left) / span
+                        line = str(left + step * phase)
+                        if end - first > 1 and step:
+                            line += '+(' + counter + '-(' + str(first) + '))*(' + str(step) + ')'
                     expression = 'if(lt(' + counter + ',' + str(end) + '),' + line + ',' + expression + ')'
                 return 'if(lt(' + counter + ',' + str(cuts[0]) + '),' + points[0][axis] + ',' + expression + ')'
 

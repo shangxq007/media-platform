@@ -984,7 +984,7 @@ export function NleWorkspace({
                     drawDraft={setPhotoDraft} onPreview={setPhotoPlan} readback={() => loadHead('RANGE_READBACK')}
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'photo framing')} />}
                   <ClipKeyframeInspector key={cutScope} head={editingHead} tenant={project.tenantId}
-                    clip={clip} playhead={keyframePlayhead} editingFps={editingFps} disabled={disabled || !!photoPlan || !!photoDraft}
+                    clip={clip} stillPhoto={isStill} playhead={keyframePlayhead} editingFps={editingFps} disabled={disabled || !!photoPlan || !!photoDraft}
                     access={commandAccess('keyframes')} readback={() => loadHead('RANGE_READBACK')} onPreview={setKeyframePlan}
                     onAccepted={(base, hash, receipt, step) => trimHistory.recordEdit(base, hash, receipt, step.definitionId.split('.')[2] as KeyProperty)} />
                 </>

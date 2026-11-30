@@ -150,7 +150,7 @@ public sealed interface RenderDependency permits
 
         public PositionRamp relativeTo(com.example.platform.shared.time.MediaTime origin) {
             var samples = keys.keys().stream().map(k -> new PositionKeys.Key(
-                    k.time().subtract(origin), k.xMicros(), k.yMicros())).toList();
+                    k.time().subtract(origin), k.xMicros(), k.yMicros(), k.easing())).toList();
             return new PositionRamp(new PositionKeys(samples));
         }
 

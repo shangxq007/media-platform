@@ -1,3 +1,4 @@
+import { easedKeyframeProgress, type PhotoKeyframeEasing } from './photo-keyframe-easing'
 import type { SemanticStep } from '../../contracts/semantic-batch.generated'
 import { scaleMultiplierBounds, type ProjectedClip } from './timeline-projection'
 import { add, compare, formatRational, rational, subtract, toSeconds, type Rational } from './trim'
@@ -5,7 +6,7 @@ import { add, compare, formatRational, rational, subtract, toSeconds, type Ratio
 export type KeyProperty = 'position' | 'scale' | 'opacity'
 export const keyProperties: readonly KeyProperty[] = ['position', 'scale', 'opacity']
 export const keyPropertyLabel = { position: 'Position', scale: 'Scale', opacity: 'Opacity' } as const
-export type KeyRow = { time: Rational; value: string; y?: string }
+export type KeyRow = { time: Rational; value: string; y?: string; easing?: PhotoKeyframeEasing }
 export const keyId = (row: KeyRow) => formatRational(row.time)
 export const keyLimit = (property: KeyProperty) => property === 'opacity' ? 2 : 16
 const LONG_MAX = 9223372036854775807n
@@ -27,10 +28,10 @@ export function atLocalFrame(clip: ProjectedClip, frame: string, fps: number) {
 
 export function savedKeyRows(clip: ProjectedClip, property: KeyProperty): KeyRow[] {
   if (property === 'position') return clip.positionKeys?.map(k => ({
-    time: k.time, value: String(k.xMicros / 10000), y: String(k.yMicros / 10000),
+    time: k.time, value: String(k.xMicros / 10000), y: String(k.yMicros / 10000), easing: k.easing,
   })) ?? []
   if (property === 'scale') return clip.scaleKeys?.map(k => ({
-    time: k.time, value: String(k.multiplierMicros / 1_000_000),
+    time: k.time, value: String(k.multiplierMicros / 1_000_000), easing: k.easing,
   })) ?? []
   const k = clip.opacityKeys
   return k ? [{ time: k.firstTime, value: String(k.firstValue) }, { time: k.lastTime, value: String(k.lastValue) }] : []
@@ -56,7 +57,7 @@ export function sampleKey(clip: ProjectedClip, property: KeyProperty, rows: read
   const right = rightIndex < 0 ? rows[rows.length - 1] : rows[rightIndex]
   const left = rightIndex > 0 ? rows[rightIndex - 1] : right
   const p = left && right && left !== right
-    ? toSeconds(subtract(time, left.time)) / toSeconds(subtract(right.time, left.time)) : 0
+    ? easedKeyframeProgress(toSeconds(subtract(time, left.time)) / toSeconds(subtract(right.time, left.time)), left.easing) : 0
   const valueAt = (axis: 'value' | 'y', fallback: number, decimals?: number) => {
     const x = Number(left?.[axis] ?? fallback), y = Number(right?.[axis] ?? fallback)
     const t = Number.isFinite(x) && Number.isFinite(y) ? x + p * (y - x) : fallback
@@ -78,13 +79,17 @@ export function keyframeStep(clip: ProjectedClip, property: KeyProperty, rows: r
   }
 
   const target = { clipId: clip.clipId }
+  // An authored mode only has meaning when there is a following key.
+  // Omit the linear default to keep the original request for an untouched linear curve.
+  const outgoing = (i: number) => i < ordered.length - 1 && ordered[i].easing === 'SMOOTHSTEP'
+    ? { easing: 'SMOOTHSTEP' as const } : {}
   if (property === 'position') {
     const keys = ordered.map(row => ({ time: keyId(row), xMicros: fixed(row.value, 4), yMicros: fixed(row.y ?? '', 4) }))
     if (keys.some(k => k.xMicros === null || k.yMicros === null || Math.abs(k.xMicros) > 16_000_000 || Math.abs(k.yMicros) > 16_000_000)) {
       return { error: 'Use position offsets from −1600% to 1600% with up to four decimal places.' }
     }
     return { step: { definitionId: 'timeline.clip.position.keyframes.set', target,
-      parameters: { keys: keys.map(k => ({ time: k.time, xMicros: k.xMicros!, yMicros: k.yMicros! })) } } }
+      parameters: { keys: keys.map((k, i) => ({ time: k.time, xMicros: k.xMicros!, yMicros: k.yMicros!, ...outgoing(i) })) } } }
   }
   if (property === 'scale') {
     const allowed = scaleMultiplierBounds(clip.transform)
@@ -93,7 +98,7 @@ export function keyframeStep(clip: ProjectedClip, property: KeyProperty, rows: r
       return { error: 'Keep both effective scale axes within 0.000001× to 10×. Use up to six decimal places.' }
     }
     return { step: { definitionId: 'timeline.clip.scale.keyframes.set', target,
-      parameters: { keys: keys.map(k => ({ time: k.time, multiplierMicros: k.multiplierMicros! })) } } }
+      parameters: { keys: keys.map((k, i) => ({ time: k.time, multiplierMicros: k.multiplierMicros!, ...outgoing(i) })) } } }
   }
   const [first, last] = ordered
   const firstValue = opacityValue(first.value), lastValue = opacityValue(last.value)

@@ -111,6 +111,12 @@ public final class TimelineBatchSchema {
         return schema;
     }
 
+    private static Map<String, Object> photoEasing() {
+        return Map.of("type", "string", "enum",
+                java.util.Arrays.stream(com.example.platform.timeline.semantics.effect.PhotoKeyframeEasing.values())
+                        .map(Enum::name).toList());
+    }
+
     private static Map<String, Object> parameterType(String type) {
         return switch (type) {
             case "integer", "number", "boolean", "string" -> Map.of("type", type);
@@ -157,7 +163,7 @@ public final class TimelineBatchSchema {
                         "not", Map.of("minItems", 1, "maxItems", 1));
             }
             case "scale-key-array" -> {
-                var frame = object(Map.of("time", Map.of("type", "string", "pattern", "^[0-9]{1,19}/[1-9][0-9]{0,18}$"),
+                var frame = object(Map.of("easing", photoEasing(), "time", Map.of("type", "string", "pattern", "^[0-9]{1,19}/[1-9][0-9]{0,18}$"),
                         "multiplierMicros", Map.of("type", "integer", "minimum", 1, "maximum",
                                 com.example.platform.timeline.semantics.effect.ScaleKeys.MAX_MULTIPLIER)),
                         List.of("time", "multiplierMicros"));
@@ -169,7 +175,7 @@ public final class TimelineBatchSchema {
                 int limit = com.example.platform.timeline.semantics.effect.PositionKeys.LIMIT;
                 int count = com.example.platform.timeline.semantics.effect.PositionKeys.MAX_KEYS;
                 var axis = Map.of("type", (Object) "integer", "minimum", -limit, "maximum", limit);
-                var frame = object(Map.of("time", Map.of("type", "string", "pattern", "^[0-9]+/[1-9][0-9]*$"),
+                var frame = object(Map.of("easing", photoEasing(), "time", Map.of("type", "string", "pattern", "^[0-9]+/[1-9][0-9]*$"),
                         "xMicros", axis, "yMicros", axis), List.of("time", "xMicros", "yMicros"));
                 yield Map.of("type", "array", "items", frame, "maxItems", count,
                         "not", Map.of("minItems", 1, "maxItems", 1));

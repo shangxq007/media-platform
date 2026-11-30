@@ -568,7 +568,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
 
     private static boolean validScaleRamp(String token, BigDecimal sx, BigDecimal sy, BigDecimal degrees, RenderRaster raster) {
         String time = "(?:0|[0-9]{1,19}/[1-9][0-9]{0,18})";
-        String pair = time + ";[1-9][0-9]{0,13}";
+        String pair = time + ";[1-9][0-9]{0,13}(?:;S)?";
         if (token.length() > 1240 || !token.matches(time + "~" + time + "~" + time + "~" + time + "~"
                 + pair + "(?:\\|" + pair + "){1,15}")) return false;
         try {
@@ -591,7 +591,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
     private static boolean validPositionRamp(String token, String authoredDuration) {
         // Only exact nonnegative times and signed fixed-point integers may enter the graph compiler.
         String time = "(?:0|[0-9]{1,19}/[1-9][0-9]{0,18})";
-        String pair = time + ";-?[0-9]{1,8};-?[0-9]{1,8}";
+        String pair = time + ";-?[0-9]{1,8};-?[0-9]{1,8}(?:;S)?";
         if (token.length() > 1024 || !token.matches(pair + "(?:\\|" + pair + "){1,15}")) return false;
         try {
             var ramp = RenderDependency.PositionRamp.parseSamples(token);

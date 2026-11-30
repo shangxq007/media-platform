@@ -13,10 +13,12 @@ const instructions: Record<KeyProperty, string> = {
   opacity: 'The ramp replaces static opacity. Exactly two keys are required to save. A deleted key needs a replacement before you can confirm.',
 }
 const LONG_MAX = 9223372036854775807n
+const segmentId = (left: KeyRow, right: KeyRow) => keyId(left) + ' → ' + keyId(right)
 const representable = (time: Rational) => time.numerator <= LONG_MAX && time.denominator <= LONG_MAX
 
-export function ClipKeyframeInspector({ clip, playhead, editingFps, onPreview, ...props }: ConfirmedEditProps & {
+export function ClipKeyframeInspector({ clip, stillPhoto = false, playhead, editingFps, onPreview, ...props }: ConfirmedEditProps & {
   clip?: ProjectedClip
+  stillPhoto?: boolean
   playhead: Rational
   editingFps: number
   onPreview: (batch: SemanticBatch | null) => void
@@ -25,11 +27,16 @@ export function ClipKeyframeInspector({ clip, playhead, editingFps, onPreview, .
   const scope = JSON.stringify([props.head?.projectId, props.head?.revisionId, props.head?.contentHash, clip?.trackId, clip?.clipId, property])
   const [draftRows, setDraft] = useState<{ scope: string; rows: KeyRow[] } | null>(null)
   const [selection, setSelection] = useState<{ scope: string; key: string } | null>(null)
+  const [interval, setInterval] = useState<{ scope: string; id: string } | null>(null)
   const [frame, setFrame] = useState<{ scope: string; key: string; fps: number; input: string } | null>(null)
   const [notice, setNotice] = useState('')
   const [issue, setIssue] = useState('')
   const rows = draftRows?.scope === scope ? draftRows.rows : clip ? savedKeyRows(clip, property) : []
   const row = selection?.scope === scope ? rows.find(key => keyId(key) === selection.key) : undefined
+  const intervals = stillPhoto && property !== 'opacity' ? rows.slice(0, -1).map((left, i) => ({
+    id: segmentId(left, rows[i + 1]), left, right: rows[i + 1],
+  })) : []
+  const selectedInterval = intervals.find(item => interval?.scope === scope && interval.id === item.id)
   const stage = clip && draftRows?.scope === scope ? keyframeStep(clip, property, rows) : null
   const proposed = stage?.step ?? null
   const available = !!clip && clipContainsKey(clip, playhead)
@@ -39,7 +46,7 @@ export function ClipKeyframeInspector({ clip, playhead, editingFps, onPreview, .
     ? frame.input : selectedFrame?.denominator === 1n ? String(selectedFrame.numerator) : ''
 
   useLayoutEffect(() => {
-    setDraft(null); setSelection(null); setFrame(null); setNotice(''); setIssue('')
+    setDraft(null); setSelection(null); setInterval(null); setFrame(null); setNotice(''); setIssue('')
   }, [scope])
 
   function select(key: KeyRow) {
@@ -63,24 +70,25 @@ export function ClipKeyframeInspector({ clip, playhead, editingFps, onPreview, .
     const moved = { ...row, time: next }
     change(rows.map(key => key === row ? moved : key)); select(moved)
   }
-  const reset = () => { setDraft(null); setSelection(null); setFrame(null); setIssue(''); setNotice('') }
+  const reset = () => { setDraft(null); setSelection(null); setInterval(null); setFrame(null); setIssue(''); setNotice('') }
   const displayKey = (key: KeyRow) => property === 'position' ? 'X ' + key.value + '% · Y ' + key.y + '%'
     : property === 'scale' ? key.value + '×' : key.value
 
   return <section aria-label="Clip keyframe inspector">
     <ConfirmedClipEdit {...props} edit={property} onPreview={onPreview} onDiscardDraft={reset}
-      inputIdentity={JSON.stringify([scope, row && selection?.key, frame?.input, proposed])}
+      inputIdentity={JSON.stringify([scope, row && selection?.key, frame?.input, selectedInterval?.id, proposed])}
       draft={proposed && clip ? () => ({
         step: proposed,
         ranges: rows.length ? [clip.clipId + ' · ' + keyPropertyLabel[property],
-          ...rows.map(key => formatRational(key.time) + ' s · ' + displayKey(key))] : [clip.clipId + ' · Restore the static ' + property + '.'],
+          ...rows.map(key => formatRational(key.time) + ' s · ' + displayKey(key)),
+          ...(selectedInterval ? [selectedInterval.id + ' s · ' + (selectedInterval.left.easing === 'SMOOTHSTEP' ? 'Smoothstep' : 'Linear')] : [])] : [clip.clipId + ' · Restore the static ' + property + '.'],
       }) : null}>
       <label>Keyframe property <select aria-label="Keyframe property" value={property}
         onChange={e => setProperty(e.target.value as KeyProperty)}>
         {keyProperties.map(p => <option key={p} value={p}>{keyPropertyLabel[p]}</option>)}
       </select></label>
       {!clip ? <p>Select a video clip to edit keyframes.</p> : <>
-        <p>{clip.clipId} · {keyPropertyLabel[property]}. {instructions[property]} Values interpolate linearly and hold before the first and after the last key.</p>
+        <p>{clip.clipId} · {keyPropertyLabel[property]}. {instructions[property]} {stillPhoto && property !== 'opacity' ? 'Choose easing for each interval. ' : 'Values interpolate linearly. '}Values hold before the first and after the last key.</p>
         <p data-keyframe-playhead={formatRational(playhead)}>Playhead {formatRational(playhead)} s
           {available ? ' · clip ' + formatRational(subtract(playhead, clip.start)) + ' s · frame '
             + formatRational(localFrame(clip, playhead, editingFps)).replace(/\/1$/, '') : ' · outside the selected clip'} at {editingFps} fps.</p>
@@ -90,6 +98,20 @@ export function ClipKeyframeInspector({ clip, playhead, editingFps, onPreview, .
             onClick={() => select(key)}>{'Key at ' + formatRational(key.time) + ' s · clip ' + formatRational(subtract(key.time, clip.start))
             + ' s · ' + displayKey(key)}</Button></li>)}
         </ul> : <p>No keys in this property.</p>}
+        {intervals.length > 0 && <fieldset>
+          <legend>Interval easing</legend>
+          <label>Keyframe interval <select aria-label="Keyframe interval" value={selectedInterval?.id ?? ''}
+            onChange={e => setInterval({ scope, id: e.target.value })}>
+            <option value="">Select an interval</option>
+            {intervals.map(item => <option key={item.id} value={item.id}>{item.id} s</option>)}
+          </select></label>
+          {selectedInterval && <label>Interval easing <select aria-label="Interval easing"
+            value={selectedInterval.left.easing ?? 'LINEAR'}
+            onChange={e => change(rows.map(key => key === selectedInterval.left
+              ? { ...key, easing: e.target.value === 'SMOOTHSTEP' ? 'SMOOTHSTEP' : undefined } : key))}>
+            <option value="LINEAR">Linear</option><option value="SMOOTHSTEP">Smoothstep</option>
+          </select></label>}
+        </fieldset>}
         <Button type="button" onClick={addAtCursor}
           disabled={!available || (!occupied && (rows.length >= keyLimit(property) || !representable(playhead)))}>
           {occupied ? 'Select key at playhead' : 'Add key at playhead'}

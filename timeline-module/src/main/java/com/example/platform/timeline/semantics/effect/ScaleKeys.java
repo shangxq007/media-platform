@@ -14,8 +14,12 @@ public record ScaleKeys(List<Key> keys) {
     private static final long UNIT = VideoTransform.UNIT;
     public static final long MAX_MULTIPLIER = 10 * UNIT * UNIT;
 
-    public record Key(MediaTime time, long multiplierMicros) {
+    public record Key(MediaTime time, long multiplierMicros, PhotoKeyframeEasing easing) {
+        public Key(MediaTime time, long multiplierMicros) {
+            this(time, multiplierMicros, PhotoKeyframeEasing.LINEAR);
+        }
         public Key {
+            java.util.Objects.requireNonNull(easing, "photo key easing");
             java.util.Objects.requireNonNull(time, "scale key time");
             if (multiplierMicros < 1 || multiplierMicros > MAX_MULTIPLIER) {
                 throw new IllegalArgumentException("Scale key multiplier must be positive and within the transform range");
@@ -25,6 +29,9 @@ public record ScaleKeys(List<Key> keys) {
 
     public ScaleKeys {
         keys = List.copyOf(keys);
+        if (!keys.isEmpty() && keys.getLast().easing() != PhotoKeyframeEasing.LINEAR) {
+            throw new IllegalArgumentException("The last key has no outgoing interval to ease");
+        }
         if (keys.size() == 1 || keys.size() > MAX_KEYS) {
             throw new IllegalArgumentException("Specify two to sixteen scale keys, or clear them all");
         }
@@ -33,6 +40,10 @@ public record ScaleKeys(List<Key> keys) {
                 throw new IllegalArgumentException("Scale key times must strictly increase");
             }
         }
+    }
+
+    public boolean hasEasing() {
+        return keys.stream().anyMatch(k -> k.easing() != PhotoKeyframeEasing.LINEAR);
     }
 
     public void requireInside(MediaTime start, MediaTime end) {
@@ -53,7 +64,7 @@ public record ScaleKeys(List<Key> keys) {
         if (min < 1 || max > 10 * UNIT) throw new IllegalArgumentException("Invalid static scale axes");
         long lower = (UNIT + min - 1) / min;
         long upper = MAX_MULTIPLIER / max;
-        // The linear curve cannot overshoot its endpoints.
+        // Both supported curves are monotonic and cannot overshoot their endpoints.
         if (keys.stream().anyMatch(k -> k.multiplierMicros() < lower || k.multiplierMicros() > upper)) {
             throw new IllegalArgumentException("Scale keys must keep both effective transform axes within [0.000001, 10]");
         }
@@ -69,13 +80,13 @@ public record ScaleKeys(List<Key> keys) {
         var curve = bound.getFirst();
         if (bound.size() != 1 || !"float".equals(curve.valueType()) || !"HOLD".equals(curve.extrapolation())
                 || curve.keyframes().size() < 2) {
-            throw new IllegalArgumentException("Scale requires one nonempty linear channel with hold extrapolation");
+            throw new IllegalArgumentException("Scale requires one nonempty channel with hold extrapolation");
         }
         return Optional.of(new ScaleKeys(curve.keyframes().stream().map(k -> {
-            if (!"LINEAR".equals(k.interpolation()) || !Double.isFinite(k.value()) || k.value() != Math.rint(k.value())) {
-                throw new IllegalArgumentException("Scale requires linear keys with integral multiplier micros");
+            if (!Double.isFinite(k.value()) || k.value() != Math.rint(k.value())) {
+                throw new IllegalArgumentException("Scale requires integral multiplier micros");
             }
-            return new Key(k.time(), (long) k.value());
+            return new Key(k.time(), (long) k.value(), PhotoKeyframeEasing.parse(k.interpolation()));
         }).toList()));
     }
 
@@ -86,25 +97,25 @@ public record ScaleKeys(List<Key> keys) {
             String keyId = previous == null ? fallback : previous.keyframes().stream()
                     .filter(old -> old.time().equals(k.time())).map(CanonicalAutomationKeyframe::keyframeId)
                     .findFirst().orElse(fallback);
-            return new CanonicalAutomationKeyframe(keyId, k.time(), k.multiplierMicros(), "LINEAR");
+            return new CanonicalAutomationKeyframe(keyId, k.time(), k.multiplierMicros(), k.easing().name());
         }).toList();
         return new CanonicalAutomationCurve(id, clipId, PATH, "float", "HOLD", frames);
     }
 
     public ScaleKeys relativeTo(MediaTime origin) {
-        return new ScaleKeys(keys.stream().map(k -> new Key(offset(k.time(), origin), k.multiplierMicros())).toList());
+        return new ScaleKeys(keys.stream().map(k -> new Key(offset(k.time(), origin), k.multiplierMicros(), k.easing())).toList());
     }
 
     public String canonicalSamples() {
-        return keys.stream().map(k -> k.time() + ";" + k.multiplierMicros())
+        return keys.stream().map(k -> k.time() + ";" + k.multiplierMicros() + k.easing().sampleSuffix())
                 .collect(java.util.stream.Collectors.joining("|"));
     }
 
     public static ScaleKeys parseSamples(String samples) {
         return new ScaleKeys(java.util.Arrays.stream(samples.split("\\|", -1)).map(part -> {
             var values = part.split(";", -1);
-            if (values.length != 2) throw new IllegalArgumentException("Invalid scale key sample");
-            return new Key(MediaTime.parse(values[0]), Long.parseLong(values[1]));
+            var easing = PhotoKeyframeEasing.parseSample(values, 2);
+            return new Key(MediaTime.parse(values[0]), Long.parseLong(values[1]), easing);
         }).toList());
     }
 
