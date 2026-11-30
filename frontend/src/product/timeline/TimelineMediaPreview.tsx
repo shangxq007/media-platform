@@ -7,6 +7,7 @@ import { Button } from '../../components/design-system'
 import { FormalRenderAPI } from '../../api/formal-render'
 import { assetGateway } from '../../api/app/asset.gateway'
 import { parseRational, add, compare, subtract, toSeconds, formatRational, ZERO, type Rational } from './trim'
+import { avcPreviewBlob } from './avc-preview-color'
 import { activeClipsAt, audioCrossfadePlacement, audioFadeEnvelope, decimalCursor, clockCursor, scaleAt, sourceTimeAt, timelineDuration, transitionForIncoming, pushOffsetsAt, wipeRegionsAt } from './timeline-preview'
 import { audioRouteFor, projectSnapshotJson, type ProjectedAudioFades, type ProjectedVideoEffect, type ProjectedClip, type ProjectedTransition, type ScaleKey, type TimelineProjection } from './timeline-projection'
 import { projectId as validateProjectId } from './types'
@@ -716,7 +717,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
           if (!result.ok) throw new Error(result.message)
           blobs.set(id, result.value)
         }
-        const videoUrls = new Map<string, string>()
+        const videoUrls = new Map<string, Promise<string | null>>()
         const videosReady = videoClips.map(async clip => {
           const blob = blobs['get'](clip.artifactId)!
           const stream = verifiedSources.get(clip.artifactId)?.streams.find(item => item.streamId === clip.mediaStreamId)
@@ -727,12 +728,18 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
             session.photos.set(clip.clipId, photo)
             return
           }
-          let url = videoUrls['get'](clip.artifactId)
-          if (!url) {
-            url = URL.createObjectURL(blobs['get'](clip.artifactId)!)
-            session.urls.push(url)
-            videoUrls.set(clip.artifactId, url)
+          let preparingUrl = videoUrls.get(clip.artifactId)
+          if (!preparingUrl) {
+            preparingUrl = avcPreviewBlob(blob).then(prepared => {
+              if (signal.aborted) return null
+              const url = URL.createObjectURL(prepared)
+              session.urls.push(url)
+              return url
+            })
+            videoUrls.set(clip.artifactId, preparingUrl)
           }
+          const url = await preparingUrl
+          if (!url || signal.aborted) return
           const media = document.createElement('video')
           media.preload = 'auto'
           media.playsInline = true

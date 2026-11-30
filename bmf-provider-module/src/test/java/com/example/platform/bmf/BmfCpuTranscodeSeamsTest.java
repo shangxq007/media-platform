@@ -148,9 +148,9 @@ class BmfCpuTranscodeSeamsTest {
                 "if operation == 'audio-decode':",
                 "ff.encode(None, audio, options).run()",
                 "else:",
-                "ff.ff_filter(video, 'scale', 'iw:ih:out_range=tv')",
+                "ff.ff_filter(video, 'scale', 'iw:ih:out_color_matrix=bt601:out_range=tv')",
                 "ff.ff_filter(video, 'format', 'yuv420p')",
-                "ff.ff_filter(video, 'setparams', 'range=limited')",
+                "ff.ff_filter(video, 'setparams', 'range=limited:colorspace=bt470bg')",
                 "video.encode(audio, options).run()");
         int previous = -1;
         for (var step : steps) {
