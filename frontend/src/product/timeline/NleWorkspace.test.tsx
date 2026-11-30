@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import * as snapshotIntegrity from './snapshot-integrity'
 import { useState, type ComponentProps } from 'react'
 import { WorkspaceSessionProvider } from '../../foundation/workspaceSession'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -81,7 +83,9 @@ async function prepareConfirmedPreview() {
   fireEvent.click(screen.getByLabelText(/I confirm this exact frozen draft/i))
 }
 
-function renderBranchWorkspace(initial: string, clipEnd = '6', withSecondClip = false, initialHead = head, withSlideNeighbors = false, withStackedCut = false) {
+const digestSnapshot = (text: string) => createHash('sha256').update(text, 'utf8').digest('base64')
+
+function renderBranchWorkspace(initial: string, clipEnd = '6', withSecondClip = false, initialHead = head, withSlideNeighbors = false, withStackedCut = false, pinSnapshot = false) {
   const queries = new ScriptedTimelineQueryGateway({
     head: { ok: true, value: head }, history: { ok: true, value: [revision, olderRevision] },
     detail: { ok: true, value: olderDetail }, comparison: { ok: true, value: comparison },
@@ -92,12 +96,7 @@ function renderBranchWorkspace(initial: string, clipEnd = '6', withSecondClip = 
     recentProjects: [{ id: 'project-1', name: 'Launch film' }],
   })
   vi.spyOn(editingRefs, 'listEditingBranches').mockResolvedValue(['main', 'alt'])
-  const readRef = vi.spyOn(editingRefs, 'readEditingBranch')
-    .mockResolvedValue({ ok: true, value: { head: initialHead, history: [{ ...revision, id: initialHead.revisionId }, olderRevision] } })
-  vi.spyOn(FormalRenderAPI, 'snapshot').mockImplementation(async (_project, selected) => ({
-    revisionId: selected,
-    schemaVersion: 'timeline-1.0',
-    canonicalTimelineJson: JSON.stringify({ schemaVersion: 'timeline-1.0', tracks: [
+  const canonicalTimelineJson = JSON.stringify({ schemaVersion: 'timeline-1.0', tracks: [
       { trackId: 'track-1', name: 'Video', type: 'video', clips: [{
         clipId: 'clip-0', sourceKind: 'MEDIA_STREAM', artifactId: 'artifact', mediaStreamId: 'stream',
         contentDigest: 'a'.repeat(64), startTime: '0', endTime: clipEnd, trimStart: '0', trimEnd: clipEnd,
@@ -120,7 +119,12 @@ function renderBranchWorkspace(initial: string, clipEnd = '6', withSecondClip = 
       transitionId: 'upper-transition', transitionDefinitionId: 'video.vertical-push', transitionDefinitionVersion: '1.0',
       outgoingClipId: 'upper-out', incomingClipId: 'upper-in', mediaType: 'VIDEO', duration: '3/4',
       alignment: 'START_AT_CUT', temporalPolicy: 'USE_SOURCE_HANDLES', parameters: { direction: 'UP', curve: 'LINEAR' },
-    }] } : {}) }),
+    }] } : {}) })
+  const authoritativeHead = pinSnapshot ? { ...initialHead, contentHash: contentHash(digestSnapshot(canonicalTimelineJson)) } : initialHead
+  const readRef = vi.spyOn(editingRefs, 'readEditingBranch')
+    .mockResolvedValue({ ok: true, value: { head: authoritativeHead, history: [{ ...revision, id: authoritativeHead.revisionId }, olderRevision] } })
+  vi.spyOn(FormalRenderAPI, 'snapshot').mockImplementation(async (_project, selected) => ({
+    revisionId: selected, schemaVersion: 'timeline-1.0', canonicalTimelineJson,
   }))
   function Workspace() {
     const [branch, switchBranch] = useState(initial)
@@ -132,7 +136,7 @@ function renderBranchWorkspace(initial: string, clipEnd = '6', withSecondClip = 
     <ProjectContextProvider workspaceId={workspace} projectId={project}><Workspace /></ProjectContextProvider>
   </QueryClientProvider>
   const view = render(tree())
-  return { queries, readRef, container: view.container, unmount: view.unmount, showProject: (project: string, workspace?: string) => view.rerender(tree(project, workspace)) }
+  return { queries, readRef, authoritativeHead, canonicalTimelineJson, container: view.container, unmount: view.unmount, showProject: (project: string, workspace?: string) => view.rerender(tree(project, workspace)) }
 }
 
 async function prepareNamedTrim() {
@@ -942,7 +946,7 @@ describe('N49 review pinned cut suggestions', () => {
   afterEach(() => vi.restoreAllMocks())
 
   it.each(['switch', 'round trip'] as const)('withdraws the late proposal after a suggestion %s', async sequence => {
-    const view = renderBranchWorkspace('main', '7', true, head, true, true)
+    const view = renderBranchWorkspace('main', '7', true, head, true, true, true)
     const ui = within(view.container)
     await ui.findByRole('button', { name: /upper-out to upper-in at 7/ })
     const held = deferred<{ batchDigest: string; steps: never[] }>()
@@ -950,7 +954,8 @@ describe('N49 review pinned cut suggestions', () => {
       .mockResolvedValue({ batchDigest: HASH_C, steps: [] })
     const commit = vi.spyOn(FormalRenderAPI, 'commitBatch')
     const button = (name: string) => ui.getByRole('button', { name })
-    const pin = { projectId: head.projectId, baseRevisionId: head.revisionId, baseContentHash: head.contentHash }
+    const h = view.authoritativeHead
+    const pin = { projectId: h.projectId, baseRevisionId: h.revisionId, baseContentHash: h.contentHash }
     const item = (id: string, trackId: string, outgoingClipId: string, incomingClipId: string, direction: string) => ({
       ...pin, id, trackId, outgoingClipId, incomingClipId, cutTime: '7/1', reason: 'Reason ' + id,
       transition: { definitionId: 'video.vertical-push', duration: '25/24', direction, curve: 'SMOOTHSTEP' },
@@ -965,6 +970,7 @@ describe('N49 review pinned cut suggestions', () => {
     const locate = () => fireEvent.click(button('Locate cut'))
     const canAccept = () => ui.queryByRole('button', { name: 'Accept cut suggestion' })
 
+    await waitFor(() => expect((button('Locate cut') as HTMLButtonElement).disabled).toBe(false))
     locate()
     fireEvent.click(button('Preview cut suggestion'))
     select('B')
@@ -994,16 +1000,16 @@ describe('N49 review pinned cut suggestions', () => {
 
 describe('N51 generation from a saved timeline', () => {
   afterEach(() => vi.restoreAllMocks())
-  const labels = (interview = 'INTERVIEW', overrides: Record<string, string> = {}) => ({
-    schemaVersion: 'platform.shot-labels.v1', projectId: head.projectId, baseRevisionId: head.revisionId,
-    baseContentHash: head.contentHash, ...overrides,
+  const observations = (pin: typeof head, interview = 'INTERVIEW', overrides: Record<string, string> = {}) => ({
+    schemaVersion: 'platform.shot-labels.v1', projectId: pin.projectId, baseRevisionId: pin.revisionId,
+    baseContentHash: pin.contentHash, ...overrides,
     shots: [{ trackId: 'track-1', clipId: 'clip-0', label: interview },
       { trackId: 'track-1', clipId: 'clip-1', label: 'GARDEN_WIDE' },
       { trackId: 'track-1', clipId: 'clip-2', label: 'CHAPTER_OPENING' }],
   })
 
-  async function panel() {
-    const view = renderBranchWorkspace('main', '7', true, head, true, true)
+  async function panel(waitForVerified = true) {
+    const view = renderBranchWorkspace('main', '7', true, head, true, true, true)
     const ui = within(view.container)
     await ui.findByRole('button', { name: /upper-out to upper-in at 7/ })
     fireEvent.click(ui.getByRole('button', { name: 'Review cut suggestions' }))
@@ -1019,11 +1025,15 @@ describe('N51 generation from a saved timeline', () => {
         { target: { value: 'cut/track-1/clip-1/clip-2' } })
       fireEvent.click(review.getByRole('button', { name: 'Locate cut' }))
     }
-    return { ui, review, generate, pick, selectChapter }
+    const unavailable = () => review.queryByText('Load the saved timeline snapshot to generate suggestions.')
+    if (waitForVerified) await waitFor(() => expect(unavailable()).toBeNull())
+    const labels = (interview = 'INTERVIEW', overrides: Record<string, string> = {}) =>
+      observations(view.authoritativeHead, interview, overrides)
+    return { ui, review, generate, pick, selectChapter, labels, view }
   }
 
   it.each(['switch', 'round trip'] as const)('cancels an old Preview across an observation %s even at the same cut', async sequence => {
-    const { ui, review, generate, pick, selectChapter } = await panel()
+    const { ui, review, generate, pick, selectChapter, labels } = await panel()
     const old = deferred<{ batchDigest: string; steps: never[] }>()
     const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockReturnValueOnce(old.promise)
       .mockResolvedValue({ batchDigest: HASH_C, steps: [] })
@@ -1062,7 +1072,7 @@ describe('N51 generation from a saved timeline', () => {
     [{ baseRevisionId: 'other-revision' }, /pinned revision and content hash/],
     [{ baseContentHash: HASH_C }, /pinned revision and content hash/],
   ])('rejects shot labels with an unrelated pin', async (override, diagnostic) => {
-    const { ui, review, generate, pick } = await panel()
+    const { ui, review, generate, pick, labels } = await panel()
     const preview = vi.spyOn(FormalRenderAPI, 'previewBatch')
     pick(labels('INTERVIEW', override as Record<string, string>)); generate()
     expect((await review.findByRole('alert')).textContent).toMatch(diagnostic)
@@ -1072,7 +1082,7 @@ describe('N51 generation from a saved timeline', () => {
   })
 
   it('discards an obsolete file read after another selection has generated', async () => {
-    const { review, generate, pick } = await panel()
+    const { review, generate, pick, labels } = await panel()
     const older = deferred<string>()
     pick(labels(), () => older.promise); generate()
     await review.findByText('Reading shot labels…')
@@ -1081,6 +1091,52 @@ describe('N51 generation from a saved timeline', () => {
     await act(async () => older.resolve(JSON.stringify(labels())))
     expect(review.getByText(/OTHER → GARDEN_WIDE does not call for/)).toBeTruthy()
     expect(review.queryByText('video.cross-dissolve · 1/2 s')).toBeNull()
+  })
+
+  it('withdraws the verified proposal on a same-pin reload and rejects changed bytes', async () => {
+    const { ui, review, generate, pick, selectChapter, labels, view } = await panel()
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch')
+    const held = deferred<{ batchDigest: string; steps: never[] }>()
+    preview.mockReturnValueOnce(held.promise)
+    pick(labels()); generate()
+    await review.findByRole('region', { name: 'Generated cut decisions' })
+    selectChapter()
+    fireEvent.click(ui.getByRole('button', { name: 'Preview cut suggestion' }))
+    const snapshot = vi.mocked(FormalRenderAPI.snapshot)
+    const saved = { revisionId: view.authoritativeHead.revisionId, schemaVersion: 'timeline-1.0',
+      canonicalTimelineJson: view.canonicalTimelineJson }
+    snapshot.mockResolvedValueOnce({ ...saved, canonicalTimelineJson: saved.canonicalTimelineJson + '\n' })
+    fireEvent.click(ui.getByRole('button', { name: 'Reload HEAD' }))
+    await review.findByText(/Saved timeline snapshot failed verification/)
+    expect(preview.mock.calls[0][3]?.aborted).toBe(true)
+    await act(async () => held.resolve({ batchDigest: HASH_C, steps: [] }))
+    expect(review.getByRole<HTMLButtonElement>('button', { name: 'Generate cut suggestions' }).disabled).toBe(true)
+    expect(ui.queryByRole('button', { name: 'Accept cut suggestion' })).toBeNull()
+    expect(review.queryByRole('button', { name: 'Download decision report' })).toBeNull()
+    expect(review.queryByRole('button', { name: 'Download suggestion packet' })).toBeNull()
+    fireEvent.click(review.getByRole('button', { name: 'Reload saved snapshot' }))
+    await waitFor(() => expect(review.getByRole<HTMLButtonElement>('button', { name: 'Generate cut suggestions' }).disabled).toBe(false))
+    expect(review.queryByRole('region', { name: 'Generated cut decisions' })).toBeNull()
+    expect(ui.queryByRole('button', { name: 'Preview cut suggestion' })).toBeNull()
+    generate()
+    await review.findByRole('region', { name: 'Generated cut decisions' })
+  })
+
+  it('ignores a late digest from an older load of the same pin', async () => {
+    const first = deferred<boolean>()
+    const verify = vi.spyOn(snapshotIntegrity, 'verifySavedSnapshotContent')
+      .mockReturnValueOnce(first.promise).mockResolvedValueOnce(false)
+    const { ui, review, pick, labels } = await panel(false)
+    pick(labels())
+    await waitFor(() => expect(verify).toHaveBeenCalledTimes(1))
+    expect(review.getByRole<HTMLButtonElement>('button', { name: 'Generate cut suggestions' }).disabled).toBe(true)
+    fireEvent.click(ui.getByRole('button', { name: 'Reload HEAD' }))
+    await review.findByText(/Saved timeline snapshot failed verification/)
+    await act(async () => first.resolve(true))
+    expect(verify).toHaveBeenCalledTimes(2)
+    expect(review.getByText(/Saved timeline snapshot failed verification/)).toBeTruthy()
+    expect(review.getByRole<HTMLButtonElement>('button', { name: 'Generate cut suggestions' }).disabled).toBe(true)
+    expect(review.queryByRole('region', { name: 'Generated cut decisions' })).toBeNull()
   })
 })
 

@@ -40,6 +40,7 @@ import { TimelineMediaPreview } from './TimelineMediaPreview'
 import { RevisionComparison, frameCommentFromHash, readRevisionComparison, saveRevisionComparison } from './RevisionComparison'
 import { timelineCommentSource, type SavedFrameComment } from '../timeline-review/api'
 import { CutSuggestionReview } from './CutSuggestionReview'
+import { verifySavedSnapshotContent } from './snapshot-integrity'
 import { locateCutSuggestion, suggestionPinIssue, type LocatedCutSuggestion } from './cut-suggestions'
 import { RestoreRevisionControl } from './RestoreRevisionControl'
 import { useTrimHistory } from './useTrimHistory'
@@ -367,14 +368,20 @@ export function NleWorkspace({
   const [applyOwnershipRelease, setApplyOwnershipRelease] = useState(0)
   const [aspectRatio, setAspectRatio] = useState<CompositionAspectRatio>(DEFAULT_COMPOSITION_ASPECT)
   const [projectionError, setProjectionError] = useState<string | null>(null)
+  const [projectionReload, setProjectionReload] = useState(0)
   const requestedProjection = state.server.head && state.server.head.projectId === project.projectId
     ? JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch,
-        state.server.head.revisionId, state.server.head.contentHash]) : null
+        state.server.head.revisionId, state.server.head.contentHash, projectionReload]) : null
   const [savedProjection, setSavedProjection] = useState<{
     identity: string
     timeline: ReturnType<typeof projectSnapshotJson>
   } | null>(null)
   const loadedProjection = savedProjection?.identity ?? null
+  const [snapshotVerification, setSnapshotVerification] = useState<{ identity: string; matches: boolean } | null>(null)
+  // The ordinary timeline projection has other consumers. Only a verified load can feed suggestion actions.
+  const verifiedSuggestionProjection = !loading && savedProjection && loadedProjection === requestedProjection
+    && snapshotVerification?.identity === requestedProjection && snapshotVerification.matches ? savedProjection : null
+  const suggestionSnapshotRejected = snapshotVerification?.identity === requestedProjection && !snapshotVerification?.matches
   const [audioCrossfadePlan, setAudioCrossfadePlan] = useState<SemanticBatch | null>(null)
   const [dissolvePlan, setDissolvePlan] = useState<SemanticBatch | null>(null)
   const [transitions, setTransitions] = useState<readonly import('./timeline-projection').ProjectedTransition[]>([])
@@ -415,7 +422,7 @@ export function NleWorkspace({
   const cutInspectorId = useId()
   const cutScope = JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch])
   const [transitionCopy, setTransitionCopy] = useState<{ scope: string; recipe: CopiedVideoTransition } | null>(null)
-  const [locatedSuggestion, setLocatedSuggestion] = useState<{ scope: string; target: LocatedCutSuggestion } | null>(null)
+  const [locatedSuggestion, setLocatedSuggestion] = useState<{ scope: string; projection: string; target: LocatedCutSuggestion } | null>(null)
   const suggestionVisit = useRef(0)
   const [cutChoice, setCutChoice] = useState<{ scope: string; key: string } | null>(null)
   const [durationChoice, setDurationChoice] = useState<{ identity: string; duration: Rational } | null>(null)
@@ -493,6 +500,7 @@ export function NleWorkspace({
       trimHistory.observeHead(head.value)
       if (!history.ok) { dispatch({ type: 'UNAVAILABLE', reason: `${history.code}: ${history.message}` }); return }
       dispatch({ type: 'HEAD_LOADED', head: head.value, revisions: history.value })
+      if (reason === 'ORDINARY') setProjectionReload(previous => previous + 1)
       setConfirmed(false)
       setStableCommandId(null)
       return head.value
@@ -518,12 +526,17 @@ export function NleWorkspace({
   useEffect(() => {
     let active = true
     setSavedProjection(null)
-    if (!requestedProjection || !state.server.head) { setTracks([]); setAppendStart('0/1'); setProjectionError(null); return }
+    const pin = state.server.head
+    if (!requestedProjection || !pin) { setTracks([]); setAppendStart('0/1'); setProjectionError(null); return }
     void (async () => {
       try {
-        const snapshot = await FormalRenderAPI.snapshot(project.projectId, state.server.head!.revisionId)
+        const snapshot = await FormalRenderAPI.snapshot(project.projectId, pin.revisionId)
         if (!active) return
-        const projection = projectSnapshotJson(snapshot.canonicalTimelineJson)
+        const text = snapshot.canonicalTimelineJson
+        void verifySavedSnapshotContent(text, pin.contentHash).catch(() => false).then(matches => {
+          if (active) setSnapshotVerification({ identity: requestedProjection, matches })
+        })
+        const projection = projectSnapshotJson(text)
         setAspectRatio(projection.compositionAspectRatio)
         setProjectionError(null)
         setTracks(projection.tracks)
@@ -747,7 +760,9 @@ export function NleWorkspace({
     inspectorId: cutInspectorId, selected: selectedVideoCut, cuts: videoCuts, locked: cutSelectionLocked,
     select: selectVideoCut,
   } : undefined
-  const activeSuggestion = locatedSuggestion?.scope === cutScope && locatedSuggestion.target.cutKey === selectedVideoCut
+  const activeSuggestion = verifiedSuggestionProjection && locatedSuggestion?.scope === cutScope
+    && locatedSuggestion.projection === verifiedSuggestionProjection.identity
+    && locatedSuggestion.target.cutKey === selectedVideoCut
     && !suggestionPinIssue(locatedSuggestion.target.suggestion, editingHead) ? locatedSuggestion.target : undefined
   const resizeCut = videoCutSelection?.cuts.find(c => c.key === selectedVideoCut)
   const resizeSaved = resizeCut && transitions.find(t => t.outgoingHandle && !t.audioCrossfade
@@ -829,15 +844,17 @@ export function NleWorkspace({
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
           {videoCutSelection && <CutSuggestionReview key={'suggestions:' + cutScope}
             head={editingHead} disabled={cutSelectionLocked}
-            timeline={savedProjection && loadedProjection === requestedProjection ? savedProjection.timeline : null}
+            timeline={verifiedSuggestionProjection?.timeline ?? null}
+            snapshotRejected={suggestionSnapshotRejected} onReloadSnapshot={() => void loadHead()}
             onClear={() => setLocatedSuggestion(null)}
             onLocate={suggestion => {
               setLocatedSuggestion(null)
-              if (!editingHead || !project.tenantId) throw new Error('Load the current editing revision first.')
+              if (!editingHead || !project.tenantId || !verifiedSuggestionProjection) throw new Error('Load a verified saved revision first.')
               const target = locateCutSuggestion(suggestion, editingHead, project.tenantId, videoCuts, transitions)
               if (!selectVideoCut(target.cutKey)) throw new Error('The cut selection is currently locked.')
               setDurationChoice(null)
-              setLocatedSuggestion({ scope: cutScope, target: { ...target, visit: ++suggestionVisit.current } })
+              setLocatedSuggestion({ scope: cutScope, projection: verifiedSuggestionProjection.identity,
+                target: { ...target, visit: ++suggestionVisit.current } })
               requestAnimationFrame(() => document.getElementById(cutInspectorId)?.scrollIntoView?.({ block: 'nearest' }))
             }} />}
           {defaultBranch && !historyRevision && <div className="ff-nle-clip-controls">

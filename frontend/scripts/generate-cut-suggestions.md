@@ -20,7 +20,7 @@ node /tmp/generate-cut-suggestions.mjs revision.json snapshot.json shot-labels.j
 
 Both output names must be unused. If a handled creation or write fails, the CLI removes only files it reserved for that run and does not change existing files. Move a conflicting output aside before retrying.
 
-In the editor, open **Review cut suggestions**, choose the pinned observations in **Shot labels file**, and select **Generate cut suggestions**. The editor uses its loaded saved snapshot. Download the complete packet and decision report to compare with the offline output or revisit them later.
+In the editor, open **Review cut suggestions**, choose the pinned observations in **Shot labels file**, and select **Generate cut suggestions**. The editor verifies the exact saved snapshot bytes against the authoritative revision digest before generating. If verification fails, use **Reload saved snapshot**. The editor will not offer suggestion downloads or a suggestion Preview until the saved snapshot verifies. Download the complete packet and decision report to compare with the offline output or revisit them later.
 
 For CLI output, paste `suggestions.json` in **Review cut suggestions** on the same project and revision. Locate and preview each suggestion before accepting or skipping it. If HEAD moves, export the new revision and check the labels before regenerating.
 

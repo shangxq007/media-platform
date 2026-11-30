@@ -23,17 +23,19 @@ function downloadJson(name: string, value: unknown) {
   }
 }
 
-export function CutSuggestionReview({ head, timeline, disabled, onLocate, onClear }: {
+export function CutSuggestionReview({ head, timeline, disabled, snapshotRejected, onReloadSnapshot, onLocate, onClear }: {
   head: CanonicalHeadReference | null
   timeline: TimelineProjection | null
   disabled: boolean
+  snapshotRejected: boolean
+  onReloadSnapshot: () => void
   onLocate: (suggestion: CutSuggestion) => void
   onClear: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
   const [observationFile, setObservationFile] = useState<File | null>(null)
-  const [generated, setGenerated] = useState<ReturnType<typeof generateCutSuggestions> | null>(null)
+  const [generated, setGenerated] = useState<{ timeline: TimelineProjection; result: ReturnType<typeof generateCutSuggestions> } | null>(null)
   const [generating, setGenerating] = useState(false)
   const generation = useRef(0)
   const [suggestions, setSuggestions] = useState<CutSuggestion[]>([])
@@ -43,7 +45,7 @@ export function CutSuggestionReview({ head, timeline, disabled, onLocate, onClea
   const selected = suggestions.find(row => row.id === selectedId)
   const pinIssue = selected ? suggestionPinIssue(selected, head) : null
   const isSkipped = !!selected && skipped.has(selected.id)
-  const reportIssue = generated && suggestionPinIssue(generated.report, head)
+  const visibleResult = generated && generated.timeline === timeline ? generated.result : null
 
   useLayoutEffect(() => {
     setGenerating(false)
@@ -86,7 +88,7 @@ export function CutSuggestionReview({ head, timeline, disabled, onLocate, onClea
       const result = generateCutSuggestions({
         projectId: head.projectId, baseRevisionId: head.revisionId, baseContentHash: head.contentHash,
       }, timeline, JSON.parse(raw))
-      setGenerated(result)
+      setGenerated({ timeline, result })
       install(result.suggestions.suggestions)
     } catch (error) {
       if (visit !== generation.current) return
@@ -115,16 +117,18 @@ export function CutSuggestionReview({ head, timeline, disabled, onLocate, onClea
           onClick={() => void generate()}>Generate cut suggestions</Button>
       </div>
       {generating && <p role="status">Reading shot labels…</p>}
-      {!timeline && <p>Load the saved timeline snapshot to generate suggestions.</p>}
+      {snapshotRejected ? <div>
+        <p role="alert">Saved timeline snapshot failed verification. Reload the saved snapshot before using cut suggestions.</p>
+        <Button type="button" disabled={disabled} onClick={onReloadSnapshot}>Reload saved snapshot</Button>
+      </div> : !timeline && <p>Load the saved timeline snapshot to generate suggestions.</p>}
       <p>Review and skip choices stay in this editor.</p>
       <label>Cut suggestions JSON <textarea value={input} disabled={disabled} rows={3} onChange={e => setInput(e.target.value)} /></label>
       <Button type="button" disabled={disabled || !input.trim()} onClick={load}>Load suggestions</Button>
-      {generated && <section aria-label="Generated cut decisions">
+      {visibleResult && <section aria-label="Generated cut decisions">
         <h3>Generated cut decisions</h3>
-        {reportIssue && <p role="status">These decisions are for an earlier or different revision. Load matching shot labels and generate again.</p>}
-        {generated.report.decisions.length === 0 && <p>No eligible video cuts in the saved revision.</p>}
+        {visibleResult.report.decisions.length === 0 && <p>No eligible video cuts in the saved revision.</p>}
         <ol className="space-y-2">
-          {generated.report.decisions.map(row => <li key={JSON.stringify([row.trackId, row.outgoingClipId, row.incomingClipId])} className="ff-nle-cut-detail">
+          {visibleResult.report.decisions.map(row => <li key={JSON.stringify([row.trackId, row.outgoingClipId, row.incomingClipId])} className="ff-nle-cut-detail">
             <p>{row.trackId} · {row.outgoingClipId} → {row.incomingClipId} at {row.cutTime} s</p>
             <p>{row.outcome === 'KEEP_HARD_CUT' ? 'Keep hard cut' : row.outcome === 'KEEP_TRANSITION'
               ? 'Keep saved transition' : row.transition && recipeLabel(row.transition)}</p>
@@ -132,8 +136,8 @@ export function CutSuggestionReview({ head, timeline, disabled, onLocate, onClea
           </li>)}
         </ol>
         <div className="ff-nle-buttons">
-          <Button type="button" onClick={() => downloadJson('suggestions.json', generated.suggestions)}>Download suggestion packet</Button>
-          <Button type="button" onClick={() => downloadJson('report.json', generated.report)}>Download decision report</Button>
+          <Button type="button" onClick={() => downloadJson('suggestions.json', visibleResult.suggestions)}>Download suggestion packet</Button>
+          <Button type="button" onClick={() => downloadJson('report.json', visibleResult.report)}>Download decision report</Button>
         </div>
       </section>}
       <label>Suggestion <select value={selectedId} disabled={disabled || !suggestions.length} onChange={e => {
@@ -148,7 +152,7 @@ export function CutSuggestionReview({ head, timeline, disabled, onLocate, onClea
         <p>{recipeLabel(selected.transition)}</p>
         {pinIssue && <p role="status">{pinIssue}</p>}
         {isSkipped && <p role="status">Skipped in this editor.</p>}
-        <Button type="button" disabled={disabled || isSkipped || !!pinIssue} onClick={() => {
+        <Button type="button" disabled={disabled || !timeline || isSkipped || !!pinIssue} onClick={() => {
           setIssue('')
           try { onLocate(selected) }
           catch (error) { setIssue(error instanceof Error ? error.message : 'Cut unavailable.') }
