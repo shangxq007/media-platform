@@ -1173,6 +1173,41 @@ describe('N52 author verified shot labels', () => {
     return { view, ui, review, draft, assign, label, choose, generate, chapter, cues }
   }
 
+  it.each(['pending', 'reading'] as const)('keeps the draft when closing with a %s shot-label file', async state => {
+    const { view, ui, review, cues, generate } = await author()
+    cues()
+    const h = view.authoritativeHead
+    const other = JSON.stringify({
+      schemaVersion: 'platform.shot-labels.v1', projectId: h.projectId, baseRevisionId: h.revisionId,
+      baseContentHash: h.contentHash, shots: [
+        { trackId: 'track-1', clipId: 'clip-0', label: 'OTHER' },
+        { trackId: 'track-1', clipId: 'clip-1', label: 'GARDEN_WIDE' },
+      ],
+    })
+    const holding = deferred<string>()
+    const read = vi.fn(() => state === 'pending' ? Promise.resolve(other) : holding.promise)
+    const file = new File([other], 'authored-other-labels.json', { type: 'application/json' })
+    Object.defineProperty(file, 'text', { value: read })
+    fireEvent.change(review.getByLabelText('Shot labels file'), { target: { files: [file] } })
+    const importButton = () => review.getByRole<HTMLButtonElement>('button', { name: 'Import shot labels' })
+    expect(importButton().disabled).toBe(false)
+    if (state === 'reading') {
+      fireEvent.click(importButton())
+      expect(read).toHaveBeenCalledTimes(1)
+    }
+
+    fireEvent.click(review.getByRole('button', { name: 'Close cut suggestions' }))
+    fireEvent.click(ui.getByRole('button', { name: 'Review cut suggestions' }))
+    expect(review.getByLabelText<HTMLInputElement>('Shot labels file').files?.length).toBe(0)
+    expect(importButton().disabled).toBe(true)
+    if (state === 'reading') await act(async () => holding.resolve(other))
+    expect(review.getByText('5 shots labeled')).toBeTruthy()
+    generate()
+    await review.findByText(/^The shot labels change from INTERVIEW to GARDEN_WIDE/)
+    expect(review.queryByText(/OTHER → GARDEN_WIDE does not call/)).toBeNull()
+    expect(read).toHaveBeenCalledTimes(state === 'pending' ? 0 : 1)
+  })
+
   it('keeps OTHER distinct from a cleared observation and identifies same-time clips by track', async () => {
     const { review, draft, assign, label, choose, generate, cues } = await author()
     cues()

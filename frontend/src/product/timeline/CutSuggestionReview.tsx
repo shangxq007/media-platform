@@ -148,6 +148,7 @@ export function CutSuggestionReview({ head, timeline, disabled, snapshotRejected
         onClear()
         generation.current += 1
         setGenerating(false)
+        clearFile()
       }
       setOpen(!open)
     }}>{open ? 'Close cut suggestions' : 'Review cut suggestions'}</Button>
