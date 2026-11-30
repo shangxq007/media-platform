@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../components/design-system'
-import { generateCutSuggestions, SHOT_LABELS_SCHEMA } from './cut-suggestion-generation'
+import { generateCutSuggestions } from './cut-suggestion-generation'
+import { readShotLabels, shotLabelsPacket, SHOT_LABELS_SCHEMA, type ShotLabel } from './shot-labels'
+import { ShotLabelEditor } from './ShotLabelEditor'
 import type { CanonicalHeadReference } from './gateways'
 import { CUT_SUGGESTIONS_SCHEMA, readCutSuggestions, suggestionPinIssue, type CutSuggestion } from './cut-suggestions'
 import type { TimelineProjection } from './timeline-projection'
@@ -10,6 +12,8 @@ function recipeLabel(recipe: VideoTransitionRecipe) {
   return [recipe.definitionId, 'direction' in recipe && recipe.direction, 'curve' in recipe && recipe.curve,
     recipe.duration + ' s'].filter(Boolean).join(' · ')
 }
+
+const emptyLabels: ReadonlyMap<string, ShotLabel> = new Map()
 
 function downloadJson(name: string, value: unknown) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2) + '\n'], { type: 'application/json' }))
@@ -35,6 +39,11 @@ export function CutSuggestionReview({ head, timeline, disabled, snapshotRejected
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
   const [observationFile, setObservationFile] = useState<File | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const pin = head ? { projectId: head.projectId, baseRevisionId: head.revisionId, baseContentHash: head.contentHash } : null
+  const draftScope = pin ? JSON.stringify([pin.projectId, pin.baseRevisionId, pin.baseContentHash]) : ''
+  const [draft, setDraft] = useState<{ scope: string; labels: ReadonlyMap<string, ShotLabel> } | null>(null)
+  const labels = draft && draft.scope === draftScope ? draft.labels : emptyLabels
   const [generated, setGenerated] = useState<{ timeline: TimelineProjection; result: ReturnType<typeof generateCutSuggestions> } | null>(null)
   const [generating, setGenerating] = useState(false)
   const generation = useRef(0)
@@ -51,6 +60,12 @@ export function CutSuggestionReview({ head, timeline, disabled, snapshotRejected
     setGenerating(false)
     return () => { generation.current += 1 }
   }, [head?.projectId, head?.revisionId, head?.contentHash, timeline])
+
+  useLayoutEffect(() => {
+    setDraft(null)
+    setObservationFile(null)
+    if (fileInput.current) fileInput.current.value = ''
+  }, [draftScope])
 
   function install(next: CutSuggestion[]) {
     setSuggestions(next)
@@ -77,26 +92,54 @@ export function CutSuggestionReview({ head, timeline, disabled, snapshotRejected
     }
   }
 
-  async function generate() {
-    if (!head || !timeline || !observationFile || disabled) return
+  function clearFile() {
+    setObservationFile(null)
+    if (fileInput.current) fileInput.current.value = ''
+  }
+
+  function setLabel(key: string, label: ShotLabel | null) {
+    if (!pin || !timeline || disabled) return
+    const next = new Map(labels)
+    if (label === null) next.delete(key)
+    else next.set(key, label)
+    reset()
+    clearFile()
+    setDraft({ scope: draftScope, labels: next })
+  }
+
+  function showSuggestions(base: NonNullable<typeof pin>, snapshot: TimelineProjection, current: ReadonlyMap<string, ShotLabel>) {
+    const result = generateCutSuggestions(base, snapshot, shotLabelsPacket(base, snapshot, current))
+    setGenerated({ timeline: snapshot, result })
+    install(result.suggestions.suggestions)
+  }
+
+  async function readObservations(generateAfter: boolean) {
+    if (!pin || !timeline || !observationFile || disabled) return
     reset()
     const visit = generation.current
     setGenerating(true)
     try {
       const raw = await observationFile.text()
       if (visit !== generation.current) return
-      const result = generateCutSuggestions({
-        projectId: head.projectId, baseRevisionId: head.revisionId, baseContentHash: head.contentHash,
-      }, timeline, JSON.parse(raw))
-      setGenerated({ timeline, result })
-      install(result.suggestions.suggestions)
+      const next = readShotLabels(JSON.parse(raw), pin, timeline)
+      setDraft({ scope: draftScope, labels: next })
+      clearFile()
+      if (generateAfter) showSuggestions(pin, timeline, next)
     } catch (error) {
       if (visit !== generation.current) return
       setIssue(error instanceof SyntaxError ? 'The shot labels are not valid JSON.'
-        : error instanceof Error ? error.message : 'Could not generate suggestions.')
+        : error instanceof Error ? error.message : 'Could not import shot labels.')
     } finally {
       if (visit === generation.current) setGenerating(false)
     }
+  }
+
+  function generate() {
+    if (!pin || !timeline || disabled) return
+    if (observationFile) { void readObservations(true); return }
+    reset()
+    try { showSuggestions(pin, timeline, labels) }
+    catch (error) { setIssue(error instanceof Error ? error.message : 'Could not generate suggestions.') }
   }
 
   return <section aria-label="Cut suggestion review">
@@ -109,19 +152,23 @@ export function CutSuggestionReview({ head, timeline, disabled, snapshotRejected
       setOpen(!open)
     }}>{open ? 'Close cut suggestions' : 'Review cut suggestions'}</Button>
     {open && <>
-      <p>Generate from a {SHOT_LABELS_SCHEMA} file pinned to the current saved revision, or import a {CUT_SUGGESTIONS_SCHEMA} packet.</p>
+      <p>Author shot labels or import a {SHOT_LABELS_SCHEMA} file for the current saved revision.</p>
+      {pin && timeline && <ShotLabelEditor key={draftScope} timeline={timeline} labels={labels} disabled={disabled}
+        onChange={setLabel} onDownload={() => downloadJson('shot-labels.json', shotLabelsPacket(pin, timeline, labels))} />}
       <div className="ff-nle-clip-controls">
-        <label>Shot labels file <input type="file" accept=".json,application/json" disabled={disabled}
+        <label>Shot labels file <input ref={fileInput} type="file" accept=".json,application/json" disabled={disabled || !pin || !timeline}
           onChange={e => { reset(); setObservationFile(e.currentTarget.files?.[0] ?? null) }} /></label>
-        <Button type="button" disabled={disabled || generating || !head || !timeline || !observationFile}
-          onClick={() => void generate()}>Generate cut suggestions</Button>
+        <Button type="button" disabled={disabled || generating || !pin || !timeline || !observationFile}
+          onClick={() => void readObservations(false)}>Import shot labels</Button>
+        <Button type="button" disabled={disabled || generating || !pin || !timeline}
+          onClick={generate}>Generate cut suggestions</Button>
       </div>
       {generating && <p role="status">Reading shot labels…</p>}
       {snapshotRejected ? <div>
         <p role="alert">Saved timeline snapshot failed verification. Reload the saved snapshot before using cut suggestions.</p>
         <Button type="button" disabled={disabled} onClick={onReloadSnapshot}>Reload saved snapshot</Button>
       </div> : !timeline && <p>Load the saved timeline snapshot to generate suggestions.</p>}
-      <p>Review and skip choices stay in this editor.</p>
+      <p>You can also import a {CUT_SUGGESTIONS_SCHEMA} packet. Review and skip choices stay in this editor.</p>
       <label>Cut suggestions JSON <textarea value={input} disabled={disabled} rows={3} onChange={e => setInput(e.target.value)} /></label>
       <Button type="button" disabled={disabled || !input.trim()} onClick={load}>Load suggestions</Button>
       {visibleResult && <section aria-label="Generated cut decisions">

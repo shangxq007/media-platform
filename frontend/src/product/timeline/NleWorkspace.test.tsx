@@ -1140,6 +1140,91 @@ describe('N51 generation from a saved timeline', () => {
   })
 })
 
+describe('N52 author verified shot labels', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  async function author() {
+    const view = renderBranchWorkspace('main', '7', true, head, true, true, true)
+    const ui = within(view.container)
+    await ui.findByRole('button', { name: /upper-out to upper-in at 7/ })
+    fireEvent.click(ui.getByRole('button', { name: 'Review cut suggestions' }))
+    const review = within(ui.getByRole('region', { name: 'Cut suggestion review' }))
+    const draft = within(await review.findByRole('region', { name: 'Shot label draft' }))
+    const choose = (trackId: string, clipId: string) => fireEvent.change(draft.getByRole('combobox', { name: 'Shot label clip' }),
+      { target: { value: JSON.stringify([trackId, clipId]) } })
+    const label = () => draft.getByRole<HTMLSelectElement>('combobox', { name: /^Shot label$/ })
+    const assign = (track: string, clip: string, next: string) => {
+      choose(track, clip)
+      fireEvent.change(label(), { target: { value: next } })
+    }
+    const generate = () => fireEvent.click(review.getByRole('button', { name: 'Generate cut suggestions' }))
+    const chapter = () => {
+      fireEvent.change(review.getByRole('combobox', { name: /^Suggestion$/ }),
+        { target: { value: 'cut/track-1/clip-1/clip-2' } })
+      fireEvent.click(review.getByRole('button', { name: 'Locate cut' }))
+    }
+    const cues = () => {
+      assign('track-1', 'clip-0', 'INTERVIEW')
+      assign('track-1', 'clip-1', 'GARDEN_WIDE')
+      assign('track-1', 'clip-2', 'CHAPTER_OPENING')
+      assign('upper', 'upper-out', 'OTHER')
+      assign('upper', 'upper-in', 'OTHER')
+    }
+    return { view, ui, review, draft, assign, label, choose, generate, chapter, cues }
+  }
+
+  it('keeps OTHER distinct from a cleared observation and identifies same-time clips by track', async () => {
+    const { review, draft, assign, label, choose, generate, cues } = await author()
+    cues()
+    choose('track-1', 'clip-1'); expect(label().value).toBe('GARDEN_WIDE')
+    choose('upper', 'upper-in'); expect(label().value).toBe('OTHER')
+    generate(); await review.findByText(/^The shot labels change from INTERVIEW to GARDEN_WIDE/)
+    assign('track-1', 'clip-0', 'OTHER')
+    expect(review.queryByRole('region', { name: 'Generated cut decisions' })).toBeNull()
+    generate(); await review.findByText(/OTHER → GARDEN_WIDE does not call/)
+    fireEvent.click(draft.getByRole('button', { name: 'Clear shot label' }))
+    expect(label().value).toBe('')
+    expect(draft.getByText('4 shots labeled')).toBeTruthy()
+    generate()
+    expect((await review.findAllByText(/one or both shots are unlabeled/)).length).toBeGreaterThan(0)
+    expect(review.getAllByText(/video.vertical-push · DOWN · SMOOTHSTEP · 25\/24 s/).length).toBeGreaterThan(0)
+  })
+
+  it.each(['switch', 'round trip'] as const)('rejects a delayed Preview after an authored label %s', async sequence => {
+    const { ui, review, assign, generate, chapter, cues } = await author()
+    const held = deferred<{ batchDigest: string; steps: never[] }>()
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockReturnValueOnce(held.promise)
+      .mockResolvedValue({ batchDigest: HASH_C, steps: [] })
+    const apply = vi.spyOn(FormalRenderAPI, 'commitBatch')
+    const request = () => fireEvent.click(ui.getByRole('button', { name: 'Preview cut suggestion' }))
+    const accept = () => ui.queryByRole('button', { name: 'Accept cut suggestion' })
+    cues(); generate(); chapter(); request()
+    assign('track-1', 'clip-0', 'OTHER')
+    expect(preview.mock.calls[0][3]?.aborted).toBe(true)
+    generate(); chapter()
+    if (sequence === 'round trip') {
+      assign('track-1', 'clip-0', 'INTERVIEW')
+      generate(); chapter()
+    }
+    await act(async () => held.resolve({ batchDigest: 'd'.repeat(64), steps: [] }))
+    expect(accept()).toBeNull()
+    expect(review.getByRole('region', { name: 'Generated cut decisions' })).toBeTruthy()
+    request(); await ui.findByRole('button', { name: 'Accept cut suggestion' })
+    expect(preview.mock.calls[0][2].batchId).not.toEqual(preview.mock.calls[1][2].batchId)
+    expect(apply).not.toHaveBeenCalled()
+  })
+
+  it('clears the local draft on a different revision even if its content hash is unchanged', async () => {
+    const { ui, draft, view, cues, generate } = await author()
+    cues(); generate(); expect(draft.getByText('5 shots labeled')).toBeTruthy()
+    const next = { ...view.authoritativeHead, revisionId: revisionId('revision-same-content') }
+    view.readRef.mockResolvedValue({ ok: true, value: { head: next, history: [{ ...revision, id: next.revisionId }] } })
+    fireEvent.click(ui.getByRole('button', { name: 'Reload HEAD' }))
+    await ui.findByText('0 shots labeled')
+    expect(ui.queryByRole('region', { name: 'Generated cut decisions' })).toBeNull()
+  })
+})
+
 describe('N12 opacity keys', () => {
   afterEach(() => vi.restoreAllMocks())
   it.each(['clip', 'key'])('withdraws a delayed preview when the %s changes away and back', async field => {
