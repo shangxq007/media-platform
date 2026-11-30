@@ -370,7 +370,11 @@ export function NleWorkspace({
   const requestedProjection = state.server.head && state.server.head.projectId === project.projectId
     ? JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch,
         state.server.head.revisionId, state.server.head.contentHash]) : null
-  const [loadedProjection, setLoadedProjection] = useState<string | null>(null)
+  const [savedProjection, setSavedProjection] = useState<{
+    identity: string
+    timeline: ReturnType<typeof projectSnapshotJson>
+  } | null>(null)
+  const loadedProjection = savedProjection?.identity ?? null
   const [audioCrossfadePlan, setAudioCrossfadePlan] = useState<SemanticBatch | null>(null)
   const [dissolvePlan, setDissolvePlan] = useState<SemanticBatch | null>(null)
   const [transitions, setTransitions] = useState<readonly import('./timeline-projection').ProjectedTransition[]>([])
@@ -513,7 +517,7 @@ export function NleWorkspace({
 
   useEffect(() => {
     let active = true
-    setLoadedProjection(null)
+    setSavedProjection(null)
     if (!requestedProjection || !state.server.head) { setTracks([]); setAppendStart('0/1'); setProjectionError(null); return }
     void (async () => {
       try {
@@ -525,7 +529,7 @@ export function NleWorkspace({
         setTracks(projection.tracks)
         setTransitions(projection.transitions)
         setSubtitles(projection.subtitles ?? [])
-        setLoadedProjection(requestedProjection)
+        setSavedProjection({ identity: requestedProjection, timeline: projection })
         setAppendStart(formatRational(timelineEnd(projection)))
       } catch (error) {
         if (active) {
@@ -825,6 +829,7 @@ export function NleWorkspace({
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
           {videoCutSelection && <CutSuggestionReview key={'suggestions:' + cutScope}
             head={editingHead} disabled={cutSelectionLocked}
+            timeline={savedProjection && loadedProjection === requestedProjection ? savedProjection.timeline : null}
             onClear={() => setLocatedSuggestion(null)}
             onLocate={suggestion => {
               setLocatedSuggestion(null)

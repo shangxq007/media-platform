@@ -992,6 +992,98 @@ describe('N49 review pinned cut suggestions', () => {
   })
 })
 
+describe('N51 generation from a saved timeline', () => {
+  afterEach(() => vi.restoreAllMocks())
+  const labels = (interview = 'INTERVIEW', overrides: Record<string, string> = {}) => ({
+    schemaVersion: 'platform.shot-labels.v1', projectId: head.projectId, baseRevisionId: head.revisionId,
+    baseContentHash: head.contentHash, ...overrides,
+    shots: [{ trackId: 'track-1', clipId: 'clip-0', label: interview },
+      { trackId: 'track-1', clipId: 'clip-1', label: 'GARDEN_WIDE' },
+      { trackId: 'track-1', clipId: 'clip-2', label: 'CHAPTER_OPENING' }],
+  })
+
+  async function panel() {
+    const view = renderBranchWorkspace('main', '7', true, head, true, true)
+    const ui = within(view.container)
+    await ui.findByRole('button', { name: /upper-out to upper-in at 7/ })
+    fireEvent.click(ui.getByRole('button', { name: 'Review cut suggestions' }))
+    const review = within(ui.getByRole('region', { name: 'Cut suggestion review' }))
+    const generate = () => fireEvent.click(review.getByRole('button', { name: 'Generate cut suggestions' }))
+    const pick = (data: unknown, text = () => Promise.resolve(JSON.stringify(data))) => {
+      const f = new File([JSON.stringify(data)], 'observations.json', { type: 'application/json' })
+      Object.defineProperty(f, 'text', { value: text })
+      fireEvent.change(review.getByLabelText('Shot labels file'), { target: { files: [f] } })
+    }
+    const selectChapter = () => {
+      fireEvent.change(review.getByLabelText('Suggestion', { exact: true }),
+        { target: { value: 'cut/track-1/clip-1/clip-2' } })
+      fireEvent.click(review.getByRole('button', { name: 'Locate cut' }))
+    }
+    return { ui, review, generate, pick, selectChapter }
+  }
+
+  it.each(['switch', 'round trip'] as const)('cancels an old Preview across an observation %s even at the same cut', async sequence => {
+    const { ui, review, generate, pick, selectChapter } = await panel()
+    const old = deferred<{ batchDigest: string; steps: never[] }>()
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockReturnValueOnce(old.promise)
+      .mockResolvedValue({ batchDigest: HASH_C, steps: [] })
+    const apply = vi.spyOn(FormalRenderAPI, 'commitBatch')
+    const button = (name: string) => ui.getByRole('button', { name })
+    const accept = () => ui.queryByRole('button', { name: 'Accept cut suggestion' })
+    pick(labels()); generate()
+    await review.findByRole('region', { name: 'Generated cut decisions' })
+    expect(review.getAllByText('video.cross-dissolve · 1/2 s').length).toBeGreaterThan(0)
+    selectChapter(); fireEvent.click(button('Preview cut suggestion'))
+    pick(labels('OTHER'))
+    expect(preview.mock.calls[0][3]?.aborted).toBe(true)
+    expect(review.queryByRole('region', { name: 'Generated cut decisions' })).toBeNull()
+    generate()
+    await review.findByText(/OTHER → GARDEN_WIDE does not call for/)
+    selectChapter()
+    if (sequence === 'round trip') {
+      pick(labels()); generate()
+      await review.findByRole('region', { name: 'Generated cut decisions' })
+      selectChapter()
+    }
+    await act(async () => old.resolve({batchDigest: 'd'.repeat(64), steps: []}))
+    expect(accept()).toBeNull()
+    expect(apply).not.toHaveBeenCalled()
+    fireEvent.click(button('Preview cut suggestion'))
+    await ui.findByRole('button', { name: 'Accept cut suggestion' })
+    expect(preview.mock.calls[1][2].operations[0]).toMatchObject({
+      definitionId: 'timeline.transition.vertical-push.create', target: { clipId: 'clip-1' },
+      parameters: { duration: '25/24', incomingClipId: 'clip-2', direction: 'DOWN', curve: 'SMOOTHSTEP' },
+    })
+    expect(preview.mock.calls[1][2].batchId).not.toEqual(preview.mock.calls[0][2].batchId)
+  })
+
+  it.each([
+    [{ projectId: 'other-project' }, /different project/],
+    [{ baseRevisionId: 'other-revision' }, /pinned revision and content hash/],
+    [{ baseContentHash: HASH_C }, /pinned revision and content hash/],
+  ])('rejects shot labels with an unrelated pin', async (override, diagnostic) => {
+    const { ui, review, generate, pick } = await panel()
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch')
+    pick(labels('INTERVIEW', override as Record<string, string>)); generate()
+    expect((await review.findByRole('alert')).textContent).toMatch(diagnostic)
+    expect(review.queryByRole('region', { name: 'Generated cut decisions' })).toBeNull()
+    expect(ui.queryByRole('button', { name: 'Accept cut suggestion' })).toBeNull()
+    expect(preview).not.toHaveBeenCalled()
+  })
+
+  it('discards an obsolete file read after another selection has generated', async () => {
+    const { review, generate, pick } = await panel()
+    const older = deferred<string>()
+    pick(labels(), () => older.promise); generate()
+    await review.findByText('Reading shot labels…')
+    pick(labels('OTHER')); generate()
+    await review.findByText(/OTHER → GARDEN_WIDE does not call for/)
+    await act(async () => older.resolve(JSON.stringify(labels())))
+    expect(review.getByText(/OTHER → GARDEN_WIDE does not call for/)).toBeTruthy()
+    expect(review.queryByText('video.cross-dissolve · 1/2 s')).toBeNull()
+  })
+})
+
 describe('N12 opacity keys', () => {
   afterEach(() => vi.restoreAllMocks())
   it.each(['clip', 'key'])('withdraws a delayed preview when the %s changes away and back', async field => {

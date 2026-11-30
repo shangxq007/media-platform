@@ -1,16 +1,41 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../components/design-system'
+import { generateCutSuggestions, SHOT_LABELS_SCHEMA } from './cut-suggestion-generation'
 import type { CanonicalHeadReference } from './gateways'
 import { CUT_SUGGESTIONS_SCHEMA, readCutSuggestions, suggestionPinIssue, type CutSuggestion } from './cut-suggestions'
+import type { TimelineProjection } from './timeline-projection'
+import type { VideoTransitionRecipe } from './transition-paste-plan'
 
-export function CutSuggestionReview({ head, disabled, onLocate, onClear }: {
+function recipeLabel(recipe: VideoTransitionRecipe) {
+  return [recipe.definitionId, 'direction' in recipe && recipe.direction, 'curve' in recipe && recipe.curve,
+    recipe.duration + ' s'].filter(Boolean).join(' · ')
+}
+
+function downloadJson(name: string, value: unknown) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2) + '\n'], { type: 'application/json' }))
+  try {
+    const link = document.createElement('a')
+    link.href = url
+    link.download = name
+    link.click()
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+export function CutSuggestionReview({ head, timeline, disabled, onLocate, onClear }: {
   head: CanonicalHeadReference | null
+  timeline: TimelineProjection | null
   disabled: boolean
   onLocate: (suggestion: CutSuggestion) => void
   onClear: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
+  const [observationFile, setObservationFile] = useState<File | null>(null)
+  const [generated, setGenerated] = useState<ReturnType<typeof generateCutSuggestions> | null>(null)
+  const [generating, setGenerating] = useState(false)
+  const generation = useRef(0)
   const [suggestions, setSuggestions] = useState<CutSuggestion[]>([])
   const [selectedId, setSelectedId] = useState('')
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set())
@@ -18,33 +43,99 @@ export function CutSuggestionReview({ head, disabled, onLocate, onClear }: {
   const selected = suggestions.find(row => row.id === selectedId)
   const pinIssue = selected ? suggestionPinIssue(selected, head) : null
   const isSkipped = !!selected && skipped.has(selected.id)
+  const reportIssue = generated && suggestionPinIssue(generated.report, head)
+
+  useLayoutEffect(() => {
+    setGenerating(false)
+    return () => { generation.current += 1 }
+  }, [head?.projectId, head?.revisionId, head?.contentHash, timeline])
+
+  function install(next: CutSuggestion[]) {
+    setSuggestions(next)
+    setSelectedId(next[0]?.id ?? '')
+    setSkipped(new Set())
+  }
+
+  function reset() {
+    generation.current += 1
+    onClear()
+    setGenerating(false)
+    setGenerated(null)
+    setIssue('')
+    install([])
+  }
 
   function load() {
-    onClear()
-    setIssue('')
+    reset()
     try {
-      const next = readCutSuggestions(JSON.parse(input))
-      setSuggestions(next)
-      setSelectedId(next[0]?.id ?? '')
-      setSkipped(new Set())
+      install(readCutSuggestions(JSON.parse(input)))
     } catch (error) {
-      setSuggestions([])
-      setSelectedId('')
-      setSkipped(new Set())
       setIssue(error instanceof SyntaxError ? 'The suggestions are not valid JSON.'
         : error instanceof Error ? error.message : 'Could not load suggestions.')
     }
   }
 
+  async function generate() {
+    if (!head || !timeline || !observationFile || disabled) return
+    reset()
+    const visit = generation.current
+    setGenerating(true)
+    try {
+      const raw = await observationFile.text()
+      if (visit !== generation.current) return
+      const result = generateCutSuggestions({
+        projectId: head.projectId, baseRevisionId: head.revisionId, baseContentHash: head.contentHash,
+      }, timeline, JSON.parse(raw))
+      setGenerated(result)
+      install(result.suggestions.suggestions)
+    } catch (error) {
+      if (visit !== generation.current) return
+      setIssue(error instanceof SyntaxError ? 'The shot labels are not valid JSON.'
+        : error instanceof Error ? error.message : 'Could not generate suggestions.')
+    } finally {
+      if (visit === generation.current) setGenerating(false)
+    }
+  }
+
   return <section aria-label="Cut suggestion review">
     <Button type="button" aria-expanded={open} disabled={disabled} onClick={() => {
-      if (open) onClear()
+      if (open) {
+        onClear()
+        generation.current += 1
+        setGenerating(false)
+      }
       setOpen(!open)
     }}>{open ? 'Close cut suggestions' : 'Review cut suggestions'}</Button>
     {open && <>
-      <p>Load a {CUT_SUGGESTIONS_SCHEMA} file’s JSON. Review and skip choices stay in this editor.</p>
+      <p>Generate from a {SHOT_LABELS_SCHEMA} file pinned to the current saved revision, or import a {CUT_SUGGESTIONS_SCHEMA} packet.</p>
+      <div className="ff-nle-clip-controls">
+        <label>Shot labels file <input type="file" accept=".json,application/json" disabled={disabled}
+          onChange={e => { reset(); setObservationFile(e.currentTarget.files?.[0] ?? null) }} /></label>
+        <Button type="button" disabled={disabled || generating || !head || !timeline || !observationFile}
+          onClick={() => void generate()}>Generate cut suggestions</Button>
+      </div>
+      {generating && <p role="status">Reading shot labels…</p>}
+      {!timeline && <p>Load the saved timeline snapshot to generate suggestions.</p>}
+      <p>Review and skip choices stay in this editor.</p>
       <label>Cut suggestions JSON <textarea value={input} disabled={disabled} rows={3} onChange={e => setInput(e.target.value)} /></label>
       <Button type="button" disabled={disabled || !input.trim()} onClick={load}>Load suggestions</Button>
+      {generated && <section aria-label="Generated cut decisions">
+        <h3>Generated cut decisions</h3>
+        {reportIssue && <p role="status">These decisions are for an earlier or different revision. Load matching shot labels and generate again.</p>}
+        {generated.report.decisions.length === 0 && <p>No eligible video cuts in the saved revision.</p>}
+        <ol className="space-y-2">
+          {generated.report.decisions.map(row => <li key={JSON.stringify([row.trackId, row.outgoingClipId, row.incomingClipId])} className="ff-nle-cut-detail">
+            <p>{row.trackId} · {row.outgoingClipId} → {row.incomingClipId} at {row.cutTime} s</p>
+            <p>{row.outcome === 'KEEP_HARD_CUT' ? 'Keep hard cut' : row.outcome === 'KEEP_TRANSITION'
+              ? 'Keep saved transition' : row.transition && recipeLabel(row.transition)}</p>
+            <p>{row.reason}</p>
+          </li>)}
+        </ol>
+        <div className="ff-nle-buttons">
+          <Button type="button" onClick={() => downloadJson('suggestions.json', generated.suggestions)}>Download suggestion packet</Button>
+          <Button type="button" onClick={() => downloadJson('report.json', generated.report)}>Download decision report</Button>
+        </div>
+      </section>}
       <label>Suggestion <select value={selectedId} disabled={disabled || !suggestions.length} onChange={e => {
         onClear(); setIssue(''); setSelectedId(e.target.value)
       }}>
@@ -54,8 +145,7 @@ export function CutSuggestionReview({ head, disabled, onLocate, onClear }: {
       {selected && <div aria-label="Selected suggestion">
         <p>Reason · {selected.reason}</p>
         <p>{selected.trackId} · {selected.outgoingClipId} → {selected.incomingClipId} at {selected.cutTime} s</p>
-        <p>{[selected.transition.definitionId, 'direction' in selected.transition && selected.transition.direction,
-          'curve' in selected.transition && selected.transition.curve, selected.transition.duration + ' s'].filter(Boolean).join(' · ')}</p>
+        <p>{recipeLabel(selected.transition)}</p>
         {pinIssue && <p role="status">{pinIssue}</p>}
         {isSkipped && <p role="status">Skipped in this editor.</p>}
         <Button type="button" disabled={disabled || isSkipped || !!pinIssue} onClick={() => {
