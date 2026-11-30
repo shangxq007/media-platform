@@ -142,6 +142,25 @@ class BmfCpuTranscodeSeamsTest {
     }
 
     @Test
+    void h264_video_graph_converts_samples_and_sets_the_matching_range_before_encoding() {
+        var program = BmfCpuRuntimeAdapter.GRAPH_PROGRAM;
+        var steps = List.of(
+                "if operation == 'audio-decode':",
+                "ff.encode(None, audio, options).run()",
+                "else:",
+                "ff.ff_filter(video, 'scale', 'iw:ih:out_range=tv')",
+                "ff.ff_filter(video, 'format', 'yuv420p')",
+                "ff.ff_filter(video, 'setparams', 'range=limited')",
+                "video.encode(audio, options).run()");
+        int previous = -1;
+        for (var step : steps) {
+            int next = program.indexOf(step, previous + 1);
+            assertThat(next).as(step).isGreaterThan(previous);
+            previous = next;
+        }
+    }
+
+    @Test
     void audio_decode_supplies_a_whole_sample_at_a_fractional_tail() {
         var adapter = new BmfCpuRuntimeAdapter(Path.of("/usr/bin/python3.9"));
         var plan = new BmfCpuTranscodePlan(TASK_ID, BmfCpuProvider.BINDING, BmfOperation.AUDIO_DECODE,

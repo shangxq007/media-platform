@@ -70,6 +70,13 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         video = ff.ff_filter(video, 'tpad', stop_duration=extent, stop_mode='clone')
                         video = ff.fps(video, rate)
                         video = ff.trim(video, duration=extent)
+                # BMF's yuv420p encoder can narrow full-range samples while
+                # carrying the input's full-range flag into the bitstream.
+                # Convert the samples and explicitly describe the result at the
+                # H.264 boundary, keeping the input matrix/primaries/transfer.
+                video = ff.ff_filter(video, 'scale', 'iw:ih:out_range=tv')
+                video = ff.ff_filter(video, 'format', 'yuv420p')
+                video = ff.ff_filter(video, 'setparams', 'range=limited')
                 audio = streams['audio'] if operation == 'encode-multitrack' else None
                 video.encode(audio, options).run()
             if not os.path.isfile(output) or os.path.getsize(output) == 0:
