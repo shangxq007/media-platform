@@ -410,40 +410,17 @@ describe('N15 subtitle cue', () => {
   })
 })
 
-describe('N14 position keys', () => {
+describe('N54 inspector follows native clip selection', () => {
   afterEach(() => vi.restoreAllMocks())
-
-  it('freezes paired exact samples and drops a delayed preview after a key changes away and back', async () => {
-    renderBranchWorkspace('main')
-    const result = { batchDigest: HASH_C, steps: [] }
-    const held = deferred<typeof result>()
-    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockReturnValueOnce(held.promise).mockResolvedValue(result)
-    const write = vi.spyOn(FormalRenderAPI, 'commitBatch')
-    await screen.findByRole('option', { name: 'clip-0 on Video' })
-    const section = within(screen.getByRole('region', { name: 'Position edit' }))
-    fireEvent.change(section.getByLabelText('Position clip'), { target: { value: 'clip-0' } })
-    const fill = (name: string, value: string) => fireEvent.change(section.getByLabelText(name), { target: { value } })
-    fill('Key 1 time (clip seconds)', '1/30')
-    fill('Key 1 X (%)', '-12.3456')
-    fill('Key 1 Y (%)', '5')
-    fill('Key 2 time (clip seconds)', '1/2')
-    fill('Key 2 X (%)', '20')
-    fill('Key 2 Y (%)', '2.75')
-    const prepare = section.getByRole('button', { name: 'Preview position' })
-    fireEvent.click(prepare)
-    fill('Key 2 X (%)', '20.00001')
-    fill('Key 2 X (%)', '20')
-    await act(async () => held.resolve(result))
-    expect(section.queryByRole('button', { name: 'Confirm position' })).toBeNull()
-    fireEvent.click(prepare)
-    await section.findByRole('button', { name: 'Confirm position' })
-    expect(preview.mock.lastCall?.[2].operations).toEqual([{
-      definitionId: 'timeline.clip.position.keyframes.set', target: { clipId: 'clip-0' },
-      parameters: { keys: [{ time: '1/30', xMicros: -123456, yMicros: 50000 },
-        { time: '1/2', xMicros: 200000, yMicros: 27500 }] },
-    }])
-    fireEvent.click(section.getByRole('button', { name: 'Cancel position' }))
-    expect(write).not.toHaveBeenCalled()
+  it('shows one video keyframe inspector for the clip selected in the normal clip editor', async () => {
+    renderBranchWorkspace('main', '7', true)
+    const panel = () => within(screen.getByRole('region', { name: 'Clip keyframe inspector' }))
+    await waitFor(() => expect(panel().getByText(/clip-0 · Position/)).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Clip', { exact: true }), { target: { value: 'clip-1' } })
+    await waitFor(() => expect(panel().getByText(/clip-1 · Position/)).toBeTruthy())
+    fireEvent.change(panel().getByLabelText('Keyframe property'), { target: { value: 'scale' } })
+    await waitFor(() => expect(panel().getByText(/clip-1 · Scale/)).toBeTruthy())
+    expect(screen.getAllByRole('region', { name: 'Clip keyframe inspector' })).toHaveLength(1)
   })
 })
 
@@ -469,10 +446,10 @@ describe('N13 shared-cut dissolve', () => {
     await region().findByText('Blend [7/1, 8/1) s · duration 1/1 s')
     expect(read).toHaveBeenCalledTimes(2)
     expect(write).not.toHaveBeenCalled()
-    const opacity = within(screen.getByRole('region', { name: 'Opacity edit' }))
-    expect(opacity.getByRole<HTMLFieldSetElement>('group').disabled).toBe(true)
+    const keyframes = within(screen.getByRole('region', { name: 'Clip keyframe inspector' }))
+    expect(keyframes.getByRole<HTMLFieldSetElement>('group').disabled).toBe(true)
     fireEvent.click(region().getByRole('button', { name: 'Cancel dissolve' }))
-    await waitFor(() => expect(opacity.getByRole<HTMLFieldSetElement>('group').disabled).toBe(false))
+    await waitFor(() => expect(keyframes.getByRole<HTMLFieldSetElement>('group').disabled).toBe(false))
   })
 })
 
@@ -1304,38 +1281,6 @@ describe('N52 author verified shot labels', () => {
     fireEvent.click(ui.getByRole('button', { name: 'Reload HEAD' }))
     await ui.findByText('0 shots labeled')
     expect(ui.queryByRole('region', { name: 'Generated cut decisions' })).toBeNull()
-  })
-})
-
-describe('N12 opacity keys', () => {
-  afterEach(() => vi.restoreAllMocks())
-  it.each(['clip', 'key'])('withdraws a delayed preview when the %s changes away and back', async field => {
-    renderBranchWorkspace('main', '7', true, head, true)
-    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Opacity edit' })).getByRole('option', { name: 'clip-1' })).toBeTruthy())
-    const region = within(screen.getByRole('region', { name: 'Opacity edit' }))
-    const change = (label: string, value: string) => fireEvent.change(region.getByLabelText(label), { target: { value } })
-    const prepare = () => {
-      change('Opacity clip','clip-1')
-      change('First key time (clip seconds)','0')
-      change('Second key time (clip seconds)','1/2')
-    }
-    prepare()
-    const held = deferred<{ batchDigest: string; steps: never[] }>()
-    const read = vi.spyOn(FormalRenderAPI, 'previewBatch').mockReturnValueOnce(held.promise).mockResolvedValue({ batchDigest: HASH_C, steps: [] })
-    const write = vi.spyOn(FormalRenderAPI, 'commitBatch')
-    fireEvent.click(region.getByRole('button', { name: 'Preview opacity' }))
-    if (field === 'clip') { change('Opacity clip','clip-0'); prepare() }
-    else { change('Second opacity (%)','50'); change('Second opacity (%)','100') }
-    await act(async () => held.resolve({batchDigest: HASH_C, steps: []}))
-    expect(region.queryByRole('button', { name: 'Confirm opacity' })).toBeNull()
-    expect(write).not.toHaveBeenCalled()
-    fireEvent.click(region.getByRole('button', { name: 'Preview opacity' }))
-    await region.findByRole('button', { name: 'Confirm opacity' })
-    expect(read.mock.lastCall?.[2].operations[0]).toEqual({definitionId:'timeline.clip.opacity.keyframes.set',target:{clipId:'clip-1'},
-      parameters:{firstTime:'7/1',lastTime:'15/2',firstValue:0,lastValue:1}})
-    change('Second key time (clip seconds)','0')
-    expect((region.getByRole('button', { name: 'Preview opacity' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(region.queryByRole('button', { name: 'Confirm opacity' })).toBeNull()
   })
 })
 

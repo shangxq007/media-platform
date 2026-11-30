@@ -36,6 +36,7 @@ interface Props {
   multiMove?: MultiMoveGesture
   selectedTrackId?: string | null
   onSelectTrack?: (trackId: string) => void
+  renderKeyframes?: (selectedClipId: string) => ReactNode
   videoCutSelection?: TransitionCutSelection
   transitionDurationEdit?: TransitionDurationEdit
   cutInspector?: ReactNode
@@ -96,7 +97,7 @@ function geometryOf(clips: readonly ProjectedClip[]): EditorClip[] {
 }
 
 export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTrimReadback, onTrimAccepted, onRippleAccepted, focusClipId = null, playhead = 0,
-  selectedTrackId, onSelectTrack, videoCutSelection, transitionDurationEdit, cutInspector, snap = false, snapPlayhead = null, multiMove, editingBranch = 'main', onDraft, onWriteLock, trimAccess }: Props) {
+  selectedTrackId, onSelectTrack, renderKeyframes, videoCutSelection, transitionDurationEdit, cutInspector, snap = false, snapPlayhead = null, multiMove, editingBranch = 'main', onDraft, onWriteLock, trimAccess }: Props) {
   const project = useProjectContext()
   const trimOnly = editingBranch !== "main"
   const [formChanged, setFormChanged] = useState(false)
@@ -998,7 +999,7 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
     const target = event.target as HTMLElement | null
     const tag = target?.tagName?.toLowerCase()
     if (tag === 'input' || tag === 'select' || tag === 'textarea' || target?.isContentEditable
-        || target?.closest('[data-timeline-cut], [data-transition-end], [data-cut-inspector]')) return
+        || target?.closest('[data-timeline-cut], [data-transition-end], [data-cut-inspector], [data-keyframe-inspector]')) return
     if (!selected || !canEdit()) return
     event.preventDefault()
     void deleteSelected()
@@ -1042,7 +1043,7 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
 
   return <section aria-label={historicalRevisionId ? "Historical timeline" : "Edit existing clip"}
     data-viewed-revision={viewedRevisionId} tabIndex={historicalRevisionId ? undefined : 0}
-    onKeyDown={historicalRevisionId || trimOnly ? undefined : onSectionKeyDown} onChangeCapture={event => { if (!(event.target as Element).closest('[data-cut-inspector]') && canEdit()) setFormChanged(true) }}>
+    onKeyDown={historicalRevisionId || trimOnly ? undefined : onSectionKeyDown} onChangeCapture={event => { if (!(event.target as Element).closest('[data-cut-inspector], [data-keyframe-inspector]') && canEdit()) setFormChanged(true) }}>
     {!historicalRevisionId && <><div className="ff-nle-buttons">
     <Button type="button" disabled={!head || editsDisabled} onClick={() => { if (canEdit()) void refresh() }}>Refresh clips</Button>
     {!trimOnly && <><Button type="button" disabled={!head || editsDisabled || !project.tenantId} onClick={() => void addTrack('VIDEO')}>Add video track</Button>
@@ -1150,6 +1151,7 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
     </div>
 
     {cutInspector}
+    {renderKeyframes && <div data-keyframe-inspector>{renderKeyframes(active?.clipId ?? '')}</div>}
     {currentSnap && <p role="status" data-snap-feedback>{snapDescription(currentSnap)}</p>}
     {historicalRevisionId && message && <p role="alert">{message}</p>}
     {!historicalRevisionId && <>{projection && !projection.valid && <p role="alert">{projection.reason}</p>}

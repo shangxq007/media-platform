@@ -154,7 +154,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
   scalePreview?: { revisionId: string; clipId: string; keys: readonly import('./timeline-projection').ScaleKey[] } | null
   gainPreview?: { revisionId: string; clipId: string; keys: readonly ScaleKey[] } | null
   fadePreview?: ({ revisionId: string; clipId: string } & Partial<ProjectedAudioFades>) | null
-  onTime?: (time: number) => void
+  onTime?: (time: number, exactTime: Rational) => void
   transportRef?: Ref<PreviewTransport>
   comparison?: ComparisonPreview
   suspended?: boolean
@@ -341,9 +341,9 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
   const [message, setMessage] = useState('')
   const [retry, setRetry] = useState(0)
 
-  function publishTime(seconds: number) {
+  function publishTime(seconds: number, exactTime: Rational = ZERO) {
     setTime(seconds)
-    timeCallback.current?.(seconds)
+    timeCallback.current?.(seconds, exactTime)
   }
 
   function refreshComposition(session: PreviewSession) {
@@ -365,7 +365,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
     if (clamped) {
       session.cursor = session.duration
       session.cursorExact = end
-      publishTime(session.cursor)
+      publishTime(session.cursor, session.cursorExact)
     }
     draw(session, clamped)
   }
@@ -819,7 +819,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
       const reachedEnd = compare(exact, session.end) >= 0
       session.cursorExact = reachedEnd ? session.end : exact
       session.cursor = reachedEnd ? session.duration : elapsed
-      publishTime(session.cursor)
+      publishTime(session.cursor, session.cursorExact)
       draw(session)
       comparisonRef.current?.onCursor(session.cursorExact)
       if (samples && host.current && session.analyser) {
@@ -851,7 +851,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
       session.cursorExact = compare(now, session.end) < 0 ? now : session.end
       session.cursor = toSeconds(session.cursorExact)
       stopPlayback(session)
-      publishTime(session.cursor)
+      publishTime(session.cursor, session.cursorExact)
       draw(session, true)
       if (host.current) host.current.dataset.audioRms = '0'
       setStatus('PAUSED')
@@ -899,7 +899,7 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
     session.cursorExact = nativeEnd || compare(position, session.end) >= 0 ? session.end
       : compare(position, ZERO) < 0 ? ZERO : position
     session.cursor = toSeconds(session.cursorExact)
-    publishTime(session.cursor)
+    publishTime(session.cursor, session.cursorExact)
     draw(session, true)
     if (resume) start(session)
   }

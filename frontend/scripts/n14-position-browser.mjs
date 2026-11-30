@@ -1,3 +1,4 @@
+import { chooseKeyframeClip, keyframePanel, selectOrAddKey } from './keyframe-editor-ui.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
@@ -41,12 +42,13 @@ export async function runPosition(ctx) {
     {definitionId:'audio.gain.set',target:{audioTrackId:'sound',clipId:'tone'},parameters:{linear:0.7}},
   ])
   const base=await cp('base'); await page.goto(url); await waitRevision(base.head)
-  const region=page.getByRole('region',{name:'Position edit',exact:true})
-  const select=()=>region.getByLabel('Position clip').selectOption(clipId)
+  const region=keyframePanel(page)
+  const select=()=>chooseKeyframeClip(page,clipId,'position')
   const button=name=>region.getByRole('button',{name,exact:true})
-  const keyField=(n,field)=>region.getByLabel('Key '+n+' '+field,{exact:true})
+  const keyField=field=>region.getByLabel('Key '+field,{exact:true})
   const fill=async(n,values)=>{
-    for(const [i,field] of ['time (clip seconds)','X (%)','Y (%)'].entries()) await keyField(n,field).fill(values[i])
+    await selectOrAddKey(page,['7/2','11/2'][n-1])
+    await keyField('X (%)').fill(values[1]);await keyField('Y (%)').fill(values[2])
   }
   const wire=kind=>page.waitForResponse(r=>r.url()===endpoint+'/'+kind)
   const report={browser:page.context().browser().version(),frames:{},receipts:{}}
@@ -162,6 +164,7 @@ export async function runPosition(ctx) {
     }
   }
   assert.deepEqual(await cp('invalid'),base)
+  await fill(1,['1/2','20','10']);await fill(2,['5/2','40','25'])
   const plan=await preview(),attempts=[]
   const routePath='**'+new URL(endpoint).pathname+'/apply'
   await page.route(routePath,async route=>{
@@ -181,14 +184,17 @@ export async function runPosition(ctx) {
   assert.deepEqual(JSON.parse(attempts[0].body),plan.body);assert.equal(attempts[0].ifMatch,'"'+plan.digest+'"')
   assert(attempts.every(a=>a.receipt.newRevisionId===accepted.head));report.replay=attempts
   await page.reload();await waitRevision(accepted.head);await select()
-  assert.equal(await keyField(1,'time (clip seconds)').inputValue(),'1/2');assert.equal(await keyField(2,'Y (%)').inputValue(),'25')
+  await region.getByRole('button',{name:/Key at 7\/2 s · clip 1\/2 s/}).click()
+  assert.equal(await keyField('X (%)').inputValue(),'20')
+  await region.getByRole('button',{name:/Key at 11\/2 s · clip 5\/2 s/}).click()
+  assert.equal(await keyField('Y (%)').inputValue(),'25')
   await sample('reopened',points);await deliver('n14-position',accepted.head,points)
   await fill(2,['5/2','45','27.5'])
   const obsolete=await preview();await confirm('changed')
   await confirm('undo','Undo position');await confirm('redo','Redo position')
   const stale=await post('apply',{...obsolete.body,batchId:ctx.project+'-n14-stale'},obsolete.digest)
   assert.equal(stale.status(),409,await stale.text());report.stale=await stale.json();await cp('stale')
-  await region.getByLabel('Clear position keys').check();await preview();await sample('clear-draft',fixed.slice(2,3))
+  await button('Clear all position keys').click();await preview();await sample('clear-draft',fixed.slice(2,3))
   const cleared=await confirm('cleared')
   await page.reload();await waitRevision(cleared.head);await sample('cleared-reopened',fixed)
   await deliver('n14-cleared',cleared.head,fixed)

@@ -1,3 +1,4 @@
+import { chooseKeyframeClip, keyframePanel, selectOrAddKey } from './keyframe-editor-ui.mjs'
 import { exportRevision } from './formal-export.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -151,10 +152,16 @@ async function run() {
   const before = await cp('base')
   await page.goto(url)
   await waitRevision(root)
-  const section=page.getByRole('region',{name:'Opacity edit',exact:true})
-  const choose=() => section.getByLabel('Opacity clip').selectOption(clipId)
-  const inputs=['First key time (clip seconds)','First opacity (%)','Second key time (clip seconds)','Second opacity (%)']
-  const fill=async (vals) => { await choose(); for(let i=0;i<4;i++) await section.getByLabel(inputs[i],{exact:true}).fill(vals[i]) }
+  const section=keyframePanel(page)
+  const choose=() => chooseKeyframeClip(page,clipId,'opacity')
+  const opacity=section.getByLabel('Key opacity (0–1)',{exact:true})
+  const fill=async (values) => {
+    await choose()
+    for (const [i,time] of ['3/1','5/1'].entries()) {
+      await selectOrAddKey(page,time)
+      await opacity.fill(values[i])
+    }
+  }
   const btn=s=>section.getByRole('button',{name:s,exact:true})
   const preview=async () => {
     const next=page.waitForResponse(r=>r.url()===endpoint+'/preview')
@@ -187,12 +194,13 @@ async function run() {
     report.frames[stage]=rows
   }
   report.frames.static=await checkpointFrame('static',4,[64,0,191])
-  await fill(['1','0','3','100'])
+  await fill(['0','1'])
   await preview()
   await sample('draft')
   await btn('Cancel opacity').click()
   await checkpointFrame('cancel',4,[64,0,191])
   assert.deepEqual(await cp('draft'),before)
+  await fill(['0','1'])
   const planned=await preview()
   for (const parameters of [{firstValue:-0.1},{lastValue:1.1},{lastTime:'3'},{lastTime:'6'}]) {
     const body=structuredClone(planned.body)
@@ -226,7 +234,10 @@ async function run() {
   await sample('accepted')
   await page.reload()
   await waitRevision(committed.head);await choose()
-  assert.deepEqual(await Promise.all(inputs.map(k=>section.getByLabel(k,{exact:true}).inputValue())),['1/1','0','3/1','100'])
+  for (const [time,local,value] of [['3/1','1/1','0'],['5/1','3/1','1']]){
+    await section.getByRole('button',{name:'Key at '+time+' s · clip '+local+' s · '+value,exact:true}).click()
+    assert.equal(await opacity.inputValue(),value)
+  }
   await sample('reopened')
   const delivery=await exportRevision({page,base,scope,project,headers,outputRoot},committed.head,0,7000,'n12-opacity')
   const {path,...artifact}=delivery
@@ -240,7 +251,7 @@ async function run() {
     writeFileSync(join(outputRoot,'opacity-result.json'),JSON.stringify(report,null,2))
     assert(observed.every((v,i)=>Math.abs(v-expected[i])<=12),JSON.stringify({at,expected,observed}))
   }
-  await fill(['1','25','3','75'])
+  await fill(['0.25','0.75'])
   const old=await preview(), pending=page.waitForResponse(r=>r.url()===endpoint+'/apply')
   await btn('Confirm opacity').click()
   const edited=(await (await pending).json()).newRevisionId
@@ -256,7 +267,7 @@ async function run() {
   assert.equal(staleResult.status(),409,await staleResult.text())
   report.stale=await staleResult.json();assert.equal(report.stale.errorCode,'STALE_BASE_REVISION')
   await cp('stale')
-  await choose();await preview()
+  await choose();await selectOrAddKey(page,'5/1');await opacity.fill('0.5');await opacity.fill('0.75');await preview()
   const zero=page.waitForResponse(r=>r.url()===endpoint+'/apply')
   await btn('Confirm opacity').click()
   assert.equal((await (await zero).json()).status,'NO_OP')

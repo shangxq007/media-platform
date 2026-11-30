@@ -1,3 +1,4 @@
+import { chooseKeyframeClip, selectOrAddKey } from './keyframe-editor-ui.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
@@ -34,7 +35,7 @@ export async function runMotion(ctx, mode) {
   }
   const base=await cp('base')
   await page.goto(url);await waitRevision(base.head)
-  const region=page.getByRole('region',{name:subtitle?'Subtitle edit':'Position edit',exact:true})
+  const region=page.getByRole('region',{name:subtitle?'Subtitle edit':'Clip keyframe inspector',exact:true})
   const input=name=>region.getByLabel(name,{exact:true})
   const button=name=>region.getByRole('button',{name,exact:true})
   const edit=subtitle?'subtitle':'position'
@@ -46,12 +47,13 @@ export async function runMotion(ctx, mode) {
     await input('Animate whole subtitle').check()
     for (const n of [1,2]) await input('Subtitle key '+n+' opacity (%)').fill('100')
   } else {
-    await region.getByLabel('Position clip').selectOption('marker')
+    await chooseKeyframeClip(page,'marker','position')
   }
   const values=[[62500,100000],hd?[68750,104167]:[93750,120833]]
   for(let i=0;i<2;i++) {
-    const prefix=subtitle?'Subtitle key '+(i+1):'Key '+(i+1)
-    await input(prefix+(subtitle?' time (cue seconds)':' time (clip seconds)')).fill(String(i+1))
+    const prefix=subtitle?'Subtitle key '+(i+1):'Key'
+    if(subtitle) await input(prefix+' time (cue seconds)').fill(String(i+1))
+    else await selectOrAddKey(page,(i+1)+'/1')
     await input(prefix+' X (%)').fill(String(values[i][0]/10000))
     await input(prefix+' Y (%)').fill(String(values[i][1]/10000))
   }

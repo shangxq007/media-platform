@@ -69,11 +69,11 @@ describe('N15 F2 effective Timeline media preview extent', () => {
     const seek = screen.getByLabelText<HTMLInputElement>('Timeline preview seek')
     expect(seek.max).toBe('8')
     fireEvent.change(seek,{ target: { value: '7.5' } })
-    expect(onTime).toHaveBeenLastCalledWith(7.5)
+    expect(onTime).toHaveBeenLastCalledWith(7.5, expect.objectContaining({ numerator: 15n, denominator: 2n }))
     view.rerender(<TimelineMediaPreview {...props} onTime={onTime} subtitlePlan={plan(step)} />)
     await waitFor(() => expect(seek.max).toBe(String(remaining)))
     expect(seek.valueAsNumber).toBe(remaining)
-    expect(onTime).toHaveBeenLastCalledWith(remaining)
+    expect(onTime).toHaveBeenLastCalledWith(remaining, expect.any(Object))
     expect(screen.getByLabelText('Timeline preview time').textContent).toBe(
       `${remaining.toFixed(2)}s / ${remaining.toFixed(2)}s`)
     if (step.definitionId === 'timeline.subtitle.cue.set') await waitFor(() => expect(layout).toHaveBeenCalledTimes(3))

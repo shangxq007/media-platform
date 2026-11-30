@@ -1,0 +1,139 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { FormalRenderAPI } from '../../api/formal-render'
+import { ClipKeyframeInspector } from './ClipKeyframeInspector'
+import type { ConfirmedEditProps } from './ConfirmedClipEdit'
+import { IDENTITY_VIDEO_EFFECT, IDENTITY_VIDEO_TRANSFORM, type ProjectedClip } from './timeline-projection'
+import { contentHash, projectId, revisionId, timelineId } from './types'
+import { parseRational, type Rational } from './trim'
+
+const t = (v: string) => parseRational(v)!
+const clip: ProjectedClip = {
+  clipId: 'clip-A', trackId: 'front', artifactId: 'a', mediaStreamId: 'a:s0', contentDigest: '1'.repeat(64),
+  start: t('2'), end: t('4'), sourceStart: t('1'), sourceEnd: t('3'), rate: t('1'), direction: 'FORWARD',
+  transform: { ...IDENTITY_VIDEO_TRANSFORM, opacity: 0.4 }, effect: IDENTITY_VIDEO_EFFECT,
+}
+const result = { batchDigest: 'a'.repeat(64), steps: [] }
+function hold<T>() {
+  let deliver!: (value: T) => void
+  const promise = new Promise<T>(resolve => { deliver = resolve })
+  return { promise, resolve: deliver }
+}
+const head = { projectId: projectId('project'), timelineId: timelineId('timeline'),
+  revisionId: revisionId('r1'), contentHash: contentHash('A'.repeat(43) + '=') }
+function fixture(initial: ProjectedClip = clip, start = '5/2') {
+  const props: ConfirmedEditProps = { head, tenant: 'tenant', disabled: false,
+    access: { blocked: false, claim: () => true, canStart: () => true, release: () => {} },
+    readback: async () => head, onAccepted: vi.fn() }
+  let active = initial, playhead = t(start)
+  const onPreview = vi.fn()
+  const surface = () => <ClipKeyframeInspector {...props} clip={active} playhead={playhead} editingFps={24} onPreview={onPreview} />
+  const view = render(surface())
+  const panel = () => within(screen.getByRole('region', { name: 'Clip keyframe inspector' }))
+  const press = (name: string | RegExp) => fireEvent.click(panel().getByRole('button', { name }))
+  const edit = (label: string, value: string) => fireEvent.change(panel().getByLabelText(label), { target: { value } })
+  const propose = () => vi.spyOn(FormalRenderAPI, 'previewBatch').mockResolvedValue(result)
+  return { panel, press, edit, propose, seek(time: Rational) { playhead = time; view.rerender(surface()) },
+    switchClip(next: ProjectedClip) { active = next; view.rerender(surface()) } }
+}
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('N54 unified clip keyframes', () => {
+  it('preserves off-grid historical positions, builds exact paired keys, and rejects a delayed result after value edits', async () => {
+    const f = fixture({ ...clip, positionKeys: [
+      { time: t('61/30'), xMicros: -123456, yMicros: 50000 },
+      { time: t('5/2'), xMicros: 200000, yMicros: 0 },
+    ] }, '5/2')
+    f.press('Select key at playhead')
+    expect(f.panel().getByText(/Nothing was replaced/)).toBeTruthy()
+    expect(f.panel().getByLabelText<HTMLInputElement>('Clip-local editing frame').value).toBe('12')
+    f.edit('Key Y (%)', '2.75')
+    const held = hold<typeof result>()
+    const preview = f.propose().mockReturnValueOnce(held.promise)
+    f.press('Preview position')
+    f.edit('Key X (%)', '20.00001')
+    f.edit('Key X (%)', '20')
+    await act(async () => held.resolve(result))
+    expect(f.panel().queryByRole('button', { name: 'Confirm position' })).toBeNull()
+    f.press('Preview position')
+    await f.panel().findByRole('button', { name: 'Confirm position' })
+    expect(preview.mock.lastCall?.[2].operations).toEqual([{
+      definitionId: 'timeline.clip.position.keyframes.set', target: { clipId: 'clip-A' },
+      parameters: { keys: [{ time: '61/30', xMicros: -123456, yMicros: 50000 },
+        { time: '5/2', xMicros: 200000, yMicros: 27500 }] },
+    }])
+    f.press('Cancel position')
+    expect(f.panel().queryByRole('button', { name: 'Confirm position' })).toBeNull()
+  })
+
+  it.each(['clip', 'property', 'value'])('discards a late opacity Preview across a %s round trip', async field => {
+    const saved = { ...clip, opacityKeys: { firstTime: t('2'), firstValue: 0.4, lastTime: t('5/2'), lastValue: 0.3 } }
+    const f = fixture(saved, '5/2')
+    f.edit('Keyframe property', 'opacity')
+    const editOpacity = () => { f.press('Select key at playhead'); f.edit('Key opacity (0–1)', '1') }
+    editOpacity()
+    const held = hold<typeof result>()
+    const preview = f.propose().mockReturnValueOnce(held.promise)
+    const commit = vi.spyOn(FormalRenderAPI, 'commitBatch')
+    f.press('Preview opacity')
+    if (field === 'clip') { f.switchClip({ ...clip, clipId: 'clip-B' }); f.switchClip(saved); editOpacity() }
+    else if (field === 'property') { f.edit('Keyframe property', 'scale'); f.edit('Keyframe property', 'opacity'); editOpacity() }
+    else { f.edit('Key opacity (0–1)', '0.5'); f.edit('Key opacity (0–1)', '1') }
+    await act(async () => held.resolve(result))
+    expect(f.panel().queryByRole('button', { name: 'Confirm opacity' })).toBeNull()
+    expect(preview.mock.calls[0][3]?.aborted).toBe(true)
+    expect(commit).not.toHaveBeenCalled()
+    f.press('Preview opacity')
+    await f.panel().findByRole('button', { name: 'Confirm opacity' })
+    expect(preview.mock.lastCall?.[2].operations).toEqual([{
+      definitionId: 'timeline.clip.opacity.keyframes.set', target: { clipId: 'clip-A' },
+      parameters: { firstTime: '2/1', firstValue: 0.4, lastTime: '5/2', lastValue: 1 },
+    }])
+    f.edit('Clip-local editing frame', '0')
+    f.press('Move selected key')
+    expect(f.panel().getByRole('alert').textContent).toContain('already has a key')
+    expect(f.panel().queryByRole('button', { name: 'Confirm opacity' })).toBeNull()
+  })
+
+  it('adds at the exact playhead, moves on the local grid, and clears position only when the list is empty', async () => {
+    const f = fixture({ ...clip, positionKeys: [{ time: t('2'), xMicros: 0, yMicros: 0 },
+      { time: t('3'), xMicros: 100000, yMicros: 200000 }] })
+    f.press('Add key at playhead')
+    expect(f.panel().getByLabelText<HTMLInputElement>('Key X (%)').value).toBe('5')
+    f.edit('Key X (%)', '6')
+    f.edit('Clip-local editing frame', '18')
+    f.press('Move selected key')
+    expect(f.panel().getByRole('button', { name: /Key at 11\/4 s/, pressed: true })).toBeTruthy()
+    const preview = f.propose()
+    f.press('Preview position')
+    await f.panel().findByRole('button', { name: 'Confirm position' })
+    expect(preview.mock.lastCall?.[2].operations[0]).toMatchObject({
+      parameters: { keys: [{ time: '2/1', xMicros: 0, yMicros: 0 },
+        { time: '11/4', xMicros: 60000, yMicros: 100000 }, { time: '3/1', xMicros: 100000, yMicros: 200000 }] },
+    })
+    for (const time of [/Key at 11\/4 s/, /Key at 2\/1 s/, /Key at 3\/1 s/]) {
+      f.press(time); f.press('Delete selected key')
+      if (time.source === /Key at 2\/1 s/.source) expect(f.panel().getByText(/Keep two to sixteen keys/)).toBeTruthy()
+    }
+    f.press('Preview position')
+    await f.panel().findByRole('button', { name: 'Confirm position' })
+    expect(preview.mock.lastCall?.[2].operations[0]).toMatchObject({ parameters: { keys: [] } })
+    f.seek(t('4'))
+    expect(f.panel().getByRole<HTMLButtonElement>('button', { name: 'Add key at playhead' }).disabled).toBe(true)
+  })
+
+  it('cannot clear saved opacity by sending an empty or one-key request', () => {
+    const f = fixture({ ...clip, opacityKeys: { firstTime: t('2'), firstValue: .4, lastTime: t('5/2'), lastValue: .7 } })
+    f.edit('Keyframe property', 'opacity')
+    f.press('Select key at playhead')
+    f.press('Delete selected key')
+    expect(f.panel().getByText(/Opacity requires exactly two keys/)).toBeTruthy()
+    expect(f.panel().getByRole<HTMLButtonElement>('button', { name: 'Preview opacity' }).disabled).toBe(true)
+    f.press(/Key at 2\/1 s/)
+    f.press('Delete selected key')
+    expect(f.panel().getByRole<HTMLButtonElement>('button', { name: 'Preview opacity' }).disabled).toBe(true)
+    f.press('Discard keyframe draft')
+    expect(f.panel().getByRole('button', { name: /Key at 5\/2 s/ })).toBeTruthy()
+  })
+})
