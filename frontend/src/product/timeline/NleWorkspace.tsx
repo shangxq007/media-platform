@@ -46,6 +46,7 @@ import { photoPlacement, type FramingMotion } from './still-photo-framing'
 import { RevisionComparison, frameCommentFromHash, readRevisionComparison, saveRevisionComparison } from './RevisionComparison'
 import { timelineCommentSource, type SavedFrameComment } from '../timeline-review/api'
 import { CutSuggestionReview } from './CutSuggestionReview'
+import { IntraClipCutReview } from './IntraClipCutReview'
 import { verifySavedSnapshotContent } from './snapshot-integrity'
 import { locateCutSuggestion, suggestionPinIssue, type LocatedCutSuggestion } from './cut-suggestions'
 import { RestoreRevisionControl } from './RestoreRevisionControl'
@@ -346,7 +347,7 @@ export function NleWorkspace({
     && photoSource.artifact === fields.artifactId && photoSource.stream === fields.mediaStreamId
     && photoSource.digest === fields.contentDigest && photoSource
   const [loading, setLoading] = useState(true)
-  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'multi-move'
+  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'multi-move' | 'detected split'
   const issuedCommand = useRef<EditorCommand | null>(null)
   const [commandOwner, setCommandOwner] = useState<EditorCommand | null>(null)
   const [selectionPending, setSelectionPending] = useState(false)
@@ -1012,6 +1013,12 @@ export function NleWorkspace({
                   || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked
                   || !loadedProjection || loadedProjection !== requestedProjection
                 return <>
+                  {clip && !isStill && editingHead && <IntraClipCutReview
+                    key={JSON.stringify([cutScope, editingHead.revisionId, editingHead.contentHash, clip.trackId, clip.clipId])}
+                    head={editingHead} tenant={project.tenantId} clip={clip}
+                    disabled={disabled || !!photoDraft || !!picturePlan} access={commandAccess('detected split')}
+                    readback={() => loadHead('CLIP_READBACK')}
+                    onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'split')} />}
                   {isStill && clip && <StillPhotoFraming key={JSON.stringify([cutScope, clip.clipId])}
                     head={editingHead} tenant={project.tenantId} clip={clip} aspect={aspectRatio} fps={editingFps}
                     disabled={disabled || !!keyframePlan} access={commandAccess('photo framing')}

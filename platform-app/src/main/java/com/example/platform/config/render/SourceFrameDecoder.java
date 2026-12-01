@@ -32,38 +32,67 @@ final class SourceFrameDecoder {
 
     record Frame(String sample, String presentationTimestamp, long nativePts, String timeBase, byte[] png) {}
     record Selection(int ordinal, long pts, String timeBase, String presentationTimestamp) {}
+    record Clock(Fraction origin, Fraction tick, String timeBase) {
+        Fraction presentation(long pts) { return tick.multiply(Fraction.of(pts, 1)); }
+        Fraction playback(long pts) { return presentation(pts).subtract(origin); }
+    }
+
+    @FunctionalInterface
+    interface SourceRead<T> {
+        T read(Path source) throws IOException;
+    }
 
     static Frame decode(byte[] sourceBytes, int streamIndex, MediaTime start, MediaTime end) throws IOException {
         Fraction sample = midpoint(start, end);
+        return fromBytes(sourceBytes, source -> {
+            var observations = observations(source, streamIndex);
+            Selection frame = select(observations, streamIndex, sample);
+            return new Frame(sample.toString(), frame.presentationTimestamp(), frame.pts(), frame.timeBase(),
+                    png(source, streamIndex, frame));
+        });
+    }
+
+    static JsonNode observations(Path source, int streamIndex) throws IOException {
+        // A stream-filtered frame probe cannot see a leading audio stream.
+        var catalog = probe(source, List.of("-show_streams", "-show_entries",
+                "stream=index,codec_type,time_base,start_pts:stream_disposition=attached_pic"));
+        var frames = probe(source, List.of("-select_streams", Integer.toString(streamIndex), "-show_frames",
+                "-show_entries", "frame=pts,duration,pkt_duration"));
+        var observations = JSON.createObjectNode();
+        observations.set("streams", catalog.path("streams"));
+        observations.set("frames", frames.path("frames"));
+        return observations;
+    }
+
+    static byte[] png(Path source, int streamIndex, Selection frame) throws IOException {
+        // Map the exact absolute stream and verify the encoded frame against its native PTS.
+        String filters = "settb=expr=" + frame.timeBase() + ",select=eq(n\\," + frame.ordinal() + "),showinfo," + SCALE;
+        var image = decodeFrames(source, streamIndex, filters, 1, "png", "image2pipe");
+        var pts = FRAME_PTS.matcher(image.stderr().utf8());
+        byte[] png = image.stdout().bytes();
+        if (!pts.find() || Long.parseLong(pts.group(1)) != frame.pts() || png.length < 8
+                || png[0] != (byte) 0x89 || png[1] != 'P' || png[2] != 'N' || png[3] != 'G') {
+            throw new IOException("Frame presentation timestamp or image unavailable");
+        }
+        return png;
+    }
+
+    static com.example.platform.sandbox.SandboxExecutionResult decodeFrames(
+            Path source, int streamIndex, String filters, int frameCount, String codec, String format) throws IOException {
+        return execute(source, List.of("ffmpeg", "-hide_banner", "-v", "info", "-nostdin", "-xerror",
+                "-copyts", "-protocol_whitelist", "file,pipe", "-max_alloc", "67108864",
+                "-threads", "2", "-filter_threads", "1", "-err_detect", "explode", "-i", source.toString(),
+                "-map", "0:" + streamIndex, "-vf", filters, "-frames:v", Integer.toString(frameCount),
+                "-fps_mode", "passthrough", "-map_metadata", "-1", "-c:v", codec, "-threads", "1",
+                "-f", format, "pipe:1"));
+    }
+
+    static <T> T fromBytes(byte[] sourceBytes, SourceRead<T> read) throws IOException {
         Path workspace = Files.createTempDirectory("shot-frame-").toAbsolutePath().normalize();
         Path source = workspace.resolve("source.bin");
         try {
             Files.write(source, sourceBytes);
-            // A stream-filtered frame probe cannot see a leading audio stream.
-            // Read all stream clocks without decoding any unselected streams.
-            var catalog = probe(source, List.of("-show_streams", "-show_entries",
-                    "stream=index,codec_type,time_base,start_pts:stream_disposition=attached_pic"));
-            var frames = probe(source, List.of("-select_streams", Integer.toString(streamIndex), "-show_frames",
-                    "-show_entries", "frame=pts,duration,pkt_duration"));
-            var observations = JSON.createObjectNode();
-            observations.set("streams", catalog.path("streams"));
-            observations.set("frames", frames.path("frames"));
-            Selection frame = select(observations, streamIndex, sample);
-            // Map the exact absolute stream. Keep input PTS and verify the one encoded frame's
-            // timestamp against the probe before returning its pixels and presentation time together.
-            String filters = "settb=expr=" + frame.timeBase() + ",select=eq(n\\," + frame.ordinal() + "),showinfo," + SCALE;
-            var image = execute(source, List.of("ffmpeg", "-hide_banner", "-v", "info", "-nostdin", "-xerror",
-                    "-copyts", "-protocol_whitelist", "file,pipe", "-max_alloc", "67108864",
-                    "-threads", "2", "-filter_threads", "1", "-err_detect", "explode", "-i", source.toString(),
-                    "-map", "0:" + streamIndex, "-vf", filters, "-frames:v", "1", "-fps_mode", "passthrough",
-                    "-map_metadata", "-1", "-c:v", "png", "-threads", "1", "-f", "image2pipe", "pipe:1"));
-            var pts = FRAME_PTS.matcher(image.stderr().utf8());
-            byte[] png = image.stdout().bytes();
-            if (!pts.find() || Long.parseLong(pts.group(1)) != frame.pts() || png.length < 8
-                    || png[0] != (byte) 0x89 || png[1] != 'P' || png[2] != 'N' || png[3] != 'G') {
-                throw new IOException("Frame presentation timestamp or image unavailable");
-            }
-            return new Frame(sample.toString(), frame.presentationTimestamp(), frame.pts(), frame.timeBase(), png);
+            return read.read(source);
         } finally {
             Files.deleteIfExists(source);
             Files.deleteIfExists(workspace.resolve(".sandbox-tmp"));
@@ -102,7 +131,7 @@ final class SourceFrameDecoder {
                 .multiply(Fraction.of(1, 2));
     }
 
-    static Selection select(JsonNode probe, int streamIndex, Fraction sample) throws IOException {
+    static Clock clock(JsonNode probe, int streamIndex) throws IOException {
         var streams = probe.path("streams");
         JsonNode selectedStream = null;
         Fraction origin = null;
@@ -119,11 +148,14 @@ final class SourceFrameDecoder {
             if ("video".equals(type) && stream.path("index").asInt(-1) == streamIndex) selectedStream = stream;
         }
         if (selectedStream == null) throw new IOException("Selected video stream unavailable");
-        String timeBase = selectedStream.path("time_base").asText();
-        Fraction tick = nativeTick(selectedStream);
+        return new Clock(origin, nativeTick(selectedStream), selectedStream.path("time_base").asText());
+    }
+
+    static Selection select(JsonNode probe, int streamIndex, Fraction sample) throws IOException {
+        Clock clock = clock(probe, streamIndex);
         // Translate the zero-based source time against the earliest exact A/V
         // start, not the rounded format.start_time or the selected track alone.
-        Fraction instant = sample.add(origin);
+        Fraction instant = sample.add(clock.origin());
         var frames = probe.path("frames");
         Long previous = null;
         int chosen = -1;
@@ -133,22 +165,22 @@ final class SourceFrameDecoder {
                     || previous != null && pts.longValue() < previous) {
                 throw new IOException("Decoded presentation order unavailable");
             }
-            if (tick.multiply(Fraction.of(pts.longValue(), 1)).compareTo(instant) > 0) break;
+            if (clock.presentation(pts.longValue()).compareTo(instant) > 0) break;
             previous = pts.longValue();
             chosen = index;
         }
         if (chosen < 0) throw new IOException("No frame covers the requested sample");
-        Fraction pts = tick.multiply(Fraction.of(previous, 1));
+        Fraction pts = clock.presentation(previous);
         if (chosen == frames.size() - 1) {
             // The last frame has no successor. Require its actual duration and
             // do not hold end-of-stream pixels past that exclusive boundary.
             var last = frames.path(chosen);
             long duration = last.path("duration").asLong(last.path("pkt_duration").asLong(0));
-            if (duration <= 0 || instant.compareTo(pts.add(tick.multiply(Fraction.of(duration, 1)))) >= 0) {
+            if (duration <= 0 || instant.compareTo(pts.add(clock.presentation(duration))) >= 0) {
                 throw new IOException("No frame covers the requested sample");
             }
         }
-        return new Selection(chosen, previous, timeBase, pts.toString());
+        return new Selection(chosen, previous, clock.timeBase(), pts.toString());
     }
 
     private static Fraction nativeTick(JsonNode stream) throws IOException {
@@ -171,6 +203,12 @@ final class SourceFrameDecoder {
         Fraction add(Fraction other) {
             return new Fraction(numerator.multiply(other.denominator).add(other.numerator.multiply(denominator)),
                     denominator.multiply(other.denominator));
+        }
+        static Fraction of(MediaTime time) {
+            return of(time.ticks(), time.timeScale());
+        }
+        Fraction subtract(Fraction other) {
+            return add(new Fraction(other.numerator.negate(), other.denominator));
         }
         Fraction multiply(Fraction other) {
             return new Fraction(numerator.multiply(other.numerator), denominator.multiply(other.denominator));

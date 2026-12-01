@@ -9,6 +9,7 @@ import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries;
 import com.example.platform.timeline.app.TimelineDocumentJsonSerializer;
+import com.example.platform.timeline.canonical.TimelineClip;
 import com.example.platform.timeline.canonical.TrackType;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -38,6 +39,15 @@ public class ShotRepresentativeFrames {
                            String mediaAssetId, String artifactId, String sourceDigest, String streamId,
                            String sourceStart, String sourceEnd, String requestedSampleTime,
                            String presentationTimestamp, String nativePts, String timeBase, String pngSha256) {}
+    public record Pin(String projectId, String revisionId, String contentHash, String trackId, String clipId) {}
+
+    record Source(Pin pin, TimelineClip clip, ArtifactId artifact, ContentDigest digest, String streamId, int streamIndex) {}
+
+    @FunctionalInterface
+    interface Inspection<T> {
+        T read(Source source, byte[] bytes) throws IOException;
+    }
+
     public record Frame(String requestedSampleTime, String presentationTimestamp, byte[] png, Evidence evidence) {}
     public enum Failure {
         SHOT_NOT_FOUND, REVISION_MISMATCH, SOURCE_UNAVAILABLE, NOT_TIMED_VIDEO, DECODE_UNAVAILABLE, BUSY
@@ -48,21 +58,50 @@ public class ShotRepresentativeFrames {
     }
 
     public Frame read(String tenant, String project, String revision, String hash, String trackId, String clipId) {
-        var info = revisions.findById(project, tenant, revision)
+        return inspect(tenant, new Pin(project, revision, hash, trackId, clipId), (source, bytes) -> {
+            var clip = source.clip();
+            var frame = SourceFrameDecoder.decode(bytes, source.streamIndex(), clip.getTrimStart(), clip.getTrimEnd());
+            var evidence = new Evidence(project, revision, hash, trackId, clipId, clip.getMediaAssetId(),
+                    source.artifact().value(), source.digest().canonicalValue(), source.streamId(),
+                    exact(clip.getTrimStart()), exact(clip.getTrimEnd()), frame.sample(), frame.presentationTimestamp(),
+                    Long.toString(frame.nativePts()), frame.timeBase(), HexFormat.of().formatHex(sha256(frame.png())));
+            return new Frame(frame.sample(), frame.presentationTimestamp(), frame.png(), evidence);
+        });
+    }
+
+    <T> T inspect(String tenant, Pin pin, Inspection<T> inspection) {
+        var source = resolve(tenant, pin);
+        if (!decodes.tryAcquire()) throw new Unavailable(Failure.BUSY);
+        try {
+            var media = contents.readProjectSourceArtifact(
+                    new ArtifactProjectScope(tenant, pin.projectId()), source.artifact());
+            if (!source.digest().matches(media.digest())) throw new Unavailable(Failure.SOURCE_UNAVAILABLE);
+            return inspection.read(source, media.bytes());
+        } catch (ArtifactAccessException unavailable) {
+            throw new Unavailable(Failure.SOURCE_UNAVAILABLE);
+        } catch (IOException | IllegalArgumentException | ArithmeticException unavailable) {
+            throw new Unavailable(Failure.DECODE_UNAVAILABLE);
+        } finally {
+            decodes.release();
+        }
+    }
+
+    private Source resolve(String tenant, Pin pin) {
+        var info = revisions.findById(pin.projectId(), tenant, pin.revisionId())
                 .orElseThrow(() -> new Unavailable(Failure.SHOT_NOT_FOUND));
-        if (!info.contentHash().equals(hash)) throw new Unavailable(Failure.REVISION_MISMATCH);
-        var snapshot = revisions.getRevisionSnapshotPayload(project, tenant, revision)
+        if (!info.contentHash().equals(pin.contentHash())) throw new Unavailable(Failure.REVISION_MISMATCH);
+        var snapshot = revisions.getRevisionSnapshotPayload(pin.projectId(), tenant, pin.revisionId())
                 .orElseThrow(() -> new Unavailable(Failure.SHOT_NOT_FOUND));
-        if (!hash.equals(sha256(snapshot.canonicalTimelineJson()))) throw new Unavailable(Failure.REVISION_MISMATCH);
+        if (!pin.contentHash().equals(sha256(snapshot.canonicalTimelineJson()))) throw new Unavailable(Failure.REVISION_MISMATCH);
         var timeline = TimelineDocumentJsonSerializer.deserialize(snapshot.canonicalTimelineJson());
         var clip = timeline.getTracks().stream()
-                .filter(track -> track.type() == TrackType.VIDEO && track.trackId().equals(trackId))
-                .flatMap(track -> track.clips().stream()).filter(row -> row.getClipId().value().equals(clipId))
+                .filter(track -> track.type() == TrackType.VIDEO && track.trackId().equals(pin.trackId()))
+                .flatMap(track -> track.clips().stream()).filter(row -> row.getClipId().value().equals(pin.clipId()))
                 .findFirst().orElseThrow(() -> new Unavailable(Failure.SHOT_NOT_FOUND));
 
         var artifact = new ArtifactId(clip.getArtifactId());
         var digest = ContentDigest.sha256(clip.getContentDigest());
-        var stream = sourceFacts.find(tenant, project, artifact, digest).stream()
+        var stream = sourceFacts.find(tenant, pin.projectId(), artifact, digest).stream()
                 .flatMap(facts -> facts.streams().stream())
                 .filter(item -> item.kind() == Kind.VIDEO && item.streamId().equals(clip.getMediaStreamId()))
                 .findFirst().orElseThrow(() -> new Unavailable(Failure.SOURCE_UNAVAILABLE));
@@ -72,26 +111,8 @@ public class ShotRepresentativeFrames {
         if (!streamId.startsWith(prefix) || !streamId.substring(prefix.length()).matches("[0-9]{1,9}")) {
             throw new Unavailable(Failure.SOURCE_UNAVAILABLE);
         }
-        int streamIndex = Integer.parseInt(streamId.substring(prefix.length()));
-
-        if (!decodes.tryAcquire()) throw new Unavailable(Failure.BUSY);
-        try {
-            var source = contents.readProjectSourceArtifact(new ArtifactProjectScope(tenant, project), artifact);
-            if (!digest.matches(source.digest())) throw new Unavailable(Failure.SOURCE_UNAVAILABLE);
-            var frame = SourceFrameDecoder.decode(source.bytes(), streamIndex, clip.getTrimStart(), clip.getTrimEnd());
-            var evidence = new Evidence(project, revision, hash, trackId, clipId, clip.getMediaAssetId(),
-                    artifact.value(), digest.canonicalValue(), streamId, exact(clip.getTrimStart()),
-                    exact(clip.getTrimEnd()), frame.sample(), frame.presentationTimestamp(),
-                    Long.toString(frame.nativePts()), frame.timeBase(),
-                    HexFormat.of().formatHex(sha256(frame.png())));
-            return new Frame(frame.sample(), frame.presentationTimestamp(), frame.png(), evidence);
-        } catch (ArtifactAccessException unavailable) {
-            throw new Unavailable(Failure.SOURCE_UNAVAILABLE);
-        } catch (IOException | IllegalArgumentException | ArithmeticException unavailable) {
-            throw new Unavailable(Failure.DECODE_UNAVAILABLE);
-        } finally {
-            decodes.release();
-        }
+        return new Source(pin, clip, artifact, digest, streamId,
+                Integer.parseInt(streamId.substring(prefix.length())));
     }
 
     private static String exact(com.example.platform.shared.time.MediaTime time) {
