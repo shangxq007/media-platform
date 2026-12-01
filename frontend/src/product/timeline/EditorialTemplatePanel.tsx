@@ -108,11 +108,11 @@ export function EditorialTemplatePanel({ pin, timeline, ...edit }: ConfirmedEdit
     <p>Vocabulary {template.vocabulary.id} · version {template.vocabulary.version}</p>
     {template.recipe === sourceReelRecipe && <label>Target duration (seconds) <Input value={duration} maxLength={25}
       onChange={event => { retire(); setDuration(event.target.value) }} /></label>}
-    <label>Role binding source <select value={useSaved ? 'saved' : 'explicit'} onChange={event => {
+    <label>Role binding source <select aria-label="Role binding source" value={useSaved ? 'saved' : 'explicit'} onChange={event => {
       retire(); setChoices({}); setUseSaved(event.target.value === 'saved')
     }}><option value="saved">Saved shot labels</option><option value="explicit">Explicit clip bindings</option></select></label>
     {!useSaved && <ul aria-label="Explicit clip bindings">{clips.map(clip => <li key={clip.key}>
-      <label>Bind {clip.trackId} / {clip.clipId} <select value={bindings[clip.key] ?? ''} onChange={event => {
+      <label>Bind {clip.trackId} / {clip.clipId} <select aria-label={'Bind ' + clip.trackId + ' / ' + clip.clipId} value={bindings[clip.key] ?? ''} onChange={event => {
         retire(); setChoices({}); setBindings(old => ({ ...old, [clip.key]: event.target.value }))
       }}><option value="">Unbound</option>{template.slots.map(slot => <option key={slot.role}>{slot.role}</option>)}</select></label>
     </li>)}</ul>}
@@ -144,7 +144,7 @@ export function EditorialTemplatePanel({ pin, timeline, ...edit }: ConfirmedEdit
           {result.basis.savedLabelVersion !== null && ' · Saved label-set version ' + result.basis.savedLabelVersion}</p>
         {result.duration !== null && <p aria-label="Template duration">Planned {result.duration} s · Shortfall {result.shortfall} s</p>}
         <ul aria-label="Reviewed role bindings">{result.roles.map(role => <li key={role.id}>
-          <label>Choose {role.id} shot <select value={role.selected ? timelineClipKey(role.selected.trackId, role.selected.clipId) : ''}
+          <label>Choose {role.id} shot <select aria-label={'Choose ' + role.id + ' shot'} value={role.selected ? timelineClipKey(role.selected.trackId, role.selected.clipId) : ''}
             disabled={pending || !role.candidates.length} onChange={event => {
               const next = role.candidates.find(c => timelineClipKey(c.trackId, c.clipId) === event.target.value)
               if (next) void plan({ ...choices, [role.id]: { trackId: next.trackId, clipId: next.clipId } })
