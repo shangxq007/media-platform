@@ -37,7 +37,25 @@ public record ArtifactSourceFacts(MediaTime duration, List<Stream> streams, Stre
             throw new IllegalArgumentException("stream duration exceeds source duration");
         }
     }
-    public record Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio, boolean stillImage) {
+    /** Attested half-open presentation span on the common, zero-based source playback clock. */
+    public record PlaybackInterval(MediaTime start, MediaTime end) {
+        public PlaybackInterval {
+            Objects.requireNonNull(start, "start");
+            Objects.requireNonNull(end, "end");
+            if (start.compareTo(end) >= 0) throw new IllegalArgumentException("nonempty playback interval required");
+        }
+
+        public boolean covers(MediaTime from, MediaTime to) {
+            return from.compareTo(to) < 0 && start.compareTo(from) <= 0 && to.compareTo(end) <= 0;
+        }
+    }
+
+    public record Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio, boolean stillImage,
+                         PlaybackInterval playbackInterval) {
+        public Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio, boolean stillImage) {
+            this(streamId, kind, duration, displayAspectRatio, stillImage, null);
+        }
+
         public Stream(String streamId, Kind kind, MediaTime duration) {
             this(streamId, kind, duration, null, false);
         }

@@ -1,5 +1,6 @@
 package com.example.platform.config.render;
 
+import com.example.platform.config.media.SourcePlaybackClock.Fraction;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -26,13 +27,13 @@ class SourceFrameDecoderTest {
         var probe = probe(96, "{\"pts\":96},{\"pts\":104},{\"pts\":125,\"duration\":5}");
         var inside = SourceFrameDecoder.midpoint(MediaTime.ofTicks(10, 96), MediaTime.ofTicks(16, 96));
         assertEquals(104, SourceFrameDecoder.select(probe, 2, inside).pts());
-        assertEquals(125, SourceFrameDecoder.select(probe, 2, SourceFrameDecoder.Fraction.of(29, 96)).pts());
-        assertThrows(IOException.class, () -> SourceFrameDecoder.select(probe, 2, SourceFrameDecoder.Fraction.of(34, 96)));
+        assertEquals(125, SourceFrameDecoder.select(probe, 2, Fraction.of(29, 96)).pts());
+        assertThrows(IOException.class, () -> SourceFrameDecoder.select(probe, 2, Fraction.of(34, 96)));
     }
 
     @Test
     void rejectsTheWrongStreamMissingPtsAndSamplesBeforeTheFirstFrame() throws Exception {
-        var sample = SourceFrameDecoder.Fraction.of(1, 24);
+        var sample = Fraction.of(1, 24);
         assertThrows(IOException.class, () -> SourceFrameDecoder.select(probe(0, "{\"pts\":4}"), 0, sample));
         assertThrows(IOException.class, () -> SourceFrameDecoder.select(probe(0, "{}"), 2, sample));
         assertThrows(IOException.class, () -> SourceFrameDecoder.select(probe(0, "{\"pts\":5}"), 2, sample));
@@ -45,9 +46,9 @@ class SourceFrameDecoderTest {
              "format":{"start_time":"0.083333"},
              "frames":[{"pts":1024},{"pts":1536},{"pts":2048}]}
             """);
-        assertEquals(1024, SourceFrameDecoder.select(probe, 0, SourceFrameDecoder.Fraction.of(511, 12288)).pts());
-        assertEquals(1536, SourceFrameDecoder.select(probe, 0, SourceFrameDecoder.Fraction.of(512, 12288)).pts());
-        assertEquals(1536, SourceFrameDecoder.select(probe, 0, SourceFrameDecoder.Fraction.of(513, 12288)).pts());
+        assertEquals(1024, SourceFrameDecoder.select(probe, 0, Fraction.of(511, 12288)).pts());
+        assertEquals(1536, SourceFrameDecoder.select(probe, 0, Fraction.of(512, 12288)).pts());
+        assertEquals(1536, SourceFrameDecoder.select(probe, 0, Fraction.of(513, 12288)).pts());
     }
 
     @Test
@@ -60,9 +61,9 @@ class SourceFrameDecoderTest {
             ],"format":{"start_time":"0.020833"},
             "frames":[{"pts":1024},{"pts":1536},{"pts":2048}]}
             """);
-        assertThrows(IOException.class, () -> SourceFrameDecoder.select(probe, 1, SourceFrameDecoder.Fraction.of(1, 32)));
-        assertEquals("1/12", SourceFrameDecoder.select(probe, 1, SourceFrameDecoder.Fraction.of(1, 16)).presentationTimestamp());
-        assertEquals("1/8", SourceFrameDecoder.select(probe, 1, SourceFrameDecoder.Fraction.of(5, 48)).presentationTimestamp());
+        assertThrows(IOException.class, () -> SourceFrameDecoder.select(probe, 1, Fraction.of(1, 32)));
+        assertEquals("1/12", SourceFrameDecoder.select(probe, 1, Fraction.of(1, 16)).presentationTimestamp());
+        assertEquals("1/8", SourceFrameDecoder.select(probe, 1, Fraction.of(5, 48)).presentationTimestamp());
     }
 
     @Test
@@ -73,7 +74,7 @@ class SourceFrameDecoderTest {
               {"index":1,"codec_type":"video","time_base":"1/12288","start_pts":1024}
             ],"format":{"start_time":"0.000000"},"frames":[{"pts":1024},{"pts":1536}]}
             """);
-        assertThrows(IOException.class, () -> SourceFrameDecoder.select(probe, 1, SourceFrameDecoder.Fraction.of(1, 8)));
+        assertThrows(IOException.class, () -> SourceFrameDecoder.select(probe, 1, Fraction.of(1, 8)));
     }
 
     private com.fasterxml.jackson.databind.JsonNode probe(int startPts, String frames) throws Exception {

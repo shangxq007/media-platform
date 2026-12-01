@@ -94,7 +94,9 @@ class ArtifactPinTimelineSourceValidatorTest {
         var pin = new RecordingAuthority(ArtifactSourcePinAuthority.Outcome.RESOLVED);
         var video = new ArtifactSourceFacts.Stream("stream-1", ArtifactSourceFacts.Kind.VIDEO, MediaTime.ofMillis(2000));
         for (int audioMillis : List.of(999, 1000, 1500)) {
-            var audio = new ArtifactSourceFacts.Stream("audio", ArtifactSourceFacts.Kind.AUDIO, MediaTime.ofMillis(audioMillis));
+            var duration = MediaTime.ofMillis(audioMillis);
+            var audio = new ArtifactSourceFacts.Stream("audio", ArtifactSourceFacts.Kind.AUDIO, duration, null,
+                    false, new ArtifactSourceFacts.PlaybackInterval(MediaTime.ZERO, duration));
             for (Integer count : java.util.Arrays.asList(null, 1, 2)) {
                 var facts = new ArtifactSourceFacts(video.duration(), List.of(video, audio),
                         count == null ? null : new ArtifactSourceFacts.StreamCounts(1, count));
@@ -104,6 +106,44 @@ class ArtifactPinTimelineSourceValidatorTest {
                 assertThat(validator.validate(binding(), TENANT, PROJECT, TrackType.VIDEO).valid()).isTrue();
             }
         }
+    }
+
+    @Test
+    void routedAudioUsesExactHalfOpenPlaybackCoverageNotStreamLength() {
+        var pin = new RecordingAuthority(ArtifactSourcePinAuthority.Outcome.RESOLVED);
+        var video = new ArtifactSourceFacts.Stream("stream-1", ArtifactSourceFacts.Kind.VIDEO, MediaTime.ofTicks(30, 1));
+        var end = MediaTime.ofTicks(1_393_024, 48_000);
+        var interval = new ArtifactSourceFacts.PlaybackInterval(MediaTime.ofTicks(5, 1), end);
+        var audio = new ArtifactSourceFacts.Stream("audio", ArtifactSourceFacts.Kind.AUDIO,
+                MediaTime.ofTicks(1_153_024, 48_000), null, false, interval);
+        var facts = new ArtifactSourceFacts(video.duration(), List.of(video, audio), new ArtifactSourceFacts.StreamCounts(1, 1));
+        var validator = new ArtifactPinTimelineSourceValidator(pin, (t,p,id,digest) -> java.util.Optional.of(facts));
+
+        assertThat(validator.validateRoutedVideo(window(MediaTime.ofTicks(2, 1), MediaTime.ofTicks(23, 1)), TENANT, PROJECT)
+                .violations()).singleElement().asString().contains("The first 3/1 s lack source audio.");
+        assertThat(validator.validateRoutedVideo(window(MediaTime.ofTicks(6, 1), MediaTime.ofTicks(27, 1)), TENANT, PROJECT)
+                .valid()).isTrue();
+        assertThat(validator.validateRoutedVideo(window(interval.start(), end), TENANT, PROJECT).valid()).isTrue();
+        var tick = MediaTime.ofTicks(1, 48_000);
+        assertThat(validator.validateRoutedVideo(window(interval.start().subtract(tick), end), TENANT, PROJECT).valid()).isFalse();
+        assertThat(validator.validateRoutedVideo(window(interval.start(), end.add(tick)), TENANT, PROJECT).valid()).isFalse();
+    }
+
+    @Test
+    void doesNotAssumeZeroStartWhenCoverageStillCannotBeVerified() {
+        var video = new ArtifactSourceFacts.Stream("stream-1", ArtifactSourceFacts.Kind.VIDEO, MediaTime.ofTicks(3, 1));
+        var audio = new ArtifactSourceFacts.Stream("audio", ArtifactSourceFacts.Kind.AUDIO, MediaTime.ofTicks(3, 1));
+        var facts = new ArtifactSourceFacts(video.duration(), List.of(video, audio), new ArtifactSourceFacts.StreamCounts(1, 1));
+        var validator = new ArtifactPinTimelineSourceValidator(new RecordingAuthority(ArtifactSourcePinAuthority.Outcome.RESOLVED),
+                (t,p,id,digest) -> java.util.Optional.of(facts));
+        assertThat(validator.validateRoutedVideo(binding(), TENANT, PROJECT).violations()).singleElement().asString()
+                .contains("coverage could not be verified");
+    }
+
+    private static MediaStreamSourceBinding window(MediaTime start, MediaTime end) {
+        var original = binding();
+        return new MediaStreamSourceBinding(original.mediaAssetId(), original.mediaStreamId(), original.artifactId(),
+                original.contentDigest(), new MediaClip.TimeRange(start, end));
     }
 
     @Test

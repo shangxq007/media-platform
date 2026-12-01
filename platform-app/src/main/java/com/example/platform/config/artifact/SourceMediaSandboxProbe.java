@@ -2,6 +2,8 @@ package com.example.platform.config.artifact;
 
 import com.example.platform.artifact.contract.ArtifactSourceFacts;
 import com.example.platform.artifact.contract.ArtifactSourceProbePort;
+import com.example.platform.config.media.SourcePlaybackClock;
+import com.example.platform.config.media.SourcePlaybackClock.Fraction;
 import com.example.platform.media.domain.probe.MediaProbeNormalizer;
 import com.example.platform.media.infrastructure.probe.FfprobeMediaProbeNormalizer;
 import com.example.platform.media.domain.probe.MediaProbeObservation;
@@ -54,17 +56,30 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                     result.stdout().utf8(), true, false, false, List.of(), null), id);
             if (normalized.duration() == null) throw new IllegalArgumentException("source duration unavailable");
             var rawStreams = probe.path("streams");
+            Fraction origin = null;
+            try {
+                origin = SourcePlaybackClock.origin(rawStreams);
+            } catch (java.io.IOException unknownClock) {
+                // Upload can retain the other verified facts. No audio coverage is promised.
+            }
             var streams = new java.util.ArrayList<ArtifactSourceFacts.Stream>();
             for (var stream : normalized.streams()) {
                 if (stream.kind() != StreamKind.VIDEO && stream.kind() != StreamKind.AUDIO) continue;
                 var raw = rawStreams.path(stream.streamIndex());
+                if (raw.path("index").asInt(-1) != stream.streamIndex()) {
+                    raw = null;
+                    for (var candidate : rawStreams) {
+                        if (candidate.path("index").asInt(-1) == stream.streamIndex()) { raw = candidate; break; }
+                    }
+                    if (raw == null) continue;
+                }
                 MediaTime streamDuration = duration(raw);
                 if (streamDuration == null || !streamDuration.isGreaterThan(MediaTime.ZERO)) continue;
                 if (streamDuration.isGreaterThan(normalized.duration())) streamDuration = normalized.duration();
                 streams.add(new ArtifactSourceFacts.Stream(stream.id().value(),
                         stream.kind() == StreamKind.VIDEO ? ArtifactSourceFacts.Kind.VIDEO : ArtifactSourceFacts.Kind.AUDIO,
                         streamDuration, stream.kind() == StreamKind.VIDEO
-                                ? SourceDisplayAspect.fromProbe(raw).orElse(null) : null));
+                                ? SourceDisplayAspect.fromProbe(raw).orElse(null) : null, false, playbackInterval(raw, origin)));
             }
             int video = 0;
             int audio = 0;
@@ -110,6 +125,19 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
         return new ArtifactSourceFacts(STILL_HOLD_LIMIT, List.of(new ArtifactSourceFacts.Stream(
                 id.value() + ":s0", ArtifactSourceFacts.Kind.VIDEO, STILL_HOLD_LIMIT, aspect.toString(), true)),
                 new ArtifactSourceFacts.StreamCounts(1, 0));
+    }
+
+    static ArtifactSourceFacts.PlaybackInterval playbackInterval(JsonNode stream, Fraction origin) {
+        if (origin == null || !SourcePlaybackClock.timedMedia(stream)) return null;
+        var ticks = stream.path("duration_ts");
+        if (!ticks.isIntegralNumber() || !ticks.canConvertToLong() || ticks.longValue() <= 0) return null;
+        try {
+            var start = SourcePlaybackClock.start(stream).subtract(origin);
+            var end = start.add(SourcePlaybackClock.tick(stream).multiply(Fraction.of(ticks.longValue(), 1)));
+            return new ArtifactSourceFacts.PlaybackInterval(start.mediaTime(), end.mediaTime());
+        } catch (java.io.IOException | IllegalArgumentException | ArithmeticException unknown) {
+            return null;
+        }
     }
 
     private static MediaTime duration(JsonNode stream) {

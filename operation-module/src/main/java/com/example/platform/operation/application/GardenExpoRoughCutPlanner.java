@@ -62,7 +62,7 @@ public final class GardenExpoRoughCutPlanner {
                        String timelineOut, String duration, String entry, String audio, String reason) {}
     public record Plan(String planner, Basis basis, Constraints constraints, List<Role> roles, List<Shot> shots,
                        String duration, String shortfall, List<String> unresolved, boolean stageable,
-                       List<String> replaceClipIds) {}
+                       List<String> replaceClipIds, List<String> exclusions) {}
 
     record Source(Label label, Candidate candidate, long sourceIn, long frames) {}
 
@@ -102,16 +102,17 @@ public final class GardenExpoRoughCutPlanner {
             return empty(basis, constraints, frames, "Source reel is too large for one atomic edit. Use a smaller reel.");
         }
         var eligible = new ArrayList<Source>();
+        var exclusions = new ArrayList<String>();
         for (var clip : track.clips()) {
             var label = saved.document().shots().stream().filter(shot ->
                     track.trackId().equals(shot.trackId()) && clip.getClipId().value().equals(shot.clipId()))
                     .map(TimelineShotLabels.Shot::label).findFirst().orElse(null);
             if (label == null || !ROLES.contains(label)) continue;
-            var source = qualify(tenant, project, track, clip, label);
+            var source = qualify(tenant, project, track, clip, label, exclusions);
             if (source != null) eligible.add(source);
         }
         return assemble(basis, constraints, frames, eligible, choices,
-                track.clips().stream().map(clip -> clip.getClipId().value()).toList());
+                track.clips().stream().map(clip -> clip.getClipId().value()).toList(), exclusions);
     }
 
     private static boolean isSourceReel(TimelineDocument document) {
@@ -122,7 +123,7 @@ public final class GardenExpoRoughCutPlanner {
                         .allMatch(clip -> clip.getEffects().isEmpty() && VideoTransform.IDENTITY.equals(clip.getTransform()));
     }
 
-    private Source qualify(String tenant, String project, TimelineTrack track, TimelineClip clip, Label label) {
+    private Source qualify(String tenant, String project, TimelineTrack track, TimelineClip clip, Label label, List<String> exclusions) {
         if (!"MEDIA_STREAM".equals(clip.getSourceKind()) || !ConstantRateTemporalMapping.identity().equals(clip.getTemporalMapping())
                 || clip.getTrimStart() == null || clip.getTrimEnd() == null
                 || clip.getMediaAssetId() == null || clip.getMediaStreamId() == null
@@ -135,14 +136,19 @@ public final class GardenExpoRoughCutPlanner {
                 ContentDigest.sha256(clip.getContentDigest()), new MediaClip.TimeRange(clip.getTrimStart(), clip.getTrimEnd()));
         var verification = label == Label.INTERVIEW ? sources.validateRoutedVideo(binding, tenant, project)
                 : sources.validate(binding, tenant, project, TrackType.VIDEO);
-        if (!verification.valid()) return null;
+        if (!verification.valid()) {
+            if (label == Label.INTERVIEW) {
+                exclusions.add(track.trackId() + " / " + clip.getClipId().value() + " · " + String.join(" ", verification.violations()));
+            }
+            return null;
+        }
         return new Source(label, new Candidate(clip.getClipId().value(), track.trackId(), clip.getMediaAssetId(),
                 clip.getArtifactId(), clip.getContentDigest(), clip.getMediaStreamId(), at(in), at(out), at(out - in)),
                 in, out - in);
     }
 
     static Plan assemble(Basis basis, Constraints constraints, long target, List<Source> eligible,
-                         Map<Label, String> choices, List<String> replace) {
+                         Map<Label, String> choices, List<String> replace, List<String> exclusions) {
         var selected = new EnumMap<Label, Source>(Label.class);
         var roles = new ArrayList<Role>();
         var issues = new ArrayList<String>();
@@ -168,7 +174,7 @@ public final class GardenExpoRoughCutPlanner {
         if (interview != null && target < interview.frames() + visuals) {
             issues.add("Target cannot keep this whole interview and at least one frame for each selected visual role.");
             return new Plan(NAME, basis, constraints, List.copyOf(roles), List.of(), at(0), at(0),
-                    List.copyOf(issues), false, List.of());
+                    List.copyOf(issues), false, List.of(), List.copyOf(exclusions));
         }
         long available = selected.values().stream().mapToLong(s -> Math.min(target, s.frames())).sum();
         long length = Math.min(target, available);
@@ -194,11 +200,11 @@ public final class GardenExpoRoughCutPlanner {
         if (shortfall > 0) issues.add("Selected material falls short by " + at(shortfall) + " s. Choose another shot or revise the brief.");
         boolean canStage = issues.isEmpty();
         return new Plan(NAME, basis, constraints, List.copyOf(roles), List.copyOf(shots), at(cursor), at(shortfall),
-                List.copyOf(issues), canStage, canStage ? List.copyOf(replace) : List.of());
+                List.copyOf(issues), canStage, canStage ? List.copyOf(replace) : List.of(), List.copyOf(exclusions));
     }
 
     private static Plan empty(Basis basis, Constraints constraints, long target, String reason) {
-        return new Plan(NAME, basis, constraints, List.of(), List.of(), at(0), at(target), List.of(reason), false, List.of());
+        return new Plan(NAME, basis, constraints, List.of(), List.of(), at(0), at(target), List.of(reason), false, List.of(), List.of());
     }
 
     static long parseBrief(String value) {

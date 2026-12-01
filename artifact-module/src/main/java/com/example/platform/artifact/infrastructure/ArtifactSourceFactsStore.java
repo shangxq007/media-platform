@@ -32,16 +32,17 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
 
     public void record(ArtifactScope scope, ArtifactId id, ContentDigest digest, ArtifactSourceFacts facts) {
         TenantGuard.assertSameTenant(scope.tenantId());
-        String value = encode(facts, true, true);
+        String value = encode(facts, true, true, true);
         int changed = dsl.execute("""
                 update artifacts.artifact set audit_provenance=jsonb_set(audit_provenance,'{sourceProbeV1}',
                     coalesce(audit_provenance->'sourceProbeV1',cast(? as jsonb)),true)
                 where tenant_id=? and project_id=? and workspace_id=? and id=? and content_digest=?
                   and (audit_provenance->'sourceProbeV1' is null or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
+                       or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb))
                 """, value, scope.tenantId(), scope.projectId(), scope.workspaceId(), id.value(),
-                digest.canonicalValue(), value, encode(facts, false, false), encode(facts, true, false));
+                digest.canonicalValue(), value, encode(facts, false, false, false), encode(facts, true, false, false), encode(facts, true, true, false));
         if (changed != 1) throw new IllegalStateException("source facts conflict or scoped Artifact unavailable");
     }
 
@@ -56,12 +57,26 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
         return Optional.of(decode(row.get(0, String.class)));
     }
 
-    /** Older immutable observations lack total stream counts. Reinspect verified source bytes for
-     * this request without changing the historical observation or the Artifact. */
     @Override
     public Optional<ArtifactSourceFacts> findForExecution(String tenant, String project, ArtifactId id, ContentDigest digest) {
+        return verified(tenant, project, id, digest, false);
+    }
+
+    @Override
+    public Optional<ArtifactSourceFacts> findForAudioPlayback(String tenant, String project, ArtifactId id, ContentDigest digest) {
+        return verified(tenant, project, id, digest, true);
+    }
+
+    // Older immutable observations may lack a stream count or its common-clock interval.
+    // Reinspect the exact pinned bytes for this request, without rewriting the observation.
+    private Optional<ArtifactSourceFacts> verified(String tenant, String project, ArtifactId id,
+            ContentDigest digest, boolean audioPlayback) {
         var existing = find(tenant, project, id, digest);
-        if (existing.isEmpty() || existing.get().counts() != null) return existing;
+        if (existing.isEmpty()) return existing;
+        var saved = existing.get();
+        boolean needsTiming = audioPlayback && saved.streams().stream().anyMatch(
+                stream -> stream.kind() == ArtifactSourceFacts.Kind.AUDIO && stream.playbackInterval() == null);
+        if (saved.counts() != null && !needsTiming) return existing;
         if (probe == null) throw new IllegalArgumentException("Source stream verification unavailable");
         var source = content.readProjectSourceArtifact(new com.example.platform.artifact.app.ArtifactProjectScope(tenant, project), id);
         if (!source.digest().equals(digest)) throw new IllegalArgumentException("Source digest changed");
@@ -72,14 +87,22 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                 var observed = probe.probe(id, file, source.contentType());
                 var counts = observed.counts();
                 if (counts == null) throw new IllegalArgumentException("Source stream counts unavailable");
-                var facts = existing.get();
-                for (var stream : facts.streams()) {
-                    if (observed.streams().stream().noneMatch(actual -> actual.kind() == stream.kind()
-                            && actual.streamId().equals(stream.streamId()))) {
-                        throw new IllegalArgumentException("Historical source stream identity cannot be verified");
-                    }
+                if (saved.counts() != null && !saved.counts().equals(counts)) {
+                    throw new IllegalArgumentException("Historical source stream count cannot be verified");
                 }
-                return Optional.of(new ArtifactSourceFacts(facts.duration(), facts.streams(), counts));
+                var verifiedStreams = new ArrayList<ArtifactSourceFacts.Stream>();
+                for (var stream : saved.streams()) {
+                    var actual = observed.streams().stream().filter(candidate -> candidate.kind() == stream.kind()
+                            && candidate.streamId().equals(stream.streamId())).findFirst().orElseThrow(
+                                    () -> new IllegalArgumentException("Historical source stream identity cannot be verified"));
+                    var interval = stream.playbackInterval();
+                    if (audioPlayback && interval == null && stream.kind() == ArtifactSourceFacts.Kind.AUDIO) {
+                        interval = actual.playbackInterval();
+                    }
+                    verifiedStreams.add(new ArtifactSourceFacts.Stream(stream.streamId(), stream.kind(), stream.duration(),
+                            stream.displayAspectRatio(), stream.stillImage(), interval));
+                }
+                return Optional.of(new ArtifactSourceFacts(saved.duration(), verifiedStreams, counts));
             } finally {
                 java.nio.file.Files.deleteIfExists(file);
             }
@@ -122,7 +145,8 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                 decode(row.get("source_facts", String.class))));
     }
 
-    private static String encode(ArtifactSourceFacts facts, boolean includeDisplayAspect, boolean includeCounts) {
+    private static String encode(ArtifactSourceFacts facts, boolean includeDisplayAspect, boolean includeCounts,
+            boolean includePlayback) {
         try {
             var root = JSON.createObjectNode();
             root.put("version", 1); root.put("durationTicks", facts.duration().ticks());
@@ -138,6 +162,13 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                         node.put("kind", stream.kind().name()); node.put("durationTicks", stream.duration().ticks());
                         node.put("durationScale", stream.duration().timeScale());
                         if (stream.stillImage()) node.put("stillImageV1", true);
+                        if (includePlayback && stream.playbackInterval() != null) {
+                            var interval = node.putObject("playbackIntervalV1");
+                            interval.put("startTicks", stream.playbackInterval().start().ticks());
+                            interval.put("startScale", stream.playbackInterval().start().timeScale());
+                            interval.put("endTicks", stream.playbackInterval().end().ticks());
+                            interval.put("endScale", stream.playbackInterval().end().timeScale());
+                        }
                         if ((includeDisplayAspect || stream.stillImage()) && stream.displayAspectRatio() != null) {
                             node.put("displayAspectV1", stream.displayAspectRatio());
                         }
@@ -146,6 +177,19 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
         } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
             throw new IllegalStateException("cannot encode source facts", invalid);
         }
+    }
+
+    private static ArtifactSourceFacts.PlaybackInterval decodePlayback(com.fasterxml.jackson.databind.JsonNode value) {
+        if (value == null) return null;
+        for (String name : List.of("startTicks", "startScale", "endTicks", "endScale")) {
+            var number = value.path(name);
+            if (!number.isIntegralNumber() || !number.canConvertToLong()) {
+                throw new IllegalArgumentException("invalid source playback interval");
+            }
+        }
+        return new ArtifactSourceFacts.PlaybackInterval(
+                MediaTime.ofTicks(value.get("startTicks").longValue(), value.get("startScale").longValue()),
+                MediaTime.ofTicks(value.get("endTicks").longValue(), value.get("endScale").longValue()));
     }
 
     private static ArtifactSourceFacts decode(String value) {
@@ -166,7 +210,8 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                 streams.add(new ArtifactSourceFacts.Stream(node.path("id").asText(),
                         ArtifactSourceFacts.Kind.valueOf(node.path("kind").asText()),
                         MediaTime.ofTicks(node.path("durationTicks").longValue(), node.path("durationScale").longValue()),
-                        display == null ? null : display.textValue(), still != null && still.booleanValue()));
+                        display == null ? null : display.textValue(), still != null && still.booleanValue(),
+                        decodePlayback(node.get("playbackIntervalV1"))));
             }
             ArtifactSourceFacts.StreamCounts counts = null;
             if (root.has("streamCountsV1")) {

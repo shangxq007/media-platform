@@ -1,8 +1,10 @@
 package com.example.platform.timeline.app;
 
+import com.example.platform.artifact.app.ArtifactApplicationService.ArtifactAccessException;
 import com.example.platform.artifact.app.ArtifactSourcePinAuthority;
 import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import com.example.platform.artifact.contract.ArtifactSourceFacts;
+import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.api.composition.TimelineSourceValidation;
 import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding;
@@ -95,7 +97,16 @@ public class ArtifactPinTimelineSourceValidator implements TimelineSourceValidat
 
     private ValidationResult validateFacts(MediaStreamSourceBinding binding, String tenant,
             String project, TrackType trackType, boolean routedEmbeddedAudio) {
-        var facts = sourceFacts.find(tenant, project, binding.artifactId(), binding.contentDigest());
+        final java.util.Optional<ArtifactSourceFacts> facts;
+        if (routedEmbeddedAudio) {
+            try {
+                facts = sourceFacts.findForAudioPlayback(tenant, project, binding.artifactId(), binding.contentDigest());
+            } catch (ArtifactAccessException | IllegalArgumentException | IllegalStateException unavailable) {
+                return invalid("Source audio coverage could not be verified from the pinned media.");
+            }
+        } else {
+            facts = sourceFacts.find(tenant, project, binding.artifactId(), binding.contentDigest());
+        }
         if (facts.isEmpty()) return invalid("normalized source facts unavailable for artifact pin");
         if (binding.sourceRange().end().isGreaterThan(facts.get().duration())) {
             return invalid("source range exceeds accepted media duration (short by "
@@ -120,8 +131,21 @@ public class ArtifactPinTimelineSourceValidator implements TimelineSourceValidat
             if (trackType != TrackType.VIDEO || facts.get().counts() == null || facts.get().counts().audio() != 1 || audio.size() != 1) {
                 return invalid("Routed video requires one verified embedded audio stream");
             }
-            if (binding.sourceRange().end().isGreaterThan(audio.getFirst().duration())) {
-                return invalid("Source range exceeds the routed embedded audio stream duration");
+            var interval = audio.getFirst().playbackInterval();
+            if (interval == null) return invalid("Source audio coverage could not be verified from the pinned media.");
+            MediaTime from = binding.sourceRange().start(), to = binding.sourceRange().end();
+            if (!interval.covers(from, to)) {
+                var missing = new java.util.ArrayList<String>();
+                if (from.compareTo(interval.start()) < 0) {
+                    var until = to.compareTo(interval.start()) < 0 ? to : interval.start();
+                    missing.add("The first " + until.subtract(from) + " s lack source audio.");
+                }
+                if (to.compareTo(interval.end()) > 0) {
+                    var after = from.compareTo(interval.end()) > 0 ? from : interval.end();
+                    missing.add("The last " + to.subtract(after) + " s lack source audio.");
+                }
+                missing.add("Verified source audio covers [" + interval.start() + ", " + interval.end() + ") s.");
+                return invalid(String.join(" ", missing));
             }
         }
         return valid();

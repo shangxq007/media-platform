@@ -12,4 +12,9 @@ public interface ArtifactSourceFactsQuery {
             ArtifactId artifactId, ContentDigest digest) {
         return find(tenantId, projectId, artifactId, digest);
     }
+    /** Audio coverage may require request-local verification of an older immutable observation. */
+    default Optional<ArtifactSourceFacts> findForAudioPlayback(String tenantId, String projectId,
+            ArtifactId artifactId, ContentDigest digest) {
+        return findForExecution(tenantId, projectId, artifactId, digest);
+    }
 }

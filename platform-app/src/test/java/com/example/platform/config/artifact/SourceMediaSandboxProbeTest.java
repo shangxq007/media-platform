@@ -2,6 +2,7 @@ package com.example.platform.config.artifact;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.example.platform.config.media.SourcePlaybackClock;
 import com.example.platform.shared.identity.ArtifactId;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -35,5 +36,32 @@ class SourceMediaSandboxProbeTest {
             var probe = JSON.readTree(sample);
             assertThrows(IllegalArgumentException.class, () -> SourceMediaSandboxProbe.stillImage(ARTIFACT, probe));
         }
+    }
+
+    @Test void coverageUsesSignedNativeStartsAndNeverTheRoundedContainerOrigin() throws Exception {
+        var streams = JSON.readTree("""
+                [{"codec_type":"video","index":0,"start_pts":-1024,"time_base":"1/12288","duration_ts":368640},
+                 {"codec_type":"audio","index":1,"start_pts":236000,"time_base":"1/48000","duration_ts":1153024},
+                 {"codec_type":"video","index":2,"disposition":{"attached_pic":1}}]
+                """);
+        var origin = SourcePlaybackClock.origin(streams);
+        assertEquals("-1/12", origin.toString());
+        var audio = SourceMediaSandboxProbe.playbackInterval(streams.get(1), origin);
+        assertEquals("5/1", audio.start().toString());
+        assertEquals("10883/375", audio.end().toString());
+        assertNull(SourceMediaSandboxProbe.playbackInterval(streams.get(2), origin));
+    }
+
+    @Test void noPlaybackFactWhenNativeTimingIsUnknown() throws Exception {
+        var streams = JSON.readTree("""
+                [{"codec_type":"video","start_pts":0,"time_base":"1/12288","duration_ts":368640},
+                 {"codec_type":"audio","start_time":"5.000000","time_base":"1/48000","duration_ts":1153024}]
+                """);
+        assertThrows(java.io.IOException.class, () -> SourcePlaybackClock.origin(streams));
+        assertNull(SourceMediaSandboxProbe.playbackInterval(streams.get(1), SourcePlaybackClock.Fraction.of(0,1)));
+        var notExact = JSON.readTree("""
+                {"codec_type":"audio","start_pts":240000,"time_base":"1/48000","duration":"24.021333"}
+                """);
+        assertNull(SourceMediaSandboxProbe.playbackInterval(notExact, SourcePlaybackClock.Fraction.of(0,1)));
     }
 }

@@ -104,6 +104,9 @@ export function GardenExpoRoughCut({ pin, ...edit }: ConfirmedEditProps & { pin:
           · {plan.constraints.timelineFps} fps · Keep the full interview in sync with its source audio</p>}
         <p aria-label="Rough-cut duration">Planned {plan.duration} s · Shortfall {plan.shortfall} s</p>
         {plan.unresolved.map(issue => <p key={issue} role="alert">{issue}</p>)}
+        {plan.exclusions.length > 0 && <ul aria-label="Excluded interview shots">
+          {plan.exclusions.map(reason => <li key={reason}>{reason}</li>)}
+        </ul>}
         <ul aria-label="Eligible shots">
           {plan.roles.map(role => <li key={role.label}>
             <label>Choose {role.label} shot <select className="ff-input" aria-label={'Choose ' + role.label + ' shot'}

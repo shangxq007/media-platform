@@ -17,7 +17,7 @@ const roughCut = z.object({
   shots: z.array(z.object({ label: role, source: candidate, sourceIn: time, sourceOut: time, timelineIn: time,
     timelineOut: time, duration: time, entry: z.enum(['START', 'HARD_CUT']),
     audio: z.enum(['SOURCE_AUDIO_AT_UNITY', 'NO_SOURCE_AUDIO_ROUTE']), reason: id })),
-  duration: time, shortfall: time, unresolved: z.array(id), stageable: z.boolean(), replaceClipIds: z.array(id),
+  duration: time, shortfall: time, unresolved: z.array(id), stageable: z.boolean(), replaceClipIds: z.array(id), exclusions: z.array(id),
 })
 
 export type RoughCutPlan = z.infer<typeof roughCut>

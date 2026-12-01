@@ -1,6 +1,7 @@
 package com.example.platform.config.render;
 
 import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
+import com.example.platform.artifact.app.ArtifactApplicationService.ArtifactAccessException;
 import com.example.platform.artifact.contract.ArtifactSourceFacts;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.render.domain.renderplan.RenderArtifactReference.SourceArtifact;
@@ -56,6 +57,7 @@ public final class RenderSourceArtifacts {
             }
         }
         var cache = new HashMap<SourceArtifact, ArtifactSourceFacts>();
+        var audioCache = new HashMap<SourceArtifact, ArtifactSourceFacts>();
         for (var node : graph.nodes()) {
             for (var reference : node.artifactReferences()) {
                 if (!(reference instanceof SourceArtifact pin)) continue;
@@ -74,15 +76,42 @@ public final class RenderSourceArtifacts {
                     case AUDIO -> ArtifactSourceFacts.Kind.AUDIO;
                     default -> throw new IllegalArgumentException("Unsupported media track kind");
                 };
-                var facts = cache.computeIfAbsent(pin, key -> sourceFacts.findForExecution(tenant, project,
-                        key.artifactId(), key.contentDigest()).orElseThrow(
-                                () -> new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_FACTS_UNAVAILABLE", "Verified source stream facts unavailable")));
+                var facts = (embedded ? audioCache : cache).computeIfAbsent(pin,
+                        key -> verifiedFacts(tenant, project, sourceFacts, key, embedded));
                 var matches = facts.streams().stream().filter(stream -> stream.kind() == kind).toList();
                 if (facts.counts() == null || facts.counts().of(kind) != 1 || matches.size() != 1
                         || !embedded && !matches.getFirst().streamId().equals(authored.clip().getMediaStreamId())) {
                     throw new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_STREAM_AMBIGUOUS", "Render requires one unambiguous selected source stream of the requested kind");
                 }
+                if (embedded) {
+                    var interval = matches.getFirst().playbackInterval();
+                    var window = node.requiredSampleWindow();
+                    if (interval == null || window.isEmpty()
+                            || !interval.covers(window.get().start(), window.get().end())) {
+                        throw audioCoverageUnavailable();
+                    }
+                }
             }
         }
+    }
+
+    private static ArtifactSourceFacts verifiedFacts(String tenant, String project, ArtifactSourceFactsQuery sourceFacts,
+            SourceArtifact pin, boolean embedded) {
+        if (embedded) {
+            try {
+                return sourceFacts.findForAudioPlayback(tenant, project, pin.artifactId(), pin.contentDigest())
+                        .orElseThrow(RenderSourceArtifacts::audioCoverageUnavailable);
+            } catch (ArtifactAccessException | IllegalArgumentException | IllegalStateException unavailable) {
+                throw audioCoverageUnavailable();
+            }
+        }
+        return sourceFacts.findForExecution(tenant, project, pin.artifactId(), pin.contentDigest()).orElseThrow(
+                () -> new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_FACTS_UNAVAILABLE",
+                        "Verified source stream facts unavailable"));
+    }
+
+    private static RevisionRenderPlanningAndBindingService.SemanticRejection audioCoverageUnavailable() {
+        return new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_AUDIO_COVERAGE_UNAVAILABLE",
+                "Source audio cannot be verified across the whole embedded-audio render window");
     }
 }

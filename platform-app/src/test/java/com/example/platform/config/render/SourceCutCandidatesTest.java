@@ -3,7 +3,7 @@ package com.example.platform.config.render;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import com.example.platform.config.render.SourceFrameDecoder.Fraction;
+import com.example.platform.config.media.SourcePlaybackClock.Fraction;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping;
 import com.example.platform.timeline.semantics.temporal.PlaybackDirection;

@@ -6,7 +6,8 @@ import com.example.platform.shared.time.MediaTime;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
-import java.math.BigInteger;
+import com.example.platform.config.media.SourcePlaybackClock;
+import com.example.platform.config.media.SourcePlaybackClock.Fraction;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -133,22 +134,14 @@ final class SourceFrameDecoder {
 
     static Clock clock(JsonNode probe, int streamIndex) throws IOException {
         var streams = probe.path("streams");
-        JsonNode selectedStream = null;
-        Fraction origin = null;
+        var origin = SourcePlaybackClock.origin(streams);
         for (var stream : streams) {
-            String type = stream.path("codec_type").asText();
-            if ((!"video".equals(type) && !"audio".equals(type))
-                    || stream.path("disposition").path("attached_pic").asInt() != 0) continue;
-            var startPts = stream.path("start_pts");
-            if (!startPts.isIntegralNumber() || !startPts.canConvertToLong()) {
-                throw new IOException("Source playback origin unavailable");
+            if (SourcePlaybackClock.timedMedia(stream) && "video".equals(stream.path("codec_type").asText())
+                    && stream.path("index").asInt(-1) == streamIndex) {
+                return new Clock(origin, SourcePlaybackClock.tick(stream), stream.path("time_base").asText());
             }
-            Fraction start = nativeTick(stream).multiply(Fraction.of(startPts.longValue(), 1));
-            if (origin == null || start.compareTo(origin) < 0) origin = start;
-            if ("video".equals(type) && stream.path("index").asInt(-1) == streamIndex) selectedStream = stream;
         }
-        if (selectedStream == null) throw new IOException("Selected video stream unavailable");
-        return new Clock(origin, nativeTick(selectedStream), selectedStream.path("time_base").asText());
+        throw new IOException("Selected video stream unavailable");
     }
 
     static Selection select(JsonNode probe, int streamIndex, Fraction sample) throws IOException {
@@ -183,41 +176,4 @@ final class SourceFrameDecoder {
         return new Selection(chosen, previous, clock.timeBase(), pts.toString());
     }
 
-    private static Fraction nativeTick(JsonNode stream) throws IOException {
-        String timeBase = stream.path("time_base").asText();
-        if (!timeBase.matches("[1-9][0-9]*/[1-9][0-9]*")) throw new IOException("Source time base unavailable");
-        String[] scale = timeBase.split("/");
-        return Fraction.of(Long.parseLong(scale[0]), Long.parseLong(scale[1]));
-    }
-
-    /** Signed, exact fractions for native stream ticks and the source playback origin. */
-    record Fraction(BigInteger numerator, BigInteger denominator) implements Comparable<Fraction> {
-        Fraction {
-            BigInteger divisor = numerator.gcd(denominator);
-            numerator = numerator.divide(divisor);
-            denominator = denominator.divide(divisor);
-        }
-        static Fraction of(long n, long d) {
-            return new Fraction(BigInteger.valueOf(n), BigInteger.valueOf(d));
-        }
-        Fraction add(Fraction other) {
-            return new Fraction(numerator.multiply(other.denominator).add(other.numerator.multiply(denominator)),
-                    denominator.multiply(other.denominator));
-        }
-        static Fraction of(MediaTime time) {
-            return of(time.ticks(), time.timeScale());
-        }
-        Fraction subtract(Fraction other) {
-            return add(new Fraction(other.numerator.negate(), other.denominator));
-        }
-        Fraction multiply(Fraction other) {
-            return new Fraction(numerator.multiply(other.numerator), denominator.multiply(other.denominator));
-        }
-        @Override public int compareTo(Fraction other) {
-            return numerator.multiply(other.denominator).compareTo(other.numerator.multiply(denominator));
-        }
-        @Override public String toString() {
-            return numerator + "/" + denominator;
-        }
-    }
 }

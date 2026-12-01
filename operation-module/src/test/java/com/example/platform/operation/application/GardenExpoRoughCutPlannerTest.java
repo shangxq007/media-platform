@@ -68,7 +68,7 @@ class GardenExpoRoughCutPlannerTest {
 
     private static GardenExpoRoughCutPlanner.Plan plan(int seconds, Map<Label, String> choices) {
         return assemble(PIN, new Constraints("方寸花里", seconds + "/1", 24, "PRESERVE_CONTIGUOUS_SOURCE_AUDIO"),
-                seconds * 24L, SOURCES, choices, List.of("opening", "interview", "wide-a", "wide-b"));
+                seconds * 24L, SOURCES, choices, List.of("opening", "interview", "wide-a", "wide-b"), List.of());
     }
 
     private static Source shot(Label label, String clip, long in, long frames) {
