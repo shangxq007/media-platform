@@ -5,7 +5,7 @@ import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.shared.time.MediaTime;
-import com.example.platform.timeline.api.composition.TimelineSourceValidation;
+import com.example.platform.timeline.api.composition.TimelineVideoSourceInspection;
 import com.example.platform.timeline.api.shotlabels.TimelineShotLabels;
 import com.example.platform.timeline.api.shotlabels.TimelineShotLabels.Label;
 import com.example.platform.timeline.canonical.TimelineClip;
@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.ObjectProvider;
 
 /** This bounded template reads a saved source reel and never invokes Apply or Render. */
 @Service
@@ -41,15 +42,15 @@ public final class GardenExpoRoughCutPlanner {
     private final TimelineRevisionCommands revisions;
     private final String emptyEffectDigest;
     private final TimelineShotLabels labels;
-    private final TimelineSourceValidation sources;
+    private final TimelineVideoSourceInspection sources;
 
     public GardenExpoRoughCutPlanner(TimelineBatchTargetDomain timelines, TimelineRevisionCommands revisions,
-                                    TimelineShotLabels labels, TimelineSourceValidation sources, EffectSemanticSnapshotAuthority effects) {
+                                    TimelineShotLabels labels, ObjectProvider<TimelineVideoSourceInspection> sources, EffectSemanticSnapshotAuthority effects) {
         this.timelines = timelines;
         this.revisions = revisions;
         this.emptyEffectDigest = effects.mintEmpty().contentDigest();
         this.labels = labels;
-        this.sources = sources;
+        this.sources = sources.getIfAvailable();
     }
 
     public record Request(String baseContentHash, String brief, Map<Label, String> choices) {}
@@ -164,19 +165,21 @@ public final class GardenExpoRoughCutPlanner {
         return MediaTime.parse(value.contains("/") ? value : value + "/1");
     }
 
-    private TimelineSourceValidation.VideoUse assess(String tenant, String project, TimelineClip clip, Label label,
+    private TimelineVideoSourceInspection.VideoUse assess(String tenant, String project, TimelineClip clip, Label label,
                                                       MediaTime in, MediaTime out) {
         if (!"MEDIA_STREAM".equals(clip.getSourceKind()) || !ConstantRateTemporalMapping.identity().equals(clip.getTemporalMapping())
                 || clip.getTrimStart() == null || clip.getTrimEnd() == null || clip.getMediaAssetId() == null
                 || clip.getMediaStreamId() == null || clip.getArtifactId() == null || clip.getContentDigest() == null
                 || !clip.getTrimEnd().subtract(clip.getTrimStart()).equals(clip.getEndTime().subtract(clip.getStartTime()))) {
-            return new TimelineSourceValidation.VideoUse(clip.getMediaStreamId(), null, List.of(),
-                    new TimelineSourceValidation.SourceIssue("SOURCE", "The rough cut requires a pinned video source at 1× forward speed.", null));
+            return new TimelineVideoSourceInspection.VideoUse(clip.getMediaStreamId(), null, List.of(),
+                    new TimelineVideoSourceInspection.SourceIssue("SOURCE", "The rough cut requires a pinned video source at 1× forward speed.", null));
         }
         var binding = new MediaStreamSourceBinding(MediaAssetId.of(clip.getMediaAssetId()),
                 MediaStreamId.of(clip.getMediaStreamId()), new ArtifactId(clip.getArtifactId()),
                 ContentDigest.sha256(clip.getContentDigest()), new MediaClip.TimeRange(in, out));
-        return sources.inspectVideoUse(binding, tenant, project, label == Label.INTERVIEW);
+        return sources == null ? new TimelineVideoSourceInspection.VideoUse(clip.getMediaStreamId(), null, List.of(),
+                new TimelineVideoSourceInspection.SourceIssue("SOURCE", "Source eligibility inspection is unavailable.", null))
+                : sources.inspectVideoUse(binding, tenant, project, label == Label.INTERVIEW);
     }
 
     private Source qualify(String tenant, String project, TimelineTrack track, TimelineClip clip, Label label, List<String> exclusions) {

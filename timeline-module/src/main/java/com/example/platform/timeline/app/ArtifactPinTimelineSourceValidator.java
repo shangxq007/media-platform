@@ -5,6 +5,7 @@ import com.example.platform.artifact.app.ArtifactSourcePinAuthority;
 import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import com.example.platform.artifact.contract.ArtifactSourceFacts;
 import com.example.platform.timeline.api.composition.TimelineSourceValidation;
+import com.example.platform.timeline.api.composition.TimelineVideoSourceInspection;
 import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding;
 import java.util.List;
@@ -30,7 +31,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @Profile("!legacy-media-disabled")
-public class ArtifactPinTimelineSourceValidator implements TimelineSourceValidation {
+public class ArtifactPinTimelineSourceValidator implements TimelineSourceValidation, TimelineVideoSourceInspection {
 
     private static final String SCOPE_REQUIRED =
             "source artifact pin validation requires tenant and project scope";

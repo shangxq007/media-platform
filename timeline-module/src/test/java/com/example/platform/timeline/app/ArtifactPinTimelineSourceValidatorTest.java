@@ -11,7 +11,7 @@ import com.example.platform.artifact.contract.ArtifactSourceFacts.Stream;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.timeline.canonical.TrackType;
-import com.example.platform.timeline.api.composition.TimelineSourceValidation;
+import com.example.platform.timeline.api.composition.TimelineVideoSourceInspection;
 import com.example.platform.timeline.semantics.clip.MediaClip;
 import com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding;
 import com.example.platform.media.domain.identity.MediaAssetId;
@@ -195,10 +195,10 @@ class ArtifactPinTimelineSourceValidatorTest {
         var read = validator.inspectVideoUse(window(time(6), time(27)), TENANT, PROJECT, true);
         assertThat(read.audioStreamId()).isEqualTo("audio");
         assertThat(read.videoStreamId()).isEqualTo("stream-1");
-        assertThat(read.usable()).containsExactly(new TimelineSourceValidation.SourceWindow(MediaTime.ZERO, gapStart),
-                new TimelineSourceValidation.SourceWindow(gapEnd, time(30)));
+        assertThat(read.usable()).containsExactly(new TimelineVideoSourceInspection.SourceWindow(MediaTime.ZERO, gapStart),
+                new TimelineVideoSourceInspection.SourceWindow(gapEnd, time(30)));
         assertThat(read.issue().streamKind()).isEqualTo("AUDIO");
-        assertThat(read.issue().missing()).isEqualTo(new TimelineSourceValidation.SourceWindow(gapStart, gapEnd));
+        assertThat(read.issue().missing()).isEqualTo(new TimelineVideoSourceInspection.SourceWindow(gapStart, gapEnd));
         assertThat(validator.inspectVideoUse(window(gapEnd, time(27)), TENANT, PROJECT, true).issue()).isNull();
         assertThat(validator.inspectVideoUse(window(time(6), gapStart), TENANT, PROJECT, true).issue()).isNull();
         assertThat(validator.inspectVideoUse(window(time(6), time(27)), TENANT, PROJECT, false).issue()).isNull();
@@ -213,9 +213,9 @@ class ArtifactPinTimelineSourceValidatorTest {
         var allowed = validator.inspectVideoUse(window(time(6), time(27)), TENANT, PROJECT, false);
         assertThat(allowed.issue()).isNull();
         assertThat(allowed.audioStreamId()).isNull();
-        assertThat(allowed.usable()).containsExactly(new TimelineSourceValidation.SourceWindow(time(5), time(30)));
+        assertThat(allowed.usable()).containsExactly(new TimelineVideoSourceInspection.SourceWindow(time(5), time(30)));
         assertThat(validator.inspectVideoUse(window(time(2), time(23)), TENANT, PROJECT, false).issue().missing())
-                .isEqualTo(new TimelineSourceValidation.SourceWindow(time(2), time(5)));
+                .isEqualTo(new TimelineVideoSourceInspection.SourceWindow(time(2), time(5)));
         assertThat(validator.inspectVideoUse(window(time(6), time(27)), TENANT, PROJECT, true).issue().streamKind()).isEqualTo("AUDIO");
     }
 
