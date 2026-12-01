@@ -1,10 +1,12 @@
+import sample from '../../../../operation-module/src/main/resources/editorial-templates/garden-cuts.v1.json'
 import { defaultVocabulary } from './editorial-vocabulary'
 import { describe, expect, it } from 'vitest'
 import { readCutSuggestions } from './cut-suggestions'
-import { generateCutSuggestions, SHOT_LABELS_SCHEMA } from './cut-suggestion-generation'
+import { transitionPolicySchema, generateCutSuggestions, SHOT_LABELS_SCHEMA } from './cut-suggestion-generation'
 import { projectTimeline, type ProjectedTransition, type TimelineProjection } from './timeline-projection'
 import { parseRational } from './trim'
 
+const policy = transitionPolicySchema.parse(sample.transitionPolicy)
 const pin = { projectId: 'project-one', baseRevisionId: 'rev-1', baseContentHash: 'hash-a' }
 const source = { sourceKind: 'MEDIA_STREAM', artifactId: 'artifact', mediaStreamId: 'stream', contentDigest: 'a'.repeat(64),
   temporalMapping: { kind: 'CONSTANT_RATE', rate: { numerator: 1, denominator: 1 }, direction: 'FORWARD' } }
@@ -32,8 +34,17 @@ const observations = {
 }
 
 describe('offline cut suggestion generation', () => {
-  it('derives exact stable targets including independent same-time cuts and emits N49 inputs', () => {
+  it('reads the historical vocabulary without implicitly activating a transition policy', () => {
     const output = generateCutSuggestions(pin, make(), observations)
+    expect(readCutSuggestions(output.suggestions)).toEqual([])
+    expect(output.report.policy).toBeNull()
+    expect(output.report.decisions[1]).toMatchObject({ outcome: 'KEEP_HARD_CUT', code: 'NO_TRANSITION_POLICY',
+      labels: { outgoing: 'INTERVIEW', incoming: 'GARDEN_WIDE' } })
+    expect(generateCutSuggestions(pin, make(), observations, policy).suggestions.suggestions).toHaveLength(2)
+  })
+
+  it('derives exact stable targets including independent same-time cuts and emits N49 inputs', () => {
+    const output = generateCutSuggestions(pin, make(), observations, policy)
     const suggestions = readCutSuggestions(output.suggestions)
     expect(suggestions).toEqual(output.suggestions.suggestions)
     expect(suggestions.map(s => [s.trackId, s.outgoingClipId, s.incomingClipId, s.cutTime, s.transition])).toEqual([
@@ -47,15 +58,15 @@ describe('offline cut suggestion generation', () => {
     ])
     expect(JSON.stringify(generateCutSuggestions(pin, make([second, first]), {
       ...observations, shots: [...observations.shots].reverse(),
-    }))).toBe(JSON.stringify(output))
+    }, policy))).toBe(JSON.stringify(output))
   })
 
   it('changes only the relevant editorial decision for a shot-label change or a subtitle end crossing', () => {
-    const baseline = generateCutSuggestions(pin, make(), observations)
+    const baseline = generateCutSuggestions(pin, make(), observations, policy)
     const shots = observations.shots.map(o => o.clipId === 'interview' ? { ...o, label: 'OTHER' } : o)
-    const changedLabel = generateCutSuggestions(pin, make(), { ...observations, shots })
+    const changedLabel = generateCutSuggestions(pin, make(), { ...observations, shots }, policy)
     const next = { ...pin, baseRevisionId: 'rev-2', baseContentHash: 'hash-b' }
-    const extending = generateCutSuggestions(next, make(undefined, '701/300'), { ...observations, ...next })
+    const extending = generateCutSuggestions(next, make(undefined, '701/300'), { ...observations, ...next }, policy)
     for (const out of [changedLabel, extending]) {
       expect(out.report.decisions[0]).toEqual(baseline.report.decisions[0])
       expect(out.report.decisions[2]).toEqual(baseline.report.decisions[2])
@@ -71,12 +82,12 @@ describe('offline cut suggestion generation', () => {
     const timeline = make()
     const saved: ProjectedTransition = { transitionId: 'existing', outgoingClipId: 'interview', incomingClipId: 'wide',
       duration: parseRational('1/2')!, outgoingHandle: true }
-    const occupied = generateCutSuggestions(pin, { ...timeline, transitions: [saved] }, observations)
+    const occupied = generateCutSuggestions(pin, { ...timeline, transitions: [saved] }, observations, policy)
     expect(occupied.report.decisions[1]).toMatchObject({ outcome: 'KEEP_TRANSITION', code: 'EXISTING_TRANSITION', transitionId: 'existing' })
-    expect(generateCutSuggestions(pin, timeline, { ...observations, shots: observations.shots.slice(1) })
+    expect(generateCutSuggestions(pin, timeline, { ...observations, shots: observations.shots.slice(1) }, policy)
       .report.decisions[1].code).toBe('MISSING_SHOT_LABEL')
     const short = { ...first, clips: [first.clips[0], first.clips[1], clip('opening', '6/1', '13/2')] }
-    expect(generateCutSuggestions(pin, make([short, second]), observations).report.decisions[2].code).toBe('INCOMING_SHOT_TOO_SHORT')
+    expect(generateCutSuggestions(pin, make([short, second]), observations, policy).report.decisions[2].code).toBe('INCOMING_SHOT_TOO_SHORT')
   })
 
   it.each([

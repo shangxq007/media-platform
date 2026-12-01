@@ -5,8 +5,7 @@ import { bindTransitionCut, readVideoTransitionRecipe, savedVideoTransitionAt,
 import { compare, parseRational, subtract } from './trim'
 
 import { z } from 'zod'
-import sample from '../../../../operation-module/src/main/resources/editorial-templates/garden-cuts.v1.json'
-import { defaultVocabulary, editorialSymbol, sameVocabulary } from './editorial-vocabulary'
+import { editorialSymbol } from './editorial-vocabulary'
 import { readShotLabels, readShotVocabulary, shotLabelKey, type ShotLabel, type ShotLabelsPin } from './shot-labels'
 export { SHOT_LABELS_SCHEMA } from './shot-labels'
 
@@ -15,7 +14,6 @@ const rule = z.strictObject({ from: editorialSymbol.optional(), to: editorialSym
   reason: z.string().min(1).max(280), transition: z.unknown().transform(readVideoTransitionRecipe) })
 export const transitionPolicySchema = z.strictObject({ id: editorialSymbol, version: z.number().int().positive(), rules: z.array(rule).max(200) })
 export type TransitionPolicy = z.infer<typeof transitionPolicySchema>
-const examplePolicy = transitionPolicySchema.parse(sample.transitionPolicy)
 
 export interface CutDecision extends TransitionCutBinding {
   labels: { outgoing: ShotLabel | null; incoming: ShotLabel | null }
@@ -31,10 +29,9 @@ export interface CutDecision extends TransitionCutBinding {
 const lexical = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 
 /** Read-only editorial policy. Preview remains the authority on operation and source-handle validity. */
-export function generateCutSuggestions(pin: ShotLabelsPin, timeline: TimelineProjection, observations: unknown, selectedPolicy?: TransitionPolicy) {
+export function generateCutSuggestions(pin: ShotLabelsPin, timeline: TimelineProjection, observations: unknown, policy?: TransitionPolicy) {
   const labels = readShotLabels(observations, pin, timeline)
   const vocabulary = readShotVocabulary(observations)
-  const policy = selectedPolicy ?? (sameVocabulary(vocabulary, defaultVocabulary) ? examplePolicy : undefined)
   if (policy?.rules.some(rule => !vocabulary.roles.some(role => role.id === rule.to)
       || (rule.from !== undefined && !vocabulary.roles.some(role => role.id === rule.from)))) {
     throw new Error('Transition rules must reference the selected vocabulary.')
@@ -55,7 +52,8 @@ export function generateCutSuggestions(pin: ShotLabelsPin, timeline: TimelinePro
       reason: 'Keep the transition already authored at this cut.', transitionId: saved.transitionId }
     const keep = (code: Code, reason: string) => ({ ...base, outcome: 'KEEP_HARD_CUT' as const, code, reason })
     if (!outgoing || !incoming) return keep('MISSING_SHOT_LABEL', 'Keep the hard cut because one or both shots are unlabeled.')
-    const proposal = policy?.rules.find(rule => rule.to === incoming && (rule.from ?? outgoing) === outgoing && outgoing !== incoming)
+    if (!policy) return keep('NO_TRANSITION_POLICY', 'Keep the hard cut because no transition policy was selected.')
+    const proposal = policy.rules.find(rule => rule.to === incoming && (rule.from ?? outgoing) === outgoing && outgoing !== incoming)
     if (!proposal) return keep('NO_TRANSITION_RULE', 'Keep the hard cut because ' + outgoing + ' → ' + incoming + ' does not call for a transition.')
 
     const crossingCues = cues.filter(cue => compare(cue.from, cut.time) < 0 && compare(cut.time, cue.until) < 0)

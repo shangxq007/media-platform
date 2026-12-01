@@ -13,6 +13,8 @@ import { build } from 'esbuild'
 
 const encode = value => JSON.stringify(value, null, 2) + '\n'
 const fault = fileURLToPath(new URL('./fixtures/cut-suggestion-output-fault.mjs', import.meta.url))
+const alternative = new URL('../../docs/examples/editorial-policies/direct-cut-emphasis.v1.json', import.meta.url)
+const garden = new URL('../../operation-module/src/main/resources/editorial-templates/garden-cuts.v1.json', import.meta.url)
 const entry = fileURLToPath(new URL('./generate-cut-suggestions.mjs', import.meta.url))
 const pin = { projectId: 'test-project', baseRevisionId: 'test-revision' }
 const target = { trackId: 'picture', outgoingClipId: 'a', incomingClipId: 'b', cutTime: '3/1' }
@@ -46,8 +48,8 @@ const createDir = async name => {
   await mkdir(dir)
   return dir
 }
-const args = ({ suggested = 'suggestions.json', reported = 'report.json', labels = 'labels.json' } = {}) =>
-  [join(root, 'revision.json'), join(root, 'snapshot.json'), join(root, labels), suggested, reported]
+const args = ({ suggested = 'suggestions.json', reported = 'report.json', labels = 'labels.json', policy = 'garden-policy.json' } = {}) =>
+  [join(root, 'revision.json'), join(root, 'snapshot.json'), join(root, labels), suggested, reported, ...(policy ? [join(root, policy)] : [])]
 function execute(cwd, { preload = false, env, ...output } = {}) {
   const call = spawnSync(process.execPath, [...(preload ? ['--import', fault] : []), cli, ...args(output)],
     { cwd, env: { ...process.env, ...env }, encoding: 'utf8', timeout: 10000 })
@@ -69,6 +71,8 @@ before(async () => {
       { trackId: target.trackId, clipId: 'a', label }, { trackId: target.trackId, clipId: 'b', label: 'GARDEN_WIDE' },
     ],
   })
+  await writeFile(join(root, 'garden-policy.json'), encode(JSON.parse(await readFile(garden, 'utf8')).transitionPolicy))
+  await writeFile(join(root, 'alternative-policy.json'), await readFile(alternative))
   await writeFile(join(root, 'labels.json'), labels('INTERVIEW'))
   await writeFile(join(root, 'other-labels.json'), labels('OTHER'))
 })
@@ -149,4 +153,32 @@ test('competing runs do not delete or mix a winner’s reserved outputs', { time
   assert.equal(await content(dir, 'suggestions.json'), suggestions)
   assert.equal(await content(dir, 'report.json'), report)
   for (const file of await files(dir)) assert.equal((await stat(join(dir, file))).mode & 0o777, 0o600)
+})
+
+
+test('the same pinned inputs distinguish no policy, garden policy, and an explicit alternative', async () => {
+  for (const [policy, name] of [[null, 'none'], ['garden-policy.json', 'garden'], ['alternative-policy.json', 'alternative']]) {
+    const dir = await createDir(name)
+    const result = execute(dir, { policy })
+    assert.equal(result.status, 0, result.stderr)
+    if (name === 'garden') {
+      assert.equal(await content(dir, 'suggestions.json'), suggestions)
+      assert.equal(await content(dir, 'report.json'), report)
+      continue
+    }
+    const alternativePolicy = JSON.parse(await readFile(alternative, 'utf8'))
+    const rule = alternativePolicy.rules[0]
+    const different = name === 'alternative'
+    const expected = encode({ schemaVersion: 'platform.cut-suggestions.v1', suggestions: different
+      ? [{ ...suggestion, transition: rule.transition, reason: rule.reason }] : [] })
+    assert.equal(await content(dir, 'suggestions.json'), expected)
+    const decision = different
+      ? { outcome: 'SUGGEST', code: rule.code, reason: rule.reason, suggestionId: suggestion.id, transition: rule.transition }
+      : { outcome: 'KEEP_HARD_CUT', code: 'NO_TRANSITION_POLICY', reason: 'Keep the hard cut because no transition policy was selected.' }
+    assert.equal(await content(dir, 'report.json'), encode({
+      schemaVersion: 'platform.cut-suggestion-generation.v1',
+      policy: different ? { id: alternativePolicy.id, version: alternativePolicy.version } : null, ...pin, baseContentHash,
+      decisions: [{ ...target, labels: { outgoing: 'INTERVIEW', incoming: 'GARDEN_WIDE' }, ...decision }],
+    }))
+  }
 })

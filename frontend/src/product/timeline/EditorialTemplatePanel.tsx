@@ -8,6 +8,8 @@ import { projectShotLabels } from '../../api/project-shot-labels'
 import { Button, Input } from '../../components/design-system'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import { videoTimelineClips, timelineClipKey, type TimelineRevisionPin } from './timeline-video-clips'
+import type { StagedCutProposal } from './edit-suggestion-batch'
+import { readVideoTransitionRecipe } from './transition-paste-plan'
 import type { TimelineProjection } from './timeline-projection'
 
 const examples = [reelExample, cutExample, performanceExample].map(example => templateSchema.parse(example))
@@ -23,8 +25,27 @@ function cutDescription(cut: EditorialPlan['cuts'][number]) {
     + ' ' + cut.transition.duration + ' s' : '') + ' · ' + cut.reason
 }
 
-export function EditorialTemplatePanel({ pin, timeline, ...edit }: ConfirmedEditProps & {
-  pin: TimelineRevisionPin; timeline: TimelineProjection
+function cutProposals(plan: EditorialPlan): StagedCutProposal[] {
+  const cuts = plan.cuts.filter(cut => cut.outcome === 'SUGGEST')
+  if (cuts.length !== plan.operations.length) throw new Error('The plan does not pair each proposed cut with one operation.')
+  return cuts.map(({ trackId, cutTime, outgoingClipId, incomingClipId, transition, reason }, i) => {
+    const step = plan.operations[i]
+    if (!trackId || !cutTime || !outgoingClipId || !incomingClipId || !transition
+        || step.definitionId !== 'timeline.transition.' + transition.definitionId.replace(/^video\./, '') + '.create'
+        || !('target' in step && step.target && 'clipId' in step.target && step.target.clipId === outgoingClipId)
+        || !('parameters' in step && step.parameters && 'incomingClipId' in step.parameters
+          && step.parameters.incomingClipId === incomingClipId)) {
+      throw new Error('A proposed operation does not match its reviewed cut.')
+    }
+    const recipe = readVideoTransitionRecipe({ ...step.parameters, definitionId: transition.definitionId })
+    return { trackId, cutTime, outgoingClipId, incomingClipId, reason, step, transition: recipe,
+      evidenceSource: plan.basis.templateId + ' · v' + plan.basis.templateVersion,
+      savedLabelVersion: plan.basis.savedLabelVersion }
+  })
+}
+
+export function EditorialTemplatePanel({ pin, timeline, onStageCuts, ...edit }: ConfirmedEditProps & {
+  pin: TimelineRevisionPin; timeline: TimelineProjection; onStageCuts: (proposals: readonly StagedCutProposal[]) => void
 }) {
   const [open, setOpen] = useState(false)
   const [custom, setCustom] = useState<EditorialTemplate | null>(null)
@@ -37,7 +58,6 @@ export function EditorialTemplatePanel({ pin, timeline, ...edit }: ConfirmedEdit
   const [review, setReview] = useState<{ plan: EditorialPlan; visit: number }>()
   const [pending, setPending] = useState(false)
   const [staged, setStaged] = useState(false)
-  const [excludedCuts, setExcludedCuts] = useState<ReadonlySet<number>>(new Set())
   const [error, setError] = useState('')
   const reading = useRef<AbortController | null>(null)
   const sequence = useRef(0)
@@ -49,7 +69,7 @@ export function EditorialTemplatePanel({ pin, timeline, ...edit }: ConfirmedEdit
   function retire() {
     reading.current?.abort()
     reading.current = null
-    setPending(false); setReview(undefined); setStaged(false); setExcludedCuts(new Set()); setError('')
+    setPending(false); setReview(undefined); setStaged(false); setError('')
   }
 
   function chooseTemplate(next: EditorialTemplate) {
@@ -82,12 +102,11 @@ export function EditorialTemplatePanel({ pin, timeline, ...edit }: ConfirmedEdit
   }
 
   const result = review?.plan
-  const selectedOperations = result?.operations.filter((_, i) => !excludedCuts.has(i)) ?? []
-  const packet = staged && selectedOperations.length ? result : null
+  const reel = template.recipe === sourceReelRecipe
+  const operations = result?.operations ?? []
+  const packet = reel && staged && operations.length ? result : null
   const expected = packet?.basis.savedLabelVersion ?? undefined
-  const proposals = result?.cuts.filter(cut => cut.outcome === 'SUGGEST') ?? []
   const descriptions = result ? [...result.shots.map(shotDescription), ...result.cuts.map(cutDescription)] : []
-  const stagedRanges = proposals.length ? proposals.filter((_, i) => !excludedCuts.has(i)).map(cutDescription) : descriptions
   const fields = <fieldset disabled={pending} className="space-y-2">
     <label>Editorial template <select aria-label="Editorial template" value={key(template)} onChange={event => {
       const next = plans.find(item => key(item) === event.target.value)
@@ -119,12 +138,48 @@ export function EditorialTemplatePanel({ pin, timeline, ...edit }: ConfirmedEdit
     <Button type="button" onClick={() => void plan(choices)}>Plan editorial template</Button>
   </fieldset>
 
+  const content = <>
+    <p>Plan changes to the saved revision. Only Confirm writes the Timeline.</p>
+    {fields}
+    {pending && <p role="status">Planning the pinned editorial template…</p>}
+    {error && <p role="alert">{error}</p>}
+    {result && <>
+      <p>Template {result.basis.templateId} · version {result.basis.templateVersion}
+        {result.basis.savedLabelVersion !== null && ' · Saved label-set version ' + result.basis.savedLabelVersion}</p>
+      {result.duration !== null && <p aria-label="Template duration">Planned {result.duration} s · Shortfall {result.shortfall} s</p>}
+      <ul aria-label="Reviewed role bindings">{result.roles.map(role => <li key={role.id}>
+        <label>Choose {role.id} shot <select aria-label={'Choose ' + role.id + ' shot'} value={role.selected ? timelineClipKey(role.selected.trackId, role.selected.clipId) : ''}
+          disabled={pending || !role.candidates.length} onChange={event => {
+            const next = role.candidates.find(c => timelineClipKey(c.trackId, c.clipId) === event.target.value)
+            if (next) void plan({ ...choices, [role.id]: { trackId: next.trackId, clipId: next.clipId } })
+          }}>
+          <option value="" disabled>Choose an eligible shot</option>
+          {role.candidates.map(c => <option key={timelineClipKey(c.trackId, c.clipId)} value={timelineClipKey(c.trackId, c.clipId)}>
+            {c.trackId} / {c.clipId} · [{c.sourceIn}, {c.sourceOut}) s
+          </option>)}
+        </select></label>
+      </li>)}</ul>
+      {result.issues.map((problem, i) => <p key={i} role="alert">{problem}</p>)}
+      {!!result.exclusions.length && <ul aria-label="Excluded sources">{result.exclusions.map((reason, i) => <li key={i}>{reason}</li>)}</ul>}
+      <ol aria-label="Template decisions">{descriptions.map((text, i) => <li key={i}>{text}</li>)}</ol>
+      <Button type="button" disabled={!operations.length || (reel && staged)} onClick={() => {
+        if (reel) setStaged(true)
+        else {
+          try {
+            onStageCuts(cutProposals(result))
+            setError(''); setStaged(true)
+          } catch (problem) { setError(problem instanceof Error ? problem.message : 'Could not stage the cut proposals.') }
+        }
+      }}>{reel && staged ? 'Template operations staged' : 'Stage template operations'}</Button>
+      {!reel && staged && <p role="status">Template transitions staged. Select, Preview and Confirm them in Edit suggestion batch.</p>}
+    </>}
+  </>
   return <section aria-label="Editorial templates" className="ff-nle-cut-detail">
     <Button type="button" aria-expanded={open} onClick={() => { retire(); setOpen(old => !old) }}>
       {open ? 'Close editorial templates' : 'Open editorial templates'}
     </Button>
-    {open && <ConfirmedClipEdit {...edit} edit="editorial template" inputIdentity={String(review?.visit ?? '')}
-      draft={packet ? () => ({ steps: [selectedOperations[0], ...selectedOperations.slice(1)], ranges: stagedRanges }) : null}
+    {open && (reel ? <ConfirmedClipEdit {...edit} edit="editorial template" inputIdentity={String(review?.visit ?? '')}
+      draft={packet ? () => ({ steps: [operations[0], ...operations.slice(1)], ranges: descriptions }) : null}
       expectedShotLabelVersion={expected} staleShotLabelMessage={stale}
       verifyBasis={expected === undefined ? undefined : async signal => {
         try { return (await projectShotLabels.load(pin, signal)).version === expected ? undefined : stale }
@@ -135,45 +190,7 @@ export function EditorialTemplatePanel({ pin, timeline, ...edit }: ConfirmedEdit
         && preview.steps.length === body.operations.length && preview.outcomes?.length === body.operations.length
         && preview.outcomes.every((outcome, i) => outcome.index === i && outcome.status === 'APPLIED')
         ? undefined : 'Server Preview does not cover the reviewed template operations.'}>
-      <p>Plan changes to the saved revision. Only Confirm writes the Timeline.</p>
-      {fields}
-      {pending && <p role="status">Planning the pinned editorial template…</p>}
-      {error && <p role="alert">{error}</p>}
-      {result && <>
-        <p>Template {result.basis.templateId} · version {result.basis.templateVersion}
-          {result.basis.savedLabelVersion !== null && ' · Saved label-set version ' + result.basis.savedLabelVersion}</p>
-        {result.duration !== null && <p aria-label="Template duration">Planned {result.duration} s · Shortfall {result.shortfall} s</p>}
-        <ul aria-label="Reviewed role bindings">{result.roles.map(role => <li key={role.id}>
-          <label>Choose {role.id} shot <select aria-label={'Choose ' + role.id + ' shot'} value={role.selected ? timelineClipKey(role.selected.trackId, role.selected.clipId) : ''}
-            disabled={pending || !role.candidates.length} onChange={event => {
-              const next = role.candidates.find(c => timelineClipKey(c.trackId, c.clipId) === event.target.value)
-              if (next) void plan({ ...choices, [role.id]: { trackId: next.trackId, clipId: next.clipId } })
-            }}>
-            <option value="" disabled>Choose an eligible shot</option>
-            {role.candidates.map(c => <option key={timelineClipKey(c.trackId, c.clipId)} value={timelineClipKey(c.trackId, c.clipId)}>
-              {c.trackId} / {c.clipId} · [{c.sourceIn}, {c.sourceOut}) s
-            </option>)}
-          </select></label>
-        </li>)}</ul>
-        {result.issues.map((problem, i) => <p key={i} role="alert">{problem}</p>)}
-        {!!result.exclusions.length && <ul aria-label="Excluded sources">{result.exclusions.map((reason, i) => <li key={i}>{reason}</li>)}</ul>}
-        <ol aria-label="Template decisions">{descriptions.map((text, i) => <li key={i}>{text}</li>)}</ol>
-        {!!proposals.length && <ul aria-label="Template transition selection">{proposals.map((proposal, i) => <li key={i}>
-          <label><input type="checkbox" checked={!excludedCuts.has(i)}
-            aria-label={'Include ' + proposal.from + ' → ' + proposal.to} onChange={event => {
-              setStaged(false)
-              setExcludedCuts(previous => {
-                const next = new Set(previous)
-                if (event.target.checked) next.delete(i)
-                else next.add(i)
-                return next
-              })
-            }} /> Include {proposal.from} → {proposal.to}</label>
-        </li>)}</ul>}
-        <Button type="button" disabled={staged || !selectedOperations.length} onClick={() => setStaged(true)}>
-          {staged ? 'Template operations staged' : 'Stage template operations'}
-        </Button>
-      </>}
-    </ConfirmedClipEdit>}
+      {content}
+    </ConfirmedClipEdit> : <fieldset disabled={edit.disabled || edit.access.blocked}>{content}</fieldset>)}
   </section>
 }

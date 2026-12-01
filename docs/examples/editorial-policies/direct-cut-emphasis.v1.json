@@ -1,0 +1,18 @@
+{
+  "id": "direct-cut-emphasis",
+  "version": 1,
+  "rules": [
+    {
+      "from": "INTERVIEW",
+      "to": "GARDEN_WIDE",
+      "code": "DIRECT_SCALE_CHANGE",
+      "reason": "Use a brief upward push to accent the change of scale.",
+      "transition": {
+        "definitionId": "video.vertical-push",
+        "duration": "1/4",
+        "direction": "UP",
+        "curve": "LINEAR"
+      }
+    }
+  ]
+}

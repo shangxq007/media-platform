@@ -941,6 +941,7 @@ export function NleWorkspace({
             pin={{ projectId: editingHead.projectId, baseRevisionId: editingHead.revisionId, baseContentHash: editingHead.contentHash }}
             timeline={verifiedSuggestionProjection.timeline}
             disabled={clipWriteLocked || state.phase.kind === 'Unavailable'}
+            onStageCuts={suggestionBatch.stageCutProposals}
             access={commandAccess('editorial template')} readback={() => loadHead('EDITORIAL_TEMPLATE_READBACK')}
             onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'editorial template')} />}
           {defaultBranch && !historyRevision && editingHead && <EditSuggestionBatch key={'batch:' + batchScope}

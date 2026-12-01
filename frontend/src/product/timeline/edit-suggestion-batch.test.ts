@@ -1,10 +1,11 @@
+import sample from '../../../../operation-module/src/main/resources/editorial-templates/garden-cuts.v1.json'
 import { defaultVocabulary } from './editorial-vocabulary'
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { CutFramePair } from '../../api/source-cut-candidates'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
-import { batchConflicts, batchPlan, incompletePreview, useEditSuggestionDraft } from './edit-suggestion-batch'
-import { generateCutSuggestions } from './cut-suggestion-generation'
+import { batchConflicts, batchPlan, incompletePreview, savedLabelVersions, useEditSuggestionDraft, type StagedCutProposal } from './edit-suggestion-batch'
+import { transitionPolicySchema, generateCutSuggestions } from './cut-suggestion-generation'
 import { projectTimeline } from './timeline-projection'
 
 const pin = { projectId: 'garden', baseRevisionId: 'revision', baseContentHash: 'hash' }
@@ -22,7 +23,7 @@ const report = generateCutSuggestions(pin, fixture, { schemaVersion: 'platform.s
   shots: edits.flatMap(trackId => [
     { trackId, clipId: trackId + '-out', label: 'INTERVIEW' },
     { trackId, clipId: trackId + '-in', label: 'GARDEN_WIDE' },
-  ]) })
+  ]) }, transitionPolicySchema.parse(sample.transitionPolicy))
 const clip = fixture.clips.find(row => row.clipId === 'first-in')!
 const pair: CutFramePair = {
   evidence: { pin: { projectId: 'garden', revisionId: 'revision', contentHash: 'hash',
@@ -109,6 +110,38 @@ describe('suggestion batch review', () => {
     expect(restaged.rightClipId).not.toBe(original.rightClipId)
     expect(result.current.included).toEqual([original.id, push.id])
     expect(result.current.version).toBe(reviewedVersion)
+  })
+
+  it('preserves split identity, batch order and selection when re-staging unchanged proposals', () => {
+    const { result } = setup()
+    const [first, second, split] = result.current.rows
+    const [left, right]: StagedCutProposal[] = report.suggestions.suggestions.map((suggestion, i) => ({
+      ...suggestion, evidenceSource: 'example · v1', savedLabelVersion: 1,
+      step: { definitionId: 'timeline.transition.cross-dissolve.create', target: { clipId: suggestion.outgoingClipId },
+        parameters: { duration: '1/2', transitionId: 'template-' + i, incomingClipId: suggestion.incomingClipId } },
+    }))
+    const read = new AbortController()
+    act(() => result.current.nudgeStarted(split.id, '25', read.signal))
+    act(() => result.current.nudgeFinished(split.id, '25', nextPair, undefined, read.signal))
+    act(() => result.current.include(split.id, true))
+    act(() => result.current.stageCutProposals([left, right]))
+    const [,, nudged, a, b] = result.current.rows
+    act(() => result.current.include(b.id, true))
+    const { version, included } = result.current
+    act(() => result.current.stageCutProposals([{ ...left }, { ...right }, { ...right }]))
+    expect(result.current.version).toBe(version)
+    expect(result.current.rows).toEqual([first, second, nudged, a, b])
+    expect(result.current.included).toEqual(included)
+    expect(batchPlan([nudged, b]).steps[0]).toMatchObject({ definitionId: 'timeline.clip.split',
+      parameters: { splitTimelineTime: '97/24', rightClipId: isSplit(split) ? split.rightClipId : null } })
+    expect(batchConflicts([a, first])).toEqual([{ rows: [a, first] }])
+    expect(batchConflicts([a, nudged])).toEqual([{ rows: [a, nudged], clip: 'first-in' }])
+    act(() => result.current.setTransitions(null))
+    expect(result.current.rows).toEqual([nudged, a, b])
+    expect(result.current.included).toEqual([split.id, b.id])
+    act(() => result.current.stageCutProposals([{ ...right, savedLabelVersion: 2 }]))
+    expect(result.current.included).toEqual([split.id])
+    expect(savedLabelVersions(result.current.rows)).toEqual(new Set([1, 2]))
   })
 
   it('keeps the original boundary reserved during a read and rejects an occupied destination at completion', () => {

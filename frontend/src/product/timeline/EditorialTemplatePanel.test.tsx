@@ -17,11 +17,13 @@ function result(input: planner.TemplatePlanInput, duration: string): planner.Edi
   }
 }
 function mount() {
-  render(<EditorialTemplatePanel pin={pin} timeline={timeline}
+  const onStageCuts = vi.fn()
+  render(<EditorialTemplatePanel pin={pin} timeline={timeline} onStageCuts={onStageCuts}
     head={{ projectId: pin.projectId, revisionId: pin.baseRevisionId, contentHash: pin.baseContentHash } as CanonicalHeadReference}
     tenant="tenant" disabled={false} readback={async () => undefined} onAccepted={vi.fn()}
     access={{ blocked: false, canStart: () => true, claim: () => true, release: vi.fn() }} />)
   fireEvent.click(screen.getByRole('button', { name: 'Open editorial templates' }))
+  return onStageCuts
 }
 afterEach(() => vi.restoreAllMocks())
 
@@ -52,4 +54,26 @@ it('retires a late plan when the same template is closed and opened again', asyn
   await act(async () => retire())
   await waitFor(() => expect(screen.queryByText('Planned 10/1 s · Shortfall 0 s')).toBeNull())
   expect(browser.mock.calls[0][2].aborted).toBe(true)
+})
+
+
+it('forwards checked-on-the-server cut proposals to the shared draft without opening a private confirmation', async () => {
+  const step = { definitionId: 'timeline.transition.cross-dissolve.create' as const, target: { clipId: 'a' },
+    parameters: { transitionId: 't', incomingClipId: 'b', duration: '1/2' } }
+  vi.spyOn(planner, 'planEditorialTemplate').mockImplementation(async (_pin, input) => ({
+    ...result(input, ''), duration: null, cuts: [{ from: 'INTERVIEW', to: 'GARDEN_WIDE', trackId: 'v',
+      outgoingClipId: 'a', incomingClipId: 'b', cutTime: '3/1', outcome: 'SUGGEST',
+      reason: 'A dissolve is proposed.', transition: { definitionId: 'video.cross-dissolve', duration: '1/2' } }],
+    operations: [step],
+  }))
+  const stage = mount()
+  fireEvent.change(screen.getByLabelText('Editorial template'), { target: { value: JSON.stringify(['garden-expo-cut-recap', 1]) } })
+  fireEvent.click(screen.getByRole('button', { name: 'Plan editorial template' }))
+  const button = await screen.findByRole('button', { name: 'Stage template operations' })
+  fireEvent.click(button)
+  fireEvent.click(button)
+  expect(stage).toHaveBeenCalledTimes(2)
+  expect(stage.mock.calls[1]).toEqual(stage.mock.calls[0])
+  expect(stage).toHaveBeenCalledWith([expect.objectContaining({ trackId: 'v', cutTime: '3/1', savedLabelVersion: 2, step })])
+  expect(screen.queryByRole('button', { name: 'Preview editorial template' })).toBeNull()
 })

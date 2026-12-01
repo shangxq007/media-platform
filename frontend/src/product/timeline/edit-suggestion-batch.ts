@@ -6,7 +6,7 @@ import type { CutDecision } from './cut-suggestion-generation'
 import type { CutSuggestion } from './cut-suggestions'
 import type { DecisionLabelInput } from './CutDecisionEvidence'
 import type { ProjectedClip, TimelineProjection } from './timeline-projection'
-import { planVideoTransitionBatch } from './transition-paste-plan'
+import { planVideoTransitionBatch, type TransitionCutBinding, type VideoTransitionRecipe } from './transition-paste-plan'
 import { splitDraft } from './split-suggestion'
 
 export interface GeneratedBatchCuts {
@@ -27,6 +27,20 @@ interface TransitionRow {
   issue?: string
 }
 
+export interface StagedCutProposal extends TransitionCutBinding {
+  transition: VideoTransitionRecipe
+  reason: string
+  evidenceSource: string
+  savedLabelVersion: number | null
+  step: SemanticStep
+}
+
+interface ProposedCutRow {
+  kind: 'proposed-cut'
+  id: string
+  proposal: StagedCutProposal
+}
+
 interface SplitRow {
   kind: 'split'
   id: string
@@ -44,11 +58,11 @@ function sameSplitTarget(left: CutFramePair, right: CutFramePair) {
     && a.trackId === b.trackId && a.clipId === b.clipId
 }
 
-function holdsBoundary(row: TransitionRow | SplitRow, pair: CutFramePair) {
+function holdsBoundary(row: EditSuggestion, pair: CutFramePair) {
   return row.kind === 'split' && sameSplitTarget(row.pair, pair) && row.pair.boundaryPts === pair.boundaryPts
 }
 
-export type EditSuggestion = TransitionRow | SplitRow
+export type EditSuggestion = TransitionRow | ProposedCutRow | SplitRow
 
 type Visit = { scope: string }
 interface Draft {
@@ -76,6 +90,9 @@ function prepareTransitions(report: GeneratedBatchCuts | null): TransitionRow[] 
   }) ?? []
 }
 
+const cutKey = ({ trackId, outgoingClipId, incomingClipId, cutTime }: TransitionCutBinding) =>
+  JSON.stringify([trackId, outgoingClipId, incomingClipId, cutTime])
+
 export function useEditSuggestionDraft(scope: string) {
   const visit = useMemo(() => ({ scope }), [scope])
   const active = useRef(visit)
@@ -91,11 +108,29 @@ export function useEditSuggestionDraft(scope: string) {
     setTransitions(report: GeneratedBatchCuts | null) {
       const rows = prepareTransitions(report)
       update(old => {
-        const retained = old.rows.filter(row => row.kind === 'split')
+        const retained = old.rows.filter(row => row.kind !== 'transition')
         if (!rows.length && retained.length === old.rows.length) return old
         const ids = new Set(retained.map(row => row.id))
         return { ...old, rows: [...rows.filter(row => !ids.has(row.id)), ...retained],
           included: old.included.filter(id => ids.has(id)), version: old.version + 1 }
+      })
+    },
+    stageCutProposals(proposals: readonly StagedCutProposal[]) {
+      update(old => {
+        const staged = Array.from(new Map(proposals.map(proposal => ['proposed-cut/' + cutKey(proposal), proposal])).entries())
+        const changed = new Set<string>()
+        const ids = new Set(old.rows.map(row => row.id))
+        const rows = old.rows.map(row => {
+          if (row.kind !== 'proposed-cut') return row
+          const proposal = staged.find(([id]) => id === row.id)?.[1]
+          if (!proposal || JSON.stringify(row.proposal) === JSON.stringify(proposal)) return row
+          changed.add(row.id)
+          return { ...row, proposal }
+        })
+        const added = staged.filter(([id]) => !ids.has(id))
+        if (!changed.size && !added.length) return old
+        for (const [id, proposal] of added) rows.push({ id, kind: 'proposed-cut', proposal })
+        return { ...old, rows, included: old.included.filter(id => !changed.has(id)), version: old.version + 1 }
       })
     },
     stageSplit(clip: ProjectedClip, pair: CutFramePair) {
@@ -147,19 +182,35 @@ export type EditSuggestionDraft = ReturnType<typeof useEditSuggestionDraft>
 
 export function rowTitle(row: EditSuggestion) {
   if (row.kind === 'split') return 'Split · ' + row.clip.trackId + ' · ' + row.clip.clipId + ' at ' + row.pair.splitTimelineTime + ' s'
-  const s = row.suggestion
+  const s = row.kind === 'transition' ? row.suggestion : row.proposal
   return 'Transition · ' + s.trackId + ' · ' + s.outgoingClipId + ' → ' + s.incomingClipId + ' at ' + s.cutTime + ' s'
 }
 
+function cutTarget(row: TransitionRow | ProposedCutRow) {
+  return row.kind === 'transition' ? row.suggestion : row.proposal
+}
+
 function targets(row: EditSuggestion) {
-  return row.kind === 'split' ? [row.clip.clipId] : [row.suggestion.outgoingClipId, row.suggestion.incomingClipId]
+  if (row.kind === 'split') return [row.clip.clipId]
+  const cut = cutTarget(row)
+  return [cut.outgoingClipId, cut.incomingClipId]
 }
 
 export function batchConflicts(rows: readonly EditSuggestion[]) {
-  return rows.flatMap((row, offset) => rows.slice(offset + 1).flatMap(other => {
-    if (row.kind !== 'split' && other.kind !== 'split') return []
+  return rows.flatMap((row, offset) => rows.slice(offset + 1).flatMap<{ rows: [EditSuggestion, EditSuggestion]; clip?: string }>(other => {
+    if (row.kind !== 'split' && other.kind !== 'split') {
+      return cutKey(cutTarget(row)) === cutKey(cutTarget(other)) ? [{ rows: [row, other] }] : []
+    }
     const shared = targets(row).find(clip => targets(other).includes(clip))
     return shared ? [{ rows: [row, other], clip: shared }] : []
+  }))
+}
+
+export function savedLabelVersions(rows: readonly EditSuggestion[]) {
+  return new Set(rows.flatMap(row => {
+    if (row.kind === 'proposed-cut' && row.proposal.savedLabelVersion !== null) return [row.proposal.savedLabelVersion]
+    if (row.kind === 'transition' && row.labelInput.kind === 'saved') return [row.labelInput.version]
+    return []
   }))
 }
 
@@ -174,11 +225,11 @@ export function batchPlan(rows: readonly EditSuggestion[]) {
       owners.push(row)
       ranges.push(steps.length + '. ' + rowTitle(row) + ' · right clip ' + row.rightClipId, ...draft.ranges)
     } else {
-      const recipe = row.suggestion.transition
+      const recipe = cutTarget(row).transition
       const parameters = [recipe.definitionId, 'duration ' + recipe.duration + ' s',
         'direction' in recipe && 'direction ' + recipe.direction,
         'curve' in recipe && 'curve ' + recipe.curve].filter(Boolean).join(' · ')
-      for (const step of row.steps) {
+      for (const step of row.kind === 'transition' ? row.steps : [row.proposal.step]) {
         steps.push(step)
         owners.push(row)
         const identity = 'parameters' in step && step.parameters && 'transitionId' in step.parameters

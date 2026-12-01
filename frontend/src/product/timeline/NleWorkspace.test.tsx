@@ -1,3 +1,4 @@
+import sample from '../../../../operation-module/src/main/resources/editorial-templates/garden-cuts.v1.json'
 import { defaultVocabulary } from './editorial-vocabulary'
 import { createHash } from 'node:crypto'
 import * as snapshotIntegrity from './snapshot-integrity'
@@ -1044,7 +1045,14 @@ describe('N51 generation from a saved timeline', () => {
     await ui.findByRole('button', { name: /upper-out to upper-in at 7/ })
     fireEvent.click(ui.getByRole('button', { name: 'Review cut suggestions' }))
     const review = within(ui.getByRole('region', { name: 'Cut suggestion review' }))
-    const generate = () => fireEvent.click(review.getByRole('button', { name: 'Generate cut suggestions' }))
+    const usePolicy = () => {
+      fireEvent.change(review.getByLabelText('Transition policy JSON'), { target: { value: JSON.stringify(sample.transitionPolicy) } })
+      fireEvent.click(review.getByRole('button', { name: 'Use transition policy' }))
+    }
+    const generate = () => {
+      usePolicy()
+      fireEvent.click(review.getByRole('button', { name: 'Generate cut suggestions' }))
+    }
     const pick = (data: unknown, text = () => Promise.resolve(JSON.stringify(data))) => {
       const f = new File([JSON.stringify(data)], 'observations.json', { type: 'application/json' })
       Object.defineProperty(f, 'text', { value: text })
@@ -1179,6 +1187,10 @@ describe('N52 author verified shot labels', () => {
     await ui.findByRole('button', { name: /upper-out to upper-in at 7/ })
     fireEvent.click(ui.getByRole('button', { name: 'Review cut suggestions' }))
     const review = within(ui.getByRole('region', { name: 'Cut suggestion review' }))
+    const usePolicy = () => {
+      fireEvent.change(review.getByLabelText('Transition policy JSON'), { target: { value: JSON.stringify(sample.transitionPolicy) } })
+      fireEvent.click(review.getByRole('button', { name: 'Use transition policy' }))
+    }
     const draft = within(await review.findByRole('region', { name: 'Shot label draft' }))
     const choose = (trackId: string, clipId: string) => fireEvent.change(draft.getByRole('combobox', { name: 'Shot label clip' }),
       { target: { value: JSON.stringify([trackId, clipId]) } })
@@ -1187,7 +1199,10 @@ describe('N52 author verified shot labels', () => {
       choose(track, clip)
       fireEvent.change(label(), { target: { value: next } })
     }
-    const generate = () => fireEvent.click(review.getByRole('button', { name: 'Generate cut suggestions' }))
+    const generate = () => {
+      usePolicy()
+      fireEvent.click(review.getByRole('button', { name: 'Generate cut suggestions' }))
+    }
     const chapter = () => {
       fireEvent.change(review.getByRole('combobox', { name: /^Suggestion$/ }),
         { target: { value: 'cut/track-1/clip-1/clip-2' } })

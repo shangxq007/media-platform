@@ -184,7 +184,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
   }
 
   function showSuggestions(base: NonNullable<typeof pin>, snapshot: TimelineProjection, current: ReadonlyMap<string, ShotLabel>,
-    labelInput: DecisionLabelInput, inputVocabulary = vocabulary, inputPolicy = policy) {
+    labelInput: DecisionLabelInput, inputVocabulary: typeof vocabulary, inputPolicy: TransitionPolicy | undefined) {
     const result = generateCutSuggestions(base, snapshot, shotLabelsPacket(base, snapshot, current, inputVocabulary), inputPolicy)
     setGenerated({ timeline: snapshot, result, labelInput })
     onBatchCuts?.({
@@ -227,7 +227,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     const labelInput: DecisionLabelInput = scopedDraft?.importedAtVersion === (persistence.version ?? 0)
       ? { kind: 'imported' }
       : !hasDraft && persistence.version ? { kind: 'saved', version: persistence.version } : { kind: 'draft' }
-    try { showSuggestions(pin, timeline, labels, labelInput) }
+    try { showSuggestions(pin, timeline, labels, labelInput, vocabulary, policy) }
     catch (error) { setIssue(error instanceof Error ? error.message : 'Could not generate suggestions.') }
   }
 
@@ -258,13 +258,17 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
             } catch { setIssue('The vocabulary definition is invalid.') }
           }}>Use vocabulary</Button>
         {labels.size > 0 && <p>Finish the current label draft or import a complete pinned label document to replace its vocabulary.</p>}
-        <label>Transition policy JSON <textarea rows={3} value={policyInput}
+        <label>Transition policy JSON <textarea aria-label="Transition policy JSON" rows={3} value={policyInput}
           onChange={event => setPolicyInput(event.target.value)} /></label>
         <Button type="button" disabled={disabled || persistence.draftLocked} onClick={() => {
           reset()
           try { setPolicy(policyInput.trim() ? transitionPolicySchema.parse(JSON.parse(policyInput)) : undefined) }
           catch { setIssue('The transition policy is invalid.') }
         }}>Use transition policy</Button>
+        <Button type="button" disabled={disabled || persistence.draftLocked || !policy} onClick={() => {
+          reset(); setPolicy(undefined); setPolicyInput('')
+        }}>Clear transition policy</Button>
+        <p role="status">{policy ? 'Transition policy ' + policy.id + ' · version ' + policy.version : 'No transition policy selected.'}</p>
       </details>}
       <p>Author shot labels or import a {SHOT_LABELS_SCHEMA} file for the current saved revision.</p>
       {pin && timeline && <ShotLabelEditor key={draftScope} pin={pin} timeline={timeline} labels={labels} vocabulary={vocabulary} disabled={disabled} readOnly={historical || persistence.draftLocked}
@@ -332,6 +336,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
       <Button type="button" disabled={disabled || !input.trim()} onClick={load}>Load suggestions</Button>
       {visibleResult && <section aria-label="Generated cut decisions">
         <h3>Generated cut decisions</h3>
+        {!visibleResult.report.policy && <p>No transition policy selected. No transitions were proposed.</p>}
         {visibleResult.report.decisions.length === 0 && <p>No eligible video cuts in the saved revision.</p>}
         <ol className="space-y-2">
           {visibleResult.report.decisions.map(row => <li key={decisionKey(row)} className="ff-nle-cut-detail">

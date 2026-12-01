@@ -6,8 +6,9 @@ import { CutDecisionEvidence } from './CutDecisionEvidence'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import { SplitFrameEvidence } from './IntraClipCutReview'
 import { assertSplitEvidence, splitDetails } from './split-suggestion'
-import { batchConflicts, batchPlan, incompletePreview, rowTitle, type EditSuggestion, type EditSuggestionDraft } from './edit-suggestion-batch'
+import { batchConflicts, batchPlan, incompletePreview, rowTitle, savedLabelVersions, type EditSuggestion, type EditSuggestionDraft } from './edit-suggestion-batch'
 
+const staleLabels = 'Saved shot labels changed. Regenerate or re-plan the affected proposals and Preview again.'
 const stale = 'This Preview is stale. Reload HEAD and preview the current revision.'
 type Split = Extract<EditSuggestion, { kind: 'split' }>
 
@@ -29,6 +30,7 @@ export function EditSuggestionBatch({ review, ...edit }: ConfirmedEditProps & { 
   const selected = review.included.flatMap(id => review.rows.find(row => row.id === id) ?? [])
   const inspected = review.rows.find(row => row.id === inspecting)
   const conflicts = batchConflicts(selected)
+  const versions = savedLabelVersions(selected)
   const problem = selected.find(row => row.kind === 'transition' && row.issue)
   const pending = selected.some(row => row.kind === 'split' && row.pendingNudge !== undefined)
   const plan = batchPlan(selected)
@@ -54,7 +56,8 @@ export function EditSuggestionBatch({ review, ...edit }: ConfirmedEditProps & { 
   }
 
   function previewFailure(error: unknown) {
-    const response = (error as { response?: { status: number; data?: { detail?: string; stepIndex?: number } } } | null)?.response
+    const response = (error as { response?: { status: number; data?: { detail?: string; stepIndex?: number; errorCode?: string } } } | null)?.response
+    if (response?.status === 409 && response.data?.errorCode === 'SHOT_LABEL_VERSION_CHANGED') return staleLabels
     if (response?.status === 409 || response?.status === 412) return stale
     const index = response?.data?.stepIndex
     const owner = typeof index === 'number' && plan.owners[index]
@@ -62,18 +65,19 @@ export function EditSuggestionBatch({ review, ...edit }: ConfirmedEditProps & { 
     if (response?.status === 422) return 'The selected batch could not be previewed. ' + (response.data?.detail ?? 'Revise the selection.')
   }
 
-  const canPreview = !!first && !pending && !problem && !conflicts.length
+  const canPreview = !!first && !pending && !problem && !conflicts.length && versions.size <= 1
   return <section aria-label="Edit suggestion batch">
     <ConfirmedClipEdit {...edit} edit="suggestion batch" inputIdentity={String(review.version)}
       draft={canPreview ? () => ({ steps: [first, ...rest] as [SemanticStep, ...SemanticStep[]], ranges: plan.ranges }) : null}
       validatePreview={(body, result) => incompletePreview(body, result, plan.owners)}
-      previewFailure={previewFailure} staleMessage={stale}>
+      previewFailure={previewFailure} staleMessage={stale} staleShotLabelMessage={staleLabels}
+      expectedShotLabelVersion={versions.values().next().value}>
       <p>Inspect the evidence, then include only the suggestions you want to preview together.</p>
-      {!review.rows.length && <p>Generate cut suggestions or review a detected split in this batch.</p>}
+      {!review.rows.length && <p>Generate cut suggestions, stage template transitions, or review a split in this batch.</p>}
       <p>{selected.length ? selected.length + ' suggestions included.' : 'No suggestions included.'}</p>
       <ul className="space-y-2">
         {review.rows.map(row => <li key={row.id} className="ff-nle-cut-detail">
-          <p>{rowTitle(row)}</p>
+          <p>{rowTitle(row)}{row.kind === 'proposed-cut' && ' · ' + row.proposal.evidenceSource}</p>
           <Button type="button" aria-pressed={inspecting === row.id} aria-label={'Inspect ' + rowTitle(row)}
             onClick={() => setInspecting(previous => previous === row.id ? '' : row.id)}>Inspect evidence</Button>
           <label><input type="checkbox" aria-label={'Include ' + rowTitle(row)}
@@ -84,12 +88,20 @@ export function EditSuggestionBatch({ review, ...edit }: ConfirmedEditProps & { 
       </ul>
       {!!conflicts.length && <ul aria-label="Suggestion conflicts">
         {conflicts.map(({ rows: [a, b], clip }) => <li key={JSON.stringify([a.id, b.id])} role="alert">
-          {rowTitle(a)} conflicts with {rowTitle(b)}. Both need clip {clip}. Exclude one before previewing.
+          {rowTitle(a)} conflicts with {rowTitle(b)}. {clip ? 'Both need clip ' + clip + '.' : 'Both propose a transition at the same cut.'} Exclude one before previewing.
         </li>)}
       </ul>}
+      {versions.size > 1 && <p role="alert">The selected suggestions use different saved shot label versions. Re-plan them against one version.</p>}
       {pending && <p role="status">Waiting for the adjusted split evidence.</p>}
       {inspected?.kind === 'transition' && <CutDecisionEvidence key={inspected.id} decision={inspected.decision}
         pin={inspected.suggestion} timeline={inspected.timeline} labels={inspected.labelInput} />}
+      {inspected?.kind === 'proposed-cut' && <section aria-label="Staged transition evidence">
+        <h4>{rowTitle(inspected)}</h4>
+        <p>{inspected.proposal.evidenceSource}</p>
+        <p>{inspected.proposal.savedLabelVersion === null ? 'Explicit clip bindings' : 'Saved shot labels · version ' + inspected.proposal.savedLabelVersion}</p>
+        <p>{inspected.proposal.transition.definitionId} · {inspected.proposal.transition.duration} s</p>
+        <p>{inspected.proposal.reason}</p>
+      </section>}
       {inspected?.kind === 'split' && <section aria-label="Batch split evidence" key={inspected.id}>
         <h4>{rowTitle(inspected)}</h4>
         {!inspected.pendingNudge && <SplitFrameEvidence pair={inspected.pair} clip={inspected.clip} />}

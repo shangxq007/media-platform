@@ -1,3 +1,4 @@
+import sample from '../../../../operation-module/src/main/resources/editorial-templates/garden-cuts.v1.json'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { projectShotLabels } from '../../api/project-shot-labels'
@@ -6,7 +7,7 @@ import { contentHash, projectId, revisionId } from './types'
 import { shotLabelKey, shotLabelsPacket, type ShotLabel } from './shot-labels'
 import { projectSnapshotJson, type TimelineProjection } from './timeline-projection'
 import * as frames from '../../api/shot-representative-frame'
-import { generateCutSuggestions } from './cut-suggestion-generation'
+import { transitionPolicySchema, generateCutSuggestions } from './cut-suggestion-generation'
 
 vi.mock('../../api/shot-representative-frame', () => ({
   readShotRepresentativeFrame: () => new Promise(() => {}),
@@ -26,7 +27,7 @@ const timeline = projectSnapshotJson(JSON.stringify({
 const head = { projectId: projectId('project'), revisionId: revisionId('r1'), contentHash: contentHash('A'.repeat(43) + '=') }
 const pin = { projectId: head.projectId, baseRevisionId: head.revisionId, baseContentHash: head.contentHash }
 
-function openPanel(snapshot = timeline, saved = new Map<string, ShotLabel>([[key('interview'), 'INTERVIEW'], [key('inset'), 'OTHER']])) {
+function openPanel(snapshot = timeline, saved = new Map<string, ShotLabel>([[key('interview'), 'INTERVIEW'], [key('inset'), 'OTHER']]), explicitPolicy = true) {
   vi.spyOn(projectShotLabels, 'sources').mockResolvedValue([])
   vi.spyOn(projectShotLabels, 'load').mockResolvedValue({ version: 1, document: shotLabelsPacket(pin, snapshot, saved) })
   const onClear = vi.fn()
@@ -34,6 +35,10 @@ function openPanel(snapshot = timeline, saved = new Map<string, ShotLabel>([[key
   render(<CutSuggestionReview head={head} timeline={snapshot} disabled={false} snapshotRejected={false}
     onReloadSnapshot={vi.fn()} onLocate={onLocate} onClear={onClear} />)
   fireEvent.click(button('Review cut suggestions'))
+  if (explicitPolicy) {
+    fireEvent.change(screen.getByLabelText('Transition policy JSON'), { target: { value: JSON.stringify(sample.transitionPolicy) } })
+    fireEvent.click(button('Use transition policy'))
+  }
   return { onClear, onLocate }
 }
 
@@ -201,11 +206,31 @@ it('clears prior evidence for a standalone packet even when the imported suggest
   fireEvent.click(button(mainDecision))
   expect(evidencePanel().getByText('Saved shot labels · version 1')).toBeTruthy()
 
-  const { suggestions } = generateCutSuggestions(pin, timeline, shotLabelsPacket(pin, timeline, withChapter()))
+  const { suggestions } = generateCutSuggestions(pin, timeline, shotLabelsPacket(pin, timeline, withChapter()), transitionPolicySchema.parse(sample.transitionPolicy))
   fireEvent.change(screen.getByLabelText('Cut suggestions JSON'), { target: { value: JSON.stringify(suggestions) } })
   fireEvent.click(button('Load suggestions'))
   chooseSuggestion('cut/video/garden/inset')
   expect(screen.queryByRole('region', { name: 'Cut decision evidence' })).toBeNull()
   fireEvent.click(button('Locate cut'))
   expect(onLocate).toHaveBeenLastCalledWith(suggestions.suggestions[1])
+})
+
+
+it('only proposes transitions after an explicit policy and returns to empty suggestions after clearing', async () => {
+  openPanel(timeline, labeled(), false)
+  fireEvent.click(button('Load saved shot labels'))
+  await screen.findByText('Loaded saved shot labels.')
+  const generate = () => fireEvent.click(button('Generate cut suggestions'))
+  generate()
+  expect(screen.getByText('No transition policy selected. No transitions were proposed.')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Locate cut' })).toBeNull()
+  fireEvent.change(screen.getByLabelText('Transition policy JSON'), { target: { value: JSON.stringify(sample.transitionPolicy) } })
+  fireEvent.click(button('Use transition policy'))
+  generate()
+  expect(screen.getByRole('button', { name: 'Locate cut' })).toBeTruthy()
+  fireEvent.click(button('Clear transition policy'))
+  expect(screen.queryByRole('region', { name: 'Generated cut decisions' })).toBeNull()
+  generate()
+  expect(screen.getByText('No transition policy selected. No transitions were proposed.')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Locate cut' })).toBeNull()
 })
