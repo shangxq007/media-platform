@@ -53,12 +53,6 @@ public final class GardenExpoRoughCutPlanner {
                        String duration, String shortfall, List<String> unresolved, boolean stageable,
                        List<String> replaceClipIds, List<String> exclusions) {}
 
-    public record PreflightRequest(String baseContentHash, String trackId, String clipId, Label role,
-                                   String sourceIn, String sourceOut) {}
-    public record Preflight(String projectId, String baseRevisionId, String baseContentHash, String trackId, String clipId,
-                            Label role, TimelineSourcePreflight.Range savedRange, TimelineSourcePreflight.Range requestedRange, String videoStreamId, String audioStreamId,
-                            boolean eligible, TimelineSourcePreflight.SourceIssue issue, List<TimelineSourcePreflight.Range> usableIntervals) {}
-
     record Source(Label label, Candidate candidate, MediaTime sourceIn, MediaTime duration) {}
 
     public Plan plan(String tenant, String project, String revision, Request request) {
@@ -112,18 +106,6 @@ public final class GardenExpoRoughCutPlanner {
                 && document.getAutomations().isEmpty()
                 && document.getTracks().stream().flatMap(track -> track.clips().stream())
                         .allMatch(clip -> clip.getEffects().isEmpty() && VideoTransform.IDENTITY.equals(clip.getTransform()));
-    }
-
-    public Preflight preflight(String tenant, String project, String revision, PreflightRequest request) {
-        if (request == null || request.role() == null || !ROLES.contains(request.role())) {
-            throw new IllegalArgumentException("A supported rough-cut role is required.");
-        }
-        var result = inspection.preflight(tenant, project, revision, new TimelineSourcePreflight.PreflightRequest(
-                request.baseContentHash(), request.trackId(), request.clipId(), requirement(request.role()),
-                request.sourceIn(), request.sourceOut()));
-        return new Preflight(result.projectId(), result.baseRevisionId(), result.baseContentHash(), result.trackId(),
-                result.clipId(), request.role(), result.savedRange(), result.requestedRange(), result.videoStreamId(),
-                result.audioStreamId(), result.eligible(), result.issue(), result.usableIntervals());
     }
 
     private static TimelineSourcePreflight.MediaRequirement requirement(Label role) {

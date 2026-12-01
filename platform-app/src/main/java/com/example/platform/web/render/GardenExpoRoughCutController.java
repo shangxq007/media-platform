@@ -28,14 +28,6 @@ public final class GardenExpoRoughCutController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(planner.plan(tenant, projectId, revisionId, request));
     }
 
-    @PostMapping("/preflight")
-    public ResponseEntity<GardenExpoRoughCutPlanner.Preflight> preflight(@PathVariable String projectId,
-            @PathVariable String revisionId, @RequestBody GardenExpoRoughCutPlanner.PreflightRequest request) {
-        String tenant = TenantContext.get();
-        authorization.requireRead(tenant, projectId);
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(planner.preflight(tenant, projectId, revisionId, request));
-    }
-
     @ExceptionHandler(BatchException.class)
     public ProblemDetail pinnedRevision(BatchException failure) {
         HttpStatus status = switch (failure.code()) {
