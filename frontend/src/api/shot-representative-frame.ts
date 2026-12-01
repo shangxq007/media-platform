@@ -35,9 +35,11 @@ export type ShotModelObservation = z.infer<typeof observation>
 const shotPath = (pin: ShotLabelsPin) => '/render/projects/' + encodeURIComponent(pin.projectId)
   + '/timeline/revisions/' + encodeURIComponent(pin.baseRevisionId) + '/shot-frame'
 
-export async function suggestForFrame(pin: ShotLabelsPin, shown: FrameEvidence, requestId: string, signal: AbortSignal) {
+export async function suggestForFrame(pin: ShotLabelsPin, shown: FrameEvidence, verifiedPngSha256: string,
+  requestId: string, signal: AbortSignal) {
+  if (verifiedPngSha256 !== shown.pngSha256) throw new Error('Displayed PNG does not match frame evidence')
   const result = observation.parse(await sessionBoundRequest(config => versionlessApi.post(shotPath(pin) + '/suggestion',
-    { requestId, pngSha256: shown.pngSha256 }, { ...config,
+    { requestId, pngSha256: verifiedPngSha256 }, { ...config,
       params: { contentHash: pin.baseContentHash, trackId: shown.trackId, clipId: shown.clipId },
     }), signal))
   if (result.requestId !== requestId || JSON.stringify(result.evidence) !== JSON.stringify(shown)) {

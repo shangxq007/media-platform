@@ -50,8 +50,11 @@ export function ShotLabelEditor({ pin, timeline, labels, disabled, readOnly = fa
 }
 
 type Read = { frame: ShotRepresentativeFrame } | { error: string } | null
+type Verification = { status: 'verifying' } | { status: 'verified'; pngSha256: string } | null
 
-function ShotFrameInspection({ pin, trackId, clipId, start, end, editable, onApply }: {
+const FRAME_MISMATCH = 'The displayed frame does not match the saved frame evidence. Retry frame to read it again.'
+
+type Inspection = {
   pin: ShotLabelsPin
   trackId: string
   clipId: string
@@ -59,58 +62,105 @@ function ShotFrameInspection({ pin, trackId, clipId, start, end, editable, onApp
   end: Rational
   editable: boolean
   onApply: (label: ShotLabel) => void
-}) {
-  const { projectId, baseRevisionId, baseContentHash } = pin
+}
+
+function ShotFrameInspection(props: Inspection) {
+  const { pin, trackId, clipId, start, end } = props
   const [attempt, setAttempt] = useState(0)
+  // A return to the same clip or a retry is a new read, even if the bytes agree.
+  const readKey = JSON.stringify([pin.projectId, pin.baseRevisionId, pin.baseContentHash,
+    trackId, clipId, formatRational(start), formatRational(end), attempt])
+  return <ShotFrameRead key={readKey} {...props} onRetry={() => setAttempt(value => value + 1)} />
+}
+
+async function hashPng(base64: string): Promise<string> {
+  const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0))
+  const hash = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+function ShotFrameRead({ pin, trackId, clipId, start, end, editable, onApply, onRetry }: Inspection & { onRetry: () => void }) {
+  const { projectId, baseRevisionId, baseContentHash } = pin
   const [result, setResult] = useState<Read>(null)
-  const [displayed, setDisplayed] = useState(false)
+  const [verification, setVerification] = useState<Verification>(null)
+  const verifying = useRef<AbortController | null>(null)
 
   useLayoutEffect(() => {
     const read = new AbortController()
-    setResult(null)
-    setDisplayed(false)
     void readShotRepresentativeFrame({ projectId, baseRevisionId, baseContentHash }, trackId, clipId, read.signal)
       .then(frame => { if (!read.signal.aborted) setResult({ frame }) })
       .catch(error => { if (!read.signal.aborted) setResult({ error: shotFrameFailure(error) }) })
-    // Each keyed visit has its own controller. Even a late completion for the
-    // same clip on an A → B → A round trip belongs to the retired visit.
-    return () => read.abort()
-  }, [projectId, baseRevisionId, baseContentHash, trackId, clipId, attempt])
+    return () => {
+      read.abort()
+      verifying.current?.abort()
+      verifying.current = null
+    }
+  }, [projectId, baseRevisionId, baseContentHash, trackId, clipId])
+
+  function fail(reason: string) {
+    verifying.current?.abort()
+    verifying.current = null
+    setVerification(null)
+    setResult({ error: reason })
+  }
+
+  function verifyImage(image: HTMLImageElement, src: string, frame: ShotRepresentativeFrame) {
+    const evidence = frame.evidence
+    const isDisplayedSource = () => image.currentSrc === src && image.getAttribute('src') === src
+    if (!isDisplayedSource() || !evidence || evidence.projectId !== projectId || evidence.revisionId !== baseRevisionId
+      || evidence.contentHash !== baseContentHash || evidence.trackId !== trackId || evidence.clipId !== clipId
+      || evidence.sourceStart !== formatRational(start) || evidence.sourceEnd !== formatRational(end)
+      || evidence.presentationTimestamp !== frame.presentationTimestamp
+      || evidence.requestedSampleTime !== frame.requestedSampleTime) {
+      fail(FRAME_MISMATCH)
+      return
+    }
+
+    verifying.current?.abort()
+    const check = new AbortController()
+    verifying.current = check
+    setVerification({ status: 'verifying' })
+    void hashPng(frame.png).then(pngSha256 => {
+      if (check.signal.aborted) return
+      if (pngSha256 !== evidence.pngSha256 || !isDisplayedSource()) {
+        fail(FRAME_MISMATCH)
+        return
+      }
+      setVerification({ status: 'verified', pngSha256 })
+    }, () => {
+      if (!check.signal.aborted) fail(FRAME_MISMATCH)
+    })
+  }
 
   const frame = result && 'frame' in result ? result.frame : null
   const error = result && 'error' in result ? result.error : null
+  const src = frame ? 'data:image/png;base64,' + frame.png : null
+  const verified = verification?.status === 'verified' ? verification : null
   return <section aria-label="Representative source frame">
     <h4>Representative source frame</h4>
     <dl>
       <dt>Track</dt><dd>{trackId}</dd>
       <dt>Clip</dt><dd>{clipId}</dd>
       <dt>Source interval</dt><dd>[{formatRational(start)}, {formatRational(end)}) s</dd>
-      {frame && displayed && <>
+      {frame && verified && <>
         <dt>Requested sample time</dt><dd>{frame.requestedSampleTime} s</dd>
         <dt>Displayed frame presentation timestamp</dt><dd>{frame.presentationTimestamp} s</dd>
       </>}
     </dl>
-    {!displayed && !error && <p role="status">Loading representative frame…</p>}
-    {frame && <img src={'data:image/png;base64,' + frame.png} alt={'Representative source frame for ' + clipId}
-      onLoad={() => setDisplayed(true)} onError={() => {
-        setDisplayed(false)
-        setResult({ error: 'The representative image could not be displayed.' })
-      }} />}
-    {frame?.evidence && displayed && frame.evidence.projectId === projectId && frame.evidence.revisionId === baseRevisionId
-      && frame.evidence.contentHash === baseContentHash && frame.evidence.trackId === trackId && frame.evidence.clipId === clipId
-      && frame.evidence.sourceStart === formatRational(start) && frame.evidence.sourceEnd === formatRational(end)
-      && frame.evidence.presentationTimestamp === frame.presentationTimestamp
-      && frame.evidence.requestedSampleTime === frame.requestedSampleTime
-      && <ModelSuggestion key={attempt + ':' + frame.evidence.pngSha256} pin={pin} evidence={frame.evidence}
-        editable={editable} onApply={onApply} />}
-    {error && <><p role="alert">{error}</p><Button type="button" onClick={() => setAttempt(value => value + 1)}>Retry frame</Button></>}
+    {!verified && !error && <p role="status">{verification ? 'Verifying representative frame…' : 'Loading representative frame…'}</p>}
+    {frame && src && <img src={src} alt={'Representative source frame for ' + clipId}
+      onLoad={event => verifyImage(event.currentTarget, src, frame)}
+      onError={() => fail('The representative image could not be displayed.')} />}
+    {frame?.evidence && verified && <ModelSuggestion pin={pin} evidence={frame.evidence}
+      verifiedPngSha256={verified.pngSha256} editable={editable} onApply={onApply} />}
+    {error && <><p role="alert">{error}</p><Button type="button" onClick={onRetry}>Retry frame</Button></>}
   </section>
 }
 
-
-function ModelSuggestion({ pin, evidence, editable, onApply }: {
+function ModelSuggestion({ pin, evidence, verifiedPngSha256, editable, onApply }: {
   pin: ShotLabelsPin
   evidence: NonNullable<ShotRepresentativeFrame['evidence']>
+  verifiedPngSha256: string
   editable: boolean
   onApply: (label: ShotLabel) => void
 }) {
@@ -142,7 +192,7 @@ function ModelSuggestion({ pin, evidence, editable, onApply }: {
     active.current = request
     setPending(true); setError(''); setReview(null); setChoice(''); setStatus('')
     try {
-      const result = await suggestForFrame(pin, evidence, crypto.randomUUID(), request.signal)
+      const result = await suggestForFrame(pin, evidence, verifiedPngSha256, crypto.randomUUID(), request.signal)
       if (active.current === request && !request.signal.aborted) setReview(result)
     } catch (error) {
       if (active.current === request && !request.signal.aborted) setError(shotModelFailure(error))

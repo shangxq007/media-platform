@@ -60,7 +60,12 @@ INSUFFICIENT_EVIDENCE. The latter is not OTHER. Provider payloads do not leave
 the adapter. A single frame can be insufficient for roles that need context.
 
 The editor ties every response to the current revision, displayed image and
-request lifetime. Inspecting or skipping changes no draft. Accept and Correct
+request lifetime. It hashes the Base64-decoded PNG bytes after the image
+loads and enables analysis only on a digest match for the current frame read.
+A mismatch removes the image and offers a fresh read. Retiring a read also
+retires pending verification and any suggestion. The verified digest is what
+the editor submits, and the server independently rechecks the frame.
+Inspecting or skipping changes no draft. Accept and Correct
 make explicit changes to the local draft only. Save uses the existing label
 version, conflict resolution and exact retry rules. No Timeline edits are
 performed by the trial.

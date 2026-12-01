@@ -1,10 +1,12 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { createHash, randomUUID, webcrypto } from 'node:crypto'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as api from '../../api/shot-representative-frame'
 import { ShotLabelEditor } from './ShotLabelEditor'
 import { shotLabelKey, type ShotLabel } from './shot-labels'
 import { projectSnapshotJson } from './timeline-projection'
 
+const pngSha256 = (base64: string) => createHash('sha256').update(Buffer.from(base64, 'base64')).digest('hex')
 const frame = (pts: string) => ({ presentationTimestamp: pts, requestedSampleTime: '3/4', png: 'AA==' })
 const pin = { projectId: 'project', baseRevisionId: 'r1', baseContentHash: 'saved' }
 const key = (clipId: string) => shotLabelKey('main', clipId)
@@ -30,7 +32,22 @@ function setup() {
   return { reads, read, change, select, switchRevision: () => view.rerender(editor({ ...pin, baseRevisionId: 'r2' })) }
 }
 
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+beforeEach(() => {
+  vi.stubGlobal('crypto', { subtle: { digest: webcrypto.subtle.digest.bind(webcrypto.subtle) }, randomUUID })
+})
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+function loadImage() {
+  const image = screen.getByRole<HTMLImageElement>('img')
+  Object.defineProperty(image, 'currentSrc', { configurable: true, get: () => image.src })
+  fireEvent.load(image)
+}
+
+async function loadVerifiedImage() {
+  loadImage()
+  await screen.findByRole('button', { name: 'Analyze displayed frame' })
+}
 
 it('ignores an earlier A and a B error after A → B → A without changing the draft', async () => {
   const { reads, read, change, select } = setup()
@@ -38,8 +55,8 @@ it('ignores an earlier A and a B error after A → B → A without changing the 
   expect(read.mock.calls.map(([scope, track, clip]) => [scope, track, clip]))
     .toEqual([[pin, 'main', 'A'], [pin, 'main', 'B'], [pin, 'main', 'A']])
   expect(reads.map(row => row.signal.aborted)).toEqual([true, true, false])
-  await act(async () => { reads[2].resolve(frame('1/2')) })
-  fireEvent.load(screen.getByRole('img', { name: 'Representative source frame for A' }))
+  await act(async () => { reads[2].resolve(withEvidence('A')) })
+  await loadVerifiedImage()
   await act(async () => {
     reads[0].resolve(frame('1/1'))
     reads[1].reject(Error('Outdated B'))
@@ -55,8 +72,8 @@ it('ignores an earlier A and a B error after A → B → A without changing the 
 it('clears on revision change and shows a current failure without carrying image or time', async () => {
   const { reads, select, switchRevision } = setup()
   select('A')
-  await act(async () => { reads[0].resolve(frame('1/2')) })
-  fireEvent.load(screen.getByRole('img'))
+  await act(async () => { reads[0].resolve(withEvidence('A')) })
+  await loadVerifiedImage()
   select('B')
   expect(screen.queryByRole('img')).toBeNull()
   switchRevision()
@@ -75,19 +92,19 @@ const withEvidence = (clipId: string, revisionId = 'r1') => {
   return { ...f, evidence: { projectId: 'project', revisionId, contentHash: 'saved', trackId: 'main', clipId,
     mediaAssetId: 'asset', artifactId: 'asset', sourceDigest: '0'.repeat(64), streamId: 'asset:s0',
     sourceStart: '1/2', sourceEnd: '3/2', requestedSampleTime: f.requestedSampleTime,
-    presentationTimestamp: f.presentationTimestamp, nativePts: '24', timeBase: '1/48', pngSha256: '1'.repeat(64) } }
+    presentationTimestamp: f.presentationTimestamp, nativePts: '24', timeBase: '1/48', pngSha256: pngSha256(f.png) } }
 }
 const button = (name: string) => screen.getByRole('button', { name })
 
 it('keeps a human label while reviewing, distinguishes abstention from OTHER and applies a correction only on click', async () => {
   const { reads, change, select } = setup()
-  const wire = vi.spyOn(api, 'suggestForFrame').mockImplementation(async (_pin, evidence, requestId) => ({
+  const wire = vi.spyOn(api, 'suggestForFrame').mockImplementation(async (_pin, evidence, _verified, requestId) => ({
     requestId, evidence, model: 'fixture', modelDigest: 'sha256:' + '2'.repeat(64),
     outcome: 'INSUFFICIENT_EVIDENCE', label: null, reason: 'No visible subject.',
   }))
   select('A')
   await act(async () => reads[0].resolve(withEvidence('A')))
-  fireEvent.load(screen.getByRole('img'))
+  await loadVerifiedImage()
   await act(async () => fireEvent.click(button('Analyze displayed frame')))
   expect(wire).toHaveBeenCalledTimes(1)
   expect(screen.getByText('Insufficient evidence')).toBeTruthy()
@@ -101,23 +118,76 @@ it('keeps a human label while reviewing, distinguishes abstention from OTHER and
 it('retires a held model request across A → B → A and reports a current invalid observation', async () => {
   const { reads, change, select } = setup()
   const requests: { signal: AbortSignal; resolve: (r: api.ShotModelObservation) => void; reject: (err: unknown) => void }[] = []
-  const wire = vi.spyOn(api, 'suggestForFrame').mockImplementation((_pin, _frame, _uuid, signal) =>
+  const wire = vi.spyOn(api, 'suggestForFrame').mockImplementation((_pin, _frame, _verified, _uuid, signal) =>
     new Promise((resolve, reject) => requests.push({ signal, resolve, reject })))
   select('A')
   const f = withEvidence('A')
   await act(async () => reads[0].resolve(f))
-  fireEvent.load(screen.getByRole('img'))
+  await loadVerifiedImage()
   fireEvent.click(button('Analyze displayed frame'))
   select('B'); select('A')
   await act(async () => reads[2].resolve(f))
-  fireEvent.load(screen.getByRole('img'))
+  await loadVerifiedImage()
   expect(requests[0].signal.aborted).toBe(true)
-  await act(async () => requests[0].resolve({ requestId: wire.mock.calls[0][2], evidence: f.evidence,
+  await act(async () => requests[0].resolve({ requestId: wire.mock.calls[0][3], evidence: f.evidence,
     model: 'fixture', modelDigest: 'sha256:' + '2'.repeat(64), outcome: 'SUGGESTED',
     label: 'INTERVIEW', reason: 'An old observation.' }))
   expect(screen.queryByText('An old observation.')).toBeNull()
   fireEvent.click(button('Analyze displayed frame'))
   await act(async () => requests[1].reject({ response: { data: { code: 'INVALID_MODEL_OUTPUT' } } }))
   expect(screen.getByRole('alert').textContent).toMatch(/invalid observation/)
+  expect(change).not.toHaveBeenCalled()
+})
+
+it('blocks a mismatched displayed PNG, preserves the draft and supplies the calculated digest after Retry', async () => {
+  const { reads, change, select } = setup()
+  const digest = vi.spyOn(crypto.subtle, 'digest')
+  const wire = vi.spyOn(api, 'suggestForFrame').mockImplementation(async (_pin, evidence, _digest, requestId) => ({
+    requestId, evidence, model: 'fixture', modelDigest: 'sha256:' + '2'.repeat(64),
+    outcome: 'SUGGESTED', label: 'INTERVIEW', reason: 'An interview cue.',
+  }))
+  select('A')
+  const correct = withEvidence('A')
+  await act(async () => reads[0].resolve({ ...correct, png: 'AQ==' }))
+  expect(screen.queryByRole('button', { name: 'Analyze displayed frame' })).toBeNull()
+  expect(digest).not.toHaveBeenCalled()
+  loadImage()
+  expect((await screen.findByRole('alert')).textContent).toMatch(/displayed frame does not match/)
+  expect(Array.from(digest.mock.calls[0][1] as Uint8Array)).toEqual([1])
+  expect(wire).not.toHaveBeenCalled()
+  expect(screen.queryByRole('img')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Accept suggestion' })).toBeNull()
+  expect(screen.getByLabelText<HTMLSelectElement>('Shot label', { exact: true }).value).toBe('OTHER')
+  expect(change).not.toHaveBeenCalled()
+
+  fireEvent.click(button('Retry frame'))
+  expect(reads[0].signal.aborted).toBe(true)
+  await act(async () => reads[1].resolve(correct))
+  await loadVerifiedImage()
+  await act(async () => fireEvent.click(button('Analyze displayed frame')))
+  expect(Array.from(digest.mock.calls[1][1] as Uint8Array)).toEqual([0])
+  expect(wire.mock.calls[0].slice(0, 3)).toEqual([pin, correct.evidence, pngSha256(correct.png)])
+})
+
+it('does not let an earlier A verification enable Analyze during the returned A read', async () => {
+  const { reads, change, select } = setup()
+  const held: ((hash: ArrayBuffer) => void)[] = []
+  vi.spyOn(crypto.subtle, 'digest').mockImplementation(() => new Promise(resolve => held.push(resolve)))
+  const hash = await webcrypto.subtle.digest('SHA-256', new Uint8Array([0]))
+  select('A')
+  await act(async () => reads[0].resolve(withEvidence('A')))
+  loadImage()
+  select('B')
+  await act(async () => reads[1].resolve(withEvidence('B')))
+  loadImage()
+  select('A')
+  await act(async () => reads[2].resolve(withEvidence('A')))
+  loadImage()
+  expect(held).toHaveLength(3)
+  await act(async () => { held[0](hash); held[1](hash) })
+  expect(screen.queryByRole('button', { name: 'Analyze displayed frame' })).toBeNull()
+  expect(screen.getByText('Verifying representative frame…')).toBeTruthy()
+  await act(async () => held[2](hash))
+  expect((button('Analyze displayed frame') as HTMLButtonElement).disabled).toBe(false)
   expect(change).not.toHaveBeenCalled()
 })
