@@ -20,8 +20,11 @@ browse-only. An unavailable or mismatched frame does not hide the reasons,
 labels, or subtitle evidence. Inspecting does not invoke a model or write
 labels or timeline edits.
 
-Selecting another decision retires its frame reads and the located cut
-proposal. **Locate cut** uses the existing preview and acceptance flow for
+Selecting another decision or changing the suggestion dropdown retires the
+previous frame reads and located proposal. Both controls resolve generated
+proposals using the suggestion ID in the current report. Clearing the
+dropdown or loading a standalone packet clears the old evidence.
+**Locate cut** uses the existing preview and acceptance flow for
 the selected suggestion. Choosing a hard-cut decision offers no proposal.
 Preview and Cancel do not write. Only effective acceptance applies the
 existing canonical operation, with the existing retry and Undo behavior.

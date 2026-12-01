@@ -6,6 +6,7 @@ import { contentHash, projectId, revisionId } from './types'
 import { shotLabelKey, shotLabelsPacket, type ShotLabel } from './shot-labels'
 import { projectSnapshotJson, type TimelineProjection } from './timeline-projection'
 import * as frames from '../../api/shot-representative-frame'
+import { generateCutSuggestions } from './cut-suggestion-generation'
 
 vi.mock('../../api/shot-representative-frame', () => ({
   readShotRepresentativeFrame: () => new Promise(() => {}),
@@ -18,7 +19,7 @@ const timeline = projectSnapshotJson(JSON.stringify({
   schemaVersion: 'timeline-1.0',
   tracks: [{ trackId: track, type: 'video', clips: ['interview', 'garden', 'inset'].map((clipId, i) => ({
     clipId, sourceKind: 'MEDIA_STREAM', mediaAssetId: clipId, artifactId: clipId, contentDigest: '0'.repeat(64),
-    mediaStreamId: 'video-0', startTime: i + '/1', endTime: (i + 1) + '/1', trimStart: '0/1', trimEnd: '1/1',
+    mediaStreamId: 'video-0', startTime: i + '/1', endTime: (i === 2 ? 4 : i + 1) + '/1', trimStart: '0/1', trimEnd: i === 2 ? '2/1' : '1/1',
     temporalMapping: { kind: 'CONSTANT_RATE', rate: { numerator: 1, denominator: 1 }, direction: 'FORWARD' },
   })) }],
 }))
@@ -29,10 +30,11 @@ function openPanel(snapshot = timeline, saved = new Map<string, ShotLabel>([[key
   vi.spyOn(projectShotLabels, 'sources').mockResolvedValue([])
   vi.spyOn(projectShotLabels, 'load').mockResolvedValue({ version: 1, document: shotLabelsPacket(pin, snapshot, saved) })
   const onClear = vi.fn()
+  const onLocate = vi.fn()
   render(<CutSuggestionReview head={head} timeline={snapshot} disabled={false} snapshotRejected={false}
-    onReloadSnapshot={vi.fn()} onLocate={vi.fn()} onClear={onClear} />)
+    onReloadSnapshot={vi.fn()} onLocate={onLocate} onClear={onClear} />)
   fireEvent.click(button('Review cut suggestions'))
-  return onClear
+  return { onClear, onLocate }
 }
 
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name })
@@ -95,7 +97,7 @@ const evidencePanel = () => within(screen.getByRole('region', { name: 'Cut decis
 
 it('opens only the selected decision and explains the actual saved labels and dissolve', async () => {
   const reads = vi.spyOn(frames, 'readShotRepresentativeFrame')
-  const clearPreview = openPanel(timeline, labeled())
+  const { onClear: clearPreview } = openPanel(timeline, labeled())
   fireEvent.click(button('Load saved shot labels'))
   await screen.findByText('Loaded saved shot labels.')
   fireEvent.click(button('Generate cut suggestions'))
@@ -154,4 +156,56 @@ it('marks a decision generated from imported inputs even if the saved labels mat
   await screen.findByRole('button', { name: mainDecision })
   fireEvent.click(button(mainDecision))
   expect(evidencePanel().getByText('Imported shot labels')).toBeTruthy()
+})
+
+
+const withChapter = () => labeled().set(key('inset'), 'CHAPTER_OPENING')
+const suggestionControl = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Suggestion' })
+const chooseSuggestion = (id: string) => fireEvent.change(suggestionControl(), { target: { value: id } })
+
+it('keeps the inspected evidence and Locate on the same pinned suggestion across the dropdown and decision controls', async () => {
+  const { onLocate, onClear } = openPanel(timeline, withChapter())
+  fireEvent.click(button('Load saved shot labels'))
+  await screen.findByText('Loaded saved shot labels.')
+  fireEvent.click(button('Generate cut suggestions'))
+  fireEvent.click(button(mainDecision))
+  expect(suggestionControl().value).toBe('cut/video/interview/garden')
+  expect(evidencePanel().getByText('1/1 s')).toBeTruthy()
+
+  onClear.mockClear()
+  chooseSuggestion('cut/video/garden/inset')
+  expect(onClear).toHaveBeenCalledTimes(1)
+  expect(suggestionControl().value).toBe('cut/video/garden/inset')
+  expect(evidencePanel().getByText('2/1 s')).toBeTruthy()
+  expect(evidencePanel().getByText('Label used · CHAPTER_OPENING')).toBeTruthy()
+  expect(evidencePanel().queryByText('Label used · INTERVIEW')).toBeNull()
+  fireEvent.click(button('Locate cut'))
+  expect(onLocate).toHaveBeenLastCalledWith(expect.objectContaining({
+    ...pin, id: 'cut/video/garden/inset', trackId: track, outgoingClipId: 'garden', incomingClipId: 'inset', cutTime: '2/1',
+  }))
+
+  chooseSuggestion('cut/video/interview/garden')
+  expect(evidencePanel().getByText('1/1 s')).toBeTruthy()
+  fireEvent.click(button(nextDecision))
+  expect(suggestionControl().value).toBe('cut/video/garden/inset')
+  chooseSuggestion('')
+  expect(screen.queryByRole('region', { name: 'Cut decision evidence' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Locate cut' })).toBeNull()
+})
+
+it('clears prior evidence for a standalone packet even when the imported suggestion has the same ID', async () => {
+  const { onLocate } = openPanel(timeline, withChapter())
+  fireEvent.click(button('Load saved shot labels'))
+  await screen.findByText('Loaded saved shot labels.')
+  fireEvent.click(button('Generate cut suggestions'))
+  fireEvent.click(button(mainDecision))
+  expect(evidencePanel().getByText('Saved shot labels · version 1')).toBeTruthy()
+
+  const { suggestions } = generateCutSuggestions(pin, timeline, shotLabelsPacket(pin, timeline, withChapter()))
+  fireEvent.change(screen.getByLabelText('Cut suggestions JSON'), { target: { value: JSON.stringify(suggestions) } })
+  fireEvent.click(button('Load suggestions'))
+  chooseSuggestion('cut/video/garden/inset')
+  expect(screen.queryByRole('region', { name: 'Cut decision evidence' })).toBeNull()
+  fireEvent.click(button('Locate cut'))
+  expect(onLocate).toHaveBeenLastCalledWith(suggestions.suggestions[1])
 })

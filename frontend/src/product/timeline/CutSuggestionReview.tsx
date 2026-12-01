@@ -26,6 +26,11 @@ type LabelDraft = {
   importedAtVersion?: number
 }
 
+type ReviewSelection =
+  | { kind: 'suggestion'; id: string; inspect: boolean }
+  | { kind: 'decision'; key: string }
+  | null
+
 function downloadJson(name: string, value: unknown) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2) + '\n'], { type: 'application/json' }))
   try {
@@ -60,21 +65,26 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
   const clearedBeforeLoad = scopedDraft?.clearedBeforeLoad ?? emptyClears
   const [generated, setGenerated] = useState<{ timeline: TimelineProjection; result: ReturnType<typeof generateCutSuggestions>;
     labelInput: DecisionLabelInput } | null>(null)
-  const [decisionId, setDecisionId] = useState('')
+  const [selection, setSelection] = useState<ReviewSelection>(null)
   const [generating, setGenerating] = useState(false)
   const generation = useRef(0)
-  const [suggestions, setSuggestions] = useState<CutSuggestion[]>([])
-  const [selectedId, setSelectedId] = useState('')
+  const [importedSuggestions, setImportedSuggestions] = useState<CutSuggestion[]>([])
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set())
   const [issue, setIssue] = useState('')
-  const selected = suggestions.find(row => row.id === selectedId)
-  const pinIssue = selected ? suggestionPinIssue(selected, head) : null
-  const isSkipped = !!selected && skipped.has(selected.id)
   const visible = generated && generated.timeline === timeline && generated.result.report.projectId === pin?.projectId
     && generated.result.report.baseRevisionId === pin.baseRevisionId
     && generated.result.report.baseContentHash === pin.baseContentHash ? generated : null
   const visibleResult = visible?.result
-  const decision = visibleResult?.report.decisions.find(row => decisionKey(row) === decisionId)
+  const suggestions = generated ? visibleResult?.suggestions.suggestions ?? [] : importedSuggestions
+  const selected = selection?.kind === 'suggestion' ? suggestions.find(row => row.id === selection.id) : undefined
+  const pinIssue = selected ? suggestionPinIssue(selected, head) : null
+  const isSkipped = !!selected && skipped.has(selected.id)
+  // Only a current report can explain a suggestion. Its ID, not its time,
+  // distinguishes proposals on different tracks and binds both controls.
+  const decision = visibleResult?.report.decisions.find(row => selection?.kind === 'decision'
+    ? decisionKey(row) === selection.key
+    : selection?.inspect && selected !== undefined && row.suggestionId === selected.id)
+  const decisionId = decision ? decisionKey(decision) : ''
   const persistence = useProjectShotLabels(pin, draftScope, timeline, labels, next => {
     reset()
     clearFile()
@@ -93,9 +103,9 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     if (fileInput.current) fileInput.current.value = ''
   }, [draftScope])
 
-  function install(next: CutSuggestion[]) {
-    setSuggestions(next)
-    setSelectedId(next[0]?.id ?? '')
+  function selectFirst(suggestions: CutSuggestion[]) {
+    const first = suggestions[0]
+    setSelection(first ? { kind: 'suggestion', id: first.id, inspect: false } : null)
     setSkipped(new Set())
   }
 
@@ -104,15 +114,17 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     onClear()
     setGenerating(false)
     setGenerated(null)
-    setDecisionId('')
+    setImportedSuggestions([])
     setIssue('')
-    install([])
+    selectFirst([])
   }
 
   function load() {
     reset()
     try {
-      install(readCutSuggestions(JSON.parse(input)))
+      const imported = readCutSuggestions(JSON.parse(input))
+      setImportedSuggestions(imported)
+      selectFirst(imported)
     } catch (error) {
       setIssue(error instanceof SyntaxError ? 'The suggestions are not valid JSON.'
         : error instanceof Error ? error.message : 'Could not load suggestions.')
@@ -145,18 +157,26 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     })
   }
 
-  function inspectDecision(row: CutDecision) {
+  function switchSelection(next: ReviewSelection) {
     onClear()
     setIssue('')
-    setDecisionId(decisionKey(row))
-    setSelectedId(row.suggestionId ?? '')
+    setSelection(next)
+  }
+
+  function selectSuggestion(id: string) {
+    switchSelection(suggestions.some(row => row.id === id) ? { kind: 'suggestion', id, inspect: true } : null)
+  }
+
+  function inspectDecision(row: CutDecision) {
+    if (row.suggestionId) selectSuggestion(row.suggestionId)
+    else switchSelection({ kind: 'decision', key: decisionKey(row) })
   }
 
   function showSuggestions(base: NonNullable<typeof pin>, snapshot: TimelineProjection, current: ReadonlyMap<string, ShotLabel>,
     labelInput: DecisionLabelInput) {
     const result = generateCutSuggestions(base, snapshot, shotLabelsPacket(base, snapshot, current))
     setGenerated({ timeline: snapshot, result, labelInput })
-    install(result.suggestions.suggestions)
+    selectFirst(result.suggestions.suggestions)
   }
 
   async function readObservations(generateAfter: boolean) {
@@ -290,9 +310,8 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
           <Button type="button" onClick={() => downloadJson('report.json', visibleResult.report)}>Download decision report</Button>
         </div>
       </section>}
-      <label>Suggestion <select value={selectedId} disabled={disabled || !suggestions.length} onChange={e => {
-        onClear(); setIssue(''); setSelectedId(e.target.value)
-      }}>
+      <label>Suggestion <select value={selected?.id ?? ''} disabled={disabled || !suggestions.length}
+        onChange={e => selectSuggestion(e.target.value)}>
         <option value="">Choose a suggestion</option>
         {suggestions.map(row => <option key={row.id} value={row.id}>{row.id}{skipped.has(row.id) ? ' · Skipped' : ''}</option>)}
       </select></label>
