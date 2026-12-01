@@ -186,7 +186,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     }}>{open ? 'Close cut suggestions' : 'Review cut suggestions'}</Button>
     {open && <>
       <p>Author shot labels or import a {SHOT_LABELS_SCHEMA} file for the current saved revision.</p>
-      {pin && timeline && <ShotLabelEditor key={draftScope} timeline={timeline} labels={labels} disabled={disabled} readOnly={historical || persistence.draftLocked}
+      {pin && timeline && <ShotLabelEditor key={draftScope} pin={pin} timeline={timeline} labels={labels} disabled={disabled} readOnly={historical || persistence.draftLocked}
         onChange={setLabel} onDownload={() => downloadJson('shot-labels.json', shotLabelsPacket(pin, timeline, labels))} />}
       {pin && timeline && <section aria-label="Saved project shot labels">
         <p role="status">{hasDraft ? 'Unsaved shot label changes'

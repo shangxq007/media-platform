@@ -32,6 +32,11 @@ import {
   timelineId,
 } from './types'
 
+vi.mock('../../api/shot-representative-frame', () => ({
+  readShotRepresentativeFrame: () => new Promise(() => {}),
+  shotFrameFailure: () => 'Frame unavailable',
+}))
+
 import * as transitionCatalog from '../../api/app/transition-catalog'
 import { sampleCatalog } from './testing/video-transition-catalog'
 

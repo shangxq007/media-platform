@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Button } from '../../components/design-system'
-import { isShotLabel, SHOT_LABELS, videoShotClips, type ShotLabel } from './shot-labels'
+import { isShotLabel, SHOT_LABELS, videoShotClips, type ShotLabel, type ShotLabelsPin } from './shot-labels'
 import type { TimelineProjection } from './timeline-projection'
 import { formatRational } from './trim'
+import { ShotFrameInspection } from './ShotFrameInspection'
 
-export function ShotLabelEditor({ timeline, labels, disabled, readOnly = false, onChange, onDownload }: {
+export function ShotLabelEditor({ pin, timeline, labels, disabled, readOnly = false, onChange, onDownload }: {
+  pin: ShotLabelsPin
   timeline: TimelineProjection
   labels: ReadonlyMap<string, ShotLabel>
   disabled: boolean
@@ -40,6 +42,8 @@ export function ShotLabelEditor({ timeline, labels, disabled, readOnly = false, 
         onClick={() => { if (selected) onChange(selected.key, null) }}>Clear shot label</Button>
       <Button type="button" disabled={disabled} onClick={onDownload}>Download shot labels</Button>
     </div>
+    {selected && <ShotFrameInspection key={selected.key} pin={pin} trackId={selected.trackId} clipId={selected.clipId}
+      start={selected.sourceStart} end={selected.sourceEnd} />}
     <p role="status">{labels.size} {labels.size === 1 ? 'shot labeled' : 'shots labeled'}</p>
   </section>
 }

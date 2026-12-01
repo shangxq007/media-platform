@@ -15,6 +15,7 @@ export const shotLabelKey = (trackId: string, clipId: string) => JSON.stringify(
 export function videoShotClips(timeline: TimelineProjection) {
   return timeline.tracks.filter(track => track.type === 'VIDEO').flatMap(track => track.clips.map(clip => ({
     trackId: track.trackId, clipId: clip.clipId, time: clip.start,
+    sourceStart: clip.sourceStart, sourceEnd: clip.sourceEnd,
     key: shotLabelKey(track.trackId, clip.clipId),
   })))
 }

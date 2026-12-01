@@ -6,6 +6,11 @@ import { contentHash, projectId, revisionId } from './types'
 import { shotLabelKey, shotLabelsPacket, type ShotLabel } from './shot-labels'
 import { projectSnapshotJson } from './timeline-projection'
 
+vi.mock('../../api/shot-representative-frame', () => ({
+  readShotRepresentativeFrame: () => new Promise(() => {}),
+  shotFrameFailure: () => 'Frame unavailable',
+}))
+
 const track = 'video'
 const key = (clipId: string) => shotLabelKey(track, clipId)
 const timeline = projectSnapshotJson(JSON.stringify({
