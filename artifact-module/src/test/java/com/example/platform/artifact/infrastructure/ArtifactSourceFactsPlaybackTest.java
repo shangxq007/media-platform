@@ -3,6 +3,7 @@ package com.example.platform.artifact.infrastructure;
 import com.example.platform.artifact.app.ArtifactContentRead;
 import com.example.platform.artifact.app.ArtifactProjectScope;
 import com.example.platform.artifact.contract.ArtifactSourceFacts;
+import com.example.platform.artifact.contract.ArtifactSourceFacts.DecodedCoverage;
 import com.example.platform.artifact.contract.ArtifactSourceFacts.Kind;
 import com.example.platform.artifact.contract.ArtifactSourceFacts.PlaybackInterval;
 import com.example.platform.artifact.contract.ArtifactSourceFacts.Stream;
@@ -42,7 +43,7 @@ class ArtifactSourceFactsPlaybackTest {
 
     @Test void reprobesLegacyTimingFromExactPinnedBytesWithoutChangingTheSavedObservation() throws Exception {
         var digest = digest();
-        var legacy = facts(null);
+        var legacy = facts(null, false);
         var store = store(legacy, digest);
         when(content.readProjectSourceArtifact(new ArtifactProjectScope(TENANT, PROJECT), ASSET))
                 .thenReturn(new ArtifactContentRead.Content(BYTES, "video/mp4", "example", digest));
@@ -50,14 +51,18 @@ class ArtifactSourceFactsPlaybackTest {
         when(probe.probe(eq(ASSET), any(Path.class), eq("video/mp4"))).thenAnswer(invocation -> {
             temp[0] = invocation.getArgument(1);
             assertArrayEquals(BYTES, Files.readAllBytes(temp[0]));
-            return facts(COVERAGE);
+            return facts(COVERAGE, true);
         });
 
         assertSame(legacy, store.findForExecution(TENANT, PROJECT, ASSET, digest).orElseThrow());
         var actual = store.findForAudioPlayback(TENANT, PROJECT, ASSET, digest).orElseThrow();
         assertEquals(COVERAGE, actual.streams().getLast().playbackInterval());
         assertEquals(LENGTH, actual.streams().getLast().duration());
-        assertEquals(PICTURE, actual.streams().getFirst());
+        assertEquals(PICTURE.streamId(), actual.streams().getFirst().streamId());
+        assertEquals(PICTURE.duration(), actual.streams().getFirst().duration());
+        assertEquals(facts(COVERAGE, true).streams(), actual.streams());
+        assertNull(legacy.streams().getFirst().decodedCoverage());
+        assertNull(legacy.streams().getLast().decodedCoverage());
         assertNull(legacy.streams().getLast().playbackInterval());
         assertSame(legacy, store.find(TENANT, PROJECT, ASSET, digest).orElseThrow());
         verify(content, times(1)).readProjectSourceArtifact(new ArtifactProjectScope(TENANT, PROJECT), ASSET);
@@ -68,9 +73,24 @@ class ArtifactSourceFactsPlaybackTest {
 
     @Test void alreadyAttestedAudioDoesNotReprobeOrWrite() throws Exception {
         var digest = digest();
-        var attested = facts(COVERAGE);
+        var attested = facts(COVERAGE, true);
         assertSame(attested, store(attested, digest).findForAudioPlayback(TENANT, PROJECT, ASSET, digest).orElseThrow());
         verifyNoInteractions(content, probe, dsl);
+    }
+
+    @Test void metadataHullWithoutDecodedEvidenceRequiresReprobe() throws Exception {
+        var digest = digest();
+        var legacyF1 = facts(COVERAGE, false);
+        when(content.readProjectSourceArtifact(new ArtifactProjectScope(TENANT, PROJECT), ASSET))
+                .thenReturn(new ArtifactContentRead.Content(BYTES, "video/mp4", "example", digest));
+        when(probe.probe(eq(ASSET), any(Path.class), eq("video/mp4"))).thenReturn(facts(COVERAGE, true));
+        var store = store(legacyF1, digest);
+
+        assertNotNull(store.findForAudioPlayback(TENANT, PROJECT, ASSET, digest).orElseThrow()
+                .streams().getLast().decodedCoverage());
+        assertSame(legacyF1, store.find(TENANT, PROJECT, ASSET, digest).orElseThrow());
+        assertNull(legacyF1.streams().getLast().decodedCoverage());
+        verifyNoInteractions(dsl);
     }
 
     @Test void neverUsesBytesWithAnotherDigestToFillMissingCoverage() throws Exception {
@@ -78,7 +98,7 @@ class ArtifactSourceFactsPlaybackTest {
         var wrong = new ArtifactContentRead.Content(new byte[]{0}, "video/mp4", "wrong",
                 ContentDigest.sha256("1".repeat(64)));
         when(content.readProjectSourceArtifact(new ArtifactProjectScope(TENANT, PROJECT), ASSET)).thenReturn(wrong);
-        var store = store(facts(null), digest);
+        var store = store(facts(null, false), digest);
         assertThrows(IllegalArgumentException.class, () -> store.findForAudioPlayback(TENANT, PROJECT, ASSET, digest));
         verifyNoInteractions(probe, dsl);
     }
@@ -96,8 +116,12 @@ class ArtifactSourceFactsPlaybackTest {
         return ContentDigest.sha256(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(BYTES)));
     }
 
-    private static ArtifactSourceFacts facts(PlaybackInterval coverage) {
+    private static ArtifactSourceFacts facts(PlaybackInterval audioHull, boolean verified) {
+        var videoHull = new PlaybackInterval(MediaTime.ZERO, TOTAL);
+        var picture = verified ? new Stream(PICTURE.streamId(), Kind.VIDEO, TOTAL, PICTURE.displayAspectRatio(),
+                false, videoHull, new DecodedCoverage(List.of(videoHull))) : PICTURE;
         return new ArtifactSourceFacts(TOTAL,
-                List.of(PICTURE, new Stream("audio", Kind.AUDIO, LENGTH, null, false, coverage)), new StreamCounts(1, 1));
+                List.of(picture, new Stream("audio", Kind.AUDIO, LENGTH, null, false, audioHull,
+                        verified ? new DecodedCoverage(List.of(audioHull)) : null)), new StreamCounts(1, 1));
     }
 }

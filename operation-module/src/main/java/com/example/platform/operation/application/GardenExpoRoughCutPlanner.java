@@ -64,7 +64,7 @@ public final class GardenExpoRoughCutPlanner {
                        String duration, String shortfall, List<String> unresolved, boolean stageable,
                        List<String> replaceClipIds, List<String> exclusions) {}
 
-    record Source(Label label, Candidate candidate, long sourceIn, long frames) {}
+    record Source(Label label, Candidate candidate, MediaTime sourceIn, MediaTime duration) {}
 
     public Plan plan(String tenant, String project, String revision, Request request) {
         if (request == null || request.baseContentHash() == null
@@ -128,9 +128,10 @@ public final class GardenExpoRoughCutPlanner {
                 || clip.getTrimStart() == null || clip.getTrimEnd() == null
                 || clip.getMediaAssetId() == null || clip.getMediaStreamId() == null
                 || clip.getArtifactId() == null || clip.getContentDigest() == null) return null;
-        long in = frame(clip.getTrimStart()), out = frame(clip.getTrimEnd());
-        if (in < 0 || out <= in || !clip.getTrimEnd().subtract(clip.getTrimStart())
-                .equals(clip.getEndTime().subtract(clip.getStartTime()))) return null;
+        var in = clip.getTrimStart();
+        var out = clip.getTrimEnd();
+        if (out.compareTo(in) <= 0 || !out.subtract(in).equals(clip.getEndTime().subtract(clip.getStartTime()))) return null;
+        var used = out.subtract(in);
         var binding = new MediaStreamSourceBinding(MediaAssetId.of(clip.getMediaAssetId()),
                 MediaStreamId.of(clip.getMediaStreamId()), new ArtifactId(clip.getArtifactId()),
                 ContentDigest.sha256(clip.getContentDigest()), new MediaClip.TimeRange(clip.getTrimStart(), clip.getTrimEnd()));
@@ -143,8 +144,8 @@ public final class GardenExpoRoughCutPlanner {
             return null;
         }
         return new Source(label, new Candidate(clip.getClipId().value(), track.trackId(), clip.getMediaAssetId(),
-                clip.getArtifactId(), clip.getContentDigest(), clip.getMediaStreamId(), at(in), at(out), at(out - in)),
-                in, out - in);
+                clip.getArtifactId(), clip.getContentDigest(), clip.getMediaStreamId(), in.toString(), out.toString(), used.toString()),
+                in, used);
     }
 
     static Plan assemble(Basis basis, Constraints constraints, long target, List<Source> eligible,
@@ -154,7 +155,7 @@ public final class GardenExpoRoughCutPlanner {
         var issues = new ArrayList<String>();
         for (Label role : ROLES) {
             var options = eligible.stream().filter(s -> s.label() == role)
-                    .sorted(Comparator.comparingLong(Source::frames).reversed().thenComparing(s -> s.candidate().clipId()))
+                    .sorted(Comparator.comparing(Source::duration).reversed().thenComparing(s -> s.candidate().clipId()))
                     .toList();
             String choice = choices.get(role);
             Source pick = choice == null ? options.stream().findFirst().orElse(null)
@@ -162,7 +163,7 @@ public final class GardenExpoRoughCutPlanner {
             if (pick == null) {
                 issues.add(choice != null ? "Chosen " + role + " shot is no longer eligible."
                         : "No eligible " + role + " shot."
-                          + (role == Label.INTERVIEW ? " It must contain one verified embedded audio stream for the whole used range." : ""));
+                          + (role == Label.INTERVIEW ? " Its picture and one embedded audio stream must cover the whole used range." : ""));
             } else {
                 selected.put(role, pick);
             }
@@ -171,35 +172,41 @@ public final class GardenExpoRoughCutPlanner {
         }
         Source interview = selected.get(Label.INTERVIEW);
         int visuals = selected.size() - (interview == null ? 0 : 1);
-        if (interview != null && target < interview.frames() + visuals) {
+        var targetTime = MediaTime.ofTicks(target, FPS);
+        if (interview != null && targetTime.compareTo(interview.duration().add(MediaTime.ofTicks(visuals, FPS))) < 0) {
             issues.add("Target cannot keep this whole interview and at least one frame for each selected visual role.");
             return new Plan(NAME, basis, constraints, List.copyOf(roles), List.of(), at(0), at(0),
                     List.copyOf(issues), false, List.of(), List.copyOf(exclusions));
         }
-        long available = selected.values().stream().mapToLong(s -> Math.min(target, s.frames())).sum();
-        long length = Math.min(target, available);
-        long cursor = 0;
+        var available = selected.values().stream().map(source -> min(targetTime, source.duration()))
+                .reduce(MediaTime.ZERO, MediaTime::add);
+        var length = min(targetTime, available);
+        var cursor = MediaTime.ZERO;
         var shots = new ArrayList<Shot>();
         for (Label role : ROLES) {
             Source pick = selected.get(role);
             if (pick == null) continue;
-            long laterReserved = role == Label.CHAPTER_OPENING
-                    ? (interview == null ? 0 : interview.frames()) + (selected.containsKey(Label.GARDEN_WIDE) ? 1 : 0) : 0;
+            var laterReserved = role == Label.CHAPTER_OPENING
+                    ? (interview == null ? MediaTime.ZERO : interview.duration()).add(
+                            selected.containsKey(Label.GARDEN_WIDE) ? MediaTime.ofTicks(1, FPS) : MediaTime.ZERO)
+                    : MediaTime.ZERO;
             boolean keep = role == Label.INTERVIEW;
-            long used = keep ? pick.frames() : Math.min(pick.frames(), length - cursor - laterReserved);
-            if (used <= 0) continue;
+            var leftover = length.subtract(cursor);
+            var used = keep ? pick.duration()
+                    : leftover.compareTo(laterReserved) <= 0 ? MediaTime.ZERO : min(pick.duration(), leftover.subtract(laterReserved));
+            if (used.equals(MediaTime.ZERO)) continue;
             var reason = keep ? "Keep the full saved interview range at 1× with its synchronized source audio."
-                    : used == pick.frames() ? "Use the saved " + role + " range at 1×."
+                    : used.equals(pick.duration()) ? "Use the saved " + role + " range at 1×."
                     : "Trim the tail of the saved " + role + " range to fit the brief.";
-            shots.add(new Shot(role, pick.candidate(), at(pick.sourceIn()), at(pick.sourceIn() + used),
-                    at(cursor), at(cursor + used), at(used), cursor == 0 ? "START" : "HARD_CUT",
+            shots.add(new Shot(role, pick.candidate(), pick.sourceIn().toString(), pick.sourceIn().add(used).toString(),
+                    cursor.toString(), cursor.add(used).toString(), used.toString(), cursor.equals(MediaTime.ZERO) ? "START" : "HARD_CUT",
                     keep ? "SOURCE_AUDIO_AT_UNITY" : "NO_SOURCE_AUDIO_ROUTE", reason));
-            cursor += used;
+            cursor = cursor.add(used);
         }
-        long shortfall = target - cursor;
-        if (shortfall > 0) issues.add("Selected material falls short by " + at(shortfall) + " s. Choose another shot or revise the brief.");
+        var shortfall = targetTime.subtract(cursor);
+        if (!shortfall.equals(MediaTime.ZERO)) issues.add("Selected material falls short by " + shortfall + " s. Choose another shot or revise the brief.");
         boolean canStage = issues.isEmpty();
-        return new Plan(NAME, basis, constraints, List.copyOf(roles), List.copyOf(shots), at(cursor), at(shortfall),
+        return new Plan(NAME, basis, constraints, List.copyOf(roles), List.copyOf(shots), cursor.toString(), shortfall.toString(),
                 List.copyOf(issues), canStage, canStage ? List.copyOf(replace) : List.of(), List.copyOf(exclusions));
     }
 
@@ -217,9 +224,8 @@ public final class GardenExpoRoughCutPlanner {
         return FPS * numerator / denominator;
     }
 
-    private static long frame(MediaTime time) {
-        if (time.ticks() < 0 || FPS % time.timeScale() != 0 || time.ticks() > (Long.MAX_VALUE / FPS)) return -1;
-        return time.ticks() * (FPS / time.timeScale());
+    private static MediaTime min(MediaTime left, MediaTime right) {
+        return left.compareTo(right) <= 0 ? left : right;
     }
 
     private static String at(long frames) {

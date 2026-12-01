@@ -62,6 +62,8 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
             } catch (java.io.IOException unknownClock) {
                 // Upload can retain the other verified facts. No audio coverage is promised.
             }
+            var frames = origin != null && hasVideoAndAudio(rawStreams)
+                    ? decodedFrames(workspace, source) : null;
             var streams = new java.util.ArrayList<ArtifactSourceFacts.Stream>();
             for (var stream : normalized.streams()) {
                 if (stream.kind() != StreamKind.VIDEO && stream.kind() != StreamKind.AUDIO) continue;
@@ -76,10 +78,12 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                 MediaTime streamDuration = duration(raw);
                 if (streamDuration == null || !streamDuration.isGreaterThan(MediaTime.ZERO)) continue;
                 if (streamDuration.isGreaterThan(normalized.duration())) streamDuration = normalized.duration();
+                var span = playbackInterval(raw, origin);
+                var decoded = frames == null ? null : DecodedSourceCoverage.read(frames, raw, origin, span);
                 streams.add(new ArtifactSourceFacts.Stream(stream.id().value(),
                         stream.kind() == StreamKind.VIDEO ? ArtifactSourceFacts.Kind.VIDEO : ArtifactSourceFacts.Kind.AUDIO,
                         streamDuration, stream.kind() == StreamKind.VIDEO
-                                ? SourceDisplayAspect.fromProbe(raw).orElse(null) : null, false, playbackInterval(raw, origin)));
+                                ? SourceDisplayAspect.fromProbe(raw).orElse(null) : null, false, span, decoded));
             }
             int video = 0;
             int audio = 0;
@@ -104,6 +108,35 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                     throw new IllegalStateException("source probe cleanup failed", cleanup);
                 }
             }
+        }
+    }
+
+    private static boolean hasVideoAndAudio(JsonNode streams) {
+        boolean video = false, audio = false;
+        for (var stream : streams) {
+            if (!SourcePlaybackClock.timedMedia(stream)) continue;
+            video |= "video".equals(stream.path("codec_type").asText());
+            audio |= "audio".equals(stream.path("codec_type").asText());
+        }
+        return video && audio;
+    }
+
+    private static JsonNode decodedFrames(Path workspace, Path source) {
+        var args = List.of("ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-err_detect", "explode",
+                "-max_alloc", "67108864", "-threads", "2", "-show_frames", "-show_entries",
+                "frame=stream_index,pts,nb_samples,duration,pkt_duration,sample_rate", "-of", "json", source.toString());
+        var result = LocalSandboxProcess.execute(args, workspace, workspace, Set.of(source),
+                Map.of("PATH", "/usr/bin:/bin", "LANG", "C", "LC_ALL", "C",
+                        "LD_LIBRARY_PATH", "/usr/lib/x86_64-linux-gnu/blas:/usr/lib/x86_64-linux-gnu/lapack:/usr/lib/x86_64-linux-gnu"),
+                Duration.ofSeconds(15), 8 * 1024 * 1024, SandboxCancellation.never());
+        if (result.failure().isPresent() || result.exitCode().orElse(-1) != 0
+                || result.stdout().truncated() || result.stderr().truncated() || !result.stderr().utf8().isBlank()) {
+            return null;
+        }
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(result.stdout().bytes()).path("frames");
+        } catch (java.io.IOException invalid) {
+            return null;
         }
     }
 

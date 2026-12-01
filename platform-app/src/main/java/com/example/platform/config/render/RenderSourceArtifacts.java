@@ -84,12 +84,10 @@ public final class RenderSourceArtifacts {
                     throw new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_STREAM_AMBIGUOUS", "Render requires one unambiguous selected source stream of the requested kind");
                 }
                 if (embedded) {
-                    var interval = matches.getFirst().playbackInterval();
-                    var window = node.requiredSampleWindow();
-                    if (interval == null || window.isEmpty()
-                            || !interval.covers(window.get().start(), window.get().end())) {
-                        throw audioCoverageUnavailable();
-                    }
+                    var window = node.requiredSampleWindow().orElseThrow(RenderSourceArtifacts::audioCoverageUnavailable);
+                    facts.routedCoverageIssue(authored.clip().getMediaStreamId(), window.start(), window.end())
+                            .ifPresent(issue -> { throw new RevisionRenderPlanningAndBindingService.SemanticRejection(
+                                    "SOURCE_AUDIO_COVERAGE_UNAVAILABLE", issue); });
                 }
             }
         }
@@ -112,6 +110,6 @@ public final class RenderSourceArtifacts {
 
     private static RevisionRenderPlanningAndBindingService.SemanticRejection audioCoverageUnavailable() {
         return new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_AUDIO_COVERAGE_UNAVAILABLE",
-                "Source audio cannot be verified across the whole embedded-audio render window");
+                "Source picture and audio cannot be verified across the whole embedded-audio render window");
     }
 }

@@ -4,7 +4,6 @@ import com.example.platform.artifact.app.ArtifactApplicationService.ArtifactAcce
 import com.example.platform.artifact.app.ArtifactSourcePinAuthority;
 import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import com.example.platform.artifact.contract.ArtifactSourceFacts;
-import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.api.composition.TimelineSourceValidation;
 import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding;
@@ -102,7 +101,7 @@ public class ArtifactPinTimelineSourceValidator implements TimelineSourceValidat
             try {
                 facts = sourceFacts.findForAudioPlayback(tenant, project, binding.artifactId(), binding.contentDigest());
             } catch (ArtifactAccessException | IllegalArgumentException | IllegalStateException unavailable) {
-                return invalid("Source audio coverage could not be verified from the pinned media.");
+                return invalid("Source picture and audio coverage could not be verified from the pinned media.");
             }
         } else {
             facts = sourceFacts.find(tenant, project, binding.artifactId(), binding.contentDigest());
@@ -122,31 +121,19 @@ public class ArtifactPinTimelineSourceValidator implements TimelineSourceValidat
         if (expected == null || stream.isEmpty()) {
             return invalid("source stream is unavailable or incompatible with target track");
         }
-        if (binding.sourceRange().end().isGreaterThan(stream.get().duration())) {
-            return invalid("source range exceeds accepted stream duration (short by "
-                    + binding.sourceRange().end().subtract(stream.get().duration()) + " s)");
-        }
         if (routedEmbeddedAudio) {
-            var audio = facts.get().streams().stream().filter(item -> item.kind() == ArtifactSourceFacts.Kind.AUDIO).toList();
-            if (trackType != TrackType.VIDEO || facts.get().counts() == null || facts.get().counts().audio() != 1 || audio.size() != 1) {
-                return invalid("Routed video requires one verified embedded audio stream");
-            }
-            var interval = audio.getFirst().playbackInterval();
-            if (interval == null) return invalid("Source audio coverage could not be verified from the pinned media.");
-            MediaTime from = binding.sourceRange().start(), to = binding.sourceRange().end();
-            if (!interval.covers(from, to)) {
-                var missing = new java.util.ArrayList<String>();
-                if (from.compareTo(interval.start()) < 0) {
-                    var until = to.compareTo(interval.start()) < 0 ? to : interval.start();
-                    missing.add("The first " + until.subtract(from) + " s lack source audio.");
-                }
-                if (to.compareTo(interval.end()) > 0) {
-                    var after = from.compareTo(interval.end()) > 0 ? from : interval.end();
-                    missing.add("The last " + to.subtract(after) + " s lack source audio.");
-                }
-                missing.add("Verified source audio covers [" + interval.start() + ", " + interval.end() + ") s.");
-                return invalid(String.join(" ", missing));
-            }
+            return facts.get().routedCoverageIssue(binding.mediaStreamId().value(), binding.sourceRange().start(),
+                    binding.sourceRange().end()).map(ArtifactPinTimelineSourceValidator::invalid).orElseGet(
+                            ArtifactPinTimelineSourceValidator::valid);
+        }
+        // A late picture starts on the common clock, so its playable upper
+        // bound can exceed its stream length. Unrouted clips do not promise A/V coverage.
+        var selected = stream.get();
+        var streamEnd = expected == ArtifactSourceFacts.Kind.VIDEO && selected.playbackInterval() != null
+                ? selected.playbackInterval().end() : selected.duration();
+        if (binding.sourceRange().end().isGreaterThan(streamEnd)) {
+            return invalid("source range exceeds accepted stream duration (short by "
+                    + binding.sourceRange().end().subtract(streamEnd) + " s)");
         }
         return valid();
     }

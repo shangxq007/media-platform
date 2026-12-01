@@ -4,6 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.example.platform.artifact.app.ArtifactSourcePinAuthority;
 import com.example.platform.artifact.contract.ArtifactSourceFacts;
+import com.example.platform.artifact.contract.ArtifactSourceFacts.DecodedCoverage;
+import com.example.platform.artifact.contract.ArtifactSourceFacts.Kind;
+import com.example.platform.artifact.contract.ArtifactSourceFacts.PlaybackInterval;
+import com.example.platform.artifact.contract.ArtifactSourceFacts.Stream;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.timeline.canonical.TrackType;
@@ -92,11 +96,10 @@ class ArtifactPinTimelineSourceValidatorTest {
     @Test
     void routedVideoNeedsOneKnownEmbeddedAudioStreamCoveringTheSameSourceWindow() {
         var pin = new RecordingAuthority(ArtifactSourcePinAuthority.Outcome.RESOLVED);
-        var video = new ArtifactSourceFacts.Stream("stream-1", ArtifactSourceFacts.Kind.VIDEO, MediaTime.ofMillis(2000));
+        var video = stream("stream-1", Kind.VIDEO, new PlaybackInterval(MediaTime.ZERO, MediaTime.ofMillis(2000)));
         for (int audioMillis : List.of(999, 1000, 1500)) {
             var duration = MediaTime.ofMillis(audioMillis);
-            var audio = new ArtifactSourceFacts.Stream("audio", ArtifactSourceFacts.Kind.AUDIO, duration, null,
-                    false, new ArtifactSourceFacts.PlaybackInterval(MediaTime.ZERO, duration));
+            var audio = stream("audio", Kind.AUDIO, new PlaybackInterval(MediaTime.ZERO, duration));
             for (Integer count : java.util.Arrays.asList(null, 1, 2)) {
                 var facts = new ArtifactSourceFacts(video.duration(), List.of(video, audio),
                         count == null ? null : new ArtifactSourceFacts.StreamCounts(1, count));
@@ -111,11 +114,10 @@ class ArtifactPinTimelineSourceValidatorTest {
     @Test
     void routedAudioUsesExactHalfOpenPlaybackCoverageNotStreamLength() {
         var pin = new RecordingAuthority(ArtifactSourcePinAuthority.Outcome.RESOLVED);
-        var video = new ArtifactSourceFacts.Stream("stream-1", ArtifactSourceFacts.Kind.VIDEO, MediaTime.ofTicks(30, 1));
+        var video = stream("stream-1", Kind.VIDEO, span(0, 30));
         var end = MediaTime.ofTicks(1_393_024, 48_000);
         var interval = new ArtifactSourceFacts.PlaybackInterval(MediaTime.ofTicks(5, 1), end);
-        var audio = new ArtifactSourceFacts.Stream("audio", ArtifactSourceFacts.Kind.AUDIO,
-                MediaTime.ofTicks(1_153_024, 48_000), null, false, interval);
+        var audio = stream("audio", Kind.AUDIO, interval);
         var facts = new ArtifactSourceFacts(video.duration(), List.of(video, audio), new ArtifactSourceFacts.StreamCounts(1, 1));
         var validator = new ArtifactPinTimelineSourceValidator(pin, (t,p,id,digest) -> java.util.Optional.of(facts));
 
@@ -131,13 +133,54 @@ class ArtifactPinTimelineSourceValidatorTest {
 
     @Test
     void doesNotAssumeZeroStartWhenCoverageStillCannotBeVerified() {
-        var video = new ArtifactSourceFacts.Stream("stream-1", ArtifactSourceFacts.Kind.VIDEO, MediaTime.ofTicks(3, 1));
+        var video = stream("stream-1", Kind.VIDEO, span(0, 3));
         var audio = new ArtifactSourceFacts.Stream("audio", ArtifactSourceFacts.Kind.AUDIO, MediaTime.ofTicks(3, 1));
         var facts = new ArtifactSourceFacts(video.duration(), List.of(video, audio), new ArtifactSourceFacts.StreamCounts(1, 1));
         var validator = new ArtifactPinTimelineSourceValidator(new RecordingAuthority(ArtifactSourcePinAuthority.Outcome.RESOLVED),
                 (t,p,id,digest) -> java.util.Optional.of(facts));
         assertThat(validator.validateRoutedVideo(binding(), TENANT, PROJECT).violations()).singleElement().asString()
-                .contains("coverage could not be verified");
+                .contains("Source audio coverage could not be verified");
+    }
+
+    @Test
+    void routedSourceRejectsOnlyIntervalsOverlappingTheMissingSamples() {
+        var gapStart = MediaTime.ofTicks(480256, 48000);
+        var gapEnd = MediaTime.ofTicks(576512, 48000);
+        var video = stream("stream-1", Kind.VIDEO, span(0, 30));
+        var audio = new Stream("audio", Kind.AUDIO, video.duration(), null, false, span(0, 30),
+                new DecodedCoverage(List.of(new PlaybackInterval(MediaTime.ZERO, gapStart),
+                        new PlaybackInterval(gapEnd, video.duration()))));
+        var validator = routed(video, audio);
+        assertThat(validator.validateRoutedVideo(window(time(6), time(27)), TENANT, PROJECT).violations())
+                .containsExactly("Missing source audio [3752/375, 4504/375) s.");
+        assertThat(validator.validateRoutedVideo(window(time(6), gapStart), TENANT, PROJECT).valid()).isTrue();
+        assertThat(validator.validateRoutedVideo(window(gapEnd, time(27)), TENANT, PROJECT).valid()).isTrue();
+        assertThat(validator.validateRoutedVideo(window(gapStart, gapEnd), TENANT, PROJECT).valid()).isFalse();
+    }
+
+    @Test
+    void latePictureUsesTheSameClockAsContinuousAudio() {
+        var validator = routed(stream("stream-1", Kind.VIDEO, span(5, 30)), stream("audio", Kind.AUDIO, span(0, 30)));
+        assertThat(validator.validateRoutedVideo(window(time(2), time(23)), TENANT, PROJECT).violations())
+                .containsExactly("The first 3/1 s lack source picture. Missing source picture [2/1, 5/1) s.");
+        assertThat(validator.validateRoutedVideo(window(time(6), time(27)), TENANT, PROJECT).valid()).isTrue();
+        assertThat(validator.validateRoutedVideo(window(time(5), time(30)), TENANT, PROJECT).valid()).isTrue();
+        assertThat(validator.validate(window(time(6), time(27)), TENANT, PROJECT, TrackType.VIDEO).valid()).isTrue();
+    }
+
+    private static ArtifactPinTimelineSourceValidator routed(Stream video, Stream audio) {
+        var facts = new ArtifactSourceFacts(time(30), List.of(video, audio), new ArtifactSourceFacts.StreamCounts(1, 1));
+        return new ArtifactPinTimelineSourceValidator(new RecordingAuthority(ArtifactSourcePinAuthority.Outcome.RESOLVED),
+                (t,p,id,digest) -> java.util.Optional.of(facts));
+    }
+
+    private static MediaTime time(int seconds) { return MediaTime.ofTicks(seconds, 1); }
+
+    private static PlaybackInterval span(int start, int end) { return new PlaybackInterval(time(start), time(end)); }
+
+    private static Stream stream(String id, Kind kind, PlaybackInterval span) {
+        return new Stream(id, kind, span.end().subtract(span.start()), null, false, span,
+                new DecodedCoverage(List.of(span)));
     }
 
     private static MediaStreamSourceBinding window(MediaTime start, MediaTime end) {

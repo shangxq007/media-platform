@@ -32,7 +32,7 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
 
     public void record(ArtifactScope scope, ArtifactId id, ContentDigest digest, ArtifactSourceFacts facts) {
         TenantGuard.assertSameTenant(scope.tenantId());
-        String value = encode(facts, true, true, true);
+        String value = encode(facts, true, true, true, true);
         int changed = dsl.execute("""
                 update artifacts.artifact set audit_provenance=jsonb_set(audit_provenance,'{sourceProbeV1}',
                     coalesce(audit_provenance->'sourceProbeV1',cast(? as jsonb)),true)
@@ -40,9 +40,11 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                   and (audit_provenance->'sourceProbeV1' is null or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
+                       or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb))
                 """, value, scope.tenantId(), scope.projectId(), scope.workspaceId(), id.value(),
-                digest.canonicalValue(), value, encode(facts, false, false, false), encode(facts, true, false, false), encode(facts, true, true, false));
+                digest.canonicalValue(), value, encode(facts, false, false, false, false), encode(facts, true, false, false, false),
+                encode(facts, true, true, false, false), encode(facts, true, true, true, false));
         if (changed != 1) throw new IllegalStateException("source facts conflict or scoped Artifact unavailable");
     }
 
@@ -74,8 +76,9 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
         var existing = find(tenant, project, id, digest);
         if (existing.isEmpty()) return existing;
         var saved = existing.get();
-        boolean needsTiming = audioPlayback && saved.streams().stream().anyMatch(
-                stream -> stream.kind() == ArtifactSourceFacts.Kind.AUDIO && stream.playbackInterval() == null);
+        boolean needsTiming = audioPlayback && saved.streams().stream().anyMatch(s -> s.kind() == ArtifactSourceFacts.Kind.AUDIO)
+                && saved.streams().stream().anyMatch(
+                stream -> !stream.stillImage() && stream.decodedCoverage() == null);
         if (saved.counts() != null && !needsTiming) return existing;
         if (probe == null) throw new IllegalArgumentException("Source stream verification unavailable");
         var source = content.readProjectSourceArtifact(new com.example.platform.artifact.app.ArtifactProjectScope(tenant, project), id);
@@ -96,11 +99,13 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                             && candidate.streamId().equals(stream.streamId())).findFirst().orElseThrow(
                                     () -> new IllegalArgumentException("Historical source stream identity cannot be verified"));
                     var interval = stream.playbackInterval();
-                    if (audioPlayback && interval == null && stream.kind() == ArtifactSourceFacts.Kind.AUDIO) {
+                    if (audioPlayback && interval == null) {
                         interval = actual.playbackInterval();
                     }
+                    var coverage = stream.decodedCoverage();
+                    if (audioPlayback && coverage == null) coverage = actual.decodedCoverage();
                     verifiedStreams.add(new ArtifactSourceFacts.Stream(stream.streamId(), stream.kind(), stream.duration(),
-                            stream.displayAspectRatio(), stream.stillImage(), interval));
+                            stream.displayAspectRatio(), stream.stillImage(), interval, coverage));
                 }
                 return Optional.of(new ArtifactSourceFacts(saved.duration(), verifiedStreams, counts));
             } finally {
@@ -146,7 +151,7 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
     }
 
     private static String encode(ArtifactSourceFacts facts, boolean includeDisplayAspect, boolean includeCounts,
-            boolean includePlayback) {
+            boolean includePlayback, boolean includeDecodedCoverage) {
         try {
             var root = JSON.createObjectNode();
             root.put("version", 1); root.put("durationTicks", facts.duration().ticks());
@@ -163,11 +168,11 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                         node.put("durationScale", stream.duration().timeScale());
                         if (stream.stillImage()) node.put("stillImageV1", true);
                         if (includePlayback && stream.playbackInterval() != null) {
-                            var interval = node.putObject("playbackIntervalV1");
-                            interval.put("startTicks", stream.playbackInterval().start().ticks());
-                            interval.put("startScale", stream.playbackInterval().start().timeScale());
-                            interval.put("endTicks", stream.playbackInterval().end().ticks());
-                            interval.put("endScale", stream.playbackInterval().end().timeScale());
+                            encodeInterval(node.putObject("playbackIntervalV1"), stream.playbackInterval());
+                        }
+                        if (includeDecodedCoverage && stream.decodedCoverage() != null) {
+                            var spans = node.putArray("decodedCoverageV2");
+                            for (var span : stream.decodedCoverage().intervals()) encodeInterval(spans.addObject(), span);
                         }
                         if ((includeDisplayAspect || stream.stillImage()) && stream.displayAspectRatio() != null) {
                             node.put("displayAspectV1", stream.displayAspectRatio());
@@ -177,6 +182,24 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
         } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
             throw new IllegalStateException("cannot encode source facts", invalid);
         }
+    }
+
+    private static void encodeInterval(com.fasterxml.jackson.databind.node.ObjectNode node,
+            ArtifactSourceFacts.PlaybackInterval interval) {
+        node.put("startTicks", interval.start().ticks());
+        node.put("startScale", interval.start().timeScale());
+        node.put("endTicks", interval.end().ticks());
+        node.put("endScale", interval.end().timeScale());
+    }
+
+    private static ArtifactSourceFacts.DecodedCoverage decodeCoverage(com.fasterxml.jackson.databind.JsonNode value) {
+        if (value == null) return null;
+        if (!value.isArray() || value.size() > ArtifactSourceFacts.DecodedCoverage.MAX_INTERVALS) {
+            throw new IllegalArgumentException("invalid decoded source coverage");
+        }
+        var spans = new ArrayList<ArtifactSourceFacts.PlaybackInterval>();
+        for (var element : value) spans.add(decodePlayback(element));
+        return new ArtifactSourceFacts.DecodedCoverage(spans);
     }
 
     private static ArtifactSourceFacts.PlaybackInterval decodePlayback(com.fasterxml.jackson.databind.JsonNode value) {
@@ -211,7 +234,7 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                         ArtifactSourceFacts.Kind.valueOf(node.path("kind").asText()),
                         MediaTime.ofTicks(node.path("durationTicks").longValue(), node.path("durationScale").longValue()),
                         display == null ? null : display.textValue(), still != null && still.booleanValue(),
-                        decodePlayback(node.get("playbackIntervalV1"))));
+                        decodePlayback(node.get("playbackIntervalV1")), decodeCoverage(node.get("decodedCoverageV2"))));
             }
             ArtifactSourceFacts.StreamCounts counts = null;
             if (root.has("streamCountsV1")) {

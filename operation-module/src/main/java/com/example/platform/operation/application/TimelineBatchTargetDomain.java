@@ -36,6 +36,7 @@ import com.example.platform.timeline.api.revision.TimelineRevisionCommandConflic
 import com.example.platform.timeline.api.revision.TimelineShotLabelVersionConflictException;
 import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries;
+import com.example.platform.timeline.canonical.TimelineClip;
 import com.example.platform.timeline.canonical.TimelineClipId;
 import com.example.platform.timeline.canonical.TimelineContentDigester;
 import com.example.platform.timeline.canonical.TimelineDocument;
@@ -48,6 +49,7 @@ import com.example.platform.fonttext.typography.SubtitleTextRange;
 import com.example.platform.fonttext.text.TextRange;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.canonical.TimelineTrack;
+import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.canonicalmodel.CanonicalTransition;
 import com.example.platform.timeline.canonicalmodel.TimelineDiagnostic;
 import com.example.platform.timeline.canonicalmodel.TimelineValidationResult;
@@ -801,6 +803,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             throw new BatchException(BatchErrorCode.FINAL_VALIDATION_FAILED, null,
                     "final candidate rejected: " + diagnostics(result));
         }
+        validateNewRoutedVideo(candidate, batch);
         for (var transition : candidate.getTransitions()) {
             if (!transition.usesOutgoingHandle()) continue;
             var outgoing = TimelineClipId.of(transition.outgoingClipId());
@@ -824,6 +827,41 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 throw new BatchException(BatchErrorCode.FINAL_VALIDATION_FAILED, null, rejection.getMessage(), rejection);
             }
         }
+    }
+
+    private void validateNewRoutedVideo(TimelineDocument candidate, OperationBatchRequest batch) {
+        // Unchanged source ranges and restoration of historical revisions do not make
+        // new coverage promises. Other work on a legacy timeline remains possible.
+        if (batch.operations().getFirst().parameters() instanceof OperationParameters.RestoreRevisionParameters) return;
+        TimelineDocument base = null;
+        for (var track : candidate.getTracks()) {
+            if (track.type() != TrackType.VIDEO) continue;
+            var inputs = candidate.getAudioMix().routes().stream().map(route -> route.input())
+                    .filter(input -> input.trackId().equals(track.trackId())).toList();
+            if (inputs.isEmpty()) continue;
+            if (base == null) base = resolveBase(batch.target(), batch.baseRevisionId(), batch.baseContentHash());
+            var previousInputs = base.getAudioMix().routes().stream().map(route -> route.input())
+                    .collect(java.util.stream.Collectors.toSet());
+            var previousClips = base.getTracks().stream().filter(t -> t.trackId().equals(track.trackId()))
+                    .flatMap(t -> t.clips().stream())
+                    .collect(java.util.stream.Collectors.toMap(TimelineClip::getClipId, clip -> clip));
+            var changed = track.clips().stream().filter(clip -> inputs.stream().anyMatch(input ->
+                    input.clipId().equals(clip.getClipId().value()) && (!previousInputs.contains(input)
+                            || !sameSourceWindow(previousClips.get(clip.getClipId()), clip))))
+                    .map(TimelineClip::getClipId).toList();
+            if (!changed.isEmpty()) validateMediaRanges(batch, candidate, track.trackId(), changed,
+                    "Embedded audio coverage", true);
+        }
+    }
+
+    private static boolean sameSourceWindow(TimelineClip previous, TimelineClip current) {
+        return previous != null && Objects.equals(previous.getSourceKind(), current.getSourceKind())
+                && Objects.equals(previous.getMediaAssetId(), current.getMediaAssetId())
+                && Objects.equals(previous.getMediaStreamId(), current.getMediaStreamId())
+                && Objects.equals(previous.getArtifactId(), current.getArtifactId())
+                && Objects.equals(previous.getContentDigest(), current.getContentDigest())
+                && Objects.equals(previous.getTrimStart(), current.getTrimStart())
+                && Objects.equals(previous.getTrimEnd(), current.getTrimEnd());
     }
 
     @Override

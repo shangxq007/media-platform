@@ -66,6 +66,23 @@ class GardenExpoRoughCutPlannerTest {
         assertFalse(plan(60, Map.of(Label.INTERVIEW, "wide-a")).stageable());
     }
 
+    @Test void preservesAnExactAudioBoundaryBetweenEditingGridFrames() {
+        var in = MediaTime.ofTicks(576512, 48000);
+        var out = MediaTime.ofTicks(27, 1);
+        var duration = out.subtract(in);
+        var interview = new Source(Label.INTERVIEW, new Candidate("right", "reel", "asset-right", "artifact-right",
+                "digest", "stream", in.toString(), out.toString(), duration.toString()), in, duration);
+        var plan = assemble(PIN, new Constraints("方寸花里", "60/1", 24, "PRESERVE_CONTIGUOUS_SOURCE_AUDIO"),
+                60 * 24, List.of(SOURCES.getLast(), interview, SOURCES.get(2)),
+                Map.of(), List.of(), List.of());
+        assertTrue(plan.stageable());
+        var shot = plan.shots().get(1);
+        assertEquals("4504/375", shot.sourceIn());
+        assertEquals("27/1", shot.sourceOut());
+        assertEquals("12/1", shot.timelineIn());
+        assertEquals("10121/375", shot.timelineOut());
+    }
+
     private static GardenExpoRoughCutPlanner.Plan plan(int seconds, Map<Label, String> choices) {
         return assemble(PIN, new Constraints("方寸花里", seconds + "/1", 24, "PRESERVE_CONTIGUOUS_SOURCE_AUDIO"),
                 seconds * 24L, SOURCES, choices, List.of("opening", "interview", "wide-a", "wide-b"), List.of());
@@ -73,7 +90,7 @@ class GardenExpoRoughCutPlannerTest {
 
     private static Source shot(Label label, String clip, long in, long frames) {
         return new Source(label, new Candidate(clip, "reel", "asset-" + clip, "artifact-" + clip, "digest", "stream",
-                at(in), at(in + frames), at(frames)), in, frames);
+                at(in), at(in + frames), at(frames)), MediaTime.ofTicks(in, 24), MediaTime.ofTicks(frames, 24));
     }
 
     private static String at(long frames) {
