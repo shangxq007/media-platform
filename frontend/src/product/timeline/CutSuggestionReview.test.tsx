@@ -151,7 +151,7 @@ it('marks a decision generated from imported inputs even if the saved labels mat
   const file = { text: async () => JSON.stringify(shotLabelsPacket(pin, timeline, labeled())) }
   fireEvent.change(screen.getByLabelText('Shot labels file'), { target: { files: [file] } })
   fireEvent.click(button('Generate cut suggestions'))
-  await screen.findByRole('button', { name: mainDecision, exact: true })
+  await screen.findByRole('button', { name: mainDecision })
   fireEvent.click(button(mainDecision))
   expect(evidencePanel().getByText('Imported shot labels')).toBeTruthy()
 })
