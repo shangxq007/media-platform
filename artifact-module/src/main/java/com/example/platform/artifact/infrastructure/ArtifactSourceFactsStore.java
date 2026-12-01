@@ -69,16 +69,17 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
         return verified(tenant, project, id, digest, true);
     }
 
-    // Older immutable observations may lack a stream count or its common-clock interval.
+    // Older immutable observations may lack a stream count or decoded coverage.
     // Reinspect the exact pinned bytes for this request, without rewriting the observation.
     private Optional<ArtifactSourceFacts> verified(String tenant, String project, ArtifactId id,
             ContentDigest digest, boolean audioPlayback) {
         var existing = find(tenant, project, id, digest);
         if (existing.isEmpty()) return existing;
         var saved = existing.get();
-        boolean needsTiming = audioPlayback && saved.streams().stream().anyMatch(s -> s.kind() == ArtifactSourceFacts.Kind.AUDIO)
-                && saved.streams().stream().anyMatch(
-                stream -> !stream.stillImage() && stream.decodedCoverage() == null);
+        // No decode can make a verified non-single A/V layout eligible for an embedded route.
+        boolean needsTiming = audioPlayback && saved.counts() != null
+                && saved.counts().video() == 1 && saved.counts().audio() == 1
+                && saved.streams().stream().anyMatch(stream -> !stream.stillImage() && stream.decodedCoverage() == null);
         if (saved.counts() != null && !needsTiming) return existing;
         if (probe == null) throw new IllegalArgumentException("Source stream verification unavailable");
         var source = content.readProjectSourceArtifact(new com.example.platform.artifact.app.ArtifactProjectScope(tenant, project), id);

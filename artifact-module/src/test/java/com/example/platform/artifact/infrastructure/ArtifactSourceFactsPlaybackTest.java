@@ -93,6 +93,13 @@ class ArtifactSourceFactsPlaybackTest {
         verifyNoInteractions(dsl);
     }
 
+    @Test void verifiedDualVideoCountsAreConclusiveWithoutProbingForCoverage() throws Exception {
+        var digest = digest();
+        var dual = new ArtifactSourceFacts(TOTAL, facts(COVERAGE, false).streams(), new StreamCounts(2, 1));
+        assertSame(dual, store(dual, digest).findForAudioPlayback(TENANT, PROJECT, ASSET, digest).orElseThrow());
+        verifyNoInteractions(content, probe, dsl);
+    }
+
     @Test void neverUsesBytesWithAnotherDigestToFillMissingCoverage() throws Exception {
         var digest = digest();
         var wrong = new ArtifactContentRead.Content(new byte[]{0}, "video/mp4", "wrong",

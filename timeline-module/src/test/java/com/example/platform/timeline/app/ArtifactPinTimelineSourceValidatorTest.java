@@ -143,6 +143,30 @@ class ArtifactPinTimelineSourceValidatorTest {
     }
 
     @Test
+    void aVerifiedSecondVideoStreamBlocksAnOtherwiseCoveredInterview() {
+        var picture = stream("stream-1", Kind.VIDEO, span(5, 30));
+        var other = stream("stream-2", Kind.VIDEO, span(5, 30));
+        var audio = stream("audio", Kind.AUDIO, span(0, 30));
+        var interview = window(time(6), time(27));
+        var pin = new RecordingAuthority(ArtifactSourcePinAuthority.Outcome.RESOLVED);
+
+        // Include an observed-but-untimed second stream as well as two timed streams.
+        for (var streams : List.of(List.of(picture, other, audio), List.of(picture, audio))) {
+            var facts = new ArtifactSourceFacts(time(30), streams, new ArtifactSourceFacts.StreamCounts(2, 1));
+            var validator = new ArtifactPinTimelineSourceValidator(pin, (t,p,id,digest) -> java.util.Optional.of(facts));
+            assertThat(validator.validate(interview, TENANT, PROJECT, TrackType.VIDEO).valid()).isTrue();
+            assertThat(validator.validateRoutedVideo(interview, TENANT, PROJECT).violations())
+                    .containsExactly("This source contains 2 video streams, but the current export path supports one video stream.");
+        }
+        var valid = routed(picture, audio);
+        assertThat(valid.validateRoutedVideo(interview, TENANT, PROJECT).valid()).isTrue();
+        var wrong = new MediaStreamSourceBinding(interview.mediaAssetId(), new MediaStreamId("stream-2"),
+                interview.artifactId(), interview.contentDigest(), interview.sourceRange());
+        assertThat(valid.validateRoutedVideo(wrong, TENANT, PROJECT).violations())
+                .containsExactly("The selected video stream could not be verified for export.");
+    }
+
+    @Test
     void routedSourceRejectsOnlyIntervalsOverlappingTheMissingSamples() {
         var gapStart = MediaTime.ofTicks(480256, 48000);
         var gapEnd = MediaTime.ofTicks(576512, 48000);

@@ -83,16 +83,41 @@ public record ArtifactSourceFacts(MediaTime duration, List<Stream> streams, Stre
         }
     }
 
-    /** Shared selection and coverage decision used in planning, edit admission and render binding. */
-    public Optional<String> routedCoverageIssue(String pictureId, MediaTime from, MediaTime to) {
-        var picture = streams.stream().filter(s -> s.kind() == Kind.VIDEO && s.streamId().equals(pictureId)).findFirst();
-        var audio = streams.stream().filter(s -> s.kind() == Kind.AUDIO).toList();
-        if (picture.isEmpty() || counts == null || counts.audio() != 1 || audio.size() != 1) {
-            return Optional.of("Routed video requires the selected picture and one verified embedded audio stream.");
+    /** Current render admission requires one observed stream of this kind, even if other streams were untimed. */
+    public Optional<String> executableStreamIssue(Kind kind, Optional<String> selectedId) {
+        String medium = kind == Kind.VIDEO ? "video" : "audio";
+        if (counts == null) return Optional.of("The source " + medium + " stream count could not be verified.");
+        int count = counts.of(kind);
+        if (count > 1) {
+            return Optional.of("This source contains " + count + " " + medium
+                    + " streams, but the current export path supports one " + medium + " stream.");
         }
-        if (from.compareTo(to) >= 0) return Optional.of("Routed audio and picture require a nonempty source window.");
-        return coverageIssue(picture.get(), "picture", from, to)
-                .or(() -> coverageIssue(audio.getFirst(), "audio", from, to));
+        if (count == 0) return Optional.of("The source contains no " + medium + " stream for export.");
+        var matches = streams.stream().filter(s -> s.kind() == kind).toList();
+        if (matches.size() != 1 || selectedId.isPresent() && !matches.getFirst().streamId().equals(selectedId.get())) {
+            return Optional.of("The selected " + medium + " stream could not be verified for export.");
+        }
+        return Optional.empty();
+    }
+
+    public record RoutedVideoIssue(RoutedVideoIssueKind kind, String message) {}
+    public enum RoutedVideoIssueKind { STREAM_SELECTION, COVERAGE }
+
+    /** Shared selection and exact coverage decision for routed picture and its implicit embedded audio. */
+    public Optional<RoutedVideoIssue> routedVideoIssue(String pictureId, MediaTime from, MediaTime to) {
+        var streamIssue = executableStreamIssue(Kind.VIDEO, Optional.of(pictureId))
+                .or(() -> executableStreamIssue(Kind.AUDIO, Optional.empty()));
+        if (streamIssue.isPresent()) {
+            return streamIssue.map(message -> new RoutedVideoIssue(RoutedVideoIssueKind.STREAM_SELECTION, message));
+        }
+        if (from.compareTo(to) >= 0) {
+            return Optional.of(new RoutedVideoIssue(RoutedVideoIssueKind.COVERAGE,
+                    "Routed audio and picture require a nonempty source window."));
+        }
+        var picture = streams.stream().filter(s -> s.streamId().equals(pictureId)).findFirst().orElseThrow();
+        var audio = streams.stream().filter(s -> s.kind() == Kind.AUDIO).findFirst().orElseThrow();
+        return coverageIssue(picture, "picture", from, to).or(() -> coverageIssue(audio, "audio", from, to))
+                .map(message -> new RoutedVideoIssue(RoutedVideoIssueKind.COVERAGE, message));
     }
 
     private static Optional<String> coverageIssue(Stream stream, String medium, MediaTime from, MediaTime to) {

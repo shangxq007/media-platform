@@ -111,6 +111,11 @@ public class ArtifactPinTimelineSourceValidator implements TimelineSourceValidat
             return invalid("source range exceeds accepted media duration (short by "
                     + binding.sourceRange().end().subtract(facts.get().duration()) + " s)");
         }
+        if (routedEmbeddedAudio) {
+            return facts.get().routedVideoIssue(binding.mediaStreamId().value(), binding.sourceRange().start(),
+                    binding.sourceRange().end()).map(issue -> invalid(issue.message())).orElseGet(
+                            ArtifactPinTimelineSourceValidator::valid);
+        }
         var expected = switch (trackType == null ? TrackType.TEXT : trackType) {
             case VIDEO -> ArtifactSourceFacts.Kind.VIDEO;
             case AUDIO -> ArtifactSourceFacts.Kind.AUDIO;
@@ -120,11 +125,6 @@ public class ArtifactPinTimelineSourceValidator implements TimelineSourceValidat
                 item.streamId().equals(binding.mediaStreamId().value()) && item.kind() == expected).findFirst();
         if (expected == null || stream.isEmpty()) {
             return invalid("source stream is unavailable or incompatible with target track");
-        }
-        if (routedEmbeddedAudio) {
-            return facts.get().routedCoverageIssue(binding.mediaStreamId().value(), binding.sourceRange().start(),
-                    binding.sourceRange().end()).map(ArtifactPinTimelineSourceValidator::invalid).orElseGet(
-                            ArtifactPinTimelineSourceValidator::valid);
         }
         // A late picture starts on the common clock, so its playable upper
         // bound can exceed its stream length. Unrouted clips do not promise A/V coverage.

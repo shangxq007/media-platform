@@ -17,6 +17,7 @@ import com.example.platform.timeline.canonical.TimelineTrack;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -78,16 +79,19 @@ public final class RenderSourceArtifacts {
                 };
                 var facts = (embedded ? audioCache : cache).computeIfAbsent(pin,
                         key -> verifiedFacts(tenant, project, sourceFacts, key, embedded));
-                var matches = facts.streams().stream().filter(stream -> stream.kind() == kind).toList();
-                if (facts.counts() == null || facts.counts().of(kind) != 1 || matches.size() != 1
-                        || !embedded && !matches.getFirst().streamId().equals(authored.clip().getMediaStreamId())) {
-                    throw new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_STREAM_AMBIGUOUS", "Render requires one unambiguous selected source stream of the requested kind");
-                }
+                String selectedId = authored.clip().getMediaStreamId();
                 if (embedded) {
                     var window = node.requiredSampleWindow().orElseThrow(RenderSourceArtifacts::audioCoverageUnavailable);
-                    facts.routedCoverageIssue(authored.clip().getMediaStreamId(), window.start(), window.end())
-                            .ifPresent(issue -> { throw new RevisionRenderPlanningAndBindingService.SemanticRejection(
-                                    "SOURCE_AUDIO_COVERAGE_UNAVAILABLE", issue); });
+                    facts.routedVideoIssue(selectedId, window.start(), window.end()).ifPresent(issue -> {
+                        String code = switch (issue.kind()) {
+                            case STREAM_SELECTION -> "SOURCE_STREAM_AMBIGUOUS";
+                            case COVERAGE -> "SOURCE_AUDIO_COVERAGE_UNAVAILABLE";
+                        };
+                        throw new RevisionRenderPlanningAndBindingService.SemanticRejection(code, issue.message());
+                    });
+                } else if (selectedId == null || facts.executableStreamIssue(kind, Optional.of(selectedId)).isPresent()) {
+                    throw new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_STREAM_AMBIGUOUS",
+                            "Render requires one unambiguous selected source stream of the requested kind");
                 }
             }
         }
