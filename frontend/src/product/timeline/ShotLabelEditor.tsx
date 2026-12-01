@@ -50,7 +50,7 @@ export function ShotLabelEditor({ pin, timeline, labels, disabled, readOnly = fa
 }
 
 type Read = { frame: ShotRepresentativeFrame } | { error: string } | null
-type Verification = { status: 'verifying' } | { status: 'verified'; pngSha256: string } | null
+type Verification = { status: 'browse-only' | 'verifying' } | { status: 'verified'; pngSha256: string } | null
 
 const FRAME_MISMATCH = 'The displayed frame does not match the saved frame evidence. Retry frame to read it again.'
 
@@ -107,7 +107,18 @@ function ShotFrameRead({ pin, trackId, clipId, start, end, editable, onApply, on
   function verifyImage(image: HTMLImageElement, src: string, frame: ShotRepresentativeFrame) {
     const evidence = frame.evidence
     const isDisplayedSource = () => image.currentSrc === src && image.getAttribute('src') === src
-    if (!isDisplayedSource() || !evidence || evidence.projectId !== projectId || evidence.revisionId !== baseRevisionId
+    if (!isDisplayedSource()) {
+      fail(FRAME_MISMATCH)
+      return
+    }
+    if (evidence === undefined) {
+      // Older frame reads can be inspected after load but can never authorize analysis.
+      verifying.current?.abort()
+      verifying.current = null
+      setVerification({ status: 'browse-only' })
+      return
+    }
+    if (!evidence || evidence.projectId !== projectId || evidence.revisionId !== baseRevisionId
       || evidence.contentHash !== baseContentHash || evidence.trackId !== trackId || evidence.clipId !== clipId
       || evidence.sourceStart !== formatRational(start) || evidence.sourceEnd !== formatRational(end)
       || evidence.presentationTimestamp !== frame.presentationTimestamp
@@ -136,18 +147,19 @@ function ShotFrameRead({ pin, trackId, clipId, start, end, editable, onApply, on
   const error = result && 'error' in result ? result.error : null
   const src = frame ? 'data:image/png;base64,' + frame.png : null
   const verified = verification?.status === 'verified' ? verification : null
+  const displayed = verified !== null || verification?.status === 'browse-only'
   return <section aria-label="Representative source frame">
     <h4>Representative source frame</h4>
     <dl>
       <dt>Track</dt><dd>{trackId}</dd>
       <dt>Clip</dt><dd>{clipId}</dd>
       <dt>Source interval</dt><dd>[{formatRational(start)}, {formatRational(end)}) s</dd>
-      {frame && verified && <>
+      {frame && displayed && <>
         <dt>Requested sample time</dt><dd>{frame.requestedSampleTime} s</dd>
         <dt>Displayed frame presentation timestamp</dt><dd>{frame.presentationTimestamp} s</dd>
       </>}
     </dl>
-    {!verified && !error && <p role="status">{verification ? 'Verifying representative frame…' : 'Loading representative frame…'}</p>}
+    {!displayed && !error && <p role="status">{verification ? 'Verifying representative frame…' : 'Loading representative frame…'}</p>}
     {frame && src && <img src={src} alt={'Representative source frame for ' + clipId}
       onLoad={event => verifyImage(event.currentTarget, src, frame)}
       onError={() => fail('The representative image could not be displayed.')} />}

@@ -62,7 +62,9 @@ the adapter. A single frame can be insufficient for roles that need context.
 The editor ties every response to the current revision, displayed image and
 request lifetime. It hashes the Base64-decoded PNG bytes after the image
 loads and enables analysis only on a digest match for the current frame read.
-A mismatch removes the image and offers a fresh read. Retiring a read also
+A legacy response that omits evidence remains browse-only. The image and its
+two timestamps appear after load with no model controls. Malformed evidence
+is a read error, not a legacy response. A mismatch removes the image and offers a fresh read. Retiring a read also
 retires pending verification and any suggestion. The verified digest is what
 the editor submits, and the server independently rechecks the frame.
 Inspecting or skipping changes no draft. Accept and Correct
