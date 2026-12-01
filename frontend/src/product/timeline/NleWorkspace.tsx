@@ -478,6 +478,7 @@ export function NleWorkspace({
   const [appendStart, setAppendStart] = useState('0/1')
   const snapPlayhead = playheadTime(previewTime, parseRational(appendStart))
   const [focusClipId, setFocusClipId] = useState<string | null>(null)
+  const [focusClipVisit, setFocusClipVisit] = useState(0)
   const [stableCommandId, setStableCommandId] = useState<ReturnType<typeof applyCommandId> | null>(null)
   const mounted = useRef(true)
   const requestGeneration = useRef({ head: 0, selection: 0, preview: 0, apply: 0 })
@@ -933,6 +934,13 @@ export function NleWorkspace({
           {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <GardenExpoRoughCut
             key={'rough-cut:' + batchScope} head={editingHead} tenant={project.tenantId}
             pin={{ projectId: editingHead.projectId, baseRevisionId: editingHead.revisionId, baseContentHash: editingHead.contentHash }}
+            timeline={verifiedSuggestionProjection.timeline} onLocate={clip => {
+              setFocusClipId(clip.clipId)
+              setFocusClipVisit(visit => visit + 1)
+              dispatch({ type: 'TRACK_SELECTED', trackId: clip.trackId })
+              framingCanvas.current?.pause()
+              framingCanvas.current?.seek(clip.time)
+            }}
             disabled={clipWriteLocked || state.phase.kind === 'Unavailable'}
             access={commandAccess('rough cut')} readback={() => loadHead('ROUGH_CUT_READBACK')}
             onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'rough cut')} />}
@@ -1003,7 +1011,7 @@ export function NleWorkspace({
             access={commandAccess('multi-move')} readback={() => loadHead('MULTI_MOVE_READBACK')}>
             {gesture => <ClipEditor key={JSON.stringify([project.projectId, historyRevision])}
               head={historyRevision ? null : editingHead} historicalRevisionId={historyRevision}
-              editingBranch={editingBranch} trimAccess={commandAccess('trim')} onDraft={setClipDraft} onWriteLock={setClipWriteLocked} focusClipId={focusClipId} playhead={previewTime}
+              editingBranch={editingBranch} trimAccess={commandAccess('trim')} onDraft={setClipDraft} onWriteLock={setClipWriteLocked} focusClipId={focusClipId} focusClipVisit={focusClipVisit} playhead={previewTime}
               snap={defaultBranch && snapEnabled} snapPlayhead={snapPlayhead} multiMove={gesture}
               videoCutSelection={videoCutSelection} transitionDurationEdit={cutSelectionLocked ? undefined : durationEdit}
               cutInspector={videoCutSelection && <div id={cutInspectorId} data-cut-inspector>

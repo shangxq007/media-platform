@@ -100,6 +100,22 @@ class ArtifactSourceFactsPlaybackTest {
         verifyNoInteractions(content, probe, dsl);
     }
 
+    @Test void legacyPictureOnlyCoverageIsVerifiedFromThePinWithoutUpdatingFacts() throws Exception {
+        var digest = digest();
+        var legacy = new ArtifactSourceFacts(TOTAL, List.of(PICTURE), new StreamCounts(1, 0));
+        var observed = new ArtifactSourceFacts(TOTAL, List.of(facts(COVERAGE, true).streams().getFirst()), new StreamCounts(1, 0));
+        var store = store(legacy, digest);
+        when(content.readProjectSourceArtifact(new ArtifactProjectScope(TENANT, PROJECT), ASSET))
+                .thenReturn(new ArtifactContentRead.Content(BYTES, "video/mp4", "example", digest));
+        when(probe.probe(eq(ASSET), any(Path.class), eq("video/mp4"))).thenReturn(observed);
+
+        var result = store.findForVideoPlayback(TENANT, PROJECT, ASSET, digest).orElseThrow();
+        assertEquals(observed, result);
+        assertSame(legacy, store.findForExecution(TENANT, PROJECT, ASSET, digest).orElseThrow());
+        assertNull(legacy.streams().getFirst().decodedCoverage());
+        verifyNoInteractions(dsl);
+    }
+
     @Test void neverUsesBytesWithAnotherDigestToFillMissingCoverage() throws Exception {
         var digest = digest();
         var wrong = new ArtifactContentRead.Content(new byte[]{0}, "video/mp4", "wrong",

@@ -30,6 +30,7 @@ interface Props {
   onRippleAccepted?: Props['onTrimAccepted']
   onTrimReadback?: () => Promise<CanonicalHeadReference | undefined>
   focusClipId?: string | null
+  focusClipVisit?: number
   playhead?: number
   snap?: boolean
   snapPlayhead?: Rational | null
@@ -96,7 +97,7 @@ function geometryOf(clips: readonly ProjectedClip[]): EditorClip[] {
   }))
 }
 
-export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTrimReadback, onTrimAccepted, onRippleAccepted, focusClipId = null, playhead = 0,
+export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTrimReadback, onTrimAccepted, onRippleAccepted, focusClipId = null, focusClipVisit, playhead = 0,
   selectedTrackId, onSelectTrack, renderKeyframes, videoCutSelection, transitionDurationEdit, cutInspector, snap = false, snapPlayhead = null, multiMove, editingBranch = 'main', onDraft, onWriteLock, trimAccess }: Props) {
   const project = useProjectContext()
   const trimOnly = editingBranch !== "main"
@@ -240,7 +241,7 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
   useEffect(() => { setRetryCommand(null); setPreviewed(null); setPending(null) }, [project.tenantId, project.projectId])
   useEffect(() => {
     if (focusClipId && clips.some(clip => clip.clipId === focusClipId)) setSelected(focusClipId)
-  }, [focusClipId, clips])
+  }, [focusClipId, focusClipVisit, clips])
   useEffect(() => { setMessage(''); setActionFailed(false); keys.current = {} }, [project.projectId])
 
   const activeTrack = tracks.find(track => track.trackId === active?.trackId)

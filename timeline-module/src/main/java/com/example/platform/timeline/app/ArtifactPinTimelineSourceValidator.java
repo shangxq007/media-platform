@@ -9,6 +9,7 @@ import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
@@ -68,35 +69,63 @@ public class ArtifactPinTimelineSourceValidator implements TimelineSourceValidat
 
     private ValidationResult validate(MediaStreamSourceBinding binding, String expectedTenantId,
             String expectedProjectId, TrackType expectedTrackType, boolean routedEmbeddedAudio) {
-        if (binding == null) {
-            return invalid("source binding required");
-        }
-        if (expectedTenantId == null
-                || expectedTenantId.isBlank()
-                || expectedProjectId == null
-                || expectedProjectId.isBlank()) {
-            return invalid(SCOPE_REQUIRED);
-        }
-        var resolution = pins.resolvePin(
-                expectedTenantId, expectedProjectId, binding.artifactId(), binding.contentDigest());
+        var failure = pinFailure(binding, expectedTenantId, expectedProjectId);
+        return failure == null ? validateFacts(binding, expectedTenantId, expectedProjectId, expectedTrackType, routedEmbeddedAudio)
+                : invalid(failure);
+    }
+
+    private String pinFailure(MediaStreamSourceBinding binding, String tenant, String project) {
+        if (binding == null) return "source binding required";
+        if (tenant == null || tenant.isBlank() || project == null || project.isBlank()) return SCOPE_REQUIRED;
+        var resolution = pins.resolvePin(tenant, project, binding.artifactId(), binding.contentDigest());
         String pin = binding.artifactId().value() + "@" + binding.contentDigest().canonicalValue();
         return switch (resolution.outcome()) {
-            case RESOLVED -> validateFacts(binding, expectedTenantId, expectedProjectId, expectedTrackType, routedEmbeddedAudio);
-            case UNKNOWN_ARTIFACT ->
-                    invalid("source artifact pin is unknown: " + pin);
-            case OUT_OF_SCOPE ->
-                    invalid("source artifact pin is outside target project scope: " + pin);
-            case NOT_USABLE ->
-                    invalid("source artifact pin is not usable: " + pin);
-            case PIN_MISMATCH ->
-                    invalid("source artifact pin content digest mismatch: " + pin
-                            + " recorded=" + resolution.artifactDigest());
+            case RESOLVED -> null;
+            case UNKNOWN_ARTIFACT -> "source artifact pin is unknown: " + pin;
+            case OUT_OF_SCOPE -> "source artifact pin is outside target project scope: " + pin;
+            case NOT_USABLE -> "source artifact pin is not usable: " + pin;
+            case PIN_MISMATCH -> "source artifact pin content digest mismatch: " + pin + " recorded=" + resolution.artifactDigest();
         };
+    }
+
+    @Override
+    public VideoUse inspectVideoUse(MediaStreamSourceBinding binding, String tenant, String project, boolean withAudio) {
+        String video = binding.mediaStreamId().value();
+        var failure = pinFailure(binding, tenant, project);
+        if (failure != null) return new VideoUse(video, null, List.of(), new SourceIssue("SOURCE", failure, null));
+        final Optional<ArtifactSourceFacts> observation;
+        try {
+            observation = withAudio ? sourceFacts.findForAudioPlayback(tenant, project, binding.artifactId(), binding.contentDigest())
+                    : sourceFacts.findForVideoPlayback(tenant, project, binding.artifactId(), binding.contentDigest());
+        } catch (ArtifactAccessException | IllegalArgumentException | IllegalStateException unavailable) {
+            return new VideoUse(video, null, List.of(),
+                    new SourceIssue("SOURCE", "Source coverage could not be verified from the pinned media.", null));
+        }
+        if (observation.isEmpty()) {
+            return new VideoUse(video, null, List.of(), new SourceIssue("SOURCE", "Verified source facts are unavailable.", null));
+        }
+        var facts = observation.get();
+        String audio = withAudio && facts.executableStreamIssue(ArtifactSourceFacts.Kind.AUDIO, Optional.empty()).isEmpty()
+                ? facts.streams().stream().filter(s -> s.kind() == ArtifactSourceFacts.Kind.AUDIO).findFirst().orElseThrow().streamId()
+                : null;
+        var requested = binding.sourceRange();
+        SourceIssue issue = facts.videoIssue(video, requested.start(), requested.end(), withAudio)
+                .map(problem -> new SourceIssue(problem.streamKind().name(), problem.message(),
+                        problem.missing() == null ? null : window(problem.missing()))).orElse(null);
+        if (issue == null && requested.end().isGreaterThan(facts.duration())) {
+            issue = new SourceIssue("SOURCE", "Source range exceeds accepted media duration.", null);
+        }
+        return new VideoUse(video, audio, facts.usableVideoIntervals(video, withAudio).stream()
+                .map(ArtifactPinTimelineSourceValidator::window).toList(), issue);
+    }
+
+    private static SourceWindow window(ArtifactSourceFacts.PlaybackInterval interval) {
+        return new SourceWindow(interval.start(), interval.end());
     }
 
     private ValidationResult validateFacts(MediaStreamSourceBinding binding, String tenant,
             String project, TrackType trackType, boolean routedEmbeddedAudio) {
-        final java.util.Optional<ArtifactSourceFacts> facts;
+        final Optional<ArtifactSourceFacts> facts;
         if (routedEmbeddedAudio) {
             try {
                 facts = sourceFacts.findForAudioPlayback(tenant, project, binding.artifactId(), binding.contentDigest());

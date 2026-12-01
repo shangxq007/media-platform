@@ -11,6 +11,7 @@ import com.example.platform.artifact.contract.ArtifactSourceFacts.Stream;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.timeline.canonical.TrackType;
+import com.example.platform.timeline.api.composition.TimelineSourceValidation;
 import com.example.platform.timeline.semantics.clip.MediaClip;
 import com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding;
 import com.example.platform.media.domain.identity.MediaAssetId;
@@ -180,6 +181,42 @@ class ArtifactPinTimelineSourceValidatorTest {
         assertThat(validator.validateRoutedVideo(window(time(6), gapStart), TENANT, PROJECT).valid()).isTrue();
         assertThat(validator.validateRoutedVideo(window(gapEnd, time(27)), TENANT, PROJECT).valid()).isTrue();
         assertThat(validator.validateRoutedVideo(window(gapStart, gapEnd), TENANT, PROJECT).valid()).isFalse();
+    }
+
+    @Test
+    void preflightReturnsStructuredGapAndTheVerifiedWindowsOnEitherSide() {
+        var gapStart = MediaTime.ofTicks(480256, 48000);
+        var gapEnd = MediaTime.ofTicks(576512, 48000);
+        var picture = stream("stream-1", Kind.VIDEO, span(0, 30));
+        var audio = new Stream("audio", Kind.AUDIO, time(30), null, false, span(0, 30),
+                new DecodedCoverage(List.of(new PlaybackInterval(MediaTime.ZERO, gapStart),
+                        new PlaybackInterval(gapEnd, time(30)))));
+        var validator = routed(picture, audio);
+        var read = validator.inspectVideoUse(window(time(6), time(27)), TENANT, PROJECT, true);
+        assertThat(read.audioStreamId()).isEqualTo("audio");
+        assertThat(read.videoStreamId()).isEqualTo("stream-1");
+        assertThat(read.usable()).containsExactly(new TimelineSourceValidation.SourceWindow(MediaTime.ZERO, gapStart),
+                new TimelineSourceValidation.SourceWindow(gapEnd, time(30)));
+        assertThat(read.issue().streamKind()).isEqualTo("AUDIO");
+        assertThat(read.issue().missing()).isEqualTo(new TimelineSourceValidation.SourceWindow(gapStart, gapEnd));
+        assertThat(validator.inspectVideoUse(window(gapEnd, time(27)), TENANT, PROJECT, true).issue()).isNull();
+        assertThat(validator.inspectVideoUse(window(time(6), gapStart), TENANT, PROJECT, true).issue()).isNull();
+        assertThat(validator.inspectVideoUse(window(time(6), time(27)), TENANT, PROJECT, false).issue()).isNull();
+    }
+
+    @Test
+    void pictureOnlyPreflightDoesNotRequireAnAudioStreamOrAssumeEarlyVideoCoverage() {
+        var picture = stream("stream-1", Kind.VIDEO, span(5, 30));
+        var facts = new ArtifactSourceFacts(time(30), List.of(picture), new ArtifactSourceFacts.StreamCounts(1, 0));
+        var validator = new ArtifactPinTimelineSourceValidator(new RecordingAuthority(ArtifactSourcePinAuthority.Outcome.RESOLVED),
+                (t,p,id,digest) -> java.util.Optional.of(facts));
+        var allowed = validator.inspectVideoUse(window(time(6), time(27)), TENANT, PROJECT, false);
+        assertThat(allowed.issue()).isNull();
+        assertThat(allowed.audioStreamId()).isNull();
+        assertThat(allowed.usable()).containsExactly(new TimelineSourceValidation.SourceWindow(time(5), time(30)));
+        assertThat(validator.inspectVideoUse(window(time(2), time(23)), TENANT, PROJECT, false).issue().missing())
+                .isEqualTo(new TimelineSourceValidation.SourceWindow(time(2), time(5)));
+        assertThat(validator.inspectVideoUse(window(time(6), time(27)), TENANT, PROJECT, true).issue().streamKind()).isEqualTo("AUDIO");
     }
 
     @Test

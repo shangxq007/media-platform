@@ -5,6 +5,8 @@ import { Button, Input } from '../../components/design-system'
 import type { SemanticStep } from '../../contracts/semantic-batch.generated'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import type { ShotLabelsPin } from './shot-labels'
+import { RoughCutSourcePreflight, type PreflightClip } from './RoughCutSourcePreflight'
+import type { TimelineProjection } from './timeline-projection'
 
 const defaultBrief = '做一条 60 秒的《方寸花里》园博会回顾，保留采访原声'
 const staleLabels = 'Saved shot labels changed. Plan the rough cut again and Preview.'
@@ -36,7 +38,9 @@ export function roughCutDraft(plan: RoughCutPlan) {
     ...plan.shots.map(shotRange)] }
 }
 
-export function GardenExpoRoughCut({ pin, ...edit }: ConfirmedEditProps & { pin: ShotLabelsPin }) {
+export function GardenExpoRoughCut({ pin, timeline, onLocate, ...edit }: ConfirmedEditProps & {
+  pin: ShotLabelsPin; timeline: TimelineProjection; onLocate: (clip: PreflightClip) => void
+}) {
   const [brief, setBrief] = useState(defaultBrief)
   const [choices, setChoices] = useState<RoughCutChoices>({})
   const [review, setReview] = useState<{ plan: RoughCutPlan; visit: number } | null>(null)
@@ -76,6 +80,8 @@ export function GardenExpoRoughCut({ pin, ...edit }: ConfirmedEditProps & { pin:
   const packet = plan?.stageable && staged ? plan : null
   return <section aria-label="Garden Expo rough cut" className="ff-nle-cut-detail">
     <h3>Garden Expo rough cut</h3>
+    <RoughCutSourcePreflight key={JSON.stringify([pin.projectId, pin.baseRevisionId, pin.baseContentHash])}
+      pin={pin} timeline={timeline} onLocate={onLocate} />
     <ConfirmedClipEdit {...edit} edit="rough cut" inputIdentity={String(review?.visit ?? '')}
       draft={packet ? () => roughCutDraft(packet) : null}
       expectedShotLabelVersion={packet?.basis.savedLabelVersion} staleShotLabelMessage={staleLabels}
@@ -104,7 +110,7 @@ export function GardenExpoRoughCut({ pin, ...edit }: ConfirmedEditProps & { pin:
           · {plan.constraints.timelineFps} fps · Keep the full interview in sync with its source audio</p>}
         <p aria-label="Rough-cut duration">Planned {plan.duration} s · Shortfall {plan.shortfall} s</p>
         {plan.unresolved.map(issue => <p key={issue} role="alert">{issue}</p>)}
-        {plan.exclusions.length > 0 && <ul aria-label="Excluded interview shots">
+        {plan.exclusions.length > 0 && <ul aria-label="Excluded rough-cut shots">
           {plan.exclusions.map(reason => <li key={reason}>{reason}</li>)}
         </ul>}
         <ul aria-label="Eligible shots">

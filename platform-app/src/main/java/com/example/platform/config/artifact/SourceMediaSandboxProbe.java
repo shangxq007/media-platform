@@ -62,7 +62,7 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
             } catch (java.io.IOException unknownClock) {
                 // Upload can retain the other verified facts. No audio coverage is promised.
             }
-            var frames = origin != null && hasVideoAndAudio(rawStreams)
+            var frames = origin != null && hasTimedVideo(rawStreams)
                     ? decodedFrames(workspace, source) : null;
             var streams = new java.util.ArrayList<ArtifactSourceFacts.Stream>();
             for (var stream : normalized.streams()) {
@@ -111,14 +111,11 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
         }
     }
 
-    private static boolean hasVideoAndAudio(JsonNode streams) {
-        boolean video = false, audio = false;
+    private static boolean hasTimedVideo(JsonNode streams) {
         for (var stream : streams) {
-            if (!SourcePlaybackClock.timedMedia(stream)) continue;
-            video |= "video".equals(stream.path("codec_type").asText());
-            audio |= "audio".equals(stream.path("codec_type").asText());
+            if (SourcePlaybackClock.timedMedia(stream) && "video".equals(stream.path("codec_type").asText())) return true;
         }
-        return video && audio;
+        return false;
     }
 
     private static JsonNode decodedFrames(Path workspace, Path source) {

@@ -1,6 +1,7 @@
 package com.example.platform.artifact.contract;
 
 import com.example.platform.shared.time.MediaTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -100,38 +101,97 @@ public record ArtifactSourceFacts(MediaTime duration, List<Stream> streams, Stre
         return Optional.empty();
     }
 
-    public record RoutedVideoIssue(RoutedVideoIssueKind kind, String message) {}
+    public record RoutedVideoIssue(RoutedVideoIssueKind kind, Kind streamKind, String message, PlaybackInterval missing) {}
     public enum RoutedVideoIssueKind { STREAM_SELECTION, COVERAGE }
 
-    /** Shared selection and exact coverage decision for routed picture and its implicit embedded audio. */
     public Optional<RoutedVideoIssue> routedVideoIssue(String pictureId, MediaTime from, MediaTime to) {
-        var streamIssue = executableStreamIssue(Kind.VIDEO, Optional.of(pictureId))
-                .or(() -> executableStreamIssue(Kind.AUDIO, Optional.empty()));
-        if (streamIssue.isPresent()) {
-            return streamIssue.map(message -> new RoutedVideoIssue(RoutedVideoIssueKind.STREAM_SELECTION, message));
-        }
-        if (from.compareTo(to) >= 0) {
-            return Optional.of(new RoutedVideoIssue(RoutedVideoIssueKind.COVERAGE,
-                    "Routed audio and picture require a nonempty source window."));
-        }
-        var picture = streams.stream().filter(s -> s.streamId().equals(pictureId)).findFirst().orElseThrow();
-        var audio = streams.stream().filter(s -> s.kind() == Kind.AUDIO).findFirst().orElseThrow();
-        return coverageIssue(picture, "picture", from, to).or(() -> coverageIssue(audio, "audio", from, to))
-                .map(message -> new RoutedVideoIssue(RoutedVideoIssueKind.COVERAGE, message));
+        return videoIssue(pictureId, from, to, true);
     }
 
-    private static Optional<String> coverageIssue(Stream stream, String medium, MediaTime from, MediaTime to) {
-        if (stream.decodedCoverage() == null) {
-            return Optional.of("Source " + medium + " coverage could not be verified from the pinned media.");
+    /** Exact selection and coverage for a picture, with embedded audio only when required. */
+    public Optional<RoutedVideoIssue> videoIssue(String pictureId, MediaTime from, MediaTime to, boolean withAudio) {
+        var streamIssue = videoSelectionIssue(pictureId, withAudio);
+        if (streamIssue.isPresent()) return streamIssue;
+        if (from.compareTo(to) >= 0) {
+            return Optional.of(new RoutedVideoIssue(RoutedVideoIssueKind.COVERAGE, Kind.VIDEO,
+                    "Source picture requires a nonempty source window.", null));
         }
-        return stream.decodedCoverage().firstMissing(from, to).map(gap -> {
+        return coverageIssue(selectedPicture(pictureId), from, to)
+                .or(() -> withAudio ? coverageIssue(firstAudio(), from, to) : Optional.empty());
+    }
+
+    /** Whole-source maximal half-open intervals on which this particular use is verified. */
+    public List<PlaybackInterval> usableVideoIntervals(String pictureId, boolean withAudio) {
+        if (videoSelectionIssue(pictureId, withAudio).isPresent()) return List.of();
+        var picture = coverage(selectedPicture(pictureId));
+        if (picture == null) return List.of();
+        var usable = new ArrayList<PlaybackInterval>();
+        var spans = picture.intervals();
+        if (withAudio) {
+            var audio = coverage(firstAudio());
+            if (audio == null) return List.of();
+            var audioSpans = audio.intervals();
+            int p = 0, a = 0;
+            while (p < spans.size() && a < audioSpans.size()) {
+                var left = spans.get(p);
+                var right = audioSpans.get(a);
+                appendBounded(usable, max(left.start(), right.start()), min(left.end(), right.end()));
+                int compare = left.end().compareTo(right.end());
+                if (compare <= 0) p++;
+                if (compare >= 0) a++;
+            }
+        } else {
+            for (var span : spans) appendBounded(usable, span.start(), span.end());
+        }
+        return List.copyOf(usable);
+    }
+
+    private Optional<RoutedVideoIssue> videoSelectionIssue(String pictureId, boolean withAudio) {
+        var video = executableStreamIssue(Kind.VIDEO, Optional.of(pictureId))
+                .map(message -> new RoutedVideoIssue(RoutedVideoIssueKind.STREAM_SELECTION, Kind.VIDEO, message, null));
+        return video.or(() -> withAudio ? executableStreamIssue(Kind.AUDIO, Optional.empty())
+                .map(message -> new RoutedVideoIssue(RoutedVideoIssueKind.STREAM_SELECTION, Kind.AUDIO, message, null))
+                : Optional.empty());
+    }
+
+    private Stream selectedPicture(String id) {
+        return streams.stream().filter(s -> s.streamId().equals(id)).findFirst().orElseThrow();
+    }
+
+    private Stream firstAudio() {
+        return streams.stream().filter(s -> s.kind() == Kind.AUDIO).findFirst().orElseThrow();
+    }
+
+    private static DecodedCoverage coverage(Stream stream) {
+        // A verified still has an explicit platform-defined holding interval, not decoded continuous motion.
+        return stream.stillImage()
+                ? new DecodedCoverage(List.of(new PlaybackInterval(MediaTime.ZERO, stream.duration())))
+                : stream.decodedCoverage();
+    }
+
+    private static Optional<RoutedVideoIssue> coverageIssue(Stream stream, MediaTime from, MediaTime to) {
+        String medium = stream.kind() == Kind.VIDEO ? "picture" : "audio";
+        var coverage = coverage(stream);
+        if (coverage == null) {
+            return Optional.of(new RoutedVideoIssue(RoutedVideoIssueKind.COVERAGE, stream.kind(),
+                    "Source " + medium + " coverage could not be verified from the pinned media.", null));
+        }
+        return coverage.firstMissing(from, to).map(gap -> {
             String missing = "Missing source " + medium + " [" + gap.start() + ", " + gap.end() + ") s.";
             if (gap.start().equals(from)) {
-                return "The first " + gap.end().subtract(from) + " s lack source " + medium + ". " + missing;
+                missing = "The first " + gap.end().subtract(from) + " s lack source " + medium + ". " + missing;
             }
-            return missing;
+            return new RoutedVideoIssue(RoutedVideoIssueKind.COVERAGE, stream.kind(), missing, gap);
         });
     }
+
+    private void appendBounded(List<PlaybackInterval> out, MediaTime from, MediaTime to) {
+        var end = min(to, duration);
+        if (from.compareTo(end) < 0) out.add(new PlaybackInterval(from, end));
+    }
+
+    private static MediaTime min(MediaTime a, MediaTime b) { return a.compareTo(b) <= 0 ? a : b; }
+    private static MediaTime max(MediaTime a, MediaTime b) { return a.compareTo(b) >= 0 ? a : b; }
 
     public record Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio, boolean stillImage,
                          PlaybackInterval playbackInterval, DecodedCoverage decodedCoverage) {

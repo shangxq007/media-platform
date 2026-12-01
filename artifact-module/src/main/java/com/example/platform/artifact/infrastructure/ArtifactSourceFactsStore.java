@@ -61,25 +61,33 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
 
     @Override
     public Optional<ArtifactSourceFacts> findForExecution(String tenant, String project, ArtifactId id, ContentDigest digest) {
-        return verified(tenant, project, id, digest, false);
+        return verified(tenant, project, id, digest, PlaybackFacts.EXECUTION);
     }
 
     @Override
     public Optional<ArtifactSourceFacts> findForAudioPlayback(String tenant, String project, ArtifactId id, ContentDigest digest) {
-        return verified(tenant, project, id, digest, true);
+        return verified(tenant, project, id, digest, PlaybackFacts.ROUTED);
     }
+
+    @Override
+    public Optional<ArtifactSourceFacts> findForVideoPlayback(String tenant, String project, ArtifactId id, ContentDigest digest) {
+        return verified(tenant, project, id, digest, PlaybackFacts.PICTURE);
+    }
+
+    private enum PlaybackFacts { EXECUTION, PICTURE, ROUTED }
 
     // Older immutable observations may lack a stream count or decoded coverage.
     // Reinspect the exact pinned bytes for this request, without rewriting the observation.
     private Optional<ArtifactSourceFacts> verified(String tenant, String project, ArtifactId id,
-            ContentDigest digest, boolean audioPlayback) {
+            ContentDigest digest, PlaybackFacts use) {
         var existing = find(tenant, project, id, digest);
         if (existing.isEmpty()) return existing;
         var saved = existing.get();
-        // No decode can make a verified non-single A/V layout eligible for an embedded route.
-        boolean needsTiming = audioPlayback && saved.counts() != null
-                && saved.counts().video() == 1 && saved.counts().audio() == 1
-                && saved.streams().stream().anyMatch(stream -> !stream.stillImage() && stream.decodedCoverage() == null);
+        // No decode can change a known incompatible stream layout.
+        boolean needsTiming = use != PlaybackFacts.EXECUTION && saved.counts() != null
+                && saved.counts().video() == 1 && (use != PlaybackFacts.ROUTED || saved.counts().audio() == 1)
+                && saved.streams().stream().anyMatch(stream -> !stream.stillImage() && stream.decodedCoverage() == null
+                        && (stream.kind() == ArtifactSourceFacts.Kind.VIDEO || use == PlaybackFacts.ROUTED));
         if (saved.counts() != null && !needsTiming) return existing;
         if (probe == null) throw new IllegalArgumentException("Source stream verification unavailable");
         var source = content.readProjectSourceArtifact(new com.example.platform.artifact.app.ArtifactProjectScope(tenant, project), id);
@@ -100,11 +108,11 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                             && candidate.streamId().equals(stream.streamId())).findFirst().orElseThrow(
                                     () -> new IllegalArgumentException("Historical source stream identity cannot be verified"));
                     var interval = stream.playbackInterval();
-                    if (audioPlayback && interval == null) {
+                    if (use != PlaybackFacts.EXECUTION && interval == null) {
                         interval = actual.playbackInterval();
                     }
                     var coverage = stream.decodedCoverage();
-                    if (audioPlayback && coverage == null) coverage = actual.decodedCoverage();
+                    if (use != PlaybackFacts.EXECUTION && coverage == null) coverage = actual.decodedCoverage();
                     verifiedStreams.add(new ArtifactSourceFacts.Stream(stream.streamId(), stream.kind(), stream.duration(),
                             stream.displayAspectRatio(), stream.stillImage(), interval, coverage));
                 }
