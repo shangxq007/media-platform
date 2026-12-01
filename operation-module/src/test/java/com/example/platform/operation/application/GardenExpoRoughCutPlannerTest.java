@@ -37,7 +37,7 @@ class GardenExpoRoughCutPlannerTest {
         assertTrue(plan.stageable());
         assertEquals(PIN, plan.basis());
         assertEquals("60/1", plan.duration());
-        assertEquals("0/1", plan.shortfall());
+        assertEquals("0", plan.shortfall());
         assertEquals(List.of("opening", "interview", "wide-a"), plan.shots().stream().map(s -> s.source().clipId()).toList());
         var audio = plan.shots().get(1);
         assertEquals(List.of("49/24", "553/24", "12/1", "33/1", "SOURCE_AUDIO_AT_UNITY"),

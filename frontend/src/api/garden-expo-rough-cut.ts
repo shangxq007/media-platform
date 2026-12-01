@@ -4,7 +4,7 @@ import { sessionBoundRequest } from './oidc-transport'
 import type { ShotLabelsPin } from '../product/timeline/shot-labels'
 
 const id = z.string().min(1)
-const time = z.string().regex(/^\d+\/[1-9]\d*$/)
+const time = z.string().regex(/^(?:0|\d+\/[1-9]\d*)$/)
 const role = z.enum(['CHAPTER_OPENING', 'INTERVIEW', 'GARDEN_WIDE'])
 const candidate = z.object({ clipId: id, trackId: id, mediaAssetId: id, artifactId: id, contentDigest: id,
   mediaStreamId: id, usableIn: time, usableOut: time, usableDuration: time })
