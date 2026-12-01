@@ -125,15 +125,15 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
         var args = List.of("ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-err_detect", "explode",
                 "-max_alloc", "67108864", "-threads", "2", "-show_frames", "-show_entries",
                 "frame=stream_index,pts,nb_samples,duration,pkt_duration,sample_rate", "-of", "json", source.toString());
-        var result = LocalSandboxProcess.execute(args, workspace, workspace, Set.of(source),
-                Map.of("PATH", "/usr/bin:/bin", "LANG", "C", "LC_ALL", "C",
-                        "LD_LIBRARY_PATH", "/usr/lib/x86_64-linux-gnu/blas:/usr/lib/x86_64-linux-gnu/lapack:/usr/lib/x86_64-linux-gnu"),
-                Duration.ofSeconds(15), 8 * 1024 * 1024, SandboxCancellation.never());
-        if (result.failure().isPresent() || result.exitCode().orElse(-1) != 0
-                || result.stdout().truncated() || result.stderr().truncated() || !result.stderr().utf8().isBlank()) {
-            return null;
-        }
         try {
+            var result = LocalSandboxProcess.execute(args, workspace, workspace, Set.of(source),
+                    Map.of("PATH", "/usr/bin:/bin", "LANG", "C", "LC_ALL", "C",
+                            "LD_LIBRARY_PATH", "/usr/lib/x86_64-linux-gnu/blas:/usr/lib/x86_64-linux-gnu/lapack:/usr/lib/x86_64-linux-gnu"),
+                    Duration.ofSeconds(15), 8 * 1024 * 1024, SandboxCancellation.never());
+            if (result.failure().isPresent() || result.exitCode().orElse(-1) != 0
+                    || result.stdout().truncated() || result.stderr().truncated() || !result.stderr().utf8().isBlank()) {
+                return null;
+            }
             return new com.fasterxml.jackson.databind.ObjectMapper().readTree(result.stdout().bytes()).path("frames");
         } catch (java.io.IOException invalid) {
             return null;
