@@ -272,3 +272,10 @@ kbd { padding: 1px var(--space-1); border: 1px solid var(--border-default); bord
 .ff-app-shell[data-surface='canvas'] .ff-shell-toolbar, .ff-app-shell[data-surface='canvas'] .ff-selection-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .ff-app-shell[data-surface='canvas'] .ff-selection-title { overflow-wrap: anywhere; }
 @media (max-width: 640px) { .ff-app-shell[data-surface='canvas'] .ff-workspace-canvas { min-height: 380px; } }
+
+.ff-nle-decision-shots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 1rem;
+}
+.ff-nle-decision-shots img { display: block; max-width: 100%; height: auto; }

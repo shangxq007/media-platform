@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../components/design-system'
-import { generateCutSuggestions } from './cut-suggestion-generation'
+import { generateCutSuggestions, type CutDecision } from './cut-suggestion-generation'
 import { readShotLabels, shotLabelsPacket, videoShotClips, SHOT_LABELS_SCHEMA, type ShotLabel } from './shot-labels'
 import { ShotLabelEditor } from './ShotLabelEditor'
+import { CutDecisionEvidence, decisionKey, type DecisionLabelInput } from './CutDecisionEvidence'
 import { ShotLabelReuse } from './ShotLabelReuse'
 import { useProjectShotLabels } from './useProjectShotLabels'
 import type { CanonicalHeadReference } from './gateways'
@@ -22,6 +23,7 @@ type LabelDraft = {
   scope: string
   labels: ReadonlyMap<string, ShotLabel>
   clearedBeforeLoad?: ReadonlySet<string>
+  importedAtVersion?: number
 }
 
 function downloadJson(name: string, value: unknown) {
@@ -56,7 +58,9 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
   const scopedDraft = draft?.scope === draftScope ? draft : null
   const labels = scopedDraft?.labels ?? emptyLabels
   const clearedBeforeLoad = scopedDraft?.clearedBeforeLoad ?? emptyClears
-  const [generated, setGenerated] = useState<{ timeline: TimelineProjection; result: ReturnType<typeof generateCutSuggestions> } | null>(null)
+  const [generated, setGenerated] = useState<{ timeline: TimelineProjection; result: ReturnType<typeof generateCutSuggestions>;
+    labelInput: DecisionLabelInput } | null>(null)
+  const [decisionId, setDecisionId] = useState('')
   const [generating, setGenerating] = useState(false)
   const generation = useRef(0)
   const [suggestions, setSuggestions] = useState<CutSuggestion[]>([])
@@ -66,7 +70,11 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
   const selected = suggestions.find(row => row.id === selectedId)
   const pinIssue = selected ? suggestionPinIssue(selected, head) : null
   const isSkipped = !!selected && skipped.has(selected.id)
-  const visibleResult = generated && generated.timeline === timeline ? generated.result : null
+  const visible = generated && generated.timeline === timeline && generated.result.report.projectId === pin?.projectId
+    && generated.result.report.baseRevisionId === pin.baseRevisionId
+    && generated.result.report.baseContentHash === pin.baseContentHash ? generated : null
+  const visibleResult = visible?.result
+  const decision = visibleResult?.report.decisions.find(row => decisionKey(row) === decisionId)
   const persistence = useProjectShotLabels(pin, draftScope, timeline, labels, next => {
     reset()
     clearFile()
@@ -96,6 +104,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     onClear()
     setGenerating(false)
     setGenerated(null)
+    setDecisionId('')
     setIssue('')
     install([])
   }
@@ -136,9 +145,17 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     })
   }
 
-  function showSuggestions(base: NonNullable<typeof pin>, snapshot: TimelineProjection, current: ReadonlyMap<string, ShotLabel>) {
+  function inspectDecision(row: CutDecision) {
+    onClear()
+    setIssue('')
+    setDecisionId(decisionKey(row))
+    setSelectedId(row.suggestionId ?? '')
+  }
+
+  function showSuggestions(base: NonNullable<typeof pin>, snapshot: TimelineProjection, current: ReadonlyMap<string, ShotLabel>,
+    labelInput: DecisionLabelInput) {
     const result = generateCutSuggestions(base, snapshot, shotLabelsPacket(base, snapshot, current))
-    setGenerated({ timeline: snapshot, result })
+    setGenerated({ timeline: snapshot, result, labelInput })
     install(result.suggestions.suggestions)
   }
 
@@ -153,9 +170,9 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
       if (visit !== generation.current) return
       const next = readShotLabels(JSON.parse(raw), pin, timeline)
       persistence.invalidateLoad()
-      setDraft({ scope: draftScope, labels: next })
+      setDraft({ scope: draftScope, labels: next, importedAtVersion: persistence.version ?? 0 })
       clearFile()
-      if (generateAfter) showSuggestions(pin, timeline, next)
+      if (generateAfter) showSuggestions(pin, timeline, next, { kind: 'imported' })
     } catch (error) {
       if (visit !== generation.current) return
       setIssue(error instanceof SyntaxError ? 'The shot labels are not valid JSON.'
@@ -169,7 +186,10 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     if (!pin || !timeline || disabled || persistence.draftLocked) return
     if (observationFile) { void readObservations(true); return }
     reset()
-    try { showSuggestions(pin, timeline, labels) }
+    const labelInput: DecisionLabelInput = scopedDraft?.importedAtVersion === (persistence.version ?? 0)
+      ? { kind: 'imported' }
+      : !hasDraft && persistence.version ? { kind: 'saved', version: persistence.version } : { kind: 'draft' }
+    try { showSuggestions(pin, timeline, labels, labelInput) }
     catch (error) { setIssue(error instanceof Error ? error.message : 'Could not generate suggestions.') }
   }
 
@@ -253,13 +273,18 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
         <h3>Generated cut decisions</h3>
         {visibleResult.report.decisions.length === 0 && <p>No eligible video cuts in the saved revision.</p>}
         <ol className="space-y-2">
-          {visibleResult.report.decisions.map(row => <li key={JSON.stringify([row.trackId, row.outgoingClipId, row.incomingClipId])} className="ff-nle-cut-detail">
+          {visibleResult.report.decisions.map(row => <li key={decisionKey(row)} className="ff-nle-cut-detail">
             <p>{row.trackId} · {row.outgoingClipId} → {row.incomingClipId} at {row.cutTime} s</p>
             <p>{row.outcome === 'KEEP_HARD_CUT' ? 'Keep hard cut' : row.outcome === 'KEEP_TRANSITION'
               ? 'Keep saved transition' : row.transition && recipeLabel(row.transition)}</p>
             <p>{row.reason}</p>
+            <Button type="button" disabled={disabled} aria-pressed={decisionId === decisionKey(row)}
+              aria-label={'Inspect decision · ' + row.trackId + ' · ' + row.outgoingClipId + ' → ' + row.incomingClipId + ' at ' + row.cutTime + ' s'}
+              onClick={() => inspectDecision(row)}>Inspect decision</Button>
           </li>)}
         </ol>
+        {decision && pin && timeline && visible && <CutDecisionEvidence key={JSON.stringify([draftScope, decisionId])}
+          decision={decision} pin={pin} timeline={timeline} labels={visible.labelInput} />}
         <div className="ff-nle-buttons">
           <Button type="button" onClick={() => downloadJson('suggestions.json', visibleResult.suggestions)}>Download suggestion packet</Button>
           <Button type="button" onClick={() => downloadJson('report.json', visibleResult.report)}>Download decision report</Button>

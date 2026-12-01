@@ -10,7 +10,7 @@ export { SHOT_LABELS_SCHEMA } from './shot-labels'
 type Code = 'EXISTING_TRANSITION' | 'MISSING_SHOT_LABEL' | 'NO_TRANSITION_RULE'
   | 'SUBTITLE_SPANS_CUT' | 'INCOMING_SHOT_TOO_SHORT' | 'CHAPTER_OPENING' | 'INTERVIEW_TO_GARDEN_WIDE'
 
-interface Decision extends TransitionCutBinding {
+export interface CutDecision extends TransitionCutBinding {
   labels: { outgoing: ShotLabel | null; incoming: ShotLabel | null }
   outcome: 'KEEP_HARD_CUT' | 'KEEP_TRANSITION' | 'SUGGEST'
   code: Code
@@ -50,7 +50,7 @@ export function generateCutSuggestions(pin: ShotLabelsPin, timeline: TimelinePro
   })).sort((a, b) => compare(a.from, b.from) || compare(a.until, b.until) || lexical(a.cueId, b.cueId))
   const cuts = sharedTransitionCuts(timeline.tracks, 'VIDEO').sort((a, b) => compare(a.time, b.time)
     || lexical(a.trackId, b.trackId) || lexical(a.left.clipId, b.left.clipId) || lexical(a.right.clipId, b.right.clipId))
-  const decisions: Decision[] = cuts.map(cut => {
+  const decisions: CutDecision[] = cuts.map(cut => {
     const target = bindTransitionCut(cut)
     const outgoing = labels.get(shotLabelKey(cut.trackId, cut.left.clipId)) ?? null
     const incoming = labels.get(shotLabelKey(cut.trackId, cut.right.clipId)) ?? null

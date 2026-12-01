@@ -60,11 +60,11 @@ type Inspection = {
   clipId: string
   start: Rational
   end: Rational
-  editable: boolean
-  onApply: (label: ShotLabel) => void
+  editable?: boolean
+  onApply?: (label: ShotLabel) => void
 }
 
-function ShotFrameInspection(props: Inspection) {
+export function ShotFrameInspection(props: Inspection) {
   const { pin, trackId, clipId, start, end } = props
   const [attempt, setAttempt] = useState(0)
   // A return to the same clip or a retry is a new read, even if the bytes agree.
@@ -163,7 +163,7 @@ function ShotFrameRead({ pin, trackId, clipId, start, end, editable, onApply, on
     {frame && src && <img src={src} alt={'Representative source frame for ' + clipId}
       onLoad={event => verifyImage(event.currentTarget, src, frame)}
       onError={() => fail('The representative image could not be displayed.')} />}
-    {frame?.evidence && verified && <ModelSuggestion pin={pin} evidence={frame.evidence}
+    {frame?.evidence && verified && editable && onApply && <ModelSuggestion pin={pin} evidence={frame.evidence}
       verifiedPngSha256={verified.pngSha256} editable={editable} onApply={onApply} />}
     {error && <><p role="alert">{error}</p><Button type="button" onClick={onRetry}>Retry frame</Button></>}
   </section>
