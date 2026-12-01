@@ -1,4 +1,5 @@
-import { generatedProposalBasis } from './proposal-basis'
+import { splitDraft } from './split-suggestion'
+import { generatedProposalBasis, prepareProposalBasis } from './proposal-basis'
 import sample from '../../../../operation-module/src/main/resources/editorial-templates/garden-cuts.v1.json'
 import { defaultVocabulary } from './editorial-vocabulary'
 import { act, renderHook } from '@testing-library/react'
@@ -52,6 +53,22 @@ function setup() {
 }
 
 describe('suggestion batch review', () => {
+  it('hashes the reviewed coordinates exactly and ignores PNG bytes and command identity', async () => {
+    const [initial, final, sameFinal] = await prepareProposalBasis([
+      ...splitDraft(pair, clip, 'initial').proposalBasis,
+      ...splitDraft(nextPair, clip, 'final').proposalBasis,
+      ...splitDraft({ ...nextPair, before: { ...nextPair.before, png: 'different image bytes' } }, clip, 'another').proposalBasis,
+    ])
+    expect(initial.observationDigest).not.toEqual(final.observationDigest)
+    expect(final).toEqual(sameFinal)
+    expect(final.framePair).toEqual({
+      format: 'cut-frame-pair.v1', artifactId: 'artifact', contentDigest: 'a'.repeat(64), streamId: 'stream',
+      sourceStart: '0/1', sourceEnd: '2/1', playbackOrigin: '0/1', timeBase: '1/24',
+      boundaryPts: '25', beforePts: '24', afterPts: '25',
+    })
+    expect(final.observationDigest).toBe('8162d53b6f9e1e3ee0788ca2da8fd83a3eefd74a6b632411b074adc25be77289')
+  })
+
   it('stages without including, separates same-time tracks, and identifies only overlapping split targets', () => {
     const { result } = setup()
     const [first, second, split] = result.current.rows
@@ -138,7 +155,12 @@ describe('suggestion batch review', () => {
     expect(result.current.included).toEqual(included)
     expect(batchPlan([nudged, b]).steps[0]).toMatchObject({ definitionId: 'timeline.clip.split',
       parameters: { splitTimelineTime: '97/24', rightClipId: isSplit(split) ? split.rightClipId : null } })
-    expect(batchPlan([nudged, b]).proposalBasis).toEqual([{ ...right.basis, stepIndex: 1 }])
+    expect(batchPlan([nudged, b]).proposalBasis).toEqual([
+      splitDraft(nextPair, clip, 'independent-right-clip').proposalBasis[0], { ...right.basis, stepIndex: 1 },
+    ])
+    expect(batchPlan([b, nudged]).proposalBasis).toEqual([
+      { ...right.basis, stepIndex: 0 }, { ...splitDraft(nextPair, clip, 'another-id').proposalBasis[0], stepIndex: 1 },
+    ])
     expect(batchConflicts([a, first])).toEqual([{ rows: [a, first] }])
     expect(batchConflicts([a, nudged])).toEqual([{ rows: [a, nudged], clip: 'first-in' }])
     act(() => result.current.setTransitions(null))

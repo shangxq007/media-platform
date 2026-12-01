@@ -226,6 +226,7 @@ export function batchPlan(rows: readonly EditSuggestion[]) {
   for (const row of rows) {
     if (row.kind === 'split') {
       const draft = splitDraft(row.pair, row.clip, row.rightClipId)
+      proposalBasis.push({ ...draft.proposalBasis[0], stepIndex: steps.length })
       steps.push(draft.step)
       owners.push(row)
       ranges.push(steps.length + '. ' + rowTitle(row) + ' · right clip ' + row.rightClipId, ...draft.ranges)

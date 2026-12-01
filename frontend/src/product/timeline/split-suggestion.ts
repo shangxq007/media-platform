@@ -1,5 +1,6 @@
 import type { CutEvidence, CutFramePair, CutPin } from '../../api/source-cut-candidates'
 import type { SemanticStep } from '../../contracts/semantic-batch.generated'
+import type { StepProposalBasis } from './proposal-basis'
 import type { ProjectedClip } from './timeline-projection'
 import { add, compare, formatRational as f, multiply, parseRational, subtract } from './trim'
 
@@ -39,7 +40,21 @@ export function splitDraft(pair: CutFramePair, clip: ProjectedClip, rightClipId:
   const { split, leftSource, rightSource } = splitDetails(pair, clip)
   const step: SemanticStep = { definitionId: 'timeline.clip.split', target: { clipId: clip.clipId },
     parameters: { splitTimelineTime: split, rightClipId } }
-  return { step, ranges: [
+  const e = pair.evidence
+  const framePair = {
+    format: 'cut-frame-pair.v1' as const, artifactId: e.artifactId, contentDigest: e.sourceDigest, streamId: e.streamId,
+    sourceStart: f(parseRational(e.sourceStart)!), sourceEnd: f(parseRational(e.sourceEnd)!),
+    playbackOrigin: f(parseRational(e.playbackOrigin)!), timeBase: f(parseRational(e.timeBase)!),
+    boundaryPts: BigInt(pair.boundaryPts).toString(), beforePts: BigInt(pair.before.nativePts).toString(),
+    afterPts: BigInt(pair.after.nativePts).toString(),
+  }
+  const { format, artifactId, contentDigest, streamId, sourceStart, sourceEnd, playbackOrigin, timeBase,
+    boundaryPts, beforePts, afterPts } = framePair
+  const observation = [format, artifactId, contentDigest, streamId, sourceStart, sourceEnd,
+    playbackOrigin, timeBase, boundaryPts, beforePts, afterPts, ''].join('\n')
+  const proposalBasis: StepProposalBasis[] = [{ stepIndex: 0, source: 'DETECTED_SPLIT', labelOrigin: 'NOT_APPLICABLE',
+    framePair, observation }]
+  return { step, proposalBasis, ranges: [
     'Left timeline [' + f(clip.start) + ', ' + split + ') s · source [' + leftSource.join(', ') + ') s',
     'Right timeline [' + split + ', ' + f(clip.end) + ') s · source [' + rightSource.join(', ') + ') s',
   ] }

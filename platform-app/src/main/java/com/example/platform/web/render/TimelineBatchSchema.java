@@ -5,6 +5,7 @@ import com.example.platform.operation.application.TimelineOperationWireContract;
 import com.example.platform.operation.application.TimelineBatchCommand;
 import com.example.platform.operation.batch.OperationBatchRequest;
 import com.example.platform.operation.batch.ProposalBasis;
+import com.example.platform.operation.batch.DetectedSplitFramePair;
 import com.example.platform.operation.operation.OperationDefinition;
 import com.example.platform.timeline.canonical.CompositionAspectRatio;
 import com.example.platform.timeline.semantics.effect.VideoTransform;
@@ -48,11 +49,23 @@ public final class TimelineBatchSchema {
     private static Map<String, Object> proposalBasis() {
         var reference = object(Map.of("id", Map.of("type", "string", "pattern", "^" + ProposalBasis.ID_PATTERN + "$"),
                 "version", POSITIVE, "digest", HASH), List.of("id", "version", "digest"));
+        var pts = pattern(DetectedSplitFramePair.PTS_PATTERN);
+        var time = pattern(DetectedSplitFramePair.RATIONAL_PATTERN);
+        var sourceId = pattern(DetectedSplitFramePair.ID_PATTERN);
+        var pair = object(Map.ofEntries(Map.entry("format", literal(DetectedSplitFramePair.FORMAT)),
+                Map.entry("artifactId", sourceId), Map.entry("contentDigest", HASH), Map.entry("streamId", sourceId),
+                Map.entry("sourceStart", time), Map.entry("sourceEnd", time), Map.entry("playbackOrigin", time),
+                Map.entry("timeBase", time), Map.entry("boundaryPts", pts), Map.entry("beforePts", pts), Map.entry("afterPts", pts)),
+                DetectedSplitFramePair.FIELDS);
         return object(Map.of("stepIndex", integerRange(0, OperationBatchRequest.MAX_STEPS - 1),
                 "source", Map.of("type", "string", "enum", java.util.Arrays.stream(ProposalBasis.Source.values()).map(Enum::name).toList()),
                 "labelOrigin", Map.of("type", "string", "enum", java.util.Arrays.stream(ProposalBasis.LabelOrigin.values()).map(Enum::name).toList()),
-                "savedLabelVersion", POSITIVE, "observationDigest", HASH, "template", reference, "policy", reference),
+                "savedLabelVersion", POSITIVE, "observationDigest", HASH, "template", reference, "policy", reference, "framePair", pair),
                 List.of("stepIndex", "source", "labelOrigin"));
+    }
+
+    private static Map<String, Object> pattern(String value) {
+        return Map.of("type", "string", "pattern", "^" + value + "$");
     }
 
     public static Map<String, Object> step(OperationDefinition definition) {

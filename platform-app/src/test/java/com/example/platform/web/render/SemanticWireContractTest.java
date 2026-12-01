@@ -82,6 +82,43 @@ class SemanticWireContractTest {
                 mapper.toBatchRequest("tenant", "project", TimelineBatchOperationController.decode(json.toString())));
     }
 
+
+    @Test void detectedSplitCarriesExactNativePtsAndRejectsUnboundOrNonSplitEvidence() throws Exception {
+        var pair = new com.example.platform.operation.batch.DetectedSplitFramePair(
+                "cut-frame-pair.v1", "asset-1", "a".repeat(64), "asset-1:s0", "0/1", "4/1",
+                "1125899906842624/3", "1/24", "9007199254741017", "9007199254741016", "9007199254741017");
+        assertEquals("a0a7bf20466a387cb07b5e6fc5e8a609a992ec9ddfc1d0037b0d7f6c774304c2", pair.referenceDigest());
+        var json = JSON.createObjectNode().put("batchId", "batch").put("baseRevisionId", "r1")
+                .put("baseContentHash", "A".repeat(43) + "=");
+        var step = json.putArray("operations").addObject().put("definitionId", "timeline.clip.split");
+        step.putObject("target").put("clipId", "left");
+        step.putObject("parameters").put("splitTimelineTime", "25/24").put("rightClipId", "right");
+        var basis = json.putArray("proposalBasis").addObject().put("stepIndex", 0)
+                .put("source", "DETECTED_SPLIT").put("labelOrigin", "NOT_APPLICABLE")
+                .put("observationDigest", pair.referenceDigest());
+        com.fasterxml.jackson.databind.node.ObjectNode wire = JSON.valueToTree(pair);
+        basis.set("framePair", wire);
+        var mapper = new TimelineBatchCommandMapper();
+        java.util.function.Supplier<com.example.platform.operation.batch.ProposalBasis> parse = () ->
+                mapper.toBatchRequest("tenant", "project", TimelineBatchOperationController.decode(json.toString()))
+                        .proposalBasis().getFirst();
+        assertEquals(pair, parse.get().framePair());
+
+        wire.put("afterPts", 9007199254741017L);
+        assertThrows(IllegalArgumentException.class, parse::get);
+        wire.put("afterPts", "9007199254741017");
+        wire.put("beforePts", "9007199254741015");
+        assertThrows(IllegalArgumentException.class, parse::get);
+        wire.put("beforePts", "9007199254741016");
+        basis.remove("framePair");
+        assertThrows(IllegalArgumentException.class, parse::get);
+        basis.set("framePair", wire);
+        step.put("definitionId", "timeline.text.remove");
+        step.remove("parameters");
+        step.putObject("target").put("textElementId", "title");
+        assertThrows(IllegalArgumentException.class, parse::get);
+    }
+
     @Test void actualDecoderRejectsInvalidWireVariantsBeforePlanning() throws Exception {
         var batch = Map.of("batchId", "sample", "baseRevisionId", "r1", "baseContentHash", "A".repeat(43) + "=");
         var target = Map.of("textElementId", "title");

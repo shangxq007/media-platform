@@ -4386,13 +4386,79 @@
       "items" : {
         "additionalProperties" : false,
         "properties" : {
+          "framePair" : {
+            "additionalProperties" : false,
+            "properties" : {
+              "afterPts" : {
+                "pattern" : "^(0|-?[1-9][0-9]{0,18})$",
+                "type" : "string"
+              },
+              "artifactId" : {
+                "pattern" : "^[^\\x00-\\x1f\\x7f]{1,256}$",
+                "type" : "string"
+              },
+              "beforePts" : {
+                "pattern" : "^(0|-?[1-9][0-9]{0,18})$",
+                "type" : "string"
+              },
+              "boundaryPts" : {
+                "pattern" : "^(0|-?[1-9][0-9]{0,18})$",
+                "type" : "string"
+              },
+              "contentDigest" : {
+                "pattern" : "^[0-9a-f]{64}$",
+                "type" : "string"
+              },
+              "format" : {
+                "enum" : [
+                  "cut-frame-pair.v1"
+                ],
+                "type" : "string"
+              },
+              "playbackOrigin" : {
+                "pattern" : "^(0|-?[1-9][0-9]{0,37})/[1-9][0-9]{0,37}$",
+                "type" : "string"
+              },
+              "sourceEnd" : {
+                "pattern" : "^(0|-?[1-9][0-9]{0,37})/[1-9][0-9]{0,37}$",
+                "type" : "string"
+              },
+              "sourceStart" : {
+                "pattern" : "^(0|-?[1-9][0-9]{0,37})/[1-9][0-9]{0,37}$",
+                "type" : "string"
+              },
+              "streamId" : {
+                "pattern" : "^[^\\x00-\\x1f\\x7f]{1,256}$",
+                "type" : "string"
+              },
+              "timeBase" : {
+                "pattern" : "^(0|-?[1-9][0-9]{0,37})/[1-9][0-9]{0,37}$",
+                "type" : "string"
+              }
+            },
+            "required" : [
+              "afterPts",
+              "artifactId",
+              "beforePts",
+              "boundaryPts",
+              "contentDigest",
+              "format",
+              "playbackOrigin",
+              "sourceEnd",
+              "sourceStart",
+              "streamId",
+              "timeBase"
+            ],
+            "type" : "object"
+          },
           "labelOrigin" : {
             "enum" : [
               "SAVED",
               "DRAFT",
               "IMPORTED",
               "EXPLICIT",
-              "UNKNOWN"
+              "UNKNOWN",
+              "NOT_APPLICABLE"
             ],
             "type" : "string"
           },
@@ -4433,7 +4499,8 @@
             "enum" : [
               "GENERATED",
               "TEMPLATE",
-              "IMPORTED_PACKET"
+              "IMPORTED_PACKET",
+              "DETECTED_SPLIT"
             ],
             "type" : "string"
           },

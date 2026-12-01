@@ -15,13 +15,19 @@ public record ProposalBasis(
         Integer savedLabelVersion,
         String observationDigest,
         VersionedReference template,
-        VersionedReference policy) {
+        VersionedReference policy,
+        DetectedSplitFramePair framePair) {
+
+    public ProposalBasis(int stepIndex, Source source, LabelOrigin labelOrigin, Integer savedLabelVersion,
+                         String observationDigest, VersionedReference template, VersionedReference policy) {
+        this(stepIndex, source, labelOrigin, savedLabelVersion, observationDigest, template, policy, null);
+    }
 
     public static final String ID_PATTERN = "[A-Za-z0-9][A-Za-z0-9._-]{0,79}";
     public static final String DIGEST_PATTERN = "[0-9a-f]{64}";
 
-    public enum Source { GENERATED, TEMPLATE, IMPORTED_PACKET }
-    public enum LabelOrigin { SAVED, DRAFT, IMPORTED, EXPLICIT, UNKNOWN }
+    public enum Source { GENERATED, TEMPLATE, IMPORTED_PACKET, DETECTED_SPLIT }
+    public enum LabelOrigin { SAVED, DRAFT, IMPORTED, EXPLICIT, UNKNOWN, NOT_APPLICABLE }
 
     public record VersionedReference(String id, int version, String digest) {
         public VersionedReference {
@@ -42,7 +48,16 @@ public record ProposalBasis(
         if (observationDigest != null && !validDigest(observationDigest)) {
             throw new IllegalArgumentException("An observation reference must be a SHA-256 digest");
         }
+        if (source != Source.DETECTED_SPLIT && (framePair != null || labelOrigin == LabelOrigin.NOT_APPLICABLE)) {
+            throw new IllegalArgumentException("Only a detected split can cite reviewed frames");
+        }
         switch (source) {
+            case DETECTED_SPLIT -> {
+                if (labelOrigin != LabelOrigin.NOT_APPLICABLE || framePair == null || template != null || policy != null
+                        || !framePair.referenceDigest().equals(observationDigest)) {
+                    throw new IllegalArgumentException("Detected splits require their exact reviewed frame reference");
+                }
+            }
             case GENERATED -> {
                 if (template != null || policy == null || labelOrigin == LabelOrigin.EXPLICIT
                         || labelOrigin == LabelOrigin.UNKNOWN || (labelOrigin != LabelOrigin.SAVED && observationDigest == null)) {

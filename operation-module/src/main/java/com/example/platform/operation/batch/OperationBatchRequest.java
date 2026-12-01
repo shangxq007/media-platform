@@ -1,5 +1,6 @@
 package com.example.platform.operation.batch;
 
+import com.example.platform.operation.operation.OperationDefinition;
 import com.example.platform.operation.operation.OperationRequest;
 
 import java.util.List;
@@ -73,6 +74,10 @@ public record OperationBatchRequest(
                 throw new IllegalArgumentException("Proposal basis must address distinct operations in batch order");
             }
             prior = basis.stepIndex();
+            if (basis.source() == ProposalBasis.Source.DETECTED_SPLIT
+                    && !OperationDefinition.V3.SPLIT_CLIP.definitionId().equals(operations.get(prior).definitionId())) {
+                throw new IllegalArgumentException("A reviewed frame pair must refer to a split operation");
+            }
             if (basis.savedLabelVersion() != null) {
                 savedBasis = true;
                 if (!basis.savedLabelVersion().equals(expectedShotLabelVersion)) {

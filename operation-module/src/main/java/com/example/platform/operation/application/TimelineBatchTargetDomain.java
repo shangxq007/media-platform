@@ -165,6 +165,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
                     invalid.getMessage(), invalid);
         }
+        validateReviewedSplit(batch, operation, currentCandidate);
         if (instance.parameters() instanceof OperationParameters.PasteClipsParameters paste) {
             validatePaste(batch, paste, currentCandidate);
         }
@@ -1019,6 +1020,30 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
                     "source reference invalid: " + String.join("; ", validation.violations()));
         }
+    }
+
+    private static void validateReviewedSplit(OperationBatchRequest batch, OperationRequest operation, TimelineDocument candidate) {
+        for (var basis : batch.proposalBasis()) {
+            var pair = basis.framePair();
+            if (pair == null || batch.operations().get(basis.stepIndex()) != operation) continue;
+            var id = explicitClip(operation);
+            boolean matches = id != null && candidate.getTracks().stream()
+                    .filter(track -> track.type() == TrackType.VIDEO)
+                    .flatMap(track -> track.clips().stream())
+                    .anyMatch(clip -> id.equals(clip.getClipId()) && "MEDIA_STREAM".equals(clip.getSourceKind())
+                            && pair.artifactId().equals(clip.getArtifactId()) && pair.contentDigest().equals(clip.getContentDigest())
+                            && pair.streamId().equals(clip.getMediaStreamId())
+                            && pair.sourceStart().equals(exactTime(clip.getTrimStart()))
+                            && pair.sourceEnd().equals(exactTime(clip.getTrimEnd())));
+            if (!matches) {
+                throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
+                        "Reviewed frames must describe the split clip's pinned video stream and trim");
+            }
+        }
+    }
+
+    private static String exactTime(MediaTime value) {
+        return value.ticks() + "/" + value.timeScale();
     }
 
     private static TimelineClipId explicitClip(OperationRequest operation) {

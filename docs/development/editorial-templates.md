@@ -75,3 +75,46 @@ evidence identifiers bound to the reviewed command, not independent
 authorization or provider attestation. The saved-label fence is enforced by
 the canonical writer. Earlier request/digest and historical receipt formats
 remain readable. A semantic no-op does not create revision provenance.
+
+### Detected-split frame references
+
+Standalone and shared-batch detected splits use the same
+`cut-frame-pair.v1` reference, built from the frame pair visible after any
+nudge. The corresponding split operation has a zero-based `stepIndex` and
+`source: DETECTED_SPLIT`, `labelOrigin: NOT_APPLICABLE`. A manual split
+does not claim this basis.
+
+`observationDigest` is the lowercase SHA-256 of the following field values
+from `framePair`, encoded in UTF-8 with one LF after each value, including
+the last. Object property order is immaterial.
+
+```text
+format
+artifactId
+contentDigest
+streamId
+sourceStart
+sourceEnd
+playbackOrigin
+timeBase
+boundaryPts
+beforePts
+afterPts
+```
+
+Native PTS are signed decimal integer strings and times are reduced
+`numerator/denominator` strings with a positive denominator, no leading
+zeros or plus sign, and `0/1` for a zero rational. To recover a
+source-relative presentation time, multiply its native PTS by `timeBase`
+and subtract `playbackOrigin`. Before and after follow Timeline playback
+order, so the boundary is the after PTS in forward playback and the before
+PTS in reverse. The source trim is a half-open interval. Operation IDs,
+revision IDs, batch IDs, and PNG bytes are not part of this reference.
+
+The server verifies the structured reference against its digest and checks
+that the addressed operation splits the pinned video stream and trim. The
+digest and operation index are bound by the Batch v2 Preview digest and
+remain readable in the revision's operation provenance. The coordinates
+do not attest that PNGs were viewed or independently re-decode the media.
+Images remain media evidence, not command provenance or canonical
+Timeline content.

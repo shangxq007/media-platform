@@ -161,6 +161,14 @@ public class TimelineBatchOperationController {
                     || basis.has("observationDigest") && !basis.get("observationDigest").isTextual()) {
                 throw new IllegalArgumentException("Invalid proposal label evidence");
             }
+            if (basis.has("framePair")) {
+                var pair = basis.get("framePair");
+                var fields = com.example.platform.operation.batch.DetectedSplitFramePair.FIELDS;
+                if (!pair.isObject() || pair.size() != fields.size()
+                        || fields.stream().anyMatch(field -> !pair.path(field).isTextual())) {
+                    throw new IllegalArgumentException("Reviewed frame-pair fields must be exact strings");
+                }
+            }
             for (String field : java.util.List.of("template", "policy")) {
                 if (!basis.has(field)) continue;
                 var reference = basis.get(field);
