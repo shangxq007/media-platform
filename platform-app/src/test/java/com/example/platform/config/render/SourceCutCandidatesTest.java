@@ -31,6 +31,39 @@ class SourceCutCandidatesTest {
     }
 
     @Test
+    void distinguishesNoVisibleVideoBeforeAudioLeadBoundaryFromOneFrameAndAHeldFrame() throws Exception {
+        var probe = json.readTree("""
+                {"streams":[
+                  {"codec_type":"audio","index":0,"start_pts":1000,"time_base":"1/48000"},
+                  {"codec_type":"video","index":1,"start_pts":1024,"time_base":"1/12288"}
+                ],"frames":[{"pts":1024},{"pts":1536,"duration":512}]}
+                """);
+        assertNoVisibleVideo(probe, 1, time(0, 1), time(1, 16));
+        var onFirst = SourceCutCandidates.selectWindow(probe, 1, time(1, 16), time(1, 12));
+        assertEquals(List.of(1024L), onFirst.pts());
+        var insideFirst = SourceCutCandidates.selectWindow(probe, 1, time(5, 64), time(1, 12));
+        assertEquals(List.of(1024L), insideFirst.pts());
+    }
+
+    @Test
+    void terminalFrameOverlapsOnlyUpToItsNativeExclusiveEnd() throws Exception {
+        var probe = json.readTree("""
+                {"streams":[{"codec_type":"video","index":0,"start_pts":100,"time_base":"1/24"}],
+                 "frames":[{"pts":100},{"pts":102,"pkt_duration":1}]}
+                """);
+        var duringLast = SourceCutCandidates.selectWindow(probe, 0, time(5, 48), time(1, 6));
+        assertEquals(List.of(102L), duringLast.pts());
+        assertNoVisibleVideo(probe, 0, time(1, 8), time(1, 6));
+    }
+
+    private static void assertNoVisibleVideo(com.fasterxml.jackson.databind.JsonNode probe, int stream,
+                                             MediaTime start, MediaTime end) {
+        var error = assertThrows(SourceCutCandidates.Unavailable.class,
+                () -> SourceCutCandidates.selectWindow(probe, stream, start, end));
+        assertEquals("NO_VISIBLE_VIDEO_FRAMES", error.failure.name());
+    }
+
+    @Test
     void exactSplitMappingHandlesRateAndReverseSourceBounds() {
         var playback = Fraction.of(3, 2);
         var start = time(4, 1);

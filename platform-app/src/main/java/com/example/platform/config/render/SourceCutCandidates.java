@@ -34,7 +34,7 @@ public class SourceCutCandidates {
         this.frames = frames;
     }
 
-    public enum Failure { UNSUPPORTED_CLIP_MAPPING, FRAME_LIMIT, CUT_BOUNDARY_UNAVAILABLE }
+    public enum Failure { UNSUPPORTED_CLIP_MAPPING, FRAME_LIMIT, CUT_BOUNDARY_UNAVAILABLE, NO_VISIBLE_VIDEO_FRAMES }
     public static final class Unavailable extends RuntimeException {
         public final Failure failure;
         private Unavailable(Failure failure) { this.failure = failure; }
@@ -155,15 +155,23 @@ public class SourceCutCandidates {
             var playback = clock.playback(pts);
             if (playback.compareTo(to) >= 0) break;
             if (playback.compareTo(from) <= 0) {
-                // The final sample at or before trim-in is already on screen at trim-in.
+                // A nonterminal frame holds until its successor. The terminal frame
+                // instead ends at its own exclusive native-duration boundary.
                 first = ordinal;
                 used.clear();
+                if (ordinal == presentation.size() - 1 && playback.compareTo(from) < 0) {
+                    var last = presentation.get(ordinal);
+                    long duration = last.path("duration").asLong(last.path("pkt_duration").asLong(0));
+                    if (duration <= 0) throw new IOException("Terminal video frame duration unavailable");
+                    if (playback.add(clock.presentation(duration)).compareTo(from) <= 0) break;
+                }
             } else if (used.size() == MAX_FRAMES) {
                 throw new Unavailable(Failure.FRAME_LIMIT);
             }
             used.add(pts);
             previous = pts;
         }
+        if (used.isEmpty()) throw new Unavailable(Failure.NO_VISIBLE_VIDEO_FRAMES);
         return new Window(clock, first, List.copyOf(used));
     }
 

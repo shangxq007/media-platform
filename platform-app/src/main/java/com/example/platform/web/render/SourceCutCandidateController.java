@@ -61,6 +61,7 @@ public class SourceCutCandidateController {
         String detail = switch (error.failure) {
             case UNSUPPORTED_CLIP_MAPPING -> "Cut candidates require constant-rate playback.";
             case FRAME_LIMIT -> "This interval exceeds 4096 video frames. Trim it to a shorter range and try again.";
+            case NO_VISIBLE_VIDEO_FRAMES -> "The selected source interval contains no video frames to analyze.";
             case CUT_BOUNDARY_UNAVAILABLE -> "That frame boundary is not strictly inside the used source interval.";
         };
         return problem(HttpStatus.UNPROCESSABLE_ENTITY, error.failure.name(), detail);
