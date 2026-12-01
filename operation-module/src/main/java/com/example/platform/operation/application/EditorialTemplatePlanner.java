@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 
-import static java.util.Map.entry;
+import static com.example.platform.operation.application.EditorialOperations.*;
 
 /** Both recipes produce a read-only proposal for the canonical Batch v2 Preview/Apply boundary. */
 @Service
@@ -31,7 +31,6 @@ public final class EditorialTemplatePlanner {
     static final String SCHEMA = "platform.editorial-template.v1";
     static final String ASSEMBLE = "timeline.source-reel-assembly.v1";
     static final String EXISTING = "timeline.existing-cut-transitions.v1";
-    static final String STEP_VERSION = "1.0";
     private static final ObjectMapper JSON = new ObjectMapper();
 
     public enum Pick { EARLIEST_ON_REEL, LONGEST_SAVED_RANGE, REQUIRE_CHOICE }
@@ -166,9 +165,7 @@ public final class EditorialTemplatePlanner {
         }
         var shots = new ArrayList<Shot>();
         var operations = new ArrayList<TimelineOperationStep>();
-        var remove = new TimelineBatchCommand.Target(null, track.clips().stream().map(c -> c.getClipId().value()).toList(),
-                null, null, null);
-        operations.add(step("timeline.delete", remove, Map.of()));
+        operations.add(deleteReel(track));
         var cursor = MediaTime.ZERO;
         for (var slot : slots) {
             var clip = selection.selected().get(slot.role()).clip();
@@ -181,8 +178,7 @@ public final class EditorialTemplatePlanner {
             shots.add(shot);
             operations.add(add(shot, clip));
             if (shot.audio() == Audio.SOURCE_AUDIO_AT_UNITY) {
-                operations.add(step("audio.gain.set", new TimelineBatchCommand.Target(shot.clipId(), null, null, null, shot.trackId()),
-                        Map.of("linear", 1)));
+                operations.add(routeSourceAudio(shot));
             }
             cursor = end;
         }
@@ -276,19 +272,6 @@ public final class EditorialTemplatePlanner {
         } catch (JsonProcessingException e) {
             throw new IllegalArgumentException("Template cannot be canonicalized.");
         }
-    }
-
-    static TimelineOperationStep step(String id, TimelineBatchCommand.Target target, Map<String,Object> parameters) {
-        return new TimelineOperationStep(id, STEP_VERSION, target, parameters, null);
-    }
-
-    private static TimelineOperationStep add(Shot shot, TimelineClip source) {
-        return step("timeline.media-clip.add", null, Map.ofEntries(
-                entry("clipId", shot.clipId()), entry("trackId", shot.trackId()), entry("mediaAssetId", source.getMediaAssetId()),
-                entry("artifactId", source.getArtifactId()), entry("contentDigest", source.getContentDigest()),
-                entry("mediaStreamId", source.getMediaStreamId()), entry("rateNumerator", 1), entry("rateDenominator", 1),
-                entry("direction", "FORWARD"), entry("sourceStart", shot.sourceIn()), entry("sourceEnd", shot.sourceOut()),
-                entry("timelineStart", shot.timelineIn()), entry("timelineEnd", shot.timelineOut())));
     }
 
     static MediaTime positiveTime(String text) {

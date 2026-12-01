@@ -33,7 +33,7 @@ const baseContentHash = createHash('sha256').update(canonicalTimelineJson).diges
 suggestion.baseContentHash = baseContentHash
 const suggestions = encode({ schemaVersion: 'platform.cut-suggestions.v1', suggestions: [suggestion] })
 const report = encode({
-  schemaVersion: 'platform.cut-suggestion-generation.v1', policy: 'shot-label-and-subtitle-v1', ...pin, baseContentHash,
+  schemaVersion: 'platform.cut-suggestion-generation.v1', policy: { id: 'garden-expo-cuts', version: 1 }, ...pin, baseContentHash,
   decisions: [{ ...target, labels: { outgoing: 'INTERVIEW', incoming: 'GARDEN_WIDE' }, outcome: 'SUGGEST',
     code: 'INTERVIEW_TO_GARDEN_WIDE', reason, suggestionId: suggestion.id, transition }],
 })

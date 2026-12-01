@@ -113,7 +113,7 @@ final class EditorialTransitionRecipe {
         parameters.put("duration", EditorialTemplatePlanner.positiveTime(transition.duration()).toString());
         if (transition.direction() != null) parameters.put("direction", transition.direction());
         if (transition.curve() != null) parameters.put("curve", transition.curve());
-        var step = EditorialTemplatePlanner.step(operationId, new TimelineBatchCommand.Target(outgoing, null, null, null, null), parameters);
+        var step = EditorialOperations.step(operationId, new TimelineBatchCommand.Target(outgoing, null, null, null, null), parameters);
         TimelineOperationWireContract.validate(operation, step, parameters);
         return step;
     }

@@ -736,6 +736,43 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void versionedVocabularyKeepsTheOldLabelPayloadAndCanonicalRevisionIntact() {
+        var base = saveRevision(twoClipDocument());
+        String canonical = canonicalSnapshot(base.revisionId());
+        String old = """
+                [{"trackId":"video-main","clipId":"clip-a","label":"INTERVIEW"}]
+                """;
+        jdbc.update("""
+                insert into timeline.revision_shot_labels(tenant_id, project_id, revision_id, label_version, save_id, saved_by, shots)
+                values(?, ?, ?, 1, ?, ?, cast(? as jsonb))
+                """, TENANT, PROJECT, base.revisionId(), UUID.randomUUID(), ACTOR, old);
+        String stored = jdbc.queryForObject("""
+                select shots::text from timeline.revision_shot_labels where tenant_id=? and project_id=? and revision_id=? and label_version=1
+                """, String.class, TENANT, PROJECT, base.revisionId());
+        var historical = labels.load(TENANT, PROJECT, base.revisionId(), hash(base), 1).orElseThrow();
+        assertEquals(EditorialVocabulary.historical(), historical.document().vocabulary());
+        assertEquals("INTERVIEW", historical.document().shots().getFirst().label());
+
+        var custom = new EditorialVocabulary("ensemble-roles", 7, List.of(new EditorialVocabulary.Role("lead-singer", "Visible performer.")));
+        var document = new TimelineShotLabels.Document(TimelineShotLabels.SCHEMA, PROJECT, base.revisionId(), hash(base),
+                custom, List.of(new TimelineShotLabels.Shot("video-main", "clip-a", "lead-singer")));
+        var request = new TimelineShotLabels.Save(UUID.randomUUID(), 1, document);
+        var appended = labels.save(TENANT, PROJECT, base.revisionId(), ACTOR, request).orElseThrow();
+        assertFalse(appended.conflict());
+        assertEquals(2, appended.saved().version());
+        assertEquals(document, appended.saved().document());
+        assertEquals(appended, labels.save(TENANT, PROJECT, base.revisionId(), ACTOR, request).orElseThrow());
+        assertEquals(appended.saved(), labels.load(TENANT, PROJECT, base.revisionId(), hash(base), null).orElseThrow());
+        assertEquals(stored, jdbc.queryForObject("""
+                select shots::text from timeline.revision_shot_labels where tenant_id=? and project_id=? and revision_id=? and label_version=1
+                """, String.class, TENANT, PROJECT, base.revisionId()));
+        assertEquals(canonical, canonicalSnapshot(base.revisionId()));
+        assertEquals(1, count("timeline.timeline_revision"));
+        assertEquals(0, count("timeline.apply_command"));
+        assertEquals(2, count("timeline.revision_shot_labels"));
+    }
+
+    @Test
     void guardedApplyWaitingBehindLabelSaveRejectsWithoutClaimOrTimelineWrite() throws Exception {
         competeForLabelScope(true);
     }

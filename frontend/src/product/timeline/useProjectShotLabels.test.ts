@@ -119,4 +119,21 @@ describe('revision-bound project shot labels', () => {
     expect(install.mock.lastCall?.[0]).toEqual(new Map())
   })
 
+  it('does not merge a stale draft across different vocabulary identities', async () => {
+    const vocabulary = { id: 'ensemble', version: 3, roles: [{ id: 'singer', description: '' }] }
+    const incoming = new Map([[key, 'singer']])
+    vi.spyOn(projectShotLabels, 'save').mockResolvedValue({
+      conflict: true, saved: { version: 2, document: shotLabelsPacket(pin, timeline, incoming, vocabulary) },
+    })
+    const install = vi.fn()
+    const hook = renderHook(() => useProjectShotLabels(pin, 'r1', timeline, other, install))
+    await act(async () => hook.result.current.save())
+    expect(hook.result.current.conflict).toBe(true)
+    expect(hook.result.current.draftLocked).toBe(true)
+    expect(hook.result.current.resolution).toBeNull()
+    expect(install).not.toHaveBeenCalled()
+    act(() => hook.result.current.discard())
+    expect(install).toHaveBeenCalledWith(incoming, vocabulary)
+  })
+
 })
