@@ -24,6 +24,8 @@ import com.example.platform.timeline.version.TimelineConflictException;
 import com.example.platform.timeline.version.TimelineRevision;
 import java.util.Objects;
 import org.jooq.DSLContext;
+import com.example.platform.timeline.api.revision.TimelineShotLabelVersionConflictException;
+import com.example.platform.timeline.infrastructure.shotlabels.ShotLabelVersions;
 import org.jooq.impl.DSL;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -237,6 +239,7 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
                 return new RevisionWriteResult(null, expectedCurrentRevisionId,
                         replay.timelineContentHash(), true);
             }
+            requireSavedShotLabelVersion(tx.dsl(), command, targetRef, expectedCurrentRevisionId);
             if (!revisionRefMutation.validateExpectedHead(
                     tx.dsl(), targetRef, expectedCurrentRevisionId)) {
                 throw staleRef(tx.dsl(), targetRef, expectedCurrentRevisionId);
@@ -398,6 +401,7 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
                 if (replay != null) {
                     return replay;
                 }
+                requireSavedShotLabelVersion(tx.dsl(), command, commandTargetRef, expectedCurrentRevisionId);
             }
             // Named branch edits and confirmed trims carry the immutable sidecar of the exact CAS parent.
             // Validate before writing a child. Replays return from the durable claim above.
@@ -624,6 +628,17 @@ public class TimelineRevisionSaveService implements TimelineRevisionCommands {
                   and plan_digest = ? and status = 'COMPLETED' and result_status = expected_result_status
                 """, commandId, ref.tenantId(), ref.projectId(), domain, ref.refId(), expectedHead, planDigest);
         return row == null ? Optional.empty() : Optional.of(row.get("result_revision_id", String.class));
+    }
+
+    private static void requireSavedShotLabelVersion(
+            DSLContext tx, RevisionWriteCommand command, RevisionRef ref, String revisionId) {
+        var expected = command.expectedShotLabelVersion();
+        if (expected == null) return;
+        var scope = new ShotLabelVersions.Scope(ref.tenantId(), ref.projectId(), revisionId);
+        ShotLabelVersions.lockScope(tx, scope);
+        if (ShotLabelVersions.latestVersion(tx, scope) != expected) {
+            throw new TimelineShotLabelVersionConflictException();
+        }
     }
 
     private static SaveOutcome claimOrReplayCommand(

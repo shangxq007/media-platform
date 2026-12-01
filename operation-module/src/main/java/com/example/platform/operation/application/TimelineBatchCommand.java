@@ -13,7 +13,13 @@ public record TimelineBatchCommand(
         String baseContentHash,
         String message,
         List<TimelineOperationStep> operations,
-        String refId) {
+        String refId,
+        Integer expectedShotLabelVersion) {
+
+    public TimelineBatchCommand(String batchId, String baseRevisionId, String baseContentHash, String message,
+                                List<TimelineOperationStep> operations, String refId) {
+        this(batchId, baseRevisionId, baseContentHash, message, operations, refId, null);
+    }
 
     public TimelineBatchCommand(String batchId, String baseRevisionId, String baseContentHash, String message,
                                 List<TimelineOperationStep> operations) {

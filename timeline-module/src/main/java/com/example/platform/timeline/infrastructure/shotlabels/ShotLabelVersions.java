@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import org.jooq.DSLContext;
 import org.jooq.JSONB;
 import org.jooq.Record4;
@@ -30,18 +31,56 @@ public class ShotLabelVersions {
     public record Version(int version, UUID saveId, String savedBy, List<Shot> shots) {}
 
     public Optional<Version> latest(Scope scope) {
-        return read(scope, null);
+        return latest(dsl, scope);
+    }
+
+    public Optional<Version> latest(DSLContext tx, Scope scope) {
+        return read(tx, scope, null);
+    }
+
+    public <T> T writeLocked(Scope scope, Function<DSLContext, T> write) {
+        return dsl.transactionResult(config -> {
+            DSLContext tx = config.dsl();
+            lockScope(tx, scope);
+            return write.apply(tx);
+        });
+    }
+
+    /**
+     * Order label saves and guarded first Applies on the existing revision row.
+     * NO KEY UPDATE conflicts with the other writer, but allows foreign-key references.
+     * Read the labels in a separate statement after the lock so a blocked writer
+     * observes the winner's committed version at PostgreSQL READ COMMITTED.
+     */
+    public static void lockScope(DSLContext tx, Scope scope) {
+        var r = TIMELINE_REVISION;
+        tx.select(r.ID).from(r)
+                .where(r.TENANT_ID.eq(scope.tenant()).and(r.PROJECT_ID.eq(scope.project()))
+                        .and(r.ID.eq(scope.revision())))
+                .forNoKeyUpdate().fetchOptional()
+                .orElseThrow(() -> new IllegalArgumentException("Pinned shot label revision not found"));
+    }
+
+    public static int latestVersion(DSLContext tx, Scope scope) {
+        var t = REVISION_SHOT_LABELS;
+        return tx.select(t.LABEL_VERSION).from(t).where(matches(scope))
+                .orderBy(t.LABEL_VERSION.desc()).limit(1).fetchOptional(t.LABEL_VERSION).orElse(0);
     }
 
     public Optional<Version> find(Scope scope, int version) {
-        return read(scope, version);
+        return read(dsl, scope, version);
     }
 
-    private Optional<Version> read(Scope scope, Integer version) {
+    private static org.jooq.Condition matches(Scope scope) {
         var t = REVISION_SHOT_LABELS;
-        var match = t.TENANT_ID.eq(scope.tenant()).and(t.PROJECT_ID.eq(scope.project())).and(t.REVISION_ID.eq(scope.revision()));
+        return t.TENANT_ID.eq(scope.tenant()).and(t.PROJECT_ID.eq(scope.project())).and(t.REVISION_ID.eq(scope.revision()));
+    }
+
+    private Optional<Version> read(DSLContext tx, Scope scope, Integer version) {
+        var t = REVISION_SHOT_LABELS;
+        var match = matches(scope);
         if (version != null) match = match.and(t.LABEL_VERSION.eq(version));
-        return dsl.select(t.LABEL_VERSION, t.SAVE_ID, t.SAVED_BY, t.SHOTS).from(t)
+        return tx.select(t.LABEL_VERSION, t.SAVE_ID, t.SAVED_BY, t.SHOTS).from(t)
                 .where(match).orderBy(t.LABEL_VERSION.desc()).limit(1).fetchOptional(ShotLabelVersions::decode);
     }
 
@@ -68,18 +107,16 @@ public class ShotLabelVersions {
     }
 
 
-    public boolean hasSaveId(Scope scope, UUID saveId) {
+    public boolean hasSaveId(DSLContext tx, Scope scope, UUID saveId) {
         var t = REVISION_SHOT_LABELS;
-        var request = t.TENANT_ID.eq(scope.tenant()).and(t.PROJECT_ID.eq(scope.project()))
-                .and(t.REVISION_ID.eq(scope.revision())).and(t.SAVE_ID.eq(saveId));
-        return dsl.fetchExists(dsl.selectOne().from(t).where(request));
+        return tx.fetchExists(tx.selectOne().from(t).where(matches(scope).and(t.SAVE_ID.eq(saveId))));
     }
 
     /** Only one writer can append the next version, including on an empty scope. */
-    public boolean append(Scope scope, Version next) {
+    public boolean append(DSLContext tx, Scope scope, Version next) {
         var t = REVISION_SHOT_LABELS;
         try {
-            return dsl.insertInto(t)
+            return tx.insertInto(t)
                     .columns(t.TENANT_ID, t.PROJECT_ID, t.REVISION_ID, t.LABEL_VERSION, t.SAVE_ID, t.SAVED_BY, t.SHOTS)
                     .values(scope.tenant(), scope.project(), scope.revision(), next.version(), next.saveId(),
                             next.savedBy(), JSONB.valueOf(JSON.writeValueAsString(next.shots())))

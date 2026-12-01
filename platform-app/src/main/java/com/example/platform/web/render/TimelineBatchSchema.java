@@ -30,6 +30,7 @@ public final class TimelineBatchSchema {
                 .filter(def -> TimelineOperationWireContract.describe(def).invocationModes().contains("APPLY"))
                 .map(TimelineBatchSchema::step).toList();
         return object(Map.of("batchId", Map.of("type", "string", "pattern", "^[A-Za-z0-9._:-]{1,64}$"),
+                "expectedShotLabelVersion", Map.of("type", "integer", "minimum", 1, "maximum", Integer.MAX_VALUE),
                 "refId", Map.of("type", "string", "pattern", "^"
                         + com.example.platform.timeline.revisioncommand.RevisionRef.EDITING_REF_PATTERN + "$"),
                 "baseRevisionId", Map.of("type", "string", "minLength", 1, "maxLength", 64),

@@ -46,6 +46,14 @@ public final class OperationBatchDigest {
             update(digest, step.candidateHash());
         }
         update(digest, finalCandidateHash);
+        // The unguarded digest protocol is unchanged, including for old receipts.
+        if (request.expectedShotLabelVersion() != null) {
+            update(digest, "SAVED_SHOT_LABEL_VERSION_V1");
+            update(digest, request.batchId());
+            update(digest, Integer.toString(request.expectedShotLabelVersion()));
+            update(digest, Boolean.toString(request.message() != null));
+            if (request.message() != null) update(digest, request.message());
+        }
         return java.util.HexFormat.of().formatHex(digest.digest());
     }
 

@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 
 @Service
 public final class TimelineShotLabelService implements TimelineShotLabels {
+    private static final Version UNSAVED = new Version(0, null, null, List.of());
     private final TimelineRevisionQueries revisions;
     private final ShotLabelVersions versions;
 
@@ -41,7 +42,7 @@ public final class TimelineShotLabelService implements TimelineShotLabels {
         return revisions.findById(project, tenant, revision).flatMap(info -> {
             requireHash(info, hash);
             var scope = new Scope(tenant, project, revision);
-            return version == null ? Optional.of(saved(scope, info.contentHash(), latest(scope)))
+            return version == null ? Optional.of(saved(scope, info.contentHash(), versions.latest(scope).orElse(UNSAVED)))
                     : versions.find(scope, version).map(found -> saved(scope, info.contentHash(), found));
         });
     }
@@ -62,25 +63,21 @@ public final class TimelineShotLabelService implements TimelineShotLabels {
             requireHash(info, packet.baseContentHash());
             return revisions.getRevisionSnapshotPayload(project, tenant, revision).map(snapshot -> {
                 var shots = validateShots(snapshot.canonicalTimelineJson(), packet.shots());
-                var current = latest(scope);
-                if (Objects.equals(command.saveId(), current.saveId()) || command.expectedVersion() != current.version()) {
-                    return new Result(!isReplay(command, actor, shots, current), saved(scope, info.contentHash(), current));
-                }
-                if (shots.equals(current.shots())) {
-                    return new Result(versions.hasSaveId(scope, command.saveId()), saved(scope, info.contentHash(), current));
-                }
-                if (current.version() == Integer.MAX_VALUE) return new Result(true, saved(scope, info.contentHash(), current));
-                var next = new Version(current.version() + 1, command.saveId(), actor, shots);
-                if (versions.append(scope, next)) return new Result(false, saved(scope, info.contentHash(), next));
-                // ON CONFLICT waits for the winner's transaction. Read the authority again after it commits.
-                var observed = latest(scope);
-                return new Result(!isReplay(command, actor, shots, observed), saved(scope, info.contentHash(), observed));
+                return versions.writeLocked(scope, tx -> {
+                    var current = versions.latest(tx, scope).orElse(UNSAVED);
+                    if (Objects.equals(command.saveId(), current.saveId()) || command.expectedVersion() != current.version()) {
+                        return new Result(!isReplay(command, actor, shots, current), saved(scope, info.contentHash(), current));
+                    }
+                    if (shots.equals(current.shots())) {
+                        return new Result(versions.hasSaveId(tx, scope, command.saveId()), saved(scope, info.contentHash(), current));
+                    }
+                    if (current.version() == Integer.MAX_VALUE) return new Result(true, saved(scope, info.contentHash(), current));
+                    var next = new Version(current.version() + 1, command.saveId(), actor, shots);
+                    if (versions.append(tx, scope, next)) return new Result(false, saved(scope, info.contentHash(), next));
+                    return new Result(true, saved(scope, info.contentHash(), current));
+                });
             });
         });
-    }
-
-    private Version latest(Scope scope) {
-        return versions.latest(scope).orElseGet(() -> new Version(0, null, null, List.of()));
     }
 
     private static boolean isReplay(Save command, String actor, List<Shot> shots, Version version) {

@@ -64,28 +64,29 @@ export function EditSuggestionBatch({ review, ...edit }: ConfirmedEditProps & { 
   }
 
   const recap = review.recap
-  const usesRecap = selected.some(row => row.kind === 'transition' && !!row.recapBasis)
+  const recapBasis = selected.flatMap(row => row.kind === 'transition' && row.recapBasis ? [row.recapBasis] : [])[0]
   const recapIssue = recap?.labelChanged !== undefined
     ? 'Garden Expo recap used saved label-set version ' + recap.basis.labelVersion + '. Version '
       + recap.labelChanged + ' is now saved. Run the template again and stage the reviewed proposals.'
     : recap?.roleChanged ? 'Garden Expo recap role bindings changed. Stage the reviewed proposals before previewing.' : undefined
-  const verifyBasis = recap && usesRecap ? async (signal: AbortSignal) => {
+  const verifyBasis = recapBasis ? async (signal: AbortSignal) => {
     try {
-      const current = await projectShotLabels.load(recap.basis, signal)
-      if (!signal.aborted && current.version !== recap.basis.labelVersion) {
-        review.staleRecap(recap.basis, current.version)
+      const current = await projectShotLabels.load(recapBasis, signal)
+      if (!signal.aborted && current.version !== recapBasis.labelVersion) {
+        review.staleRecap(recapBasis, current.version)
         return 'Saved shot labels changed. Run Garden Expo recap again before confirming.'
       }
     } catch {
       return 'Could not verify the saved shot label version. Try again.'
     }
   } : undefined
-  const canPreview = !!first && !pending && !problem && !conflicts.length && !(usesRecap && recapIssue)
+  const canPreview = !!first && !pending && !problem && !conflicts.length && !(recapBasis && recapIssue)
   return <section aria-label="Edit suggestion batch">
     <ConfirmedClipEdit {...edit} edit="suggestion batch" inputIdentity={String(review.version)}
       draft={canPreview ? () => ({ steps: [first, ...rest] as [SemanticStep, ...SemanticStep[]], ranges: plan.ranges }) : null}
       validatePreview={(body, result) => incompletePreview(body, result, plan.owners)}
-      previewFailure={previewFailure} staleMessage={stale} verifyBasis={verifyBasis}>
+      previewFailure={previewFailure} staleMessage={stale} verifyBasis={verifyBasis}
+      expectedShotLabelVersion={recapBasis?.labelVersion}>
       <p>Inspect the evidence, then include only the suggestions you want to preview together.</p>
       {!review.rows.length && <p>Generate cut suggestions or review a detected split in this batch.</p>}
       <p>{selected.length ? selected.length + ' suggestions included.' : 'No suggestions included.'}</p>

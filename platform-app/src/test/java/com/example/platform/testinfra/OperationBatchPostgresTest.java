@@ -39,6 +39,10 @@ import com.example.platform.timeline.adapter.TimelineSnapshotService;
 import com.example.platform.timeline.api.composition.TimelineSourceValidation;
 import com.example.platform.timeline.api.revision.TimelineMutationContext;
 import com.example.platform.timeline.api.event.TimelineOutboxEvents;
+import com.example.platform.timeline.api.shotlabels.TimelineShotLabels;
+import com.example.platform.timeline.api.shotlabels.TimelineShotLabels.Label;
+import com.example.platform.timeline.app.shotlabels.TimelineShotLabelService;
+import com.example.platform.timeline.infrastructure.shotlabels.ShotLabelVersions;
 import com.example.platform.timeline.api.event.TimelineRestoredEvent;
 import com.example.platform.timeline.app.DefaultTimelineRevisionPersistence;
 import com.example.platform.timeline.app.InternalTimelineValidationService;
@@ -128,6 +132,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
     private CanonicalBatchInvocationService batch;
     private TimelineBatchTargetDomain domain;
     private TimelineContentDigester digester;
+    private TimelineShotLabels labels;
 
     @BeforeAll
     static void migrateExactCanonicalV1() {
@@ -205,6 +210,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         };
         var revisionQueries = new TimelineRevisionQueryService(new TimelineRevisionRepository(dsl), snapshotService,
                 new TimelineRevisionDiffService());
+        labels = new TimelineShotLabelService(revisionQueries, new ShotLabelVersions(dsl));
         domain = new TimelineBatchTargetDomain(saveService, revisionQueries, sourceValidation,
                 new InternalTimelineValidationService(), null, (tenant, project, artifact, digest) -> {
                     if (!TENANT.equals(tenant) || !PROJECT.equals(project) || !"f1-replacement".equals(artifact.value())
@@ -691,6 +697,166 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         assertEquals(BatchErrorCode.STALE_BASE_REVISION, failure.code());
         assertEquals(2, count("timeline.timeline_revision"));
         assertEquals(1, count("timeline.apply_command"));
+    }
+
+    @Test
+    void guardedPreviewBindsVersionPresenceAndBatchIdentityWhileExactReplaySurvivesLabelSave() {
+        var base = saveRevision(twoClipDocument());
+        saveLabel(base, 0, Label.INTERVIEW);
+        var request = labelGuardedBatch(base, "guarded-id", 1);
+        var digest = previewDigest(request);
+        var oldPlan = labelGuardedBatch(base, "guarded-id", null);
+        assertNotEquals(digest, previewDigest(oldPlan));
+
+        for (var changed : List.of(oldPlan, labelGuardedBatch(base, "guarded-id", 2),
+                labelGuardedBatch(base, "other-id", 1))) {
+            assertEquals(BatchErrorCode.PLAN_CHANGED,
+                    assertThrows(BatchException.class, () -> submit(changed, digest)).code());
+        }
+        assertEquals(base.revisionId(), head());
+        assertEquals(0, count("timeline.apply_command"));
+
+        var accepted = submit(request, digest);
+        saveLabel(base, 1, Label.OTHER);
+        var replay = submit(request, digest);
+        assertTrue(replay.replayed());
+        assertEquals(accepted.newRevisionId(), replay.newRevisionId());
+        assertEquals(accepted.newContentHash(), replay.newContentHash());
+        assertEquals(2, count("timeline.timeline_revision"));
+        assertEquals(1, count("timeline.apply_command"));
+        assertEquals(2, count("timeline.revision_shot_labels"));
+
+        var differentActor = CanonicalActor.user("other-actor", TENANT, Set.of("EDITOR"), "test");
+        assertEquals(BatchErrorCode.COMMAND_ID_CONFLICT, assertThrows(BatchException.class,
+                () -> batch.commit(request, OperationBatchContext.apply(request.batchId(), differentActor,
+                        null, "test", digest))).code());
+        var changed = labelGuardedBatch(base, request.batchId(), 2);
+        assertEquals(BatchErrorCode.COMMAND_ID_CONFLICT, assertThrows(BatchException.class,
+                () -> submit(changed, previewDigest(changed))).code());
+    }
+
+    @Test
+    void guardedApplyWaitingBehindLabelSaveRejectsWithoutClaimOrTimelineWrite() throws Exception {
+        competeForLabelScope(true);
+    }
+
+    @Test
+    void labelSaveWaitingBehindGuardedApplySeesCommittedTimelineAndReplayRemainsExact() throws Exception {
+        competeForLabelScope(false);
+    }
+
+    private void competeForLabelScope(boolean labelsFirst) throws Exception {
+        var base = saveRevision(twoClipDocument());
+        saveLabel(base, 0, Label.INTERVIEW);
+        var request = labelGuardedBatch(base, "overlap", 1);
+        var digest = previewDigest(request);
+        String initial = canonicalSnapshot(base.revisionId());
+        java.util.concurrent.Callable<Object> edit = () -> {
+            try {
+                return submit(request, digest);
+            } catch (BatchException failure) {
+                return failure.code();
+            }
+        };
+        java.util.concurrent.Callable<Object> relabel = () -> saveLabel(base, 1, Label.OTHER);
+
+        // Hold the production lock from a third connection. Queue the two real
+        // writer calls in a known order and confirm both are blocked on that row.
+        try (var executor = Executors.newFixedThreadPool(2); var gate = dataSource.getConnection()) {
+            gate.setAutoCommit(false);
+            try {
+                int gatePid = ((org.postgresql.PGConnection) gate).getBackendPID();
+                ShotLabelVersions.lockScope(DSL.using(gate, SQLDialect.POSTGRES),
+                        new ShotLabelVersions.Scope(TENANT, PROJECT, base.revisionId()));
+                var first = executor.submit(labelsFirst ? relabel : edit);
+                int firstPid = awaitScopeWaiter(gatePid, -1);
+                var second = executor.submit(labelsFirst ? edit : relabel);
+                int secondPid = awaitScopeWaiter(firstPid, firstPid);
+                assertNotEquals(firstPid, secondPid);
+                assertFalse(first.isDone());
+                assertFalse(second.isDone());
+                assertEquals(base.revisionId(), head());
+                assertEquals(1, count("timeline.revision_shot_labels"));
+                gate.commit();
+                var firstResult = first.get(15, TimeUnit.SECONDS);
+                var secondResult = second.get(15, TimeUnit.SECONDS);
+                assertEquals(2, labels.load(TENANT, PROJECT, base.revisionId(), hash(base), null)
+                        .orElseThrow().version());
+                assertEquals(initial, canonicalSnapshot(base.revisionId()));
+                if (labelsFirst) {
+                    assertEquals(2, firstResult);
+                    assertEquals(BatchErrorCode.SHOT_LABEL_VERSION_CHANGED, secondResult);
+                    assertEquals(base.revisionId(), head());
+                    assertEquals(initial, canonicalSnapshot(head()));
+                    assertEquals(1, count("timeline.timeline_revision"));
+                    assertEquals(0, count("timeline.apply_command"));
+                } else {
+                    var applied = (BatchCommitResult) firstResult;
+                    assertEquals(2, secondResult);
+                    assertEquals(applied.newRevisionId(), head());
+                    assertNotEquals(initial, canonicalSnapshot(head()));
+                    assertEquals(2, count("timeline.timeline_revision"));
+                    assertEquals(1, count("timeline.apply_command"));
+                    assertTrue(submit(request, digest).replayed());
+                    assertEquals(2, count("timeline.timeline_revision"));
+                    assertEquals(1, count("timeline.apply_command"));
+                    assertEquals(2, count("timeline.revision_shot_labels"));
+                }
+                System.out.printf("N67_F1_SCOPE_LOCK winner=%s blocker_pid=%d first_waiter_pid=%d second_waiter_pid=%d first=%s second=%s%n",
+                        labelsFirst ? "label-save" : "first-apply", gatePid, firstPid, secondPid,
+                        labelsFirst ? "label-v2" : "applied", labelsFirst ? secondResult : "label-v2");
+            } finally {
+                gate.rollback();
+            }
+        }
+    }
+
+    private int awaitScopeWaiter(int blockingPid, int excludePid) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        do {
+            var matches = jdbc.queryForList("""
+                    select pid from pg_stat_activity
+                    where datname=current_database() and wait_event_type='Lock'
+                      and lower(query) like '%for no key update%'
+                      and ?=any(pg_blocking_pids(pid)) and pid<>?
+                    """, Integer.class, blockingPid, excludePid);
+            if (!matches.isEmpty()) return matches.getFirst();
+            Thread.sleep(20);
+        } while (System.nanoTime() < deadline);
+        throw new AssertionError("no shot-label scope waiter behind backend " + blockingPid);
+    }
+
+    private String canonicalSnapshot(String revisionId) {
+        return jdbc.queryForObject("""
+                select s.payload_json from timeline.timeline_revision r
+                join timeline.timeline_snapshot s on r.snapshot_id=s.id and r.project_id=s.project_id and r.tenant_id=s.tenant_id
+                where r.tenant_id=? and r.project_id=? and r.id=?
+                """, String.class, TENANT, PROJECT, revisionId);
+    }
+
+    private int saveLabel(TimelineRevision base, int expected, Label label) {
+        var document = new TimelineShotLabels.Document(TimelineShotLabels.SCHEMA, PROJECT, base.revisionId(), hash(base),
+                List.of(new TimelineShotLabels.Shot("video-main", "clip-a", label)));
+        var result = labels.save(TENANT, PROJECT, base.revisionId(), expected == 0 ? ACTOR : "other-actor",
+                new TimelineShotLabels.Save(UUID.randomUUID(), expected, document)).orElseThrow();
+        assertFalse(result.conflict());
+        assertEquals(expected + 1, result.saved().version());
+        return result.saved().version();
+    }
+
+    private static OperationBatchRequest labelGuardedBatch(TimelineRevision base, String batchId, Integer version) {
+        var target = new VersionedAggregateRef("TIMELINE", TENANT, PROJECT, PROJECT, "main");
+        return new OperationBatchRequest(batchId, target, base.revisionId(),
+                List.of(move(base, "clip-a", "1/1"), move(base, "clip-b", "1/1")), null, version);
+    }
+
+    private String previewDigest(OperationBatchRequest request) {
+        return batch.preview(request, OperationBatchContext.preview(mutation().actor(), "test")).batchDigest();
+    }
+
+    private BatchCommitResult submit(OperationBatchRequest request, String digest) {
+        return batch.commit(request,
+                OperationBatchContext.apply(request.batchId(), mutation().actor(), null, "test", digest));
     }
 
     @Test

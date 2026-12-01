@@ -33,6 +33,7 @@ import com.example.platform.timeline.api.composition.TimelineValidation;
 import com.example.platform.timeline.api.revision.RevisionProvenance;
 import com.example.platform.timeline.api.revision.TimelineMutationContext;
 import com.example.platform.timeline.api.revision.TimelineRevisionCommandConflictException;
+import com.example.platform.timeline.api.revision.TimelineShotLabelVersionConflictException;
 import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries;
 import com.example.platform.timeline.canonical.TimelineClipId;
@@ -851,7 +852,8 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
         TimelineRevisionCommands.RevisionWriteCommand command = new TimelineRevisionCommands.RevisionWriteCommand(
                 context.applyCommandId(), plan.batchDigest(),
                 OperationBatchDigest.fingerprint(plan, context),
-                BATCH_COMMAND_DOMAIN, tenantId, preservesParentEffects(transitionIntent(batch, verified.finalCandidate())));
+                BATCH_COMMAND_DOMAIN, tenantId, preservesParentEffects(transitionIntent(batch, verified.finalCandidate())),
+                batch.expectedShotLabelVersion());
         TimelineMutationContext mutationContext =
                 new TimelineMutationContext(tenantId, projectId, context.actor());
         RevisionRef targetRef = new RevisionRef(tenantId, projectId, batch.target().refId());
@@ -881,6 +883,8 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
         } catch (TimelineConflictException conflict) {
             throw new BatchException(BatchErrorCode.STALE_BASE_REVISION, null,
                     conflict.getMessage(), conflict);
+        } catch (TimelineShotLabelVersionConflictException conflict) {
+            throw new BatchException(BatchErrorCode.SHOT_LABEL_VERSION_CHANGED, null, conflict.getMessage(), conflict);
         } catch (TimelineRevisionCommandConflictException conflict) {
             throw new BatchException(BatchErrorCode.COMMAND_ID_CONFLICT, null,
                     conflict.getMessage(), conflict);

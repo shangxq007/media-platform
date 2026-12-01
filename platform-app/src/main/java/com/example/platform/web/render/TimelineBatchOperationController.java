@@ -108,6 +108,12 @@ public class TimelineBatchOperationController {
                 if (!root.path(key).isTextual()) throw new IllegalArgumentException(key + " must be a string");
             }
             if (root.has("refId") && !root.get("refId").isTextual()) throw new IllegalArgumentException("Invalid refId");
+            if (root.has("expectedShotLabelVersion")) {
+                var version = root.get("expectedShotLabelVersion");
+                if (!version.isIntegralNumber() || !version.canConvertToInt() || version.intValue() < 1) {
+                    throw new IllegalArgumentException("expectedShotLabelVersion must be a positive saved version");
+                }
+            }
             if (root.has("message") && !root.get("message").isTextual()) throw new IllegalArgumentException("Invalid message");
             if (!root.path("baseContentHash").textValue().matches(TimelineBatchCommand.TIMELINE_DIGEST)) {
                 throw new IllegalArgumentException("An exact revision content digest is required");
@@ -164,7 +170,7 @@ public class TimelineBatchOperationController {
             case EMPTY_BATCH, MIXED_BASE -> HttpStatus.BAD_REQUEST;
             case AUTHORIZATION_DENIED, AUTHORIZATION_CONTEXT_MISMATCH -> HttpStatus.FORBIDDEN;
             case BASE_REVISION_NOT_FOUND -> HttpStatus.NOT_FOUND;
-            case STALE_BASE_REVISION, PLAN_CHANGED, COMMAND_ID_CONFLICT,
+            case STALE_BASE_REVISION, SHOT_LABEL_VERSION_CHANGED, PLAN_CHANGED, COMMAND_ID_CONFLICT,
                  CROSS_AGGREGATE_BATCH_UNSUPPORTED, REF_NOT_SUPPORTED -> HttpStatus.CONFLICT;
             case STEP_RESOLUTION_FAILED, STEP_PLAN_FAILED, STEP_VALIDATION_FAILED,
                  FINAL_VALIDATION_FAILED, UNSUPPORTED_BATCH_OPERATION ->

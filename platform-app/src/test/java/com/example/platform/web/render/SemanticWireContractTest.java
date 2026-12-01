@@ -44,6 +44,22 @@ class SemanticWireContractTest {
         assertEquals(JSON.valueToTree(TimelineBatchSchema.batch()), JSON.readTree(serialized));
     }
 
+    @Test void shotLabelGuardIsOptionalButMustBeAnExactPositiveInteger() throws Exception {
+        var json = JSON.createObjectNode().put("batchId", "batch").put("baseRevisionId", "r1")
+                .put("baseContentHash", "A".repeat(43) + "=");
+        json.putArray("operations").addObject().put("definitionId", "timeline.text.remove")
+                .putObject("target").put("textElementId", "title");
+        assertNull(TimelineBatchOperationController.decode(json.toString()).expectedShotLabelVersion());
+        json.put("expectedShotLabelVersion", 1);
+        var decoded = TimelineBatchOperationController.decode(json.toString());
+        assertEquals(1, new TimelineBatchCommandMapper().toBatchRequest("tenant", "project", decoded)
+                .expectedShotLabelVersion());
+        for (String variant : List.of("0", "-1", "null", "1.0", "\"1\"", "true", "2147483648")) {
+            json.set("expectedShotLabelVersion", JSON.readTree(variant));
+            assertThrows(IllegalArgumentException.class, () -> TimelineBatchOperationController.decode(json.toString()), variant);
+        }
+    }
+
     @Test void actualDecoderRejectsInvalidWireVariantsBeforePlanning() throws Exception {
         var batch = Map.of("batchId", "sample", "baseRevisionId", "r1", "baseContentHash", "A".repeat(43) + "=");
         var target = Map.of("textElementId", "title");

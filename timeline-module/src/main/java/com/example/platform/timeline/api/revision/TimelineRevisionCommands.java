@@ -56,7 +56,13 @@ public record RevisionWriteCommand(
             String fingerprint,
             String commandDomain,
             String tenantId,
-            boolean preserveParentEffects) {
+            boolean preserveParentEffects,
+            Integer expectedShotLabelVersion) {
+        public RevisionWriteCommand(String commandId, String planDigest, String fingerprint,
+                                    String commandDomain, String tenantId, boolean preserveParentEffects) {
+            this(commandId, planDigest, fingerprint, commandDomain, tenantId, preserveParentEffects, null);
+        }
+
         public RevisionWriteCommand(String commandId, String planDigest, String fingerprint,
                                     String commandDomain, String tenantId) {
             this(commandId, planDigest, fingerprint, commandDomain, tenantId, false);
@@ -69,6 +75,9 @@ public record RevisionWriteCommand(
                     || commandDomain == null || commandDomain.isBlank()
                     || tenantId == null || tenantId.isBlank()) {
                 throw new IllegalArgumentException("complete revision write command required");
+            }
+            if (expectedShotLabelVersion != null && expectedShotLabelVersion < 1) {
+                throw new IllegalArgumentException("expectedShotLabelVersion must be a positive saved version");
             }
         }
     }

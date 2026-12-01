@@ -80,7 +80,7 @@ public final class TimelineBatchCommandMapper {
                     http.operations().get(index), index));
         }
         return new OperationBatchRequest(http.batchId(), target, http.baseRevisionId(),
-                operations, http.message());
+                operations, http.message(), http.expectedShotLabelVersion());
     }
 
     private OperationRequest toOperation(String projectId, String baseRevisionId,

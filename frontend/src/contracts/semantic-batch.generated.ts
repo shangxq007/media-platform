@@ -71,5 +71,5 @@ export type SemanticStep =
   | { definitionId: "timeline.transition.audio-crossfade.create"; parameters: { duration: string; incomingClipId: string; transitionId: string }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
   | { definitionId: "timeline.transition.audio-crossfade.update"; parameters: { duration: string }; target: { transitionId: string }; version?: "1.0" }
   | { definitionId: "timeline.transition.audio-crossfade.delete"; parameters?: {  }; target: { transitionId: string }; version?: "1.0" }
-export type SemanticBatch = { baseContentHash: string; baseRevisionId: string; batchId: string; message?: string; refId?: string } & { operations: SemanticStep[] }
+export type SemanticBatch = { baseContentHash: string; baseRevisionId: string; batchId: string; expectedShotLabelVersion?: number; message?: string; refId?: string } & { operations: SemanticStep[] }
 export const SUBTITLE_ANIMATION_SLIDE_Y_MICROS = 50000

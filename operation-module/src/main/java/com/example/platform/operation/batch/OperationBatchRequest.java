@@ -20,7 +20,13 @@ public record OperationBatchRequest(
         VersionedAggregateRef target,
         String expectedHeadRevisionId,
         List<OperationRequest> operations,
-        String message) {
+        String message,
+        Integer expectedShotLabelVersion) {
+
+    public OperationBatchRequest(String batchId, VersionedAggregateRef target, String expectedHeadRevisionId,
+                                 List<OperationRequest> operations, String message) {
+        this(batchId, target, expectedHeadRevisionId, operations, message, null);
+    }
 
     public static final int MAX_STEPS = 200;
     public static final int MAX_MESSAGE_LENGTH = 512;
@@ -49,6 +55,9 @@ public record OperationBatchRequest(
         }
         if (message != null && message.length() > MAX_MESSAGE_LENGTH) {
             throw new IllegalArgumentException("message exceeds " + MAX_MESSAGE_LENGTH + " characters");
+        }
+        if (expectedShotLabelVersion != null && expectedShotLabelVersion < 1) {
+            throw new IllegalArgumentException("expectedShotLabelVersion must be a positive saved version");
         }
         String baseHash = operations.get(0).baseContentHash();
         for (int index = 0; index < operations.size(); index++) {

@@ -24,7 +24,7 @@ export interface ConfirmedEditProps {
   onAccepted: (base: string, hash: string, receipt: { revisionId: string; contentHash: string }, step: SemanticStep, operations: readonly SemanticStep[]) => void
 }
 
-export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, onPreview, onDiscardDraft, validatePreview, previewFailure, staleMessage, verifyBasis, children }: ConfirmedEditProps & {
+export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, onPreview, onDiscardDraft, validatePreview, previewFailure, staleMessage, verifyBasis, expectedShotLabelVersion, children }: ConfirmedEditProps & {
   edit: string
   confirmLabel?: string
   refId?: string
@@ -35,13 +35,14 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
   validatePreview?: (body: SemanticBatch, result: SemanticBatchPreview) => string | undefined
   previewFailure?: (error: unknown) => string | undefined
   staleMessage?: string
+  expectedShotLabelVersion?: number
   verifyBasis?: (signal: AbortSignal) => Promise<string | undefined>
   children: ReactNode
 }) {
   const label = edit[0].toUpperCase() + edit.slice(1)
   const locked = disabled || access.blocked
   const context = !locked && tenant && head && draft
-    ? JSON.stringify([tenant, head.projectId, refId, head.revisionId, head.contentHash, inputIdentity]) : null
+    ? JSON.stringify([tenant, head.projectId, refId, head.revisionId, head.contentHash, inputIdentity, expectedShotLabelVersion]) : null
   const [plan, setPlan] = useState<RangePlan | null>(null)
   const [retry, setRetry] = useState<RangePlan | null>(null)
   const [busy, setBusy] = useState(false)
@@ -81,7 +82,8 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
     const step = operations[0]
     const { ranges } = proposal
     const body: SemanticBatch = { batchId: crypto.randomUUID(), baseRevisionId: head.revisionId,
-      baseContentHash: head.contentHash, ...(refId ? { refId } : {}), operations }
+      baseContentHash: head.contentHash, ...(refId ? { refId } : {}),
+      ...(expectedShotLabelVersion === undefined ? {} : { expectedShotLabelVersion }), operations }
     setBusy(true); setPlan(null); setMessage(''); setFailed(false)
     try {
       if (verifyBasis) {
@@ -151,7 +153,7 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
           ? '' : ' Current HEAD is ' + current.revisionId + '.') : ' Reload HEAD to refresh the editor.'))
     } catch (error) {
       if (request.signal.aborted) return
-      const response = (error as {response?: {status: number; data?: {detail?: string}}}).response
+      const response = (error as {response?: {status: number; data?: {detail?: string; errorCode?: string}}}).response
       setFailed(true); setPlan(null)
       if (!response || response.status >= 500 || response.status === 429) {
         retain = true
@@ -159,6 +161,10 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
         setMessage(label + ' outcome unknown. Retry sends the original confirmed request.')
       } else {
         setRetry(null)
+        if (response.status === 409 && response.data?.errorCode === 'SHOT_LABEL_VERSION_CHANGED') {
+          setMessage('Saved shot labels changed. Run Garden Expo recap again and Preview.')
+          return
+        }
         setMessage(response.status === 409 || response.status === 412 ? (staleMessage ?? label + ' conflict. Reload HEAD and preview again.')
           : response.data?.detail ?? label + ' rejected.')
       }
