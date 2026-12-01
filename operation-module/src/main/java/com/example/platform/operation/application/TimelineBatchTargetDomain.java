@@ -54,6 +54,8 @@ import com.example.platform.timeline.canonicalmodel.CanonicalTransition;
 import com.example.platform.timeline.canonicalmodel.TimelineDiagnostic;
 import com.example.platform.timeline.canonicalmodel.TimelineValidationResult;
 import com.example.platform.timeline.revisioncommand.RevisionRef;
+import com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping;
+import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
 import com.example.platform.timeline.version.TimelineConflictException;
 import com.example.platform.timeline.version.TimelineRevision;
 import java.util.ArrayList;
@@ -165,7 +167,6 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
                     invalid.getMessage(), invalid);
         }
-        validateReviewedSplit(batch, operation, currentCandidate);
         if (instance.parameters() instanceof OperationParameters.PasteClipsParameters paste) {
             validatePaste(batch, paste, currentCandidate);
         }
@@ -309,6 +310,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             throw new BatchException(BatchErrorCode.STEP_PLAN_FAILED, null,
                     failure.getMessage(), failure);
         }
+        validateReviewedSplit(batch, operation, currentCandidate, plan);
         if (namedCue != null) {
             var edited = findSubtitle(plan.candidateTimeline(), namedCue.id().value());
             if (!namedCue.frame().equals(edited.frame()) || !namedCue.fallbackPolicy().equals(edited.fallbackPolicy())
@@ -1022,7 +1024,8 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
         }
     }
 
-    private static void validateReviewedSplit(OperationBatchRequest batch, OperationRequest operation, TimelineDocument candidate) {
+    private static void validateReviewedSplit(OperationBatchRequest batch, OperationRequest operation,
+                                               TimelineDocument candidate, OperationPlan plan) {
         for (var basis : batch.proposalBasis()) {
             var pair = basis.framePair();
             if (pair == null || batch.operations().get(basis.stepIndex()) != operation) continue;
@@ -1038,6 +1041,22 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             if (!matches) {
                 throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
                         "Reviewed frames must describe the split clip's pinned video stream and trim");
+            }
+
+            // The split planner already mapped the requested time through the current clip.
+            // Its planned left clip carries the exact boundary that would be committed.
+            var left = plan.plannedChanges().stream().filter(PlannedChange.ClipReplaced.class::isInstance)
+                    .map(PlannedChange.ClipReplaced.class::cast).filter(change -> id.equals(change.clipId()))
+                    .map(PlannedChange.ClipReplaced::newClip).findFirst().orElse(null);
+            if (left == null || !(left.getTemporalMapping() instanceof ConstantRateTemporalMapping mapping)) {
+                throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
+                        "Reviewed frames require a planned constant-rate video split");
+            }
+            boolean reverse = mapping.direction() == PlaybackDirection.REVERSE;
+            var sourceBoundary = reverse ? left.getTrimStart() : left.getTrimEnd();
+            if (!pair.matchesSourceBoundary(sourceBoundary, reverse)) {
+                throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
+                        "Reviewed frame boundary does not match the requested split time");
             }
         }
     }

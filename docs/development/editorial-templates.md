@@ -112,9 +112,16 @@ PTS in reverse. The source trim is a half-open interval. Operation IDs,
 revision IDs, batch IDs, and PNG bytes are not part of this reference.
 
 The server verifies the structured reference against its digest and checks
-that the addressed operation splits the pinned video stream and trim. The
-digest and operation index are bound by the Batch v2 Preview digest and
-remain readable in the revision's operation provenance. The coordinates
+that the addressed operation splits the pinned video stream and trim. On
+first Preview it also compares the recorded source-relative boundary with
+the exact trim boundary produced by planning the split on that step's
+current clip. The split planner accounts for placement, trim, playback
+rate and direction. A mismatch rejects the whole batch at that operation
+index without issuing a Preview digest. A manually authored split still
+uses the ordinary split preconditions.
+
+The observation digest and operation index are bound by the Batch v2
+Preview digest and remain readable in the revision's operation provenance. The coordinates
 do not attest that PNGs were viewed or independently re-decode the media.
 Images remain media evidence, not command provenance or canonical
 Timeline content.

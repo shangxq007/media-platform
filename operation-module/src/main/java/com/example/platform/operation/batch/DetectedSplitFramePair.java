@@ -1,5 +1,6 @@
 package com.example.platform.operation.batch;
 
+import com.example.platform.shared.time.MediaTime;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -39,6 +40,19 @@ public record DetectedSplitFramePair(
         if (before == after || boundary != Math.max(before, after)) {
             throw new IllegalArgumentException("Invalid reviewed frame-pair boundary");
         }
+    }
+
+    /** Compare source-relative coordinates exactly, including clocks wider than MediaTime. */
+    public boolean matchesSourceBoundary(MediaTime plannedBoundary, boolean reverse) {
+        String expectedPts = reverse ? beforePts : afterPts;
+        if (!boundaryPts.equals(expectedPts)) return false;
+        var tick = exactRational(timeBase);
+        var origin = exactRational(playbackOrigin);
+        var recordedNumerator = new BigInteger(expectedPts).multiply(tick[0]).multiply(origin[1])
+                .subtract(origin[0].multiply(tick[1]));
+        var recordedDenominator = tick[1].multiply(origin[1]);
+        return recordedNumerator.multiply(BigInteger.valueOf(plannedBoundary.timeScale()))
+                .equals(recordedDenominator.multiply(BigInteger.valueOf(plannedBoundary.ticks())));
     }
 
     public String referenceDigest() {
