@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { FormalRenderAPI } from '../../api/formal-render'
+import { FormalRenderAPI, type SemanticBatchPreview } from '../../api/formal-render'
 import { Button } from '../../components/design-system'
 import type { SemanticBatch, SemanticStep } from '../../contracts/semantic-batch.generated'
 import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
@@ -24,7 +24,7 @@ export interface ConfirmedEditProps {
   onAccepted: (base: string, hash: string, receipt: { revisionId: string; contentHash: string }, step: SemanticStep, operations: readonly SemanticStep[]) => void
 }
 
-export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, onPreview, onDiscardDraft, children }: ConfirmedEditProps & {
+export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, onPreview, onDiscardDraft, validatePreview, previewFailure, staleMessage, children }: ConfirmedEditProps & {
   edit: string
   confirmLabel?: string
   refId?: string
@@ -32,6 +32,9 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
   draft: (() => ({ step: SemanticStep } | { steps: [SemanticStep, ...SemanticStep[]] }) & { ranges: string[] }) | null
   onPreview?: (batch: SemanticBatch | null) => void
   onDiscardDraft?: () => void
+  validatePreview?: (body: SemanticBatch, result: SemanticBatchPreview) => string | undefined
+  previewFailure?: (error: unknown) => string | undefined
+  staleMessage?: string
   children: ReactNode
 }) {
   const label = edit[0].toUpperCase() + edit.slice(1)
@@ -47,7 +50,11 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
   const writing = useRef<AbortController | null>(null)
   useLayoutEffect(() => {
     setPlan(null)
-    return () => reading.current?.abort()
+    if (!writing.current) setBusy(false)
+    return () => {
+      reading.current?.abort()
+      reading.current = null
+    }
   }, [context])
   useEffect(() => () => writing.current?.abort(), [])
   const visible = plan && plan.context === context ? plan : null
@@ -77,7 +84,13 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
     setBusy(true); setPlan(null); setMessage(''); setFailed(false)
     try {
       const result = await FormalRenderAPI.previewBatch(tenant, head.projectId, body, request.signal)
-      if (request.signal.aborted) return
+      if (request.signal.aborted || reading.current !== request) return
+      const issue = validatePreview?.(body, result)
+      if (issue) {
+        setFailed(true)
+        setMessage(issue)
+        return
+      }
       let display = body
       if (step.definitionId === 'timeline.subtitle.cue.set') {
         const font = result.resolvedSubtitleFont
@@ -90,12 +103,15 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
     } catch (error) {
       if (!request.signal.aborted) {
         setFailed(true)
-        setMessage((error as {response?: {data?: {detail?: string}}}).response?.data?.detail ?? label + ' preview unavailable.')
+        setMessage(previewFailure?.(error) ?? (error as {response?: {data?: {detail?: string}}}).response?.data?.detail
+          ?? label + ' preview unavailable.')
         if ((error as { response?: { status?: number } }).response?.status === 422) onDiscardDraft?.()
       }
     } finally {
-      reading.current = null
-      setBusy(false)
+      if (reading.current === request) {
+        reading.current = null
+        setBusy(false)
+      }
     }
   }
 
@@ -127,7 +143,7 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
         setMessage(label + ' outcome unknown. Retry sends the original confirmed request.')
       } else {
         setRetry(null)
-        setMessage(response.status === 409 || response.status === 412 ? label + ' conflict. Reload HEAD and preview again.'
+        setMessage(response.status === 409 || response.status === 412 ? (staleMessage ?? label + ' conflict. Reload HEAD and preview again.')
           : response.data?.detail ?? label + ' rejected.')
       }
     } finally {

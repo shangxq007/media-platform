@@ -1,73 +1,49 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../components/design-system'
-import { readCutFramePair, scanSourceCuts, sourceCutFailure, type CutEvidence, type CutFramePair, type CutPin, type DetectedCut } from '../../api/source-cut-candidates'
+import { readCutFramePair, scanSourceCuts, sourceCutFailure, type CutFramePair, type CutPin, type DetectedCut } from '../../api/source-cut-candidates'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
-import { add, compare, formatRational as f, multiply, parseRational, subtract } from './trim'
+import { formatRational as f } from './trim'
+import { assertSplitEvidence, splitDetails, splitDraft } from './split-suggestion'
 import type { ProjectedClip } from './timeline-projection'
 
-function assertEvidence(evidence: CutEvidence, pin: CutPin, clip: ProjectedClip) {
-  const exactPin = (Object.keys(pin) as (keyof CutPin)[]).every(key => pin[key] === evidence.pin[key])
-  if (!exactPin || evidence.mediaAssetId !== clip.mediaAssetId || evidence.artifactId !== clip.artifactId
-      || evidence.sourceDigest !== clip.contentDigest || evidence.streamId !== clip.mediaStreamId
-      || evidence.sourceStart !== f(clip.sourceStart) || evidence.sourceEnd !== f(clip.sourceEnd)) {
-    throw new Error('Cut evidence does not match the current saved clip.')
-  }
+export function SplitFrameEvidence({ pair, clip, onLoad, onError }: {
+  pair: CutFramePair
+  clip: ProjectedClip
+  onLoad?: (index: number) => void
+  onError?: () => void
+}) {
+  const { split, boundary } = splitDetails(pair, clip)
+  return <>
+    <p>Proposed timeline split <output>{split} s</output> · Source boundary {boundary} s</p>
+    <div className="ff-nle-decision-shots">
+      {([['Last frame before split', pair.before], ['First frame after split', pair.after]] as const)
+        .map(([label, image], index) => <figure key={label}>
+          <img alt={label} width={200} src={'data:image/png;base64,' + image.png}
+            onLoad={() => onLoad?.(index)} onError={onError} />
+          <figcaption>{label} · Source PTS {image.presentationTimestamp} s ({image.nativePts} ticks × {pair.evidence.timeBase} s)</figcaption>
+        </figure>)}
+    </div>
+  </>
 }
 
-function splitDetails(pair: CutFramePair, clip: ProjectedClip) {
-  const split = parseRational(pair.splitTimelineTime)!
-  const sourceDelta = multiply(subtract(split, clip.start), clip.rate)
-  const reversed = clip.direction === 'REVERSE'
-  const boundary = reversed ? subtract(clip.sourceEnd, sourceDelta) : add(clip.sourceStart, sourceDelta)
-  const pts = reversed ? pair.before.nativePts : pair.after.nativePts
-  const tick = parseRational(pair.evidence.timeBase)!
-  const playback = subtract(multiply(parseRational(pts)!, tick), parseRational(pair.evidence.playbackOrigin)!)
-  const before = parseRational(pair.before.presentationTimestamp)!
-  const after = parseRational(pair.after.presentationTimestamp)!
-  if (compare(split, clip.start) <= 0 || compare(split, clip.end) >= 0
-      || compare(boundary, clip.sourceStart) <= 0 || compare(boundary, clip.sourceEnd) >= 0
-      || compare(playback, boundary) !== 0 || pair.boundaryPts !== pts
-      || compare(before, multiply(parseRational(pair.before.nativePts)!, tick)) !== 0
-      || compare(after, multiply(parseRational(pair.after.nativePts)!, tick)) !== 0
-      || (reversed ? compare(before, after) <= 0 : compare(before, after) >= 0)) {
-    throw new Error('The frame pair does not describe an interior split for this clip.')
-  }
-  return { boundary: f(boundary), split: f(split),
-    leftSource: reversed ? [f(boundary), f(clip.sourceEnd)] : [f(clip.sourceStart), f(boundary)],
-    rightSource: reversed ? [f(clip.sourceStart), f(boundary)] : [f(boundary), f(clip.sourceEnd)] }
-}
-
-function FramePairReview({ pair, clip, rightClipId, onNudge, children, ...edit }: ConfirmedEditProps & {
+function FramePairReview({ pair, clip, rightClipId, onNudge, children, onStage, ...edit }: ConfirmedEditProps & {
   pair: CutFramePair
   clip: ProjectedClip
   rightClipId: string
   onNudge: (pts: string) => void
   children: ReactNode
+  onStage?: () => void
 }) {
   const [beforeLoaded, setBeforeLoaded] = useState(false)
   const [afterLoaded, setAfterLoaded] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
-  const { split, boundary, leftSource, rightSource } = splitDetails(pair, clip)
   const ready = beforeLoaded && afterLoaded && !imageFailed
   return <ConfirmedClipEdit {...edit} edit="split" inputIdentity={pair.boundaryPts}
-    draft={ready ? () => ({
-      step: { definitionId: 'timeline.clip.split', target: { clipId: clip.clipId },
-        parameters: { splitTimelineTime: split, rightClipId } },
-      ranges: [
-        'Left timeline [' + f(clip.start) + ', ' + split + ') s · source [' + leftSource.join(', ') + ') s',
-        'Right timeline [' + split + ', ' + f(clip.end) + ') s · source [' + rightSource.join(', ') + ') s',
-      ],
-    }) : null}>
+    draft={ready ? () => splitDraft(pair, clip, rightClipId) : null}>
     {children}
-    <p>Proposed timeline split <output>{split} s</output> · Source boundary {boundary} s</p>
-    <div className="ff-nle-decision-shots">
-      {([['Last frame before split', pair.before, setBeforeLoaded], ['First frame after split', pair.after, setAfterLoaded]] as const)
-        .map(([label, image, setLoaded]) => <figure key={label}>
-          <img alt={label} width={200} src={'data:image/png;base64,' + image.png}
-            onLoad={() => setLoaded(true)} onError={() => setImageFailed(true)} />
-          <figcaption>{label} · Source PTS {image.presentationTimestamp} s ({image.nativePts} ticks × {pair.evidence.timeBase} s)</figcaption>
-        </figure>)}
-    </div>
+    <SplitFrameEvidence pair={pair} clip={clip} onError={() => setImageFailed(true)}
+      onLoad={index => index === 0 ? setBeforeLoaded(true) : setAfterLoaded(true)} />
+    {onStage && <Button type="button" disabled={!ready} onClick={onStage}>Review this split in batch</Button>}
     {imageFailed && <>
       <p role="alert">The evidence frames could not be displayed.</p>
       <Button onClick={() => onNudge(pair.boundaryPts)}>Retry frame pair</Button>
@@ -80,7 +56,10 @@ function FramePairReview({ pair, clip, rightClipId, onNudge, children, ...edit }
 }
 
 /** The parent keys this component by revision, track and clip, so A → B → A starts a new visit. */
-export function IntraClipCutReview({ clip, ...edit }: ConfirmedEditProps & { clip: ProjectedClip }) {
+export function IntraClipCutReview({ clip, onBatchReview, ...edit }: ConfirmedEditProps & {
+  clip: ProjectedClip
+  onBatchReview?: (clip: ProjectedClip, pair: CutFramePair) => void
+}) {
   const [candidates, setCandidates] = useState<DetectedCut[] | null>(null)
   const [chosen, setChosen] = useState('')
   const [targetPts, setTargetPts] = useState('')
@@ -111,7 +90,7 @@ export function IntraClipCutReview({ clip, ...edit }: ConfirmedEditProps & { cli
         setChosen('')
         const scan = await scanSourceCuts(pin, active.signal)
         if (active.signal.aborted) return
-        assertEvidence(scan.evidence, pin, clip)
+        assertSplitEvidence(scan.evidence, pin, clip)
         setCandidates(scan.candidates)
         if (!scan.candidates.length) return
         boundaryPts = scan.candidates[0].boundaryPts
@@ -122,7 +101,7 @@ export function IntraClipCutReview({ clip, ...edit }: ConfirmedEditProps & { cli
       if (boundaryPts === undefined) return
       const frames = await readCutFramePair(pin, boundaryPts, active.signal)
       if (active.signal.aborted) return
-      assertEvidence(frames.evidence, pin, clip)
+      assertSplitEvidence(frames.evidence, pin, clip)
       if (expectedTime !== undefined && frames.splitTimelineTime !== expectedTime) {
         throw new Error('The detected cut does not match the returned frame pair.')
       }
@@ -153,6 +132,6 @@ export function IntraClipCutReview({ clip, ...edit }: ConfirmedEditProps & { cli
     {!pair && candidatePicker}
     {!pair && failure && targetPts && <Button disabled={controlsDisabled || loading} onClick={() => void inspect(targetPts)}>Retry frame pair</Button>}
     {pair && <FramePairReview key={pair.boundaryPts} {...edit} pair={pair} clip={clip} rightClipId={rightId.current!}
-      onNudge={pts => void inspect(pts)}>{candidatePicker}</FramePairReview>}
+      onNudge={pts => void inspect(pts)} onStage={onBatchReview ? () => onBatchReview(clip, pair) : undefined}>{candidatePicker}</FramePairReview>}
   </section>
 }

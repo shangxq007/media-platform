@@ -47,6 +47,8 @@ import { RevisionComparison, frameCommentFromHash, readRevisionComparison, saveR
 import { timelineCommentSource, type SavedFrameComment } from '../timeline-review/api'
 import { CutSuggestionReview } from './CutSuggestionReview'
 import { IntraClipCutReview } from './IntraClipCutReview'
+import { EditSuggestionBatch } from './EditSuggestionBatch'
+import { useEditSuggestionDraft } from './edit-suggestion-batch'
 import { verifySavedSnapshotContent } from './snapshot-integrity'
 import { locateCutSuggestion, suggestionPinIssue, type LocatedCutSuggestion } from './cut-suggestions'
 import { RestoreRevisionControl } from './RestoreRevisionControl'
@@ -347,7 +349,7 @@ export function NleWorkspace({
     && photoSource.artifact === fields.artifactId && photoSource.stream === fields.mediaStreamId
     && photoSource.digest === fields.contentDigest && photoSource
   const [loading, setLoading] = useState(true)
-  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'multi-move' | 'detected split'
+  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'multi-move' | 'detected split' | 'suggestion batch'
   const issuedCommand = useRef<EditorCommand | null>(null)
   const [commandOwner, setCommandOwner] = useState<EditorCommand | null>(null)
   const [selectionPending, setSelectionPending] = useState(false)
@@ -495,10 +497,11 @@ export function NleWorkspace({
     mounted.current && requestGeneration.current[kind] === generation
   )
 
-  const loadHead = async (reason: 'NAVIGATION' | 'ORDINARY' | 'RESTORE_READBACK' | 'CLIP_READBACK' | 'DETECTED_SPLIT_READBACK' | 'TRIM_HISTORY_READBACK' | 'PASTE_READBACK' | 'RANGE_READBACK' | 'MULTI_MOVE_READBACK' = 'ORDINARY') => {
+  const loadHead = async (reason: 'NAVIGATION' | 'ORDINARY' | 'RESTORE_READBACK' | 'CLIP_READBACK' | 'DETECTED_SPLIT_READBACK' | 'SUGGESTION_BATCH_READBACK' | 'TRIM_HISTORY_READBACK' | 'PASTE_READBACK' | 'RANGE_READBACK' | 'MULTI_MOVE_READBACK' = 'ORDINARY') => {
     const ownReadback = (issuedCommand.current === 'restore' && reason === 'RESTORE_READBACK')
       || (issuedCommand.current === 'trim' && reason === 'CLIP_READBACK')
       || (issuedCommand.current === 'detected split' && reason === 'DETECTED_SPLIT_READBACK')
+      || (issuedCommand.current === 'suggestion batch' && reason === 'SUGGESTION_BATCH_READBACK')
       || (issuedCommand.current === 'trim-history' && reason === 'TRIM_HISTORY_READBACK')
       || ((issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'photo placement' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover') && reason === 'RANGE_READBACK')
       || (issuedCommand.current === 'paste' && reason === 'PASTE_READBACK')
@@ -768,6 +771,8 @@ export function NleWorkspace({
   const editingHead = state.server.head?.projectId === project.projectId ? state.server.head : null
   const selectedRevision = editingHead ? state.server.selected?.revision.id : undefined
   const historyRevision = selectedRevision && selectedRevision !== editingHead?.revisionId ? selectedRevision : undefined
+  const batchScope = JSON.stringify([cutScope, historyRevision, editingHead?.revisionId, editingHead?.contentHash])
+  const suggestionBatch = useEditSuggestionDraft(batchScope)
   const viewedRevision = historyRevision ?? editingHead?.revisionId
   const historicalLabelScope = historyRevision
     ? JSON.stringify([project.workspaceId, project.tenantId, project.projectId, historyRevision, projectionReload]) : null
@@ -906,6 +911,7 @@ export function NleWorkspace({
               : suggestionSnapshotRejected}
             onReloadSnapshot={() => historyRevision ? setProjectionReload(previous => previous + 1) : void loadHead()}
             onClear={() => setLocatedSuggestion(null)}
+            onBatchCuts={!historyRevision && defaultBranch ? suggestionBatch.setTransitions : undefined}
             onLocate={suggestion => {
               setLocatedSuggestion(null)
               if (!editingHead || !project.tenantId || !verifiedSuggestionProjection) throw new Error('Load a verified saved revision first.')
@@ -916,6 +922,12 @@ export function NleWorkspace({
                 target: { ...target, visit: ++suggestionVisit.current } })
               requestAnimationFrame(() => document.getElementById(cutInspectorId)?.scrollIntoView?.({ block: 'nearest' }))
             }} />}
+          {defaultBranch && !historyRevision && editingHead && <EditSuggestionBatch key={batchScope}
+            head={editingHead} tenant={project.tenantId} review={suggestionBatch}
+            disabled={loading || clipWriteLocked || state.phase.kind === 'Unavailable' || !loadedProjection
+              || loadedProjection !== requestedProjection}
+            access={commandAccess('suggestion batch')} readback={() => loadHead('SUGGESTION_BATCH_READBACK')}
+            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'suggestion batch')} />}
           {defaultBranch && !historyRevision && <div className="ff-nle-clip-controls">
             <label>Editing frame rate (fps) <Input type="number" min={1} step={1} value={editingFps}
               disabled={!project.tenantId || cutSelectionLocked}
@@ -1018,6 +1030,7 @@ export function NleWorkspace({
                     key={JSON.stringify([cutScope, editingHead.revisionId, editingHead.contentHash, clip.trackId, clip.clipId])}
                     head={editingHead} tenant={project.tenantId} clip={clip}
                     disabled={disabled || !!photoDraft || !!picturePlan} access={commandAccess('detected split')}
+                    onBatchReview={suggestionBatch.stageSplit}
                     readback={() => loadHead('DETECTED_SPLIT_READBACK')}
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'split')} />}
                   {isStill && clip && <StillPhotoFraming key={JSON.stringify([cutScope, clip.clipId])}

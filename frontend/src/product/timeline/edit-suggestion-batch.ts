@@ -1,0 +1,167 @@
+import { useLayoutEffect, useState } from 'react'
+import type { CutFramePair } from '../../api/source-cut-candidates'
+import type { SemanticBatchPreview } from '../../api/formal-render'
+import type { SemanticBatch, SemanticStep } from '../../contracts/semantic-batch.generated'
+import type { CutDecision } from './cut-suggestion-generation'
+import type { CutSuggestion } from './cut-suggestions'
+import type { DecisionLabelInput } from './CutDecisionEvidence'
+import type { ProjectedClip, TimelineProjection } from './timeline-projection'
+import { planVideoTransitionBatch } from './transition-paste-plan'
+import { splitDraft } from './split-suggestion'
+
+export interface GeneratedBatchCuts {
+  suggestions: readonly CutSuggestion[]
+  decisions: readonly CutDecision[]
+  timeline: TimelineProjection
+  labelInput: DecisionLabelInput
+}
+
+interface TransitionRow {
+  kind: 'transition'
+  id: string
+  suggestion: CutSuggestion
+  decision: CutDecision
+  timeline: TimelineProjection
+  labelInput: DecisionLabelInput
+  steps: readonly SemanticStep[]
+  issue?: string
+}
+
+interface SplitRow {
+  kind: 'split'
+  id: string
+  clip: ProjectedClip
+  rightClipId: string
+  pair: CutFramePair
+  requestedPts?: string
+  issue?: string
+}
+
+export type EditSuggestion = TransitionRow | SplitRow
+
+interface Draft {
+  scope: string
+  version: number
+  rows: EditSuggestion[]
+  included: string[]
+}
+
+const empty = (scope: string): Draft => ({ scope, version: 0, rows: [], included: [] })
+
+export function useEditSuggestionDraft(scope: string) {
+  const [draft, setDraft] = useState(() => empty(scope))
+  useLayoutEffect(() => { setDraft(current => current.scope === scope ? current : empty(scope)) }, [scope])
+  const current = draft.scope === scope ? draft : empty(scope)
+  function update(action: (old: Draft) => Draft) {
+    setDraft(old => old.scope === scope ? action(old) : old)
+  }
+  return {
+    ...current,
+    setTransitions(report: GeneratedBatchCuts | null) {
+      const rows: TransitionRow[] = []
+      if (report) for (const suggestion of report.suggestions) {
+        const decision = report.decisions.find(item => item.suggestionId === suggestion.id)
+        if (!decision) continue
+        const id = JSON.stringify(['transition', suggestion.projectId, suggestion.baseRevisionId, suggestion.baseContentHash,
+          suggestion.trackId, suggestion.outgoingClipId, suggestion.incomingClipId, suggestion.cutTime, suggestion.id])
+        let steps: SemanticStep[] = []
+        let issue: string | undefined
+        try {
+          steps = planVideoTransitionBatch(report.timeline.tracks, report.timeline.transitions,
+            suggestion.transition, [suggestion], () => crypto.randomUUID())
+        } catch (error) { issue = error instanceof Error ? error.message : 'This transition could not be bound.' }
+        rows.push({ id, kind: 'transition', suggestion, decision, timeline: report.timeline, labelInput: report.labelInput, steps, issue })
+      }
+      update(old => {
+        const splitRows = old.rows.filter(row => row.kind === 'split')
+        if (!rows.length && splitRows.length === old.rows.length) return old
+        const splitIds = new Set(splitRows.map(row => row.id))
+        return { ...old, rows: [...rows, ...splitRows], included: old.included.filter(id => splitIds.has(id)),
+          version: old.version + 1 }
+      })
+    },
+    stageSplit(clip: ProjectedClip, pair: CutFramePair) {
+      const { pin } = pair.evidence
+      const id = JSON.stringify(['split', pin.projectId, pin.revisionId, pin.contentHash, pin.trackId, pin.clipId, pair.boundaryPts])
+      const row: SplitRow = { id, kind: 'split', clip, pair, rightClipId: crypto.randomUUID() }
+      update(old => old.rows.some(item => item.id === id) ? old : { ...old, rows: [...old.rows, row] })
+    },
+    include(id: string, include: boolean) {
+      update(old => {
+        if (!old.rows.some(row => row.id === id) || old.included.includes(id) === include) return old
+        return { ...old, included: include ? [...old.included, id] : old.included.filter(key => key !== id),
+          version: old.version + 1 }
+      })
+    },
+    nudgeStarted(id: string, pts: string) {
+      update(old => ({ ...old, rows: old.rows.map(row => row.id === id && row.kind === 'split'
+        ? { ...row, requestedPts: pts, issue: undefined } : row), version: old.version + 1 }))
+    },
+    nudgeFinished(id: string, pts: string, pair?: CutFramePair, issue?: string) {
+      update(old => ({ ...old, rows: old.rows.map(row => row.id === id && row.kind === 'split' && row.requestedPts === pts
+        ? { ...row, pair: pair ?? row.pair, requestedPts: undefined, issue } : row), version: old.version + 1 }))
+    },
+  }
+}
+
+export type EditSuggestionDraft = ReturnType<typeof useEditSuggestionDraft>
+
+export function rowTitle(row: EditSuggestion) {
+  if (row.kind === 'split') return 'Split · ' + row.clip.trackId + ' · ' + row.clip.clipId + ' at ' + row.pair.splitTimelineTime + ' s'
+  const s = row.suggestion
+  return 'Transition · ' + s.trackId + ' · ' + s.outgoingClipId + ' → ' + s.incomingClipId + ' at ' + s.cutTime + ' s'
+}
+
+function targets(row: EditSuggestion) {
+  return row.kind === 'split' ? [row.clip.clipId] : [row.suggestion.outgoingClipId, row.suggestion.incomingClipId]
+}
+
+export function batchConflicts(rows: readonly EditSuggestion[]) {
+  return rows.flatMap((row, offset) => rows.slice(offset + 1).flatMap(other => {
+    if (row.kind !== 'split' && other.kind !== 'split') return []
+    const shared = targets(row).find(clip => targets(other).includes(clip))
+    return shared ? [{ rows: [row, other], clip: shared }] : []
+  }))
+}
+
+export function batchPlan(rows: readonly EditSuggestion[]) {
+  const steps: SemanticStep[] = []
+  const owners: EditSuggestion[] = []
+  const ranges: string[] = []
+  for (const row of rows) {
+    if (row.kind === 'split') {
+      const draft = splitDraft(row.pair, row.clip, row.rightClipId)
+      steps.push(draft.step)
+      owners.push(row)
+      ranges.push(steps.length + '. ' + rowTitle(row) + ' · right clip ' + row.rightClipId, ...draft.ranges)
+    } else {
+      const recipe = row.suggestion.transition
+      const parameters = [recipe.definitionId, 'duration ' + recipe.duration + ' s',
+        'direction' in recipe && 'direction ' + recipe.direction,
+        'curve' in recipe && 'curve ' + recipe.curve].filter(Boolean).join(' · ')
+      for (const step of row.steps) {
+        steps.push(step)
+        owners.push(row)
+        const identity = 'parameters' in step && step.parameters && 'transitionId' in step.parameters
+          ? step.parameters.transitionId : ('target' in step && step.target && 'transitionId' in step.target ? step.target.transitionId : '')
+        ranges.push(steps.length + '. ' + rowTitle(row) + ' · ' + step.definitionId
+          + (identity ? ' · transition ' + identity : '') + (step.definitionId.endsWith('.create') ? ' · ' + parameters : ''))
+      }
+    }
+  }
+  return { steps, owners, ranges }
+}
+
+export function incompletePreview(body: SemanticBatch, result: SemanticBatchPreview, owners: readonly EditSuggestion[]) {
+  if (body.batchId !== result.batchId || body.baseRevisionId !== result.baseRevisionId
+      || body.baseContentHash !== result.baseContentHash || result.noOp !== false) {
+    return 'The Preview does not describe this exact effective suggestion batch. Confirm is unavailable.'
+  }
+  if (result.steps.length !== body.operations.length || result.outcomes?.length !== body.operations.length) {
+    return 'The Preview did not cover every selected operation. Confirm is unavailable.'
+  }
+  const bad = body.operations.findIndex((operation, index) =>
+    result.steps[index].index !== index || result.steps[index].definitionId !== operation.definitionId
+    || result.outcomes?.[index].index !== index || result.outcomes?.[index].status !== 'APPLIED')
+  if (bad !== -1) return 'The Preview did not apply ' + rowTitle(owners[bad]) + '. Revise the selection.'
+}

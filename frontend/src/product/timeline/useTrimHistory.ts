@@ -6,7 +6,7 @@ import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
 
 type Direction = 'Undo' | 'Redo'
 const editKinds = ['trim', 'split', 'ripple delete', 'ripple insert', 'roll', 'slip', 'slide', 'opacity', 'position', 'scale', 'gain',
-  'audio fades', 'subtitle', 'subtitle animation', 'dissolve', 'wipe', 'push', 'audio crossfade', 'replace voiceover', 'transition replacement', 'transition duration', 'transition paste', 'transition removal', 'chapter-entry transition', 'cut suggestion', 'photo framing', 'photo easing', 'photo placement'] as const
+  'audio fades', 'subtitle', 'subtitle animation', 'dissolve', 'wipe', 'push', 'audio crossfade', 'replace voiceover', 'transition replacement', 'transition duration', 'transition paste', 'transition removal', 'chapter-entry transition', 'cut suggestion', 'suggestion batch', 'photo framing', 'photo easing', 'photo placement'] as const
 type EditKind = typeof editKinds[number]
 interface History {
   scope: string
@@ -25,7 +25,7 @@ interface Attempt {
   digest: string
 }
 
-const canResumeHistory = (edits: readonly EditKind[]) => edits.includes('transition replacement') || edits.includes('transition duration') || edits.includes('transition paste') || edits.includes('transition removal') || edits.includes('chapter-entry transition') || edits.includes('cut suggestion') || edits.includes('photo framing') || edits.includes('photo easing') || edits.includes('subtitle animation')
+const canResumeHistory = (edits: readonly EditKind[]) => edits.includes('transition replacement') || edits.includes('transition duration') || edits.includes('transition paste') || edits.includes('transition removal') || edits.includes('chapter-entry transition') || edits.includes('cut suggestion') || edits.includes('suggestion batch') || edits.includes('photo framing') || edits.includes('photo easing') || edits.includes('subtitle animation')
 
 function readReplacementHistory(key: string, scope: string): History | null {
   try {

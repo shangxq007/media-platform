@@ -4,6 +4,7 @@ import { generateCutSuggestions, type CutDecision } from './cut-suggestion-gener
 import { readShotLabels, shotLabelsPacket, videoShotClips, SHOT_LABELS_SCHEMA, type ShotLabel } from './shot-labels'
 import { ShotLabelEditor } from './ShotLabelEditor'
 import { CutDecisionEvidence, decisionKey, type DecisionLabelInput } from './CutDecisionEvidence'
+import type { GeneratedBatchCuts } from './edit-suggestion-batch'
 import { ShotLabelReuse } from './ShotLabelReuse'
 import { useProjectShotLabels } from './useProjectShotLabels'
 import type { CanonicalHeadReference } from './gateways'
@@ -43,7 +44,7 @@ function downloadJson(name: string, value: unknown) {
   }
 }
 
-export function CutSuggestionReview({ head, timeline, disabled, historical = false, snapshotRejected, onReloadSnapshot, onLocate, onClear }: {
+export function CutSuggestionReview({ head, timeline, disabled, historical = false, snapshotRejected, onReloadSnapshot, onLocate, onClear, onBatchCuts }: {
   head: Pick<CanonicalHeadReference, 'projectId' | 'revisionId' | 'contentHash'> | null
   timeline: TimelineProjection | null
   disabled: boolean
@@ -52,6 +53,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
   onReloadSnapshot: () => void
   onLocate: (suggestion: CutSuggestion) => void
   onClear: () => void
+  onBatchCuts?: (report: GeneratedBatchCuts | null) => void
 }) {
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
@@ -114,6 +116,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     onClear()
     setGenerating(false)
     setGenerated(null)
+    onBatchCuts?.(null)
     setImportedSuggestions([])
     setIssue('')
     selectFirst([])
@@ -176,6 +179,9 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     labelInput: DecisionLabelInput) {
     const result = generateCutSuggestions(base, snapshot, shotLabelsPacket(base, snapshot, current))
     setGenerated({ timeline: snapshot, result, labelInput })
+    onBatchCuts?.({
+      timeline: snapshot, labelInput, suggestions: result.suggestions.suggestions, decisions: result.report.decisions,
+    })
     selectFirst(result.suggestions.suggestions)
   }
 

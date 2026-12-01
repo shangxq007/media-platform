@@ -75,8 +75,13 @@ const subtitleDecorationCatalog = z.array(z.object({
 export type SubtitleDecorationCatalog = z.infer<typeof subtitleDecorationCatalog>
 
 const planSchema = z.object({ batchDigest: z.string().regex(/^[0-9a-f]{64}$/),
+  batchId: id.optional(), baseRevisionId: id.optional(), baseContentHash: id.optional(), noOp: z.boolean().optional(),
   resolvedSubtitleFont: resolvedFont.optional(),
-  steps: z.array(z.object({ changes: z.array(z.object({ identity: z.string(), primary: z.boolean() })) })) })
+  steps: z.array(z.object({ index: z.number().int().nonnegative().optional(), definitionId: id.optional(),
+    changes: z.array(z.object({ identity: z.string(), primary: z.boolean() })) })),
+  outcomes: z.array(z.object({ index: z.number().int().nonnegative(), status: z.enum(['APPLIED', 'NO_OP']) })).optional() })
+
+export type SemanticBatchPreview = z.infer<typeof planSchema>
 
 export const FormalRenderAPI = {
   async listSubtitleFonts(tenant: string, project: string, signal?: AbortSignal) {
