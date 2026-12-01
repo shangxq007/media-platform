@@ -924,8 +924,7 @@ export function NleWorkspace({
             }} />}
           {defaultBranch && !historyRevision && editingHead && <EditSuggestionBatch key={batchScope}
             head={editingHead} tenant={project.tenantId} review={suggestionBatch}
-            disabled={loading || clipWriteLocked || state.phase.kind === 'Unavailable' || !loadedProjection
-              || loadedProjection !== requestedProjection}
+            disabled={clipWriteLocked || state.phase.kind === 'Unavailable' || !verifiedSuggestionProjection}
             access={commandAccess('suggestion batch')} readback={() => loadHead('SUGGESTION_BATCH_READBACK')}
             onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'suggestion batch')} />}
           {defaultBranch && !historyRevision && <div className="ff-nle-clip-controls">
@@ -1030,7 +1029,7 @@ export function NleWorkspace({
                     key={JSON.stringify([cutScope, editingHead.revisionId, editingHead.contentHash, clip.trackId, clip.clipId])}
                     head={editingHead} tenant={project.tenantId} clip={clip}
                     disabled={disabled || !!photoDraft || !!picturePlan} access={commandAccess('detected split')}
-                    onBatchReview={suggestionBatch.stageSplit}
+                    onBatchReview={verifiedSuggestionProjection ? suggestionBatch.stageSplit : undefined}
                     readback={() => loadHead('DETECTED_SPLIT_READBACK')}
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'split')} />}
                   {isStill && clip && <StillPhotoFraming key={JSON.stringify([cutScope, clip.clipId])}

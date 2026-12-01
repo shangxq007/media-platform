@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CutFramePair } from '../../api/source-cut-candidates'
 import type { SemanticBatchPreview } from '../../api/formal-render'
 import type { SemanticBatch, SemanticStep } from '../../contracts/semantic-batch.generated'
@@ -39,21 +39,25 @@ interface SplitRow {
 
 export type EditSuggestion = TransitionRow | SplitRow
 
+type Visit = { scope: string }
 interface Draft {
-  scope: string
+  visit: Visit
   version: number
   rows: EditSuggestion[]
   included: string[]
 }
 
-const empty = (scope: string): Draft => ({ scope, version: 0, rows: [], included: [] })
+const empty = (visit: Visit): Draft => ({ visit, version: 0, rows: [], included: [] })
 
 export function useEditSuggestionDraft(scope: string) {
-  const [draft, setDraft] = useState(() => empty(scope))
-  useLayoutEffect(() => { setDraft(current => current.scope === scope ? current : empty(scope)) }, [scope])
-  const current = draft.scope === scope ? draft : empty(scope)
+  const visit = useMemo(() => ({ scope }), [scope])
+  const active = useRef(visit)
+  const [draft, setDraft] = useState(() => empty(visit))
+  useLayoutEffect(() => { active.current = visit }, [visit])
+  const current = draft.visit === visit ? draft : empty(visit)
   function update(action: (old: Draft) => Draft) {
-    setDraft(old => old.scope === scope ? action(old) : old)
+    if (active.current !== visit) return
+    setDraft(old => action(old.visit === visit ? old : empty(visit)))
   }
   return {
     ...current,
