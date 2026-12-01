@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { projectShotLabels } from '../../api/project-shot-labels'
 import { mergeShotLabels, shotLabelKey, shotLabelsPacket, type ShotLabel } from './shot-labels'
+import { defaultVocabulary } from './editorial-vocabulary'
 import { useProjectShotLabels } from './useProjectShotLabels'
 import { rational } from './trim'
 import { DEFAULT_COMPOSITION_ASPECT } from '../../contracts/app/composition-aspect'
@@ -65,7 +66,7 @@ describe('revision-bound project shot labels', () => {
     expect(hook.result.current.dirty).toBe(true)
     expect(install).not.toHaveBeenCalled()
     act(() => hook.result.current.discard())
-    expect(install).toHaveBeenCalledWith(interview)
+    expect(install).toHaveBeenCalledWith(interview, defaultVocabulary)
   })
 
   it('merges per track and clip and distinguishes a clear from a conflict', () => {

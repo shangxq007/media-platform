@@ -73,7 +73,8 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
         // (timeline_revision_ref, apply_command, timeline_revision_parent,
         // project_revision_counter, source_visual_description_snapshot, ownership
         // FKs/UNIQUEs, immutable snapshot trigger). ONE pre-release migration.
-        assertEquals(3, info.all().length, "exact canonical migration inventory");
+        assertEquals(4, info.all().length, "exact canonical migration inventory");
+        assertEquals("V4__versioned_revision_shot_labels.sql", info.all()[3].getScript());
         assertEquals("V3__revision_shot_labels.sql", info.all()[2].getScript());
         assertEquals("V2__domain_schemas.sql", info.all()[1].getScript());
         assertEquals("1", info.all()[0].getVersion().getVersion());
@@ -379,7 +380,8 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
         var info = flyway.info();
         // GCR-2 (GREENFIELD_DATABASE_HAS_ONE_CONSOLIDATED_CANONICAL_FLYWAY_V1_V1):
         // exactly one canonical V1 migration; no incremental V2..V7.
-        assertEquals(3, info.all().length, "exact canonical migration inventory");
+        assertEquals(4, info.all().length, "exact canonical migration inventory");
+        assertEquals("V4__versioned_revision_shot_labels.sql", info.all()[3].getScript());
         assertEquals("V3__revision_shot_labels.sql", info.all()[2].getScript());
         assertEquals("2", info.all()[1].getVersion().getVersion());
         assertEquals("1", info.all()[0].getVersion().getVersion());

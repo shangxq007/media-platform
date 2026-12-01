@@ -1,3 +1,4 @@
+import { defaultVocabulary } from './editorial-vocabulary'
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { CutFramePair } from '../../api/source-cut-candidates'
@@ -17,7 +18,7 @@ const fixture = projectTimeline({ schemaVersion: 'timeline-1.0', transitions: []
   tracks: edits.map(trackId => ({ trackId, name: trackId, type: 'video',
     clips: [rawClip(trackId + '-out', '0', '3', '3'), rawClip(trackId + '-in', '3', '5', '2')] })),
 })
-const report = generateCutSuggestions(pin, fixture, { schemaVersion: 'platform.shot-labels.v1', ...pin,
+const report = generateCutSuggestions(pin, fixture, { schemaVersion: 'platform.shot-labels.v2', vocabulary: defaultVocabulary, ...pin,
   shots: edits.flatMap(trackId => [
     { trackId, clipId: trackId + '-out', label: 'INTERVIEW' },
     { trackId, clipId: trackId + '-in', label: 'GARDEN_WIDE' },

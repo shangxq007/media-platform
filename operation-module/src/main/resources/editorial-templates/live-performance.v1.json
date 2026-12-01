@@ -1,0 +1,51 @@
+{
+  "schema": "platform.editorial-template.v1",
+  "recipe": "timeline.source-reel-assembly.v1",
+  "id": "live-performance-highlights",
+  "version": 1,
+  "vocabulary": {
+    "id": "live-performance",
+    "version": 1,
+    "roles": [
+      {
+        "id": "performance",
+        "description": ""
+      },
+      {
+        "id": "audience-reaction",
+        "description": ""
+      },
+      {
+        "id": "room-tone",
+        "description": ""
+      }
+    ]
+  },
+  "slots": [
+    {
+      "role": "performance",
+      "pick": "EARLIEST_ON_REEL",
+      "mediaRequirement": "PICTURE_AND_EMBEDDED_AUDIO",
+      "audio": "SOURCE_AUDIO_AT_UNITY",
+      "length": "FIT_TARGET"
+    },
+    {
+      "role": "audience-reaction",
+      "pick": "EARLIEST_ON_REEL",
+      "mediaRequirement": "PICTURE_ONLY",
+      "audio": "NO_SOURCE_AUDIO_ROUTE",
+      "length": "FIT_TARGET"
+    },
+    {
+      "role": "room-tone",
+      "pick": "EARLIEST_ON_REEL",
+      "mediaRequirement": "PICTURE_AND_EMBEDDED_AUDIO",
+      "audio": "SOURCE_AUDIO_AT_UNITY",
+      "length": "FIT_TARGET"
+    }
+  ],
+  "title": "Live performance highlights",
+  "reel": {
+    "minimumFitDuration": "1/24"
+  }
+}

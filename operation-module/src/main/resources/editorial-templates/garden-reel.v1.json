@@ -1,0 +1,56 @@
+{
+  "schema": "platform.editorial-template.v1",
+  "version": 1,
+  "recipe": "timeline.source-reel-assembly.v1",
+  "id": "garden-expo-reel",
+  "title": "方寸花里 / Garden Expo source reel",
+  "vocabulary": {
+    "id": "garden-expo-shots",
+    "version": 1,
+    "roles": [
+      {
+        "id": "INTERVIEW",
+        "description": "needs visible interview cues, such as a person holding a microphone or recorder toward another."
+      },
+      {
+        "id": "GARDEN_WIDE",
+        "description": "needs a wide view of a garden setting."
+      },
+      {
+        "id": "CHAPTER_OPENING",
+        "description": "needs visible chapter-title evidence, not a guess about timeline placement."
+      },
+      {
+        "id": "OTHER",
+        "description": "requires positively visible evidence of a different kind of shot."
+      }
+    ]
+  },
+  "reel": {
+    "defaultDuration": "60/1",
+    "minimumFitDuration": "1/24"
+  },
+  "slots": [
+    {
+      "role": "CHAPTER_OPENING",
+      "pick": "LONGEST_SAVED_RANGE",
+      "mediaRequirement": "PICTURE_ONLY",
+      "audio": "NO_SOURCE_AUDIO_ROUTE",
+      "length": "FIT_TARGET"
+    },
+    {
+      "role": "INTERVIEW",
+      "pick": "LONGEST_SAVED_RANGE",
+      "mediaRequirement": "PICTURE_AND_EMBEDDED_AUDIO",
+      "audio": "SOURCE_AUDIO_AT_UNITY",
+      "length": "KEEP_FULL"
+    },
+    {
+      "role": "GARDEN_WIDE",
+      "pick": "LONGEST_SAVED_RANGE",
+      "mediaRequirement": "PICTURE_ONLY",
+      "audio": "NO_SOURCE_AUDIO_ROUTE",
+      "length": "FIT_TARGET"
+    }
+  ]
+}

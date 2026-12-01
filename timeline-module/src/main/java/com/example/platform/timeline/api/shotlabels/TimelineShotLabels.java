@@ -6,12 +6,11 @@ import java.util.UUID;
 
 /** Revision-pinned project editorial data, not canonical Timeline state. */
 public interface TimelineShotLabels {
-    String SCHEMA = "platform.shot-labels.v1";
-    enum Label { INTERVIEW, GARDEN_WIDE, CHAPTER_OPENING, OTHER }
+    String SCHEMA = "platform.shot-labels.v2";
 
-    record Shot(String trackId, String clipId, Label label) {}
+    record Shot(String trackId, String clipId, String label) {}
     record Document(String schemaVersion, String projectId, String baseRevisionId, String baseContentHash,
-                    List<Shot> shots) {}
+                    EditorialVocabulary vocabulary, List<Shot> shots) {}
     record Save(UUID saveId, Integer expectedVersion, Document document) {}
     record Saved(int version, Document document) {}
     record Result(boolean conflict, Saved saved) {}

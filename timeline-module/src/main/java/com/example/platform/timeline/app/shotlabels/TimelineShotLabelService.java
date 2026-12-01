@@ -1,6 +1,7 @@
 package com.example.platform.timeline.app.shotlabels;
 
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries;
+import com.example.platform.timeline.api.shotlabels.EditorialVocabulary;
 import com.example.platform.timeline.api.shotlabels.TimelineShotLabels;
 import com.example.platform.timeline.app.TimelineDocumentJsonSerializer;
 import com.example.platform.timeline.canonical.TrackType;
@@ -16,7 +17,7 @@ import org.springframework.stereotype.Service;
 
 @Service
 public final class TimelineShotLabelService implements TimelineShotLabels {
-    private static final Version UNSAVED = new Version(0, null, null, List.of());
+    private static final Version UNSAVED = new Version(0, null, null, EditorialVocabulary.historical(), List.of());
     private final TimelineRevisionQueries revisions;
     private final ShotLabelVersions versions;
 
@@ -55,24 +56,28 @@ public final class TimelineShotLabelService implements TimelineShotLabels {
         }
         var packet = command.document();
         if (!SCHEMA.equals(packet.schemaVersion()) || !project.equals(packet.projectId())
-                || !revision.equals(packet.baseRevisionId()) || packet.shots() == null) {
+                || !revision.equals(packet.baseRevisionId()) || packet.vocabulary() == null || packet.shots() == null) {
             throw new IllegalArgumentException("Shot label document does not match the selected project revision");
         }
         var scope = new Scope(tenant, project, revision);
         return revisions.findById(project, tenant, revision).flatMap(info -> {
             requireHash(info, packet.baseContentHash());
             return revisions.getRevisionSnapshotPayload(project, tenant, revision).map(snapshot -> {
-                var shots = validateShots(snapshot.canonicalTimelineJson(), packet.shots());
+                var shots = validateShots(snapshot.canonicalTimelineJson(), packet.vocabulary(), packet.shots());
                 return versions.writeLocked(scope, tx -> {
                     var current = versions.latest(tx, scope).orElse(UNSAVED);
                     if (Objects.equals(command.saveId(), current.saveId()) || command.expectedVersion() != current.version()) {
                         return new Result(!isReplay(command, actor, shots, current), saved(scope, info.contentHash(), current));
                     }
-                    if (shots.equals(current.shots())) {
+                    if (current.version() > 0 && packet.vocabulary().sameReference(current.vocabulary())
+                            && !packet.vocabulary().equals(current.vocabulary())) {
+                        throw new IllegalArgumentException("That vocabulary reference already identifies a different definition");
+                    }
+                    if (packet.vocabulary().equals(current.vocabulary()) && shots.equals(current.shots())) {
                         return new Result(versions.hasSaveId(tx, scope, command.saveId()), saved(scope, info.contentHash(), current));
                     }
                     if (current.version() == Integer.MAX_VALUE) return new Result(true, saved(scope, info.contentHash(), current));
-                    var next = new Version(current.version() + 1, command.saveId(), actor, shots);
+                    var next = new Version(current.version() + 1, command.saveId(), actor, packet.vocabulary(), shots);
                     if (versions.append(tx, scope, next)) return new Result(false, saved(scope, info.contentHash(), next));
                     return new Result(true, saved(scope, info.contentHash(), current));
                 });
@@ -82,11 +87,12 @@ public final class TimelineShotLabelService implements TimelineShotLabels {
 
     private static boolean isReplay(Save command, String actor, List<Shot> shots, Version version) {
         return command.saveId().equals(version.saveId()) && actor.equals(version.savedBy())
-                && command.expectedVersion() == version.version() - 1 && shots.equals(version.shots());
+                && command.expectedVersion() == version.version() - 1 && shots.equals(version.shots())
+                && command.document().vocabulary().equals(version.vocabulary());
     }
 
     private static Saved saved(Scope scope, String hash, Version version) {
-        return new Saved(version.version(), new Document(SCHEMA, scope.project(), scope.revision(), hash, version.shots()));
+        return new Saved(version.version(), new Document(SCHEMA, scope.project(), scope.revision(), hash, version.vocabulary(), version.shots()));
     }
 
     private static void requireHash(TimelineRevisionQueries.RevisionInfo info, String hash) {
@@ -97,7 +103,7 @@ public final class TimelineShotLabelService implements TimelineShotLabels {
 
     private record ClipKey(String trackId, String clipId) {}
 
-    private static List<Shot> validateShots(String json, List<Shot> shots) {
+    private static List<Shot> validateShots(String json, EditorialVocabulary vocabulary, List<Shot> shots) {
         var document = TimelineDocumentJsonSerializer.deserialize(json);
         var known = new HashSet<ClipKey>();
         for (var track : document.getTracks()) {
@@ -106,7 +112,7 @@ public final class TimelineShotLabelService implements TimelineShotLabels {
         }
         var seen = new HashSet<ClipKey>();
         for (var shot : shots) {
-            if (shot == null || shot.label() == null) throw new IllegalArgumentException("Each video shot requires a known label");
+            if (shot == null || !vocabulary.contains(shot.label())) throw new IllegalArgumentException("Each video shot requires a known label");
             var key = new ClipKey(shot.trackId(), shot.clipId());
             if (!known.contains(key)) throw new IllegalArgumentException("Shot label references a video clip not in the pinned revision");
             if (!seen.add(key)) throw new IllegalArgumentException("Duplicate shot label");

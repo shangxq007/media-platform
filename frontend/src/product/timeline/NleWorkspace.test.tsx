@@ -1,3 +1,4 @@
+import { defaultVocabulary } from './editorial-vocabulary'
 import { createHash } from 'node:crypto'
 import * as snapshotIntegrity from './snapshot-integrity'
 import { useState, type ComponentProps } from 'react'
@@ -1030,7 +1031,7 @@ describe('N49 review pinned cut suggestions', () => {
 describe('N51 generation from a saved timeline', () => {
   afterEach(() => vi.restoreAllMocks())
   const observations = (pin: typeof head, interview = 'INTERVIEW', overrides: Record<string, string> = {}) => ({
-    schemaVersion: 'platform.shot-labels.v1', projectId: pin.projectId, baseRevisionId: pin.revisionId,
+    schemaVersion: 'platform.shot-labels.v2', vocabulary: defaultVocabulary, projectId: pin.projectId, baseRevisionId: pin.revisionId,
     baseContentHash: pin.contentHash, ...overrides,
     shots: [{ trackId: 'track-1', clipId: 'clip-0', label: interview },
       { trackId: 'track-1', clipId: 'clip-1', label: 'GARDEN_WIDE' },
@@ -1207,7 +1208,7 @@ describe('N52 author verified shot labels', () => {
     cues()
     const h = view.authoritativeHead
     const other = JSON.stringify({
-      schemaVersion: 'platform.shot-labels.v1', projectId: h.projectId, baseRevisionId: h.revisionId,
+      schemaVersion: 'platform.shot-labels.v2', vocabulary: defaultVocabulary, projectId: h.projectId, baseRevisionId: h.revisionId,
       baseContentHash: h.contentHash, shots: [
         { trackId: 'track-1', clipId: 'clip-0', label: 'OTHER' },
         { trackId: 'track-1', clipId: 'clip-1', label: 'GARDEN_WIDE' },

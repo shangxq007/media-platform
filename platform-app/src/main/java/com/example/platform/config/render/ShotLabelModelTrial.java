@@ -1,6 +1,6 @@
 package com.example.platform.config.render;
 
-import com.example.platform.timeline.api.shotlabels.TimelineShotLabels.Label;
+import com.example.platform.timeline.api.shotlabels.EditorialVocabulary;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -12,7 +12,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -33,16 +32,16 @@ public final class ShotLabelModelTrial {
             "18432", "09eb9f91ad1a75e1976e8fb4c176d2402969616ce50d319c896cd34a0fcaab27",
             "55296", "fc0438fbea22b01843da2114c7fc548698e67a64d4f1cd04777e67ec8bc01d26",
             "92160", "0a11ed13e6f5748c3cfd46bf99dacb6b1dca35bff8d90aa262da77daecc9f195");
-    private static final String PROMPT = """
-            Classify a single editorial frame, based only on visible pixels.
-            INTERVIEW needs visible interview cues, such as a person holding a microphone or recorder toward another.
-            GARDEN_WIDE needs a wide view of a garden setting.
-            CHAPTER_OPENING needs visible chapter-title evidence, not a guess about timeline placement.
-            OTHER requires positively visible evidence of a different kind of shot.
-            Choose INSUFFICIENT_EVIDENCE if the image is blank, ambiguous, or has no visible cues.
-            Return one JSON object with classification first and then reason. State the visible cue
-            or why there is none in at most 12 words. Do not identify any person or infer attributes.
-            """;
+    private static final EditorialVocabulary TRIAL_VOCABULARY = EditorialVocabulary.historical();
+    private static String prompt(EditorialVocabulary vocabulary) {
+        String descriptions = String.join("\n", vocabulary.roles().stream()
+                .map(role -> role.id() + " " + role.description()).toList());
+        return "Classify a single editorial frame, based only on visible pixels.\n" + descriptions + "\n" + """
+                Choose INSUFFICIENT_EVIDENCE if the image is blank, ambiguous, or has no visible cues.
+                Return one JSON object with classification first and then reason. State the visible cue
+                or why there is none in at most 12 words. Do not identify any person or infer attributes.
+                """;
+    }
     private static final ObjectMapper JSON = new ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(90);
@@ -68,13 +67,14 @@ public final class ShotLabelModelTrial {
     }
 
     public enum Outcome { SUGGESTED, INSUFFICIENT_EVIDENCE }
-    record Prediction(Outcome outcome, Label label, String reason) {}
+    record Prediction(Outcome outcome, String label, String reason) {}
     public record Observation(UUID requestId, ShotRepresentativeFrames.Evidence evidence,
-                              String model, String modelDigest, Outcome outcome, Label label, String reason) {}
+                              String model, String modelDigest, Outcome outcome, String label, String reason) {}
 
     public Observation suggest(String tenant, String project, String revision, String hash, String track, String clip,
-                               UUID requestId, String visiblePngSha256) {
-        if (approvedTenant.isBlank() || !approvedTenant.equals(tenant)) throw new Rejected(Failure.NOT_PERMITTED);
+                               UUID requestId, String visiblePngSha256, String vocabularyId, int vocabularyVersion) {
+        if (approvedTenant.isBlank() || !approvedTenant.equals(tenant)
+                || !TRIAL_VOCABULARY.id().equals(vocabularyId) || TRIAL_VOCABULARY.version() != vocabularyVersion) throw new Rejected(Failure.NOT_PERMITTED);
         if (!digest.matches("sha256:[0-9a-f]{64}")) throw new Rejected(Failure.MODEL_UNAVAILABLE);
         var frame = frames.read(tenant, project, revision, hash, track, clip);
         verifyDispatch(frame, visiblePngSha256);
@@ -139,7 +139,7 @@ public final class ShotLabelModelTrial {
     }
 
     static Map<String, Object> request(byte[] png) {
-        var vocabulary = new java.util.ArrayList<>(Arrays.stream(Label.values()).map(Enum::name).toList());
+        var vocabulary = new java.util.ArrayList<>(TRIAL_VOCABULARY.roles().stream().map(EditorialVocabulary.Role::id).toList());
         vocabulary.add(Outcome.INSUFFICIENT_EVIDENCE.name());
         // Ollama builds an ordered grammar from these properties. Map.of does not preserve
         // serialization order across JVMs, which can change what the model completes first.
@@ -148,7 +148,7 @@ public final class ShotLabelModelTrial {
         properties.put("reason", Map.of("type", "string", "minLength", 1, "maxLength", 160));
         var schema = Map.of("type", "object", "properties", properties,
                 "required", List.of("classification", "reason"), "additionalProperties", false);
-        return Map.of("model", MODEL, "prompt", PROMPT, "images", List.of(Base64.getEncoder().encodeToString(png)),
+        return Map.of("model", MODEL, "prompt", prompt(TRIAL_VOCABULARY), "images", List.of(Base64.getEncoder().encodeToString(png)),
                 "stream", false, "format", schema,
                 "options", Map.of("temperature", 0, "seed", 63, "num_predict", 128, "num_ctx", 2048));
     }
@@ -163,9 +163,9 @@ public final class ShotLabelModelTrial {
                 throw new Rejected(Failure.INVALID_MODEL_OUTPUT);
             }
             String label = node.path("classification").textValue();
-            return Outcome.INSUFFICIENT_EVIDENCE.name().equals(label)
-                    ? new Prediction(Outcome.INSUFFICIENT_EVIDENCE, null, reason)
-                    : new Prediction(Outcome.SUGGESTED, Label.valueOf(label), reason);
+            if (Outcome.INSUFFICIENT_EVIDENCE.name().equals(label)) return new Prediction(Outcome.INSUFFICIENT_EVIDENCE, null, reason);
+            if (!TRIAL_VOCABULARY.contains(label)) throw new Rejected(Failure.INVALID_MODEL_OUTPUT);
+            return new Prediction(Outcome.SUGGESTED, label, reason);
         } catch (IOException | IllegalArgumentException invalid) {
             throw new Rejected(Failure.INVALID_MODEL_OUTPUT);
         }

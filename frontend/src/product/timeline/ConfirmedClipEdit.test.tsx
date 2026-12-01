@@ -39,13 +39,13 @@ it('freezes the saved label version in Preview and Apply, including exact retry 
   expect(verify).toHaveBeenCalledTimes(3)
 })
 
-it('clears Confirm and asks for recap regeneration on the authoritative saved-label conflict', async () => {
+it('clears Confirm and asks for template replanning on the authoritative saved-label conflict', async () => {
   vi.spyOn(FormalRenderAPI, 'previewBatch').mockResolvedValue({ batchDigest: digest, steps: [] })
   vi.spyOn(FormalRenderAPI, 'commitBatch').mockRejectedValue({ response: { status: 409, data: { errorCode: 'SHOT_LABEL_VERSION_CHANGED' } } })
   panel(1)
   fireEvent.click(screen.getByRole('button', { name: 'Preview suggestion batch' }))
   fireEvent.click(await confirm())
-  expect((await screen.findByRole('alert')).textContent).toContain('Saved shot labels changed. Run Garden Expo recap again and Preview.')
+  expect((await screen.findByRole('alert')).textContent).toContain('Saved shot labels changed. Plan the editorial template again and Preview.')
   expect(screen.queryByRole('button', { name: 'Confirm suggestion batch' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Retry confirmed suggestion batch' })).toBeNull()
 })

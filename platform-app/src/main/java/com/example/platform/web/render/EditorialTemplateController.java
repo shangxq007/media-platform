@@ -1,6 +1,6 @@
 package com.example.platform.web.render;
 
-import com.example.platform.operation.application.GardenExpoRoughCutPlanner;
+import com.example.platform.operation.application.EditorialTemplatePlanner;
 import com.example.platform.operation.batch.BatchException;
 import com.example.platform.shared.web.TenantContext;
 import org.springframework.http.CacheControl;
@@ -10,19 +10,19 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/render/projects/{projectId}/timeline/revisions/{revisionId}/garden-expo-rough-cut")
-public final class GardenExpoRoughCutController {
-    private final GardenExpoRoughCutPlanner planner;
+@RequestMapping("/api/render/projects/{projectId}/timeline/revisions/{revisionId}/editorial-template-plan")
+public final class EditorialTemplateController {
+    private final EditorialTemplatePlanner planner;
     private final TimelineProjectAuthorizationService authorization;
 
-    public GardenExpoRoughCutController(GardenExpoRoughCutPlanner planner, TimelineProjectAuthorizationService authorization) {
+    public EditorialTemplateController(EditorialTemplatePlanner planner, TimelineProjectAuthorizationService authorization) {
         this.planner = planner;
         this.authorization = authorization;
     }
 
     @PostMapping
-    public ResponseEntity<GardenExpoRoughCutPlanner.Plan> plan(@PathVariable String projectId, @PathVariable String revisionId,
-            @RequestBody GardenExpoRoughCutPlanner.Request request) {
+    public ResponseEntity<EditorialTemplatePlanner.Plan> plan(@PathVariable String projectId, @PathVariable String revisionId,
+            @RequestBody EditorialTemplatePlanner.Request request) {
         String tenant = TenantContext.get();
         authorization.requireRead(tenant, projectId);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(planner.plan(tenant, projectId, revisionId, request));

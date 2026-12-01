@@ -163,7 +163,7 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
       } else {
         setRetry(null)
         if (response.status === 409 && response.data?.errorCode === 'SHOT_LABEL_VERSION_CHANGED') {
-          setMessage(staleShotLabelMessage ?? 'Saved shot labels changed. Run Garden Expo recap again and Preview.')
+          setMessage(staleShotLabelMessage ?? 'Saved shot labels changed. Plan the editorial template again and Preview.')
           return
         }
         setMessage(response.status === 409 || response.status === 412 ? (staleMessage ?? label + ' conflict. Reload HEAD and preview again.')

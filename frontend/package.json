@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:cut-suggestions": "esbuild scripts/generate-cut-suggestions.mjs --bundle --platform=node --format=esm",
-    "build:garden-expo-recap": "esbuild scripts/garden-expo-recap.mjs --bundle --platform=node --format=esm",
+    "plan:editorial-template": "node scripts/editorial-template.mjs",
     "build:transition-template": "esbuild scripts/transition-template.mjs --bundle --platform=node --format=esm",
     "build:oidc": "node scripts/require-oidc-build-env.mjs && vite build",
     "build:prod": "npm run build:oidc",

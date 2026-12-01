@@ -1,3 +1,4 @@
+import { defaultVocabulary } from './editorial-vocabulary'
 import { describe, expect, it } from 'vitest'
 import { readCutSuggestions } from './cut-suggestions'
 import { generateCutSuggestions, SHOT_LABELS_SCHEMA } from './cut-suggestion-generation'
@@ -21,7 +22,7 @@ const make = (tracks = [first, second], end = '7/3'): TimelineProjection => ({
   subtitles: [{ cueId: 'q1', start: '1/1', end, text: 'Garden', width: 100, fontSize: 20, keys: [] }],
 })
 const observations = {
-  schemaVersion: SHOT_LABELS_SCHEMA, ...pin, shots: [
+  schemaVersion: SHOT_LABELS_SCHEMA, vocabulary: defaultVocabulary, ...pin, shots: [
     { trackId: 'main', clipId: 'interview', label: 'INTERVIEW' },
     { trackId: 'main', clipId: 'wide', label: 'GARDEN_WIDE' },
     { trackId: 'main', clipId: 'opening', label: 'CHAPTER_OPENING' },

@@ -41,7 +41,7 @@ public class ShotRepresentativeFrameController {
                 .body(frames.read(tenant, projectId, revisionId, contentHash, trackId, clipId));
     }
 
-    public record Request(UUID requestId, String pngSha256) {}
+    public record Request(UUID requestId, String pngSha256, String vocabularyId, int vocabularyVersion) {}
 
     @PostMapping("/suggestion")
     public ResponseEntity<?> suggest(@PathVariable String projectId, @PathVariable String revisionId,
@@ -53,7 +53,8 @@ public class ShotRepresentativeFrameController {
             return problem(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "The visible frame evidence is required.");
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
-                model.suggest(tenant, projectId, revisionId, contentHash, trackId, clipId, request.requestId(), request.pngSha256()));
+                model.suggest(tenant, projectId, revisionId, contentHash, trackId, clipId, request.requestId(), request.pngSha256(),
+                        request.vocabularyId(), request.vocabularyVersion()));
     }
 
     @ExceptionHandler(ShotRepresentativeFrames.Unavailable.class)

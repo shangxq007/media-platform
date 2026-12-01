@@ -1,17 +1,21 @@
 import { timelineClipKey as shotLabelKey, videoTimelineClips as videoShotClips, type TimelineRevisionPin as ShotLabelsPin } from './timeline-video-clips'
+import { defaultVocabulary, roleIds, vocabularySchema, type EditorialVocabulary } from './editorial-vocabulary'
 import type { TimelineProjection } from './timeline-projection'
 
-export const SHOT_LABELS_SCHEMA = 'platform.shot-labels.v1'
-export const SHOT_LABELS = ['INTERVIEW', 'GARDEN_WIDE', 'CHAPTER_OPENING', 'OTHER'] as const
-export type ShotLabel = typeof SHOT_LABELS[number]
+export const SHOT_LABELS_SCHEMA = 'platform.shot-labels.v2'
+export type ShotLabel = string
 
 export { shotLabelKey, videoShotClips, type ShotLabelsPin }
 
 const record = (v: unknown): Record<string, unknown> | null =>
   v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null
 
-export function isShotLabel(value: unknown): value is ShotLabel {
-  return SHOT_LABELS.some(label => value === label)
+export function isShotLabel(value: unknown, vocabulary: EditorialVocabulary): value is ShotLabel {
+  return vocabulary.roles.some(role => role.id === value)
+}
+
+export function readShotVocabulary(input: unknown): EditorialVocabulary {
+  return vocabularySchema.parse(record(input)?.vocabulary)
 }
 
 export function readShotLabels(input: unknown, pin: ShotLabelsPin, timeline: TimelineProjection) {
@@ -23,11 +27,12 @@ export function readShotLabels(input: unknown, pin: ShotLabelsPin, timeline: Tim
   if (data.baseRevisionId !== pin.baseRevisionId || data.baseContentHash !== pin.baseContentHash) {
     throw new Error('Shot labels do not match the pinned revision and content hash')
   }
+  const allowed = new Set(roleIds(readShotVocabulary(input)))
   const known = new Set(videoShotClips(timeline).map(clip => clip.key))
   const labels = new Map<string, ShotLabel>()
   for (const raw of data.shots) {
     const { trackId, clipId, label } = record(raw) ?? {}
-    if (typeof trackId !== 'string' || !trackId || typeof clipId !== 'string' || !clipId || !isShotLabel(label)) {
+    if (typeof trackId !== 'string' || !trackId || typeof clipId !== 'string' || !clipId || typeof label !== 'string' || !allowed.has(label)) {
       throw new Error('Each shot label requires a track ID, clip ID and known label')
     }
     const id = shotLabelKey(trackId, clipId)
@@ -38,13 +43,14 @@ export function readShotLabels(input: unknown, pin: ShotLabelsPin, timeline: Tim
   return labels
 }
 
-export function shotLabelsPacket(pin: ShotLabelsPin, timeline: TimelineProjection, labels: ReadonlyMap<string, ShotLabel>) {
+export function shotLabelsPacket(pin: ShotLabelsPin, timeline: TimelineProjection, labels: ReadonlyMap<string, ShotLabel>, vocabulary: EditorialVocabulary = defaultVocabulary) {
   const ordered = videoShotClips(timeline).sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
   const shots = ordered.flatMap(({ trackId, clipId, key }) => {
     const label = labels.get(key)
     return label === undefined ? [] : [{ trackId, clipId, label }]
   })
-  return { schemaVersion: SHOT_LABELS_SCHEMA, ...pin, shots }
+  if (shots.some(shot => !isShotLabel(shot.label, vocabulary))) throw new Error('A draft label no longer belongs to the selected vocabulary.')
+  return { schemaVersion: SHOT_LABELS_SCHEMA, ...pin, vocabulary, shots }
 }
 
 export type ShotLabelValue = ShotLabel | null

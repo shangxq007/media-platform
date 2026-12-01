@@ -1,0 +1,47 @@
+# Editorial templates
+
+The editor opens a neutral template panel on a verified saved revision. It
+works without a template installed. The sample definitions under
+`operation-module/src/main/resources/editorial-templates` are data. A user can
+load other definitions with the same schema without rebuilding the application.
+
+The authenticated read-only endpoint is
+`POST /api/render/projects/{projectId}/timeline/revisions/{revisionId}/editorial-template-plan`.
+Its request has the exact `baseContentHash`, a versioned `template` and optional
+`choices` keyed by role. A choice has a track and clip ID. Omit `bindings` to
+use the saved labels, optionally requiring a particular `savedLabelVersion`.
+Supply explicit `bindings` with role, track and clip IDs to work without them.
+The vocabulary definition is part of the template and the label document. A
+saved label document must resolve against the same vocabulary and revision.
+
+The source-reel recipe selects candidates using verified source coverage.
+A slot can keep its full range or fit the target after reserving minimum and
+full durations for the later slots. The media requirement and authored sound
+route are independent. A saved clip can require embedded audio coverage even
+if the template does not route that audio. A shortfall is shown with its
+exact duration and has no executable proposal.
+
+The existing-cut recipe resolves role bindings to adjacent saved clips and
+does not assemble a new source reel. Versioned transition rules choose
+proposals. Existing transitions are retained, active crossing subtitles
+retain a hard cut, and Preview still checks whether the transition can be
+performed with the actual source handles. Proposals can be selected separately.
+
+The returned ordered Operations are the same Batch v2 transport used by
+Preview and Confirm. Use the exact revision, content hash, and saved label
+version in the Plan basis. Preview does not apply changes. Use its digest
+with the same batch when confirming. The existing Operation and Timeline
+services own authorization, validation, idempotency and commits.
+
+The CLI and workflows can use the same Plan endpoint with ordinary project
+authentication. From `frontend` run
+`npm run plan:editorial-template -- API_ORIGIN PROJECT REVISION REQUEST.json`
+with the scoped bearer token supplied through `MEDIA_PLATFORM_EDITORIAL_TOKEN`.
+The CLI only returns the Plan and does not call Apply. Existing offline cut
+suggestion review can consume a versioned transition policy file as its
+optional sixth argument.
+
+Saved label writes use `platform.shot-labels.v2` with an explicit vocabulary.
+V4 allows the new envelope in the existing editorial table without changing
+canonical snapshots, historical label rows or their versions. A historical
+V3 array is interpreted using its original versioned vocabulary data.

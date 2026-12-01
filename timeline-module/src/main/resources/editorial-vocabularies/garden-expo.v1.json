@@ -1,0 +1,10 @@
+{
+  "id": "garden-expo-shots",
+  "version": 1,
+  "roles": [
+    {"id": "INTERVIEW", "description": "needs visible interview cues, such as a person holding a microphone or recorder toward another."},
+    {"id": "GARDEN_WIDE", "description": "needs a wide view of a garden setting."},
+    {"id": "CHAPTER_OPENING", "description": "needs visible chapter-title evidence, not a guess about timeline placement."},
+    {"id": "OTHER", "description": "requires positively visible evidence of a different kind of shot."}
+  ]
+}

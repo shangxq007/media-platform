@@ -1,3 +1,5 @@
+import { readFile as readVocabularyFixture } from 'node:fs/promises'
+const defaultVocabulary = JSON.parse(await readVocabularyFixture(new URL('../../timeline-module/src/main/resources/editorial-vocabularies/garden-expo.v1.json', import.meta.url)))
 import assert from 'node:assert/strict'
 import { fork, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -63,7 +65,7 @@ before(async () => {
   }))
   await writeFile(join(root, 'snapshot.json'), encode({ revisionId: pin.baseRevisionId, canonicalTimelineJson }))
   const labels = label => encode({
-    schemaVersion: 'platform.shot-labels.v1', ...pin, baseContentHash, shots: [
+    schemaVersion: 'platform.shot-labels.v2', vocabulary: defaultVocabulary, ...pin, baseContentHash, shots: [
       { trackId: target.trackId, clipId: 'a', label }, { trackId: target.trackId, clipId: 'b', label: 'GARDEN_WIDE' },
     ],
   })

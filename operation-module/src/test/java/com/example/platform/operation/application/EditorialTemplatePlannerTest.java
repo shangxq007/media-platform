@@ -1,0 +1,117 @@
+package com.example.platform.operation.application;
+
+import com.example.platform.shared.time.MediaTime;
+import com.example.platform.timeline.canonical.*;
+import com.example.platform.timeline.semantics.effect.VideoTransform;
+import com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import static com.example.platform.operation.application.EditorialTemplatePlanner.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class EditorialTemplatePlannerTest {
+    static Definition fixture(String name) throws Exception {
+        try (var in = EditorialTemplatePlannerTest.class.getResourceAsStream("/editorial-templates/" + name + ".v1.json")) {
+            return new ObjectMapper().readValue(in, Definition.class);
+        }
+    }
+    private static final List<TimelineClip> CLIPS = List.of(
+            clip("opening", "0", "2", "14"), clip("talk", "12", "6", "27"),
+            clip("wide", "33", "2", "36"), clip("other-wide", "67", "3", "34"));
+    private static final List<String> IDS = List.of("CHAPTER_OPENING", "INTERVIEW", "GARDEN_WIDE");
+    private static TimelineClip clip(String id, String start, String from, String until) {
+        var location = exact(start);
+        var in = exact(from);
+        var out = exact(until);
+        return new TimelineClip(id, "asset-" + id, "video-" + id, "artifact-" + id, "a".repeat(64),
+                location, location.add(out.subtract(in)), in, out, "MEDIA_STREAM",
+                ConstantRateTemporalMapping.identity(), List.of(), VideoTransform.IDENTITY);
+    }
+    private static MediaTime exact(String text) { return MediaTime.parse(text.contains("/") ? text : text + "/1"); }
+    static Basis basis(Definition definition) {
+        return new Basis("project", "revision", "hash", definition.id(), definition.version(), templateDigest(definition),
+                definition.vocabulary().id(), definition.vocabulary().version(), definition.recipe(), 2);
+    }
+    private static BoundClip bound(TimelineClip clip) { return new BoundClip("track", clip); }
+    private static Plan replay(Definition def, String duration, Map<String, ClipRef> choices, TimelineClip talk) {
+        var inputs = Map.of(IDS.get(0), List.of(bound(CLIPS.getFirst())),
+                IDS.get(1), List.of(bound(talk)), IDS.get(2), List.of(bound(CLIPS.get(2)), bound(CLIPS.getLast())));
+        return assemble(basis(def), def, new TimelineTrack("track", "Reel", TrackType.VIDEO, CLIPS),
+                select(def.slots(), inputs, choices), exact(duration), List.of());
+    }
+
+    @Test void foldsSavedRangesIntoSixtySecondSampleWithoutTrimmingRequiredSourceAudio() throws Exception {
+        var def = fixture("garden-reel");
+        var plan = replay(def, "60", Map.of(), CLIPS.get(1));
+        assertEquals(List.of(), plan.issues());
+        assertEquals("60/1", plan.duration());
+        assertEquals("0", plan.shortfall());
+        assertEquals(List.of("opening","talk","wide"), plan.shots().stream().map(Shot::clipId).toList());
+        assertEquals(List.of("6/1","27/1","12/1","33/1",Audio.SOURCE_AUDIO_AT_UNITY),
+                List.of(plan.shots().get(1).sourceIn(), plan.shots().get(1).sourceOut(), plan.shots().get(1).timelineIn(),
+                        plan.shots().get(1).timelineOut(), plan.shots().get(1).audio()));
+        assertEquals("29/1", plan.shots().getLast().sourceOut());
+        assertEquals(List.of("timeline.delete","timeline.media-clip.add","timeline.media-clip.add","audio.gain.set","timeline.media-clip.add"),
+                plan.operations().stream().map(TimelineOperationStep::definitionId).toList());
+    }
+
+    @Test void appliesAnExplicitAlternateAndReportsShortfallWithoutAnExecutableProposal() throws Exception {
+        var def = fixture("garden-reel");
+        var alternate = replay(def,"61",Map.of(IDS.getLast(), new ClipRef("track","other-wide")),CLIPS.get(1));
+        assertEquals("other-wide", alternate.shots().getLast().clipId());
+        assertEquals("31/1", alternate.shots().getLast().sourceOut());
+        assertEquals("61/1", alternate.duration());
+        var shortfall = replay(def,"75",Map.of(),CLIPS.get(1));
+        assertEquals("67/1",shortfall.duration());
+        assertEquals("8/1",shortfall.shortfall());
+        assertTrue(shortfall.operations().isEmpty());
+        assertTrue(replay(def, "21", Map.of(), CLIPS.get(1)).shots().isEmpty());
+        assertTrue(replay(def, "60", Map.of(IDS.getLast(), new ClipRef("other","wide")), CLIPS.get(1)).operations().isEmpty());
+    }
+
+    @Test void preservesSampleClockBoundariesThatAreNotOnTheVideoGrid() throws Exception {
+        var plan = replay(fixture("garden-reel"), "60", Map.of(), clip("talk","12","4504/375","27"));
+        var shot = plan.shots().get(1);
+        assertEquals("4504/375", shot.sourceIn());
+        assertEquals("27/1", shot.sourceOut());
+        assertEquals("10121/375", shot.timelineOut());
+    }
+
+    @Test void selectionAndRoutingPolicyChangeAreExplicitAndIndependentOfCoverage() throws Exception {
+        var def = fixture("garden-reel");
+        var slots = new java.util.ArrayList<>(def.slots());
+        var prior = slots.get(1);
+        slots.set(1, new Slot(prior.role(), prior.pick(), prior.mediaRequirement(), Audio.NO_SOURCE_AUDIO_ROUTE, prior.length()));
+        var muted = new Definition(def.schema(),def.recipe(),def.id(),2,def.title(),def.vocabulary(),def.reel(),slots,null,null);
+        var original = replay(def,"60",Map.of(),CLIPS.get(1));
+        var noRoute = replay(muted,"60",Map.of(),CLIPS.get(1));
+        assertNotEquals(templateDigest(def),templateDigest(muted));
+        assertEquals(original.shots().stream().map(s->List.of(s.clipId(),s.sourceIn(),s.sourceOut(),s.mediaRequirement())).toList(),
+                noRoute.shots().stream().map(s->List.of(s.clipId(),s.sourceIn(),s.sourceOut(),s.mediaRequirement())).toList());
+        assertEquals(original.operations().stream().filter(s -> !s.definitionId().startsWith("audio.")).toList(), noRoute.operations());
+        assertThrows(IllegalArgumentException.class, () -> positiveTime("not a duration"));
+        assertThrows(IllegalArgumentException.class, () -> positiveTime("0"));
+    }
+
+    @Test void recapProposesOnExistingAdjacentCutsAndRequiresDisambiguation() throws Exception {
+        var def = fixture("garden-cuts");
+        var clips = List.of(clip("i","4","1","5"),clip("w","8","1","5"),clip("c","12","1","5"),clip("alternate","24","1","4"));
+        var document = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
+                List.of(new TimelineTrack("track","Main",TrackType.VIDEO,clips)), TimelineMetadata.empty());
+        var inputs = Map.of("INTERVIEW",List.of(bound(clips.getFirst()),bound(clips.getLast())),
+                "GARDEN_WIDE",List.of(bound(clips.get(1))),"CHAPTER_OPENING",List.of(bound(clips.get(2))));
+        var unresolved = EditorialTransitionRecipe.plan(document,def,basis(def),select(def.slots(),inputs,Map.of()));
+        assertEquals("UNBOUND",unresolved.cuts().getFirst().outcome());
+        assertEquals(1,unresolved.operations().size());
+        var bound = EditorialTransitionRecipe.plan(document,def,basis(def),
+                select(def.slots(),inputs,Map.of("INTERVIEW",new ClipRef("track","i"))));
+        assertEquals(List.of("timeline.transition.cross-dissolve.create","timeline.transition.vertical-push.create"),
+                bound.operations().stream().map(TimelineOperationStep::definitionId).toList());
+        assertEquals("DOWN", bound.operations().getLast().parameters().get("direction"));
+        var away = EditorialTransitionRecipe.plan(document,def,basis(def),
+                select(def.slots(),inputs,Map.of("INTERVIEW",new ClipRef("track","alternate"))));
+        assertEquals("NOT_A_SHARED_CUT",away.cuts().getFirst().outcome());
+    }
+}

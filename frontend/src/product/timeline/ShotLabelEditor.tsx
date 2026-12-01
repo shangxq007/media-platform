@@ -1,14 +1,16 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../components/design-system'
-import { isShotLabel, SHOT_LABELS, videoShotClips, type ShotLabel, type ShotLabelsPin } from './shot-labels'
+import { isShotLabel, videoShotClips, type ShotLabel, type ShotLabelsPin } from './shot-labels'
+import { defaultVocabulary, roleIds, sameVocabulary, type EditorialVocabulary } from './editorial-vocabulary'
 import type { TimelineProjection } from './timeline-projection'
 import { formatRational, type Rational } from './trim'
 import { readShotRepresentativeFrame, shotFrameFailure, shotModelFailure, suggestForFrame, type ShotRepresentativeFrame, type ShotModelObservation } from '../../api/shot-representative-frame'
 
-export function ShotLabelEditor({ pin, timeline, labels, disabled, readOnly = false, onChange, onDownload }: {
+export function ShotLabelEditor({ pin, timeline, labels, vocabulary = defaultVocabulary, disabled, readOnly = false, onChange, onDownload }: {
   pin: ShotLabelsPin
   timeline: TimelineProjection
   labels: ReadonlyMap<string, ShotLabel>
+  vocabulary?: EditorialVocabulary
   disabled: boolean
   readOnly?: boolean
   onChange: (key: string, label: ShotLabel | null) => void
@@ -33,17 +35,17 @@ export function ShotLabelEditor({ pin, timeline, labels, disabled, readOnly = fa
       </select></label>
       <label>Shot label <select aria-label="Shot label" value={current ?? ''} disabled={disabled || readOnly || !selected}
         onChange={e => {
-          if (selected && isShotLabel(e.target.value)) onChange(selected.key, e.target.value)
+          if (selected && isShotLabel(e.target.value, vocabulary)) onChange(selected.key, e.target.value)
         }}>
         <option value="" disabled>Unlabeled</option>
-        {SHOT_LABELS.map(label => <option key={label}>{label}</option>)}
+        {roleIds(vocabulary).map(label => <option key={label}>{label}</option>)}
       </select></label>
       <Button type="button" disabled={disabled || readOnly || !selected || current === undefined}
         onClick={() => { if (selected) onChange(selected.key, null) }}>Clear shot label</Button>
       <Button type="button" disabled={disabled} onClick={onDownload}>Download shot labels</Button>
     </div>
     {selected && <ShotFrameInspection key={selected.key} pin={pin} trackId={selected.trackId} clipId={selected.clipId}
-      start={selected.sourceStart} end={selected.sourceEnd} editable={!disabled && !readOnly}
+      vocabulary={vocabulary} start={selected.sourceStart} end={selected.sourceEnd} editable={!disabled && !readOnly}
       onApply={label => onChange(selected.key, label)} />}
     <p role="status">{labels.size} {labels.size === 1 ? 'shot labeled' : 'shots labeled'}</p>
   </section>
@@ -60,16 +62,17 @@ type Inspection = {
   clipId: string
   start: Rational
   end: Rational
+  vocabulary?: EditorialVocabulary
   editable?: boolean
   onApply?: (label: ShotLabel) => void
 }
 
 export function ShotFrameInspection(props: Inspection) {
-  const { pin, trackId, clipId, start, end } = props
+  const { pin, trackId, clipId, start, end, vocabulary = defaultVocabulary } = props
   const [attempt, setAttempt] = useState(0)
   // A return to the same clip or a retry is a new read, even if the bytes agree.
   const readKey = JSON.stringify([pin.projectId, pin.baseRevisionId, pin.baseContentHash,
-    trackId, clipId, formatRational(start), formatRational(end), attempt])
+    trackId, clipId, formatRational(start), formatRational(end), vocabulary, attempt])
   return <ShotFrameRead key={readKey} {...props} onRetry={() => setAttempt(value => value + 1)} />
 }
 
@@ -79,7 +82,7 @@ async function hashPng(base64: string): Promise<string> {
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-function ShotFrameRead({ pin, trackId, clipId, start, end, editable, onApply, onRetry }: Inspection & { onRetry: () => void }) {
+function ShotFrameRead({ pin, trackId, clipId, start, end, vocabulary = defaultVocabulary, editable, onApply, onRetry }: Inspection & { onRetry: () => void }) {
   const { projectId, baseRevisionId, baseContentHash } = pin
   const [result, setResult] = useState<Read>(null)
   const [verification, setVerification] = useState<Verification>(null)
@@ -163,13 +166,14 @@ function ShotFrameRead({ pin, trackId, clipId, start, end, editable, onApply, on
     {frame && src && <img src={src} alt={'Representative source frame for ' + clipId}
       onLoad={event => verifyImage(event.currentTarget, src, frame)}
       onError={() => fail('The representative image could not be displayed.')} />}
-    {frame?.evidence && verified && editable && onApply && <ModelSuggestion pin={pin} evidence={frame.evidence}
+    {frame?.evidence && verified && editable && onApply && sameVocabulary(vocabulary, defaultVocabulary) && <ModelSuggestion vocabulary={vocabulary} pin={pin} evidence={frame.evidence}
       verifiedPngSha256={verified.pngSha256} editable={editable} onApply={onApply} />}
     {error && <><p role="alert">{error}</p><Button type="button" onClick={onRetry}>Retry frame</Button></>}
   </section>
 }
 
-function ModelSuggestion({ pin, evidence, verifiedPngSha256, editable, onApply }: {
+function ModelSuggestion({ pin, evidence, verifiedPngSha256, vocabulary, editable, onApply }: {
+  vocabulary: EditorialVocabulary
   pin: ShotLabelsPin
   evidence: NonNullable<ShotRepresentativeFrame['evidence']>
   verifiedPngSha256: string
@@ -204,7 +208,7 @@ function ModelSuggestion({ pin, evidence, verifiedPngSha256, editable, onApply }
     active.current = request
     setPending(true); setError(''); setReview(null); setChoice(''); setStatus('')
     try {
-      const result = await suggestForFrame(pin, evidence, verifiedPngSha256, crypto.randomUUID(), request.signal)
+      const result = await suggestForFrame(pin, evidence, verifiedPngSha256, crypto.randomUUID(), request.signal, vocabulary)
       if (active.current === request && !request.signal.aborted) setReview(result)
     } catch (error) {
       if (active.current === request && !request.signal.aborted) setError(shotModelFailure(error))
@@ -234,9 +238,9 @@ function ModelSuggestion({ pin, evidence, verifiedPngSha256, editable, onApply }
       <small title={review.modelDigest}>{review.model} · frame {review.evidence.nativePts} ticks × {review.evidence.timeBase} s</small>
       {review.label && <Button type="button" onClick={() => apply(review.label!)}>Accept suggestion</Button>}
       <label>Correct model suggestion <select aria-label="Correct model suggestion" value={choice}
-        onChange={event => { const next = event.target.value; setChoice(isShotLabel(next) ? next : '') }}>
+        onChange={event => { const next = event.target.value; setChoice(isShotLabel(next, vocabulary) ? next : '') }}>
         <option value="">Choose a label</option>
-        {SHOT_LABELS.map(label => <option key={label}>{label}</option>)}
+        {roleIds(vocabulary).map(label => <option key={label}>{label}</option>)}
       </select></label>
       <Button type="button" disabled={!choice} onClick={() => { if (choice) apply(choice) }}>Apply correction</Button>
       <Button type="button" onClick={() => {

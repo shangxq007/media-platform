@@ -3,7 +3,8 @@ import { FormalRenderAPI } from '../../api/formal-render'
 import { projectShotLabels, type ShotLabelSource } from '../../api/project-shot-labels'
 import { Button } from '../../components/design-system'
 import { planShotLabelReuse, reuseReasons, selectShotLabelReuse, type ReuseRow } from './shot-label-reuse'
-import { readShotLabels, shotLabelKey, type ShotLabel, type ShotLabelsPin } from './shot-labels'
+import { readShotLabels, readShotVocabulary, shotLabelKey, type ShotLabel, type ShotLabelsPin } from './shot-labels'
+import { defaultVocabulary, sameVocabulary, type EditorialVocabulary } from './editorial-vocabulary'
 import { verifySavedSnapshotContent } from './snapshot-integrity'
 import { projectSnapshotJson, type ProjectedClip, type TimelineProjection } from './timeline-projection'
 import { formatRational } from './trim'
@@ -14,8 +15,9 @@ const describe = (clip: ProjectedClip) =>
 const sourceRange = (clip: ProjectedClip) =>
   formatRational(clip.sourceStart) + ' → ' + formatRational(clip.sourceEnd) + ' s'
 
-export function ShotLabelReuse({ pin, timeline, labels, saved, version, disabled, loadingBase, onLoadBase, onStage }: {
+export function ShotLabelReuse({ pin, timeline, labels, saved, version, vocabulary = defaultVocabulary, disabled, loadingBase, onLoadBase, onStage }: {
   pin: ShotLabelsPin; timeline: TimelineProjection
+  vocabulary?: EditorialVocabulary
   labels: ReadonlyMap<string, ShotLabel>; saved: ReadonlyMap<string, ShotLabel>; version?: number
   disabled: boolean; loadingBase: boolean; onLoadBase: () => void
   onStage: (labels: ReadonlyMap<string, ShotLabel>) => void
@@ -85,6 +87,7 @@ export function ShotLabelReuse({ pin, timeline, labels, saved, version, disabled
       const verified = await verifySavedSnapshotContent(snapshot.canonicalTimelineJson, sourcePin.baseContentHash)
       if (request.signal.aborted) return
       if (!verified || data.version !== source.version) throw new Error('The selected saved source did not verify.')
+      if (!sameVocabulary(vocabulary, readShotVocabulary(data.document))) throw new Error('The source uses a different vocabulary version.')
       const sourceTimeline = projectSnapshotJson(snapshot.canonicalTimelineJson)
       setRows(planShotLabelReuse(sourceTimeline, timeline, readShotLabels(data.document, sourcePin, sourceTimeline)))
     } catch (error) {

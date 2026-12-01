@@ -63,6 +63,9 @@ class UserWorkflowDefinitionV1SchemaMigrationTest extends PostgresTestContainerS
                 assertTrue(rs.next(), "revision shot labels must be installed");
                 assertEquals("3", rs.getString("version"));
                 assertEquals("V3__revision_shot_labels.sql", rs.getString("script"));
+                assertTrue(rs.next(), "versioned label payload constraint must be applied");
+                assertEquals("4", rs.getString("version"));
+                assertEquals("V4__versioned_revision_shot_labels.sql", rs.getString("script"));
                 assertFalse(rs.next(), "unexpected migration");
             }
         }

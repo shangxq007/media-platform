@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { versionlessApi } from './app/versionless-api'
 import { sessionBoundRequest } from './oidc-transport'
-import { SHOT_LABELS, type ShotLabelsPin } from '../product/timeline/shot-labels'
+import { defaultVocabulary, editorialSymbol, type EditorialVocabulary } from '../product/timeline/editorial-vocabulary'
+import { isShotLabel, type ShotLabelsPin } from '../product/timeline/shot-labels'
 
 const rational = z.string().regex(/^-?\d+\/[1-9]\d*$/)
 const sha = z.string().regex(/^[0-9a-f]{64}$/)
@@ -27,7 +28,7 @@ export type FrameEvidence = z.infer<typeof evidence>
 const observation = z.object({
   requestId: z.uuid(), evidence, model: id, modelDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
   outcome: z.enum(['SUGGESTED', 'INSUFFICIENT_EVIDENCE']),
-  label: z.enum(SHOT_LABELS).nullable(), reason: z.string().min(1).max(240),
+  label: editorialSymbol.nullable(), reason: z.string().min(1).max(240),
 }).refine(r => (r.outcome === 'SUGGESTED') === (r.label !== null))
 
 export type ShotModelObservation = z.infer<typeof observation>
@@ -36,13 +37,13 @@ const shotPath = (pin: ShotLabelsPin) => '/render/projects/' + encodeURIComponen
   + '/timeline/revisions/' + encodeURIComponent(pin.baseRevisionId) + '/shot-frame'
 
 export async function suggestForFrame(pin: ShotLabelsPin, shown: FrameEvidence, verifiedPngSha256: string,
-  requestId: string, signal: AbortSignal) {
+  requestId: string, signal: AbortSignal, vocabulary: EditorialVocabulary = defaultVocabulary) {
   if (verifiedPngSha256 !== shown.pngSha256) throw new Error('Displayed PNG does not match frame evidence')
   const result = observation.parse(await sessionBoundRequest(config => versionlessApi.post(shotPath(pin) + '/suggestion',
-    { requestId, pngSha256: verifiedPngSha256 }, { ...config,
+    { requestId, pngSha256: verifiedPngSha256, vocabularyId: vocabulary.id, vocabularyVersion: vocabulary.version }, { ...config,
       params: { contentHash: pin.baseContentHash, trackId: shown.trackId, clipId: shown.clipId },
     }), signal))
-  if (result.requestId !== requestId || JSON.stringify(result.evidence) !== JSON.stringify(shown)) {
+  if ((result.label !== null && !isShotLabel(result.label, vocabulary)) || result.requestId !== requestId || JSON.stringify(result.evidence) !== JSON.stringify(shown)) {
     throw new Error('Model observation does not match the active request and frame')
   }
   return result

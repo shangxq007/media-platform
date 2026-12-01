@@ -201,7 +201,7 @@ if [[ ! -f "$SCHEMA_FILE" ]]; then
 fi
 
 mapfile -t migrations < <(find "$MIGRATION_DIR" -maxdepth 1 -type f -name 'V*__*.sql' -printf '%f\n' | sort -V)
-if [[ "${migrations[*]}" != "V1__baseline.sql V2__domain_schemas.sql V3__revision_shot_labels.sql" ]]; then
+if [[ "${migrations[*]}" != "V1__baseline.sql V2__domain_schemas.sql V3__revision_shot_labels.sql V4__versioned_revision_shot_labels.sql" ]]; then
     echo "FAIL: active migration inventory must match the approved V1–V3 inventory" >&2
     printf '  found: %s\n' "${migrations[@]}" >&2
     exit 1
@@ -351,13 +351,15 @@ public class FlywayRunner {
         for (var info : applied) {
             System.out.println("FLYWAY_APPLIED=" + info.getVersion() + "|" + info.getScript() + "|" + info.getState());
         }
-        if (result.migrationsExecuted != 3 || applied.length != 3
+        if (result.migrationsExecuted != 4 || applied.length != 4
                 || !"1".equals(applied[0].getVersion().getVersion())
                 || !"V1__baseline.sql".equals(applied[0].getScript())
                 || !"2".equals(applied[1].getVersion().getVersion())
                 || !"V2__domain_schemas.sql".equals(applied[1].getScript())
                 || !"3".equals(applied[2].getVersion().getVersion())
-                || !"V3__revision_shot_labels.sql".equals(applied[2].getScript())) {
+                || !"V3__revision_shot_labels.sql".equals(applied[2].getScript())
+                || !"4".equals(applied[3].getVersion().getVersion())
+                || !"V4__versioned_revision_shot_labels.sql".equals(applied[3].getScript())) {
             throw new IllegalStateException("Unexpected Flyway result");
         }
     }

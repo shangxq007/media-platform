@@ -2,7 +2,6 @@ package com.example.platform.config.render;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.example.platform.timeline.api.shotlabels.TimelineShotLabels.Label;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.HexFormat;
 import java.util.Set;
@@ -16,7 +15,7 @@ class ShotLabelModelTrialTest {
                 """);
         assertNull(insufficient.label());
         assertEquals(ShotLabelModelTrial.Outcome.INSUFFICIENT_EVIDENCE, insufficient.outcome());
-        assertEquals(Label.OTHER, ShotLabelModelTrial.prediction("""
+        assertEquals("OTHER", ShotLabelModelTrial.prediction("""
                 {"classification":"OTHER","reason":"The foreground shows a building interior."}
                 """).label());
         for (String invalid : new String[] {

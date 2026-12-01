@@ -4,11 +4,18 @@ import { bindTransitionCut, readVideoTransitionRecipe, savedVideoTransitionAt,
   type TransitionCutBinding, type VideoTransitionRecipe } from './transition-paste-plan'
 import { compare, parseRational, subtract } from './trim'
 
-import { readShotLabels, shotLabelKey, type ShotLabel, type ShotLabelsPin } from './shot-labels'
+import { z } from 'zod'
+import sample from '../../../../operation-module/src/main/resources/editorial-templates/garden-cuts.v1.json'
+import { defaultVocabulary, editorialSymbol, sameVocabulary } from './editorial-vocabulary'
+import { readShotLabels, readShotVocabulary, shotLabelKey, type ShotLabel, type ShotLabelsPin } from './shot-labels'
 export { SHOT_LABELS_SCHEMA } from './shot-labels'
 
-type Code = 'EXISTING_TRANSITION' | 'MISSING_SHOT_LABEL' | 'NO_TRANSITION_RULE'
-  | 'SUBTITLE_SPANS_CUT' | 'INCOMING_SHOT_TOO_SHORT' | 'CHAPTER_OPENING' | 'INTERVIEW_TO_GARDEN_WIDE'
+type Code = string
+const rule = z.strictObject({ from: editorialSymbol.optional(), to: editorialSymbol, code: editorialSymbol,
+  reason: z.string().min(1).max(280), transition: z.unknown().transform(readVideoTransitionRecipe) })
+export const transitionPolicySchema = z.strictObject({ id: editorialSymbol, version: z.number().int().positive(), rules: z.array(rule).max(200) })
+export type TransitionPolicy = z.infer<typeof transitionPolicySchema>
+const examplePolicy = transitionPolicySchema.parse(sample.transitionPolicy)
 
 export interface CutDecision extends TransitionCutBinding {
   labels: { outgoing: ShotLabel | null; incoming: ShotLabel | null }
@@ -23,27 +30,15 @@ export interface CutDecision extends TransitionCutBinding {
 
 const lexical = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 
-function candidate(outgoing: ShotLabel, incoming: ShotLabel) {
-  if (incoming === 'CHAPTER_OPENING' && outgoing !== 'CHAPTER_OPENING') {
-    return {
-      code: 'CHAPTER_OPENING' as const,
-      reason: 'The incoming shot is labeled CHAPTER_OPENING. A smooth downward push marks the chapter change.',
-      recipe: readVideoTransitionRecipe({ definitionId: 'video.vertical-push', duration: '25/24', direction: 'DOWN', curve: 'SMOOTHSTEP' }),
-    }
-  }
-  if (outgoing === 'INTERVIEW' && incoming === 'GARDEN_WIDE') {
-    return {
-      code: 'INTERVIEW_TO_GARDEN_WIDE' as const,
-      reason: 'The shot labels change from INTERVIEW to GARDEN_WIDE. A short dissolve eases the change of scale.',
-      recipe: readVideoTransitionRecipe({ definitionId: 'video.cross-dissolve', duration: '1/2' }),
-    }
-  }
-  return null
-}
-
 /** Read-only editorial policy. Preview remains the authority on operation and source-handle validity. */
-export function generateCutSuggestions(pin: ShotLabelsPin, timeline: TimelineProjection, observations: unknown) {
+export function generateCutSuggestions(pin: ShotLabelsPin, timeline: TimelineProjection, observations: unknown, selectedPolicy?: TransitionPolicy) {
   const labels = readShotLabels(observations, pin, timeline)
+  const vocabulary = readShotVocabulary(observations)
+  const policy = selectedPolicy ?? (sameVocabulary(vocabulary, defaultVocabulary) ? examplePolicy : undefined)
+  if (policy?.rules.some(rule => !vocabulary.roles.some(role => role.id === rule.to)
+      || (rule.from !== undefined && !vocabulary.roles.some(role => role.id === rule.from)))) {
+    throw new Error('Transition rules must reference the selected vocabulary.')
+  }
   const suggestions: CutSuggestion[] = []
   const cues = (timeline.subtitles ?? []).map(({ cueId, start, end }) => ({
     cueId, start, end, from: parseRational(start)!, until: parseRational(end)!,
@@ -60,7 +55,7 @@ export function generateCutSuggestions(pin: ShotLabelsPin, timeline: TimelinePro
       reason: 'Keep the transition already authored at this cut.', transitionId: saved.transitionId }
     const keep = (code: Code, reason: string) => ({ ...base, outcome: 'KEEP_HARD_CUT' as const, code, reason })
     if (!outgoing || !incoming) return keep('MISSING_SHOT_LABEL', 'Keep the hard cut because one or both shots are unlabeled.')
-    const proposal = candidate(outgoing, incoming)
+    const proposal = policy?.rules.find(rule => rule.to === incoming && (rule.from ?? outgoing) === outgoing && outgoing !== incoming)
     if (!proposal) return keep('NO_TRANSITION_RULE', 'Keep the hard cut because ' + outgoing + ' → ' + incoming + ' does not call for a transition.')
 
     const crossingCues = cues.filter(cue => compare(cue.from, cut.time) < 0 && compare(cut.time, cue.until) < 0)
@@ -68,17 +63,17 @@ export function generateCutSuggestions(pin: ShotLabelsPin, timeline: TimelinePro
     if (crossingCues.length) return {
       ...keep('SUBTITLE_SPANS_CUT', 'Keep the hard cut because an active subtitle continues across this boundary.'), crossingCues,
     }
-    if (compare(subtract(cut.right.end, cut.right.start), parseRational(proposal.recipe.duration)!) < 0) {
+    if (compare(subtract(cut.right.end, cut.right.start), parseRational(proposal.transition.duration)!) < 0) {
       return keep('INCOMING_SHOT_TOO_SHORT', 'Keep the hard cut because the labeled incoming shot is shorter than the proposed transition.')
     }
 
     const id = 'cut/' + [target.trackId, target.outgoingClipId, target.incomingClipId].map(encodeURIComponent).join('/')
-    const { code, reason, recipe: transition } = proposal
+    const { code, reason, transition } = proposal
     suggestions.push({ id, ...pin, ...target, transition, reason })
     return { ...base, outcome: 'SUGGEST', code, reason, suggestionId: id, transition }
   })
   return {
     suggestions: { schemaVersion: CUT_SUGGESTIONS_SCHEMA, suggestions },
-    report: { schemaVersion: 'platform.cut-suggestion-generation.v1', policy: 'shot-label-and-subtitle-v1', ...pin, decisions },
+    report: { schemaVersion: 'platform.cut-suggestion-generation.v1', policy: policy ? { id: policy.id, version: policy.version } : null, ...pin, decisions },
   }
 }

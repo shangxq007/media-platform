@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../components/design-system'
-import { generateCutSuggestions, type CutDecision } from './cut-suggestion-generation'
-import { readShotLabels, shotLabelsPacket, videoShotClips, SHOT_LABELS_SCHEMA, type ShotLabel } from './shot-labels'
+import { generateCutSuggestions, transitionPolicySchema, type TransitionPolicy, type CutDecision } from './cut-suggestion-generation'
+import { readShotLabels, readShotVocabulary, shotLabelsPacket, videoShotClips, SHOT_LABELS_SCHEMA, type ShotLabel } from './shot-labels'
+import { defaultVocabulary, sameVocabulary, vocabularySchema, type EditorialVocabulary } from './editorial-vocabulary'
 import { ShotLabelEditor } from './ShotLabelEditor'
 import { CutDecisionEvidence, decisionKey, type DecisionLabelInput } from './CutDecisionEvidence'
 import type { GeneratedBatchCuts } from './edit-suggestion-batch'
@@ -23,6 +24,7 @@ const emptyClears: ReadonlySet<string> = new Set()
 type LabelDraft = {
   scope: string
   labels: ReadonlyMap<string, ShotLabel>
+  vocabulary: EditorialVocabulary
   clearedBeforeLoad?: ReadonlySet<string>
   importedAtVersion?: number
 }
@@ -64,6 +66,10 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
   const [draft, setDraft] = useState<LabelDraft | null>(null)
   const scopedDraft = draft?.scope === draftScope ? draft : null
   const labels = scopedDraft?.labels ?? emptyLabels
+  const vocabulary = scopedDraft?.vocabulary ?? defaultVocabulary
+  const [policyInput, setPolicyInput] = useState('')
+  const [vocabularyInput, setVocabularyInput] = useState('')
+  const [policy, setPolicy] = useState<TransitionPolicy | undefined>()
   const clearedBeforeLoad = scopedDraft?.clearedBeforeLoad ?? emptyClears
   const [generated, setGenerated] = useState<{ timeline: TimelineProjection; result: ReturnType<typeof generateCutSuggestions>;
     labelInput: DecisionLabelInput } | null>(null)
@@ -87,11 +93,12 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     ? decisionKey(row) === selection.key
     : selection?.inspect && selected !== undefined && row.suggestionId === selected.id)
   const decisionId = decision ? decisionKey(decision) : ''
-  const persistence = useProjectShotLabels(pin, draftScope, timeline, labels, next => {
+  const persistence = useProjectShotLabels(pin, draftScope, timeline, labels, (next, savedVocabulary) => {
     reset()
     clearFile()
-    setDraft({ scope: draftScope, labels: next })
-  })
+    if (!sameVocabulary(vocabulary, savedVocabulary)) setPolicy(undefined)
+    setDraft({ scope: draftScope, labels: next, vocabulary: savedVocabulary })
+  }, vocabulary)
   const hasDraft = persistence.dirty || (persistence.version === undefined && clearedBeforeLoad.size > 0)
 
   useLayoutEffect(() => {
@@ -101,6 +108,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
 
   useLayoutEffect(() => {
     setDraft(null)
+    setPolicy(undefined); setPolicyInput(''); setVocabularyInput('')
     setObservationFile(null)
     if (fileInput.current) fileInput.current.value = ''
   }, [draftScope])
@@ -156,7 +164,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
         next.set(key, label)
         clears.delete(key)
       }
-      return { scope: draftScope, labels: next, clearedBeforeLoad: clears }
+      return { scope: draftScope, labels: next, vocabulary, clearedBeforeLoad: clears }
     })
   }
 
@@ -176,8 +184,8 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
   }
 
   function showSuggestions(base: NonNullable<typeof pin>, snapshot: TimelineProjection, current: ReadonlyMap<string, ShotLabel>,
-    labelInput: DecisionLabelInput) {
-    const result = generateCutSuggestions(base, snapshot, shotLabelsPacket(base, snapshot, current))
+    labelInput: DecisionLabelInput, inputVocabulary = vocabulary, inputPolicy = policy) {
+    const result = generateCutSuggestions(base, snapshot, shotLabelsPacket(base, snapshot, current, inputVocabulary), inputPolicy)
     setGenerated({ timeline: snapshot, result, labelInput })
     onBatchCuts?.({
       timeline: snapshot, labelInput, suggestions: result.suggestions.suggestions, decisions: result.report.decisions,
@@ -194,11 +202,15 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     try {
       const raw = await observationFile.text()
       if (visit !== generation.current) return
-      const next = readShotLabels(JSON.parse(raw), pin, timeline)
+      const document: unknown = JSON.parse(raw)
+      const next = readShotLabels(document, pin, timeline)
+      const incoming = readShotVocabulary(document)
+      const same = sameVocabulary(incoming, vocabulary)
       persistence.invalidateLoad()
-      setDraft({ scope: draftScope, labels: next, importedAtVersion: persistence.version ?? 0 })
+      setDraft({ scope: draftScope, labels: next, vocabulary: incoming, importedAtVersion: persistence.version ?? 0 })
       clearFile()
-      if (generateAfter) showSuggestions(pin, timeline, next, { kind: 'imported' })
+      if (!same) setPolicy(undefined)
+      if (generateAfter) showSuggestions(pin, timeline, next, { kind: 'imported' }, incoming, same ? policy : undefined)
     } catch (error) {
       if (visit !== generation.current) return
       setIssue(error instanceof SyntaxError ? 'The shot labels are not valid JSON.'
@@ -231,9 +243,32 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
       setOpen(!open)
     }}>{open ? 'Close cut suggestions' : 'Review cut suggestions'}</Button>
     {open && <>
+      <p>Vocabulary {vocabulary.id} · version {vocabulary.version}</p>
+      {!historical && pin && timeline && <details>
+        <summary>Editorial vocabulary and transition rules</summary>
+        <label>Vocabulary definition JSON <textarea rows={3} value={vocabularyInput}
+          onChange={event => setVocabularyInput(event.target.value)} /></label>
+        <Button type="button" disabled={disabled || persistence.draftLocked || labels.size > 0 || !vocabularyInput.trim()}
+          onClick={() => {
+            reset()
+            try {
+              const next = vocabularySchema.parse(JSON.parse(vocabularyInput))
+              setDraft({ scope: draftScope, labels: emptyLabels, vocabulary: next })
+              setPolicy(undefined); setPolicyInput('')
+            } catch { setIssue('The vocabulary definition is invalid.') }
+          }}>Use vocabulary</Button>
+        {labels.size > 0 && <p>Finish the current label draft or import a complete pinned label document to replace its vocabulary.</p>}
+        <label>Transition policy JSON <textarea rows={3} value={policyInput}
+          onChange={event => setPolicyInput(event.target.value)} /></label>
+        <Button type="button" disabled={disabled || persistence.draftLocked} onClick={() => {
+          reset()
+          try { setPolicy(policyInput.trim() ? transitionPolicySchema.parse(JSON.parse(policyInput)) : undefined) }
+          catch { setIssue('The transition policy is invalid.') }
+        }}>Use transition policy</Button>
+      </details>}
       <p>Author shot labels or import a {SHOT_LABELS_SCHEMA} file for the current saved revision.</p>
-      {pin && timeline && <ShotLabelEditor key={draftScope} pin={pin} timeline={timeline} labels={labels} disabled={disabled} readOnly={historical || persistence.draftLocked}
-        onChange={setLabel} onDownload={() => downloadJson('shot-labels.json', shotLabelsPacket(pin, timeline, labels))} />}
+      {pin && timeline && <ShotLabelEditor key={draftScope} pin={pin} timeline={timeline} labels={labels} vocabulary={vocabulary} disabled={disabled} readOnly={historical || persistence.draftLocked}
+        onChange={setLabel} onDownload={() => downloadJson('shot-labels.json', shotLabelsPacket(pin, timeline, labels, vocabulary))} />}
       {pin && timeline && <section aria-label="Saved project shot labels">
         <p role="status">{hasDraft ? 'Unsaved shot label changes'
           : persistence.version ? 'Saved shot labels · version ' + persistence.version
@@ -270,14 +305,14 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
         {persistence.message && <p role={persistence.message.error ? 'alert' : 'status'}>{persistence.message.text}</p>}
       </section>}
       {!historical && pin && timeline && <ShotLabelReuse key={'reuse:' + draftScope} pin={pin} timeline={timeline}
-        labels={labels} saved={persistence.original} version={persistence.version} loadingBase={persistence.loading}
+        labels={labels} vocabulary={vocabulary} saved={persistence.original} version={persistence.version} loadingBase={persistence.loading}
         disabled={disabled || generating || persistence.draftLocked}
         onLoadBase={() => { void persistence.load({ cleared: clearedBeforeLoad }) }}
         onStage={next => {
           persistence.invalidateLoad()
           reset()
           clearFile()
-          setDraft({ scope: draftScope, labels: next })
+          setDraft({ scope: draftScope, labels: next, vocabulary })
         }} />}
       <div className="ff-nle-clip-controls">
         <label>Shot labels file <input ref={fileInput} type="file" accept=".json,application/json" disabled={disabled || persistence.draftLocked || !pin || !timeline}

@@ -40,7 +40,7 @@ import com.example.platform.timeline.api.composition.TimelineSourceValidation;
 import com.example.platform.timeline.api.revision.TimelineMutationContext;
 import com.example.platform.timeline.api.event.TimelineOutboxEvents;
 import com.example.platform.timeline.api.shotlabels.TimelineShotLabels;
-import com.example.platform.timeline.api.shotlabels.TimelineShotLabels.Label;
+import com.example.platform.timeline.api.shotlabels.EditorialVocabulary;
 import com.example.platform.timeline.app.shotlabels.TimelineShotLabelService;
 import com.example.platform.timeline.infrastructure.shotlabels.ShotLabelVersions;
 import com.example.platform.timeline.api.event.TimelineRestoredEvent;
@@ -702,7 +702,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
     @Test
     void guardedPreviewBindsVersionPresenceAndBatchIdentityWhileExactReplaySurvivesLabelSave() {
         var base = saveRevision(twoClipDocument());
-        saveLabel(base, 0, Label.INTERVIEW);
+        saveLabel(base, 0, "INTERVIEW");
         var request = labelGuardedBatch(base, "guarded-id", 1);
         var digest = previewDigest(request);
         var oldPlan = labelGuardedBatch(base, "guarded-id", null);
@@ -717,7 +717,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         assertEquals(0, count("timeline.apply_command"));
 
         var accepted = submit(request, digest);
-        saveLabel(base, 1, Label.OTHER);
+        saveLabel(base, 1, "OTHER");
         var replay = submit(request, digest);
         assertTrue(replay.replayed());
         assertEquals(accepted.newRevisionId(), replay.newRevisionId());
@@ -747,7 +747,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
 
     private void competeForLabelScope(boolean labelsFirst) throws Exception {
         var base = saveRevision(twoClipDocument());
-        saveLabel(base, 0, Label.INTERVIEW);
+        saveLabel(base, 0, "INTERVIEW");
         var request = labelGuardedBatch(base, "overlap", 1);
         var digest = previewDigest(request);
         String initial = canonicalSnapshot(base.revisionId());
@@ -758,7 +758,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
                 return failure.code();
             }
         };
-        java.util.concurrent.Callable<Object> relabel = () -> saveLabel(base, 1, Label.OTHER);
+        java.util.concurrent.Callable<Object> relabel = () -> saveLabel(base, 1, "OTHER");
 
         // Hold the production lock from a third connection. Queue the two real
         // writer calls in a known order and confirm both are blocked on that row.
@@ -834,9 +834,9 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
                 """, String.class, TENANT, PROJECT, revisionId);
     }
 
-    private int saveLabel(TimelineRevision base, int expected, Label label) {
+    private int saveLabel(TimelineRevision base, int expected, String label) {
         var document = new TimelineShotLabels.Document(TimelineShotLabels.SCHEMA, PROJECT, base.revisionId(), hash(base),
-                List.of(new TimelineShotLabels.Shot("video-main", "clip-a", label)));
+                EditorialVocabulary.historical(), List.of(new TimelineShotLabels.Shot("video-main", "clip-a", label)));
         var result = labels.save(TENANT, PROJECT, base.revisionId(), expected == 0 ? ACTOR : "other-actor",
                 new TimelineShotLabels.Save(UUID.randomUUID(), expected, document)).orElseThrow();
         assertFalse(result.conflict());

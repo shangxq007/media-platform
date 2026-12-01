@@ -1,0 +1,80 @@
+{
+  "schema": "platform.editorial-template.v1",
+  "version": 1,
+  "recipe": "timeline.existing-cut-transitions.v1",
+  "id": "garden-expo-cut-recap",
+  "title": "方寸花里 / Garden Expo cut recap",
+  "vocabulary": {
+    "id": "garden-expo-shots",
+    "version": 1,
+    "roles": [
+      {
+        "id": "INTERVIEW",
+        "description": "needs visible interview cues, such as a person holding a microphone or recorder toward another."
+      },
+      {
+        "id": "GARDEN_WIDE",
+        "description": "needs a wide view of a garden setting."
+      },
+      {
+        "id": "CHAPTER_OPENING",
+        "description": "needs visible chapter-title evidence, not a guess about timeline placement."
+      },
+      {
+        "id": "OTHER",
+        "description": "requires positively visible evidence of a different kind of shot."
+      }
+    ]
+  },
+  "slots": [
+    {
+      "role": "INTERVIEW",
+      "pick": "REQUIRE_CHOICE"
+    },
+    {
+      "role": "GARDEN_WIDE",
+      "pick": "REQUIRE_CHOICE"
+    },
+    {
+      "role": "CHAPTER_OPENING",
+      "pick": "REQUIRE_CHOICE"
+    }
+  ],
+  "cuts": [
+    {
+      "from": "INTERVIEW",
+      "to": "GARDEN_WIDE"
+    },
+    {
+      "from": "GARDEN_WIDE",
+      "to": "CHAPTER_OPENING"
+    }
+  ],
+  "transitionPolicy": {
+    "id": "garden-expo-cuts",
+    "version": 1,
+    "rules": [
+      {
+        "to": "CHAPTER_OPENING",
+        "code": "CHAPTER_OPENING",
+        "reason": "The incoming shot is labeled CHAPTER_OPENING. A smooth downward push marks the chapter change.",
+        "transition": {
+          "definitionId": "video.vertical-push",
+          "duration": "25/24",
+          "direction": "DOWN",
+          "curve": "SMOOTHSTEP"
+        }
+      },
+      {
+        "to": "GARDEN_WIDE",
+        "code": "INTERVIEW_TO_GARDEN_WIDE",
+        "reason": "The shot labels change from INTERVIEW to GARDEN_WIDE. A short dissolve eases the change of scale.",
+        "transition": {
+          "definitionId": "video.cross-dissolve",
+          "duration": "1/2"
+        },
+        "from": "INTERVIEW"
+      }
+    ]
+  }
+}

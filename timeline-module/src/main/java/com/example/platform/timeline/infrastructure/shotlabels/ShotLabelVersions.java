@@ -1,5 +1,6 @@
 package com.example.platform.timeline.infrastructure.shotlabels;
 
+import com.example.platform.timeline.api.shotlabels.EditorialVocabulary;
 import com.example.platform.timeline.api.shotlabels.TimelineShotLabels.Before;
 import com.example.platform.timeline.api.shotlabels.TimelineShotLabels.Shot;
 import com.example.platform.timeline.api.shotlabels.TimelineShotLabels.Source;
@@ -28,7 +29,8 @@ public class ShotLabelVersions {
     }
 
     public record Scope(String tenant, String project, String revision) {}
-    public record Version(int version, UUID saveId, String savedBy, List<Shot> shots) {}
+    public record Version(int version, UUID saveId, String savedBy, EditorialVocabulary vocabulary, List<Shot> shots) {}
+    private record Payload(EditorialVocabulary vocabulary, List<Shot> shots) {}
 
     public Optional<Version> latest(Scope scope) {
         return latest(dsl, scope);
@@ -86,8 +88,16 @@ public class ShotLabelVersions {
 
     private static Version decode(Record4<Integer, UUID, String, JSONB> row) {
         try {
-            List<Shot> shots = JSON.readValue(row.value4().data(), new TypeReference<>() {});
-            return new Version(row.value1(), row.value2(), row.value3(), shots);
+            var stored = JSON.readTree(row.value4().data());
+            // V3 immutable records are read with their original vocabulary. Only the versioned envelope is written.
+            Payload payload = stored.isArray()
+                    ? new Payload(EditorialVocabulary.historical(), JSON.convertValue(stored, new TypeReference<List<Shot>>() {}))
+                    : JSON.treeToValue(stored, Payload.class);
+            if (payload.vocabulary() == null || payload.shots() == null
+                    || payload.shots().stream().anyMatch(shot -> shot == null || !payload.vocabulary().contains(shot.label()))) {
+                throw new IllegalStateException("Stored shot labels have unresolved vocabulary references");
+            }
+            return new Version(row.value1(), row.value2(), row.value3(), payload.vocabulary(), payload.shots());
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Stored shot labels are invalid", e);
         }
@@ -119,7 +129,7 @@ public class ShotLabelVersions {
             return tx.insertInto(t)
                     .columns(t.TENANT_ID, t.PROJECT_ID, t.REVISION_ID, t.LABEL_VERSION, t.SAVE_ID, t.SAVED_BY, t.SHOTS)
                     .values(scope.tenant(), scope.project(), scope.revision(), next.version(), next.saveId(),
-                            next.savedBy(), JSONB.valueOf(JSON.writeValueAsString(next.shots())))
+                            next.savedBy(), JSONB.valueOf(JSON.writeValueAsString(new Payload(next.vocabulary(), next.shots()))))
                     .onConflictDoNothing().execute() == 1;
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Could not encode shot labels", e);
