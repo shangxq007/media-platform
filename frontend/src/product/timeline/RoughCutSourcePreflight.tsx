@@ -80,23 +80,27 @@ export function RoughCutSourcePreflight({ pin, timeline, onLocate }: {
       <p>Check a saved clip or try an exact source range. This does not trim the clip or change its saved label. Planning uses saved trims and labels.</p>
       {!selection && <p>Place a video clip on the saved source reel to inspect it here.</p>}
       {selection && <>
-        <label>Preflight clip <select className="ff-input" value={selection.clip.key} onChange={event => {
-          const clip = clips.find(item => item.key === event.target.value)
-          if (clip) inspect(savedSelection(clip, selection.role))
-        }}>
-          {clips.map(clip => <option key={clip.key} value={clip.key}>{clip.trackId} / {clip.clipId}</option>)}
-        </select></label>
-        <label>Intended use <select className="ff-input" value={selection.role}
-          onChange={event => inspect({ ...selection, role: event.target.value as RoughCutRole })}>
-          {Object.entries(roleNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-        </select></label>
-        <label>Preflight source in <Input value={selection.sourceIn} maxLength={39}
-          onChange={event => { retire(); setSelection({ ...selection, sourceIn: event.target.value }) }} /></label>
-        <label>Preflight source out <Input value={selection.sourceOut} maxLength={39}
-          onChange={event => { retire(); setSelection({ ...selection, sourceOut: event.target.value }) }} /></label>
-        <Button type="button" onClick={() => inspect(selection)}>Inspect range</Button>
-        <Button type="button" onClick={() => inspect(savedSelection(selection.clip, selection.role))}>Use saved range</Button>
-        <Button type="button" onClick={() => onLocate(selection.clip)}>Locate clip</Button>
+        <div className="ff-operation-fields">
+          <label><span>Preflight clip</span><select className="ff-input" aria-label="Preflight clip" value={selection.clip.key} onChange={event => {
+            const clip = clips.find(item => item.key === event.target.value)
+            if (clip) inspect(savedSelection(clip, selection.role))
+          }}>
+            {clips.map(clip => <option key={clip.key} value={clip.key}>{clip.trackId} / {clip.clipId}</option>)}
+          </select></label>
+          <label><span>Intended use</span><select className="ff-input" aria-label="Intended use" value={selection.role}
+            onChange={event => inspect({ ...selection, role: event.target.value as RoughCutRole })}>
+            {Object.entries(roleNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          </select></label>
+          <label><span>Preflight source in</span><Input value={selection.sourceIn} maxLength={39}
+            onChange={event => { retire(); setSelection({ ...selection, sourceIn: event.target.value }) }} /></label>
+          <label><span>Preflight source out</span><Input value={selection.sourceOut} maxLength={39}
+            onChange={event => { retire(); setSelection({ ...selection, sourceOut: event.target.value }) }} /></label>
+        </div>
+        <div className="ff-operation-actions">
+          <Button type="button" onClick={() => inspect(selection)}>Inspect range</Button>
+          <Button type="button" onClick={() => inspect(savedSelection(selection.clip, selection.role))}>Use saved range</Button>
+          <Button type="button" onClick={() => onLocate(selection.clip)}>Locate clip</Button>
+        </div>
       </>}
       {inspection?.kind === 'pending' && <p role="status">Checking the pinned source range…</p>}
       {inspection?.kind === 'error' && <p role="alert">{inspection.reason}</p>}
