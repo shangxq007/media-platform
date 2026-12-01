@@ -16,6 +16,13 @@ function recipeLabel(recipe: VideoTransitionRecipe) {
 }
 
 const emptyLabels: ReadonlyMap<string, ShotLabel> = new Map()
+const emptyClears: ReadonlySet<string> = new Set()
+
+type LabelDraft = {
+  scope: string
+  labels: ReadonlyMap<string, ShotLabel>
+  clearedBeforeLoad?: ReadonlySet<string>
+}
 
 function downloadJson(name: string, value: unknown) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2) + '\n'], { type: 'application/json' }))
@@ -45,8 +52,10 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
   const fileInput = useRef<HTMLInputElement>(null)
   const pin = head ? { projectId: head.projectId, baseRevisionId: head.revisionId, baseContentHash: head.contentHash } : null
   const draftScope = pin ? JSON.stringify([pin.projectId, pin.baseRevisionId, pin.baseContentHash]) : ''
-  const [draft, setDraft] = useState<{ scope: string; labels: ReadonlyMap<string, ShotLabel> } | null>(null)
-  const labels = draft && draft.scope === draftScope ? draft.labels : emptyLabels
+  const [draft, setDraft] = useState<LabelDraft | null>(null)
+  const scopedDraft = draft?.scope === draftScope ? draft : null
+  const labels = scopedDraft?.labels ?? emptyLabels
+  const clearedBeforeLoad = scopedDraft?.clearedBeforeLoad ?? emptyClears
   const [generated, setGenerated] = useState<{ timeline: TimelineProjection; result: ReturnType<typeof generateCutSuggestions> } | null>(null)
   const [generating, setGenerating] = useState(false)
   const generation = useRef(0)
@@ -63,6 +72,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     clearFile()
     setDraft({ scope: draftScope, labels: next })
   })
+  const hasDraft = persistence.dirty || (persistence.version === undefined && clearedBeforeLoad.size > 0)
 
   useLayoutEffect(() => {
     setGenerating(false)
@@ -108,12 +118,22 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
   function setLabel(key: string, label: ShotLabel | null) {
     if (!pin || !timeline || disabled || historical || persistence.draftLocked) return
     persistence.invalidateLoad()
-    const next = new Map(labels)
-    if (label === null) next.delete(key)
-    else next.set(key, label)
     reset()
     clearFile()
-    setDraft({ scope: draftScope, labels: next })
+    setDraft(previous => {
+      const current = previous?.scope === draftScope ? previous : null
+      const next = new Map(current?.labels ?? emptyLabels)
+      const clears = new Set(current?.clearedBeforeLoad ?? emptyClears)
+      if (label === null) {
+        next.delete(key)
+        // Without the saved baseline, absence alone cannot distinguish a clear from no edit.
+        if (persistence.version === undefined) clears.add(key)
+      } else {
+        next.set(key, label)
+        clears.delete(key)
+      }
+      return { scope: draftScope, labels: next, clearedBeforeLoad: clears }
+    })
   }
 
   function showSuggestions(base: NonNullable<typeof pin>, snapshot: TimelineProjection, current: ReadonlyMap<string, ShotLabel>) {
@@ -169,7 +189,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
       {pin && timeline && <ShotLabelEditor key={draftScope} timeline={timeline} labels={labels} disabled={disabled} readOnly={historical || persistence.draftLocked}
         onChange={setLabel} onDownload={() => downloadJson('shot-labels.json', shotLabelsPacket(pin, timeline, labels))} />}
       {pin && timeline && <section aria-label="Saved project shot labels">
-        <p role="status">{persistence.dirty ? 'Unsaved shot label changes'
+        <p role="status">{hasDraft ? 'Unsaved shot label changes'
           : persistence.version ? 'Saved shot labels · version ' + persistence.version
             : 'No unsaved shot label changes'}</p>
         <Button type="button" disabled={disabled || generating || persistence.loading || persistence.saving || persistence.retry || persistence.conflict}
@@ -178,7 +198,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
           || (!persistence.retry && (persistence.conflict ? !persistence.ready : !persistence.dirty))} onClick={() => void persistence.save()}>
           {persistence.retry ? 'Retry shot label save' : 'Save shot labels'}
         </Button>}
-        <Button type="button" disabled={disabled || persistence.saving || persistence.retry || (!persistence.dirty && !persistence.conflict)}
+        <Button type="button" disabled={disabled || persistence.saving || persistence.retry || (!hasDraft && !persistence.conflict)}
           onClick={persistence.discard}>Discard shot label draft</Button>
         {persistence.resolution && <section aria-label="Shot label conflicts">
           {persistence.resolution.conflicts.length === 0
@@ -203,10 +223,10 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
         {persistence.loading && <p role="status">Loading saved shot labels…</p>}
         {persistence.message && <p role={persistence.message.error ? 'alert' : 'status'}>{persistence.message.text}</p>}
       </section>}
-      {!historical && pin && timeline && <ShotLabelReuse key={draftScope} pin={pin} timeline={timeline}
+      {!historical && pin && timeline && <ShotLabelReuse key={'reuse:' + draftScope} pin={pin} timeline={timeline}
         labels={labels} saved={persistence.original} version={persistence.version} loadingBase={persistence.loading}
         disabled={disabled || generating || persistence.draftLocked}
-        onLoadBase={() => { void persistence.load(true) }}
+        onLoadBase={() => { void persistence.load({ cleared: clearedBeforeLoad }) }}
         onStage={next => {
           persistence.invalidateLoad()
           reset()
