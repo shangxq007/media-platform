@@ -8,6 +8,7 @@ import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
 import com.example.platform.timeline.canonical.TimelineClip;
 import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.semantics.effect.EffectSemanticSnapshotAuthority;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -41,7 +42,12 @@ public final class RoughCutTemplatePlanner {
                         String vocabularyId, int vocabularyVersion, String recipe) {}
     public record Shot(String role, String trackId, String clipId, String sourceIn, String sourceOut,
                        String timelineIn, String timelineOut, MediaRequirement mediaRequirement, Audio audio) {}
-    public record Plan(Basis basis, List<Shot> shots, List<TimelineOperationStep> operations, List<String> issues) {}
+    // Preview v2 distinguishes an omitted optional field from an explicit JSON null.
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ProposedStep(String definitionId, String version, Target target, Map<String, Object> parameters) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Target(String clipId, List<String> clipIds, String audioTrackId) {}
+    public record Plan(Basis basis, List<Shot> shots, List<ProposedStep> operations, List<String> issues) {}
 
     private final TimelineSourcePreflight inspection;
     private final TimelineRevisionCommands revisions;
@@ -77,11 +83,10 @@ public final class RoughCutTemplatePlanner {
         var basis = new Basis(project, revision, request.baseContentHash(), template.id(), template.version(), digest,
                 template.vocabulary().id(), template.vocabulary().version(), template.recipe());
         var shots = new ArrayList<Shot>();
-        var operations = new ArrayList<TimelineOperationStep>();
+        var operations = new ArrayList<ProposedStep>();
         var issues = new ArrayList<String>();
-        var remove = new TimelineBatchCommand.Target(null, track.clips().stream().map(c -> c.getClipId().value()).toList(),
-                null, null, null);
-        operations.add(new TimelineOperationStep("timeline.delete", STEP_VERSION, remove, Map.of(), null));
+        var remove = new Target(null, track.clips().stream().map(c -> c.getClipId().value()).toList(), null);
+        operations.add(new ProposedStep("timeline.delete", STEP_VERSION, remove, Map.of()));
         var cursor = MediaTime.ZERO;
         for (var slot : template.slots()) {
             var candidates = byRole.getOrDefault(slot.role(), List.of()).stream()
@@ -105,8 +110,8 @@ public final class RoughCutTemplatePlanner {
             shots.add(shot);
             operations.add(add(shot, chosen));
             if (shot.audio() == Audio.SOURCE_AUDIO_AT_UNITY) {
-                operations.add(new TimelineOperationStep("audio.gain.set", STEP_VERSION,
-                        new TimelineBatchCommand.Target(shot.clipId(), null, null, null, shot.trackId()), Map.of("linear", 1), null));
+                operations.add(new ProposedStep("audio.gain.set", STEP_VERSION,
+                        new Target(shot.clipId(), null, shot.trackId()), Map.of("linear", 1)));
             }
             cursor = end;
         }
@@ -172,13 +177,13 @@ public final class RoughCutTemplatePlanner {
         return result;
     }
 
-    private static TimelineOperationStep add(Shot shot, TimelineClip source) {
-        return new TimelineOperationStep("timeline.media-clip.add", STEP_VERSION, null, Map.ofEntries(
+    private static ProposedStep add(Shot shot, TimelineClip source) {
+        return new ProposedStep("timeline.media-clip.add", STEP_VERSION, null, Map.ofEntries(
                 entry("clipId", shot.clipId()), entry("trackId", shot.trackId()), entry("mediaAssetId", source.getMediaAssetId()),
                 entry("artifactId", source.getArtifactId()), entry("contentDigest", source.getContentDigest()),
                 entry("mediaStreamId", source.getMediaStreamId()), entry("rateNumerator", 1), entry("rateDenominator", 1),
                 entry("direction", "FORWARD"), entry("sourceStart", shot.sourceIn()), entry("sourceEnd", shot.sourceOut()),
-                entry("timelineStart", shot.timelineIn()), entry("timelineEnd", shot.timelineOut())), null);
+                entry("timelineStart", shot.timelineIn()), entry("timelineEnd", shot.timelineOut())));
     }
 
     static Comparator<TimelineClip> order(Pick pick) {
