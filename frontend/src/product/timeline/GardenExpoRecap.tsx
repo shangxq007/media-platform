@@ -77,7 +77,7 @@ export function GardenExpoRecap({ tenant, pin, timeline, disabled, onPlan, onSta
           {row.status === 'AMBIGUOUS' && <p>Multiple saved shots match. Choose one for this role.</p>}
           {row.status === 'INVALID_CHOICE' && <p>The chosen shot no longer matches this role.</p>}
           {row.selected && <p>Matched {row.selected.trackId} · {row.selected.clipId} at {row.selected.timelineStart} s from saved label {row.label}.</p>}
-          {row.candidates.length > 1 && <label>Choose {row.id} shot <select disabled={pending || disabled}
+          {row.candidates.length > 1 && <label>Choose {row.id} shot <select aria-label={'Choose ' + row.id + ' shot'} disabled={pending || disabled}
             value={basis.choices[row.id] ?? ''} onChange={event => choose(row.id, event.target.value)}>
             <option value="">Choose a saved shot</option>
             {row.candidates.map(clip => <option key={clip.key} value={clip.key}>

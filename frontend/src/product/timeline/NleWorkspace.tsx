@@ -924,11 +924,11 @@ export function NleWorkspace({
               requestAnimationFrame(() => document.getElementById(cutInspectorId)?.scrollIntoView?.({ block: 'nearest' }))
             }} />}
           {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <GardenExpoRecap
-            key={batchScope} tenant={project.tenantId}
+            key={'recap:' + batchScope} tenant={project.tenantId}
             pin={{ projectId: editingHead.projectId, baseRevisionId: editingHead.revisionId, baseContentHash: editingHead.contentHash }}
             timeline={verifiedSuggestionProjection.timeline} disabled={cutSelectionLocked}
             onPlan={suggestionBatch.observeRecap} onStage={suggestionBatch.stageRecap} />}
-          {defaultBranch && !historyRevision && editingHead && <EditSuggestionBatch key={batchScope}
+          {defaultBranch && !historyRevision && editingHead && <EditSuggestionBatch key={'batch:' + batchScope}
             head={editingHead} tenant={project.tenantId} review={suggestionBatch}
             disabled={clipWriteLocked || state.phase.kind === 'Unavailable' || !verifiedSuggestionProjection}
             access={commandAccess('suggestion batch')} readback={() => loadHead('SUGGESTION_BATCH_READBACK')}
