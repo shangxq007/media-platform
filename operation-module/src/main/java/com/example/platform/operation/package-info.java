@@ -9,6 +9,7 @@
             "shared :: identity",
             "timeline :: composition",
             "timeline :: revision",
+            "timeline :: shotlabels",
             "timeline :: version",
             "timeline :: revisioncommand",
             "audio :: mix",

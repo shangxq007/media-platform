@@ -48,6 +48,7 @@ import { timelineCommentSource, type SavedFrameComment } from '../timeline-revie
 import { CutSuggestionReview } from './CutSuggestionReview'
 import { IntraClipCutReview } from './IntraClipCutReview'
 import { GardenExpoRecap } from './GardenExpoRecap'
+import { GardenExpoRoughCut } from './GardenExpoRoughCut'
 import { EditSuggestionBatch } from './EditSuggestionBatch'
 import { useEditSuggestionDraft } from './edit-suggestion-batch'
 import { verifySavedSnapshotContent } from './snapshot-integrity'
@@ -350,7 +351,7 @@ export function NleWorkspace({
     && photoSource.artifact === fields.artifactId && photoSource.stream === fields.mediaStreamId
     && photoSource.digest === fields.contentDigest && photoSource
   const [loading, setLoading] = useState(true)
-  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'multi-move' | 'detected split' | 'suggestion batch'
+  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'multi-move' | 'detected split' | 'suggestion batch' | 'rough cut'
   const issuedCommand = useRef<EditorCommand | null>(null)
   const [commandOwner, setCommandOwner] = useState<EditorCommand | null>(null)
   const [selectionPending, setSelectionPending] = useState(false)
@@ -498,11 +499,12 @@ export function NleWorkspace({
     mounted.current && requestGeneration.current[kind] === generation
   )
 
-  const loadHead = async (reason: 'NAVIGATION' | 'ORDINARY' | 'RESTORE_READBACK' | 'CLIP_READBACK' | 'DETECTED_SPLIT_READBACK' | 'SUGGESTION_BATCH_READBACK' | 'TRIM_HISTORY_READBACK' | 'PASTE_READBACK' | 'RANGE_READBACK' | 'MULTI_MOVE_READBACK' = 'ORDINARY') => {
+  const loadHead = async (reason: 'NAVIGATION' | 'ORDINARY' | 'RESTORE_READBACK' | 'CLIP_READBACK' | 'DETECTED_SPLIT_READBACK' | 'SUGGESTION_BATCH_READBACK' | 'ROUGH_CUT_READBACK' | 'TRIM_HISTORY_READBACK' | 'PASTE_READBACK' | 'RANGE_READBACK' | 'MULTI_MOVE_READBACK' = 'ORDINARY') => {
     const ownReadback = (issuedCommand.current === 'restore' && reason === 'RESTORE_READBACK')
       || (issuedCommand.current === 'trim' && reason === 'CLIP_READBACK')
       || (issuedCommand.current === 'detected split' && reason === 'DETECTED_SPLIT_READBACK')
       || (issuedCommand.current === 'suggestion batch' && reason === 'SUGGESTION_BATCH_READBACK')
+      || (issuedCommand.current === 'rough cut' && reason === 'ROUGH_CUT_READBACK')
       || (issuedCommand.current === 'trim-history' && reason === 'TRIM_HISTORY_READBACK')
       || ((issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'photo placement' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover') && reason === 'RANGE_READBACK')
       || (issuedCommand.current === 'paste' && reason === 'PASTE_READBACK')
@@ -928,6 +930,12 @@ export function NleWorkspace({
             pin={{ projectId: editingHead.projectId, baseRevisionId: editingHead.revisionId, baseContentHash: editingHead.contentHash }}
             timeline={verifiedSuggestionProjection.timeline} disabled={cutSelectionLocked}
             onPlan={suggestionBatch.observeRecap} onStage={suggestionBatch.stageRecap} />}
+          {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <GardenExpoRoughCut
+            key={'rough-cut:' + batchScope} head={editingHead} tenant={project.tenantId}
+            pin={{ projectId: editingHead.projectId, baseRevisionId: editingHead.revisionId, baseContentHash: editingHead.contentHash }}
+            disabled={clipWriteLocked || state.phase.kind === 'Unavailable'}
+            access={commandAccess('rough cut')} readback={() => loadHead('ROUGH_CUT_READBACK')}
+            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'rough cut')} />}
           {defaultBranch && !historyRevision && editingHead && <EditSuggestionBatch key={'batch:' + batchScope}
             head={editingHead} tenant={project.tenantId} review={suggestionBatch}
             disabled={clipWriteLocked || state.phase.kind === 'Unavailable' || !verifiedSuggestionProjection}

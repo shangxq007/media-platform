@@ -24,7 +24,7 @@ export interface ConfirmedEditProps {
   onAccepted: (base: string, hash: string, receipt: { revisionId: string; contentHash: string }, step: SemanticStep, operations: readonly SemanticStep[]) => void
 }
 
-export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, onPreview, onDiscardDraft, validatePreview, previewFailure, staleMessage, verifyBasis, expectedShotLabelVersion, children }: ConfirmedEditProps & {
+export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, onPreview, onDiscardDraft, validatePreview, previewFailure, staleMessage, staleShotLabelMessage, verifyBasis, expectedShotLabelVersion, children }: ConfirmedEditProps & {
   edit: string
   confirmLabel?: string
   refId?: string
@@ -35,6 +35,7 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
   validatePreview?: (body: SemanticBatch, result: SemanticBatchPreview) => string | undefined
   previewFailure?: (error: unknown) => string | undefined
   staleMessage?: string
+  staleShotLabelMessage?: string
   expectedShotLabelVersion?: number
   verifyBasis?: (signal: AbortSignal) => Promise<string | undefined>
   children: ReactNode
@@ -162,7 +163,7 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
       } else {
         setRetry(null)
         if (response.status === 409 && response.data?.errorCode === 'SHOT_LABEL_VERSION_CHANGED') {
-          setMessage('Saved shot labels changed. Run Garden Expo recap again and Preview.')
+          setMessage(staleShotLabelMessage ?? 'Saved shot labels changed. Run Garden Expo recap again and Preview.')
           return
         }
         setMessage(response.status === 409 || response.status === 412 ? (staleMessage ?? label + ' conflict. Reload HEAD and preview again.')
