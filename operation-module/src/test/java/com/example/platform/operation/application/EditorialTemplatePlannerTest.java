@@ -42,6 +42,35 @@ class EditorialTemplatePlannerTest {
                 select(def.slots(), inputs, choices), exact(duration), List.of());
     }
 
+    @Test void fallbackReallocatesAndChecksAllResultingWindows() {
+        var a = clip("a", "0", "6", "18");
+        var b = clip("b", "12", "13", "16");
+        var d = clip("d", "15", "7", "17");
+        var e = clip("e", "25", "13", "23");
+        var track = new TimelineTrack("track", "Reel", TrackType.VIDEO, List.of(a,b,d,e));
+        var definition = new Definition(SCHEMA, ASSEMBLE, "test-selection", 1, "Test",
+                new com.example.platform.timeline.api.shotlabels.EditorialVocabulary("test-roles",1,List.of(
+                        new com.example.platform.timeline.api.shotlabels.EditorialVocabulary.Role("first","first"),
+                        new com.example.platform.timeline.api.shotlabels.EditorialVocabulary.Role("second","second"))),
+                new Reel(null,"1/1"), List.of(
+                        new Slot("first",Pick.LONGEST_SAVED_RANGE,TimelineSourcePreflight.MediaRequirement.PICTURE_AND_EMBEDDED_AUDIO,
+                                Audio.SOURCE_AUDIO_AT_UNITY,Length.FIT_TARGET),
+                        new Slot("second",Pick.LONGEST_SAVED_RANGE,TimelineSourcePreflight.MediaRequirement.PICTURE_AND_EMBEDDED_AUDIO,
+                                Audio.SOURCE_AUDIO_AT_UNITY,Length.FIT_TARGET)),null,null);
+        var found = selectFitted(basis(definition),definition,track,
+                Map.of("first",List.of(bound(a),bound(b)),"second",List.of(bound(d),bound(e))),Map.of(),exact("8"),
+                List.of(),(bound,shot) -> {
+                    if (shot.clipId().equals("a") && exact(shot.sourceOut()).compareTo(exact("8"))>0) return "a gap";
+                    if (shot.clipId().equals("d") && exact(shot.sourceOut()).compareTo(exact("11"))>0) return "d gap";
+                    return null;
+                });
+        assertEquals(List.of("b","e"),found.shots().stream().map(Shot::clipId).toList());
+        assertEquals(List.of("16/1","18/1"),found.shots().stream().map(Shot::sourceOut).toList());
+        assertEquals(List.of("a gap","d gap"),found.exclusions());
+        assertEquals("8/1",found.duration());
+        assertEquals(5,found.operations().size());
+    }
+
     @Test void foldsSavedRangesIntoSixtySecondSampleWithoutTrimmingRequiredSourceAudio() throws Exception {
         var def = fixture("garden-reel");
         var plan = replay(def, "60", Map.of(), CLIPS.get(1));

@@ -30,6 +30,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
     private static final String INPUT_PREFIX = "@platform-materialized-input:";
 
     static final String GRAPH_PROGRAM = """
+            from fractions import Fraction
             import importlib
             import os
             import sys
@@ -60,6 +61,25 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     video = ff.ff_filter(video, 'tpad', stop_duration=str(float(duration) + 0.1), stop_mode='clone')
                     video = ff.fps(video, '24')
                     video = ff.setpts(ff.trim(video, duration=duration), 'PTS-STARTPTS')
+                elif operation == 'decode' and len(sys.argv) == 9:
+                    rate, phase = sys.argv[7:9]
+                    phase = Fraction(phase)
+                    # Retain look-behind. A frame becomes active at the first output
+                    # sample at or after its native presentation instant (round=up).
+                    # Refine the native clock before moving zero to the authored start.
+                    den = phase.denominator
+                    video = ff.ff_filter(video, 'settb',
+                        'expr=intb/if(eq(intb*round(1/intb),1),'
+                        + str(den) + '/gcd(' + str(den) + ',round(1/intb)),' + str(den) + ')')
+                    offset = '(' + str(phase) + ')/TB'
+                    video = ff.setpts(video, 'if(lt(abs(' + offset + '-round(' + offset
+                                      + ')),0.0001),PTS-round(' + offset + '),NAN)')
+                    video = ff.ff_filter(video, 'fps', 'fps=' + rate + ':start_time=0:round=up')
+                    video = ff.trim(video, duration=duration)
+                    # Leave a terminal hold in the intermediate. The next BMF fps
+                    # filter can drop its last frame; the authored placement clips
+                    # the hold and keeps the last distinct sample visible.
+                    video = ff.ff_filter(video, 'tpad', stop='1', stop_mode='clone')
                 elif float(duration) > 0:
                     video = ff.setpts(ff.trim(video, start=start, duration=duration), 'PTS-STARTPTS')
                 if operation in ('encode', 'encode-multitrack'):
@@ -701,7 +721,12 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 window.map(value -> plan.operation() == BmfOperation.AUDIO_DECODE
                         ? coveredAudioDuration(value.duration()) : seconds(value.duration())).orElse("0"),
                 rasterToken(plan)));
-        if (plan.compositeFrameRate().isPresent()) {
+        if (plan.operation() == BmfOperation.DECODE && window.flatMap(BmfCpuTranscodePlan.SourceWindow::pictureRate).isPresent()) {
+            var sample = window.orElseThrow();
+            var rate = sample.pictureRate().orElseThrow();
+            arguments.add(rate.numerator() + "/" + rate.denominator());
+            arguments.add(sample.start().ticks() + "/" + sample.start().timeScale());
+        } else if (plan.compositeFrameRate().isPresent()) {
             var rate = plan.compositeFrameRate().orElseThrow();
             arguments.add(rate.numerator() + "/" + rate.denominator());
             arguments.add(seconds(plan.compositeDuration().orElseThrow()));

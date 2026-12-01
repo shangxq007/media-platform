@@ -76,7 +76,7 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
                     "only a BMF decode unit may carry an authored source window");
         }
         Optional<BmfCpuTranscodePlan.SourceWindow> window = decode
-                ? sourceWindow(unit.temporalWindow())
+                ? sourceWindow(unit.temporalWindow(), operation == BmfOperation.DECODE)
                 : Optional.empty();
         var output = Optional.ofNullable(unit.propagatedExtent()).filter(extent ->
                 operation == BmfOperation.ENCODE || operation == BmfOperation.MULTITRACK_ENCODE);
@@ -234,7 +234,7 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
     }
 
     private static Optional<BmfCpuTranscodePlan.SourceWindow> sourceWindow(
-            com.example.platform.render.domain.renderplan.RenderSampleWindow window) {
+            com.example.platform.render.domain.renderplan.RenderSampleWindow window, boolean picture) {
         if (window == null) {
             return Optional.empty();
         }
@@ -243,7 +243,8 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
                     "bounded V1 decode does not serve zero-length freeze windows");
         }
         return Optional.of(new BmfCpuTranscodePlan.SourceWindow(
-                window.start(), window.end().subtract(window.start())));
+                window.start(), window.end().subtract(window.start()),
+                picture ? Optional.of(window.frameRate()) : Optional.empty()));
     }
 
     private static void requireDeclaredCapabilities(List<CapabilityRequirementRef> references,

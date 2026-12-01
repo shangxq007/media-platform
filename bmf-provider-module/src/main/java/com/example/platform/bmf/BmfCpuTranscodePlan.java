@@ -186,10 +186,15 @@ public record BmfCpuTranscodePlan(
     }
 
     /** Exact authored source interval for a DECODE unit. */
-    public record SourceWindow(MediaTime start, MediaTime duration) {
+    public record SourceWindow(MediaTime start, MediaTime duration,
+                               Optional<com.example.platform.shared.time.FrameRate> pictureRate) {
+        public SourceWindow(MediaTime start, MediaTime duration) {
+            this(start, duration, Optional.empty());
+        }
         public SourceWindow {
             Objects.requireNonNull(start, "start");
             Objects.requireNonNull(duration, "duration");
+            Objects.requireNonNull(pictureRate, "pictureRate");
             if (duration.ticks() <= 0) {
                 throw new IllegalArgumentException("source window duration must be positive");
             }

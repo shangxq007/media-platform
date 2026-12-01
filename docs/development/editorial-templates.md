@@ -137,3 +137,10 @@ the proposed windows for diagnosis and returns no operations. The planner
 does not shorten the chosen target to dodge the gap or disable a requested
 audio route. Independent edit validation and render binding still enforce
 their own actual source windows.
+
+If an automatic fitted choice fails at its allocated interval, that choice
+is excluded and the next ranked choice is tried. Each attempt reallocates
+the complete set of windows and checks every resulting fitted interval.
+Explicit choices are never substituted. Where multiple fitted alternatives
+remain eligible, `REQUIRE_CHOICE` still withholds operations pending a
+choice.

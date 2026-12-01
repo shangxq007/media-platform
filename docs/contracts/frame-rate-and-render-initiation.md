@@ -14,3 +14,20 @@ Both retain the accepted exact signed-int32 JSON component bounds and construct 
 `render.api.request.RenderInitiator` is the immutable Render request principal snapshot. Its existing JSON `kind` values PRINCIPAL/SYSTEM and actorId/actorType/tenantId fields are unchanged. It snapshots an explicitly resolved canonical actor, performs no identity lookup or authorization, carries no roles/email/provider/audience data, and never infers SYSTEM from absence. Real cross-module consumers use the published `render :: requests` contract.
 
 The three old shared definitions are deleted, without forwarding types or compatibility aliases. These internal contracts add no HTTP endpoint, frontend feature, Project Open bootstrap, provider execution, or deployment readiness.
+
+## Presentation at a source instant
+
+For a covered moving-picture instant, use the frame whose native
+presentation interval contains the requested source time. A frame becomes
+active at its own PTS and is replaced at the following frame's PTS. No
+following frame is selected early just because a trim starts between two
+frames. The representative-frame read uses this rule in
+`SourceFrameDecoder.select`. The mounted compositor seeks the original
+media at the source position computed by `sourceTimeAt`.
+
+The BMF windowed picture decoder carries the exact source phase and output
+rate. It retains look-behind, shifts the picture clock to the authored
+origin and activates native PTS on the first output sampling tick at or
+after presentation. No audio window, timestamp, or source trim changes.
+This rule applies to the sampled pictures of the window, not to AAC priming,
+output extent rounding, or filling an unverified source gap.

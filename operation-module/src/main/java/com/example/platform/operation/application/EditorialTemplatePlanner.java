@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 
 import static com.example.platform.operation.application.EditorialOperations.*;
@@ -146,28 +147,129 @@ public final class EditorialTemplatePlanner {
             usable.put(slot.role(), eligible);
         }
         String time = request.targetDuration() == null ? template.reel().defaultDuration() : request.targetDuration();
-        var selection = select(template.slots(), usable, choices);
-        var plan = assemble(basis, template, track, selection, time == null ? null : positiveTime(time), exclusions);
-        if (plan.shots().isEmpty()) return plan;
-        var issues = new ArrayList<>(plan.issues());
-        var failedWindows = new ArrayList<>(plan.exclusions());
-        var fitRoles = template.slots().stream().filter(slot -> slot.length() == Length.FIT_TARGET)
+        var observations = new HashMap<WindowKey, java.util.Optional<String>>();
+        return selectFitted(basis, template, track, usable, choices, time == null ? null : positiveTime(time), exclusions,
+                (bound, shot) -> observations.computeIfAbsent(new WindowKey(bound.ref(), shot.mediaRequirement(),
+                        shot.sourceIn(), shot.sourceOut()), window -> {
+                    var coverage = inspection.assess(tenant, project, bound.clip(), window.requirement(),
+                            MediaTime.parse(window.in()), MediaTime.parse(window.out()));
+                    return coverage.issue() == null ? java.util.Optional.empty()
+                            : java.util.Optional.of(sourceExclusion(bound, coverage));
+                }).orElse(null));
+    }
+
+    /** Retry only automatic fitted choices. Every retry allocates a complete new set of windows. */
+    static Plan selectFitted(Basis basis, Definition template, TimelineTrack track,
+                            Map<String, List<BoundClip>> eligible, Map<String, ClipRef> choices,
+                            MediaTime target, List<String> exclusions,
+                            java.util.function.BiFunction<BoundClip, Shot, String> check) {
+        var remaining = new HashMap<>(eligible);
+        var rejected = new ArrayList<>(exclusions);
+        var fits = template.slots().stream().filter(slot -> slot.length() == Length.FIT_TARGET)
                 .map(Slot::role).collect(java.util.stream.Collectors.toUnmodifiableSet());
-        for (var shot : plan.shots()) {
-            if (!fitRoles.contains(shot.role())) continue;
-            var bound = selection.selected().get(shot.role());
-            var coverage = inspection.assess(tenant, project, bound.clip(), shot.mediaRequirement(),
-                    MediaTime.parse(shot.sourceIn()), MediaTime.parse(shot.sourceOut()));
-            if (coverage.issue() != null) {
-                var detail = sourceExclusion(bound, coverage);
-                issues.add(detail);
-                failedWindows.add(detail);
+        var requestChoice = template.slots().stream().filter(slot -> slot.pick() == Pick.REQUIRE_CHOICE
+                && !choices.containsKey(slot.role())).toList();
+        if (fits.isEmpty()) {
+            return assemble(basis, template, track, select(template.slots(), remaining, choices), target, rejected);
+        }
+        while (true) {
+            // Allocate provisionally for REQUIRE_CHOICE so eligibility is determined on the
+            // delivered window, not on the minimum prefix.
+            var proposed = new HashMap<>(choices);
+            for (var slot : requestChoice) {
+                if (remaining.getOrDefault(slot.role(), List.of()).isEmpty()) continue;
+                var first = remaining.get(slot.role()).stream().min(order(slot.pick())).orElseThrow();
+                proposed.put(slot.role(), first.ref());
+            }
+            var selected = select(template.slots(), remaining, proposed);
+            var plan = assemble(basis, template, track, selected, target, rejected);
+            var failures = windowFailures(plan, selected, fits, check);
+            if (failures.isEmpty()) {
+                if (target != null && selected.issues().isEmpty() && plan.shortfall() != null
+                        && !MediaTime.ZERO.equals(MediaTime.parse(plan.shortfall()))
+                        && retryInsufficientCapacity(template.slots(), remaining, selected, choices)) continue;
+                return choiceIfAmbiguous(basis, template, track, target, remaining, proposed, requestChoice,
+                        fits, check, plan);
+            }
+            var first = failures.stream().filter(failure -> !choices.containsKey(failure.role()))
+                    .filter(failure -> remaining.get(failure.role()).size() > 1).findFirst().orElse(null);
+            if (first == null) return nonCommittable(plan, failures.stream().map(WindowFailure::detail).toList());
+            var chosen = selected.selected().get(first.role());
+            var alternatives = remaining.get(first.role()).stream().filter(item -> !item.ref().equals(chosen.ref())).toList();
+            rejected.add(first.detail());
+            remaining.put(first.role(), alternatives);
+        }
+    }
+
+    private static boolean retryInsufficientCapacity(List<Slot> slots, Map<String, List<BoundClip>> remaining,
+                                                     Selection selected, Map<String, ClipRef> choices) {
+        // Prefer retaining earlier ranked slots if an automatic replacement is needed.
+        for (var slot : slots.reversed()) {
+            if (slot.length() != Length.FIT_TARGET || choices.containsKey(slot.role())) continue;
+            var bound = selected.selected().get(slot.role());
+            if (bound == null) continue;
+            var duration = savedDuration(bound.clip());
+            var longer = remaining.get(slot.role()).stream()
+                    .filter(candidate -> savedDuration(candidate.clip()).compareTo(duration) > 0).toList();
+            if (!longer.isEmpty()) {
+                remaining.put(slot.role(), longer);
+                return true;
             }
         }
-        if (failedWindows.size() == plan.exclusions().size()) return plan;
-        // Keep the allocated windows available for review even when no edit can be offered.
-        return new Plan(plan.basis(), plan.roles(), plan.shots(), plan.cuts(), plan.targetDuration(), plan.duration(),
-                plan.shortfall(), List.of(), List.copyOf(issues), List.copyOf(failedWindows));
+        return false;
+    }
+
+    private static Plan choiceIfAmbiguous(Basis basis, Definition template, TimelineTrack track, MediaTime target,
+                                          Map<String, List<BoundClip>> remaining,
+                                          Map<String, ClipRef> proposed, List<Slot> requestChoice, Set<String> fits,
+                                          java.util.function.BiFunction<BoundClip, Shot, String> check, Plan plan) {
+        if (plan.operations().isEmpty()) return plan;
+        var roles = new ArrayList<>(plan.roles());
+        var issues = new ArrayList<String>();
+        for (var slot : requestChoice) {
+            var options = new ArrayList<Candidate>();
+            for (var alternative : remaining.getOrDefault(slot.role(), List.of()).stream().sorted(order(slot.pick())).toList()) {
+                var trial = new HashMap<>(proposed);
+                trial.put(slot.role(), alternative.ref());
+                var selected = select(template.slots(), remaining, trial);
+                var allocated = assemble(basis, template, track, selected, target, List.of());
+                if (!allocated.operations().isEmpty() && windowFailures(allocated, selected, fits, check).isEmpty()) {
+                    var clip = alternative.clip();
+                    options.add(new Candidate(alternative.trackId(), alternative.ref().clipId(),
+                            show(clip.getTrimStart()), show(clip.getTrimEnd())));
+                }
+            }
+            if (options.size() <= 1) continue;
+            issues.add("Choose one of the eligible shots for " + slot.role() + ".");
+            roles.replaceAll(role -> role.id().equals(slot.role()) ? new Role(role.id(), List.copyOf(options), null) : role);
+        }
+        if (issues.isEmpty()) return plan;
+        return new Plan(plan.basis(), List.copyOf(roles), List.of(), List.of(), plan.targetDuration(), "0",
+                plan.targetDuration(), List.of(), List.copyOf(issues), plan.exclusions());
+    }
+
+    private record WindowKey(ClipRef clip, MediaRequirement requirement, String in, String out) {}
+
+    private record WindowFailure(String role, String detail) {}
+
+    private static List<WindowFailure> windowFailures(Plan plan, Selection selected, Set<String> fits,
+                                                       java.util.function.BiFunction<BoundClip, Shot, String> check) {
+        var failures = new ArrayList<WindowFailure>();
+        for (var shot : plan.shots()) {
+            if (!fits.contains(shot.role())) continue;
+            var issue = check.apply(selected.selected().get(shot.role()), shot);
+            if (issue != null) failures.add(new WindowFailure(shot.role(), issue));
+        }
+        return failures;
+    }
+
+    private static Plan nonCommittable(Plan plan, List<String> failed) {
+        var issues = new ArrayList<>(plan.issues());
+        issues.addAll(failed);
+        var exclusions = new ArrayList<>(plan.exclusions());
+        exclusions.addAll(failed);
+        return new Plan(plan.basis(), plan.roles(), plan.shots(), plan.cuts(), plan.targetDuration(),
+                plan.duration(), plan.shortfall(), List.of(), List.copyOf(issues), List.copyOf(exclusions));
     }
 
     private static String sourceExclusion(BoundClip bound, TimelineVideoSourceInspection.VideoUse coverage) {

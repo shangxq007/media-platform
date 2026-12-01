@@ -68,7 +68,7 @@ class BmfCpuTranscodeSeamsTest {
     }
 
     @Test
-    void decode_carries_the_authored_source_window_only() {
+    void decode_carries_the_authored_source_window_and_output_sample_rate() {
         var unit = task("decode", "video.decode");
         var unitMock = unit.memberships().getFirst().physicalPlanUnit();
         when(unitMock.temporalWindow()).thenReturn(new RenderSampleWindow(
@@ -76,7 +76,7 @@ class BmfCpuTranscodeSeamsTest {
         var plan = new BmfCpuTranscodeLowerer().lower(unit,
                 StaticProviderExecutionContext.fromBinding(BmfCpuProvider.BINDING));
         assertThat(plan.sourceWindow()).contains(new BmfCpuTranscodePlan.SourceWindow(
-                MediaTime.ofMillis(1500), MediaTime.ofMillis(2500)));
+                MediaTime.ofMillis(1500), MediaTime.ofMillis(2500), Optional.of(FrameRate.of(25, 1))));
     }
 
     @Test
@@ -118,6 +118,21 @@ class BmfCpuTranscodeSeamsTest {
         assertThatThrownBy(() -> lowerer.lower(null,
                 StaticProviderExecutionContext.fromBinding(BmfCpuProvider.BINDING)))
                 .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void video_decode_carries_exact_non_frame_aligned_phase_without_changing_audio_arguments() {
+        var adapter = new BmfCpuRuntimeAdapter(Path.of("/usr/bin/python3.9"));
+        var start = MediaTime.ofRational(4504, 375);
+        var duration = MediaTime.ofRational(5621, 375);
+        var picture = new BmfCpuTranscodePlan(TASK_ID, BmfCpuProvider.BINDING, BmfOperation.DECODE, INPUT_ID, OUTPUT_ID,
+                Optional.of(new BmfCpuTranscodePlan.SourceWindow(start, duration, Optional.of(FrameRate.of(24, 1)))));
+        var video = (ProcessInvocationSpec) adapter.adapt(picture, runtimeContext(TASK_ID)).commands().getFirst().invocationSpec();
+        assertThat(video.arguments()).endsWith("decode", "12.010666667", "14.989333333", "320x240", "24/1", "4504/375");
+        var sound = new BmfCpuTranscodePlan(TASK_ID, BmfCpuProvider.BINDING, BmfOperation.AUDIO_DECODE, INPUT_ID, OUTPUT_ID,
+                Optional.of(new BmfCpuTranscodePlan.SourceWindow(start, duration)));
+        var audio = (ProcessInvocationSpec) adapter.adapt(sound, runtimeContext(TASK_ID)).commands().getFirst().invocationSpec();
+        assertThat(audio.arguments()).endsWith("audio-decode", "12.010666667", "14.989333333", "320x240");
     }
 
     @Test

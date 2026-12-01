@@ -162,7 +162,13 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             if (arguments.size() == 11) {
                 rate = arguments.get(9);
                 outputDuration = arguments.get(10);
-                if (!(operation.equals("encode") || operation.equals("encode-multitrack"))
+                if (operation.equals("decode")) {
+                    if (!rate.matches("[1-9][0-9]{0,18}/[1-9][0-9]{0,18}")
+                            || !outputDuration.matches("[0-9]{1,19}/[1-9][0-9]{0,18}")
+                            || new java.math.BigDecimal(duration).signum() <= 0) {
+                        return rejected("BMF picture sampling requires a nonnegative source phase and positive window");
+                    }
+                } else if (!(operation.equals("encode") || operation.equals("encode-multitrack"))
                         || !rate.matches("[1-9][0-9]*/[1-9][0-9]*")
                         || !isNonNegativeSeconds(outputDuration)
                         || new java.math.BigDecimal(outputDuration).signum() <= 0) {
