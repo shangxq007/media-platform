@@ -48,6 +48,7 @@ import { timelineCommentSource, type SavedFrameComment } from '../timeline-revie
 import { CutSuggestionReview } from './CutSuggestionReview'
 import { IntraClipCutReview } from './IntraClipCutReview'
 import { GardenExpoRecap } from './GardenExpoRecap'
+import { RoughCutSourcePreflight } from './RoughCutSourcePreflight'
 import { GardenExpoRoughCut } from './GardenExpoRoughCut'
 import { EditSuggestionBatch } from './EditSuggestionBatch'
 import { useEditSuggestionDraft } from './edit-suggestion-batch'
@@ -931,8 +932,8 @@ export function NleWorkspace({
             pin={{ projectId: editingHead.projectId, baseRevisionId: editingHead.revisionId, baseContentHash: editingHead.contentHash }}
             timeline={verifiedSuggestionProjection.timeline} disabled={cutSelectionLocked}
             onPlan={suggestionBatch.observeRecap} onStage={suggestionBatch.stageRecap} />}
-          {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <GardenExpoRoughCut
-            key={'rough-cut:' + batchScope} head={editingHead} tenant={project.tenantId}
+          {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <RoughCutSourcePreflight
+            key={JSON.stringify([project.tenantId, editingHead.projectId, editingHead.revisionId, editingHead.contentHash])}
             pin={{ projectId: editingHead.projectId, baseRevisionId: editingHead.revisionId, baseContentHash: editingHead.contentHash }}
             timeline={verifiedSuggestionProjection.timeline} onLocate={clip => {
               setFocusClipId(clip.clipId)
@@ -940,7 +941,10 @@ export function NleWorkspace({
               dispatch({ type: 'TRACK_SELECTED', trackId: clip.trackId })
               framingCanvas.current?.pause()
               framingCanvas.current?.seek(clip.time)
-            }}
+            }} />}
+          {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <GardenExpoRoughCut
+            key={'rough-cut:' + batchScope} head={editingHead} tenant={project.tenantId}
+            pin={{ projectId: editingHead.projectId, baseRevisionId: editingHead.revisionId, baseContentHash: editingHead.contentHash }}
             disabled={clipWriteLocked || state.phase.kind === 'Unavailable'}
             access={commandAccess('rough cut')} readback={() => loadHead('ROUGH_CUT_READBACK')}
             onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'rough cut')} />}

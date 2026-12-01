@@ -1,24 +1,11 @@
+import { timelineClipKey as shotLabelKey, videoTimelineClips as videoShotClips, type TimelineRevisionPin as ShotLabelsPin } from './timeline-video-clips'
 import type { TimelineProjection } from './timeline-projection'
 
 export const SHOT_LABELS_SCHEMA = 'platform.shot-labels.v1'
 export const SHOT_LABELS = ['INTERVIEW', 'GARDEN_WIDE', 'CHAPTER_OPENING', 'OTHER'] as const
 export type ShotLabel = typeof SHOT_LABELS[number]
 
-export interface ShotLabelsPin {
-  projectId: string
-  baseRevisionId: string
-  baseContentHash: string
-}
-
-export const shotLabelKey = (trackId: string, clipId: string) => JSON.stringify([trackId, clipId])
-
-export function videoShotClips(timeline: TimelineProjection) {
-  return timeline.tracks.filter(track => track.type === 'VIDEO').flatMap(track => track.clips.map(clip => ({
-    trackId: track.trackId, clipId: clip.clipId, time: clip.start,
-    sourceStart: clip.sourceStart, sourceEnd: clip.sourceEnd,
-    key: shotLabelKey(track.trackId, clip.clipId),
-  })))
-}
+export { shotLabelKey, videoShotClips, type ShotLabelsPin }
 
 const record = (v: unknown): Record<string, unknown> | null =>
   v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null

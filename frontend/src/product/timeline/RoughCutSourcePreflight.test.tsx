@@ -1,11 +1,11 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { gardenExpoRoughCut, type SourcePreflight } from '../../api/garden-expo-rough-cut'
+import { inspectTimelineSource, type SourcePreflight } from '../../api/timeline-source-preflight'
 import { RoughCutSourcePreflight } from './RoughCutSourcePreflight'
 import { rational } from './trim'
 import type { TimelineProjection } from './timeline-projection'
 
-vi.mock('../../api/garden-expo-rough-cut', () => ({ gardenExpoRoughCut: { preflight: vi.fn() } }))
+vi.mock('../../api/timeline-source-preflight', () => ({ inspectTimelineSource: vi.fn() }))
 
 const pin = { projectId: 'project', baseRevisionId: 'r1', baseContentHash: 'pinned' }
 const t = (value: number) => rational(BigInt(value), 1n)
@@ -15,7 +15,7 @@ const timeline = { tracks: [{ type: 'VIDEO', trackId: 'main', clips: ['a', 'b'].
 
 function response(clipId: string, baseRevisionId = 'r1'): SourcePreflight {
   const range = { sourceIn: '6/1', sourceOut: '27/1' }
-  return { ...pin, baseRevisionId, trackId: 'main', clipId, role: 'INTERVIEW', savedRange: range, requestedRange: range,
+  return { ...pin, baseRevisionId, trackId: 'main', clipId, requirement: 'PICTURE_ONLY', savedRange: range, requestedRange: range,
     videoStreamId: clipId + ':0', audioStreamId: clipId + ':1', eligible: true, issue: null, usableIntervals: [range] }
 }
 
@@ -24,7 +24,7 @@ afterEach(() => { cleanup(); vi.resetAllMocks() })
 describe('rough-cut source preflight', () => {
   it('retires old clip and range reads, including the first visit back to the same clip', async () => {
     const reads: ((value: SourcePreflight) => void)[] = []
-    const check = vi.mocked(gardenExpoRoughCut.preflight)
+    const check = vi.mocked(inspectTimelineSource)
     check.mockImplementation(() => new Promise(resolve => reads.push(resolve)))
     render(<RoughCutSourcePreflight pin={pin} timeline={timeline} onLocate={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Open source preflight' }))
@@ -44,8 +44,29 @@ describe('rough-cut source preflight', () => {
     expect(check.mock.lastCall?.[2].aborted).toBe(true)
   })
 
+  it('checks the same clip and exact trim using the requested streams without sending a shot label', async () => {
+    const check = vi.mocked(inspectTimelineSource)
+    check.mockImplementation(async (_pin, selection) => {
+      const base = response(selection.clipId)
+      return selection.requirement === 'PICTURE_ONLY' ? base : {
+        ...base, requirement: selection.requirement, eligible: false, audioStreamId: null, usableIntervals: [],
+        issue: { streamKind: 'AUDIO', reason: 'No audio stream', missing: null },
+      }
+    })
+    render(<RoughCutSourcePreflight pin={pin} timeline={timeline} onLocate={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open source preflight' }))
+    await screen.findByText('Eligible for this use.')
+    fireEvent.change(screen.getByLabelText('Required media'), { target: { value: 'PICTURE_AND_EMBEDDED_AUDIO' } })
+    await screen.findByText('Audio · No audio stream')
+    const target = { trackId: 'main', clipId: 'a', sourceIn: '6/1', sourceOut: '27/1' }
+    expect(check.mock.calls.map(call => call[1])).toEqual([
+      { ...target, requirement: 'PICTURE_ONLY' },
+      { ...target, requirement: 'PICTURE_AND_EMBEDDED_AUDIO' },
+    ])
+  })
+
   it('locates the current pinned clip without writing or changing its range', async () => {
-    const check = vi.mocked(gardenExpoRoughCut.preflight).mockResolvedValue(response('a'))
+    const check = vi.mocked(inspectTimelineSource).mockResolvedValue(response('a'))
     const locate = vi.fn()
     render(<RoughCutSourcePreflight pin={pin} timeline={timeline} onLocate={locate} />)
     fireEvent.click(screen.getByRole('button', { name: 'Open source preflight' }))

@@ -20,24 +20,6 @@ const roughCut = z.object({
   duration: time, shortfall: time, unresolved: z.array(id), stageable: z.boolean(), replaceClipIds: z.array(id), exclusions: z.array(id),
 })
 
-const range = z.object({ sourceIn: time, sourceOut: time })
-const preflight = z.object({
-  projectId: id, baseRevisionId: id, baseContentHash: id, trackId: id, clipId: id, role,
-  savedRange: range.nullable(), requestedRange: range, videoStreamId: id.nullable(), audioStreamId: id.nullable(),
-  eligible: z.boolean(), issue: z.object({ streamKind: z.enum(['VIDEO', 'AUDIO', 'SOURCE']), reason: id,
-    missing: range.nullable() }).nullable(), usableIntervals: z.array(range),
-}).refine(result => result.eligible === (result.issue === null), 'Preflight eligibility does not match the returned issue')
-
-export type RoughCutRole = z.infer<typeof role>
-export type SourcePreflight = z.infer<typeof preflight>
-export interface SourcePreflightSelection {
-  trackId: string
-  clipId: string
-  role: RoughCutRole
-  sourceIn: string
-  sourceOut: string
-}
-
 const roughCutPath = (pin: ShotLabelsPin) => '/render/projects/' + encodeURIComponent(pin.projectId)
   + '/timeline/revisions/' + encodeURIComponent(pin.baseRevisionId) + '/garden-expo-rough-cut'
 
@@ -45,17 +27,6 @@ export type RoughCutPlan = z.infer<typeof roughCut>
 export type RoughCutChoices = Partial<Record<z.infer<typeof role>, string>>
 
 export const gardenExpoRoughCut = {
-  async preflight(pin: ShotLabelsPin, selection: SourcePreflightSelection, signal: AbortSignal): Promise<SourcePreflight> {
-    const result = preflight.parse(await sessionBoundRequest(c => versionlessApi.post(roughCutPath(pin) + '/preflight',
-      { baseContentHash: pin.baseContentHash, ...selection }, c), signal))
-    if (result.projectId !== pin.projectId || result.baseRevisionId !== pin.baseRevisionId
-        || result.baseContentHash !== pin.baseContentHash || result.trackId !== selection.trackId
-        || result.clipId !== selection.clipId || result.role !== selection.role
-        || result.requestedRange.sourceIn !== selection.sourceIn || result.requestedRange.sourceOut !== selection.sourceOut) {
-      throw new Error('Preflight does not match the current clip, revision, role and source range.')
-    }
-    return result
-  },
   async plan(pin: ShotLabelsPin, brief: string, choices: RoughCutChoices, signal: AbortSignal): Promise<RoughCutPlan> {
     const path = roughCutPath(pin)
     const result = roughCut.parse(await sessionBoundRequest(c => versionlessApi.post(path,
