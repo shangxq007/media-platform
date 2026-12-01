@@ -30,7 +30,7 @@ export function EditSuggestionBatch({ review, ...edit }: ConfirmedEditProps & { 
   const inspected = review.rows.find(row => row.id === inspecting)
   const conflicts = batchConflicts(selected)
   const problem = selected.find(row => row.kind === 'transition' && row.issue)
-  const pending = selected.some(row => row.kind === 'split' && row.requestedPts !== undefined)
+  const pending = selected.some(row => row.kind === 'split' && row.pendingNudge !== undefined)
   const plan = batchPlan(selected)
   const [first, ...rest] = plan.steps
 
@@ -38,16 +38,16 @@ export function EditSuggestionBatch({ review, ...edit }: ConfirmedEditProps & { 
     if (edit.disabled || !edit.access.canStart() || reads.current.has(row.id)) return
     const read = new AbortController()
     reads.current.set(row.id, read)
-    review.nudgeStarted(row.id, pts)
+    review.nudgeStarted(row.id, pts, read.signal)
     try {
       const pair = await readCutFramePair(row.pair.evidence.pin, pts, read.signal)
       if (read.signal.aborted) return
       assertSplitEvidence(pair.evidence, row.pair.evidence.pin, row.clip)
       splitDetails(pair, row.clip)
       await verifyDisplayedPair(pair)
-      if (!read.signal.aborted) review.nudgeFinished(row.id, pts, pair)
+      if (!read.signal.aborted) review.nudgeFinished(row.id, pts, pair, undefined, read.signal)
     } catch (error) {
-      if (!read.signal.aborted) review.nudgeFinished(row.id, pts, undefined, sourceCutFailure(error))
+      if (!read.signal.aborted) review.nudgeFinished(row.id, pts, undefined, sourceCutFailure(error), read.signal)
     } finally {
       reads.current.delete(row.id)
     }
@@ -92,11 +92,11 @@ export function EditSuggestionBatch({ review, ...edit }: ConfirmedEditProps & { 
         pin={inspected.suggestion} timeline={inspected.timeline} labels={inspected.labelInput} />}
       {inspected?.kind === 'split' && <section aria-label="Batch split evidence" key={inspected.id}>
         <h4>{rowTitle(inspected)}</h4>
-        {!inspected.requestedPts && <SplitFrameEvidence pair={inspected.pair} clip={inspected.clip} />}
+        {!inspected.pendingNudge && <SplitFrameEvidence pair={inspected.pair} clip={inspected.clip} />}
         {inspected.issue && <p role="alert">{inspected.issue}</p>}
-        <Button type="button" disabled={!!inspected.requestedPts || inspected.pair.earlierBoundaryPts === null}
+        <Button type="button" disabled={!!inspected.pendingNudge || inspected.pair.earlierBoundaryPts === null}
           onClick={() => inspected.pair.earlierBoundaryPts && void nudge(inspected, inspected.pair.earlierBoundaryPts)}>One frame earlier</Button>
-        <Button type="button" disabled={!!inspected.requestedPts || inspected.pair.laterBoundaryPts === null}
+        <Button type="button" disabled={!!inspected.pendingNudge || inspected.pair.laterBoundaryPts === null}
           onClick={() => inspected.pair.laterBoundaryPts && void nudge(inspected, inspected.pair.laterBoundaryPts)}>One frame later</Button>
       </section>}
     </ConfirmedClipEdit>

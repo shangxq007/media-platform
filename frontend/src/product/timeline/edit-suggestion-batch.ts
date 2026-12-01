@@ -33,8 +33,19 @@ interface SplitRow {
   clip: ProjectedClip
   rightClipId: string
   pair: CutFramePair
-  requestedPts?: string
+  pendingNudge?: { pts: string; signal: AbortSignal }
   issue?: string
+}
+
+function sameSplitTarget(left: CutFramePair, right: CutFramePair) {
+  const a = left.evidence.pin
+  const b = right.evidence.pin
+  return a.projectId === b.projectId && a.revisionId === b.revisionId && a.contentHash === b.contentHash
+    && a.trackId === b.trackId && a.clipId === b.clipId
+}
+
+function holdsBoundary(row: TransitionRow | SplitRow, pair: CutFramePair) {
+  return row.kind === 'split' && sameSplitTarget(row.pair, pair) && row.pair.boundaryPts === pair.boundaryPts
 }
 
 export type EditSuggestion = TransitionRow | SplitRow
@@ -85,10 +96,9 @@ export function useEditSuggestionDraft(scope: string) {
       })
     },
     stageSplit(clip: ProjectedClip, pair: CutFramePair) {
-      const { pin } = pair.evidence
-      const id = JSON.stringify(['split', pin.projectId, pin.revisionId, pin.contentHash, pin.trackId, pin.clipId, pair.boundaryPts])
-      const row: SplitRow = { id, kind: 'split', clip, pair, rightClipId: crypto.randomUUID() }
-      update(old => old.rows.some(item => item.id === id) ? old : { ...old, rows: [...old.rows, row] })
+      // Membership and the future right clip belong to a row, not to its frame.
+      const row: SplitRow = { id: 'split/' + crypto.randomUUID(), kind: 'split', clip, pair, rightClipId: crypto.randomUUID() }
+      update(old => old.rows.some(item => holdsBoundary(item, pair)) ? old : { ...old, rows: [...old.rows, row] })
     },
     include(id: string, include: boolean) {
       update(old => {
@@ -97,13 +107,35 @@ export function useEditSuggestionDraft(scope: string) {
           version: old.version + 1 }
       })
     },
-    nudgeStarted(id: string, pts: string) {
-      update(old => ({ ...old, rows: old.rows.map(row => row.id === id && row.kind === 'split'
-        ? { ...row, requestedPts: pts, issue: undefined } : row), version: old.version + 1 }))
+    nudgeStarted(id: string, pts: string, signal: AbortSignal) {
+      update(old => ({
+        ...old,
+        rows: old.rows.map(row => row.id === id && row.kind === 'split'
+          ? { ...row, pendingNudge: { pts, signal }, issue: undefined } : row),
+        version: old.version + 1,
+      }))
     },
-    nudgeFinished(id: string, pts: string, pair?: CutFramePair, issue?: string) {
-      update(old => ({ ...old, rows: old.rows.map(row => row.id === id && row.kind === 'split' && row.requestedPts === pts
-        ? { ...row, pair: pair ?? row.pair, requestedPts: undefined, issue } : row), version: old.version + 1 }))
+    nudgeFinished(id: string, pts: string, pair: CutFramePair | undefined, issue: string | undefined, signal: AbortSignal) {
+      update(old => {
+        const row = old.rows.find(item => item.id === id)
+        if (row?.kind !== 'split' || signal.aborted || row.pendingNudge?.signal !== signal
+            || row.pendingNudge.pts !== pts) return old
+        let next = row.pair
+        if (pair) {
+          if (!sameSplitTarget(row.pair, pair) || pair.boundaryPts !== pts) {
+            issue = 'The adjusted boundary does not match this split.'
+          } else if (old.rows.some(item => item.id !== id && holdsBoundary(item, pair))) {
+            // Check against the current rows after decode, including any split
+            // staged while this read was pending. Neither row moves on conflict.
+            issue = 'Split at ' + pair.splitTimelineTime + ' s (native PTS ' + pair.boundaryPts
+              + ') is already staged for ' + row.clip.clipId + ' on ' + row.clip.trackId + '.'
+          } else {
+            next = pair
+          }
+        }
+        return { ...old, rows: old.rows.map(item => item === row
+          ? { ...row, pair: next, pendingNudge: undefined, issue } : item), version: old.version + 1 }
+      })
     },
   }
 }

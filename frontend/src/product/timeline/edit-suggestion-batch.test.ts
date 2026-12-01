@@ -33,6 +33,12 @@ const pair: CutFramePair = {
   after: { nativePts: '24', presentationTimestamp: '1/1', png: 'fixture' },
 }
 
+const nextPair: CutFramePair = { ...pair, boundaryPts: '25', splitTimelineTime: '97/24',
+  earlierBoundaryPts: '24', laterBoundaryPts: '26',
+  before: pair.after, after: { ...pair.after, nativePts: '25', presentationTimestamp: '25/24' } }
+
+const isSplit = (row: import('./edit-suggestion-batch').EditSuggestion) => row.kind === 'split'
+
 function setup() {
   const hook = renderHook(({ scope }) => useEditSuggestionDraft(scope), { initialProps: { scope: 'a' } })
   act(() => hook.result.current.setTransitions({ suggestions: report.suggestions.suggestions, decisions: report.report.decisions,
@@ -64,10 +70,9 @@ describe('suggestion batch review', () => {
     act(() => result.current.include(split.id, true))
     expect(result.current.version).toBeGreaterThan(first)
     const initial = batchPlan([split]).steps[0]
-    act(() => result.current.nudgeStarted(split.id, '25'))
-    const nudged = { ...pair, boundaryPts: '25', splitTimelineTime: '97/24',
-      before: pair.after, after: { ...pair.after, nativePts: '25', presentationTimestamp: '25/24' } }
-    act(() => result.current.nudgeFinished(split.id, '25', nudged))
+    const read = new AbortController()
+    act(() => result.current.nudgeStarted(split.id, '25', read.signal))
+    act(() => result.current.nudgeFinished(split.id, '25', nextPair, undefined, read.signal))
     expect(batchPlan([result.current.rows[2]]).steps[0]).toEqual({
       ...initial, parameters: { ...('parameters' in initial ? initial.parameters : {}), splitTimelineTime: '97/24' },
     })
@@ -75,6 +80,71 @@ describe('suggestion batch review', () => {
     rerender({ scope: 'a' })
     expect(result.current.rows).toEqual([])
     expect(result.current.included).toEqual([])
+  })
+
+  it('stages distinct current boundaries after a nudge without changing the reviewed row, right clip, or inclusion order', () => {
+    const { result } = setup()
+    const push = result.current.rows[1]
+    const original = result.current.rows.filter(isSplit)[0]
+    act(() => {
+      result.current.include(original.id, true)
+      result.current.include(push.id, true)
+    })
+    const read = new AbortController()
+    act(() => result.current.nudgeStarted(original.id, '25', read.signal))
+    act(() => result.current.nudgeFinished(original.id, '25', nextPair, undefined, read.signal))
+    const reviewedVersion = result.current.version
+    act(() => {
+      result.current.stageSplit(clip, pair)
+      result.current.stageSplit(clip, nextPair)
+      result.current.stageSplit(clip, pair)
+      result.current.stageSplit(clip, nextPair)
+    })
+    const [moved, restaged] = result.current.rows.filter(isSplit)
+    expect([moved.pair.boundaryPts, restaged.pair.boundaryPts]).toEqual(['25', '24'])
+    expect(moved.id).toBe(original.id)
+    expect(moved.rightClipId).toBe(original.rightClipId)
+    expect(restaged.id).not.toBe(original.id)
+    expect(restaged.rightClipId).not.toBe(original.rightClipId)
+    expect(result.current.included).toEqual([original.id, push.id])
+    expect(result.current.version).toBe(reviewedVersion)
+  })
+
+  it('keeps the original boundary reserved during a read and rejects an occupied destination at completion', () => {
+    const { result } = setup()
+    const split = result.current.rows.filter(isSplit)[0]
+    act(() => result.current.include(split.id, true))
+    const read = new AbortController()
+    act(() => result.current.nudgeStarted(split.id, '25', read.signal))
+    act(() => {
+      result.current.stageSplit(clip, pair)
+      result.current.stageSplit(clip, nextPair)
+    })
+    const before = result.current.rows.filter(isSplit)
+    act(() => result.current.nudgeFinished(split.id, '25', nextPair, undefined, read.signal))
+    const after = result.current.rows.filter(isSplit)
+    expect(after.map(row => [row.id, row.rightClipId, row.pair.boundaryPts]))
+      .toEqual(before.map(row => [row.id, row.rightClipId, row.pair.boundaryPts]))
+    expect(result.current.included).toEqual([split.id])
+    expect(after[0].issue).toMatch(/97\/24 s .*25.*already staged/)
+  })
+
+  it('does not release a verified boundary on failure or let an old response finish a repeated nudge', () => {
+    const { result } = setup()
+    const split = result.current.rows.filter(isSplit)[0]
+    const oldRead = new AbortController()
+    const currentRead = new AbortController()
+    act(() => result.current.nudgeStarted(split.id, '25', oldRead.signal))
+    act(() => result.current.nudgeStarted(split.id, '25', currentRead.signal))
+    const readingVersion = result.current.version
+    act(() => result.current.nudgeFinished(split.id, '25', nextPair, undefined, oldRead.signal))
+    expect(result.current.version).toBe(readingVersion)
+    expect(result.current.rows.filter(isSplit)[0].pair.boundaryPts).toBe('24')
+    act(() => result.current.nudgeFinished(split.id, '25', undefined, 'Frame unavailable', currentRead.signal))
+    act(() => result.current.stageSplit(clip, pair))
+    expect(result.current.rows.filter(isSplit)).toMatchObject([
+      { id: split.id, rightClipId: split.rightClipId, pair: { boundaryPts: '24' }, issue: 'Frame unavailable' },
+    ])
   })
 
   it('rejects mismatched scope, incomplete, reordered, and no-op Preview receipts', () => {
