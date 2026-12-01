@@ -30,7 +30,7 @@ final class SourceFrameDecoder {
 
     private SourceFrameDecoder() {}
 
-    record Frame(String sample, String presentationTimestamp, byte[] png) {}
+    record Frame(String sample, String presentationTimestamp, long nativePts, String timeBase, byte[] png) {}
     record Selection(int ordinal, long pts, String timeBase, String presentationTimestamp) {}
 
     static Frame decode(byte[] sourceBytes, int streamIndex, MediaTime start, MediaTime end) throws IOException {
@@ -63,7 +63,7 @@ final class SourceFrameDecoder {
                     || png[0] != (byte) 0x89 || png[1] != 'P' || png[2] != 'N' || png[3] != 'G') {
                 throw new IOException("Frame presentation timestamp or image unavailable");
             }
-            return new Frame(sample.toString(), frame.presentationTimestamp(), png);
+            return new Frame(sample.toString(), frame.presentationTimestamp(), frame.pts(), frame.timeBase(), png);
         } finally {
             Files.deleteIfExists(source);
             Files.deleteIfExists(workspace.resolve(".sandbox-tmp"));

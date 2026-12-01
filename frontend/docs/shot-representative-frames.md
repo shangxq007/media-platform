@@ -40,3 +40,27 @@ same local sandbox as source upload probing. No native process diagnostics,
 source paths or credentials are returned to the browser. A new selection,
 revision or closed editor retires the previous request, even if the editor
 subsequently returns to the same clip.
+
+## Scoped local suggestion trial
+
+The optional editor action sends only a pinned representative PNG and a
+fixed classification prompt to the workstation model. The server authenticates
+the project scope, rereads the exact revision and checks the snapshot hash,
+then resolves the verified asset digest, stream and trim. It checks the native
+PTS, time base and SHA-256 of the actual PNG against the three owner-approved
+fixture images and the visible image digest. No project, clip, source filename,
+role annotation or expected answer is included in the model request.
+
+The trial is closed by default. Setting the trial tenant and exact approved
+model digest enables it for that tenant and those same three verified images
+only. The sole outbound endpoint is loopback Ollama at 127.0.0.1:11439. Use
+`OLLAMA_NO_CLOUD=1`. The adapter accepts the pinned `qwen2.5vl:3b` model
+only and strictly validates its JSON result against the platform labels or
+INSUFFICIENT_EVIDENCE. The latter is not OTHER. Provider payloads do not leave
+the adapter. A single frame can be insufficient for roles that need context.
+
+The editor ties every response to the current revision, displayed image and
+request lifetime. Inspecting or skipping changes no draft. Accept and Correct
+make explicit changes to the local draft only. Save uses the existing label
+version, conflict resolution and exact retry rules. No Timeline edits are
+performed by the trial.

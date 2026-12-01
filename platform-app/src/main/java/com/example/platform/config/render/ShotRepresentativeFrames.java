@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.concurrent.Semaphore;
 import org.springframework.stereotype.Service;
 
@@ -33,7 +34,11 @@ public class ShotRepresentativeFrames {
         this.sourceFacts = sourceFacts;
     }
 
-    public record Frame(String requestedSampleTime, String presentationTimestamp, byte[] png) {}
+    public record Evidence(String projectId, String revisionId, String contentHash, String trackId, String clipId,
+                           String mediaAssetId, String artifactId, String sourceDigest, String streamId,
+                           String sourceStart, String sourceEnd, String requestedSampleTime,
+                           String presentationTimestamp, String nativePts, String timeBase, String pngSha256) {}
+    public record Frame(String requestedSampleTime, String presentationTimestamp, byte[] png, Evidence evidence) {}
     public enum Failure {
         SHOT_NOT_FOUND, REVISION_MISMATCH, SOURCE_UNAVAILABLE, NOT_TIMED_VIDEO, DECODE_UNAVAILABLE, BUSY
     }
@@ -74,7 +79,12 @@ public class ShotRepresentativeFrames {
             var source = contents.readProjectSourceArtifact(new ArtifactProjectScope(tenant, project), artifact);
             if (!digest.matches(source.digest())) throw new Unavailable(Failure.SOURCE_UNAVAILABLE);
             var frame = SourceFrameDecoder.decode(source.bytes(), streamIndex, clip.getTrimStart(), clip.getTrimEnd());
-            return new Frame(frame.sample(), frame.presentationTimestamp(), frame.png());
+            var evidence = new Evidence(project, revision, hash, trackId, clipId, clip.getMediaAssetId(),
+                    artifact.value(), digest.canonicalValue(), streamId, exact(clip.getTrimStart()),
+                    exact(clip.getTrimEnd()), frame.sample(), frame.presentationTimestamp(),
+                    Long.toString(frame.nativePts()), frame.timeBase(),
+                    HexFormat.of().formatHex(sha256(frame.png())));
+            return new Frame(frame.sample(), frame.presentationTimestamp(), frame.png(), evidence);
         } catch (ArtifactAccessException unavailable) {
             throw new Unavailable(Failure.SOURCE_UNAVAILABLE);
         } catch (IOException | IllegalArgumentException | ArithmeticException unavailable) {
@@ -84,10 +94,17 @@ public class ShotRepresentativeFrames {
         }
     }
 
+    private static String exact(com.example.platform.shared.time.MediaTime time) {
+        return time.ticks() + "/" + time.timeScale();
+    }
+
     private static String sha256(String value) {
+        return Base64.getEncoder().encodeToString(sha256(value.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    static byte[] sha256(byte[] bytes) {
         try {
-            return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256")
-                    .digest(value.getBytes(StandardCharsets.UTF_8)));
+            return MessageDigest.getInstance("SHA-256").digest(bytes);
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(impossible);
         }

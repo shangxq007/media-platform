@@ -1,7 +1,7 @@
 @org.springframework.modulith.ApplicationModule(
         allowedDependencies = {"audit-ports :: api",
         "marketplace :: api","media :: assets",
-            "timeline :: reviews", "timeline :: revision", "timeline :: composition", "timeline :: serialization",
+            "timeline :: reviews", "timeline :: shotlabels", "timeline :: revision", "timeline :: composition", "timeline :: serialization",
             "shared",
             "identity :: authorization",
             "observability :: context",

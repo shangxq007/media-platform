@@ -44,7 +44,7 @@
             "sandbox :: API",
             "sandbox :: Execution",
             "storage :: API",
-            "timeline :: revision"
+            "timeline :: shotlabels", "timeline :: revision"
         ,
             "typedschema :: jooq-tables"
         ,
