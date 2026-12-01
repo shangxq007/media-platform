@@ -1,5 +1,6 @@
 package com.example.platform.operation.application;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 
 /**
@@ -33,6 +34,7 @@ public record TimelineBatchCommand(
      * Definition-specific target coordinates. {@code clipId} also identifies the
      * audio input for {@code audio.*} operations (paired with {@code audioTrackId}).
      */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Target(String clipId, List<String> clipIds, String groupId,
                          String syncIdentityKey, String audioTrackId, String textElementId, String transitionId) {
         public Target(String clipId, List<String> clipIds, String groupId, String syncIdentityKey, String audioTrackId) {
