@@ -4,6 +4,7 @@ import com.example.platform.operation.application.TimelineSourcePreflight.MediaR
 import com.example.platform.operation.batch.OperationBatchRequest;
 import com.example.platform.shared.digest.CanonicalCommandFingerprint;
 import com.example.platform.shared.time.MediaTime;
+import com.example.platform.timeline.api.composition.TimelineVideoSourceInspection;
 import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
 import com.example.platform.timeline.api.shotlabels.EditorialVocabulary;
 import com.example.platform.timeline.api.shotlabels.TimelineShotLabels;
@@ -129,20 +130,55 @@ public final class EditorialTemplatePlanner {
         }
         var usable = new HashMap<String, List<BoundClip>>();
         var exclusions = new ArrayList<String>();
+        var minimum = positiveTime(template.reel().minimumFitDuration());
         for (var slot : template.slots()) {
             var eligible = new ArrayList<BoundClip>();
             for (var bound : roleToClips.getOrDefault(slot.role(), List.of())) {
                 var clip = bound.clip();
                 if (!validRange(clip)) continue;
-                var coverage = inspection.assess(tenant, project, clip, slot.mediaRequirement(), clip.getTrimStart(), clip.getTrimEnd());
+                // An unused suffix must not disqualify a candidate before target allocation.
+                var initialEnd = slot.length() == Length.KEEP_FULL ? clip.getTrimEnd()
+                        : clip.getTrimStart().add(min(minimum, savedDuration(clip)));
+                var coverage = inspection.assess(tenant, project, clip, slot.mediaRequirement(), clip.getTrimStart(), initialEnd);
                 if (coverage.issue() == null) eligible.add(bound);
-                else exclusions.add(bound.trackId() + " / " + bound.ref().clipId() + " · " + coverage.issue().reason());
+                else exclusions.add(sourceExclusion(bound, coverage));
             }
             usable.put(slot.role(), eligible);
         }
         String time = request.targetDuration() == null ? template.reel().defaultDuration() : request.targetDuration();
-        return assemble(basis, template, track, select(template.slots(), usable, choices),
-                time == null ? null : positiveTime(time), exclusions);
+        var selection = select(template.slots(), usable, choices);
+        var plan = assemble(basis, template, track, selection, time == null ? null : positiveTime(time), exclusions);
+        if (plan.shots().isEmpty()) return plan;
+        var issues = new ArrayList<>(plan.issues());
+        var failedWindows = new ArrayList<>(plan.exclusions());
+        var fitRoles = template.slots().stream().filter(slot -> slot.length() == Length.FIT_TARGET)
+                .map(Slot::role).collect(java.util.stream.Collectors.toUnmodifiableSet());
+        for (var shot : plan.shots()) {
+            if (!fitRoles.contains(shot.role())) continue;
+            var bound = selection.selected().get(shot.role());
+            var coverage = inspection.assess(tenant, project, bound.clip(), shot.mediaRequirement(),
+                    MediaTime.parse(shot.sourceIn()), MediaTime.parse(shot.sourceOut()));
+            if (coverage.issue() != null) {
+                var detail = sourceExclusion(bound, coverage);
+                issues.add(detail);
+                failedWindows.add(detail);
+            }
+        }
+        if (failedWindows.size() == plan.exclusions().size()) return plan;
+        // Keep the allocated windows available for review even when no edit can be offered.
+        return new Plan(plan.basis(), plan.roles(), plan.shots(), plan.cuts(), plan.targetDuration(), plan.duration(),
+                plan.shortfall(), List.of(), List.copyOf(issues), List.copyOf(failedWindows));
+    }
+
+    private static String sourceExclusion(BoundClip bound, TimelineVideoSourceInspection.VideoUse coverage) {
+        var issue = coverage.issue();
+        var stream = switch (issue.streamKind()) {
+            case "VIDEO" -> coverage.videoStreamId();
+            case "AUDIO" -> coverage.audioStreamId();
+            default -> null;
+        };
+        return bound.trackId() + " / " + bound.ref().clipId()
+                + (stream == null ? "" : " · " + stream) + " · " + issue.reason();
     }
 
     static Plan assemble(Basis basis, Definition template, TimelineTrack track, Selection selection,

@@ -125,3 +125,15 @@ Preview digest and remain readable in the revision's operation provenance. The c
 do not attest that PNGs were viewed or independently re-decode the media.
 Images remain media evidence, not command provenance or canonical
 Timeline content.
+
+### Source coverage for fitted shots
+
+`KEEP_FULL` requires coverage across the saved source interval.
+`FIT_TARGET` checks the minimum retained prefix when evaluating candidates
+and checks the exact allocated source interval before offering operations.
+A gap confined to an unused suffix does not disqualify the shot. If the
+allocated interval still crosses a required-stream gap, the plan retains
+the proposed windows for diagnosis and returns no operations. The planner
+does not shorten the chosen target to dodge the gap or disable a requested
+audio route. Independent edit validation and render binding still enforce
+their own actual source windows.
