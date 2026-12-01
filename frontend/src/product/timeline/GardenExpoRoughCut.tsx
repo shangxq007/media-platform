@@ -106,7 +106,8 @@ export function GardenExpoRoughCut({ pin, ...edit }: ConfirmedEditProps & { pin:
         {plan.unresolved.map(issue => <p key={issue} role="alert">{issue}</p>)}
         <ul aria-label="Eligible shots">
           {plan.roles.map(role => <li key={role.label}>
-            <label>Choose {role.label} shot <select value={role.selectedClipId ?? ''} disabled={pending || !role.candidates.length}
+            <label>Choose {role.label} shot <select className="ff-input" aria-label={'Choose ' + role.label + ' shot'}
+              value={role.selectedClipId ?? ''} disabled={pending || !role.candidates.length}
               onChange={event => void run({ ...choices, [role.label]: event.target.value })}>
               {!role.selectedClipId && <option value="" disabled>Choose an eligible shot</option>}
               {role.candidates.map(source => <option key={source.clipId} value={source.clipId}>
