@@ -59,6 +59,8 @@ REQUIRED_GOVERNED_RUNTIME_SOURCE_COUNT = 116
 # every semantic/negative-control law remain enforced; no blanket hash exemption.
 # EP03: published-port extraction keeps the existing H7 implementation and extends
 # exact source protection to the moved command/result contracts. Zero laws remain unchanged.
+# N67-F1: the same writer and command contract now pin and serialize first Apply
+# against the saved shot-label version. Exact hashes and boundary laws still apply.
 GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactPinService.java": "34f5b57c43c1c8710adaf01c1166d491ec5b7e31172cda555cf4fde438e1d348",
     "identity-access-module/src/main/java/com/example/platform/identity/api/authorization/AuthorizationDecisionPort.java": "410bab27d6eada22316af5e9bf60b357db2f4adebb56c74c8687c995d822cc48",
@@ -114,7 +116,7 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "timeline-module/src/main/java/com/example/platform/timeline/api/composition/TimelineValidation.java": "6c92cf87a9c49979cc96a25d967372de10fae9b98fee5d1538059e20c355c704",
     "timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineMutationContext.java": "857dfaeb1cabe05700fddd04007a7d60b3b0c05dec3112de7ed13bf2dc60b4f2",
     "timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineRevisionCommandConflictException.java": "154e50f8c772ae3fdb11851035b4d520710819e8b12d92974302c127ddb90ae5",
-    "timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineRevisionCommands.java": "4f9acf9e7af9fb093bfe87feed33834adbfc7daddf7711a843a078de51d28c7b",
+    "timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineRevisionCommands.java": "a957853709fca4b75b07f4e524060534db04d4ca832100e45ff528a8e24e46a0",
     "timeline-module/src/main/java/com/example/platform/timeline/api/revision/RevisionProvenance.java": "6fa96fefb96c8242f23e2d11e631106b3b25544b546b6c7a5f6c4e06c94b42c2",
     "timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineSnapshotQueries.java": "800a0e3a92d9b5d251616e26cae35bbb44683fda6e663164c1e618872dd4c953",
     "timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineSnapshotView.java": "befa0d4fb1ff0d98ac64bfa1fa65d9de73f11be4d41784fb420a26670b0289f7",
@@ -129,7 +131,7 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionPersistencePort.java": "c59c4ba1bd607903ca8b8328789e3fc11f460f11c6638a3cc7e148bca78bc8f9",
     "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionRefHeadUpdateAdapter.java": "6aaac36d7e5dbc73100d04c1ab6c6b8adceeb9c1c801cedcd1f440f6db54ea9b",
     "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionRefMutation.java": "0b587f2305ae4fcce1cee5305a311433582a652c528c9023fd3278b198a54559",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionSaveService.java": "f5cc715df0bb497a3e41738f760690a4c262e81d510af12d07709727c7b47f41",
+    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionSaveService.java": "862d0153b407ca1c4c32ef4d3a974258e06697ae78c62527ea2be0c2cf503790",
     "timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClip.java": "1da08c90ad4bf7d6107f001c8ae4cdeadae7597c55f1d8685d56db8dbf3ccc71",
     "timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClipId.java": "fbbe75799ec35aedd0fa7c98024185bb7b49a76dee73ee1b16f6711b90a7dd1a",
     "timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineContentDigester.java": "7410cacc54ef86b99f1ff3d2691f2ac4a1eb593f64e5f3ebbfc1864462eb4324",

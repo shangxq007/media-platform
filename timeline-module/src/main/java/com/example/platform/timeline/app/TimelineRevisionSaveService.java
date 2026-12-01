@@ -4,6 +4,7 @@ import com.example.platform.timeline.api.revision.TimelineSnapshotView;
 import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
 import com.example.platform.timeline.api.composition.TimelineCanonicalRejectionException;
 import com.example.platform.timeline.api.revision.TimelineRevisionCommandConflictException;
+import com.example.platform.timeline.api.revision.TimelineShotLabelVersionConflictException;
 import com.example.platform.timeline.api.revision.TimelineMutationContext;
 
 import com.example.platform.timeline.adapter.TimelineSnapshotService;
@@ -15,6 +16,7 @@ import com.example.platform.shared.authorization.AuthorizationRequest;
 import com.example.platform.shared.authorization.AuthorizationResourceType;
 import com.example.platform.timeline.canonical.TimelineContentDigester;
 import com.example.platform.timeline.canonical.TimelineDocument;
+import com.example.platform.timeline.infrastructure.shotlabels.ShotLabelVersions;
 import com.example.platform.timeline.canonicalmodel.TimelineCandidate;
 import com.example.platform.timeline.canonicalmodel.TimelineCanonicalNormalizer;
 import com.example.platform.timeline.canonicalmodel.TimelineCanonicalValidator;
@@ -24,8 +26,6 @@ import com.example.platform.timeline.version.TimelineConflictException;
 import com.example.platform.timeline.version.TimelineRevision;
 import java.util.Objects;
 import org.jooq.DSLContext;
-import com.example.platform.timeline.api.revision.TimelineShotLabelVersionConflictException;
-import com.example.platform.timeline.infrastructure.shotlabels.ShotLabelVersions;
 import org.jooq.impl.DSL;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,7 +50,8 @@ import static com.example.platform.typedschema.jooq.generated.timeline.tables.Ti
  *
  * <p>Frozen transactional order (PTADTF-C contract-p-snapshot-transaction-contract):
  * canonical acceptance (gate, first statement) -> digest/reference validation ->
- * optional durable command claim -> shared project-counter allocation -> snapshot payload ->
+ * optional durable command claim/replay -> guarded first-Apply label check ->
+ * shared project-counter allocation -> snapshot payload ->
  * revision/context/pins/parent edge -> canonical ref CAS -> optional command completion.</p>
  */
 @Service
