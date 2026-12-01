@@ -495,9 +495,10 @@ export function NleWorkspace({
     mounted.current && requestGeneration.current[kind] === generation
   )
 
-  const loadHead = async (reason: 'NAVIGATION' | 'ORDINARY' | 'RESTORE_READBACK' | 'CLIP_READBACK' | 'TRIM_HISTORY_READBACK' | 'PASTE_READBACK' | 'RANGE_READBACK' | 'MULTI_MOVE_READBACK' = 'ORDINARY') => {
+  const loadHead = async (reason: 'NAVIGATION' | 'ORDINARY' | 'RESTORE_READBACK' | 'CLIP_READBACK' | 'DETECTED_SPLIT_READBACK' | 'TRIM_HISTORY_READBACK' | 'PASTE_READBACK' | 'RANGE_READBACK' | 'MULTI_MOVE_READBACK' = 'ORDINARY') => {
     const ownReadback = (issuedCommand.current === 'restore' && reason === 'RESTORE_READBACK')
       || (issuedCommand.current === 'trim' && reason === 'CLIP_READBACK')
+      || (issuedCommand.current === 'detected split' && reason === 'DETECTED_SPLIT_READBACK')
       || (issuedCommand.current === 'trim-history' && reason === 'TRIM_HISTORY_READBACK')
       || ((issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'photo placement' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover') && reason === 'RANGE_READBACK')
       || (issuedCommand.current === 'paste' && reason === 'PASTE_READBACK')
@@ -1017,7 +1018,7 @@ export function NleWorkspace({
                     key={JSON.stringify([cutScope, editingHead.revisionId, editingHead.contentHash, clip.trackId, clip.clipId])}
                     head={editingHead} tenant={project.tenantId} clip={clip}
                     disabled={disabled || !!photoDraft || !!picturePlan} access={commandAccess('detected split')}
-                    readback={() => loadHead('CLIP_READBACK')}
+                    readback={() => loadHead('DETECTED_SPLIT_READBACK')}
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'split')} />}
                   {isStill && clip && <StillPhotoFraming key={JSON.stringify([cutScope, clip.clipId])}
                     head={editingHead} tenant={project.tenantId} clip={clip} aspect={aspectRatio} fps={editingFps}
