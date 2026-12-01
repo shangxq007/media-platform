@@ -4,13 +4,10 @@ import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.api.shotlabels.TimelineShotLabels;
 import com.example.platform.timeline.api.shotlabels.TimelineShotLabels.Label;
 import com.example.platform.timeline.canonical.TimelineClip;
-import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.timeline.canonical.TimelineTrack;
 import com.example.platform.timeline.canonical.TrackType;
-import com.example.platform.audio.domain.mix.AudioMix;
 import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
 import com.example.platform.timeline.semantics.effect.EffectSemanticSnapshotAuthority;
-import com.example.platform.timeline.semantics.effect.VideoTransform;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -77,13 +74,13 @@ public final class GardenExpoRoughCutPlanner {
         }
         var occupied = timeline.getTracks().stream().filter(track -> !track.clips().isEmpty()).toList();
         var base = revisions.findById(tenant, revision);
-        if (occupied.size() != 1 || occupied.getFirst().type() != TrackType.VIDEO || !isSourceReel(timeline)
+        if (occupied.size() != 1 || occupied.getFirst().type() != TrackType.VIDEO || !RoughCutSourceReel.isPlain(timeline)
                 || !emptyEffectDigest.equals(base.semanticContext().effectReference().contentDigest())) {
             return empty(basis, constraints, frames, "This planner assembles a single video source reel. "
                     + "Existing audio lanes or routes, transitions, subtitles, relationships, effects and automation are not replaced.");
         }
         TimelineTrack track = occupied.getFirst();
-        if (track.clips().size() > 195) {
+        if (track.clips().size() > RoughCutSourceReel.MAX_CLIPS) {
             return empty(basis, constraints, frames, "Source reel is too large for one atomic edit. Use a smaller reel.");
         }
         var eligible = new ArrayList<Source>();
@@ -98,14 +95,6 @@ public final class GardenExpoRoughCutPlanner {
         }
         return assemble(basis, constraints, frames, eligible, choices,
                 track.clips().stream().map(clip -> clip.getClipId().value()).toList(), exclusions);
-    }
-
-    private static boolean isSourceReel(TimelineDocument document) {
-        return AudioMix.EMPTY.equals(document.getAudioMix()) && document.getTransitions().isEmpty()
-                && document.getTextElements().isEmpty() && document.getSemanticRelationships().isEmpty()
-                && document.getAutomations().isEmpty()
-                && document.getTracks().stream().flatMap(track -> track.clips().stream())
-                        .allMatch(clip -> clip.getEffects().isEmpty() && VideoTransform.IDENTITY.equals(clip.getTransform()));
     }
 
     private static TimelineSourcePreflight.MediaRequirement requirement(Label role) {
