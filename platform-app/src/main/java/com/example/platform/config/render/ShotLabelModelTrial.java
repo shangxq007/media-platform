@@ -81,9 +81,15 @@ public final class ShotLabelModelTrial {
         try {
             verifyModel(getTags(), digest);
             byte[] payload = JSON.writeValueAsBytes(request(frame.png()));
-            var response = call(HttpRequest.newBuilder(LOOPBACK.resolve("/api/generate"))
+            String body = call(HttpRequest.newBuilder(LOOPBACK.resolve("/api/generate"))
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofByteArray(payload)));
+            JsonNode response;
+            try {
+                response = JSON.readTree(body);
+            } catch (IOException malformed) {
+                throw new Rejected(Failure.INVALID_MODEL_OUTPUT);
+            }
             if (!MODEL.equals(response.path("model").asText()) || !response.path("done").asBoolean()
                     || !response.path("response").isTextual()) {
                 throw new Rejected(Failure.INVALID_MODEL_OUTPUT);
@@ -113,7 +119,7 @@ public final class ShotLabelModelTrial {
     }
 
     private JsonNode getTags() throws IOException, InterruptedException {
-        return call(HttpRequest.newBuilder(LOOPBACK.resolve("/api/tags")).GET());
+        return JSON.readTree(call(HttpRequest.newBuilder(LOOPBACK.resolve("/api/tags")).GET()));
     }
 
     static void verifyModel(JsonNode tags, String expected) {
@@ -125,10 +131,10 @@ public final class ShotLabelModelTrial {
         throw new Rejected(Failure.MODEL_UNAVAILABLE);
     }
 
-    private JsonNode call(HttpRequest.Builder request) throws IOException, InterruptedException {
+    private String call(HttpRequest.Builder request) throws IOException, InterruptedException {
         var response = http.send(request.timeout(REQUEST_TIMEOUT).build(), HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() != 200 || response.body().length() > 100_000) throw new IOException("Local model request failed");
-        return JSON.readTree(response.body());
+        return response.body();
     }
 
     static Map<String, Object> request(byte[] png) {

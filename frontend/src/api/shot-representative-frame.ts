@@ -78,5 +78,6 @@ const modelFailures = new Map([
 
 export function shotModelFailure(error: unknown): string {
   const response = (error as { response?: { data?: { code?: string } } } | null)?.response
-  return modelFailures.get(response?.data?.code ?? '') ?? 'Could not read a valid suggestion for this frame.'
+  const code = response?.data?.code ?? ''
+  return modelFailures.get(code) ?? failures.get(code) ?? 'Could not read a valid suggestion for this frame.'
 }
