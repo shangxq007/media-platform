@@ -21,11 +21,17 @@ public record OperationBatchRequest(
         String expectedHeadRevisionId,
         List<OperationRequest> operations,
         String message,
-        Integer expectedShotLabelVersion) {
+        Integer expectedShotLabelVersion,
+        List<ProposalBasis> proposalBasis) {
 
     public OperationBatchRequest(String batchId, VersionedAggregateRef target, String expectedHeadRevisionId,
                                  List<OperationRequest> operations, String message) {
         this(batchId, target, expectedHeadRevisionId, operations, message, null);
+    }
+
+    public OperationBatchRequest(String batchId, VersionedAggregateRef target, String expectedHeadRevisionId,
+                                 List<OperationRequest> operations, String message, Integer expectedShotLabelVersion) {
+        this(batchId, target, expectedHeadRevisionId, operations, message, expectedShotLabelVersion, List.of());
     }
 
     public static final int MAX_STEPS = 200;
@@ -58,6 +64,24 @@ public record OperationBatchRequest(
         }
         if (expectedShotLabelVersion != null && expectedShotLabelVersion < 1) {
             throw new IllegalArgumentException("expectedShotLabelVersion must be a positive saved version");
+        }
+        proposalBasis = proposalBasis == null ? List.of() : List.copyOf(proposalBasis);
+        int prior = -1;
+        boolean savedBasis = false;
+        for (ProposalBasis basis : proposalBasis) {
+            if (basis.stepIndex() <= prior || basis.stepIndex() >= operations.size()) {
+                throw new IllegalArgumentException("Proposal basis must address distinct operations in batch order");
+            }
+            prior = basis.stepIndex();
+            if (basis.savedLabelVersion() != null) {
+                savedBasis = true;
+                if (!basis.savedLabelVersion().equals(expectedShotLabelVersion)) {
+                    throw new IllegalArgumentException("Proposal basis and saved-label guard must agree");
+                }
+            }
+        }
+        if (!proposalBasis.isEmpty() && !savedBasis && expectedShotLabelVersion != null) {
+            throw new IllegalArgumentException("The saved-label guard must refer to a reviewed proposal");
         }
         String baseHash = operations.get(0).baseContentHash();
         for (int index = 0; index < operations.size(); index++) {

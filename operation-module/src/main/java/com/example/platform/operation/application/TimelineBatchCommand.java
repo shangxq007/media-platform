@@ -1,6 +1,7 @@
 package com.example.platform.operation.application;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.example.platform.operation.batch.ProposalBasis;
 import java.util.List;
 
 /**
@@ -15,7 +16,8 @@ public record TimelineBatchCommand(
         String message,
         List<TimelineOperationStep> operations,
         String refId,
-        Integer expectedShotLabelVersion) {
+        Integer expectedShotLabelVersion,
+        List<ProposalBasis> proposalBasis) {
 
     public TimelineBatchCommand(String batchId, String baseRevisionId, String baseContentHash, String message,
                                 List<TimelineOperationStep> operations, String refId) {
@@ -25,6 +27,11 @@ public record TimelineBatchCommand(
     public TimelineBatchCommand(String batchId, String baseRevisionId, String baseContentHash, String message,
                                 List<TimelineOperationStep> operations) {
         this(batchId, baseRevisionId, baseContentHash, message, operations, null);
+    }
+
+    public TimelineBatchCommand(String batchId, String baseRevisionId, String baseContentHash, String message,
+                                List<TimelineOperationStep> operations, String refId, Integer expectedShotLabelVersion) {
+        this(batchId, baseRevisionId, baseContentHash, message, operations, refId, expectedShotLabelVersion, null);
     }
 
     /** SHA-256 represented in canonical padded Base64 by TimelineContentDigester. */

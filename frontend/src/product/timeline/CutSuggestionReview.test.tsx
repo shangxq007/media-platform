@@ -187,7 +187,7 @@ it('keeps the inspected evidence and Locate on the same pinned suggestion across
   fireEvent.click(button('Locate cut'))
   expect(onLocate).toHaveBeenLastCalledWith(expect.objectContaining({
     ...pin, id: 'cut/video/garden/inset', trackId: track, outgoingClipId: 'garden', incomingClipId: 'inset', cutTime: '2/1',
-  }))
+  }), expect.objectContaining({ source: 'GENERATED', labelOrigin: 'SAVED', savedLabelVersion: 1 }))
 
   chooseSuggestion('cut/video/interview/garden')
   expect(evidencePanel().getByText('1/1 s')).toBeTruthy()
@@ -212,7 +212,8 @@ it('clears prior evidence for a standalone packet even when the imported suggest
   chooseSuggestion('cut/video/garden/inset')
   expect(screen.queryByRole('region', { name: 'Cut decision evidence' })).toBeNull()
   fireEvent.click(button('Locate cut'))
-  expect(onLocate).toHaveBeenLastCalledWith(suggestions.suggestions[1])
+  expect(onLocate).toHaveBeenLastCalledWith(suggestions.suggestions[1],
+    expect.objectContaining({ source: 'IMPORTED_PACKET', labelOrigin: 'UNKNOWN', observation: JSON.stringify(suggestions) }))
 })
 
 

@@ -4,6 +4,9 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.example.platform.operation.batch.BatchStepDescriptor;
 import com.example.platform.operation.batch.OperationBatchPlan;
+import com.example.platform.operation.batch.ProposalBasis;
+import java.util.ArrayList;
+import java.util.List;
 import com.example.platform.timeline.api.revision.RevisionProvenance;
 import java.util.Optional;
 
@@ -19,6 +22,7 @@ public final class BatchCommitProvenance {
 
     public static final String FORMAT_VERSION = "operation-batch-provenance-v1";
     private static final String RESTORE_FORMAT = "operation-batch-provenance-v3";
+    private static final String PROPOSAL_FORMAT = "operation-batch-provenance-v4";
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private BatchCommitProvenance() {
@@ -30,11 +34,16 @@ public final class BatchCommitProvenance {
 
     public static RevisionProvenance of(OperationBatchPlan<?> plan, String message,
             java.util.List<com.example.platform.operation.operation.OperationRequest> operations) {
+        return of(plan, message, operations, List.of());
+    }
+
+    public static RevisionProvenance of(OperationBatchPlan<?> plan, String message,
+            java.util.List<com.example.platform.operation.operation.OperationRequest> operations, List<ProposalBasis> basis) {
         boolean hasInputs = operations.stream().anyMatch(op -> op.parameters() instanceof
                 com.example.platform.operation.operation.OperationParameters.CompositionAspectParameters aspect && aspect.input() != null);
         boolean restoring = operations.stream().anyMatch(op -> op.parameters() instanceof
                 com.example.platform.operation.operation.OperationParameters.RestoreRevisionParameters);
-        String version = restoring ? RESTORE_FORMAT : hasInputs ? "operation-batch-provenance-v2" : FORMAT_VERSION;
+        String version = !basis.isEmpty() ? PROPOSAL_FORMAT : restoring ? RESTORE_FORMAT : hasInputs ? "operation-batch-provenance-v2" : FORMAT_VERSION;
         StringBuilder json = new StringBuilder(256 + plan.steps().size() * 220);
         json.append('{');
         field(json, "formatVersion", version).append(',');
@@ -55,6 +64,7 @@ public final class BatchCommitProvenance {
             field(json, "sourceRevisionId", restore.sourceRevisionId());
         }
         json.append(",\"steps\":[");
+        int basisOffset = 0;
         for (int index = 0; index < plan.steps().size(); index++) {
             BatchStepDescriptor step = plan.steps().get(index);
             if (index > 0) {
@@ -78,11 +88,48 @@ public final class BatchCommitProvenance {
                 field(json, "streamId", aspect.input().streamId()).append(',');
                 field(json, "displayAspect", aspect.aspectRatio().toString()).append("},");
             }
+            if (basisOffset < basis.size() && basis.get(basisOffset).stepIndex() == index) {
+                json.append("\"proposalBasis\":").append(JSON.valueToTree(basis.get(basisOffset++)).toString()).append(',');
+            }
             field(json, "candidateHash", step.candidateHash());
             json.append('}');
         }
         json.append("]}");
         return new RevisionProvenance(version, message, json.toString());
+    }
+
+    public record Trace(String formatVersion, String batchId, String batchDigest, String baseRevisionId,
+                        String finalCandidateHash, List<TraceStep> steps) {}
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public record TraceStep(int index, String definitionId, String version, ProposalBasis proposalBasis) {}
+
+    /** Expose only the typed proposal receipt. Legacy history keeps its existing response shape. */
+    public static Optional<Trace> proposalTrace(String json) {
+        if (json == null || json.length() > RevisionProvenance.MAX_SUMMARY_LENGTH) return Optional.empty();
+        try {
+            var root = JSON.readTree(json);
+            if (root == null || !PROPOSAL_FORMAT.equals(root.path("formatVersion").textValue())) return Optional.empty();
+            var steps = root.path("steps");
+            if (!steps.isArray() || steps.isEmpty() || steps.size() > com.example.platform.operation.batch.OperationBatchRequest.MAX_STEPS) {
+                return Optional.empty();
+            }
+            var trace = new ArrayList<TraceStep>();
+            for (var step : steps) {
+                int index = step.path("index").asInt(-1);
+                String definition = step.path("definitionId").textValue();
+                String version = step.path("version").textValue();
+                var basis = step.has("proposalBasis") ? JSON.treeToValue(step.get("proposalBasis"), ProposalBasis.class) : null;
+                if (index != trace.size() || definition == null || version == null || basis != null && basis.stepIndex() != index) {
+                    return Optional.empty();
+                }
+                trace.add(new TraceStep(index, definition, version, basis));
+            }
+            return Optional.of(new Trace(PROPOSAL_FORMAT, root.path("batchId").textValue(), root.path("batchDigest").textValue(),
+                    root.path("baseRevisionId").textValue(), root.path("finalCandidateHash").textValue(), List.copyOf(trace)));
+        } catch (JsonProcessingException | IllegalArgumentException malformed) {
+            return Optional.empty();
+        }
     }
 
     record CommittedStep(String batchId, String batchDigest, String baseRevisionId, String finalCandidateHash,

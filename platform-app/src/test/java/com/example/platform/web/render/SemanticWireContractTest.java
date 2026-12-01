@@ -60,6 +60,28 @@ class SemanticWireContractTest {
         }
     }
 
+    @Test void proposalEvidenceIsTypedAndIndexedAndCannotDisagreeWithItsSavedLabelGuard() throws Exception {
+        var json = JSON.createObjectNode().put("batchId", "batch").put("baseRevisionId", "r1")
+                .put("baseContentHash", "A".repeat(43) + "=").put("expectedShotLabelVersion", 1);
+        json.putArray("operations").addObject().put("definitionId", "timeline.text.remove")
+                .putObject("target").put("textElementId", "title");
+        var basis = json.putArray("proposalBasis").addObject().put("stepIndex", 0)
+                .put("source", "GENERATED").put("labelOrigin", "SAVED").put("savedLabelVersion", 1);
+        basis.putObject("policy").put("id", "versioned-policy").put("version", 2).put("digest", "a".repeat(64));
+        var mapper = new TimelineBatchCommandMapper();
+        assertEquals(1, mapper.toBatchRequest("tenant", "project", TimelineBatchOperationController.decode(json.toString()))
+                .proposalBasis().getFirst().savedLabelVersion());
+        for (String index : List.of("null", "-1", "1", "\"0\"", "0.0")) {
+            basis.set("stepIndex", JSON.readTree(index));
+            assertThrows(IllegalArgumentException.class, () ->
+                    mapper.toBatchRequest("tenant", "project", TimelineBatchOperationController.decode(json.toString())), index);
+        }
+        basis.put("stepIndex", 0);
+        json.remove("expectedShotLabelVersion");
+        assertThrows(IllegalArgumentException.class, () ->
+                mapper.toBatchRequest("tenant", "project", TimelineBatchOperationController.decode(json.toString())));
+    }
+
     @Test void actualDecoderRejectsInvalidWireVariantsBeforePlanning() throws Exception {
         var batch = Map.of("batchId", "sample", "baseRevisionId", "r1", "baseContentHash", "A".repeat(43) + "=");
         var target = Map.of("textElementId", "title");

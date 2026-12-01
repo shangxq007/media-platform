@@ -916,14 +916,14 @@ export function NleWorkspace({
             onReloadSnapshot={() => historyRevision ? setProjectionReload(previous => previous + 1) : void loadHead()}
             onClear={() => setLocatedSuggestion(null)}
             onBatchCuts={!historyRevision && defaultBranch ? suggestionBatch.setTransitions : undefined}
-            onLocate={suggestion => {
+            onLocate={(suggestion, basis) => {
               setLocatedSuggestion(null)
               if (!editingHead || !project.tenantId || !verifiedSuggestionProjection) throw new Error('Load a verified saved revision first.')
               const target = locateCutSuggestion(suggestion, editingHead, project.tenantId, videoCuts, transitions)
               if (!selectVideoCut(target.cutKey)) throw new Error('The cut selection is currently locked.')
               setDurationChoice(null)
               setLocatedSuggestion({ scope: cutScope, projection: verifiedSuggestionProjection.identity,
-                target: { ...target, visit: ++suggestionVisit.current } })
+                target: { ...target, basis, visit: ++suggestionVisit.current } })
               requestAnimationFrame(() => document.getElementById(cutInspectorId)?.scrollIntoView?.({ block: 'nearest' }))
             }} />}
           {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <RoughCutSourcePreflight

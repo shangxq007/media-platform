@@ -4382,6 +4382,102 @@
       },
       "type" : "array"
     },
+    "proposalBasis" : {
+      "items" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "labelOrigin" : {
+            "enum" : [
+              "SAVED",
+              "DRAFT",
+              "IMPORTED",
+              "EXPLICIT",
+              "UNKNOWN"
+            ],
+            "type" : "string"
+          },
+          "observationDigest" : {
+            "pattern" : "^[0-9a-f]{64}$",
+            "type" : "string"
+          },
+          "policy" : {
+            "additionalProperties" : false,
+            "properties" : {
+              "digest" : {
+                "pattern" : "^[0-9a-f]{64}$",
+                "type" : "string"
+              },
+              "id" : {
+                "pattern" : "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$",
+                "type" : "string"
+              },
+              "version" : {
+                "maximum" : 2147483647,
+                "minimum" : 1,
+                "type" : "integer"
+              }
+            },
+            "required" : [
+              "digest",
+              "id",
+              "version"
+            ],
+            "type" : "object"
+          },
+          "savedLabelVersion" : {
+            "maximum" : 2147483647,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "source" : {
+            "enum" : [
+              "GENERATED",
+              "TEMPLATE",
+              "IMPORTED_PACKET"
+            ],
+            "type" : "string"
+          },
+          "stepIndex" : {
+            "maximum" : 199,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "template" : {
+            "additionalProperties" : false,
+            "properties" : {
+              "digest" : {
+                "pattern" : "^[0-9a-f]{64}$",
+                "type" : "string"
+              },
+              "id" : {
+                "pattern" : "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$",
+                "type" : "string"
+              },
+              "version" : {
+                "maximum" : 2147483647,
+                "minimum" : 1,
+                "type" : "integer"
+              }
+            },
+            "required" : [
+              "digest",
+              "id",
+              "version"
+            ],
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "labelOrigin",
+          "source",
+          "stepIndex"
+        ],
+        "type" : "object"
+      },
+      "maxItems" : 200,
+      "minItems" : 1,
+      "type" : "array"
+    },
     "refId" : {
       "pattern" : "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
       "type" : "string"

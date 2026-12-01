@@ -7,6 +7,7 @@ import type { CutSuggestion } from './cut-suggestions'
 import type { DecisionLabelInput } from './CutDecisionEvidence'
 import type { ProjectedClip, TimelineProjection } from './timeline-projection'
 import { planVideoTransitionBatch, type TransitionCutBinding, type VideoTransitionRecipe } from './transition-paste-plan'
+import type { ProposalBasis, StepProposalBasis } from './proposal-basis'
 import { splitDraft } from './split-suggestion'
 
 export interface GeneratedBatchCuts {
@@ -14,6 +15,7 @@ export interface GeneratedBatchCuts {
   decisions: readonly CutDecision[]
   timeline: TimelineProjection
   labelInput: DecisionLabelInput
+  basis: ProposalBasis
 }
 
 interface TransitionRow {
@@ -23,6 +25,7 @@ interface TransitionRow {
   decision: CutDecision
   timeline: TimelineProjection
   labelInput: DecisionLabelInput
+  basis: ProposalBasis
   steps: readonly SemanticStep[]
   issue?: string
 }
@@ -31,7 +34,7 @@ export interface StagedCutProposal extends TransitionCutBinding {
   transition: VideoTransitionRecipe
   reason: string
   evidenceSource: string
-  savedLabelVersion: number | null
+  basis: ProposalBasis
   step: SemanticStep
 }
 
@@ -86,7 +89,7 @@ function prepareTransitions(report: GeneratedBatchCuts | null): TransitionRow[] 
       steps = planVideoTransitionBatch(report.timeline.tracks, report.timeline.transitions,
         suggestion.transition, [suggestion], () => crypto.randomUUID())
     } catch (error) { issue = error instanceof Error ? error.message : 'This transition could not be bound.' }
-    return [{ id, kind: 'transition', suggestion, decision, timeline: report.timeline, labelInput: report.labelInput, steps, issue }]
+    return [{ id, kind: 'transition', suggestion, decision, timeline: report.timeline, labelInput: report.labelInput, basis: report.basis, steps, issue }]
   }) ?? []
 }
 
@@ -208,8 +211,9 @@ export function batchConflicts(rows: readonly EditSuggestion[]) {
 
 export function savedLabelVersions(rows: readonly EditSuggestion[]) {
   return new Set(rows.flatMap(row => {
-    if (row.kind === 'proposed-cut' && row.proposal.savedLabelVersion !== null) return [row.proposal.savedLabelVersion]
-    if (row.kind === 'transition' && row.labelInput.kind === 'saved') return [row.labelInput.version]
+    const version = row.kind === 'proposed-cut' ? row.proposal.basis.savedLabelVersion
+      : row.kind === 'transition' ? row.basis.savedLabelVersion : undefined
+    if (version !== undefined) return [version]
     return []
   }))
 }
@@ -217,6 +221,7 @@ export function savedLabelVersions(rows: readonly EditSuggestion[]) {
 export function batchPlan(rows: readonly EditSuggestion[]) {
   const steps: SemanticStep[] = []
   const owners: EditSuggestion[] = []
+  const proposalBasis: StepProposalBasis[] = []
   const ranges: string[] = []
   for (const row of rows) {
     if (row.kind === 'split') {
@@ -230,6 +235,7 @@ export function batchPlan(rows: readonly EditSuggestion[]) {
         'direction' in recipe && 'direction ' + recipe.direction,
         'curve' in recipe && 'curve ' + recipe.curve].filter(Boolean).join(' · ')
       for (const step of row.kind === 'transition' ? row.steps : [row.proposal.step]) {
+        proposalBasis.push({ ...(row.kind === 'transition' ? row.basis : row.proposal.basis), stepIndex: steps.length })
         steps.push(step)
         owners.push(row)
         const identity = 'parameters' in step && step.parameters && 'transitionId' in step.parameters
@@ -239,7 +245,7 @@ export function batchPlan(rows: readonly EditSuggestion[]) {
       }
     }
   }
-  return { steps, owners, ranges }
+  return { steps, owners, ranges, proposalBasis }
 }
 
 export function incompletePreview(body: SemanticBatch, result: SemanticBatchPreview, owners: readonly EditSuggestion[]) {

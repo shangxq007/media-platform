@@ -15,6 +15,8 @@ import com.example.platform.operation.batch.BatchErrorCode;
 import com.example.platform.operation.batch.BatchException;
 import com.example.platform.operation.batch.OperationBatchContext;
 import com.example.platform.operation.batch.OperationBatchRequest;
+import com.example.platform.operation.batch.ProposalBasis;
+import com.example.platform.operation.application.BatchCommitProvenance;
 import com.example.platform.operation.batch.VersionedAggregateRef;
 import com.example.platform.operation.operation.OperationDefinition;
 import com.example.platform.operation.operation.OperationParameters;
@@ -733,6 +735,51 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         var changed = labelGuardedBatch(base, request.batchId(), 2);
         assertEquals(BatchErrorCode.COMMAND_ID_CONFLICT, assertThrows(BatchException.class,
                 () -> submit(changed, previewDigest(changed))).code());
+    }
+
+    @Test
+    void reviewedStepBasisBindsTheDigestAndSurvivesReplayWithoutEnteringTheSnapshot() {
+        var base = saveRevision(twoClipDocument());
+        saveLabel(base, 0, "INTERVIEW");
+        var legacy = labelGuardedBatch(base, "reviewed-proposal", 1);
+        var policy = new ProposalBasis.VersionedReference("versioned-policy", 4, "a".repeat(64));
+        var evidence = new ProposalBasis(1, ProposalBasis.Source.GENERATED, ProposalBasis.LabelOrigin.SAVED,
+                1, null, null, policy);
+        var request = new OperationBatchRequest(legacy.batchId(), legacy.target(), legacy.baseRevisionId(), legacy.operations(),
+                null, 1, List.of(evidence));
+        String digest = previewDigest(request);
+        assertNotEquals(digest, previewDigest(legacy));
+        var changed = new OperationBatchRequest(legacy.batchId(), legacy.target(), legacy.baseRevisionId(), legacy.operations(),
+                null, 1, List.of(new ProposalBasis(0, evidence.source(), evidence.labelOrigin(), 1, null, null, policy)));
+        for (var different : List.of(legacy, changed, labelGuardedBatch(base, legacy.batchId(), null))) {
+            assertEquals(BatchErrorCode.PLAN_CHANGED,
+                    assertThrows(BatchException.class, () -> submit(different, digest)).code());
+        }
+        assertThrows(IllegalArgumentException.class, () -> new OperationBatchRequest(legacy.batchId(), legacy.target(),
+                legacy.baseRevisionId(), legacy.operations(), null, null, List.of(evidence)));
+        assertEquals(1, count("timeline.timeline_revision"));
+        assertEquals(0, count("timeline.apply_command"));
+
+        var accepted = submit(request, digest);
+        assertEquals(2, count("timeline.timeline_revision"));
+        assertEquals(1, count("timeline.apply_command"));
+        String audit = jdbc.queryForObject("select change_summary_json::text from timeline.timeline_revision where id = ?",
+                String.class, accepted.newRevisionId());
+        var trace = BatchCommitProvenance.proposalTrace(audit).orElseThrow();
+        assertEquals(accepted.batchId(), trace.batchId());
+        assertEquals(digest, trace.batchDigest());
+        assertEquals(accepted.newContentHash(), trace.finalCandidateHash());
+        assertNull(trace.steps().getFirst().proposalBasis());
+        assertEquals(evidence, trace.steps().getLast().proposalBasis());
+        assertFalse(canonicalSnapshot(accepted.newRevisionId()).contains("versioned-policy"));
+
+        saveLabel(base, 1, "OTHER");
+        var replay = submit(request, digest);
+        assertTrue(replay.replayed());
+        assertEquals(accepted.newRevisionId(), replay.newRevisionId());
+        assertEquals(accepted.newContentHash(), replay.newContentHash());
+        assertEquals(2, count("timeline.timeline_revision"));
+        assertEquals(1, count("timeline.apply_command"));
     }
 
     @Test

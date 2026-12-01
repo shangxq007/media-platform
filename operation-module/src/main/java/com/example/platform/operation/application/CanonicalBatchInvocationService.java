@@ -193,7 +193,7 @@ public final class CanonicalBatchInvocationService implements BatchInvocationPor
         var step = new OperationRequest(source.definitionId(), source.version(), source.target(),
                 cue, source.baseRevisionId(), source.baseContentHash(), source.requestMetadata());
         return new OperationBatchRequest(request.batchId(), request.target(), request.baseRevisionId(),
-                List.of(step), request.message(), request.expectedShotLabelVersion());
+                List.of(step), request.message(), request.expectedShotLabelVersion(), request.proposalBasis());
     }
 
     private static String cueFont(TimelineDocument document, String cueId) {

@@ -1,3 +1,4 @@
+import { generatedProposalBasis } from './proposal-basis'
 import sample from '../../../../operation-module/src/main/resources/editorial-templates/garden-cuts.v1.json'
 import { defaultVocabulary } from './editorial-vocabulary'
 import { act, renderHook } from '@testing-library/react'
@@ -44,7 +45,8 @@ const isSplit = (row: import('./edit-suggestion-batch').EditSuggestion) => row.k
 function setup() {
   const hook = renderHook(({ scope }) => useEditSuggestionDraft(scope), { initialProps: { scope: 'a' } })
   act(() => hook.result.current.setTransitions({ suggestions: report.suggestions.suggestions, decisions: report.report.decisions,
-    timeline: fixture, labelInput: { kind: 'saved', version: 1 } }))
+    timeline: fixture, labelInput: { kind: 'saved', version: 1 },
+    basis: generatedProposalBasis({ kind: 'saved', version: 1 }, null, transitionPolicySchema.parse(sample.transitionPolicy)) }))
   act(() => hook.result.current.stageSplit(clip, pair))
   return hook
 }
@@ -116,7 +118,9 @@ describe('suggestion batch review', () => {
     const { result } = setup()
     const [first, second, split] = result.current.rows
     const [left, right]: StagedCutProposal[] = report.suggestions.suggestions.map((suggestion, i) => ({
-      ...suggestion, evidenceSource: 'example · v1', savedLabelVersion: 1,
+      ...suggestion, evidenceSource: 'example · v1',
+      basis: { source: 'TEMPLATE', labelOrigin: 'SAVED', savedLabelVersion: 1,
+        template: { id: 'example', version: 1, digest: 'a'.repeat(64) } },
       step: { definitionId: 'timeline.transition.cross-dissolve.create', target: { clipId: suggestion.outgoingClipId },
         parameters: { duration: '1/2', transitionId: 'template-' + i, incomingClipId: suggestion.incomingClipId } },
     }))
@@ -134,12 +138,13 @@ describe('suggestion batch review', () => {
     expect(result.current.included).toEqual(included)
     expect(batchPlan([nudged, b]).steps[0]).toMatchObject({ definitionId: 'timeline.clip.split',
       parameters: { splitTimelineTime: '97/24', rightClipId: isSplit(split) ? split.rightClipId : null } })
+    expect(batchPlan([nudged, b]).proposalBasis).toEqual([{ ...right.basis, stepIndex: 1 }])
     expect(batchConflicts([a, first])).toEqual([{ rows: [a, first] }])
     expect(batchConflicts([a, nudged])).toEqual([{ rows: [a, nudged], clip: 'first-in' }])
     act(() => result.current.setTransitions(null))
     expect(result.current.rows).toEqual([nudged, a, b])
     expect(result.current.included).toEqual([split.id, b.id])
-    act(() => result.current.stageCutProposals([{ ...right, savedLabelVersion: 2 }]))
+    act(() => result.current.stageCutProposals([{ ...right, basis: { ...right.basis, savedLabelVersion: 2 } }]))
     expect(result.current.included).toEqual([split.id])
     expect(savedLabelVersions(result.current.rows)).toEqual(new Set([1, 2]))
   })

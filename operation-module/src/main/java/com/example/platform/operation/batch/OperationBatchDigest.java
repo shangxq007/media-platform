@@ -54,7 +54,29 @@ public final class OperationBatchDigest {
             update(digest, Boolean.toString(request.message() != null));
             if (request.message() != null) update(digest, request.message());
         }
+        if (!request.proposalBasis().isEmpty()) {
+            update(digest, "REVIEWED_PROPOSAL_BASIS_V1");
+            update(digest, Integer.toString(request.proposalBasis().size()));
+            for (var basis : request.proposalBasis()) {
+                update(digest, Integer.toString(basis.stepIndex()));
+                update(digest, basis.source().name());
+                update(digest, basis.labelOrigin().name());
+                update(digest, basis.savedLabelVersion() == null ? "" : basis.savedLabelVersion().toString());
+                update(digest, basis.observationDigest() == null ? "" : basis.observationDigest());
+                updateReference(digest, basis.template());
+                updateReference(digest, basis.policy());
+            }
+        }
         return java.util.HexFormat.of().formatHex(digest.digest());
+    }
+
+    private static void updateReference(MessageDigest digest, ProposalBasis.VersionedReference reference) {
+        update(digest, Boolean.toString(reference != null));
+        if (reference != null) {
+            update(digest, reference.id());
+            update(digest, Integer.toString(reference.version()));
+            update(digest, reference.digest());
+        }
     }
 
     public static String fingerprint(OperationBatchPlan<?> plan, OperationBatchContext context) {

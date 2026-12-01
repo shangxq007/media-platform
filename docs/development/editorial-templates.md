@@ -45,3 +45,33 @@ Saved label writes use `platform.shot-labels.v2` with an explicit vocabulary.
 V4 allows the new envelope in the existing editorial table without changing
 canonical snapshots, historical label rows or their versions. A historical
 V3 array is interpreted using its original versioned vocabulary data.
+
+### Confirming reviewed proposals
+
+The editor uses the same Batch v2 basis for the Locate and shared-batch
+paths. Selected operations may carry `proposalBasis` entries indexed in
+the exact batch order. An independently authored operation such as a split
+has no entry. Each generated rule cites the normalized versioned policy.
+A planned template cites the server Plan's template ID, version and digest
+and, when present, the policy. A reviewed saved label set cites the version
+on the pinned base revision. Draft and imported observations cite the
+SHA-256 of the normalized shot-label document used to generate the
+suggestion. A standalone imported suggestion packet is marked as such and
+references the imported JSON bytes without claiming saved label evidence.
+
+The command checks the relationship between each saved basis and
+`expectedShotLabelVersion`, then includes the basis in the Preview digest.
+Changing a basis or dropping it after Preview requires a new Preview.
+Confirm submits the exact reviewed payload. Exact receipt replay does not
+re-evaluate a later saved-label version. A manual edit has ordinary HEAD
+preconditions and does not claim a saved label guard.
+
+For an applied proposal, follow the receipt's `newRevisionId` to the
+authenticated revision detail and match `operationProvenance.batchId`
+and `batchDigest` with the receipt. Its indexed steps show which operations
+used evidence. This is the committed revision audit summary, not a second
+Timeline representation. Policy or observation digests are caller-declared
+evidence identifiers bound to the reviewed command, not independent
+authorization or provider attestation. The saved-label fence is enforced by
+the canonical writer. Earlier request/digest and historical receipt formats
+remain readable. A semantic no-op does not create revision provenance.

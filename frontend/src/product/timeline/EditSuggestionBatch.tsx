@@ -68,10 +68,9 @@ export function EditSuggestionBatch({ review, ...edit }: ConfirmedEditProps & { 
   const canPreview = !!first && !pending && !problem && !conflicts.length && versions.size <= 1
   return <section aria-label="Edit suggestion batch">
     <ConfirmedClipEdit {...edit} edit="suggestion batch" inputIdentity={String(review.version)}
-      draft={canPreview ? () => ({ steps: [first, ...rest] as [SemanticStep, ...SemanticStep[]], ranges: plan.ranges }) : null}
+      draft={canPreview ? () => ({ steps: [first, ...rest] as [SemanticStep, ...SemanticStep[]], ranges: plan.ranges, proposalBasis: plan.proposalBasis }) : null}
       validatePreview={(body, result) => incompletePreview(body, result, plan.owners)}
-      previewFailure={previewFailure} staleMessage={stale} staleShotLabelMessage={staleLabels}
-      expectedShotLabelVersion={versions.values().next().value}>
+      previewFailure={previewFailure} staleMessage={stale} staleShotLabelMessage={staleLabels}>
       <p>Inspect the evidence, then include only the suggestions you want to preview together.</p>
       {!review.rows.length && <p>Generate cut suggestions, stage template transitions, or review a split in this batch.</p>}
       <p>{selected.length ? selected.length + ' suggestions included.' : 'No suggestions included.'}</p>
@@ -98,7 +97,7 @@ export function EditSuggestionBatch({ review, ...edit }: ConfirmedEditProps & { 
       {inspected?.kind === 'proposed-cut' && <section aria-label="Staged transition evidence">
         <h4>{rowTitle(inspected)}</h4>
         <p>{inspected.proposal.evidenceSource}</p>
-        <p>{inspected.proposal.savedLabelVersion === null ? 'Explicit clip bindings' : 'Saved shot labels · version ' + inspected.proposal.savedLabelVersion}</p>
+        <p>{inspected.proposal.basis.savedLabelVersion === undefined ? 'Explicit clip bindings' : 'Saved shot labels · version ' + inspected.proposal.basis.savedLabelVersion}</p>
         <p>{inspected.proposal.transition.definitionId} · {inspected.proposal.transition.duration} s</p>
         <p>{inspected.proposal.reason}</p>
       </section>}

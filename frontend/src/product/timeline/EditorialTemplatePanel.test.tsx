@@ -74,6 +74,8 @@ it('forwards checked-on-the-server cut proposals to the shared draft without ope
   fireEvent.click(button)
   expect(stage).toHaveBeenCalledTimes(2)
   expect(stage.mock.calls[1]).toEqual(stage.mock.calls[0])
-  expect(stage).toHaveBeenCalledWith([expect.objectContaining({ trackId: 'v', cutTime: '3/1', savedLabelVersion: 2, step })])
+  expect(stage).toHaveBeenCalledWith([expect.objectContaining({ trackId: 'v', cutTime: '3/1', step,
+    basis: expect.objectContaining({ source: 'TEMPLATE', labelOrigin: 'SAVED', savedLabelVersion: 2,
+      template: { id: 'garden-expo-cut-recap', version: 1, digest: 'a'.repeat(64) } }) })])
   expect(screen.queryByRole('button', { name: 'Preview editorial template' })).toBeNull()
 })

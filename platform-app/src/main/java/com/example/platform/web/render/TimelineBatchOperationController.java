@@ -140,9 +140,35 @@ public class TimelineBatchOperationController {
                     }
                 }
             }
+            if (root.has("proposalBasis")) validateProposalBasis(root.get("proposalBasis"), steps.size());
             return BATCH_JSON.treeToValue(root, TimelineBatchCommand.class);
         } catch (JsonProcessingException malformed) {
             throw new IllegalArgumentException("Invalid or ambiguous Timeline batch JSON");
+        }
+    }
+
+    private static void validateProposalBasis(com.fasterxml.jackson.databind.JsonNode array, int operations) {
+        if (!array.isArray() || array.isEmpty() || array.size() > operations) {
+            throw new IllegalArgumentException("Invalid proposal basis collection");
+        }
+        for (var basis : array) {
+            if (!basis.isObject() || !basis.path("stepIndex").isIntegralNumber() || !basis.path("stepIndex").canConvertToInt()
+                    || !basis.path("source").isTextual() || !basis.path("labelOrigin").isTextual()) {
+                throw new IllegalArgumentException("Invalid proposal step or origin");
+            }
+            if (basis.has("savedLabelVersion") && (!basis.get("savedLabelVersion").isIntegralNumber()
+                    || !basis.get("savedLabelVersion").canConvertToInt())
+                    || basis.has("observationDigest") && !basis.get("observationDigest").isTextual()) {
+                throw new IllegalArgumentException("Invalid proposal label evidence");
+            }
+            for (String field : java.util.List.of("template", "policy")) {
+                if (!basis.has(field)) continue;
+                var reference = basis.get(field);
+                if (!reference.isObject() || !reference.path("id").isTextual() || !reference.path("digest").isTextual()
+                        || !reference.path("version").isIntegralNumber() || !reference.path("version").canConvertToInt()) {
+                    throw new IllegalArgumentException("Invalid versioned editorial reference");
+                }
+            }
         }
     }
 

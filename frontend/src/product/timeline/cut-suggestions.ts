@@ -1,3 +1,4 @@
+import type { ProposalBasis } from './proposal-basis'
 import type { CanonicalHeadReference } from './gateways'
 import { readCutRoleBinding, type CutRoleBinding } from './template-cut-binding'
 import { readVideoTransitionRecipe, resolveVideoTransitionCut, savedVideoTransitionAt,
@@ -21,6 +22,7 @@ export interface LocatedCutSuggestion {
   claim: CutRoleBinding
   cutKey: string
   visit: number
+  basis: ProposalBasis
 }
 
 const object = (v: unknown): Record<string, unknown> | undefined =>
@@ -72,7 +74,7 @@ export function suggestionPinIssue(suggestion: Pick<CutSuggestion, 'projectId' |
 export function locateCutSuggestion(
   suggestion: CutSuggestion, head: CanonicalHeadReference, tenantId: string,
   cuts: readonly SharedTransitionCut[], transitions: readonly ProjectedTransition[],
-): Omit<LocatedCutSuggestion, 'visit'> {
+): Omit<LocatedCutSuggestion, 'visit' | 'basis'> {
   const issue = suggestionPinIssue(suggestion, head)
   if (issue) throw new Error(issue)
   try {

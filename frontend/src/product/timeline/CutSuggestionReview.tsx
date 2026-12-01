@@ -11,6 +11,7 @@ import { useProjectShotLabels } from './useProjectShotLabels'
 import type { CanonicalHeadReference } from './gateways'
 import { CUT_SUGGESTIONS_SCHEMA, readCutSuggestions, suggestionPinIssue, type CutSuggestion } from './cut-suggestions'
 import type { TimelineProjection } from './timeline-projection'
+import { generatedProposalBasis, type ProposalBasis } from './proposal-basis'
 import type { VideoTransitionRecipe } from './transition-paste-plan'
 
 function recipeLabel(recipe: VideoTransitionRecipe) {
@@ -53,7 +54,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
   historical?: boolean
   snapshotRejected: boolean
   onReloadSnapshot: () => void
-  onLocate: (suggestion: CutSuggestion) => void
+  onLocate: (suggestion: CutSuggestion, basis: ProposalBasis) => void
   onClear: () => void
   onBatchCuts?: (report: GeneratedBatchCuts | null) => void
 }) {
@@ -72,18 +73,18 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
   const [policy, setPolicy] = useState<TransitionPolicy | undefined>()
   const clearedBeforeLoad = scopedDraft?.clearedBeforeLoad ?? emptyClears
   const [generated, setGenerated] = useState<{ timeline: TimelineProjection; result: ReturnType<typeof generateCutSuggestions>;
-    labelInput: DecisionLabelInput } | null>(null)
+    labelInput: DecisionLabelInput; basis: ProposalBasis | null } | null>(null)
   const [selection, setSelection] = useState<ReviewSelection>(null)
   const [generating, setGenerating] = useState(false)
   const generation = useRef(0)
-  const [importedSuggestions, setImportedSuggestions] = useState<CutSuggestion[]>([])
+  const [imported, setImported] = useState<{ suggestions: CutSuggestion[]; basis: ProposalBasis } | null>(null)
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set())
   const [issue, setIssue] = useState('')
   const visible = generated && generated.timeline === timeline && generated.result.report.projectId === pin?.projectId
     && generated.result.report.baseRevisionId === pin.baseRevisionId
     && generated.result.report.baseContentHash === pin.baseContentHash ? generated : null
   const visibleResult = visible?.result
-  const suggestions = generated ? visibleResult?.suggestions.suggestions ?? [] : importedSuggestions
+  const suggestions = generated ? visibleResult?.suggestions.suggestions ?? [] : imported?.suggestions ?? []
   const selected = selection?.kind === 'suggestion' ? suggestions.find(row => row.id === selection.id) : undefined
   const pinIssue = selected ? suggestionPinIssue(selected, head) : null
   const isSkipped = !!selected && skipped.has(selected.id)
@@ -125,7 +126,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     setGenerating(false)
     setGenerated(null)
     onBatchCuts?.(null)
-    setImportedSuggestions([])
+    setImported(null)
     setIssue('')
     selectFirst([])
   }
@@ -134,7 +135,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     reset()
     try {
       const imported = readCutSuggestions(JSON.parse(input))
-      setImportedSuggestions(imported)
+      setImported({ suggestions: imported, basis: { source: 'IMPORTED_PACKET', labelOrigin: 'UNKNOWN', observation: input } })
       selectFirst(imported)
     } catch (error) {
       setIssue(error instanceof SyntaxError ? 'The suggestions are not valid JSON.'
@@ -185,11 +186,13 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
 
   function showSuggestions(base: NonNullable<typeof pin>, snapshot: TimelineProjection, current: ReadonlyMap<string, ShotLabel>,
     labelInput: DecisionLabelInput, inputVocabulary: typeof vocabulary, inputPolicy: TransitionPolicy | undefined) {
-    const result = generateCutSuggestions(base, snapshot, shotLabelsPacket(base, snapshot, current, inputVocabulary), inputPolicy)
-    setGenerated({ timeline: snapshot, result, labelInput })
-    onBatchCuts?.({
-      timeline: snapshot, labelInput, suggestions: result.suggestions.suggestions, decisions: result.report.decisions,
-    })
+    const document = shotLabelsPacket(base, snapshot, current, inputVocabulary)
+    const result = generateCutSuggestions(base, snapshot, document, inputPolicy)
+    const basis = inputPolicy ? generatedProposalBasis(labelInput, document, inputPolicy) : null
+    setGenerated({ timeline: snapshot, result, labelInput, basis })
+    onBatchCuts?.(basis ? {
+      timeline: snapshot, labelInput, basis, suggestions: result.suggestions.suggestions, decisions: result.report.decisions,
+    } : null)
     selectFirst(result.suggestions.suggestions)
   }
 
@@ -369,7 +372,11 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
         {isSkipped && <p role="status">Skipped in this editor.</p>}
         <Button type="button" disabled={disabled || historical || !timeline || isSkipped || !!pinIssue} onClick={() => {
           setIssue('')
-          try { onLocate(selected) }
+          try {
+            const basis = visible?.basis ?? imported?.basis
+            if (!basis) throw new Error('The reviewed proposal basis is unavailable.')
+            onLocate(selected, basis)
+          }
           catch (error) { setIssue(error instanceof Error ? error.message : 'Cut unavailable.') }
         }}>Locate cut</Button>
         <Button type="button" disabled={disabled} onClick={() => {

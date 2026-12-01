@@ -171,14 +171,17 @@ export function DissolveEdit({ tracks, transitions, catalog = emptyCatalog, cata
     inputIdentity={JSON.stringify([scope, saved?.transitionId, value, removing, destination?.definitionId, destination?.format, direction, curve, Boolean(dragged), pasted?.transitionId, pasted?.definitionId, batchMode,
       pasteBatch ? pasteScope : null, selectedDestinations.map(({ cut, saved }) => [cut.key, saved?.transitionId]),
       removeBatch ? removalScope : null, selectedRemovals.map(({ cut, saved }) => [cut.key, saved.transitionId]), chapter, suggested])}
-    draft={boundRecipe && cut ? () => ({
-      steps: planVideoTransitionBatch(tracks, transitions, boundRecipe.recipe, [boundRecipe.resolvedRole], () => crypto.randomUUID()),
+    draft={boundRecipe && cut ? () => {
+      const steps = planVideoTransitionBatch(tracks, transitions, boundRecipe.recipe, [boundRecipe.resolvedRole], () => crypto.randomUUID())
+      return { steps,
+        proposalBasis: suggested ? steps.map((_, stepIndex) => ({ ...suggested.basis, stepIndex })) : undefined,
       ranges: [
         (suggested ? 'Suggestion ' : 'Role ') + boundRecipe.resolvedRole.role + ' · ' + videoDestinationLabel(cut, saved),
         ...(suggested ? ['Reason · ' + suggested.suggestion.reason] : []),
         recipeSettings ?? '',
       ],
-    }) : removeBatch ? selectedRemovals.length > 0 ? () => {
+      }
+    } : removeBatch ? selectedRemovals.length > 0 ? () => {
       const [first, ...rest] = selectedRemovals.map(({ saved }) => deleteSavedTransition(saved))
       return { steps: [first, ...rest], ranges: selectedRemovals.map(({ cut, saved }) => 'Remove · ' + videoRemovalLabel(cut, saved, catalog)) }
     } : null : pasteBatch ? selectedDestinations.length > 0 && clipboardRecipe ? () => ({

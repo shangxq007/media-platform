@@ -1004,6 +1004,7 @@ describe('N49 review pinned cut suggestions', () => {
     await waitFor(() => expect((button('Locate cut') as HTMLButtonElement).disabled).toBe(false))
     locate()
     fireEvent.click(button('Preview cut suggestion'))
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(1))
     select('B')
     expect(preview.mock.calls[0][3]?.aborted).toBe(true)
     expect(canAccept()).toBeNull()
@@ -1082,6 +1083,7 @@ describe('N51 generation from a saved timeline', () => {
     await review.findByRole('region', { name: 'Generated cut decisions' })
     expect(review.getAllByText('video.cross-dissolve · 1/2 s').length).toBeGreaterThan(0)
     selectChapter(); fireEvent.click(button('Preview cut suggestion'))
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(1))
     pick(labels('OTHER'))
     expect(preview.mock.calls[0][3]?.aborted).toBe(true)
     expect(review.queryByRole('region', { name: 'Generated cut decisions' })).toBeNull()
@@ -1140,6 +1142,7 @@ describe('N51 generation from a saved timeline', () => {
     await review.findByRole('region', { name: 'Generated cut decisions' })
     selectChapter()
     fireEvent.click(ui.getByRole('button', { name: 'Preview cut suggestion' }))
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(1))
     const snapshot = vi.mocked(FormalRenderAPI.snapshot)
     const saved = { revisionId: view.authoritativeHead.revisionId, schemaVersion: 'timeline-1.0',
       canonicalTimelineJson: view.canonicalTimelineJson }
@@ -1279,6 +1282,7 @@ describe('N52 author verified shot labels', () => {
     const request = () => fireEvent.click(ui.getByRole('button', { name: 'Preview cut suggestion' }))
     const accept = () => ui.queryByRole('button', { name: 'Accept cut suggestion' })
     cues(); generate(); chapter(); request()
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(1))
     assign('track-1', 'clip-0', 'OTHER')
     expect(preview.mock.calls[0][3]?.aborted).toBe(true)
     generate(); chapter()

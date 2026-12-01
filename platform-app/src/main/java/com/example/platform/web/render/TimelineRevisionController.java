@@ -212,7 +212,8 @@ public class TimelineRevisionController {
         return new RevisionDetailResponse(
                 toListItem(r),
                 d.changeSummary() != null ? ChangeSummaryDto.from(d.changeSummary()) : ChangeSummaryDto.empty(),
-                TimelinePatchOpsJson.countOps(r.patchOpsJson()));
+                TimelinePatchOpsJson.countOps(r.patchOpsJson()),
+                com.example.platform.operation.application.BatchCommitProvenance.proposalTrace(r.changeSummaryJson()).orElse(null));
     }
 
     private static CompareResponse toCompareResponse(CompareResult result) {
@@ -271,7 +272,9 @@ public class TimelineRevisionController {
             String mergeBaseRevisionId) {}
 
     public record RevisionDetailResponse(
-            RevisionListItem revision, ChangeSummaryDto changeSummary, int patchOpCount) {}
+            RevisionListItem revision, ChangeSummaryDto changeSummary, int patchOpCount,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            com.example.platform.operation.application.BatchCommitProvenance.Trace operationProvenance) {}
 
     public record RestoreResponse(
             RevisionListItem newRevision, String editorTimelineJson, String canonicalTimelineJson) {}

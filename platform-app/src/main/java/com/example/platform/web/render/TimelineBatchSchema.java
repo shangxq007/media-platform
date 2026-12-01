@@ -4,6 +4,7 @@ import com.example.platform.fonttext.typography.SubtitleBlockLayout;
 import com.example.platform.operation.application.TimelineOperationWireContract;
 import com.example.platform.operation.application.TimelineBatchCommand;
 import com.example.platform.operation.batch.OperationBatchRequest;
+import com.example.platform.operation.batch.ProposalBasis;
 import com.example.platform.operation.operation.OperationDefinition;
 import com.example.platform.timeline.canonical.CompositionAspectRatio;
 import com.example.platform.timeline.semantics.effect.VideoTransform;
@@ -35,11 +36,23 @@ public final class TimelineBatchSchema {
                         + com.example.platform.timeline.revisioncommand.RevisionRef.EDITING_REF_PATTERN + "$"),
                 "baseRevisionId", Map.of("type", "string", "minLength", 1, "maxLength", 64),
                 "baseContentHash", Map.of("type", "string", "pattern", "^" + TimelineBatchCommand.TIMELINE_DIGEST + "$"), "message", Map.of("type", "string", "maxLength", OperationBatchRequest.MAX_MESSAGE_LENGTH),
+                "proposalBasis", Map.of("type", "array", "minItems", 1, "maxItems", OperationBatchRequest.MAX_STEPS,
+                        "items", proposalBasis()),
                 "operations", Map.of("type", "array", "minItems", 1, "maxItems", OperationBatchRequest.MAX_STEPS,
                         "items", Map.of("oneOf", alternatives),
                         "if", Map.of("contains", Map.of("properties", Map.of("definitionId", literal(
                                 OperationDefinition.V3.RESTORE_REVISION.definitionId().value())))),
                         "then", Map.of("maxItems", 1))), List.of("batchId", "baseRevisionId", "baseContentHash", "operations"));
+    }
+
+    private static Map<String, Object> proposalBasis() {
+        var reference = object(Map.of("id", Map.of("type", "string", "pattern", "^" + ProposalBasis.ID_PATTERN + "$"),
+                "version", POSITIVE, "digest", HASH), List.of("id", "version", "digest"));
+        return object(Map.of("stepIndex", integerRange(0, OperationBatchRequest.MAX_STEPS - 1),
+                "source", Map.of("type", "string", "enum", java.util.Arrays.stream(ProposalBasis.Source.values()).map(Enum::name).toList()),
+                "labelOrigin", Map.of("type", "string", "enum", java.util.Arrays.stream(ProposalBasis.LabelOrigin.values()).map(Enum::name).toList()),
+                "savedLabelVersion", POSITIVE, "observationDigest", HASH, "template", reference, "policy", reference),
+                List.of("stepIndex", "source", "labelOrigin"));
     }
 
     public static Map<String, Object> step(OperationDefinition definition) {

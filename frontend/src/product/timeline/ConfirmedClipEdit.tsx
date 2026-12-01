@@ -1,3 +1,4 @@
+import { prepareProposalBasis, type StepProposalBasis } from './proposal-basis'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { FormalRenderAPI, type SemanticBatchPreview } from '../../api/formal-render'
 import { Button } from '../../components/design-system'
@@ -29,7 +30,7 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
   confirmLabel?: string
   refId?: string
   inputIdentity: string
-  draft: (() => ({ step: SemanticStep } | { steps: [SemanticStep, ...SemanticStep[]] }) & { ranges: string[] }) | null
+  draft: (() => ({ step: SemanticStep } | { steps: [SemanticStep, ...SemanticStep[]] }) & { ranges: string[]; proposalBasis?: StepProposalBasis[] }) | null
   onPreview?: (batch: SemanticBatch | null) => void
   onDiscardDraft?: () => void
   validatePreview?: (body: SemanticBatch, result: SemanticBatchPreview) => string | undefined
@@ -82,11 +83,17 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
     const operations = 'steps' in proposal ? proposal.steps : [proposal.step]
     const step = operations[0]
     const { ranges } = proposal
-    const body: SemanticBatch = { batchId: crypto.randomUUID(), baseRevisionId: head.revisionId,
-      baseContentHash: head.contentHash, ...(refId ? { refId } : {}),
-      ...(expectedShotLabelVersion === undefined ? {} : { expectedShotLabelVersion }), operations }
     setBusy(true); setPlan(null); setMessage(''); setFailed(false)
     try {
+      const basis = proposal.proposalBasis?.length ? await prepareProposalBasis(proposal.proposalBasis) : []
+      if (request.signal.aborted || reading.current !== request) return
+      const versions = new Set(basis.flatMap(item => item.savedLabelVersion ?? []))
+      if (versions.size > 1) throw new Error('The selected suggestions use different saved label versions.')
+      const labelVersion = versions.values().next().value ?? expectedShotLabelVersion
+      const body: SemanticBatch = { batchId: crypto.randomUUID(), baseRevisionId: head.revisionId,
+        baseContentHash: head.contentHash, ...(refId ? { refId } : {}),
+        ...(labelVersion === undefined ? {} : { expectedShotLabelVersion: labelVersion }),
+        ...(basis.length ? { proposalBasis: basis } : {}), operations }
       if (verifyBasis) {
         const issue = await verifyBasis(request.signal)
         if (request.signal.aborted || reading.current !== request) return

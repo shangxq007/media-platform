@@ -8,6 +8,7 @@ import { projectShotLabels } from '../../api/project-shot-labels'
 import { Button, Input } from '../../components/design-system'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import { videoTimelineClips, timelineClipKey, type TimelineRevisionPin } from './timeline-video-clips'
+import { reviewedPolicy, type ProposalBasis } from './proposal-basis'
 import type { StagedCutProposal } from './edit-suggestion-batch'
 import { readVideoTransitionRecipe } from './transition-paste-plan'
 import type { TimelineProjection } from './timeline-projection'
@@ -25,7 +26,7 @@ function cutDescription(cut: EditorialPlan['cuts'][number]) {
     + ' ' + cut.transition.duration + ' s' : '') + ' · ' + cut.reason
 }
 
-function cutProposals(plan: EditorialPlan): StagedCutProposal[] {
+function cutProposals(plan: EditorialPlan, basis: ProposalBasis): StagedCutProposal[] {
   const cuts = plan.cuts.filter(cut => cut.outcome === 'SUGGEST')
   if (cuts.length !== plan.operations.length) throw new Error('The plan does not pair each proposed cut with one operation.')
   return cuts.map(({ trackId, cutTime, outgoingClipId, incomingClipId, transition, reason }, i) => {
@@ -40,7 +41,7 @@ function cutProposals(plan: EditorialPlan): StagedCutProposal[] {
     const recipe = readVideoTransitionRecipe({ ...step.parameters, definitionId: transition.definitionId })
     return { trackId, cutTime, outgoingClipId, incomingClipId, reason, step, transition: recipe,
       evidenceSource: plan.basis.templateId + ' · v' + plan.basis.templateVersion,
-      savedLabelVersion: plan.basis.savedLabelVersion }
+      basis }
   })
 }
 
@@ -55,7 +56,7 @@ export function EditorialTemplatePanel({ pin, timeline, onStageCuts, ...edit }: 
   const [useSaved, setUseSaved] = useState(true)
   const [bindings, setBindings] = useState<Record<string, string>>({})
   const [choices, setChoices] = useState<Record<string, ClipRef>>({})
-  const [review, setReview] = useState<{ plan: EditorialPlan; visit: number }>()
+  const [review, setReview] = useState<{ plan: EditorialPlan; basis: ProposalBasis; visit: number }>()
   const [pending, setPending] = useState(false)
   const [staged, setStaged] = useState(false)
   const [error, setError] = useState('')
@@ -91,7 +92,15 @@ export function EditorialTemplatePanel({ pin, timeline, onStageCuts, ...edit }: 
         ...(useSaved ? {} : { bindings: clips.flatMap(c => bindings[c.key]
           ? [{ role: bindings[c.key], trackId: c.trackId, clipId: c.clipId }] : []) }),
       }, request.signal)
-      if (!request.signal.aborted && reading.current === request) setReview({ plan: result, visit })
+      if (!request.signal.aborted && reading.current === request) {
+        const { templateId, templateVersion, templateDigest, savedLabelVersion } = result.basis
+        setReview({ plan: result, visit, basis: {
+          source: 'TEMPLATE', labelOrigin: savedLabelVersion === null ? 'EXPLICIT' : 'SAVED',
+          template: { id: templateId, version: templateVersion, digest: templateDigest },
+          ...(savedLabelVersion === null ? {} : { savedLabelVersion }),
+          policy: reviewedPolicy(template.transitionPolicy),
+        } })
+      }
     } catch (problem) {
       if (!request.signal.aborted && reading.current === request) setError(
         (problem as { response?: { data?: { detail?: string } } }).response?.data?.detail
@@ -102,6 +111,7 @@ export function EditorialTemplatePanel({ pin, timeline, onStageCuts, ...edit }: 
   }
 
   const result = review?.plan
+  const basis = review?.basis
   const reel = template.recipe === sourceReelRecipe
   const operations = result?.operations ?? []
   const packet = reel && staged && operations.length ? result : null
@@ -164,9 +174,9 @@ export function EditorialTemplatePanel({ pin, timeline, onStageCuts, ...edit }: 
       <ol aria-label="Template decisions">{descriptions.map((text, i) => <li key={i}>{text}</li>)}</ol>
       <Button type="button" disabled={!operations.length || (reel && staged)} onClick={() => {
         if (reel) setStaged(true)
-        else {
+        else if (basis) {
           try {
-            onStageCuts(cutProposals(result))
+            onStageCuts(cutProposals(result, basis))
             setError(''); setStaged(true)
           } catch (problem) { setError(problem instanceof Error ? problem.message : 'Could not stage the cut proposals.') }
         }
@@ -179,8 +189,9 @@ export function EditorialTemplatePanel({ pin, timeline, onStageCuts, ...edit }: 
       {open ? 'Close editorial templates' : 'Open editorial templates'}
     </Button>
     {open && (reel ? <ConfirmedClipEdit {...edit} edit="editorial template" inputIdentity={String(review?.visit ?? '')}
-      draft={packet ? () => ({ steps: [operations[0], ...operations.slice(1)], ranges: descriptions }) : null}
-      expectedShotLabelVersion={expected} staleShotLabelMessage={stale}
+      draft={packet && basis ? () => ({ steps: [operations[0], ...operations.slice(1)], ranges: descriptions,
+        proposalBasis: operations.map((_, stepIndex) => ({ ...basis, stepIndex })) }) : null}
+      staleShotLabelMessage={stale}
       verifyBasis={expected === undefined ? undefined : async signal => {
         try { return (await projectShotLabels.load(pin, signal)).version === expected ? undefined : stale }
         catch { return 'Could not verify the saved shot label version.' }
