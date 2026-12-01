@@ -5,6 +5,7 @@ import type { SemanticBatch, SemanticStep } from '../../contracts/semantic-batch
 import type { CutDecision } from './cut-suggestion-generation'
 import type { CutSuggestion } from './cut-suggestions'
 import type { DecisionLabelInput } from './CutDecisionEvidence'
+import type { GardenExpoRecapPlan, RecapBasis } from './garden-expo-recap'
 import type { ProjectedClip, TimelineProjection } from './timeline-projection'
 import { planVideoTransitionBatch } from './transition-paste-plan'
 import { splitDraft } from './split-suggestion'
@@ -25,6 +26,7 @@ interface TransitionRow {
   labelInput: DecisionLabelInput
   steps: readonly SemanticStep[]
   issue?: string
+  recapBasis?: RecapBasis
 }
 
 interface SplitRow {
@@ -56,9 +58,26 @@ interface Draft {
   version: number
   rows: EditSuggestion[]
   included: string[]
+  recap?: { key: string; basis: RecapBasis; roleChanged: boolean; labelChanged?: number }
 }
 
 const empty = (visit: Visit): Draft => ({ visit, version: 0, rows: [], included: [] })
+
+function prepareTransitions(report: GeneratedBatchCuts | null): TransitionRow[] {
+  return report?.suggestions.flatMap(suggestion => {
+    const decision = report.decisions.find(item => item.suggestionId === suggestion.id)
+    if (!decision) return []
+    const id = JSON.stringify(['transition', suggestion.projectId, suggestion.baseRevisionId, suggestion.baseContentHash,
+      suggestion.trackId, suggestion.outgoingClipId, suggestion.incomingClipId, suggestion.cutTime, suggestion.id])
+    let steps: SemanticStep[] = []
+    let issue: string | undefined
+    try {
+      steps = planVideoTransitionBatch(report.timeline.tracks, report.timeline.transitions,
+        suggestion.transition, [suggestion], () => crypto.randomUUID())
+    } catch (error) { issue = error instanceof Error ? error.message : 'This transition could not be bound.' }
+    return [{ id, kind: 'transition', suggestion, decision, timeline: report.timeline, labelInput: report.labelInput, steps, issue }]
+  }) ?? []
+}
 
 export function useEditSuggestionDraft(scope: string) {
   const visit = useMemo(() => ({ scope }), [scope])
@@ -73,26 +92,53 @@ export function useEditSuggestionDraft(scope: string) {
   return {
     ...current,
     setTransitions(report: GeneratedBatchCuts | null) {
-      const rows: TransitionRow[] = []
-      if (report) for (const suggestion of report.suggestions) {
-        const decision = report.decisions.find(item => item.suggestionId === suggestion.id)
-        if (!decision) continue
-        const id = JSON.stringify(['transition', suggestion.projectId, suggestion.baseRevisionId, suggestion.baseContentHash,
-          suggestion.trackId, suggestion.outgoingClipId, suggestion.incomingClipId, suggestion.cutTime, suggestion.id])
-        let steps: SemanticStep[] = []
-        let issue: string | undefined
-        try {
-          steps = planVideoTransitionBatch(report.timeline.tracks, report.timeline.transitions,
-            suggestion.transition, [suggestion], () => crypto.randomUUID())
-        } catch (error) { issue = error instanceof Error ? error.message : 'This transition could not be bound.' }
-        rows.push({ id, kind: 'transition', suggestion, decision, timeline: report.timeline, labelInput: report.labelInput, steps, issue })
-      }
+      const rows = prepareTransitions(report)
       update(old => {
-        const splitRows = old.rows.filter(row => row.kind === 'split')
-        if (!rows.length && splitRows.length === old.rows.length) return old
-        const splitIds = new Set(splitRows.map(row => row.id))
-        return { ...old, rows: [...rows, ...splitRows], included: old.included.filter(id => splitIds.has(id)),
-          version: old.version + 1 }
+        const retained = old.rows.filter(row => row.kind === 'split' || row.recapBasis)
+        if (!rows.length && retained.length === old.rows.length) return old
+        const ids = new Set(retained.map(row => row.id))
+        return { ...old, rows: [...rows.filter(row => !ids.has(row.id)), ...retained],
+          included: old.included.filter(id => ids.has(id)), version: old.version + 1 }
+      })
+    },
+    observeRecap(plan: GardenExpoRecapPlan) {
+      update(old => {
+        const staged = old.recap
+        if (!staged) return old
+        const roleChanged = plan.key !== staged.key
+        const labelChanged = plan.basis.labelVersion !== staged.basis.labelVersion ? plan.basis.labelVersion : staged.labelChanged
+        if (roleChanged === staged.roleChanged && labelChanged === staged.labelChanged) return old
+        return { ...old, recap: { ...staged, roleChanged, labelChanged }, version: old.version + 1 }
+      })
+    },
+    staleRecap(basis: RecapBasis, observed: number) {
+      update(old => {
+        const staged = old.recap
+        if (!staged || staged.basis !== basis || staged.labelChanged === observed) return old
+        return { ...old, recap: { ...staged, labelChanged: observed }, version: old.version + 1 }
+      })
+    },
+    stageRecap(plan: GardenExpoRecapPlan, timeline: TimelineProjection) {
+      const prepared = prepareTransitions({ suggestions: plan.suggestions, decisions: plan.decisions, timeline,
+        labelInput: { kind: 'saved', version: plan.basis.labelVersion } })
+      update(old => {
+        const staged = old.recap
+        if (staged?.labelChanged !== undefined && staged.labelChanged !== plan.basis.labelVersion) return old
+        if (staged?.key === plan.key && staged.labelChanged === undefined && !staged.roleChanged) return old
+        const replacements = new Map(prepared.map(row => {
+          const earlier = old.rows.find(item => item.id === row.id && item.kind === 'transition')
+          const same = earlier?.kind === 'transition' && !earlier.issue && !row.issue
+            && JSON.stringify(earlier.suggestion.transition) === JSON.stringify(row.suggestion.transition)
+          return [row.id, { ...row, steps: same ? earlier.steps : row.steps, recapBasis: plan.basis }] as const
+        }))
+        const rows = old.rows.flatMap(row => {
+          const replacement = replacements.get(row.id)
+          if (replacement) { replacements.delete(row.id); return [replacement] }
+          return row.kind === 'transition' && row.recapBasis ? [] : [row]
+        }).concat([...replacements.values()])
+        const ids = new Set(rows.map(row => row.id))
+        return { ...old, rows, included: old.included.filter(id => ids.has(id)), version: old.version + 1,
+          recap: { key: plan.key, basis: plan.basis, roleChanged: false } }
       })
     },
     stageSplit(clip: ProjectedClip, pair: CutFramePair) {

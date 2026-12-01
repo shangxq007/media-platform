@@ -24,7 +24,7 @@ export interface ConfirmedEditProps {
   onAccepted: (base: string, hash: string, receipt: { revisionId: string; contentHash: string }, step: SemanticStep, operations: readonly SemanticStep[]) => void
 }
 
-export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, onPreview, onDiscardDraft, validatePreview, previewFailure, staleMessage, children }: ConfirmedEditProps & {
+export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, onPreview, onDiscardDraft, validatePreview, previewFailure, staleMessage, verifyBasis, children }: ConfirmedEditProps & {
   edit: string
   confirmLabel?: string
   refId?: string
@@ -35,6 +35,7 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
   validatePreview?: (body: SemanticBatch, result: SemanticBatchPreview) => string | undefined
   previewFailure?: (error: unknown) => string | undefined
   staleMessage?: string
+  verifyBasis?: (signal: AbortSignal) => Promise<string | undefined>
   children: ReactNode
 }) {
   const label = edit[0].toUpperCase() + edit.slice(1)
@@ -83,8 +84,18 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
       baseContentHash: head.contentHash, ...(refId ? { refId } : {}), operations }
     setBusy(true); setPlan(null); setMessage(''); setFailed(false)
     try {
+      if (verifyBasis) {
+        const issue = await verifyBasis(request.signal)
+        if (request.signal.aborted || reading.current !== request) return
+        if (issue) { setFailed(true); setMessage(issue); return }
+      }
       const result = await FormalRenderAPI.previewBatch(tenant, head.projectId, body, request.signal)
       if (request.signal.aborted || reading.current !== request) return
+      if (verifyBasis) {
+        const issue = await verifyBasis(request.signal)
+        if (request.signal.aborted || reading.current !== request) return
+        if (issue) { setFailed(true); setMessage(issue); return }
+      }
       const issue = validatePreview?.(body, result)
       if (issue) {
         setFailed(true)
@@ -123,6 +134,11 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
     setBusy(true); setMessage(''); setFailed(false)
     let retain = false
     try {
+      if (!retry && verifyBasis) {
+        const issue = await verifyBasis(request.signal)
+        if (request.signal.aborted) return
+        if (issue) { setPlan(null); setFailed(true); setMessage(issue); return }
+      }
       const receipt = await FormalRenderAPI.commitBatch(attempt.tenant, attempt.project, attempt.body,
         attempt.body.baseRevisionId, attempt.digest, request.signal)
       if (request.signal.aborted) return

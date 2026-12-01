@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../components/design-system'
 import { readCutFramePair, sourceCutFailure, type CutFramePair } from '../../api/source-cut-candidates'
+import { projectShotLabels } from '../../api/project-shot-labels'
 import type { SemanticStep } from '../../contracts/semantic-batch.generated'
 import { CutDecisionEvidence } from './CutDecisionEvidence'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
@@ -62,12 +63,29 @@ export function EditSuggestionBatch({ review, ...edit }: ConfirmedEditProps & { 
     if (response?.status === 422) return 'The selected batch could not be previewed. ' + (response.data?.detail ?? 'Revise the selection.')
   }
 
-  const canPreview = !!first && !pending && !problem && !conflicts.length
+  const recap = review.recap
+  const usesRecap = selected.some(row => row.kind === 'transition' && !!row.recapBasis)
+  const recapIssue = recap?.labelChanged !== undefined
+    ? 'Garden Expo recap used saved label-set version ' + recap.basis.labelVersion + '. Version '
+      + recap.labelChanged + ' is now saved. Run the template again and stage the reviewed proposals.'
+    : recap?.roleChanged ? 'Garden Expo recap role bindings changed. Stage the reviewed proposals before previewing.' : undefined
+  const verifyBasis = recap && usesRecap ? async (signal: AbortSignal) => {
+    try {
+      const current = await projectShotLabels.load(recap.basis, signal)
+      if (!signal.aborted && current.version !== recap.basis.labelVersion) {
+        review.staleRecap(recap.basis, current.version)
+        return 'Saved shot labels changed. Run Garden Expo recap again before confirming.'
+      }
+    } catch {
+      return 'Could not verify the saved shot label version. Try again.'
+    }
+  } : undefined
+  const canPreview = !!first && !pending && !problem && !conflicts.length && !(usesRecap && recapIssue)
   return <section aria-label="Edit suggestion batch">
     <ConfirmedClipEdit {...edit} edit="suggestion batch" inputIdentity={String(review.version)}
       draft={canPreview ? () => ({ steps: [first, ...rest] as [SemanticStep, ...SemanticStep[]], ranges: plan.ranges }) : null}
       validatePreview={(body, result) => incompletePreview(body, result, plan.owners)}
-      previewFailure={previewFailure} staleMessage={stale}>
+      previewFailure={previewFailure} staleMessage={stale} verifyBasis={verifyBasis}>
       <p>Inspect the evidence, then include only the suggestions you want to preview together.</p>
       {!review.rows.length && <p>Generate cut suggestions or review a detected split in this batch.</p>}
       <p>{selected.length ? selected.length + ' suggestions included.' : 'No suggestions included.'}</p>
@@ -82,6 +100,7 @@ export function EditSuggestionBatch({ review, ...edit }: ConfirmedEditProps & { 
           {row.kind === 'transition' && row.issue && <p role="alert">{row.issue}</p>}
         </li>)}
       </ul>
+      {recapIssue && <p role="alert">{recapIssue}</p>}
       {!!conflicts.length && <ul aria-label="Suggestion conflicts">
         {conflicts.map(({ rows: [a, b], clip }) => <li key={JSON.stringify([a.id, b.id])} role="alert">
           {rowTitle(a)} conflicts with {rowTitle(b)}. Both need clip {clip}. Exclude one before previewing.

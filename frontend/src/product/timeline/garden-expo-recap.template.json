@@ -1,0 +1,15 @@
+{
+  "schema": "platform.garden-expo-recap.v1",
+  "id": "garden-expo-recap",
+  "version": 1,
+  "title": "方寸花里 / Garden Expo recap",
+  "roles": [
+    { "id": "interview", "label": "INTERVIEW" },
+    { "id": "garden-wide", "label": "GARDEN_WIDE" },
+    { "id": "chapter-opening", "label": "CHAPTER_OPENING" }
+  ],
+  "cuts": [
+    { "from": "interview", "to": "garden-wide" },
+    { "from": "garden-wide", "to": "chapter-opening" }
+  ]
+}

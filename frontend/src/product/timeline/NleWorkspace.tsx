@@ -47,6 +47,7 @@ import { RevisionComparison, frameCommentFromHash, readRevisionComparison, saveR
 import { timelineCommentSource, type SavedFrameComment } from '../timeline-review/api'
 import { CutSuggestionReview } from './CutSuggestionReview'
 import { IntraClipCutReview } from './IntraClipCutReview'
+import { GardenExpoRecap } from './GardenExpoRecap'
 import { EditSuggestionBatch } from './EditSuggestionBatch'
 import { useEditSuggestionDraft } from './edit-suggestion-batch'
 import { verifySavedSnapshotContent } from './snapshot-integrity'
@@ -922,6 +923,11 @@ export function NleWorkspace({
                 target: { ...target, visit: ++suggestionVisit.current } })
               requestAnimationFrame(() => document.getElementById(cutInspectorId)?.scrollIntoView?.({ block: 'nearest' }))
             }} />}
+          {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <GardenExpoRecap
+            key={batchScope} tenant={project.tenantId}
+            pin={{ projectId: editingHead.projectId, baseRevisionId: editingHead.revisionId, baseContentHash: editingHead.contentHash }}
+            timeline={verifiedSuggestionProjection.timeline} disabled={cutSelectionLocked}
+            onPlan={suggestionBatch.observeRecap} onStage={suggestionBatch.stageRecap} />}
           {defaultBranch && !historyRevision && editingHead && <EditSuggestionBatch key={batchScope}
             head={editingHead} tenant={project.tenantId} review={suggestionBatch}
             disabled={clipWriteLocked || state.phase.kind === 'Unavailable' || !verifiedSuggestionProjection}
