@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -37,10 +38,10 @@ public final class ShotLabelModelTrial {
             INTERVIEW needs visible interview cues, such as a person holding a microphone or recorder toward another.
             GARDEN_WIDE needs a wide view of a garden setting.
             CHAPTER_OPENING needs visible chapter-title evidence, not a guess about timeline placement.
-            OTHER means positive visual evidence for a different shot, not uncertainty.
-            Use INSUFFICIENT_EVIDENCE for a blank, ambiguous, or weakly supported shot.
-            Return JSON with exactly "classification" and "reason". The reason is one short sentence
-            about visible evidence or its absence. Do not identify any person or infer attributes.
+            OTHER requires positively visible evidence of a different kind of shot.
+            Choose INSUFFICIENT_EVIDENCE if the image is blank, ambiguous, or has no visible cues.
+            Return one JSON object with classification first and then reason. State the visible cue
+            or why there is none in at most 12 words. Do not identify any person or infer attributes.
             """;
     private static final ObjectMapper JSON = new ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
@@ -140,12 +141,16 @@ public final class ShotLabelModelTrial {
     static Map<String, Object> request(byte[] png) {
         var vocabulary = new java.util.ArrayList<>(Arrays.stream(Label.values()).map(Enum::name).toList());
         vocabulary.add(Outcome.INSUFFICIENT_EVIDENCE.name());
-        var schema = Map.of("type", "object", "properties", Map.of(
-                "classification", Map.of("type", "string", "enum", vocabulary),
-                "reason", Map.of("type", "string")), "required", List.of("classification", "reason"),
-                "additionalProperties", false);
+        // Ollama builds an ordered grammar from these properties. Map.of does not preserve
+        // serialization order across JVMs, which can change what the model completes first.
+        var properties = new LinkedHashMap<String, Object>();
+        properties.put("classification", Map.of("type", "string", "enum", vocabulary));
+        properties.put("reason", Map.of("type", "string", "minLength", 1, "maxLength", 160));
+        var schema = Map.of("type", "object", "properties", properties,
+                "required", List.of("classification", "reason"), "additionalProperties", false);
         return Map.of("model", MODEL, "prompt", PROMPT, "images", List.of(Base64.getEncoder().encodeToString(png)),
-                "stream", false, "format", schema, "options", Map.of("temperature", 0, "num_predict", 160, "num_ctx", 2048));
+                "stream", false, "format", schema,
+                "options", Map.of("temperature", 0, "seed", 63, "num_predict", 128, "num_ctx", 2048));
     }
 
     static Prediction prediction(String raw) {

@@ -46,6 +46,12 @@ class ShotLabelModelTrialTest {
     void requestContainsOnlyModelControlsPromptAndPixelsAndRequiresExactModel() throws Exception {
         var request = ShotLabelModelTrial.request(new byte[]{1, 2, 3});
         assertEquals(Set.of("model", "prompt", "images", "stream", "format", "options"), request.keySet());
+        var wire = new ObjectMapper().valueToTree(request);
+        var properties = wire.at("/format/properties").fieldNames();
+        assertEquals("classification", properties.next());
+        assertEquals("reason", properties.next());
+        assertFalse(properties.hasNext());
+        assertEquals(160, wire.at("/format/properties/reason/maxLength").asInt());
         var tags = new ObjectMapper().readTree("""
                 {"models":[{"name":"qwen2.5vl:3b","digest":"sha256:expected"}]}
                 """);
