@@ -13,7 +13,16 @@ are involved.
 
 The sample is the exact midpoint of the half-open source range
 `[trimStart, trimEnd)`. It is expressed on the zero-based source playback
-clock, with the container start added when comparing to native timestamps.
+clock. Zero on that clock is the earliest timed audio or video stream start
+in the asset. The probe reads each stream's integer `start_pts` and rational
+`time_base` and compares their products as exact fractions. Attached cover
+images and non-A/V streams do not set the playback origin. The selected
+video keeps its original offset from a leading audio stream, so a midpoint
+before the first video frame is unavailable. If a timed stream has no exact
+start, inspection returns unavailable rather than guessing from the rounded
+`format.start_time`. For a video-only stream with time base `1/12288` and
+first PTS `1024`, a midpoint of `1/24` maps to native tick `1536` exactly.
+
 Inspection uses the selected stream's decoded presentation order and exact
 stream ticks. It displays the last frame with a presentation timestamp at or
 before the sample, up to the next frame's timestamp. For the last frame its

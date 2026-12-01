@@ -6,11 +6,11 @@ import com.example.platform.shared.time.MediaTime;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
-import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -39,13 +39,16 @@ final class SourceFrameDecoder {
         Path source = workspace.resolve("source.bin");
         try {
             Files.write(source, sourceBytes);
-            var probe = execute(source, List.of("ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
-                    "-max_alloc", "67108864", "-threads", "2", "-err_detect", "explode",
-                    "-select_streams", Integer.toString(streamIndex), "-show_frames",
-                    "-show_entries", "frame=pts,duration,pkt_duration:stream=index,codec_type,time_base:format=start_time",
-                    "-of", "json", source.toString()));
-            if (!probe.stderr().utf8().isBlank()) throw new IOException("Invalid frame probe");
-            Selection frame = select(JSON.readTree(probe.stdout().bytes()), streamIndex, sample);
+            // A stream-filtered frame probe cannot see a leading audio stream.
+            // Read all stream clocks without decoding any unselected streams.
+            var catalog = probe(source, List.of("-show_streams", "-show_entries",
+                    "stream=index,codec_type,time_base,start_pts:stream_disposition=attached_pic"));
+            var frames = probe(source, List.of("-select_streams", Integer.toString(streamIndex), "-show_frames",
+                    "-show_entries", "frame=pts,duration,pkt_duration"));
+            var observations = JSON.createObjectNode();
+            observations.set("streams", catalog.path("streams"));
+            observations.set("frames", frames.path("frames"));
+            Selection frame = select(observations, streamIndex, sample);
             // Map the exact absolute stream. Keep input PTS and verify the one encoded frame's
             // timestamp against the probe before returning its pixels and presentation time together.
             String filters = "settb=expr=" + frame.timeBase() + ",select=eq(n\\," + frame.ordinal() + "),showinfo," + SCALE;
@@ -67,6 +70,16 @@ final class SourceFrameDecoder {
             Files.deleteIfExists(workspace.resolve(".sandbox-output"));
             Files.deleteIfExists(workspace);
         }
+    }
+
+    private static JsonNode probe(Path source, List<String> arguments) throws IOException {
+        var command = new ArrayList<>(List.of("ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
+                "-max_alloc", "67108864", "-threads", "2", "-err_detect", "explode"));
+        command.addAll(arguments);
+        command.addAll(List.of("-of", "json", source.toString()));
+        var result = execute(source, command);
+        if (!result.stderr().utf8().isBlank()) throw new IOException("Invalid frame probe");
+        return JSON.readTree(result.stdout().bytes());
     }
 
     private static com.example.platform.sandbox.SandboxExecutionResult execute(Path source, List<String> command)
@@ -91,18 +104,26 @@ final class SourceFrameDecoder {
 
     static Selection select(JsonNode probe, int streamIndex, Fraction sample) throws IOException {
         var streams = probe.path("streams");
-        var stream = streams.path(0);
-        String timeBase = stream.path("time_base").asText("");
-        if (streams.size() != 1 || stream.path("index").asInt(-1) != streamIndex
-                || !"video".equals(stream.path("codec_type").asText()) || !timeBase.matches("[1-9]\\d*/[1-9]\\d*")) {
-            throw new IOException("Selected video stream unavailable");
+        JsonNode selectedStream = null;
+        Fraction origin = null;
+        for (var stream : streams) {
+            String type = stream.path("codec_type").asText();
+            if ((!"video".equals(type) && !"audio".equals(type))
+                    || stream.path("disposition").path("attached_pic").asInt() != 0) continue;
+            var startPts = stream.path("start_pts");
+            if (!startPts.isIntegralNumber() || !startPts.canConvertToLong()) {
+                throw new IOException("Source playback origin unavailable");
+            }
+            Fraction start = nativeTick(stream).multiply(Fraction.of(startPts.longValue(), 1));
+            if (origin == null || start.compareTo(origin) < 0) origin = start;
+            if ("video".equals(type) && stream.path("index").asInt(-1) == streamIndex) selectedStream = stream;
         }
-        String[] scale = timeBase.split("/");
-        Fraction tick = Fraction.of(Long.parseLong(scale[0]), Long.parseLong(scale[1]));
-        // The clip uses the zero-based source playback clock. In a file with a
-        // nonzero container start, compare against the native PTS on that file's clock.
-        String origin = probe.path("format").path("start_time").asText("0");
-        Fraction instant = sample.add(Fraction.decimal(origin));
+        if (selectedStream == null) throw new IOException("Selected video stream unavailable");
+        String timeBase = selectedStream.path("time_base").asText();
+        Fraction tick = nativeTick(selectedStream);
+        // Translate the zero-based source time against the earliest exact A/V
+        // start, not the rounded format.start_time or the selected track alone.
+        Fraction instant = sample.add(origin);
         var frames = probe.path("frames");
         Long previous = null;
         int chosen = -1;
@@ -130,6 +151,13 @@ final class SourceFrameDecoder {
         return new Selection(chosen, previous, timeBase, pts.toString());
     }
 
+    private static Fraction nativeTick(JsonNode stream) throws IOException {
+        String timeBase = stream.path("time_base").asText();
+        if (!timeBase.matches("[1-9][0-9]*/[1-9][0-9]*")) throw new IOException("Source time base unavailable");
+        String[] scale = timeBase.split("/");
+        return Fraction.of(Long.parseLong(scale[0]), Long.parseLong(scale[1]));
+    }
+
     /** Signed, exact fractions for native stream ticks and the source playback origin. */
     record Fraction(BigInteger numerator, BigInteger denominator) implements Comparable<Fraction> {
         Fraction {
@@ -139,10 +167,6 @@ final class SourceFrameDecoder {
         }
         static Fraction of(long n, long d) {
             return new Fraction(BigInteger.valueOf(n), BigInteger.valueOf(d));
-        }
-        static Fraction decimal(String decimal) {
-            // ffprobe prints start_time in AV_TIME_BASE units.
-            return of(new BigDecimal(decimal).movePointRight(6).longValueExact(), 1_000_000);
         }
         Fraction add(Fraction other) {
             return new Fraction(numerator.multiply(other.denominator).add(other.numerator.multiply(denominator)),
