@@ -77,7 +77,7 @@ const withEvidence = (clipId: string, revisionId = 'r1') => {
     sourceStart: '1/2', sourceEnd: '3/2', requestedSampleTime: f.requestedSampleTime,
     presentationTimestamp: f.presentationTimestamp, nativePts: '24', timeBase: '1/48', pngSha256: '1'.repeat(64) } }
 }
-const button = (name: string) => screen.getByRole('button', { name, exact: true })
+const button = (name: string) => screen.getByRole('button', { name })
 
 it('keeps a human label while reviewing, distinguishes abstention from OTHER and applies a correction only on click', async () => {
   const { reads, change, select } = setup()
