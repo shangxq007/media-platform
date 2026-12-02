@@ -25,7 +25,7 @@ interface Attempt {
   digest: string
 }
 
-const canResumeHistory = (edits: readonly EditKind[]) => edits.includes('transition replacement') || edits.includes('transition duration') || edits.includes('transition paste') || edits.includes('transition removal') || edits.includes('chapter-entry transition') || edits.includes('cut suggestion') || edits.includes('suggestion batch') || edits.includes('rough cut') || edits.includes('editorial template') || edits.includes('photo framing') || edits.includes('photo easing') || edits.includes('subtitle animation')
+const canResumeHistory = (edits: readonly EditKind[]) => edits.includes('match cut') || edits.includes('transition replacement') || edits.includes('transition duration') || edits.includes('transition paste') || edits.includes('transition removal') || edits.includes('chapter-entry transition') || edits.includes('cut suggestion') || edits.includes('suggestion batch') || edits.includes('rough cut') || edits.includes('editorial template') || edits.includes('photo framing') || edits.includes('photo easing') || edits.includes('subtitle animation')
 
 function readReplacementHistory(key: string, scope: string): History | null {
   try {
