@@ -173,7 +173,7 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowAdmission.java": "769342e9f9937bf00957d8bf6d0f365515d0916c5c62f641947d44933a6cc5b8",
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowDispatch.java": "2c0b524b0862ce4ec4143439ed4b32c36bef68a65f34ac1c7a668ea45be2899d",
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunController.java": "ed992218f3fedcf8465b690df136dc1dd0b31991e13e0d3b0c82af043d0bb031",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunService.java": "8eb8c05ff23fe2bb40168f2e2102208211c1fbe5d7324cdaa6303aa489c21399",
+    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunService.java": "e20c9f871dcaf01b669029eee33496c34a5b0c6f783c945ccf3cd1fbcc2413e9",
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunStore.java": "dcc0783e87362842c0cd3fa9bb7bdf6f552ff4f632b1237ea32ddee46ac5975b",
     "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkActivities.java": "db8b80337946f6be8a34c8acc8cc2d28c13e820ba14ffbb1b22f151047903025",
     "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflow.java": "b13e5687442edfe779607b0c9546214da8632b351d14c6647d9c1f25132e2f96",

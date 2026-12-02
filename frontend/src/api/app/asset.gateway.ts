@@ -4,9 +4,10 @@ import { gatewayFailure, responseValidationFailure } from './gateway-error'
 import { versionlessApi } from './versionless-api'
 import { z } from 'zod'
 
+export const shotRenditionPass = z.enum(['PREVIS', 'FINAL'])
 const CameraPosition = z.object({ x: z.number().int(), y: z.number().int(), z: z.number().int() })
 const Source = z.object({
-  shotRendition: z.object({ shotVersion: z.string().regex(/^[0-9a-f]{64}$/), pass: z.enum(['PREVIS', 'FINAL']),
+  shotRendition: z.object({ shotVersion: z.string().regex(/^[0-9a-f]{64}$/), pass: shotRenditionPass,
     intent: z.object({ format: z.literal('camera-shot.v1'), shotId: z.string().min(1), duration: z.string().min(1),
       startMm: CameraPosition, endMm: CameraPosition, horizontalFovMillidegrees: z.number().int().positive() }),
   }).optional(),

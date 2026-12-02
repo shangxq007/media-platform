@@ -14,6 +14,35 @@ info:
 servers:
   - url: /api
 paths:
+  /tenants/{tenantId}/projects/{projectId}/shot-deliveries:
+    post:
+      operationId: startShotProduction
+      summary: Acknowledge a shot production request
+      description: Project WRITE and workflow.execution.start authorize admission. Exact retry returns the original run acknowledgment, including after completion.
+      parameters:
+        - {name: tenantId, in: path, required: true, schema: {type: string}}
+        - {name: projectId, in: path, required: true, schema: {type: string}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [baseRevisionId, baseContentHash, placementId, pass]
+              properties:
+                baseRevisionId: {type: string}
+                baseContentHash: {type: string}
+                placementId: {type: string}
+                pass: {type: string, enum: [PREVIS, FINAL]}
+      responses:
+        '202':
+          description: Acknowledgment of admission
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ShotProductionReceipt'}
+        '400': {description: Invalid request or conflicting idempotency key}
+        '403': {description: Project write or workflow start permission denied}
   /artifacts/{artifactId}:
     get:
       operationId: getArtifact
@@ -259,6 +288,12 @@ components:
           schema:
             $ref: "#/components/schemas/ApiError"
   schemas:
+    ShotProductionReceipt:
+      type: object
+      required: [runId, admission]
+      properties:
+        runId: {type: string, format: uuid}
+        admission: {type: string, enum: [ACCEPTED]}
     TemplateWorkflow:
       type: object
       required: [id, version, name, steps, bindings, parameters, requiredCapabilities, executionModes, requiredAssets, outputs, entry, estimate, reliability, lifecycle, tenantId, workspaceId, revision]

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button } from '../../components/design-system'
-import { assetGateway } from '../../api/app/asset.gateway'
-import { listDeliveries, startProduction, type ShotDelivery } from '../../api/app/shot-delivery.gateway'
+import { assetGateway, shotRenditionPass } from '../../api/app/asset.gateway'
+import { listDeliveries, startProduction, type ShotDelivery, type ShotProductionReceipt } from '../../api/app/shot-delivery.gateway'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import type { ProjectedTrack } from './timeline-projection'
 
@@ -13,6 +13,7 @@ export function ShotDeliveryPanel({ project, placement, tracks, ...props }: Conf
   const [generation, refresh] = useState(0)
   const [catalog, setCatalog] = useState<{ scope: string; rows: ShotDelivery[]; passes: string[] }>()
   const [selected, select] = useState('')
+  const [accepted, setAccepted] = useState<{ scope: string; receipt: ShotProductionReceipt }>()
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState(false)
   const [attempt, setAttempt] = useState<{ input: string; key: string }>()
@@ -60,7 +61,8 @@ export function ShotDeliveryPanel({ project, placement, tracks, ...props }: Conf
     setPending(true); setAttempt({ input, key })
     try {
       const run = await startProduction(tenant, project, key, body)
-      select(run.runId); setAttempt(undefined); refresh(g => g + 1); setMessage('Production request accepted.')
+      setAccepted({ scope, receipt: run })
+      select(run.runId); setAttempt(undefined); refresh(g => g + 1); setMessage('')
     } catch { setMessage('Production request could not be verified. Retry to check the same request.') }
     finally { setPending(false) }
   }
@@ -68,13 +70,14 @@ export function ShotDeliveryPanel({ project, placement, tracks, ...props }: Conf
     <h4>Shot deliveries</h4>
     {placement && <><label>Production pass <select value={pass} onChange={e => setPass(e.target.value)}>
       <option value="">Choose a pass</option>
-      {catalog?.scope === scope && catalog.passes.map(value => <option key={value}>{value}</option>)}</select></label>
+      {(catalog?.scope === scope ? catalog.passes : shotRenditionPass.options).map(value => <option key={value}>{value}</option>)}</select></label>
       <Button disabled={props.disabled || pending || !head || !pass} onClick={() => void produce()}>Produce picture for {placement}</Button></>}
     <label>Project delivery <select value={item?.runId ?? ''} onChange={e => select(e.target.value)}>
       <option value="">Choose a delivery</option>
       {rows.map(d => <option key={d.runId} value={d.runId}>{d.request.placementId} · {d.request.pass} · {d.status} · {d.runId}</option>)}
     </select></label>
     <Button onClick={() => refresh(g => g + 1)}>Refresh deliveries</Button>
+    {accepted?.scope === scope && <p role="status">Production request accepted. Run {accepted.receipt.runId}.</p>}
     {message && <p role="status">{message}</p>}
     {item && <ConfirmedClipEdit {...props} edit="delivered picture" inputIdentity={JSON.stringify([scope, item])}
       draft={old && next && matches ? () => ({

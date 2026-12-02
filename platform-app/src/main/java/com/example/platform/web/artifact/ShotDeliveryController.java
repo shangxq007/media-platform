@@ -1,6 +1,7 @@
 package com.example.platform.web.artifact;
 
 import com.example.platform.web.render.TimelineProjectAuthorizationService;
+import io.swagger.v3.oas.annotations.Operation;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -27,9 +28,10 @@ public class ShotDeliveryController {
                 deliveries.list(tenantId, projectId, null));
     }
 
-    @PostMapping
+    @Operation(operationId = "startShotProduction", summary = "Acknowledge a shot production request")
+    @PostMapping(produces = org.springframework.http.MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public ShotDeliveries.Delivery start(@PathVariable String tenantId, @PathVariable String projectId,
+    public ShotDeliveries.ShotProductionReceipt start(@PathVariable String tenantId, @PathVariable String projectId,
             @RequestHeader("Idempotency-Key") String key, @RequestBody ShotDeliveries.Request request) {
         access.requireWrite(tenantId, projectId);
         try {

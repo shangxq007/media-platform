@@ -66,16 +66,16 @@ public class WorkflowRunService {
 
     @Transactional
     public View start(String tenant, Start command) {
-        return start(tenant, command, false);
+        return view(admit(tenant, command, false));
     }
 
     @Transactional
-    public View startShotProduction(String tenant, String project, String key, String pinnedInputs) {
-        return start(tenant, new Start(com.example.platform.workflow.plan.ShotProductionPlan.DEFINITION,
-                1, project, key, pinnedInputs), true);
+    public String startShotProduction(String tenant, String project, String key, String pinnedInputs) {
+        return admit(tenant, new Start(com.example.platform.workflow.plan.ShotProductionPlan.DEFINITION,
+                1, project, key, pinnedInputs), true).id();
     }
 
-    private View start(String tenant, Start command, boolean shotProduction) {
+    private WorkflowRunStore.Run admit(String tenant, Start command, boolean shotProduction) {
         if (!shotProduction && com.example.platform.workflow.plan.ShotProductionPlan.DEFINITION.equals(command.definitionId()))
             throw new IllegalArgumentException("Use the project shot-delivery admission");
         if (command.idempotencyKey() == null
@@ -106,7 +106,7 @@ public class WorkflowRunService {
         if (existing.isPresent()) {
             if (!existing.get().requestDigest().equals(requestDigest))
                 throw new IllegalArgumentException("Conflicting idempotency key");
-            return view(existing.get());
+            return existing.get();
         }
         com.example.platform.workflow.plan.WorkflowPlan plan;
         if (shotProduction) {
@@ -143,7 +143,7 @@ public class WorkflowRunService {
                         tenant,
                         new RunEvents.Start(tenant, id, run.workflowPlanDigest()),
                         "workflow-start:" + id));
-        return view(run);
+        return run;
     }
 
     public List<WorkflowRunStore.ShotRun> shotDeliveries(String tenant, String project, String runId) {

@@ -11,7 +11,9 @@ import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.workflow.run.RunJson;
 import com.example.platform.workflow.run.WorkflowRunService;
 import com.example.platform.workflow.run.WorkflowRunStore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.stereotype.Service;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -24,6 +26,10 @@ public class ShotDeliveries implements ShotDeliveryReview {
     public record Pin(String artifactId, String contentDigest, String mediaStreamId) {}
     public record Input(String baseRevisionId, String baseContentHash, String placementId, String shotVersion,
                         Pin previous, ShotRendition.Intent intent, ShotRendition.Pass pass) {}
+    public enum Admission { ACCEPTED }
+    public record ShotProductionReceipt(
+            @JsonProperty(required = true) @Schema(format = "uuid") String runId,
+            @JsonProperty(required = true) Admission admission) {}
     public record Delivery(String deliveryId, String runId, String status, Input request, Pin proposed) {}
 
     private final TimelineRevisionCommands revisions;
@@ -36,7 +42,7 @@ public class ShotDeliveries implements ShotDeliveryReview {
         this.runs = runs;
     }
 
-    public Delivery start(String tenant, String project, String key, Request request) {
+    public ShotProductionReceipt start(String tenant, String project, String key, Request request) {
         if (request.baseRevisionId() == null || request.placementId() == null || request.pass() == null)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Revision, placement and requested pass are required");
         var revision = revisions.findById(tenant, request.baseRevisionId());
@@ -54,8 +60,8 @@ public class ShotDeliveries implements ShotDeliveryReview {
                 new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Placement has no registered shot"));
         var input = new Input(request.baseRevisionId(), request.baseContentHash(), request.placementId(),
                 rendition.shotVersion(), previous, rendition.intent(), request.pass());
-        var accepted = runs.startShotProduction(tenant, project, key, RunJson.write(Map.of("shot", input)));
-        return list(tenant, project, accepted.id()).getFirst();
+        String runId = runs.startShotProduction(tenant, project, key, RunJson.write(Map.of("shot", input)));
+        return new ShotProductionReceipt(runId, Admission.ACCEPTED);
     }
 
     public List<Delivery> list(String tenant, String project, String runId) {
