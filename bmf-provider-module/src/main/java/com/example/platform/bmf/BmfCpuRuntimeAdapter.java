@@ -48,6 +48,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     self.rate = Fraction(options['rate'])
                     self.phase = Fraction(options['phase'])
                     self.clock = Rational(self.rate.denominator, self.rate.numerator)
+                    self.last_frame = None
+                    self.last_timestamp = None
 
                 def process(self, task):
                     incoming = task.get_inputs()[0]
@@ -55,6 +57,15 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     while not incoming.empty():
                         packet = incoming.get()
                         if packet.timestamp == bmf.Timestamp.EOF:
+                            if self.last_frame is not None:
+                                # Give the downstream fps node a successor tick for the last actual
+                                # presentation. EOF alone can flush before that sample is emitted.
+                                terminal = bmf.VideoFrame(self.last_frame.frame())
+                                terminal.pts = self.last_frame.pts + 1
+                                terminal.time_base = self.clock
+                                guard = bmf.Packet(terminal)
+                                guard.timestamp = self.last_timestamp + 1
+                                outgoing.put(guard)
                             outgoing.put(packet)
                             task.set_timestamp(bmf.Timestamp.DONE)
                             break
@@ -70,6 +81,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         frame.time_base = self.clock
                         result = bmf.Packet(frame)
                         result.timestamp = packet.timestamp
+                        self.last_frame, self.last_timestamp = frame, packet.timestamp
                         outgoing.put(result)
                     return bmf.ProcessResult.OK
 
