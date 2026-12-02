@@ -487,6 +487,7 @@ public sealed interface OperationParameters permits
         public SourceMaskParameters { java.util.Objects.requireNonNull(mask); }
     }
 
+    @org.springframework.modulith.NamedInterface("invocation")
     record VideoEffectParameters(BasicVideoEffect effect) implements OperationParameters {
         public VideoEffectParameters {
             if (effect == null) throw new IllegalArgumentException("video effect required");
