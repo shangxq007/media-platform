@@ -73,6 +73,8 @@ public final class PlatformFfmpegWorkerApplication {
 
     public static void main(String[] args) {
         new SpringApplicationBuilder(PlatformFfmpegWorkerApplication.class)
+                // The media worker shares the outbox with the API but has a partial event catalog.
+                .properties("app.outbox.local-catalog-only=true")
                 .web(WebApplicationType.NONE)
                 .profiles(WORKER_PROFILES.toArray(String[]::new))
                 .run(args);

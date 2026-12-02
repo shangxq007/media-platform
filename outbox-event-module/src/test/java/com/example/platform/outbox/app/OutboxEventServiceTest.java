@@ -50,6 +50,17 @@ class OutboxEventServiceTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void partialCatalogLeavesAnotherProcessEventPending() {
+        String other = service.append(OutboxTestEvents.order("other", "one", null));
+        dsl.execute("update infrastructure.outbox_events set event_type=? where id=?", "other.domain.start", other);
+        String local = service.append(OutboxTestEvents.order("local", "two", null));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "localCatalogOnly", true);
+        assertEquals(List.of(local), service.pendingForDispatch(1).stream().map(row -> row.get("id")).toList());
+        org.junit.jupiter.api.Assertions.assertTrue(service.claimForProcessing(other, "partial").isEmpty());
+        assertEquals("PENDING", service.readEvent(other).get("status"));
+    }
+
+    @Test
     void retiredEventTypesFollowTheCanonicalDeadLetterPolicy() {
         ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
         var dispatcher = new OutboxEventDispatcher(service, publisher, OutboxTestEvents.router(), 3, new SimpleMeterRegistry());

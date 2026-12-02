@@ -37,3 +37,4 @@ local com.example.platform.workflow.definition.infrastructure.UserWorkflowDefini
 local com.example.platform.BillingUsageCompositionTest
 local com.example.platform.BillingOwnerReadProjectionTest
 local com.example.platform.timeline.TimelineReviewOwnerIntegrationTest
+local com.example.platform.outbox.app.OutboxEventServiceTest

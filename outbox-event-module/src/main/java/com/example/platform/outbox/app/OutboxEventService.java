@@ -17,6 +17,15 @@ import org.jooq.impl.DSL;
 @Service
 public class OutboxEventService {
     private final OutboxEventRouter router;
+    @Value("${app.outbox.local-catalog-only:false}")
+    private boolean localCatalogOnly;
+
+    private org.jooq.Condition dispatchScope() {
+        if (!localCatalogOnly) return DSL.noCondition();
+        var registered = router.registeredTypes().stream()
+                .map(type -> DSL.row(type.name(), type.version())).toList();
+        return DSL.row(OUTBOX_EVENTS.EVENT_TYPE, OUTBOX_EVENTS.EVENT_VERSION).in(registered);
+    }
     private static final Logger log = LoggerFactory.getLogger(OutboxEventService.class);
     static final long BASE_BACKOFF_MS = 1000L;
 
@@ -177,6 +186,7 @@ public class OutboxEventService {
                                                 .and(OUTBOX_EVENTS.RETRY_COUNT.lt(OUTBOX_EVENTS.MAX_RETRIES))
                                 )
                 )
+                .and(dispatchScope())
                 .orderBy(OUTBOX_EVENTS.CREATED_AT.asc())
                 .limit(limit)
                 .fetchMaps();
@@ -281,7 +291,7 @@ public class OutboxEventService {
                         .and(OUTBOX_EVENTS.RETRY_COUNT.lt(OUTBOX_EVENTS.MAX_RETRIES)));
         int changed=dsl.update(OUTBOX_EVENTS).set(OUTBOX_EVENTS.STATUS,STATUS_PROCESSING)
                 .set(OUTBOX_EVENTS.LOCKED_AT,Instant.now()).set(OUTBOX_EVENTS.LOCKED_BY,token)
-                .where(OUTBOX_EVENTS.ID.eq(outboxId)).and(eligible).execute();
+                .where(OUTBOX_EVENTS.ID.eq(outboxId)).and(eligible).and(dispatchScope()).execute();
         return changed==1?java.util.Optional.of(new OutboxClaim(outboxId,token)):java.util.Optional.empty();
     }
     @Transactional

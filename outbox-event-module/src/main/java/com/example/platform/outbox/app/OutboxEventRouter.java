@@ -23,6 +23,7 @@ public class OutboxEventRouter {
     }
     private static String key(String name, int version) { return name + ":" + version; }
     public int size() { return routes.size(); }
+    public List<OutboxEventType<?>> registeredTypes() { return List.copyOf(routes.values()); }
     public String encode(OutboxAppend<?> append) {
         if (routes.get(key(append.type().name(), append.type().version())) != append.type())
             throw new IllegalArgumentException("Event contract is not registered by its defining domain");

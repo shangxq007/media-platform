@@ -9,7 +9,8 @@ public final class OutboxEventTestSchemaFixture {
     public static void createSchema(DSLContext dsl) {
         dsl.connection(connection -> org.flywaydb.core.Flyway.configure()
                 .dataSource(new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true))
-                .locations("filesystem:../platform-app/src/main/resources/db/migration")
+                .locations(OutboxEventTestSchemaFixture.class.getResource("/db/migration/V1__baseline.sql") != null
+                        ? "classpath:db/migration" : "filesystem:../platform-app/src/main/resources/db/migration")
                 .load().migrate());
     }
 
