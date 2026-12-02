@@ -1,4 +1,5 @@
-import { compare, parseRational, subtract, toSeconds, type Rational } from './trim'
+import { clampTimelineTime } from './timeline-preview'
+import { compare, parseRational, rational, subtract, type Rational } from './trim'
 
 export const sourceMaskEffect = 'video.mask.source-x.v1'
 
@@ -14,9 +15,16 @@ export function sourceMask(parameters: Record<string, unknown>) {
 
 export type SourceMask = ReturnType<typeof sourceMask>
 
-export function sourceMaskEdge(mask: SourceMask, clipTime: Rational) {
-  if (compare(clipTime, mask.start) <= 0) return mask.firstEdgeMicros / 1_000_000
-  if (compare(clipTime, mask.end) >= 0) return mask.lastEdgeMicros / 1_000_000
-  const progress = toSeconds(subtract(clipTime, mask.start)) / toSeconds(subtract(mask.end, mask.start))
-  return (mask.firstEdgeMicros + progress * (mask.lastEdgeMicros - mask.firstEdgeMicros)) / 1_000_000
+export function retainedSourceColumns(mask: SourceMask, clipTime: Rational, width: number): number {
+  const span = subtract(mask.end, mask.start)
+  const elapsed = clampTimelineTime(subtract(clipTime, mask.start), span)
+  const progress = rational(elapsed.numerator * span.denominator, elapsed.denominator * span.numerator)
+  const edgeMicros = BigInt(mask.firstEdgeMicros) * progress.denominator
+    + BigInt(mask.lastEdgeMicros - mask.firstEdgeMicros) * progress.numerator
+  const numerator = BigInt(width) * edgeMicros
+  const denominator = 1_000_000n * progress.denominator
+  // Whole columns are inside. Include the next column only when its center is strictly inside.
+  const wholeColumns = numerator / denominator
+  const pastCenter = 2n * (numerator % denominator) > denominator
+  return Number(wholeColumns) + Number(pastCenter)
 }

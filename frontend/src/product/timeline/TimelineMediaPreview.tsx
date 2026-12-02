@@ -1,4 +1,4 @@
-import { sourceMask, sourceMaskEdge } from './source-mask'
+import { sourceMask, retainedSourceColumns } from './source-mask'
 import { easedKeyframeProgress } from './photo-keyframe-easing'
 import { decorationVisible, savedSubtitleFont, selectedTextAlpha, subtitleAnimationActive, subtitlePose, type SubtitleCue } from './subtitle-cues'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
@@ -54,7 +54,7 @@ interface PreviewSession {
   analyser?: AnalyserNode
   output?: AudioNode
   projection?: TimelineProjection
-  colorSurface?: HTMLCanvasElement
+  sourceSurface?: HTMLCanvasElement
   duration: number
   end: Rational
   seekInputEnd: number
@@ -564,21 +564,32 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
       const radians = t.rotationDegrees * Math.PI / 180
       const rotatedWidth = Math.abs(dw * Math.cos(radians)) + Math.abs(dh * Math.sin(radians))
       const rotatedHeight = Math.abs(dw * Math.sin(radians)) + Math.abs(dh * Math.cos(radians))
+      const maskBatch = reviewedMask.current
+      const step = maskBatch?.baseRevisionId === session.revisionId ? maskBatch?.operations[0] : undefined
+      const mask = step?.definitionId === 'timeline.clip.mask.set' && 'clipId' in step.target && step.target.clipId === clip.clipId
+        ? sourceMask(step.parameters) : clip.mask
+      const adjustColor = effect && (effect.brightness !== 0 || effect.contrast !== 1
+        || effect.saturation !== 1 || effect.grayscale)
       let sample: CanvasImageSource = photo ?? media!
-      if (effect && (effect.brightness !== 0 || effect.contrast !== 1
-          || effect.saturation !== 1 || effect.grayscale)) {
-        const surface = session.colorSurface ??= document.createElement('canvas')
+      if (mask || adjustColor) {
+        const surface = session.sourceSurface ??= document.createElement('canvas')
         if (surface.width !== sourceWidth || surface.height !== sourceHeight) {
           surface.width = sourceWidth
           surface.height = sourceHeight
         }
-        const colorContext = surface.getContext('2d', { willReadFrequently: true })
-        if (!colorContext) { fail(session, new Error('Preview color surface unavailable.')); return }
-        colorContext.clearRect(0, 0, sourceWidth, sourceHeight)
-        colorContext.drawImage(sample, 0, 0)
-        const frame = colorContext.getImageData(0, 0, sourceWidth, sourceHeight)
-        applyBasicVideoColor(frame.data, effect)
-        colorContext.putImageData(frame, 0, 0)
+        const sourceContext = surface.getContext('2d', { willReadFrequently: true })
+        if (!sourceContext) { fail(session, new Error('Preview source surface unavailable.')); return }
+        sourceContext.clearRect(0, 0, sourceWidth, sourceHeight)
+        sourceContext.drawImage(sample, 0, 0)
+        if (adjustColor) {
+          const frame = sourceContext.getImageData(0, 0, sourceWidth, sourceHeight)
+          applyBasicVideoColor(frame.data, effect)
+          sourceContext.putImageData(frame, 0, 0)
+        }
+        if (mask) {
+          const columns = retainedSourceColumns(mask, subtract(time, clip.start), sourceWidth)
+          sourceContext.clearRect(columns, 0, sourceWidth - columns, sourceHeight)
+        }
         sample = surface
       }
       context.save()
@@ -616,17 +627,6 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
       context.translate(positionX * target.width + rotatedWidth / 2 + (pushOffset?.x ?? 0),
         positionY * target.height + rotatedHeight / 2 + (pushOffset?.y ?? 0))
       context.rotate(radians)
-      const maskBatch = reviewedMask.current
-      const step = maskBatch?.baseRevisionId === session.revisionId ? maskBatch?.operations[0] : undefined
-      const mask = step?.definitionId === 'timeline.clip.mask.set' && 'clipId' in step.target && step.target.clipId === clip.clipId
-        ? sourceMask(step.parameters) : clip.mask
-      if (mask) {
-        const edge = sourceMaskEdge(mask, subtract(time, clip.start))
-        const visible = Math.max(0, Math.min(1, (edge - t.cropLeft) / (t.cropRight - t.cropLeft)))
-        context.beginPath()
-        context.rect(-dw / 2, -dh / 2, visible * dw, dh)
-        context.clip()
-      }
       context.drawImage(sample, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh)
       context.restore()
     }
