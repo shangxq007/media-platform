@@ -359,13 +359,15 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             var top = new java.math.BigDecimal(parts[13]);
             var bottom = new java.math.BigDecimal(parts[14]);
             String[] fx = parts[16].split(";", -1);
-            if (fx.length == 11 || fx.length == 15) {
+            if (fx[fx.length - 1].startsWith("wipe=")) {
+                if (fx.length != 11 && fx.length != 12 && fx.length != 15) return false;
                 if (!parts[0].equals("V") || !validWipeTiming(fx[fx.length - 1], parts[1], parts[2], fx)) return false;
                 fx = java.util.Arrays.copyOf(fx, fx.length - 1);
             }
-            if ((fx.length != 10 && fx.length != 14) || !isNonNegativeSeconds(fx[7])
+            if ((fx.length != 10 && fx.length != 11 && fx.length != 14) || !isNonNegativeSeconds(fx[7])
                     || !isNonNegativeSeconds(fx[8]) || !isNonNegativeSeconds(fx[9])
                     || new java.math.BigDecimal(fx[8]).signum() <= 0) return false;
+            if (fx.length == 11 && (!parts[0].equals("V") || !validOpacityCurve(fx))) return false;
             if (fx.length == 14 && (!parts[0].equals("V") || !validOpacityRamp(fx))) return false;
             if (parts[0].equals("A") && parts.length > 17
                     && !(parts.length == 18 && validAudioEnvelope(parts[17], start))) return false;
@@ -603,6 +605,18 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             var ramp = RenderDependency.PositionRamp.parseSamples(token);
             return ramp.endsWithin(new BigDecimal(authoredDuration));
         } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
+    private static boolean validOpacityCurve(String[] fx) {
+        if (!fx[10].startsWith("opacity=")) return false;
+        try {
+            var keys = com.example.platform.timeline.semantics.effect.OpacityKeys.parseSamples(fx[10].substring(8));
+            var end = keys.lastTime();
+            return keys.keys().size() > 2 && BigDecimal.valueOf(end.ticks()).divide(BigDecimal.valueOf(end.timeScale()),
+                    9, java.math.RoundingMode.HALF_UP).compareTo(new BigDecimal(fx[8])) <= 0;
+        } catch (ArithmeticException | IllegalArgumentException invalid) {
             return false;
         }
     }

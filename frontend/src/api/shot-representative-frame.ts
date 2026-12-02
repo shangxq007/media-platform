@@ -49,10 +49,10 @@ export async function suggestForFrame(pin: ShotLabelsPin, shown: FrameEvidence, 
   return result
 }
 
-export async function readShotRepresentativeFrame(pin: ShotLabelsPin, trackId: string, clipId: string, signal: AbortSignal) {
+export async function readShotRepresentativeFrame(pin: ShotLabelsPin, trackId: string, clipId: string, signal: AbortSignal, sourceTime?: string) {
   const path = shotPath(pin)
   return frame.parse(await sessionBoundRequest(config => versionlessApi.get(path, {
-    ...config, params: { contentHash: pin.baseContentHash, trackId, clipId },
+    ...config, params: { contentHash: pin.baseContentHash, trackId, clipId, ...(sourceTime ? { sourceTime } : {}) },
   }), signal))
 }
 

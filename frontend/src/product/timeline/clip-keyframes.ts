@@ -8,7 +8,7 @@ export const keyProperties: readonly KeyProperty[] = ['position', 'scale', 'opac
 export const keyPropertyLabel = { position: 'Position', scale: 'Scale', opacity: 'Opacity' } as const
 export type KeyRow = { time: Rational; value: string; y?: string; easing?: PhotoKeyframeEasing; savedTime?: string }
 export const keyId = (row: KeyRow) => formatRational(row.time)
-export const keyLimit = (property: KeyProperty) => property === 'opacity' ? 2 : 16
+export const keyLimit = 16
 const LONG_MAX = 9223372036854775807n
 
 export function clipContainsKey(clip: Pick<ProjectedClip, 'start' | 'end'>, time: Rational) {
@@ -34,7 +34,7 @@ export function savedKeyRows(clip: ProjectedClip, property: KeyProperty): KeyRow
     time: k.time, savedTime: formatRational(k.time), value: String(k.multiplierMicros / 1_000_000), easing: k.easing,
   })) ?? []
   const k = clip.opacityKeys
-  return k ? [{ time: k.firstTime, value: String(k.firstValue) }, { time: k.lastTime, value: String(k.lastValue) }] : []
+  return k ? [{ time: k.firstTime, value: String(k.firstValue) }, ...(k.interiorKeys ?? []).map(key => ({ time: key.time, value: String(key.value) })), { time: k.lastTime, value: String(k.lastValue) }] : []
 }
 
 const easingLabels = { LINEAR: 'Linear', SMOOTHSTEP: 'Smoothstep' } as const
@@ -121,8 +121,8 @@ export function sampleKey(clip: ProjectedClip, property: KeyProperty, rows: read
 
 export function keyframeStep(clip: ProjectedClip, property: KeyProperty, rows: readonly KeyRow[]):
   { step: SemanticStep; error?: never } | { step?: never; error: string } {
-  if (property === 'opacity' && rows.length !== 2) return { error: 'Opacity requires exactly two keys. Add a replacement key to apply this draft. The saved opacity ramp cannot be cleared by this operation.' }
-  if (rows.length === 1 || rows.length > keyLimit(property)) return { error: 'Keep two to sixteen keys, or remove all keys to restore the static transform.' }
+  if (property === 'opacity' && rows.length < 2) return { error: 'Opacity requires at least two keys. Add a replacement key to apply this draft. The saved opacity ramp cannot be cleared by this operation.' }
+  if (rows.length === 1 || rows.length > keyLimit) return { error: 'Keep two to sixteen keys, or remove all keys to restore the static transform.' }
   const ordered = sortedKeys(rows)
   if (ordered.some(({ time }, i) => !clipContainsKey(clip, time) || time.numerator > LONG_MAX
       || time.denominator > LONG_MAX || i > 0 && compare(ordered[i - 1].time, time) === 0)) {
@@ -151,9 +151,11 @@ export function keyframeStep(clip: ProjectedClip, property: KeyProperty, rows: r
     return { step: { definitionId: 'timeline.clip.scale.keyframes.set', target,
       parameters: { keys: keys.map((k, i) => ({ time: k.time, multiplierMicros: k.multiplierMicros!, ...outgoing(i) })) } } }
   }
-  const [first, last] = ordered
-  const firstValue = opacityValue(first.value), lastValue = opacityValue(last.value)
-  if (firstValue === null || lastValue === null) return { error: 'Use opacity from 0 (transparent) to 1 (opaque).' }
+  const values = ordered.map(row => opacityValue(row.value))
+  if (values.some(value => value === null)) return { error: 'Use opacity from 0 (transparent) to 1 (opaque).' }
+  const keys = ordered.map((row, i) => ({ time: keyId(row), value: values[i]! }))
+  const first = keys[0], last = keys[keys.length - 1]
   return { step: { definitionId: 'timeline.clip.opacity.keyframes.set', target,
-    parameters: { firstTime: keyId(first), lastTime: keyId(last), firstValue, lastValue } } }
+    parameters: { firstTime: first.time, lastTime: last.time, firstValue: first.value, lastValue: last.value,
+      ...(keys.length > 2 ? { interiorKeys: keys.slice(1, -1) } : {}) } } }
 }

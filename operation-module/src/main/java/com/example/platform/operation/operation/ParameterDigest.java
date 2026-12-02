@@ -239,6 +239,7 @@ public final class ParameterDigest {
         }
         if (p instanceof OperationParameters.OpacityParameters opacity) {
             var keys = opacity.keys();
+            if (keys.keys().size() > 2) return "opacity-curve(" + keys.canonicalSamples() + ")";
             return "opacity(" + keys.firstTime() + "," + keys.firstValue() + "," + keys.lastTime() + "," + keys.lastValue() + ")";
         }
         if (p instanceof OperationParameters.VideoTransformParameters vt) {

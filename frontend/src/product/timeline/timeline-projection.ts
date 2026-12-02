@@ -221,6 +221,7 @@ export function scaleMultiplierBounds(transform: ProjectedVideoTransform) {
 }
 
 export interface OpacityKeys {
+  interiorKeys?: readonly { time: Rational; value: number }[]
   firstTime: Rational
   firstValue: number
   lastTime: Rational
@@ -505,14 +506,16 @@ export function projectTimeline(document: unknown): TimelineProjection {
         const curve = bound[0]
         const keys = entries(curve.keyframes, 'opacity keys').map(k => object(k, 'opacity key'))
         if (bound.length !== 1 || curve.parameterPath !== 'opacity' || track.type !== 'video'
-          || curve.valueType !== 'float' || curve.extrapolation !== 'HOLD' || keys.length !== 2
+          || curve.valueType !== 'float' || curve.extrapolation !== 'HOLD' || keys.length < 2 || keys.length > 16
           || keys.some(k => k.interpolation !== 'LINEAR')) throw new Error('Unsupported Timeline preview semantics: automation curve. Its saved keys are preserved.')
-        const firstTime = exactTime(keys[0].time, 'first opacity time'), lastTime = exactTime(keys[1].time, 'last opacity time')
-        if (compare(firstTime, clip.start) < 0 || compare(firstTime, lastTime) >= 0 || compare(lastTime, clip.end) >= 0)
-          throw new Error('Opacity keys lie outside the visible clip interval')
+        const samples = keys.map(k => ({ time: exactTime(k.time, 'opacity time'), value: projectedNumber(k.value, 'opacity', 0, 1) }))
+        const first = samples[0], last = samples[samples.length - 1]
+        if (compare(first.time, clip.start) < 0 || compare(last.time, clip.end) >= 0
+          || samples.some((key, i) => i > 0 && compare(samples[i - 1].time, key.time) >= 0))
+          throw new Error('Opacity keys must increase within the visible clip interval')
         consumed.add(curve)
-        return { ...clip, opacityKeys: { firstTime, lastTime, firstValue: projectedNumber(keys[0].value, 'opacity', 0, 1),
-          lastValue: projectedNumber(keys[1].value, 'opacity', 0, 1) } }
+        return { ...clip, opacityKeys: { firstTime: first.time, firstValue: first.value, lastTime: last.time, lastValue: last.value,
+          ...(samples.length > 2 ? { interiorKeys: samples.slice(1, -1) } : {}) } }
       }) }
   })
   if (consumed.size !== curves.length) throw new Error('Unsupported Timeline preview semantics: automations')

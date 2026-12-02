@@ -1,5 +1,6 @@
 package com.example.platform.render.domain.renderplan;
 
+import com.example.platform.timeline.semantics.effect.OpacityKeys;
 import com.example.platform.audio.domain.mix.AudioMixInput;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.semantics.effect.ClipAudioFades;
@@ -131,14 +132,19 @@ public sealed interface RenderDependency permits
      * audio authority. Video inputs use neutral defaults.
      */
     /** Execution projection of verified opacity samples. Times use the same domain as the track placement. */
-    record OpacityRamp(com.example.platform.shared.time.MediaTime firstTime, double firstValue,
-                       com.example.platform.shared.time.MediaTime lastTime, double lastValue) {
-        public OpacityRamp {
-            if (!firstTime.isLessThan(lastTime) || !(firstValue >= 0 && firstValue <= 1 && lastValue >= 0 && lastValue <= 1))
-                throw new IllegalArgumentException("Invalid opacity ramp");
+    record OpacityRamp(OpacityKeys samples) {
+        public OpacityRamp { java.util.Objects.requireNonNull(samples); }
+        public OpacityRamp(MediaTime firstTime, double firstValue, MediaTime lastTime, double lastValue) {
+            this(new OpacityKeys(firstTime, firstValue, lastTime, lastValue));
         }
-        public OpacityRamp relativeTo(com.example.platform.shared.time.MediaTime origin) {
-            return new OpacityRamp(firstTime.subtract(origin), firstValue, lastTime.subtract(origin), lastValue);
+        public MediaTime firstTime() { return samples.firstTime(); }
+        public MediaTime lastTime() { return samples.lastTime(); }
+        public double firstValue() { return samples.firstValue(); }
+        public double lastValue() { return samples.lastValue(); }
+        public boolean multiKey() { return samples.keys().size() > 2; }
+        public OpacityRamp relativeTo(MediaTime origin) {
+            return new OpacityRamp(new OpacityKeys(samples.keys().stream()
+                    .map(k -> new OpacityKeys.Key(k.time().subtract(origin), k.value())).toList()));
         }
     }
 
@@ -517,7 +523,7 @@ public sealed interface RenderDependency permits
                             + (d.wipeCurve() == WipeCurve.LINEAR ? "" : ":curve:" + d.wipeCurve())).orElse("")
                     + (outgoingWipeDuration.ticks() > 0 ? ":outgoing-wipe:" + outgoingWipeDuration + ":" + outgoingWipeDirection
                             + (outgoingWipeCurve == WipeCurve.LINEAR ? "" : ":curve:" + outgoingWipeCurve) : "")
-                    + opacityKeys.map(k -> ":opacity:" + k.firstTime() + ":" + k.firstValue() + ":" + k.lastTime() + ":" + k.lastValue()).orElse("")
+                    + opacityKeys.map(k -> k.multiKey() ? ":opacity-curve:" + k.samples().canonicalSamples() : ":opacity:" + k.firstTime() + ":" + k.firstValue() + ":" + k.lastTime() + ":" + k.lastValue()).orElse("")
                     + positionKeys.map(p -> ":position:" + p.canonicalSamples()).orElse("")
                     + scaleKeys.map(k -> ":scale:" + k.canonicalSamples()).orElse("")
                     + (fades.hasCrossfade() ? ":audio-crossfade:" + fades.in() + ":" + fades.out()

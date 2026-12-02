@@ -113,10 +113,7 @@ export function activeClipAt(projection: TimelineProjection, timelineTime: Ratio
 export function sourceTimeAt(clip: ProjectedClip, timelineTime: Rational): Rational {
   const offset = subtract(timelineTime, clip.start)
   const delta = multiply(offset, clip.rate)
-  return clip.direction === 'REVERSE' ? subtract(clip.sourceEnd, delta) : {
-    numerator: clip.sourceStart.numerator * delta.denominator + delta.numerator * clip.sourceStart.denominator,
-    denominator: clip.sourceStart.denominator * delta.denominator,
-  }
+  return clip.direction === 'REVERSE' ? subtract(clip.sourceEnd, delta) : add(clip.sourceStart, delta)
 }
 
 /** Clamp a requested Timeline time into [0, duration]. */

@@ -147,10 +147,11 @@ export interface ComparisonPreview {
   onEnd(): void
 }
 
-export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan }: {
+export function TimelineMediaPreview({ matchPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan }: {
   revisionId: string | undefined
   tenantId: string | null
   projectId: string
+  matchPlan?: SemanticBatch | null
   subtitlePlan?: SemanticBatch | null
   dissolvePlan?: SemanticBatch | null
   audioCrossfadePlan?: SemanticBatch | null
@@ -169,6 +170,8 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
   const canvas = useRef<HTMLCanvasElement>(null)
   const host = useRef<HTMLElement>(null)
   const current = useRef<PreviewSession | null>(null)
+  const rollPlan = useRef(matchPlan)
+  rollPlan.current = matchPlan
   const dissolve = useRef(dissolvePlan)
   dissolve.current = dissolvePlan
   const transient = useRef(opacityPreview)
@@ -177,7 +180,8 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
   positionDraft.current = positionPreview
   const scaleDraft = useRef(scalePreview)
   scaleDraft.current = scalePreview
-  useEffect(() => { if (current.current?.projection) draw(current.current) }, [opacityPreview, dissolvePlan, positionPreview, scalePreview])
+  useEffect(() => { if (current.current?.projection) draw(current.current) }, [matchPlan, opacityPreview, dissolvePlan, positionPreview, scalePreview])
+  useEffect(() => { if (current.current?.playing) pause() }, [matchPlan])
   const gainDraft = useRef(gainPreview)
   gainDraft.current = gainPreview
   const fadeDraft = useRef(fadePreview)
@@ -233,6 +237,19 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
     session.cursorExact = clockCursor(cursor)
     start(session)
   }, [audioCrossfadePlan])
+
+  function reviewedRoll(session: PreviewSession) {
+    const plan = rollPlan.current
+    if (plan?.baseRevisionId !== session.revisionId) return undefined
+    return plan?.operations.find(step => step.definitionId === 'timeline.clip.roll')?.parameters
+  }
+
+  function rolledClip(clip: ProjectedClip, roll: NonNullable<ReturnType<typeof reviewedRoll>>): ProjectedClip {
+    const cut = parseRational(roll.cutTime)!
+    if (clip.clipId === roll.leftClipId) return { ...clip, end: cut, sourceEnd: sourceTimeAt(clip, cut) }
+    if (clip.clipId === roll.rightClipId) return { ...clip, start: cut, sourceStart: sourceTimeAt(clip, cut) }
+    return clip
+  }
 
   function activeAudioTransitions(session: PreviewSession): readonly ProjectedTransition[] {
     const saved = session.projection?.transitions ?? []
@@ -431,6 +448,12 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
     const time = session.cursorExact
     if (host.current) host.current.dataset.previewCursor = formatRational(time)
     let projection = session.projection
+    const roll = reviewedRoll(session)
+    if (projection && roll) {
+      const tracks = projection.tracks.map(track => track.trackId !== roll.trackId ? track : { ...track,
+        clips: track.clips.map(clip => rolledClip(clip, roll)) })
+      projection = { ...projection, tracks, clips: tracks.flatMap(t => t.clips) }
+    }
     const plan = dissolve.current
     if (projection && plan && plan.baseRevisionId === revisionId) {
       let transitions = projection.transitions
@@ -565,9 +588,12 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
       const keys = override && override.revisionId === revisionId && override.clipId === clip.clipId ? override.keys : clip.opacityKeys
       let opacity = t.opacity
       if (keys) {
-        const progress = compare(time, keys.firstTime) <= 0 ? 0 : compare(time, keys.lastTime) >= 0 ? 1
-          : toSeconds(subtract(time, keys.firstTime)) / toSeconds(subtract(keys.lastTime, keys.firstTime))
-        opacity = keys.firstValue + progress * (keys.lastValue - keys.firstValue)
+        const samples = [{ time: keys.firstTime, value: keys.firstValue }, ...(keys.interiorKeys ?? []),
+          { time: keys.lastTime, value: keys.lastValue }]
+        const next = samples.findIndex(k => compare(time, k.time) <= 0)
+        const right = samples[next < 0 ? samples.length - 1 : next], left = next > 0 ? samples[next - 1] : right
+        opacity = left === right ? right.value : left.value + (right.value - left.value)
+          * toSeconds(subtract(time, left.time)) / toSeconds(subtract(right.time, left.time))
       }
       context.globalAlpha = opacity * fadeIn * fadeOut * transitionAlpha
       const preview = positionDraft.current
@@ -821,7 +847,10 @@ export function TimelineMediaPreview({ revisionId, tenantId, projectId, onTime, 
       const transitions = activeAudioTransitions(session)
       for (const saved of session.audioClips) {
         const replacement = session.voiceoverAudition
-        const { clip, buffer, gain, mute, pan } = replacement?.clip.clipId === saved.clip.clipId ? replacement : saved
+        const item = replacement?.clip.clipId === saved.clip.clipId ? replacement : saved
+        const { buffer, gain, mute, pan } = item
+        const roll = reviewedRoll(session)
+        const clip = roll ? rolledClip(item.clip, roll) : item.clip
         if (mute) continue
         const { end: playbackEnd, transitionFades } = audioCrossfadePlacement(clip, transitions)
         const clipStart = toSeconds(clip.start)

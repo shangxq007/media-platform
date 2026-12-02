@@ -34,9 +34,20 @@ public class ShotRepresentativeFrameController {
     @GetMapping
     public ResponseEntity<?> read(@PathVariable String projectId, @PathVariable String revisionId,
                                   @RequestParam String contentHash, @RequestParam String trackId,
-                                  @RequestParam String clipId) {
+                                  @RequestParam String clipId, @RequestParam(required = false) String sourceTime) {
         String tenant = TenantContext.get();
         authorization.requireRead(tenant, projectId);
+        if (sourceTime != null) {
+            com.example.platform.shared.time.MediaTime sample;
+            try {
+                if (!sourceTime.matches("[0-9]{1,19}/[1-9][0-9]{0,18}")) throw new IllegalArgumentException();
+                sample = com.example.platform.shared.time.MediaTime.parse(sourceTime);
+            } catch (IllegalArgumentException invalid) {
+                return problem(HttpStatus.BAD_REQUEST, "INVALID_SOURCE_TIME", "Use an exact nonnegative source time.");
+            }
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .body(frames.read(tenant, projectId, revisionId, contentHash, trackId, clipId, sample));
+        }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(frames.read(tenant, projectId, revisionId, contentHash, trackId, clipId));
     }

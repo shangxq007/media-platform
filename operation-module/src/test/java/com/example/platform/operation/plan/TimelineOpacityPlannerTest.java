@@ -41,6 +41,18 @@ class TimelineOpacityPlannerTest {
         }
     }
 
+    @Test
+    void retainsTheMiddleKeyInTheSnapshotAndBindsItsValueToTheRequest() {
+        var dip = new OpacityKeys(List.of(new OpacityKeys.Key(MediaTime.parse("2/1"), 1),
+                new OpacityKeys.Key(MediaTime.parse("11/4"), 0.35), new OpacityKeys.Key(MediaTime.parse("3/1"), 1)));
+        var candidate = plan(document(), dip).candidateTimeline();
+        assertEquals(dip, OpacityKeys.from(candidate.getAutomations().getFirst()));
+        assertTrue(plan(candidate, dip).noOp());
+        assertEquals(dip, OpacityKeys.parseSamples(dip.canonicalSamples()));
+        assertThrows(IllegalArgumentException.class, () -> new OpacityKeys(List.of(dip.keys().get(0),
+                dip.keys().get(2), dip.keys().get(1))));
+    }
+
     private static TimelineDocument document(CanonicalAutomationCurve... curves) {
         var effect = new TimelineClipEffect("grade", BasicVideoEffect.EFFECT_KEY, BasicVideoEffect.IDENTITY.toParameters());
         var clip = new TimelineClip("red", "asset", "stream", "artifact", "a".repeat(64), MediaTime.parse("2/1"),

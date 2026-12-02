@@ -279,7 +279,7 @@ public final class Canonical {
                     + (timed.outgoingWipeDuration().ticks() > 0 ? "|outgoing-wipe|" + framed(timed.outgoingWipeDuration().toString())
                             + (timed.outgoingWipeDirection() != WipeDirection.LEFT_TO_RIGHT ? "|" + wipeDirection(timed.outgoingWipeDirection()) : "")
                             + (timed.outgoingWipeCurve() == WipeCurve.LINEAR ? "" : "|wipe-curve|" + timed.outgoingWipeCurve()) : "")
-                    + timed.opacityKeys().map(k -> "|opacity|" + framed(k.firstTime().toString()) + "|" + k.firstValue()
+                    + timed.opacityKeys().map(k -> k.multiKey() ? "|opacity-curve|" + framed(k.samples().canonicalSamples()) : "|opacity|" + framed(k.firstTime().toString()) + "|" + k.firstValue()
                             + "|" + framed(k.lastTime().toString()) + "|" + k.lastValue()).orElse("")
                     + timed.positionKeys().map(p -> "|position|" + framed(p.canonicalSamples())).orElse("")
                     + timed.scaleKeys().map(k -> "|scale|" + framed(k.canonicalSamples())).orElse("")

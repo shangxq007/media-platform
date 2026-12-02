@@ -25,6 +25,8 @@ import { SemanticDiff } from './SemanticDiff'
 import { SourceBrowser } from './SourceBrowser'
 import { MultiClipMove } from './MultiClipMove'
 import { playheadTime } from './snapping'
+import { MatchCutEdit } from './MatchCutEdit'
+import { previewRaster } from './composition-raster'
 import { DissolveEdit, type CopiedVideoTransition, type TransitionCutSelection } from './DissolveEdit'
 import { ClipKeyframeInspector } from './ClipKeyframeInspector'
 import { keyframeChangeSummary, type KeyProperty } from './clip-keyframes'
@@ -353,7 +355,7 @@ export function NleWorkspace({
     && photoSource.artifact === fields.artifactId && photoSource.stream === fields.mediaStreamId
     && photoSource.digest === fields.contentDigest && photoSource
   const [loading, setLoading] = useState(true)
-  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template'
+  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template'
   const issuedCommand = useRef<EditorCommand | null>(null)
   const [commandOwner, setCommandOwner] = useState<EditorCommand | null>(null)
   const [selectionPending, setSelectionPending] = useState(false)
@@ -414,7 +416,8 @@ export function NleWorkspace({
   const [photoDraft, setPhotoDraft] = useState<FramingMotion | null>(null)
   const [stillSources, setStillSources] = useState<{ tenantId: string; projectId: string; revisionId: string; clips: readonly string[] } | null>(null)
   const framingCanvas = useRef<PreviewTransport>(null)
-  const picturePlan = photoPlan ?? keyframePlan
+  const [matchPlan, setMatchPlan] = useState<SemanticBatch | null>(null)
+  const picturePlan = matchPlan ?? photoPlan ?? keyframePlan
   const positionStep = picturePlan?.operations.find(step => step.definitionId === 'timeline.clip.position.keyframes.set')
   const scaleStep = picturePlan?.operations.find(step => step.definitionId === 'timeline.clip.scale.keyframes.set')
   const positionPreview = picturePlan && positionStep && 'clipId' in positionStep.target
@@ -441,13 +444,22 @@ export function NleWorkspace({
       fadeIn: parseRational(step.parameters?.fadeIn) ?? undefined,
       fadeOut: parseRational(step.parameters?.fadeOut) ?? undefined }
   }, [fadePlan])
-  const keyframeStep = keyframePlan?.operations[0]
-  const opacityPreview = keyframePlan && keyframeStep?.definitionId === 'timeline.clip.opacity.keyframes.set' && 'clipId' in keyframeStep.target
-    ? { revisionId: keyframePlan.baseRevisionId, clipId: keyframeStep.target.clipId, keys: { ...keyframeStep.parameters,
+  const keyframeStep = picturePlan?.operations.find(step => step.definitionId === 'timeline.clip.opacity.keyframes.set')
+  const opacityPreview = picturePlan && keyframeStep?.definitionId === 'timeline.clip.opacity.keyframes.set' && 'clipId' in keyframeStep.target
+    ? { revisionId: picturePlan.baseRevisionId, clipId: keyframeStep.target.clipId, keys: { ...keyframeStep.parameters,
+        interiorKeys: keyframeStep.parameters.interiorKeys?.map(k => ({ time: parseRational(k.time)!, value: k.value })),
         firstTime: parseRational(keyframeStep.parameters.firstTime)!, lastTime: parseRational(keyframeStep.parameters.lastTime)! } } : null
   const [subtitles, setSubtitles] = useState<readonly SubtitleCue[]>([])
   const [subtitlePlan, setSubtitlePlan] = useState<SemanticBatch | null>(null)
+  const pendingSourceTrack = useRef<{ clipId: string; kind: string } | null>(null)
   const [tracks, setTracks] = useState<readonly ProjectedTrack[]>([])
+  useEffect(() => {
+    const pending = pendingSourceTrack.current
+    const track = pending && tracks.find(t => t.type === pending.kind)
+    if (!track || !pending) return
+    pendingSourceTrack.current = null
+    setFields(current => current.clipId === pending.clipId && !current.trackId ? { ...current, trackId: track.trackId } : current)
+  }, [tracks])
   const cutInspectorId = useId()
   const cutScope = JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch])
   const [transitionCopy, setTransitionCopy] = useState<{ scope: string; recipe: CopiedVideoTransition } | null>(null)
@@ -920,7 +932,7 @@ export function NleWorkspace({
         </Panel>
         <Panel title="Timeline media preview" className="ff-operation-panel">
           <p>Previewing version <strong>{editingBranch}</strong>{historyRevision ? ' (historical revision)' : ''}.</p>
-          <TimelineMediaPreview suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
+          <TimelineMediaPreview matchPlan={matchPlan} suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
         </Panel>
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
           {(videoCutSelection || historyRevision) && <CutSuggestionReview key={'suggestions:' + cutScope + ':' + (historyRevision ?? '')}
@@ -1036,6 +1048,13 @@ export function NleWorkspace({
               snap={defaultBranch && snapEnabled} snapPlayhead={snapPlayhead} multiMove={gesture}
               videoCutSelection={videoCutSelection} transitionDurationEdit={cutSelectionLocked ? undefined : durationEdit}
               cutInspector={videoCutSelection && <div id={cutInspectorId} data-cut-inspector>
+                {videoCuts.filter(cut => cut.key === selectedVideoCut).map(cut => {
+                  const raster = previewRaster(aspectRatio)
+                  return raster && <MatchCutEdit key={JSON.stringify([cutScope, editingHead?.revisionId, cut.key, editingFps])}
+                    cut={cut} fps={editingFps} raster={raster} onPreview={setMatchPlan} head={editingHead} tenant={project.tenantId}
+                    disabled={cutSelectionLocked} access={commandAccess('match cut')} readback={() => loadHead('RANGE_READBACK')}
+                    onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'match cut')} />
+                })}
                 <DissolveEdit transitions={transitions} durationEdit={durationEdit} key={JSON.stringify([cutScope, selectedVideoCut])}
                   cutSelection={videoCutSelection} editingFps={editingFps}
                   catalog={transitionCatalog.data} catalogFailed={transitionCatalog.isError}
@@ -1107,7 +1126,9 @@ export function NleWorkspace({
             const preferred = selectedStream ? selectedTrack : tracks.find(track => track.type === stream.kind)
             setPhotoSource(stream.stillImageAspect ? { tenant: project.tenantId, project: project.projectId, artifact: source.artifactId, stream: stream.streamId,
               digest: source.contentDigest, aspect: stream.stillImageAspect } : null)
-            setFields({ trackId: preferred?.trackId ?? '', clipId: `clip-${crypto.randomUUID()}`,
+            const clipId = `clip-${crypto.randomUUID()}`
+            pendingSourceTrack.current = preferred ? null : { clipId, kind: stream.kind }
+            setFields({ trackId: preferred?.trackId ?? '', clipId,
               mediaAssetId: source.mediaAssetId, mediaStreamId: stream.streamId, artifactId: source.artifactId,
               contentDigest: source.contentDigest, sourceStart: '0', sourceEnd: formatRational(duration),
               timelineStart: formatRational(start), timelineEnd: formatRational(add(start, duration)),

@@ -180,6 +180,10 @@ public final class TimelineBatchSchema {
                     "items", object(Map.of("time",parameterType("cue-time"),
                             "xMicros",integerRange(-16000000,16000000), "yMicros",integerRange(-16000000,16000000),
                             "opacityMicros",integerRange(0,1000000)), List.of("time","xMicros","yMicros","opacityMicros")));
+            case "opacity-interior-array" -> Map.of("type", "array", "maxItems",
+                    com.example.platform.timeline.semantics.effect.OpacityKeys.MAX_KEYS - 2,
+                    "items", object(Map.of("time", parameterType("cue-time"),
+                            "value", Map.of("type", "number", "minimum", 0, "maximum", 1)), List.of("time", "value")));
             case "gain-key-array" -> {
                 var frame = object(Map.of("time", Map.of("type", "string", "pattern", "^[0-9]{1,19}/[1-9][0-9]{0,18}$"),
                         "multiplierMicros", Map.of("type", "integer", "minimum", 0, "maximum",

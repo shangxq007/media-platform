@@ -495,8 +495,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                                                 clip.transform(),
                                                 VideoEffectSpec.from(clip.effect()),
                                                 clip.timelineRange().start(), clip.timelineRange().end(),
-                                                Optional.ofNullable(dissolvesByIncoming.get(clip.clipId())), revision.opacity(clip.clipId()).map(k ->
-                                                        new RenderDependency.OpacityRamp(k.firstTime(), k.firstValue(), k.lastTime(), k.lastValue())),
+                                                Optional.ofNullable(dissolvesByIncoming.get(clip.clipId())), revision.opacity(clip.clipId()).map(RenderDependency.OpacityRamp::new),
                                                 revision.position(clip.clipId()).map(RenderDependency.PositionRamp::new), revision.scale(clip.clipId()).map(RenderDependency.ScaleRamp::new),
                                                 java.util.Optional.ofNullable(outgoingWipes.get(clip.clipId()))
                                                         .map(t -> t.duration()).orElse(MediaTime.ZERO),

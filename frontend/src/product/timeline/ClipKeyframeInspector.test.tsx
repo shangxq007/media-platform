@@ -128,7 +128,7 @@ describe('N54 unified clip keyframes', () => {
     f.edit('Keyframe property', 'opacity')
     f.press('Select key at playhead')
     f.press('Delete selected key')
-    expect(f.panel().getByText(/Opacity requires exactly two keys/)).toBeTruthy()
+    expect(f.panel().getByText(/Opacity requires at least two keys/)).toBeTruthy()
     expect(f.panel().getByRole<HTMLButtonElement>('button', { name: 'Preview opacity' }).disabled).toBe(true)
     f.press(/Key at 2\/1 s/)
     f.press('Delete selected key')

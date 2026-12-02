@@ -180,8 +180,8 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             if (!RevisionRef.MAIN_REF.equals(batch.target().refId())) {
                 throw new BatchException(BatchErrorCode.REF_NOT_SUPPORTED, null, edit + " requires the default editing branch");
             }
-            if (batch.operations().size() != 1) {
-                throw new BatchException(BatchErrorCode.UNSUPPORTED_BATCH_OPERATION, null, edit + " must be the only operation in the batch");
+            if (batch.operations().size() != 1 && !validCutAnimation(batch.operations(), currentCandidate)) {
+                throw new BatchException(BatchErrorCode.UNSUPPORTED_BATCH_OPERATION, null, edit + " cannot be combined with these steps");
             }
         }
         if (rippleDelete(operation) || instance.parameters() instanceof OperationParameters.OpacityParameters
@@ -202,7 +202,8 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 throw new BatchException(BatchErrorCode.REF_NOT_SUPPORTED, null,
                         edit + " is only available on the default editing branch");
             }
-            if ((batch.operations().size() != 1 && !validStillPhotoFraming(batch, currentCandidate))
+            if ((batch.operations().size() != 1 && !validStillPhotoFraming(batch, currentCandidate)
+                    && !validCutAnimation(batch.operations(), currentCandidate))
                     || !(operation.target() instanceof com.example.platform.operation.operation.OperationTargetRequest.ClipSelectionTargetRequest request)
                     || !(request.selectionSpec() instanceof com.example.platform.timeline.semantics.selection.SelectionSpec.ExplicitObjectSelection selection)
                     || selection.clipIds().size() != 1) {
@@ -738,7 +739,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
     private static boolean preservesParentEffects(TransitionIntent intent) {
         var operations = intent.effectPolicyOperations();
         return transitionPasteBatch(intent) || videoTransitionRemovalBatch(operations)
-                || photoFramingTarget(operations) != null || operations.size() == 1 && (operations.getFirst().parameters()
+                || cutAnimationTarget(operations) != null || photoFramingTarget(operations) != null || operations.size() == 1 && (operations.getFirst().parameters()
                 instanceof OperationParameters.TrimParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.TransitionCreateParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.TransitionUpdateParameters
@@ -1119,7 +1120,44 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
         return null;
     }
 
-    /** The only new batch form is two paired endpoints for one explicitly selected still photo. */
+    /** One optional leading roll followed by distinct picture channels on the incoming placement. */
+    private static TimelineClipId cutAnimationTarget(List<OperationRequest> steps) {
+        if (steps.size() < 2 || steps.size() > 4) return null;
+        var roll = steps.getFirst().parameters() instanceof OperationParameters.RollCutParameters r ? r : null;
+        var id = roll == null ? explicitClip(steps.getFirst()) : roll.rightClipId();
+        if (id == null) return null;
+        var properties = new java.util.HashSet<OperationDefinitionId>();
+        for (var step : steps.subList(roll == null ? 0 : 1, steps.size())) {
+            if (!id.equals(explicitClip(step)) || !properties.add(step.definitionId())
+                    || !(step.parameters() instanceof OperationParameters.PositionParameters
+                    || step.parameters() instanceof OperationParameters.ScaleParameters
+                    || step.parameters() instanceof OperationParameters.OpacityParameters)) return null;
+        }
+        return id;
+    }
+
+    private static boolean validCutAnimation(List<OperationRequest> steps, TimelineDocument candidate) {
+        var id = cutAnimationTarget(steps);
+        if (id == null) return false;
+        for (var track : candidate.getTracks()) {
+            if (track.type() != com.example.platform.timeline.canonical.TrackType.VIDEO) continue;
+            var incoming = track.clips().stream().filter(c -> c.getClipId().equals(id)).findFirst();
+            if (incoming.isEmpty()) continue;
+            var start = incoming.get().getStartTime();
+            if (track.clips().stream().noneMatch(c -> c.getEndTime().equals(start))) return false;
+            var cut = steps.getFirst().parameters() instanceof OperationParameters.RollCutParameters r ? r.cutTime() : start;
+            return steps.stream().allMatch(step -> switch (step.parameters()) {
+                case OperationParameters.RollCutParameters r -> true;
+                case OperationParameters.PositionParameters p -> !p.keys().keys().isEmpty() && cut.equals(p.keys().keys().getFirst().time());
+                case OperationParameters.ScaleParameters s -> !s.keys().keys().isEmpty() && cut.equals(s.keys().keys().getFirst().time());
+                case OperationParameters.OpacityParameters o -> cut.equals(o.keys().firstTime());
+                default -> false;
+            });
+        }
+        return false;
+    }
+
+    /** Two paired endpoints for one explicitly selected still photo. */
     private static TimelineClipId photoFramingTarget(List<OperationRequest> steps) {
         if (steps.size() != 2
                 || !(steps.getFirst().parameters() instanceof OperationParameters.PositionParameters position)

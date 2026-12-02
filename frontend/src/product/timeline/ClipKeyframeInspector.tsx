@@ -10,7 +10,7 @@ import { compare, formatRational, subtract, type Rational } from './trim'
 const instructions: Record<KeyProperty, string> = {
   position: 'Keys replace the static position and use the canvas width and height. Two to sixteen keys, or remove them all to restore static position.',
   scale: 'A multiplier of 1 keeps the static scale. Both axes scale together. Two to sixteen keys, or remove them all to restore static scale.',
-  opacity: 'The ramp replaces static opacity. Exactly two keys are required to save. A deleted key needs a replacement before you can confirm.',
+  opacity: 'Two to sixteen keys replace static opacity.',
 }
 const LONG_MAX = 9223372036854775807n
 const segmentId = (left: KeyRow, right: KeyRow) => keyId(left) + ' → ' + keyId(right)
@@ -58,7 +58,7 @@ export function ClipKeyframeInspector({ clip, stillPhoto = false, playhead, edit
   function addAtCursor() {
     if (!clip || !available) return
     if (occupied) { select(occupied); setNotice('Selected the existing key at the playhead. Nothing was replaced.'); return }
-    if (!representable(playhead) || rows.length >= keyLimit(property)) return
+    if (!representable(playhead) || rows.length >= keyLimit) return
     const key = sampleKey(clip, property, rows, playhead)
     change([...rows, key]); select(key)
   }
@@ -116,7 +116,7 @@ export function ClipKeyframeInspector({ clip, stillPhoto = false, playhead, edit
           </select></label>}
         </fieldset>}
         <Button type="button" onClick={addAtCursor}
-          disabled={!available || (!occupied && (rows.length >= keyLimit(property) || !representable(playhead)))}>
+          disabled={!available || (!occupied && (rows.length >= keyLimit || !representable(playhead)))}>
           {occupied ? 'Select key at playhead' : 'Add key at playhead'}
         </Button>
         {row && <div aria-label="Selected key">

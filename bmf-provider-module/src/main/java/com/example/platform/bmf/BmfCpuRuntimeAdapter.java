@@ -236,9 +236,15 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     video = ff.ff_filter(video, 'rotate', 'angle=' + angle
                                          + ':ow=rotw(' + angle + '):oh=roth(' + angle
                                          + '):fillcolor=none')
-                if len(fx) == 14:
-                    t0, a0, span, a1 = fx[10:]
-                    ramp = a0 + '+(' + a1 + '-' + a0 + ')*clip((T-(' + t0 + '))/(' + span + '),0,1)'
+                if len(fx) in (11, 14):
+                    if len(fx) == 14:
+                        t0, a0, span, a1 = fx[10:]
+                        ramp = a0 + '+(' + a1 + '-' + a0 + ')*clip((T-(' + t0 + '))/(' + span + '),0,1)'
+                    else:
+                        keys = [sample.split('@') for sample in fx[10].removeprefix('opacity=').split('~')]
+                        ramp = keys[0][1]
+                        for (t0, a0), (t1, a1) in zip(keys, keys[1:]):
+                            ramp += '+(' + a1 + '-' + a0 + ')*clip((T-(' + t0 + '))/((' + t1 + ')-(' + t0 + ')),0,1)'
                     video = ff.ff_filter(video, 'geq', r='r(X,Y)', g='g(X,Y)', b='b(X,Y)',
                                          a='alpha(X,Y)*(' + ramp + ')', interpolation='nearest')
                 elif opacity < 1:
@@ -706,7 +712,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 + (e.grayscale() ? "1" : "0") + ";" + e.fadeInSeconds() + ";"
                 + e.fadeOutSeconds() + ";" + (e.enabled() ? "1" : "0") + ";"
                 + seconds(input.elapsed()) + ";" + seconds(input.authoredDuration()) + ";"
-                + seconds(input.dissolveDuration()) + input.opacityKeys().map(k -> ";" + k.firstTime().toString()
+                + seconds(input.dissolveDuration()) + input.opacityKeys().map(k -> k.multiKey() ? ";opacity=" + k.samples().canonicalSamples() : ";" + k.firstTime().toString()
                         + ";" + k.firstValue() + ";" + k.lastTime().subtract(k.firstTime()).toString() + ";" + k.lastValue()).orElse("")
                 + (input.wipeDirection() != null || input.outgoingWipeDuration().ticks() > 0
                     ? ";wipe=" + input.start() + "|" + input.end() + "|" + input.elapsed()

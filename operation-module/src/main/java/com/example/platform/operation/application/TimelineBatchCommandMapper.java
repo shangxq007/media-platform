@@ -21,6 +21,7 @@ import com.example.platform.timeline.canonicalmodel.HorizontalPushDirection;
 import com.example.platform.timeline.canonicalmodel.VerticalPushDirection;
 import com.example.platform.timeline.canonicalmodel.WipeCurve;
 import com.example.platform.timeline.canonicalmodel.WipeRevealDirection;
+import com.example.platform.timeline.semantics.effect.OpacityKeys;
 import java.util.Optional;
 import com.example.platform.timeline.canonical.CompositionAspectRatio;
 import com.example.platform.timeline.canonical.TimelineClipId;
@@ -251,9 +252,7 @@ public final class TimelineBatchCommandMapper {
             case "timeline.clip.gain.keyframes.set" -> gainKeys(parameters);
             case "timeline.clip.scale.keyframes.set" -> scaleKeys(parameters);
             case "timeline.clip.position.keyframes.set" -> positionKeys(parameters);
-            case "timeline.clip.opacity.keyframes.set" -> new OperationParameters.OpacityParameters(
-                    new com.example.platform.timeline.semantics.effect.OpacityKeys(time(parameters, "firstTime"),
-                            opacity(parameters, "firstValue"), time(parameters, "lastTime"), opacity(parameters, "lastValue")));
+            case "timeline.clip.opacity.keyframes.set" -> opacityKeys(parameters);
             case "timeline.clip.transform.set" -> new OperationParameters.VideoTransformParameters(
                     VideoTransform.fromParameters(parameters));
             case "timeline.clip.effect.set" -> new OperationParameters.VideoEffectParameters(
@@ -667,6 +666,22 @@ public final class TimelineBatchCommandMapper {
             keys.add(new com.example.platform.timeline.semantics.effect.PositionKeys.Key(MediaTime.parse(time), (int) x, (int) y, photoEasing(key)));
         }
         return new OperationParameters.PositionParameters(new com.example.platform.timeline.semantics.effect.PositionKeys(keys));
+    }
+
+    private static OperationParameters.OpacityParameters opacityKeys(Map<String, Object> parameters) {
+        var samples = new java.util.ArrayList<OpacityKeys.Key>();
+        samples.add(new OpacityKeys.Key(time(parameters, "firstTime"), opacity(parameters, "firstValue")));
+        if (!(parameters.getOrDefault("interiorKeys", List.of()) instanceof List<?> interior)
+                || interior.size() > OpacityKeys.MAX_KEYS - 2)
+            throw new IllegalArgumentException("Invalid interior opacity keys");
+        for (var item : interior) {
+            if (!(item instanceof Map<?, ?> key) || !key.keySet().equals(Set.of("time", "value"))
+                    || !(key.get("time") instanceof String time) || !time.matches("[0-9]{1,19}/[1-9][0-9]{0,18}"))
+                throw new IllegalArgumentException("Interior opacity keys require exact time and value");
+            samples.add(new OpacityKeys.Key(MediaTime.parse(time), opacity(key, "value")));
+        }
+        samples.add(new OpacityKeys.Key(time(parameters, "lastTime"), opacity(parameters, "lastValue")));
+        return new OperationParameters.OpacityParameters(new OpacityKeys(samples));
     }
 
     private static double opacity(Map<?, ?> parameters, String field) {

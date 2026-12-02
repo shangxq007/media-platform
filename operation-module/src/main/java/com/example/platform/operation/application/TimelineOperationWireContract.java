@@ -93,6 +93,7 @@ public final class TimelineOperationWireContract {
             case "timeline.clip.opacity.keyframes.set" -> {
                 fields(fields, "string", "firstTime", "lastTime");
                 fields(fields, "number", "firstValue", "lastValue");
+                fields.put("interiorKeys", new Field("opacity-interior-array", false));
             }
             case "timeline.clip.transform.set" -> {
                 fields(fields, "string", "format");

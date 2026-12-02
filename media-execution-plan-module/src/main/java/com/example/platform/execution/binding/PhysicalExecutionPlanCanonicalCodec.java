@@ -627,8 +627,11 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                 timed.positionKeys().ifPresent(p -> writer.field("positions", p.canonicalSamples())
                         .field("hasOpacity", Boolean.toString(timed.opacityKeys().isPresent())));
             }
-            timed.opacityKeys().ifPresent(k -> writer.field("firstTime", k.firstTime().toString()).field("firstValue", Double.toString(k.firstValue()))
-                    .field("lastTime", k.lastTime().toString()).field("lastValue", Double.toString(k.lastValue())));
+            timed.opacityKeys().ifPresent(k -> {
+                if (k.multiKey()) writer.field("opacitySamples", k.samples().canonicalSamples());
+                else writer.field("firstTime", k.firstTime().toString()).field("firstValue", Double.toString(k.firstValue()))
+                    .field("lastTime", k.lastTime().toString()).field("lastValue", Double.toString(k.lastValue()));
+            });
             if (timed.outgoingWipeDuration().ticks() > 0) {
                 writer.field("outgoingWipeDuration", timed.outgoingWipeDuration().toString());
                 if (timed.outgoingWipeDirection() != WipeDirection.LEFT_TO_RIGHT || timed.outgoingWipeCurve() != WipeCurve.LINEAR) {
@@ -719,10 +722,19 @@ public final class PhysicalExecutionPlanCanonicalCodec {
         var positions = positioned ? Optional.of(RenderDependency.PositionRamp.parseSamples(reader.field("positions")))
                 : Optional.<RenderDependency.PositionRamp>empty();
         boolean opaque = variant.equals("TIMED_TRACK_OPACITY_V1") || ((scaled || positioned) && reader.fieldBoolean("hasOpacity"));
-        var opacity = opaque ? Optional.of(new RenderDependency.OpacityRamp(
-                MediaTime.parse(reader.field("firstTime")), Double.parseDouble(reader.field("firstValue")),
-                MediaTime.parse(reader.field("lastTime")), Double.parseDouble(reader.field("lastValue")))) : Optional.<RenderDependency.OpacityRamp>empty();
+        var opacity = opaque ? Optional.of(readOpacity(reader)) : Optional.<RenderDependency.OpacityRamp>empty();
         return new TimedAutomation(opacity, positions, scales);
+    }
+
+    private static RenderDependency.OpacityRamp readOpacity(FrameReader reader) {
+        return switch (reader.text()) {
+            case "firstTime" -> new RenderDependency.OpacityRamp(MediaTime.parse(reader.text()),
+                    Double.parseDouble(reader.field("firstValue")), MediaTime.parse(reader.field("lastTime")),
+                    Double.parseDouble(reader.field("lastValue")));
+            case "opacitySamples" -> new RenderDependency.OpacityRamp(
+                    com.example.platform.timeline.semantics.effect.OpacityKeys.parseSamples(reader.text()));
+            default -> throw new IllegalArgumentException("Unrecognized opacity sample field");
+        };
     }
 
     private record TimedAutomation(Optional<RenderDependency.OpacityRamp> opacity,

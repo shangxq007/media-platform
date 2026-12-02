@@ -127,7 +127,8 @@ public final class OperationPlanner {
                 var samePlacement = candidate.getTracks().stream().filter(t -> t.trackId().equals(track.trackId()))
                         .flatMap(t -> t.clips().stream()).anyMatch(c -> c.getClipId().equals(clip.getClipId())
                                 && c.getStartTime().equals(clip.getStartTime()) && c.getEndTime().equals(clip.getEndTime()));
-                if (!samePlacement) throw new PlanException(PlanErrorCode.INVALID_PLAN,
+                // Roll keeps absolute key times and checks each affected channel against the new edges.
+                if (!samePlacement && !instance.definitionId().value().equals("timeline.clip.roll")) throw new PlanException(PlanErrorCode.INVALID_PLAN,
                         "This edit would move or remove a clip with absolute " + (gain ? "gain" : scale ? "scale" : position ? "position" : "opacity")
                                 + " keys: " + clip.getClipId().value());
             }
@@ -1062,7 +1063,18 @@ public final class OperationPlanner {
         try {
             for (var clip : List.of(left, right)) {
                 requireForwardUnitMedia(clip, "Roll");
-                rejectEditBinding(base, clip, "Roll");
+                rejectRelatedClip(base, clip.getClipId(), "Roll");
+                rejectTransitionMutation(base, clip.getClipId(), "Roll");
+                var start = clip == left ? clip.getStartTime() : cut;
+                var end = clip == right ? clip.getEndTime() : cut;
+                for (var curve : base.getAutomations()) {
+                    boolean bound = curve.targetEntityId().equals(clip.getClipId().value())
+                            || clip.getEffects().stream().anyMatch(e -> curve.targetEntityId().equals(e.id()));
+                    if (bound && ((!PositionKeys.isPosition(curve) && !ScaleKeys.isScale(curve)
+                            && !curve.parameterPath().equals("opacity")) || curve.keyframes().stream()
+                            .anyMatch(k -> k.time().isLessThan(start) || !k.time().isLessThan(end))))
+                        throw new PlanException(PlanErrorCode.INVALID_PLAN, "Roll would discard or move automation on " + clip.getClipId().value());
+                }
             }
             if (cut.equals(left.getEndTime())) return base;
             MediaTime leftOut = left.getTrimStart().add(cut.subtract(left.getStartTime()));
@@ -1406,8 +1418,7 @@ public final class OperationPlanner {
         if (previous == null && base.getAutomations().stream().anyMatch(a -> a.automationId().equals(curveId))) {
             throw new PlanException(PlanErrorCode.INVALID_PLAN, "Opacity channel identity already in use");
         }
-        var curve = keys.curve(curveId, target, previous == null ? curveId + "-1" : previous.keyframes().getFirst().keyframeId(),
-                previous == null ? curveId + "-2" : previous.keyframes().getLast().keyframeId());
+        var curve = keys.curve(curveId, target, previous);
         if (curve.equals(previous)) return base;
         var doc = base;
         if (basic.isEmpty()) {

@@ -58,9 +58,16 @@ public class ShotRepresentativeFrames {
     }
 
     public Frame read(String tenant, String project, String revision, String hash, String trackId, String clipId) {
+        return read(tenant, project, revision, hash, trackId, clipId, null);
+    }
+
+    public Frame read(String tenant, String project, String revision, String hash, String trackId, String clipId,
+                      com.example.platform.shared.time.MediaTime sourceTime) {
         return inspect(tenant, new Pin(project, revision, hash, trackId, clipId), (source, bytes) -> {
             var clip = source.clip();
-            var frame = SourceFrameDecoder.decode(bytes, source.streamIndex(), clip.getTrimStart(), clip.getTrimEnd());
+            var frame = SourceFrameDecoder.decode(bytes, source.streamIndex(), sourceTime == null
+                    ? SourceFrameDecoder.midpoint(clip.getTrimStart(), clip.getTrimEnd())
+                    : com.example.platform.config.media.SourcePlaybackClock.Fraction.of(sourceTime.ticks(), sourceTime.timeScale()));
             var evidence = new Evidence(project, revision, hash, trackId, clipId, clip.getMediaAssetId(),
                     source.artifact().value(), source.digest().canonicalValue(), source.streamId(),
                     exact(clip.getTrimStart()), exact(clip.getTrimEnd()), frame.sample(), frame.presentationTimestamp(),

@@ -15,6 +15,8 @@ export function SourceBrowser({ tenantId, project, onSelect, existingAudioOnly =
   const [selected, setSelected] = useState('')
   const key = useRef<string | null>(null)
   const generation = useRef(0)
+  const selection = useRef(onSelect)
+  selection.current = onSelect
   async function refresh() {
     if (!tenantId || !project) return
     const owned = ++generation.current
@@ -36,7 +38,7 @@ export function SourceBrowser({ tenantId, project, onSelect, existingAudioOnly =
       if (!result.ok) { setMessage(`${result.code}: ${result.message}`); setUploadFailed(true); return }
       setMessage(`Accepted ${result.value.name} as Source Artifact ${result.value.artifactId}.`)
       setSelected(result.value.artifactId)
-      onSelect(result.value)
+      selection.current(result.value)
       const listed = await assetGateway.listSourcePins(tenantId, projectId(project))
       if (listed.ok) setSources(listed.value)
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Source upload failed.'); setUploadFailed(true) }

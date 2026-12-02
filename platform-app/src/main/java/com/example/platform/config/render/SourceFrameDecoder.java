@@ -44,7 +44,10 @@ final class SourceFrameDecoder {
     }
 
     static Frame decode(byte[] sourceBytes, int streamIndex, MediaTime start, MediaTime end) throws IOException {
-        Fraction sample = midpoint(start, end);
+        return decode(sourceBytes, streamIndex, midpoint(start, end));
+    }
+
+    static Frame decode(byte[] sourceBytes, int streamIndex, Fraction sample) throws IOException {
         return fromBytes(sourceBytes, source -> {
             var observations = observations(source, streamIndex);
             Selection frame = select(observations, streamIndex, sample);
