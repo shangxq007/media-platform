@@ -262,6 +262,30 @@ class BmfCpuTranscodeSeamsTest {
     }
 
     @Test
+    void sandbox_admits_only_nonzero_bounded_integer_picture_blur_radius() {
+        var python = Path.of("/usr/bin/python3.9");
+        var resolver = new BmfSandboxExecutionPolicyResolver(python, Path.of("/runtime"),
+                BmfSandboxWorkspace.under(Path.of("/workspace")), Duration.ofSeconds(1), 1024,
+                SandboxRuntimeCapabilities.unavailable("test"));
+        var context = runtimeContext(TASK_ID);
+        String placement = ",0,2,1,0,0,0,0,1,1,0,0,1,0,1,1,0;1;1;0;0;0;1;0;2;0;";
+        var valid = List.of("blur=1", "blur=32");
+        for (String token : List.of("blur=1", "blur=32", "blur=33", "blur=0", "blur=08", "blur=1.5", "blur=8;blur=8")) {
+            for (String kind : List.of("V", "A")) {
+                var invocation = ProcessInvocationSpec.of(python.toString(),
+                        List.of("-s", "-c", BmfCpuRuntimeAdapter.MULTITRACK_GRAPH_PROGRAM, "1",
+                                BmfCpuRuntimeAdapter.materializedInputToken(INPUT_ID), "platform-provider-output.bin",
+                                "2", "24/1", "320x240", kind + placement + token));
+                var command = new ExecutionCommand(TASK_ID, context.providerBindingPin(), context.platformExecutionAttemptId(),
+                        context.platformOwnershipGeneration(), 0, invocation);
+                assertThat(resolver.resolve(command, List.of())).isInstanceOfSatisfying(SandboxResolution.Rejected.class,
+                        rejection -> assertThat(rejection.failure().message()).contains(kind.equals("V") && valid.contains(token)
+                                ? "input count does not match the materialized inputs" : "placement is invalid"));
+            }
+        }
+    }
+
+    @Test
     void sandbox_allows_only_wipe_timing_matching_its_bounded_video_placement() {
         var python = Path.of("/usr/bin/python3.9");
         var resolver = new BmfSandboxExecutionPolicyResolver(python, Path.of("/runtime"),

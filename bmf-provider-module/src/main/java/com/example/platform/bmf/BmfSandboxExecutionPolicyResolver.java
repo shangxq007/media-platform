@@ -362,6 +362,14 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             var top = new java.math.BigDecimal(parts[13]);
             var bottom = new java.math.BigDecimal(parts[14]);
             String[] fx = parts[16].split(";", -1);
+            if (fx[fx.length - 1].startsWith("blur=")) {
+                String radius = fx[fx.length - 1].substring(5);
+                if (!parts[0].equals("V") || fx.length < 11 || !radius.matches("[1-9][0-9]?")
+                        || Integer.parseInt(radius) > com.example.platform.timeline.semantics.effect.BasicVideoEffect.MAX_BLUR_RADIUS) {
+                    return false;
+                }
+                fx = java.util.Arrays.copyOf(fx, fx.length - 1);
+            }
             if (fx[fx.length - 1].startsWith("mask=")) {
                 if (!parts[0].equals("V") || fx.length < 11) return false;
                 String[] mask = fx[fx.length - 1].substring(5).split("\\|", -1);
