@@ -45,6 +45,7 @@ import type { TransitionDurationEdit } from './TransitionDurationHandle'
 import { NleRenderPanel } from './NleRenderPanel'
 import { TimelineMediaPreview, type PreviewTransport } from './TimelineMediaPreview'
 import { StillPhotoFraming } from './StillPhotoFraming'
+import { PortraitCompositionEdit } from './PortraitCompositionEdit'
 import { ConfirmedClipEdit } from './ConfirmedClipEdit'
 import { photoPlacement, type FramingMotion } from './still-photo-framing'
 import { RevisionComparison, frameCommentFromHash, readRevisionComparison, saveRevisionComparison } from './RevisionComparison'
@@ -356,7 +357,8 @@ export function NleWorkspace({
     && photoSource.artifact === fields.artifactId && photoSource.stream === fields.mediaStreamId
     && photoSource.digest === fields.contentDigest && photoSource
   const [loading, setLoading] = useState(true)
-  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template'
+  const [portraitPreview, setPortraitPreview] = useState<{ revisionId: string; canonicalTimelineJson: string } | null>(null)
+  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition'
   const issuedCommand = useRef<EditorCommand | null>(null)
   const [commandOwner, setCommandOwner] = useState<EditorCommand | null>(null)
   const [selectionPending, setSelectionPending] = useState(false)
@@ -523,7 +525,7 @@ export function NleWorkspace({
       || (issuedCommand.current === 'suggestion batch' && reason === 'SUGGESTION_BATCH_READBACK')
       || (issuedCommand.current === 'editorial template' && reason === 'EDITORIAL_TEMPLATE_READBACK')
       || (issuedCommand.current === 'trim-history' && reason === 'TRIM_HISTORY_READBACK')
-      || ((issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'photo placement' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover' || issuedCommand.current === 'shot rendition') && reason === 'RANGE_READBACK')
+      || ((issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'photo placement' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover' || issuedCommand.current === 'shot rendition' || issuedCommand.current === 'portrait composition') && reason === 'RANGE_READBACK')
       || (issuedCommand.current === 'paste' && reason === 'PASTE_READBACK')
       || (issuedCommand.current === 'multi-move' && reason === 'MULTI_MOVE_READBACK')
     const authoritativeTransitionOwned = (issuedCommand.current !== null && !ownReadback) || applyInFlight.current
@@ -934,7 +936,7 @@ export function NleWorkspace({
         </Panel>
         <Panel title="Timeline media preview" className="ff-operation-panel">
           <p>Previewing version <strong>{editingBranch}</strong>{historyRevision ? ' (historical revision)' : ''}.</p>
-          <TimelineMediaPreview maskPlan={maskPlan} matchPlan={matchPlan} suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
+          <TimelineMediaPreview portraitPreview={portraitPreview} maskPlan={maskPlan} matchPlan={matchPlan} suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
         </Panel>
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
           {(videoCutSelection || historyRevision) && <CutSuggestionReview key={'suggestions:' + cutScope + ':' + (historyRevision ?? '')}
@@ -1102,6 +1104,11 @@ export function NleWorkspace({
                     inspect={time => { framingCanvas.current?.pause(); framingCanvas.current?.seek(time) }}
                     drawDraft={setPhotoDraft} onPreview={setPhotoPlan} readback={() => loadHead('RANGE_READBACK')}
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'photo framing')} />}
+                  {clip && !isStill && editingHead && aspectRatio.numerator === 9 && aspectRatio.denominator === 16 && <PortraitCompositionEdit
+                    key={JSON.stringify([cutScope, clip.clipId])} clipId={clip.clipId} head={editingHead} tenant={project.tenantId}
+                    disabled={disabled || !!picturePlan || !!photoDraft || !!keyframePlan} access={commandAccess('portrait composition')}
+                    drawCandidate={setPortraitPreview} readback={() => loadHead('RANGE_READBACK')}
+                    onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'portrait composition')} />}
                   {clip && editingHead && <SourceMaskEdit key={JSON.stringify([cutScope, editingHead.revisionId, clip.clipId])}
                     clip={clip} head={editingHead} tenant={project.tenantId} disabled={disabled || !!photoDraft || !!matchPlan || !!photoPlan || !!keyframePlan}
                     access={commandAccess('source mask')} readback={() => loadHead('RANGE_READBACK')} onPreview={setMaskPlan}

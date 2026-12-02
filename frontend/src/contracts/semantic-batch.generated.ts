@@ -36,6 +36,7 @@ export type SemanticStep =
   | { definitionId: "timeline.clip.roll"; parameters: { cutTime: string; leftClipId: string; rightClipId: string; trackId: string }; version?: "1.0" }
   | { definitionId: "timeline.clip.ripple-insert"; parameters: { newClipIds: Array<string>; sourceClipIds: Array<string>; timelineStart: string; trackId: string }; version?: "1.0" }
   | { definitionId: "timeline.clip.ripple-delete"; parameters?: {  }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
+  | { definitionId: "timeline.track.add"; parameters: { trackId: string; trackType: "VIDEO" | "AUDIO" }; version?: "1.0" }
   | { definitionId: "timeline.clip.relocate"; parameters: { absolute: boolean; delta: string; destinationTrackId: string }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
   | { definitionId: "timeline.composition.aspect.set"; input?: { artifactId: string; contentDigest: string; streamId: string }; parameters: { aspectRatio: { denominator: number; format: "composition-aspect-rational-v1"; numerator: number } }; version?: "2.0" }
   | { definitionId: "timeline.clip.opacity.keyframes.set"; parameters: { firstTime: string; firstValue: number; interiorKeys?: Array<{ time: string; value: number }>; lastTime: string; lastValue: number }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
@@ -47,7 +48,7 @@ export type SemanticStep =
   | { definitionId: "timeline.subtitle.cue.remove"; parameters: { cueId: string }; version?: "1.0" }
   | { definitionId: "timeline.clip.transform.set"; parameters: { cropBottomMicros: number; cropLeftMicros: number; cropRightMicros: number; cropTopMicros: number; format: "composition-transform-micro-v1"; opacityMicros: number; positionXMicros: number; positionYMicros: number; rotationMicroDegrees: number; scaleXMicros: number; scaleYMicros: number }; target: { clipId: string } | { clipIds: Array<string> }; version?: "2.0" }
   | { definitionId: "timeline.clip.mask.set"; parameters: { firstEdgeMicros: number; firstTime: string; lastEdgeMicros: number; lastTime: string }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
-  | { definitionId: "timeline.clip.effect.set"; parameters: { brightness: number; contrast: number; enabled: boolean; fadeInSeconds: number; fadeOutSeconds: number; grayscale: boolean; saturation: number }; target: { clipId: string } | { clipIds: Array<string> }; version?: "2.0" }
+  | { definitionId: "timeline.clip.effect.set"; parameters: { blurRadiusPixels?: number; brightness: number; contrast: number; enabled: boolean; fadeInSeconds: number; fadeOutSeconds: number; grayscale: boolean; saturation: number }; target: { clipId: string } | { clipIds: Array<string> }; version?: "2.0" }
   | { definitionId: "timeline.clip.effect.remove"; parameters?: {  }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
   | { definitionId: "timeline.transition.cross-dissolve.create"; parameters: { duration: string; incomingClipId: string; transitionId: string }; target: { clipId: string } | { clipIds: Array<string> }; version?: "1.0" }
   | { definitionId: "timeline.transition.cross-dissolve.update"; parameters: { duration: string }; target: { transitionId: string }; version?: "2.0" }

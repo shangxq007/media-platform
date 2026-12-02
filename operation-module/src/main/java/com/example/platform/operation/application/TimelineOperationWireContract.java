@@ -56,7 +56,11 @@ public final class TimelineOperationWireContract {
                 fields(fields, id.equals("timeline.clip.ripple-insert") ? "single-clip-id-array" : "paste-clip-id-array", "sourceClipIds", "newClipIds");
             }
             case "timeline.revision.restore" -> fields(fields, "revision-id", "sourceRevisionId");
-            case "timeline.initialize", "timeline.import", "timeline.track.add" -> batch = false;
+            case "timeline.initialize", "timeline.import" -> batch = false;
+            case "timeline.track.add" -> {
+                fields(fields, "string", "trackId");
+                fields.put("trackType", new Field("string", true, List.of("VIDEO", "AUDIO")));
+            }
             case "timeline.media-clip.add" -> {
                 fields(fields, "string", "trackId", "clipId", "mediaAssetId", "mediaStreamId", "artifactId",
                         "contentDigest", "sourceStart", "sourceEnd", "timelineStart", "timelineEnd");
@@ -109,6 +113,7 @@ public final class TimelineOperationWireContract {
             case "timeline.clip.effect.set" -> {
                 fields(fields, "number", "brightness", "contrast", "saturation", "fadeInSeconds", "fadeOutSeconds");
                 fields(fields, "boolean", "grayscale", "enabled");
+                fields.put("blurRadiusPixels", new Field("integer", false));
             }
             case "timeline.transition.cross-dissolve.create", "timeline.transition.audio-crossfade.create", "timeline.transition.wipe-left-to-right.create" -> fields(fields, "string", "transitionId", "duration", "incomingClipId");
             case "timeline.transition.cross-dissolve.update", "timeline.transition.audio-crossfade.update", "timeline.transition.wipe-left-to-right.update" -> fields(fields, "string", "duration");

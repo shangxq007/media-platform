@@ -224,6 +224,9 @@ public final class TimelineBatchCommandMapper {
                     clipIds(parameters, "newClipIds"), time(parameters, "timelineStart"));
             case "timeline.revision.restore" -> new OperationParameters.RestoreRevisionParameters(
                     requiredText(parameters, "sourceRevisionId"));
+            case "timeline.track.add" -> new OperationParameters.AddTrackParameters(
+                    requiredText(parameters, "trackId"),
+                    com.example.platform.timeline.canonical.TrackType.valueOf(requiredText(parameters, "trackType")));
             case "timeline.media-clip.add" -> (OperationParameters.AddMediaClipParameters)
                     addMediaClip(parameters, baseRevisionId, baseContentHash, projectId).parameters();
             case "timeline.move" -> {
@@ -266,7 +269,8 @@ public final class TimelineBatchCommandMapper {
                             requiredBoolean(parameters, "grayscale"),
                             requiredDouble(parameters, "fadeInSeconds"),
                             requiredDouble(parameters, "fadeOutSeconds"),
-                            requiredBoolean(parameters, "enabled")));
+                            requiredBoolean(parameters, "enabled"),
+                            BasicVideoEffect.requireBlurRadius(parameters.getOrDefault("blurRadiusPixels", 0))));
             case "timeline.clip.effect.remove" -> new OperationParameters.NoParameters();
             case "timeline.transition.cross-dissolve.create", "timeline.transition.audio-crossfade.create", "timeline.transition.wipe-left-to-right.create" -> new OperationParameters.TransitionCreateParameters(
                     requiredText(parameters, "transitionId"),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeClipAt, audioCrossfadePlacement, audioFadeEnvelope, clampTimelineTime, sourceTimeAt, timelineDuration, clockCursor, decimalCursor, scaleAt, wipeEdge, wipeRegionsAt, pushOffsetsAt } from './timeline-preview'
+import { activeClipAt, audioCrossfadePlacement, audioFadeEnvelope, clampTimelineTime, sourceTimeAt, timelineDuration, clockCursor, decimalCursor, scaleAt, wipeEdge, wipeRegionsAt, pushOffsetsAt, applySourceBoxBlur } from './timeline-preview'
 import { decorationVisible, type SubtitleCue } from './subtitle-cues'
 import { projectTimeline } from './timeline-projection'
 import { compare, formatRational, parseRational } from './trim'
@@ -215,4 +215,15 @@ it('initializes each overlapping ramp on an exact seek without flattening their 
       expect(edge.releaseStart).toBeNull()
     }
   }
+})
+
+describe('source box blur', () => {
+  it('leaves zero radius byte-identical, clamps both axes and preserves alpha', () => {
+    const pixels = new Uint8ClampedArray([0, 0, 0, 1, 90, 0, 0, 2, 180, 0, 0, 3, 255, 0, 0, 4])
+    const original = pixels.slice()
+    applySourceBoxBlur(pixels, 2, 2, 0)
+    expect(pixels).toEqual(original)
+    applySourceBoxBlur(pixels, 2, 2, 1)
+    expect(Array.from(pixels)).toEqual([88, 0, 0, 1, 117, 0, 0, 2, 147, 0, 0, 3, 173, 0, 0, 4])
+  })
 })

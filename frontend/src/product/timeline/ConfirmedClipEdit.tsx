@@ -14,6 +14,12 @@ interface RangePlan {
   display: SemanticBatch
   digest: string
   ranges: string[]
+  canonicalSnapshot?: string
+}
+
+type DraftProposal = ({ step: SemanticStep } | { steps: [SemanticStep, ...SemanticStep[]] }) & {
+  ranges: string[]; proposalBasis?: StepProposalBasis[];
+  pinnedCandidate?: { batchId: string; digest: string; contentHash: string; canonicalSnapshot: string; message?: string }
 }
 
 export interface ConfirmedEditProps {
@@ -30,9 +36,9 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
   confirmLabel?: string
   refId?: string
   inputIdentity: string
-  draft: (() => ({ step: SemanticStep } | { steps: [SemanticStep, ...SemanticStep[]] }) & { ranges: string[]; proposalBasis?: StepProposalBasis[] }) | null
+  draft: ((signal: AbortSignal) => DraftProposal | Promise<DraftProposal>) | null
   previewDisabled?: boolean
-  onPreview?: (batch: SemanticBatch | null) => void
+  onPreview?: (batch: SemanticBatch | null, canonicalSnapshot?: string) => void
   onDiscardDraft?: () => void
   validatePreview?: (body: SemanticBatch, result: SemanticBatchPreview) => string | undefined
   previewFailure?: (error: unknown) => string | undefined
@@ -66,33 +72,31 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
 
   useLayoutEffect(() => {
     if (!onPreview) return
-    onPreview(visible?.display ?? null)
+    if (visible?.canonicalSnapshot) onPreview(visible.display, visible.canonicalSnapshot)
+    else onPreview(visible?.display ?? null)
     return () => onPreview(null)
   }, [visible, onPreview])
 
   async function preview() {
     if (!context || !tenant || !head || !draft || reading.current || writing.current || retry || !access.canStart()) return
-    let proposal: ReturnType<NonNullable<typeof draft>>
-    try { proposal = draft() }
-    catch (error) {
-      setPlan(null); setFailed(true)
-      setMessage(error instanceof Error ? error.message : label + ' proposal unavailable.')
-      return
-    }
     const request = new AbortController()
     reading.current = request
-    const operations = 'steps' in proposal ? proposal.steps : [proposal.step]
-    const step = operations[0]
-    const { ranges } = proposal
     setBusy(true); setPlan(null); setMessage(''); setFailed(false)
     try {
+      const draftResult = draft(request.signal)
+      const proposal = draftResult instanceof Promise ? await draftResult : draftResult
+      if (request.signal.aborted || reading.current !== request) return
+      const operations = 'steps' in proposal ? proposal.steps : [proposal.step]
+      const step = operations[0]
+      const { ranges, pinnedCandidate } = proposal
       const basis = proposal.proposalBasis?.length ? await prepareProposalBasis(proposal.proposalBasis) : []
       if (request.signal.aborted || reading.current !== request) return
       const versions = new Set(basis.flatMap(item => item.savedLabelVersion ?? []))
       if (versions.size > 1) throw new Error('The selected suggestions use different saved label versions.')
       const labelVersion = versions.values().next().value ?? expectedShotLabelVersion
-      const body: SemanticBatch = { batchId: crypto.randomUUID(), baseRevisionId: head.revisionId,
+      const body: SemanticBatch = { batchId: pinnedCandidate?.batchId ?? crypto.randomUUID(), baseRevisionId: head.revisionId,
         baseContentHash: head.contentHash, ...(refId ? { refId } : {}),
+        ...(pinnedCandidate?.message ? { message: pinnedCandidate.message } : {}),
         ...(labelVersion === undefined ? {} : { expectedShotLabelVersion: labelVersion }),
         ...(basis.length ? { proposalBasis: basis } : {}), operations }
       if (verifyBasis) {
@@ -107,7 +111,12 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
         if (request.signal.aborted || reading.current !== request) return
         if (issue) { setFailed(true); setMessage(issue); return }
       }
-      const issue = validatePreview?.(body, result)
+      const mismatch = pinnedCandidate && (pinnedCandidate.digest !== result.batchDigest
+        || pinnedCandidate.contentHash !== result.finalCandidateHash
+        || result.batchId !== body.batchId || result.baseRevisionId !== body.baseRevisionId
+        || result.baseContentHash !== body.baseContentHash)
+      const issue = mismatch ? 'The candidate and Batch preview differ. Preview again before confirming.'
+        : validatePreview?.(body, result)
       if (issue) {
         setFailed(true)
         setMessage(issue)
@@ -121,12 +130,12 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
         display = { ...body, operations: [{ ...step, parameters: { ...step.parameters, fontProfile: font.id } }] }
         ranges.push(`Preview font: ${font.label} (${font.id})`)
       }
-      setPlan({ tenant, project: head.projectId, context, body, display, digest: result.batchDigest, ranges })
+      setPlan({ tenant, project: head.projectId, context, body, display, digest: result.batchDigest, ranges, canonicalSnapshot: pinnedCandidate?.canonicalSnapshot })
     } catch (error) {
       if (!request.signal.aborted) {
         setFailed(true)
         setMessage(previewFailure?.(error) ?? (error as {response?: {data?: {detail?: string}}}).response?.data?.detail
-          ?? label + ' preview unavailable.')
+          ?? (error instanceof Error ? error.message : label + ' preview unavailable.'))
         if ((error as { response?: { status?: number } }).response?.status === 422) onDiscardDraft?.()
       }
     } finally {

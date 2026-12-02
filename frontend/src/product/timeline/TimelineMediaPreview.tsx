@@ -10,7 +10,7 @@ import { FormalRenderAPI } from '../../api/formal-render'
 import { assetGateway } from '../../api/app/asset.gateway'
 import { parseRational, add, compare, subtract, toSeconds, formatRational, ZERO, type Rational } from './trim'
 import { avcPreviewBlob } from './avc-preview-color'
-import { activeClipsAt, audioCrossfadePlacement, audioFadeEnvelope, decimalCursor, clockCursor, scaleAt, sourceTimeAt, timelineDuration, transitionForIncoming, pushOffsetsAt, wipeRegionsAt } from './timeline-preview'
+import { activeClipsAt, audioCrossfadePlacement, audioFadeEnvelope, decimalCursor, clockCursor, scaleAt, sourceTimeAt, timelineDuration, transitionForIncoming, pushOffsetsAt, wipeRegionsAt, applySourceBoxBlur } from './timeline-preview'
 import { audioRouteFor, projectSnapshotJson, type ProjectedAudioFades, type ProjectedVideoEffect, type ProjectedClip, type ProjectedTransition, type ScaleKey, type TimelineProjection } from './timeline-projection'
 import { projectId as validateProjectId } from './types'
 
@@ -148,8 +148,9 @@ export interface ComparisonPreview {
   onEnd(): void
 }
 
-export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan }: {
+export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
   revisionId: string | undefined
+  portraitPreview?: { revisionId: string; canonicalTimelineJson: string } | null
   tenantId: string | null
   projectId: string
   matchPlan?: SemanticBatch | null
@@ -172,6 +173,8 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
   const canvas = useRef<HTMLCanvasElement>(null)
   const host = useRef<HTMLElement>(null)
   const current = useRef<PreviewSession | null>(null)
+  const draftSnapshot = portraitPreview?.revisionId === revisionId ? portraitPreview?.canonicalTimelineJson : undefined
+  const lastCursor = useRef<{ revisionId: string | undefined; time: Rational } | null>(null)
   const reviewedMask = useRef(maskPlan)
   reviewedMask.current = maskPlan
   const rollPlan = useRef(matchPlan)
@@ -510,9 +513,9 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
     const pushOffsets = projection ? pushOffsetsAt(projection, time, width, height) : null
     const top = clips.length ? clips[clips.length - 1] : null
     if (host.current) host.current.dataset.activeClip = top?.clipId ?? ''
-    const activeIds = new Set(clips.map(clip => clip.clipId))
-    for (const [clipId, media] of session.videos) {
-      if (!activeIds.has(clipId) && !media.paused) media.pause()
+    const activeMedia = new Set(clips.map(clip => session.videos.get(clip.clipId)))
+    for (const media of new Set(session.videos.values())) {
+      if (!activeMedia.has(media) && !media.paused) media.pause()
     }
     context.fillStyle = '#000'
     context.fillRect(0, 0, target.width, target.height)
@@ -571,7 +574,8 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
       const adjustColor = effect && (effect.brightness !== 0 || effect.contrast !== 1
         || effect.saturation !== 1 || effect.grayscale)
       let sample: CanvasImageSource = photo ?? media!
-      if (mask || adjustColor) {
+      const blur = effect?.blurRadiusPixels ?? 0
+      if (mask || adjustColor || blur) {
         const surface = session.sourceSurface ??= document.createElement('canvas')
         if (surface.width !== sourceWidth || surface.height !== sourceHeight) {
           surface.width = sourceWidth
@@ -581,9 +585,10 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
         if (!sourceContext) { fail(session, new Error('Preview source surface unavailable.')); return }
         sourceContext.clearRect(0, 0, sourceWidth, sourceHeight)
         sourceContext.drawImage(sample, 0, 0)
-        if (adjustColor) {
+        if (adjustColor || blur) {
           const frame = sourceContext.getImageData(0, 0, sourceWidth, sourceHeight)
-          applyBasicVideoColor(frame.data, effect)
+          if (adjustColor) applyBasicVideoColor(frame.data, effect)
+          if (blur) applySourceBoxBlur(frame.data, sourceWidth, sourceHeight, blur)
           sourceContext.putImageData(frame, 0, 0)
         }
         if (mask) {
@@ -690,14 +695,15 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
   }
 
   useEffect(() => {
+    const resumeAt = lastCursor.current?.revisionId === revisionId ? lastCursor.current?.time ?? ZERO : ZERO
     const session: PreviewSession = {
       revisionId, controller: new AbortController(), urls: [], videos: new Map(), photos: new Map(), subtitleBlocks: new Map(), audioClips: [], scheduled: [],
-      duration: 0, end: ZERO, seekInputEnd: 0, cursor: 0, cursorExact: ZERO, origin: 0, playing: false, starting: false, playAttempt: 0,
+      duration: 0, end: ZERO, seekInputEnd: 0, cursor: toSeconds(resumeAt), cursorExact: resumeAt, origin: 0, playing: false, starting: false, playAttempt: 0,
     }
     current.current = session
     setCueTarget(null)
     const signal = session.controller.signal
-    publishTime(0)
+    publishTime(session.cursor, resumeAt)
     setDuration(0)
     setMessage('')
     draw(session)
@@ -708,9 +714,9 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
       setStatus('PREPARING')
       comparisonRef.current?.onLoading()
       try {
-        const snapshot = await FormalRenderAPI.snapshot(projectId, revision, signal)
+        const sourceJson = draftSnapshot ?? (await FormalRenderAPI.snapshot(projectId, revision, signal)).canonicalTimelineJson
         if (signal.aborted) return
-        const projection = projectSnapshotJson(snapshot.canonicalTimelineJson)
+        const projection = projectSnapshotJson(sourceJson)
         const raster = previewRaster(projection.compositionAspectRatio)
         if (!raster) {
           throw new Error('No supported preview raster exactly matches the authored composition aspect ratio.')
@@ -761,6 +767,7 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
           blobs.set(id, result.value)
         }
         const videoUrls = new Map<string, Promise<string | null>>()
+        const identicalPictures = new Map<string, Promise<HTMLVideoElement | null>>()
         const videosReady = videoClips.map(async clip => {
           const blob = blobs['get'](clip.artifactId)!
           const stream = verifiedSources.get(clip.artifactId)?.streams.find(item => item.streamId === clip.mediaStreamId)
@@ -783,14 +790,24 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
           }
           const url = await preparingUrl
           if (!url || signal.aborted) return
-          const media = document.createElement('video')
-          media.preload = 'auto'
-          media.playsInline = true
-          media.muted = true
-          media.addEventListener('seeked', () => { if (!session.playing) draw(session) }, { signal })
-          media.addEventListener('error', () => fail(session, new Error('A video source became unavailable.')), { signal })
-          session.videos.set(clip.clipId, media)
-          return loadVideo(media, url, signal)
+          // Identical pins and clocks share the decoded frame, while picture operations remain layer-local.
+          const key = [clip.artifactId, clip.mediaStreamId, clip.direction, formatRational(clip.rate),
+            formatRational(clip.start), formatRational(clip.end),
+            formatRational(clip.sourceStart), formatRational(clip.sourceEnd)].join('\n')
+          let ready = identicalPictures.get(key)
+          if (!ready) {
+            const media = document.createElement('video')
+            media.preload = 'auto'
+            media.playsInline = true
+            media.muted = true
+            media.addEventListener('seeked', () => { if (!session.playing) draw(session) }, { signal })
+            media.addEventListener('error', () => fail(session, new Error('A video source became unavailable.')), { signal })
+            session.videos.set(clip.clipId, media)
+            ready = loadVideo(media, url, signal).then(() => signal.aborted ? null : media)
+            identicalPictures.set(key, ready)
+          }
+          const media = await ready
+          if (media && !signal.aborted) session.videos.set(clip.clipId, media)
         })
         await Promise.all(videosReady)
         if (signal.aborted) return
@@ -838,9 +855,10 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
     if (revisionId && tenantId) void prepare(revisionId, tenantId)
     else setStatus('IDLE')
     return () => {
+      lastCursor.current = { revisionId: session.revisionId, time: session.cursorExact }
       session.controller.abort()
       stopPlayback(session)
-      for (const media of session.videos.values()) {
+      for (const media of new Set(session.videos.values())) {
         media.removeAttribute('src')
         media.load()
       }
@@ -851,7 +869,7 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
       else if (session.audio) void session.audio.close()
       current.current = null
     }
-  }, [projectId, retry, revisionId, tenantId])
+  }, [projectId, retry, revisionId, tenantId, draftSnapshot])
 
   function start(session: PreviewSession) {
     const now = clock(session)
@@ -992,7 +1010,7 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
   }
 
   return <section ref={host} aria-label="Timeline media preview" data-preview-status={status}
-    data-preview-revision={revisionId} data-audition-status={audition} data-preview-time={time.toFixed(3)} data-audio-rms="0">
+    data-preview-draft={draftSnapshot ? "portrait" : undefined} data-preview-revision={revisionId} data-audition-status={audition} data-preview-time={time.toFixed(3)} data-audio-rms="0">
     <p role="status">{
       status === 'PREPARING' ? 'Preparing Timeline media preview…'
         : status === 'READY' ? 'Preview ready.'

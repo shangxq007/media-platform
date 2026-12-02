@@ -50,6 +50,7 @@ export interface ProjectedVideoEffect {
   readonly grayscale: boolean
   readonly fadeInSeconds: number
   readonly fadeOutSeconds: number
+  readonly blurRadiusPixels?: number
   readonly enabled: boolean
 }
 
@@ -192,14 +193,19 @@ function projectEffect(value: unknown): ProjectedVideoEffect {
   const entry = object(effects[0], 'Timeline effect')
   if (entry.effectKey !== 'video.basic') throw new Error('Unsupported Timeline effect definition')
   const p = object(entry.parameters, 'basic video effect parameters')
-  if (p.format !== 'rgb-basic-v1' || Object.keys(p).length !== 8 || typeof p.grayscale !== 'boolean' || typeof p.enabled !== 'boolean') {
+  const hasBlur = Object.prototype.hasOwnProperty.call(p, 'blurRadiusPixels')
+  if (p.format !== 'rgb-basic-v1' || Object.keys(p).length !== (hasBlur ? 9 : 8)
+      || typeof p.grayscale !== 'boolean' || typeof p.enabled !== 'boolean'
+      || (hasBlur && (typeof p.blurRadiusPixels !== 'number' || !Number.isInteger(p.blurRadiusPixels)
+        || p.blurRadiusPixels < 0 || p.blurRadiusPixels > 32))) {
     throw new Error('Invalid basic video effect parameters')
   }
   const number = (key: string, min: number, max = Infinity) =>
     projectedNumber(p[key], 'basic video effect ' + key, min, max)
   return { brightness: number('brightness', -1, 1), contrast: number('contrast', 0, 2),
     saturation: number('saturation', 0, 2), grayscale: p.grayscale,
-    fadeInSeconds: number('fadeInSeconds', 0), fadeOutSeconds: number('fadeOutSeconds', 0), enabled: p.enabled }
+    fadeInSeconds: number('fadeInSeconds', 0), fadeOutSeconds: number('fadeOutSeconds', 0), enabled: p.enabled,
+    ...(hasBlur ? { blurRadiusPixels: p.blurRadiusPixels as number } : {}) }
 }
 
 export interface PositionKey {

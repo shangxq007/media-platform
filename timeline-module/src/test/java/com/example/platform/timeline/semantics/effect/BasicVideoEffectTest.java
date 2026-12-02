@@ -28,4 +28,19 @@ class BasicVideoEffectTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new BasicVideoEffect(0, 1, 1, false, -0.1, 0, true));
     }
+    @Test
+    void blurIsOptionalInLegacyBytesAndValidatedAtReadback() {
+        var identity = BasicVideoEffect.IDENTITY;
+        assertFalse(identity.toParameters().containsKey("blurRadiusPixels"));
+        var parameters = new java.util.HashMap<>(identity.toParameters());
+        parameters.put("blurRadiusPixels", 8);
+        var blurred = BasicVideoEffect.fromParameters(parameters);
+        assertEquals(8, blurred.blurRadiusPixels());
+        assertFalse(blurred.identity());
+        assertEquals(parameters, blurred.toParameters());
+        parameters.put("blurRadiusPixels", 1.25);
+        assertThrows(IllegalArgumentException.class, () -> BasicVideoEffect.fromParameters(parameters));
+        parameters.put("blurRadiusPixels", -1);
+        assertThrows(IllegalArgumentException.class, () -> BasicVideoEffect.fromParameters(parameters));
+    }
 }

@@ -587,6 +587,9 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                     .field("fadeOut", Double.toString(timed.effect().fadeOutSeconds()))
                     .field("effectEnabled", Boolean.toString(timed.effect().enabled()));
             timed.effect().mask().ifPresent(mask -> writer.field("sourceMask", mask.samples()));
+            if (timed.effect().blurRadiusPixels() != 0) {
+                writer.field("sourceBoxBlurRadius", Integer.toString(timed.effect().blurRadiusPixels()));
+            }
             writer.field("authoredStart", timed.authoredStart().toString())
                     .field("authoredEnd", timed.authoredEnd().toString())
                     .optional(timed.dissolve().isPresent(), timed.dissolve().map(dissolve -> {
@@ -686,7 +689,8 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                 Double.parseDouble(reader.field("brightness")), Double.parseDouble(reader.field("contrast")),
                 Double.parseDouble(reader.field("saturation")), reader.fieldBoolean("grayscale"),
                 Double.parseDouble(reader.field("fadeIn")), Double.parseDouble(reader.field("fadeOut")),
-                reader.fieldBoolean("effectEnabled"), reader.optionalField("sourceMask").map(SourceEdgeMask::parseSamples));
+                reader.fieldBoolean("effectEnabled"), reader.optionalField("sourceMask").map(SourceEdgeMask::parseSamples),
+                reader.optionalField("sourceBoxBlurRadius").map(Integer::parseInt).orElse(0));
         var authoredStart = MediaTime.parse(reader.field("authoredStart"));
         var authoredEnd = MediaTime.parse(reader.field("authoredEnd"));
         var dissolve = dissolve(reader.optionalNested());

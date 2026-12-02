@@ -15,7 +15,7 @@ export interface VideoTransformCommand { baseRevisionId: string; baseContentHash
   parameters: Extract<SemanticStep, { definitionId: 'timeline.clip.transform.set' }>['parameters']; commandId: string }
 export interface VideoEffectCommand { baseRevisionId: string; baseContentHash: string; clipId: string;
   brightness: number; contrast: number; saturation: number; grayscale: boolean;
-  fadeInSeconds: number; fadeOutSeconds: number; enabled: boolean; commandId: string }
+  fadeInSeconds: number; fadeOutSeconds: number; blurRadiusPixels?: number; enabled: boolean; commandId: string }
 export interface TransitionCommand { baseRevisionId: string; baseContentHash: string; outgoingClipId: string;
   transitionId: string; incomingClipId?: string; duration?: string; commandId: string }
 export interface AudioMixCommand { baseRevisionId: string; baseContentHash: string; trackId: string; clipId: string; gain: number; mute: boolean; pan: number; commandId: string }
@@ -75,13 +75,28 @@ const subtitleDecorationCatalog = z.array(z.object({
 export type SubtitleDecorationCatalog = z.infer<typeof subtitleDecorationCatalog>
 
 const planSchema = z.object({ batchDigest: z.string().regex(/^[0-9a-f]{64}$/),
-  batchId: id.optional(), baseRevisionId: id.optional(), baseContentHash: id.optional(), noOp: z.boolean().optional(),
+  batchId: id.optional(), baseRevisionId: id.optional(), baseContentHash: id.optional(), finalCandidateHash: id.optional(), noOp: z.boolean().optional(),
   resolvedSubtitleFont: resolvedFont.optional(),
   steps: z.array(z.object({ index: z.number().int().nonnegative().optional(), definitionId: id.optional(),
     changes: z.array(z.object({ identity: z.string(), primary: z.boolean() })) })),
   outcomes: z.array(z.object({ index: z.number().int().nonnegative(), status: z.enum(['APPLIED', 'NO_OP']) })).optional() })
 
 export type SemanticBatchPreview = z.infer<typeof planSchema>
+
+export const portraitRecipe = 'portrait-blurred-background.v1'
+const portraitSequence = ['timeline.track.add', 'timeline.media-clip.add', 'timeline.clip.transform.set',
+  'timeline.clip.effect.set', 'timeline.clip.transform.set']
+const portraitOperations = z.custom<[SemanticStep, ...SemanticStep[]]>(value => Array.isArray(value)
+  && value.length === portraitSequence.length && value.every((step, i) => step?.definitionId === portraitSequence[i]
+    && step.version === (i < 2 ? '1.0' : '2.0') && step.parameters && typeof step.parameters === 'object'))
+const portraitPlan = z.object({ recipe: z.literal(portraitRecipe),
+  batch: z.object({ batchId: id, baseRevisionId: id, baseContentHash: id, message: id.optional(), operations: portraitOperations }),
+  batchDigest: z.string().regex(/^[a-f0-9]{64}$/), canonicalTimelineJson: z.string().min(1),
+  backgroundClipId: id, foregroundClipId: id, candidateContentHash: id })
+export interface PortraitIntent {
+  batchId: string; baseContentHash: string; clipId: string; blurRadiusPixels: number;
+  foregroundOffsetXMicros: number; foregroundOffsetYMicros: number; foregroundScaleMicros: number
+}
 
 export const FormalRenderAPI = {
   async listSubtitleFonts(tenant: string, project: string, signal?: AbortSignal) {
@@ -143,6 +158,17 @@ export const FormalRenderAPI = {
     if (snapshot.revisionId !== revision) throw new Error('REVISION_SCOPE_MISMATCH')
     return snapshot
   },
+  async planPortrait(project: string, revision: string, intent: PortraitIntent, signal: AbortSignal) {
+    const plan = portraitPlan.parse(await request(config => versionlessApi.post(
+      `/render/projects/${part(project)}/timeline/revisions/${part(revision)}/portrait-composition-plan`,
+      { recipe: portraitRecipe, ...intent }, config), signal))
+    if (plan.batch.baseRevisionId !== revision || plan.batch.baseContentHash !== intent.baseContentHash
+        || plan.batch.batchId !== intent.batchId || plan.backgroundClipId !== intent.clipId
+        || plan.foregroundClipId === intent.clipId) {
+      throw new Error('Portrait plan does not match this selection and saved revision.')
+    }
+    return plan
+  },
   async applyOperation(tenant: string, project: string, command: ClipEdit, signal?: AbortSignal) {
     return this.applyBatch(tenant, project, clipBatch(command), command.baseRevisionId, signal)
   },
@@ -183,7 +209,7 @@ export const FormalRenderAPI = {
         target: { clipId: command.clipId }, parameters: {
           brightness: command.brightness, contrast: command.contrast, saturation: command.saturation,
           grayscale: command.grayscale, fadeInSeconds: command.fadeInSeconds,
-          fadeOutSeconds: command.fadeOutSeconds, enabled: command.enabled } }] }
+          fadeOutSeconds: command.fadeOutSeconds, blurRadiusPixels: command.blurRadiusPixels, enabled: command.enabled } }] }
     return this.applyBatch(tenant, project, body, command.baseRevisionId, signal)
   },
 

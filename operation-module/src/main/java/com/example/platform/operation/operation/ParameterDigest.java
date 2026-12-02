@@ -140,7 +140,7 @@ public final class ParameterDigest {
             var e = ve.effect();
             return "video-effect(" + e.brightness() + "," + e.contrast() + "," + e.saturation()
                     + "," + e.grayscale() + "," + e.fadeInSeconds() + "," + e.fadeOutSeconds()
-                    + "," + e.enabled() + ")";
+                    + "," + e.enabled() + (e.blurRadiusPixels() == 0 ? "" : ",blur=" + e.blurRadiusPixels()) + ")";
         }
         if (p instanceof OperationParameters.TransitionCreateParameters tc) {
             return "transition-create(" + tc.transitionId() + "," + tc.incomingClipId() + "," + tc.duration() + ")";

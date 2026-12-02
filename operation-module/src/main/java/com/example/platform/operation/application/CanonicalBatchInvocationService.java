@@ -61,10 +61,23 @@ public final class CanonicalBatchInvocationService implements BatchInvocationPor
         this.authorizationPort = Objects.requireNonNull(authorizationPort, "authorizationPort");
     }
 
-    @Override
-    public BatchPreview preview(OperationBatchRequest request, OperationBatchContext context) {
+    private void requirePreviewAccess(OperationBatchRequest request, OperationBatchContext context) {
         requireTenantContext(request, context.actor());
         requireProjectAccess(request, context.actor(), TIMELINE_READ);
+    }
+
+    record TimelineCandidate(String batchDigest, String finalCandidateHash, TimelineDocument document) {}
+
+    TimelineCandidate previewTimelineCandidate(OperationBatchRequest request, OperationBatchContext context) {
+        requirePreviewAccess(request, context);
+        var plan = planner.plan(resolveSubtitleFont(request, null), domain);
+        return new TimelineCandidate(plan.batchDigest(), plan.finalCandidateHash(),
+                plan.finalCandidate());
+    }
+
+    @Override
+    public BatchPreview preview(OperationBatchRequest request, OperationBatchContext context) {
+        requirePreviewAccess(request, context);
         var resolved = resolveSubtitleFont(request, null);
         OperationBatchPlan<TimelineDocument> plan = planner.plan(resolved, domain);
         if (resolved.operations().getFirst().parameters() instanceof SubtitleCueParameters cue) {

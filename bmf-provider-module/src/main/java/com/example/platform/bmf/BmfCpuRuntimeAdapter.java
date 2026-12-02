@@ -237,7 +237,42 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         self.local_time += self.frame_interval
                     return bmf.ProcessResult.OK
 
-            def transformed(video, placement, fx, animated_scale, mask):
+            class SourceBoxBlur(bmf.Module):
+                def __init__(self, node, options):
+                    self.radius = int(options['radius'])
+
+                @staticmethod
+                def pass_axis(rgb, radius, axis):
+                    import numpy as np
+                    pad = [(0, 0)] * 3
+                    pad[axis] = (radius, radius)
+                    prefix = np.pad(rgb, pad, mode='edge').cumsum(axis=axis, dtype=np.int32)
+                    zero = np.take(prefix, [0], axis=axis) * 0
+                    prefix = np.concatenate((zero, prefix), axis=axis)
+                    span = 2 * radius + 1
+                    if axis == 1:
+                        return (prefix[:, span:] - prefix[:, :-span] + radius) // span
+                    return (prefix[span:] - prefix[:-span] + radius) // span
+
+                def process(self, task):
+                    incoming, outgoing = task.get_inputs()[0], task.get_outputs()[0]
+                    while not incoming.empty():
+                        packet = incoming.get()
+                        if packet.timestamp == bmf.Timestamp.EOF:
+                            outgoing.put(packet)
+                            task.set_timestamp(bmf.Timestamp.DONE)
+                            break
+                        source = packet.get(bmf.VideoFrame)
+                        frame = bmf.VideoFrame(source.frame().clone())
+                        frame.copy_props(source)
+                        rgb = frame.frame().plane(0).numpy()[:, :, :3]
+                        rgb[:] = self.pass_axis(self.pass_axis(rgb, self.radius, 1), self.radius, 0)
+                        result = bmf.Packet(frame)
+                        result.timestamp = packet.timestamp
+                        outgoing.put(result)
+                    return bmf.ProcessResult.OK
+
+            def transformed(video, placement, fx, animated_scale, mask, blur):
                 # kind,start,end,gain,mute,pan,posx,posy,scalex,scaley,rot,cropl,cropr,cropt,cropb,opacity,fx
                 px = round(float(placement[6]) * canvas_width)
                 py = round(float(placement[7]) * canvas_height)
@@ -268,6 +303,9 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                                     coefficient += saturation
                                 coefficients.append(out_name + in_name + '=' + str(coefficient))
                         video = ff.ff_filter(video, 'colorchannelmixer', ':'.join(coefficients))
+                if effect_enabled and blur:
+                    video = bmf.py_module(ff.ff_filter(video, 'format', 'rgba'), 'source_box_blur',
+                                          {'radius': blur}, entry='__main__:SourceBoxBlur')
                 if mask:
                     keys, start, _, elapsed = mask
                     first_tick = math.ceil(Fraction(start) * output_rate)
@@ -539,6 +577,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 clip = ff.ff_filter(clip, 'fps', rate)
                 clip = ff.ff_filter(clip, 'tpad', stop='1', stop_mode='clone')
                 fx = placement[16].split(';')
+                blur = int(fx.pop()[5:]) if fx[-1].startswith('blur=') else 0
                 mask = fx.pop()[5:].split('|') if fx[-1].startswith('mask=') else None
                 if mask:
                     # Preserve the sharp alpha boundary against contrasting lower tracks.
@@ -550,7 +589,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     fx[9] = '0'  # Paired picture transitions preserve authored alpha.
                 # Evaluate using timestamps relative to the authored clip, then place on output.
                 clip = ff.setpts(clip, 'PTS-STARTPTS+' + fx[7] + '/TB')
-                clip, px, py = transformed(clip, placement, fx, animated_scale, mask)
+                clip, px, py = transformed(clip, placement, fx, animated_scale, mask, blur)
                 if animated_scale:
                     origin = Fraction(exact_start) - Fraction(elapsed)
                     clip = ff.ff_filter(clip, 'settb', 'expr=' + str(1 / output_rate))
@@ -777,7 +816,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         + "|" + input.authoredDuration()
                         + "|" + (input.wipeDirection() != null ? input.dissolveDuration() : MediaTime.ZERO)
                         + "|" + input.outgoingWipeDuration() + wipeDirectionSuffix(input) : "")
-                + e.mask().map(m -> ";mask=" + m.samples() + "|" + input.start() + "|" + input.end() + "|" + input.elapsed()).orElse("");
+                + e.mask().map(m -> ";mask=" + m.samples() + "|" + input.start() + "|" + input.end() + "|" + input.elapsed()).orElse("")
+                + (e.blurRadiusPixels() == 0 ? "" : ";blur=" + e.blurRadiusPixels());
     }
 
     private final Path python;

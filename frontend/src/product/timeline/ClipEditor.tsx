@@ -138,6 +138,7 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
   const [grayscale, setGrayscale] = useState(false)
   const [fadeIn, setFadeIn] = useState(0)
   const [fadeOut, setFadeOut] = useState(0)
+  const [blur, setBlur] = useState(0)
   const [effectEnabled, setEffectEnabled] = useState(true)
   const [transitionId, setTransitionId] = useState('')
   const [incomingClipId, setIncomingClipId] = useState('')
@@ -268,12 +269,13 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
     setBrightness(activeEffect.brightness); setContrast(activeEffect.contrast)
     setSaturation(activeEffect.saturation); setGrayscale(activeEffect.grayscale)
     setFadeIn(activeEffect.fadeInSeconds); setFadeOut(activeEffect.fadeOutSeconds)
+    setBlur(activeEffect.blurRadiusPixels ?? 0)
     setEffectEnabled(activeEffect.enabled)
     setTransitionId(active ? `transition-${active.clipId}` : '')
     setIncomingClipId('')
   }, [active?.clipId, activeEffect.brightness, activeEffect.contrast, activeEffect.saturation,
     activeEffect.grayscale, activeEffect.fadeInSeconds, activeEffect.fadeOutSeconds,
-    activeEffect.enabled, head?.revisionId])
+    activeEffect.enabled, activeEffect.blurRadiusPixels, head?.revisionId])
   useEffect(() => { setDestinationTrackId('') }, [selected, head?.revisionId])
   const projection = active && pending ? projectTrim(active, pending.edge, pending.delta) : null
 
@@ -575,19 +577,20 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
     if (!head || !project.tenantId || !active || !canEdit()) return
     if (![brightness, contrast, saturation, fadeIn, fadeOut].every(Number.isFinite)
         || brightness < -1 || brightness > 1 || contrast < 0 || contrast > 2
-        || saturation < 0 || saturation > 2 || fadeIn < 0 || fadeOut < 0) {
-      setActionFailed(true); setMessage('Invalid video effect: brightness [-1,1], contrast/saturation [0,2], fades >= 0.')
+        || saturation < 0 || saturation > 2 || fadeIn < 0 || fadeOut < 0
+        || !Number.isInteger(blur) || blur < 0 || blur > 32) {
+      setActionFailed(true); setMessage('Invalid video effect: brightness [-1,1], contrast/saturation [0,2], fades >= 0, blur radius integer [0,32].')
       return
     }
     const fingerprint = JSON.stringify([project.projectId, active.clipId, 'VIDEO_EFFECT',
-      brightness, contrast, saturation, grayscale, fadeIn, fadeOut, effectEnabled, head.revisionId])
+      brightness, contrast, saturation, grayscale, fadeIn, fadeOut, blur, effectEnabled, head.revisionId])
     keys.current[fingerprint] ??= crypto.randomUUID()
     setBusy(true); setMessage(''); setActionFailed(false)
     try {
       const accepted = await FormalRenderAPI.applyVideoEffect(project.tenantId, project.projectId, {
         baseRevisionId: head.revisionId, baseContentHash: head.contentHash, clipId: active.clipId,
         brightness, contrast, saturation, grayscale, fadeInSeconds: fadeIn,
-        fadeOutSeconds: fadeOut, enabled: effectEnabled, commandId: keys.current[fingerprint] })
+        fadeOutSeconds: fadeOut, blurRadiusPixels: blur, enabled: effectEnabled, commandId: keys.current[fingerprint] })
       const authoritative = await FormalRenderAPI.head(project.projectId)
       if (accepted.revisionId !== authoritative.revisionId || accepted.contentHash !== authoritative.contentHash) {
         throw headMismatch()
@@ -1224,12 +1227,13 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
         <label>Saturation <Input aria-label="Video saturation" type="number" step={0.05} min={0} max={2} value={saturation} onChange={event => setSaturation(Number(event.target.value))} /></label>
         <label>Fade in (s) <Input aria-label="Video fade in" type="number" step={0.1} min={0} value={fadeIn} onChange={event => setFadeIn(Number(event.target.value))} /></label>
         <label>Fade out (s) <Input aria-label="Video fade out" type="number" step={0.1} min={0} value={fadeOut} onChange={event => setFadeOut(Number(event.target.value))} /></label>
+        <label>Blur radius (source pixels) <Input aria-label="Video blur radius" type="number" min={0} max={32} step={1} value={blur} onChange={event => setBlur(Number(event.target.value))} /></label>
         <label><Input aria-label="Video grayscale" type="checkbox" checked={grayscale} onChange={event => setGrayscale(event.target.checked)} /> Grayscale</label>
         <label><Input aria-label="Video effect enabled" type="checkbox" checked={effectEnabled} onChange={event => setEffectEnabled(event.target.checked)} /> Effect enabled</label>
       </div>
       <Button type="button" disabled={!head || editsDisabled} onClick={() => void applyEffect()}>Apply video effect</Button>
       <Button type="button" disabled={editsDisabled} onClick={() => void removeEffect()}>Remove video effect</Button>
-      <p role="status">Canonical effect: brightness {activeEffect.brightness.toFixed(2)} · contrast {activeEffect.contrast.toFixed(2)} · saturation {activeEffect.saturation.toFixed(2)} · grayscale {String(activeEffect.grayscale)} · fade {activeEffect.fadeInSeconds}/{activeEffect.fadeOutSeconds}s · enabled {String(activeEffect.enabled)}</p>
+      <p role="status">Canonical effect: brightness {activeEffect.brightness.toFixed(2)} · contrast {activeEffect.contrast.toFixed(2)} · saturation {activeEffect.saturation.toFixed(2)} · grayscale {String(activeEffect.grayscale)} · fade {activeEffect.fadeInSeconds}/{activeEffect.fadeOutSeconds}s · blur radius {activeEffect.blurRadiusPixels ?? 0} source pixels · enabled {String(activeEffect.enabled)}</p>
     </fieldset>}
     {active && activeTrack?.type === 'VIDEO' && <fieldset className="ff-nle-transition-controls" aria-label="Transition controls" disabled={!head || !project.tenantId || editsDisabled}>
       <legend>Cross dissolve · outgoing {active.clipId}</legend>

@@ -1,5 +1,6 @@
 package com.example.platform.timeline.semantics.effect;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 
@@ -14,13 +15,23 @@ public record BasicVideoEffect(
         boolean grayscale,
         double fadeInSeconds,
         double fadeOutSeconds,
-        boolean enabled) {
+        boolean enabled,
+        int blurRadiusPixels) {
 
     public static final String EFFECT_KEY = "video.basic";
     public static final String FORMAT = "rgb-basic-v1";
     public static final BasicVideoEffect IDENTITY = new BasicVideoEffect(0, 1, 1, false, 0, 0, true);
 
+    /** Integer source-raster radius for each pass of a clamped separable box blur. */
+    public static final int MAX_BLUR_RADIUS = 32;
+
+    public BasicVideoEffect(double brightness, double contrast, double saturation, boolean grayscale,
+            double fadeInSeconds, double fadeOutSeconds, boolean enabled) {
+        this(brightness, contrast, saturation, grayscale, fadeInSeconds, fadeOutSeconds, enabled, 0);
+    }
+
     public BasicVideoEffect {
+        requireBlurRadius(blurRadiusPixels);
         requireFinite(brightness, "brightness");
         requireFinite(contrast, "contrast");
         requireFinite(saturation, "saturation");
@@ -42,8 +53,11 @@ public record BasicVideoEffect(
 
     /** The stored video.basic R1 operation parameters. */
     public static BasicVideoEffect fromParameters(Map<String, Object> parameters) {
-        if (!parameters.keySet().equals(Set.of("format", "brightness", "contrast", "saturation", "grayscale",
-                "fadeInSeconds", "fadeOutSeconds", "enabled"))
+        var expected = Set.of("format", "brightness", "contrast", "saturation", "grayscale",
+                "fadeInSeconds", "fadeOutSeconds", "enabled");
+        var keys = new java.util.HashSet<>(parameters.keySet());
+        keys.remove("blurRadiusPixels");
+        if (!keys.equals(expected)
                 || !FORMAT.equals(parameters.get("format"))
                 || !(parameters.get("brightness") instanceof Number brightness)
                 || !(parameters.get("contrast") instanceof Number contrast)
@@ -55,13 +69,24 @@ public record BasicVideoEffect(
             throw new IllegalArgumentException("Invalid video.basic R1 parameters");
         }
         return new BasicVideoEffect(brightness.doubleValue(), contrast.doubleValue(), saturation.doubleValue(),
-                grayscale, fadeIn.doubleValue(), fadeOut.doubleValue(), enabled);
+                grayscale, fadeIn.doubleValue(), fadeOut.doubleValue(), enabled,
+                requireBlurRadius(parameters.getOrDefault("blurRadiusPixels", 0)));
     }
 
     public Map<String, Object> toParameters() {
-        return Map.of("format", FORMAT, "brightness", brightness, "contrast", contrast,
+        Map<String, Object> parameters = Map.of("format", FORMAT, "brightness", brightness, "contrast", contrast,
                 "saturation", saturation, "grayscale", grayscale, "fadeInSeconds", fadeInSeconds,
                 "fadeOutSeconds", fadeOutSeconds, "enabled", enabled);
+        if (blurRadiusPixels == 0) return parameters;
+        var present = new HashMap<>(parameters);
+        present.put("blurRadiusPixels", blurRadiusPixels);
+        return Map.copyOf(present);
+    }
+
+    public static int requireBlurRadius(Object value) {
+        if (value instanceof Integer radius && radius >= 0 && radius <= MAX_BLUR_RADIUS) return radius;
+        if (value instanceof Long radius && radius >= 0 && radius <= MAX_BLUR_RADIUS) return radius.intValue();
+        throw new IllegalArgumentException("blurRadiusPixels must be an integer in [0,32]");
     }
 
     private static void requireFinite(double value, String name) {
@@ -72,6 +97,6 @@ public record BasicVideoEffect(
 
     public boolean identity() {
         return brightness == 0 && contrast == 1 && saturation == 1
-                && !grayscale && fadeInSeconds == 0 && fadeOutSeconds == 0;
+                && !grayscale && fadeInSeconds == 0 && fadeOutSeconds == 0 && blurRadiusPixels == 0;
     }
 }

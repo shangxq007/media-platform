@@ -9,6 +9,7 @@ import java.util.List;
  * generic {@code OperationBatchRequest} and in the Timeline domain adapter; this
  * record only carries the authenticated JSON payload.
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record TimelineBatchCommand(
         String batchId,
         String baseRevisionId,

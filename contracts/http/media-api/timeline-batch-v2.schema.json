@@ -2460,6 +2460,34 @@
           "additionalProperties" : false,
           "properties" : {
             "definitionId" : {
+              "enum" : [ "timeline.track.add" ],
+              "type" : "string"
+            },
+            "parameters" : {
+              "additionalProperties" : false,
+              "properties" : {
+                "trackId" : {
+                  "type" : "string"
+                },
+                "trackType" : {
+                  "enum" : [ "VIDEO", "AUDIO" ],
+                  "type" : "string"
+                }
+              },
+              "required" : [ "trackId", "trackType" ],
+              "type" : "object"
+            },
+            "version" : {
+              "enum" : [ "1.0" ],
+              "type" : "string"
+            }
+          },
+          "required" : [ "definitionId", "parameters" ],
+          "type" : "object"
+        }, {
+          "additionalProperties" : false,
+          "properties" : {
+            "definitionId" : {
               "enum" : [ "timeline.clip.relocate" ],
               "type" : "string"
             },
@@ -3367,6 +3395,9 @@
             "parameters" : {
               "additionalProperties" : false,
               "properties" : {
+                "blurRadiusPixels" : {
+                  "type" : "integer"
+                },
                 "brightness" : {
                   "type" : "number"
                 },

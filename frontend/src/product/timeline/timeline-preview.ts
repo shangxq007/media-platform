@@ -182,3 +182,34 @@ export function audioCrossfadePlacement(clip: ProjectedClip, transitions: readon
     transitionFades: { fadeIn: incoming?.duration ?? ZERO, fadeOut: outgoing?.duration ?? ZERO },
   }
 }
+
+
+/** Separable source-raster box blur. Replicate edges and round half-up per pass, as in BMF. */
+export function applySourceBoxBlur(rgba: Uint8ClampedArray, width: number, height: number, radius: number) {
+  if (!radius || width < 1 || height < 1) return
+  const horizontal = new Uint8ClampedArray(rgba.length)
+  const span = radius * 2 + 1
+  function pass(src: Uint8ClampedArray, dst: Uint8ClampedArray, lines: number, length: number,
+    lineStride: number, pixelStride: number) {
+    for (let line = 0; line < lines; line++) {
+      const start = line * lineStride
+      const at = (index: number) => start + Math.min(length - 1, Math.max(0, index)) * pixelStride
+      let red = 0, green = 0, blue = 0
+      for (let i = -radius; i <= radius; i++) {
+        const p = at(i)
+        red += src[p]; green += src[p + 1]; blue += src[p + 2]
+      }
+      for (let i = 0, dstIndex = start; i < length; i++, dstIndex += pixelStride) {
+        dst[dstIndex] = Math.floor((red + radius) / span)
+        dst[dstIndex + 1] = Math.floor((green + radius) / span)
+        dst[dstIndex + 2] = Math.floor((blue + radius) / span)
+        const leave = at(i - radius), enter = at(i + radius + 1)
+        red += src[enter] - src[leave]
+        green += src[enter + 1] - src[leave + 1]
+        blue += src[enter + 2] - src[leave + 2]
+      }
+    }
+  }
+  pass(rgba, horizontal, height, width, 4 * width, 4)
+  pass(horizontal, rgba, width, height, 4, 4 * width)
+}
