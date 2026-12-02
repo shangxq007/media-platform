@@ -1,3 +1,4 @@
+import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import type {
   ApplyCommandId,
   ArtifactId,
@@ -89,15 +90,7 @@ export interface RevisionEditReceipt {
     readonly index: number
     readonly definitionId: string
     readonly version: string
-    readonly proposalBasis?: {
-      readonly stepIndex: number
-      readonly source: string
-      readonly labelOrigin: string
-      readonly savedLabelVersion?: number
-      readonly observationDigest?: string
-      readonly template?: { readonly id: string; readonly version: number; readonly digest: string }
-      readonly policy?: { readonly id: string; readonly version: number; readonly digest: string }
-    }
+    readonly proposalBasis?: Readonly<NonNullable<SemanticBatch['proposalBasis']>[number]>
   }[]
 }
 

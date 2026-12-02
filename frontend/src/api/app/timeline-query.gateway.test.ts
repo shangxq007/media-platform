@@ -160,3 +160,18 @@ it.each([
   expect(response.ok).toBe(true)
   expect(response.ok && response.value.editReceipt).toBeUndefined()
 })
+
+it('keeps the detected split’s exact frame coordinates on its own receipt step', async () => {
+  const framePair = {
+    format: 'cut-frame-pair.v1', artifactId: 'source', contentDigest: 'f'.repeat(64), streamId: 'source:s0',
+    sourceStart: '0/1', sourceEnd: '2/1', playbackOrigin: '1/12', timeBase: '1/9007199254740992',
+    beforePts: '9007199254740992', afterPts: '9007199254740993', boundaryPts: '9007199254740993',
+  }
+  const receipt = { ...readbackReceipt, steps: [...readbackReceipt.steps, {
+    index: 2, definitionId: 'timeline.clip.split', version: '1.0',
+    proposalBasis: { stepIndex: 2, source: 'DETECTED_SPLIT', labelOrigin: 'NOT_APPLICABLE',
+      observationDigest: 'c'.repeat(64), framePair },
+  }] }
+  const response = await readDetail(receipt)
+  expect(response.ok && response.value.editReceipt).toEqual(receipt)
+})

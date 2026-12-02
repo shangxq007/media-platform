@@ -27,6 +27,20 @@ export function RevisionEditReceiptDetails({ revisionId, receipt }: { revisionId
         {basis.template && <PropertyRow label="Template"><span>{basis.template.id} · v{basis.template.version} · <code>{basis.template.digest}</code></span></PropertyRow>}
         {basis.policy && <PropertyRow label="Policy"><span>{basis.policy.id} · v{basis.policy.version} · <code>{basis.policy.digest}</code></span></PropertyRow>}
         {basis.observationDigest && <PropertyRow label="Observation digest"><code>{basis.observationDigest}</code></PropertyRow>}
+        {definitionId === 'timeline.clip.split' && basis.source === 'DETECTED_SPLIT' && basis.framePair && <details>
+          <summary>Reviewed frame pair</summary>
+          <PropertyRow label="Before native PTS"><code>{basis.framePair.beforePts}</code></PropertyRow>
+          <PropertyRow label="After native PTS"><code>{basis.framePair.afterPts}</code></PropertyRow>
+          <PropertyRow label="Boundary PTS"><code>{basis.framePair.boundaryPts}</code></PropertyRow>
+          <PropertyRow label="Stream time base"><code>{basis.framePair.timeBase} s</code></PropertyRow>
+          <PropertyRow label="Playback origin"><code>{basis.framePair.playbackOrigin} s</code></PropertyRow>
+          <PropertyRow label="Source start"><code>{basis.framePair.sourceStart} s</code></PropertyRow>
+          <PropertyRow label="Source end"><code>{basis.framePair.sourceEnd} s</code></PropertyRow>
+          <PropertyRow label="Artifact ID"><code>{basis.framePair.artifactId}</code></PropertyRow>
+          <PropertyRow label="Content digest"><code>{basis.framePair.contentDigest}</code></PropertyRow>
+          <PropertyRow label="Stream ID"><code>{basis.framePair.streamId}</code></PropertyRow>
+          <PropertyRow label="Format"><code>{basis.framePair.format}</code></PropertyRow>
+        </details>}
       </div>}
     </li>)}</ol>
   </section>

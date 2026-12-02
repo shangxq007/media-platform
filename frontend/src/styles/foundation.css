@@ -170,6 +170,7 @@
 .ff-nle-cut-detail { overflow-wrap: anywhere; }
 
 .ff-head-identity code, .ff-operation-preview code { word-break: break-all; }
+.ff-revision-detail code { overflow-wrap: anywhere; }
 .ff-revision-list { max-height: 330px; overflow: auto; list-style: none; margin: var(--space-2) 0 var(--space-4); padding: 0; }
 .ff-revision-list li + li { margin-top: var(--space-1); }
 .ff-revision-list button { width: 100%; display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-2); padding: var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-primary); text-align: left; cursor: pointer; }

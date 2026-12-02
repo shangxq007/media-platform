@@ -43,6 +43,14 @@ const CurrentSchema = z.object({
 const BatchDigest = z.string().regex(/^[0-9a-f]{64}$/)
 const VersionedEvidence = z.object({ id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/),
   version: z.number().int().positive(), digest: BatchDigest })
+const NativePts = z.string().regex(/^(0|-?[1-9][0-9]{0,18})$/)
+const RecordedTime = z.string().regex(/^(0|-?[1-9][0-9]{0,37})\/[1-9][0-9]{0,37}$/)
+const FrameSourceId = z.string().regex(/^[^\x00-\x1f\x7f]{1,256}$/)
+const ReviewedFramePair = z.object({
+  format: z.literal('cut-frame-pair.v1'), artifactId: FrameSourceId, contentDigest: BatchDigest, streamId: FrameSourceId,
+  sourceStart: RecordedTime, sourceEnd: RecordedTime, playbackOrigin: RecordedTime, timeBase: RecordedTime,
+  beforePts: NativePts, afterPts: NativePts, boundaryPts: NativePts,
+})
 const EditReceiptSchema = z.object({
   formatVersion: z.literal('operation-batch-provenance-v4'), batchId: IdSchema, batchDigest: BatchDigest,
   baseRevisionId: IdSchema, finalCandidateHash: TimelineDigestSchema,
@@ -53,6 +61,7 @@ const EditReceiptSchema = z.object({
       labelOrigin: z.enum(['SAVED', 'DRAFT', 'IMPORTED', 'EXPLICIT', 'UNKNOWN', 'NOT_APPLICABLE']),
       savedLabelVersion: z.number().int().positive().optional(), observationDigest: BatchDigest.optional(),
       template: VersionedEvidence.optional(), policy: VersionedEvidence.optional(),
+      framePair: ReviewedFramePair.optional().catch(undefined),
     }).optional(),
   })).min(1).max(200),
 }).refine(trace => trace.steps.some(step => step.proposalBasis !== undefined)
