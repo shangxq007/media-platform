@@ -1,5 +1,7 @@
 package com.example.platform.timeline.canonicalmodel;
 
+import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
+
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.semantics.effect.BasicVideoEffect;
 import com.example.platform.timeline.semantics.effect.ClipAudioFades;
@@ -368,8 +370,21 @@ public final class TimelineCanonicalValidator {
 
     private static void validateBasicVideoEffect(TimelineCandidate.Track track, TimelineCandidate.Clip clip,
             TimelineModelPath path, List<TimelineDiagnostic> diagnostics) {
-        boolean found = false;
+        boolean found = false, foundMask = false;
         for (var effect : clip.effects()) {
+            if (SourceEdgeMask.EFFECT_KEY.equals(effect.effectKey())) {
+                try {
+                    var mask = SourceEdgeMask.fromParameters(effect.parameters());
+                    if (foundMask || track.type() != TimelineCandidate.TrackType.VIDEO)
+                        throw new IllegalArgumentException("A source mask requires one instance on a video clip");
+                    if (clip.duration() != null && mask.lastTime().isGreaterThan(clip.duration()))
+                        throw new IllegalArgumentException("Mask keys exceed the clip duration");
+                } catch (IllegalArgumentException invalid) {
+                    diagnostics.add(error(TimelineDiagnosticCode.TIMELINE_EFFECT_PARAMETERS_INVALID,
+                            path.field("effects"), clip.clipId(), invalid.getMessage()));
+                }
+                foundMask = true;
+            }
             if (!BasicVideoEffect.EFFECT_KEY.equals(effect.effectKey())) continue;
             if (track.type() != TimelineCandidate.TrackType.VIDEO) {
                 diagnostics.add(error(TimelineDiagnosticCode.TIMELINE_EFFECT_TARGET_UNSUPPORTED,

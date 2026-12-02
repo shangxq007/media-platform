@@ -1,5 +1,7 @@
 package com.example.platform.operation.application;
 
+import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
+
 import com.example.platform.audio.domain.mix.AudioGain;
 import com.example.platform.timeline.semantics.effect.VideoTransform;
 import com.example.platform.timeline.semantics.effect.BasicVideoEffect;
@@ -255,6 +257,7 @@ public final class TimelineBatchCommandMapper {
             case "timeline.clip.opacity.keyframes.set" -> opacityKeys(parameters);
             case "timeline.clip.transform.set" -> new OperationParameters.VideoTransformParameters(
                     VideoTransform.fromParameters(parameters));
+            case "timeline.clip.mask.set" -> new OperationParameters.SourceMaskParameters(SourceEdgeMask.fromParameters(parameters));
             case "timeline.clip.effect.set" -> new OperationParameters.VideoEffectParameters(
                     new BasicVideoEffect(requiredDouble(parameters, "brightness"),
                             requiredDouble(parameters, "contrast"),

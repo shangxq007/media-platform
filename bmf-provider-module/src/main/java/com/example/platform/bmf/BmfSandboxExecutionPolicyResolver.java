@@ -1,5 +1,7 @@
 package com.example.platform.bmf;
 
+import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
+
 import com.example.platform.render.domain.renderplan.TimedTextMaterializationRequirement.AnimationRaster;
 import com.example.platform.render.domain.renderplan.TimedTextMaterializationRequirement.BlockRasterRecipe;
 import com.example.platform.render.domain.renderplan.TimedTextMaterializationRequirement.FadeRaster;
@@ -359,6 +361,11 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             var top = new java.math.BigDecimal(parts[13]);
             var bottom = new java.math.BigDecimal(parts[14]);
             String[] fx = parts[16].split(";", -1);
+            if (fx[fx.length - 1].startsWith("mask=")) {
+                if (!parts[0].equals("V") || fx.length < 11) return false;
+                SourceEdgeMask.parseSamples(fx[fx.length - 1].substring(5));
+                fx = java.util.Arrays.copyOf(fx, fx.length - 1);
+            }
             if (fx[fx.length - 1].startsWith("wipe=")) {
                 if (fx.length != 11 && fx.length != 12 && fx.length != 15) return false;
                 if (!parts[0].equals("V") || !validWipeTiming(fx[fx.length - 1], parts[1], parts[2], fx)) return false;
@@ -406,7 +413,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
                     && left.compareTo(right) < 0 && top.compareTo(bottom) < 0
                     && (parts[0].equals("A") || BmfCpuTranscodePlan.VideoPlacement.fitsIntermediateRaster(
                             raster, scaleX.doubleValue(), scaleY.doubleValue(), degrees.doubleValue()));
-        } catch (NumberFormatException invalid) {
+        } catch (IllegalArgumentException | ArithmeticException invalid) {
             return false;
         }
     }

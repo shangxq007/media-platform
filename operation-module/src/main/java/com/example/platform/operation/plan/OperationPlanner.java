@@ -1,5 +1,7 @@
 package com.example.platform.operation.plan;
 
+import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
+
 import com.example.platform.audio.domain.mix.AudioMix;
 import com.example.platform.audio.domain.mix.AudioMixInput;
 import com.example.platform.fonttext.text.TextRange;
@@ -90,7 +92,7 @@ public final class OperationPlanner {
             case "timeline.clip.position.keyframes.set" -> planPosition(instance, base, changes);
             case "timeline.clip.opacity.keyframes.set" -> planOpacity(instance, base, changes);
             case "timeline.clip.transform.set" -> planVideoTransform(instance, base, changes);
-            case "timeline.clip.effect.set" -> planVideoEffectSet(instance, base, changes);
+            case "timeline.clip.effect.set", "timeline.clip.mask.set" -> planVideoEffectSet(instance, base, changes);
             case "timeline.clip.effect.remove" -> planVideoEffectRemove(instance, base, changes);
             case "timeline.transition.cross-dissolve.create", "timeline.transition.audio-crossfade.create", "timeline.transition.wipe-left-to-right.create", "timeline.transition.horizontal-wipe.create", "timeline.transition.vertical-wipe.create", "timeline.transition.wipe-easing.create", "timeline.transition.horizontal-push.create", "timeline.transition.vertical-push.create" -> planTransitionCreate(instance, base, changes);
             case "timeline.transition.cross-dissolve.update", "timeline.transition.audio-crossfade.update", "timeline.transition.wipe-left-to-right.update", "timeline.transition.horizontal-wipe.update", "timeline.transition.vertical-wipe.update", "timeline.transition.wipe-easing.update", "timeline.transition.horizontal-push.update", "timeline.transition.vertical-push.update" -> planTransitionUpdate(instance, base, changes);
@@ -1463,21 +1465,23 @@ public final class OperationPlanner {
 
     private TimelineDocument planVideoEffectSet(OperationInstance inst, TimelineDocument base,
             List<PlannedChange> changes) {
-        if (!(inst.parameters() instanceof OperationParameters.VideoEffectParameters params)) {
-            throw new PlanException(PlanErrorCode.INVALID_PLAN, "video effect parameters required");
-        }
         List<TimelineClipId> scope = scopeOf(inst);
         if (scope.size() != 1) {
             throw new PlanException(PlanErrorCode.INVALID_PLAN, "video effect requires exactly one target");
         }
         TimelineClip clip = clipOf(base, scope.get(0));
-        List<TimelineClipEffect> effects = new ArrayList<>();
-        for (TimelineClipEffect effect : clip.getEffects()) {
-            if (!BasicVideoEffect.EFFECT_KEY.equals(effect.effectKey())) effects.add(effect);
-        }
-        BasicVideoEffect e = params.effect();
-        effects.add(new TimelineClipEffect("video-basic-" + clip.getClipId().value(),
-                BasicVideoEffect.EFFECT_KEY, e.toParameters()));
+        var id = clip.getClipId().value();
+        var replacement = switch (inst.parameters()) {
+            case OperationParameters.VideoEffectParameters p -> new TimelineClipEffect("video-basic-" + id,
+                    BasicVideoEffect.EFFECT_KEY, p.effect().toParameters());
+            case OperationParameters.SourceMaskParameters p -> new TimelineClipEffect("source-mask-" + id,
+                    SourceEdgeMask.EFFECT_KEY, p.mask().parameters());
+            default -> throw new PlanException(PlanErrorCode.INVALID_PLAN, "video effect parameters required");
+        };
+        List<TimelineClipEffect> effects = new ArrayList<>(clip.getEffects());
+        var previous = effects.stream().filter(e -> replacement.effectKey().equals(e.effectKey())).findFirst();
+        if (previous.isPresent()) effects.set(effects.indexOf(previous.get()), replacement);
+        else effects.add(replacement);
         TimelineClip updated = new TimelineClip(clip.getClipId().value(), clip.getMediaAssetId(),
                 clip.getMediaStreamId(), clip.getArtifactId(), clip.getContentDigest(),
                 clip.getStartTime(), clip.getEndTime(), clip.getTrimStart(), clip.getTrimEnd(),

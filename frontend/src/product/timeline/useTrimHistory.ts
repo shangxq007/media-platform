@@ -5,7 +5,7 @@ import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
 
 type Direction = 'Undo' | 'Redo'
-const editKinds = ['match cut', 'trim', 'split', 'ripple delete', 'ripple insert', 'roll', 'slip', 'slide', 'opacity', 'position', 'scale', 'gain',
+const editKinds = ['source mask', 'match cut', 'trim', 'split', 'ripple delete', 'ripple insert', 'roll', 'slip', 'slide', 'opacity', 'position', 'scale', 'gain',
   'audio fades', 'subtitle', 'subtitle animation', 'dissolve', 'wipe', 'push', 'audio crossfade', 'replace voiceover', 'shot rendition', 'transition replacement', 'transition duration', 'transition paste', 'transition removal', 'chapter-entry transition', 'cut suggestion', 'suggestion batch', 'rough cut', 'editorial template', 'photo framing', 'photo easing', 'photo placement'] as const
 type EditKind = typeof editKinds[number]
 interface History {
@@ -25,7 +25,7 @@ interface Attempt {
   digest: string
 }
 
-const canResumeHistory = (edits: readonly EditKind[]) => edits.includes('match cut') || edits.includes('transition replacement') || edits.includes('transition duration') || edits.includes('transition paste') || edits.includes('transition removal') || edits.includes('chapter-entry transition') || edits.includes('cut suggestion') || edits.includes('suggestion batch') || edits.includes('rough cut') || edits.includes('editorial template') || edits.includes('photo framing') || edits.includes('photo easing') || edits.includes('subtitle animation')
+const canResumeHistory = (edits: readonly EditKind[]) => edits.includes('source mask') || edits.includes('match cut') || edits.includes('transition replacement') || edits.includes('transition duration') || edits.includes('transition paste') || edits.includes('transition removal') || edits.includes('chapter-entry transition') || edits.includes('cut suggestion') || edits.includes('suggestion batch') || edits.includes('rough cut') || edits.includes('editorial template') || edits.includes('photo framing') || edits.includes('photo easing') || edits.includes('subtitle animation')
 
 function readReplacementHistory(key: string, scope: string): History | null {
   try {

@@ -1,5 +1,7 @@
 package com.example.platform.render.domain.renderplan;
 
+import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
+
 import com.example.platform.timeline.canonicalmodel.HorizontalPushDirection;
 import com.example.platform.timeline.canonicalmodel.VerticalPushDirection;
 import com.example.platform.timeline.canonicalmodel.HorizontalWipeDirection;
@@ -41,6 +43,26 @@ import org.junit.jupiter.api.Test;
 class TransitionEffectOperationPlanningTest {
     private static final String REV = "rev-transition-effect";
     private static final TimelineContentDigester DIGESTER = new TimelineContentDigester();
+
+    @Test
+    void replacingOneMaskEdgePreservesTheOtherEffectsAndBindsBothKeys() {
+        var mask = new SourceEdgeMask(MediaTime.ZERO, 250000, MediaTime.ofRational(1, 1), 750000);
+        var masked = plan(timeline(), OperationDefinition.V3.SET_SOURCE_MASK, "clip-a",
+                new OperationParameters.SourceMaskParameters(mask)).candidateTimeline();
+        var colored = plan(masked, OperationDefinition.V3.SET_VIDEO_EFFECT, "clip-a",
+                new OperationParameters.VideoEffectParameters(new BasicVideoEffect(.5, 1, 1, false, 0, 0, true))).candidateTimeline();
+        var updated = new SourceEdgeMask(mask.firstTime(), mask.firstEdgeMicros(), mask.lastTime(), 625000);
+        var result = plan(colored, OperationDefinition.V3.SET_SOURCE_MASK, "clip-a",
+                new OperationParameters.SourceMaskParameters(updated)).candidateTimeline();
+        var before = colored.getTracks().getFirst().clips().getFirst().getEffects();
+        var after = result.getTracks().getFirst().clips().getFirst().getEffects();
+        assertThat(after).hasSize(2);
+        assertThat(after.get(1)).isEqualTo(before.get(1));
+        assertThat(after.getFirst().id()).isEqualTo(before.getFirst().id());
+        assertThat(SourceEdgeMask.fromParameters(after.getFirst().parameters())).isEqualTo(updated);
+        assertThat(SourceEdgeMask.parseSamples(updated.samples())).isEqualTo(updated);
+        assertThatThrownBy(() -> SourceEdgeMask.parseSamples("0@250000~1/1@1000001")).isInstanceOf(IllegalArgumentException.class);
+    }
 
     @Test
     void effectIsPersistedAndRemovedThroughCanonicalClipOperations() {

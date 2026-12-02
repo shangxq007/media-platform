@@ -1,3 +1,4 @@
+import { sourceMask, sourceMaskEffect, type SourceMask } from './source-mask'
 import type { PhotoKeyframeEasing } from './photo-keyframe-easing'
 import { subtitleDecorationId } from '../../contracts/app/render-job'
 import type { SemanticStep } from '../../contracts/semantic-batch.generated'
@@ -184,7 +185,7 @@ function projectEffect(value: unknown): ProjectedVideoEffect {
   if (value == null) return IDENTITY_VIDEO_EFFECT
   const effects = entries(value, 'Timeline effects').filter(raw => {
     const key = object(raw, 'Timeline effect').effectKey
-    return key !== 'audio.fade_in' && key !== 'audio.fade_out'
+    return key !== 'audio.fade_in' && key !== 'audio.fade_out' && key !== sourceMaskEffect
   })
   if (!effects.length) return IDENTITY_VIDEO_EFFECT
   if (effects.length !== 1) throw new Error('Unsupported Timeline effect stack')
@@ -235,6 +236,7 @@ export interface ProjectedAudioFades {
 
 export interface ProjectedClip {
   readonly opacityKeys?: OpacityKeys
+  readonly mask?: SourceMask
   readonly positionKeys?: readonly PositionKey[]
   readonly scaleKeys?: readonly ScaleKey[]
   readonly gainKeys?: readonly ScaleKey[]
@@ -290,6 +292,9 @@ function projectClip(value: unknown, trackId: string): ProjectedClip {
   if (clip.sourceKind !== 'MEDIA_STREAM') throw new Error('Unsupported Timeline clip source')
   const start = exactTime(clip.startTime, 'clip start')
   const end = exactTime(clip.endTime, 'clip end')
+  const masks = entries(clip.effects ?? [], 'effects').map(raw => object(raw, 'effect')).filter(e => e.effectKey === sourceMaskEffect)
+  if (masks.length > 1) throw new Error('Duplicate source mask.')
+  const mask = masks.length ? sourceMask(object(masks[0].parameters, 'source mask parameters')) : undefined
   const sourceStart = exactTime(clip.trimStart, 'source start')
   const sourceEnd = exactTime(clip.trimEnd, 'source end')
   if (compare(start, end) >= 0 || compare(sourceStart, sourceEnd) >= 0) throw new Error('Invalid clip range')
@@ -309,7 +314,7 @@ function projectClip(value: unknown, trackId: string): ProjectedClip {
     artifactId: text(clip.artifactId, 'clip artifact'), contentDigest,
     mediaStreamId: text(clip.mediaStreamId, 'clip media stream'),
     rate: { numerator: BigInt(numerator), denominator: BigInt(denominator) },
-    direction: mapping.direction, transform: projectTransform(clip.transform), effect: projectEffect(clip.effects),
+    direction: mapping.direction, mask, transform: projectTransform(clip.transform), effect: projectEffect(clip.effects),
   }
 }
 

@@ -515,6 +515,7 @@ public sealed interface RenderDependency permits
                     + ":" + effect.brightness() + ":" + effect.contrast() + ":" + effect.saturation()
                     + ":" + effect.grayscale() + ":" + effect.fadeInSeconds() + ":"
                     + effect.fadeOutSeconds() + ":" + effect.enabled()
+                    + effect.mask().map(m -> ":source-mask:" + m.samples()).orElse("")
                     + ":" + authoredStart + ":" + authoredEnd
                     + dissolve.map(d -> ":" + d.transitionId().length() + ":" + d.transitionId()
                             + ":" + d.outgoingClipId().length() + ":" + d.outgoingClipId()

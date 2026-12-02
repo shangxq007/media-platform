@@ -101,6 +101,10 @@ public final class TimelineOperationWireContract {
                         "rotationMicroDegrees", "cropLeftMicros", "cropRightMicros", "cropTopMicros",
                         "cropBottomMicros", "opacityMicros");
             }
+            case "timeline.clip.mask.set" -> {
+                fields(fields, "string", "firstTime", "lastTime");
+                fields(fields, "integer", "firstEdgeMicros", "lastEdgeMicros");
+            }
             case "timeline.clip.effect.set" -> {
                 fields(fields, "number", "brightness", "contrast", "saturation", "fadeInSeconds", "fadeOutSeconds");
                 fields(fields, "boolean", "grayscale", "enabled");

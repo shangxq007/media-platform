@@ -100,7 +100,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
             var pin = clip.sourceBinding();
             var extended = new MediaStreamSourceBinding(pin.mediaAssetId(), pin.mediaStreamId(), pin.artifactId(), pin.contentDigest(), source);
             return new MediaClip(clip.clipId(), clip.trackId(), new MediaClip.TimeRange(clip.timelineRange().start(),
-                    clip.timelineRange().end().add(handle)), source, clip.temporalMapping(), extended, clip.transform(), clip.effect());
+                    clip.timelineRange().end().add(handle)), source, clip.temporalMapping(), extended, clip.transform(), clip.effect(), clip.mask());
         }).toList();
         // Keep video ordering independent of audio source-handle extensions.
         var handleLayers = new java.util.HashMap<String, Integer>();
@@ -164,7 +164,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                                 t.incomingClipId(), t.duration(), renderPictureDirection(t), renderWipeCurve(t))));
         var outgoingWipes = revision.transitions().stream().filter(CanonicalTransition::isPairedPictureTransition).collect(
                 java.util.stream.Collectors.toMap(t -> t.outgoingClipId(), java.util.function.Function.identity()));
-        boolean hasBasicEffects = clips.stream().anyMatch(clip -> clip.effect().enabled() && !clip.effect().identity());
+        boolean hasBasicEffects = clips.stream().anyMatch(clip -> clip.mask().isPresent() || clip.effect().enabled() && !clip.effect().identity());
         boolean hasTransform = clips.stream().anyMatch(clip -> !clip.transform().equals(
                 com.example.platform.timeline.semantics.effect.VideoTransform.IDENTITY));
         boolean animated = clips.stream().anyMatch(clip -> revision.opacity(clip.clipId()).isPresent() || revision.position(clip.clipId()).isPresent() || revision.scale(clip.clipId()).isPresent());
@@ -493,7 +493,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                                         RenderDependency.TimedTrackInput.video(start, end,
                                                 handleLayers.getOrDefault(clip.clipId(), revision.layer(clip.trackId())),
                                                 clip.transform(),
-                                                VideoEffectSpec.from(clip.effect()),
+                                                VideoEffectSpec.from(clip.effect(), clip.mask()),
                                                 clip.timelineRange().start(), clip.timelineRange().end(),
                                                 Optional.ofNullable(dissolvesByIncoming.get(clip.clipId())), revision.opacity(clip.clipId()).map(RenderDependency.OpacityRamp::new),
                                                 revision.position(clip.clipId()).map(RenderDependency.PositionRamp::new), revision.scale(clip.clipId()).map(RenderDependency.ScaleRamp::new),

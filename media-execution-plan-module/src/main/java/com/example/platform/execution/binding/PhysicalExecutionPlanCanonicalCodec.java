@@ -1,5 +1,7 @@
 package com.example.platform.execution.binding;
 
+import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
+
 import com.example.platform.render.domain.renderplan.RenderDependency.WipeDirection;
 import com.example.platform.render.domain.renderplan.RenderDependency.WipeCurve;
 import com.example.platform.execution.domain.ExecutionEdgeId;
@@ -583,8 +585,9 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                     .field("grayscale", Boolean.toString(timed.effect().grayscale()))
                     .field("fadeIn", Double.toString(timed.effect().fadeInSeconds()))
                     .field("fadeOut", Double.toString(timed.effect().fadeOutSeconds()))
-                    .field("effectEnabled", Boolean.toString(timed.effect().enabled()))
-                    .field("authoredStart", timed.authoredStart().toString())
+                    .field("effectEnabled", Boolean.toString(timed.effect().enabled()));
+            timed.effect().mask().ifPresent(mask -> writer.field("sourceMask", mask.samples()));
+            writer.field("authoredStart", timed.authoredStart().toString())
                     .field("authoredEnd", timed.authoredEnd().toString())
                     .optional(timed.dissolve().isPresent(), timed.dissolve().map(dissolve -> {
                             var transition = new CanonicalWriter().tag(switch (dissolve.wipeDirection()) {
@@ -683,7 +686,7 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                 Double.parseDouble(reader.field("brightness")), Double.parseDouble(reader.field("contrast")),
                 Double.parseDouble(reader.field("saturation")), reader.fieldBoolean("grayscale"),
                 Double.parseDouble(reader.field("fadeIn")), Double.parseDouble(reader.field("fadeOut")),
-                reader.fieldBoolean("effectEnabled"));
+                reader.fieldBoolean("effectEnabled"), reader.optionalField("sourceMask").map(SourceEdgeMask::parseSamples));
         var authoredStart = MediaTime.parse(reader.field("authoredStart"));
         var authoredEnd = MediaTime.parse(reader.field("authoredEnd"));
         var dissolve = dissolve(reader.optionalNested());

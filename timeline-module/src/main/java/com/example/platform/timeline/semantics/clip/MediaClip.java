@@ -1,5 +1,9 @@
 package com.example.platform.timeline.semantics.clip;
 
+import java.util.Optional;
+
+import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
+
 import com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping;
 import com.example.platform.timeline.semantics.temporal.FreezeTemporalMapping;
 import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
@@ -30,6 +34,7 @@ public final class MediaClip {
     private final MediaStreamSourceBinding sourceBinding;
     private final VideoTransform transform;
     private final BasicVideoEffect effect;
+    private final Optional<SourceEdgeMask> mask;
 
     public MediaClip(
             String clipId,
@@ -63,6 +68,13 @@ public final class MediaClip {
             MediaStreamSourceBinding sourceBinding,
             VideoTransform transform,
             BasicVideoEffect effect) {
+        this(clipId, trackId, timelineRange, sourceRange, temporalMapping, sourceBinding, transform, effect, Optional.empty());
+    }
+
+    public MediaClip(String clipId, String trackId, TimeRange timelineRange, TimeRange sourceRange,
+                     TemporalMapping temporalMapping, MediaStreamSourceBinding sourceBinding, VideoTransform transform,
+                     BasicVideoEffect effect, Optional<SourceEdgeMask> mask) {
+        this.mask = Objects.requireNonNull(mask);
         this.clipId = Objects.requireNonNull(clipId, "clipId");
         this.trackId = Objects.requireNonNull(trackId, "trackId");
         this.timelineRange = Objects.requireNonNull(timelineRange, "timelineRange");
@@ -114,6 +126,7 @@ public final class MediaClip {
     public TemporalMapping temporalMapping() { return temporalMapping; }
     public MediaStreamSourceBinding sourceBinding() { return sourceBinding; }
     public VideoTransform transform() { return transform; }
+    public Optional<SourceEdgeMask> mask() { return mask; }
     public BasicVideoEffect effect() { return effect; }
 
     /**

@@ -1,5 +1,7 @@
 package com.example.platform.operation.operation;
 
+import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
+
 import com.example.platform.audio.domain.mix.AudioGain;
 import com.example.platform.timeline.semantics.effect.VideoTransform;
 import com.example.platform.timeline.semantics.effect.BasicVideoEffect;
@@ -60,6 +62,7 @@ public sealed interface OperationParameters permits
         OperationParameters.VideoTransformParameters,
         OperationParameters.CompositionAspectParameters,
         OperationParameters.VideoEffectParameters,
+        OperationParameters.SourceMaskParameters,
         OperationParameters.TransitionCreateParameters,
         OperationParameters.TransitionUpdateParameters,
         OperationParameters.TransitionDeleteParameters,
@@ -468,6 +471,10 @@ public sealed interface OperationParameters permits
     }
 
     @org.springframework.modulith.NamedInterface("invocation")
+    record SourceMaskParameters(SourceEdgeMask mask) implements OperationParameters {
+        public SourceMaskParameters { java.util.Objects.requireNonNull(mask); }
+    }
+
     record VideoEffectParameters(BasicVideoEffect effect) implements OperationParameters {
         public VideoEffectParameters {
             if (effect == null) throw new IllegalArgumentException("video effect required");

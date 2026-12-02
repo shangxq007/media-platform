@@ -192,7 +192,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             graph = bmf.graph()
             print('BMF_GRAPH_START multitrack-composite inputs=' + str(count), flush=True)
 
-            def transformed(video, placement, fx, animated_scale):
+            def transformed(video, placement, fx, animated_scale, mask):
                 # kind,start,end,gain,mute,pan,posx,posy,scalex,scaley,rot,cropl,cropr,cropt,cropb,opacity,fx
                 px = round(float(placement[6]) * canvas_width)
                 py = round(float(placement[7]) * canvas_height)
@@ -223,6 +223,11 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                                     coefficient += saturation
                                 coefficients.append(out_name + in_name + '=' + str(coefficient))
                         video = ff.ff_filter(video, 'colorchannelmixer', ':'.join(coefficients))
+                if mask:
+                    (t0, x0), (t1, x1) = [key.split('@') for key in mask.split('~')]
+                    edge = '(' + x0 + '+(' + x1 + '-' + x0 + ')*clip((T-(' + t0 + '))/((' + t1 + ')-(' + t0 + ')),0,1))/1000000'
+                    video = ff.ff_filter(video, 'geq', r='r(X,Y)', g='g(X,Y)', b='b(X,Y)',
+                                         a='alpha(X,Y)*lt(X+0.5,W*(' + edge + '))', interpolation='nearest')
                 video = ff.ff_filter(video, 'crop', 'w=max(1,round(iw*' + str(cr - cl)
                                      + ')):h=max(1,round(ih*' + str(cb - ct) + ')):x=round(iw*' + str(cl)
                                      + '):y=round(ih*' + str(ct) + '):exact=1')
@@ -486,6 +491,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 clip = ff.ff_filter(clip, 'fps', rate)
                 clip = ff.ff_filter(clip, 'tpad', stop='1', stop_mode='clone')
                 fx = placement[16].split(';')
+                mask = fx.pop()[5:] if fx[-1].startswith('mask=') else None
                 wipe = fx.pop()[5:].split('|') if fx[-1].startswith('wipe=') else None
                 sides = [side for side in picture_sides(wipe) if side[2]]
                 pushes = [side for side in sides if side[3] in ('A', 'D', 'U', 'V')]
@@ -493,7 +499,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     fx[9] = '0'  # Paired picture transitions preserve authored alpha.
                 # Evaluate using timestamps relative to the authored clip, then place on output.
                 clip = ff.setpts(clip, 'PTS-STARTPTS+' + fx[7] + '/TB')
-                clip, px, py = transformed(clip, placement, fx, animated_scale)
+                clip, px, py = transformed(clip, placement, fx, animated_scale, mask)
                 if animated_scale:
                     origin = Fraction(exact_start) - Fraction(elapsed)
                     clip = ff.ff_filter(clip, 'settb', 'expr=' + str(1 / output_rate))
@@ -718,7 +724,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     ? ";wipe=" + input.start() + "|" + input.end() + "|" + input.elapsed()
                         + "|" + input.authoredDuration()
                         + "|" + (input.wipeDirection() != null ? input.dissolveDuration() : MediaTime.ZERO)
-                        + "|" + input.outgoingWipeDuration() + wipeDirectionSuffix(input) : "");
+                        + "|" + input.outgoingWipeDuration() + wipeDirectionSuffix(input) : "")
+                + e.mask().map(m -> ";mask=" + m.samples()).orElse("");
     }
 
     private final Path python;

@@ -25,6 +25,13 @@ final class FrameReader {
         return new FrameReader(payload);
     }
 
+    java.util.Optional<String> optionalField(String name) {
+        int start = offset;
+        if (hasRemaining() && frame().equals(name)) return java.util.Optional.of(frame());
+        offset = start;
+        return java.util.Optional.empty();
+    }
+
     boolean hasRemaining() {
         return offset < bytes.length;
     }

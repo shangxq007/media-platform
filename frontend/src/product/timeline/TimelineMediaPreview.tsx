@@ -1,3 +1,4 @@
+import { sourceMask, sourceMaskEdge } from './source-mask'
 import { easedKeyframeProgress } from './photo-keyframe-easing'
 import { decorationVisible, savedSubtitleFont, selectedTextAlpha, subtitleAnimationActive, subtitlePose, type SubtitleCue } from './subtitle-cues'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
@@ -147,11 +148,12 @@ export interface ComparisonPreview {
   onEnd(): void
 }
 
-export function TimelineMediaPreview({ matchPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan }: {
+export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan }: {
   revisionId: string | undefined
   tenantId: string | null
   projectId: string
   matchPlan?: SemanticBatch | null
+  maskPlan?: SemanticBatch | null
   subtitlePlan?: SemanticBatch | null
   dissolvePlan?: SemanticBatch | null
   audioCrossfadePlan?: SemanticBatch | null
@@ -170,6 +172,8 @@ export function TimelineMediaPreview({ matchPlan, revisionId, tenantId, projectI
   const canvas = useRef<HTMLCanvasElement>(null)
   const host = useRef<HTMLElement>(null)
   const current = useRef<PreviewSession | null>(null)
+  const reviewedMask = useRef(maskPlan)
+  reviewedMask.current = maskPlan
   const rollPlan = useRef(matchPlan)
   rollPlan.current = matchPlan
   const dissolve = useRef(dissolvePlan)
@@ -180,7 +184,7 @@ export function TimelineMediaPreview({ matchPlan, revisionId, tenantId, projectI
   positionDraft.current = positionPreview
   const scaleDraft = useRef(scalePreview)
   scaleDraft.current = scalePreview
-  useEffect(() => { if (current.current?.projection) draw(current.current) }, [matchPlan, opacityPreview, dissolvePlan, positionPreview, scalePreview])
+  useEffect(() => { if (current.current?.projection) draw(current.current) }, [matchPlan, maskPlan, opacityPreview, dissolvePlan, positionPreview, scalePreview])
   useEffect(() => { if (current.current?.playing) pause() }, [matchPlan])
   const gainDraft = useRef(gainPreview)
   gainDraft.current = gainPreview
@@ -612,6 +616,17 @@ export function TimelineMediaPreview({ matchPlan, revisionId, tenantId, projectI
       context.translate(positionX * target.width + rotatedWidth / 2 + (pushOffset?.x ?? 0),
         positionY * target.height + rotatedHeight / 2 + (pushOffset?.y ?? 0))
       context.rotate(radians)
+      const maskBatch = reviewedMask.current
+      const step = maskBatch?.baseRevisionId === session.revisionId ? maskBatch?.operations[0] : undefined
+      const mask = step?.definitionId === 'timeline.clip.mask.set' && 'clipId' in step.target && step.target.clipId === clip.clipId
+        ? sourceMask(step.parameters) : clip.mask
+      if (mask) {
+        const edge = sourceMaskEdge(mask, subtract(time, clip.start))
+        const visible = Math.max(0, Math.min(1, (edge - t.cropLeft) / (t.cropRight - t.cropLeft)))
+        context.beginPath()
+        context.rect(-dw / 2, -dh / 2, visible * dw, dh)
+        context.clip()
+      }
       context.drawImage(sample, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh)
       context.restore()
     }

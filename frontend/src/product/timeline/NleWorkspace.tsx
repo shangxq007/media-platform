@@ -1,3 +1,4 @@
+import { SourceMaskEdit } from './SourceMaskEdit'
 import { useQuery } from '@tanstack/react-query'
 import { loadVideoTransitionCatalog } from '../../api/app/transition-catalog'
 import { DEFAULT_COMPOSITION_ASPECT, type CompositionAspectRatio } from '../../contracts/app/composition-aspect'
@@ -355,7 +356,7 @@ export function NleWorkspace({
     && photoSource.artifact === fields.artifactId && photoSource.stream === fields.mediaStreamId
     && photoSource.digest === fields.contentDigest && photoSource
   const [loading, setLoading] = useState(true)
-  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template'
+  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template'
   const issuedCommand = useRef<EditorCommand | null>(null)
   const [commandOwner, setCommandOwner] = useState<EditorCommand | null>(null)
   const [selectionPending, setSelectionPending] = useState(false)
@@ -417,7 +418,8 @@ export function NleWorkspace({
   const [stillSources, setStillSources] = useState<{ tenantId: string; projectId: string; revisionId: string; clips: readonly string[] } | null>(null)
   const framingCanvas = useRef<PreviewTransport>(null)
   const [matchPlan, setMatchPlan] = useState<SemanticBatch | null>(null)
-  const picturePlan = matchPlan ?? photoPlan ?? keyframePlan
+  const [maskPlan, setMaskPlan] = useState<SemanticBatch | null>(null)
+  const picturePlan = maskPlan ?? matchPlan ?? photoPlan ?? keyframePlan
   const positionStep = picturePlan?.operations.find(step => step.definitionId === 'timeline.clip.position.keyframes.set')
   const scaleStep = picturePlan?.operations.find(step => step.definitionId === 'timeline.clip.scale.keyframes.set')
   const positionPreview = picturePlan && positionStep && 'clipId' in positionStep.target
@@ -932,7 +934,7 @@ export function NleWorkspace({
         </Panel>
         <Panel title="Timeline media preview" className="ff-operation-panel">
           <p>Previewing version <strong>{editingBranch}</strong>{historyRevision ? ' (historical revision)' : ''}.</p>
-          <TimelineMediaPreview matchPlan={matchPlan} suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
+          <TimelineMediaPreview maskPlan={maskPlan} matchPlan={matchPlan} suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
         </Panel>
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
           {(videoCutSelection || historyRevision) && <CutSuggestionReview key={'suggestions:' + cutScope + ':' + (historyRevision ?? '')}
@@ -1096,12 +1098,16 @@ export function NleWorkspace({
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'split')} />}
                   {isStill && clip && <StillPhotoFraming key={JSON.stringify([cutScope, clip.clipId])}
                     head={editingHead} tenant={project.tenantId} clip={clip} aspect={aspectRatio} fps={editingFps}
-                    disabled={disabled || !!keyframePlan} access={commandAccess('photo framing')}
+                    disabled={disabled || !!keyframePlan || !!maskPlan} access={commandAccess('photo framing')}
                     inspect={time => { framingCanvas.current?.pause(); framingCanvas.current?.seek(time) }}
                     drawDraft={setPhotoDraft} onPreview={setPhotoPlan} readback={() => loadHead('RANGE_READBACK')}
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'photo framing')} />}
+                  {clip && editingHead && <SourceMaskEdit key={JSON.stringify([cutScope, editingHead.revisionId, clip.clipId])}
+                    clip={clip} head={editingHead} tenant={project.tenantId} disabled={disabled || !!photoDraft || !!matchPlan || !!photoPlan || !!keyframePlan}
+                    access={commandAccess('source mask')} readback={() => loadHead('RANGE_READBACK')} onPreview={setMaskPlan}
+                    onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'source mask')} />}
                   <ClipKeyframeInspector key={cutScope} head={editingHead} tenant={project.tenantId}
-                    clip={clip} stillPhoto={isStill} playhead={keyframePlayhead} editingFps={editingFps} disabled={disabled || !!photoPlan || !!photoDraft}
+                    clip={clip} stillPhoto={isStill} playhead={keyframePlayhead} editingFps={editingFps} disabled={disabled || !!photoPlan || !!photoDraft || !!maskPlan}
                     access={commandAccess('keyframes')} readback={() => loadHead('RANGE_READBACK')} onPreview={setKeyframePlan}
                     onAccepted={(base, hash, receipt, step) => trimHistory.recordEdit(base, hash, receipt,
                       isStill && clip && keyframeChangeSummary(clip, step).affectsEasing ? 'photo easing' : step.definitionId.split('.')[2] as KeyProperty)} />

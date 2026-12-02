@@ -1,5 +1,7 @@
 package com.example.platform.render.domain.renderplan;
 
+import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
+
 import com.example.platform.audio.domain.mix.AudioMix;
 import com.example.platform.timeline.semantics.effect.ClipAudioFades;
 import com.example.platform.media.domain.identity.MediaAssetId;
@@ -232,7 +234,8 @@ public final class VerifiedTimelineRevisionFactory {
                 clip.getTemporalMapping(),
                 mediaBinding,
                 clip.getTransform(),
-                effectOf(clip));
+                effectOf(clip), clip.getEffects().stream().filter(e -> SourceEdgeMask.EFFECT_KEY.equals(e.effectKey()))
+                        .map(e -> SourceEdgeMask.fromParameters(e.parameters())).findFirst());
     }
 
     private static BasicVideoEffect effectOf(TimelineClip clip) {

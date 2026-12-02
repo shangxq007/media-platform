@@ -132,6 +132,7 @@ public final class ParameterDigest {
         if (p instanceof OperationParameters.FreezeParameters f) {
             return "freeze(" + f.sourcePosition() + ")";
         }
+        if (p instanceof OperationParameters.SourceMaskParameters m) return "source-mask(" + m.mask().samples() + ")";
         if (p instanceof OperationParameters.VideoEffectParameters ve) {
             var e = ve.effect();
             return "video-effect(" + e.brightness() + "," + e.contrast() + "," + e.saturation()
