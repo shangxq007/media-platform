@@ -513,7 +513,11 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
     const pushOffsets = projection ? pushOffsetsAt(projection, time, width, height) : null
     const top = clips.length ? clips[clips.length - 1] : null
     if (host.current) host.current.dataset.activeClip = top?.clipId ?? ''
-    const activeMedia = new Set(clips.map(clip => session.videos.get(clip.clipId)))
+    const activeIds = new Set(clips.map(clip => clip.clipId))
+    const activeMedia = new Set<HTMLVideoElement>()
+    for (const [clipId, media] of session.videos) {
+      if (activeIds.has(clipId)) activeMedia.add(media)
+    }
     for (const media of new Set(session.videos.values())) {
       if (!activeMedia.has(media) && !media.paused) media.pause()
     }
@@ -767,7 +771,7 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
           blobs.set(id, result.value)
         }
         const videoUrls = new Map<string, Promise<string | null>>()
-        const identicalPictures = new Map<string, Promise<HTMLVideoElement | null>>()
+        const identicalPictures: Record<string, Promise<HTMLVideoElement | null> | undefined> = Object.create(null)
         const videosReady = videoClips.map(async clip => {
           const blob = blobs['get'](clip.artifactId)!
           const stream = verifiedSources.get(clip.artifactId)?.streams.find(item => item.streamId === clip.mediaStreamId)
@@ -794,7 +798,7 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
           const key = [clip.artifactId, clip.mediaStreamId, clip.direction, formatRational(clip.rate),
             formatRational(clip.start), formatRational(clip.end),
             formatRational(clip.sourceStart), formatRational(clip.sourceEnd)].join('\n')
-          let ready = identicalPictures.get(key)
+          let ready = identicalPictures[key]
           if (!ready) {
             const media = document.createElement('video')
             media.preload = 'auto'
@@ -804,7 +808,7 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
             media.addEventListener('error', () => fail(session, new Error('A video source became unavailable.')), { signal })
             session.videos.set(clip.clipId, media)
             ready = loadVideo(media, url, signal).then(() => signal.aborted ? null : media)
-            identicalPictures.set(key, ready)
+            identicalPictures[key] = ready
           }
           const media = await ready
           if (media && !signal.aborted) session.videos.set(clip.clipId, media)
