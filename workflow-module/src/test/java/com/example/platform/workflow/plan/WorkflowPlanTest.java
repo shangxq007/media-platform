@@ -18,6 +18,8 @@ class WorkflowPlanTest {
         var plan = ShotProductionPlan.forProject("tenant", "project");
         var bytes = codec.encode(plan);
         assertThat(codec.decode(bytes)).isEqualTo(plan);
+        var root = new WorkflowCursor.Frame(codec.digest(plan), plan.rootNodeId(), "root/" + plan.rootNodeId(), Map.of(), null);
+        assertThat(ShotProductionPlan.OUTPUT_STEP).isEqualTo(root.stepId);
         assertThatThrownBy(() -> codec.decode(bytes.replace(ShotProductionPlan.DEFINITION, "other")))
                 .isInstanceOf(IllegalArgumentException.class);
     }

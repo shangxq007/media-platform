@@ -6,7 +6,7 @@ import java.util.List;
 public final class ShotProductionPlan {
     public static final String DEFINITION = "platform.shot-picture-delivery";
     public static final String STEP = "picture";
-    public static final String OUTPUT_STEP = "root/" + STEP;
+    public static final String OUTPUT_STEP = WorkflowStepIdentity.root(STEP);
     private ShotProductionPlan() {}
 
     public static WorkflowPlan forProject(String tenant, String project) {
