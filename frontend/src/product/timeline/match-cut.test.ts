@@ -30,5 +30,40 @@ describe('manual match cut', () => {
       interiorKeys: [{ time: '55/24', value: .4 }] })
     expect(() => matchPlan(cut, 13, 24, pose, null)).toThrow(/discard an existing position key/)
   })
-})
 
+  it('retains authored keys before the first grid sample and identifies the exact key an alignment replaces', () => {
+    const boundary = t('121/60'), authored = t('61/30'), visible = t('49/24'), later = t('3')
+    const incoming: ProjectedClip = { ...right, start: boundary,
+      positionKeys: [
+        { time: authored, xMicros: 31415, yMicros: -27182, easing: 'SMOOTHSTEP' },
+        { time: visible, xMicros: 40000, yMicros: 10000, easing: 'SMOOTHSTEP' },
+        { time: later, xMicros: 80000, yMicros: 20000 },
+      ],
+      scaleKeys: [{ time: authored, multiplierMicros: 1025000, easing: 'SMOOTHSTEP' }, { time: later, multiplierMicros: 1100000 }],
+      opacityKeys: { firstTime: authored, firstValue: .83, lastTime: later, lastValue: 1 },
+    }
+    const seam = { ...cut, time: boundary, left: { ...left, end: boundary }, right: incoming }
+    const plan = matchPlan(seam, 0, 24, { x: .15, y: .1, scale: 1.25 }, .4)
+    expect(plan.steps.map(s => s.definitionId)).toEqual(['timeline.clip.position.keyframes.set',
+      'timeline.clip.scale.keyframes.set', 'timeline.clip.opacity.keyframes.set'])
+    expect(plan.steps[0].parameters).toMatchObject({ keys: [
+      { time: '121/60', xMicros: 31415, yMicros: -27182 },
+      { time: '61/30', xMicros: 31415, yMicros: -27182, easing: 'SMOOTHSTEP' },
+      { time: '49/24', xMicros: 150000, yMicros: 100000, easing: 'SMOOTHSTEP' },
+      { time: '3/1', xMicros: 80000, yMicros: 20000 },
+    ] })
+    expect(plan.steps[1].parameters).toMatchObject({ keys: expect.arrayContaining([
+      { time: '61/30', multiplierMicros: 1025000, easing: 'SMOOTHSTEP' },
+    ]) })
+    expect(plan.steps[2].parameters).toMatchObject({ interiorKeys: expect.arrayContaining([{ time: '61/30', value: .83 }]) })
+    expect(plan.replacements).toEqual(['position at 49/24 s · X 4%, Y 1% → X 15.0000%, Y 10.0000% · SMOOTHSTEP'])
+    expect(plan.ranges).toContain('Keep position at 61/30 s · X 3.1415%, Y -2.7182% · SMOOTHSTEP')
+  })
+
+  it('identifies a side with no editing sample and recovers at the source frame rate', () => {
+    const start = t('121/60'), seam = { ...cut, time: start, left: { ...left, end: start },
+      right: { ...right, start, end: t('122/60') } }
+    expect(() => matchTimes(seam, 0, 24)).toThrow(/incoming.*24 fps/)
+    expect(matchTimes(seam, 0, 60).incoming).toEqual(start)
+  })
+})

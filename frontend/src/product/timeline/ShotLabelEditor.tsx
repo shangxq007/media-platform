@@ -4,7 +4,7 @@ import { isShotLabel, videoShotClips, type ShotLabel, type ShotLabelsPin } from 
 import { defaultVocabulary, roleIds, sameVocabulary, type EditorialVocabulary } from './editorial-vocabulary'
 import type { TimelineProjection } from './timeline-projection'
 import { formatRational, type Rational } from './trim'
-import { readShotRepresentativeFrame, shotFrameFailure, shotModelFailure, suggestForFrame, type ShotRepresentativeFrame, type ShotModelObservation } from '../../api/shot-representative-frame'
+import { hashPng, readShotRepresentativeFrame, shotFrameFailure, shotModelFailure, suggestForFrame, type ShotRepresentativeFrame, type ShotModelObservation } from '../../api/shot-representative-frame'
 
 export function ShotLabelEditor({ pin, timeline, labels, vocabulary = defaultVocabulary, disabled, readOnly = false, onChange, onDownload }: {
   pin: ShotLabelsPin
@@ -74,12 +74,6 @@ export function ShotFrameInspection(props: Inspection) {
   const readKey = JSON.stringify([pin.projectId, pin.baseRevisionId, pin.baseContentHash,
     trackId, clipId, formatRational(start), formatRational(end), vocabulary, attempt])
   return <ShotFrameRead key={readKey} {...props} onRetry={() => setAttempt(value => value + 1)} />
-}
-
-async function hashPng(base64: string): Promise<string> {
-  const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0))
-  const hash = await crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
 function ShotFrameRead({ pin, trackId, clipId, start, end, vocabulary = defaultVocabulary, editable, onApply, onRetry }: Inspection & { onRetry: () => void }) {

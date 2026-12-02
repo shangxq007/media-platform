@@ -56,6 +56,12 @@ export async function readShotRepresentativeFrame(pin: ShotLabelsPin, trackId: s
   }), signal))
 }
 
+export async function hashPng(base64: string): Promise<string> {
+  const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0))
+  const hash = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
 const failures = new Map([
   ['SHOT_NOT_FOUND', 'This video clip was not found on the saved revision.'],
   ['REVISION_MISMATCH', 'The saved revision did not match. Reload it to inspect the frame.'],

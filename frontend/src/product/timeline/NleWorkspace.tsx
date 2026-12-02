@@ -1050,7 +1050,7 @@ export function NleWorkspace({
               cutInspector={videoCutSelection && <div id={cutInspectorId} data-cut-inspector>
                 {videoCuts.filter(cut => cut.key === selectedVideoCut).map(cut => {
                   const raster = previewRaster(aspectRatio)
-                  return raster && <MatchCutEdit key={JSON.stringify([cutScope, editingHead?.revisionId, cut.key, editingFps])}
+                  return raster && <MatchCutEdit key={JSON.stringify([cutScope, editingHead?.revisionId, cut.key])}
                     cut={cut} fps={editingFps} raster={raster} onPreview={setMatchPlan} head={editingHead} tenant={project.tenantId}
                     disabled={cutSelectionLocked} access={commandAccess('match cut')} readback={() => loadHead('RANGE_READBACK')}
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'match cut')} />

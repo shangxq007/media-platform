@@ -12,8 +12,11 @@ export function matchTimes(cut: SharedTransitionCut, frames: number, fps: number
   const tick = (boundary.numerator * BigInt(fps) + boundary.denominator - 1n) / boundary.denominator
   const incoming = rational(tick, BigInt(fps)), outgoing = subtract(incoming, frame)
   const leftSource = sourceTimeAt(cut.left, outgoing), rightSource = sourceTimeAt(cut.right, incoming)
-  if (compare(outgoing, cut.left.start) < 0 || compare(incoming, cut.right.end) >= 0 || rightSource.numerator < 0n)
-    throw new Error('The cut exceeds the available handle.')
+  if (compare(outgoing, cut.left.start) < 0)
+    throw new Error('The outgoing clip contains no preceding sample at ' + fps + ' editing fps.')
+  if (compare(incoming, cut.right.end) >= 0)
+    throw new Error('The incoming clip ends before or at the first sample on the ' + fps + ' fps editing grid.')
+  if (rightSource.numerator < 0n) throw new Error('The incoming sample precedes the available source handle.')
   return { boundary, incoming, outgoing, leftSource, rightSource, frame }
 }
 
@@ -48,7 +51,7 @@ export function drawMatchFrame(ctx: CanvasRenderingContext2D, image: HTMLImageEl
 export function matchPlan(cut: SharedTransitionCut, frames: number, fps: number, pose: ReturnType<typeof poseAt>, dip: number | null) {
   const { boundary, incoming: firstVisible, frame } = matchTimes(cut, frames, fps)
   const incoming = { ...cut.right, start: boundary }
-  const operations: SemanticStep[] = [], ranges: string[] = []
+  const operations: SemanticStep[] = [], ranges: string[] = [], replacements: string[] = []
   const f = formatRational
   if (frames !== 0) {
     operations.push({ definitionId: 'timeline.clip.roll', parameters: { trackId: cut.trackId, leftClipId: cut.left.clipId,
@@ -64,9 +67,31 @@ export function matchPlan(cut: SharedTransitionCut, frames: number, fps: number,
     const half = add(firstVisible, rational(1n, 2n))
     const end = next?.time ?? (compare(half, lastFrame) < 0 ? half : lastFrame)
     if (compare(end, firstVisible) <= 0) throw new Error('Leave at least two editing frames for the incoming animation.')
-    const first = { ...sampleKey(incoming, property, saved, boundary), ...change }
-    const rows = [first]
-    if (compare(boundary, firstVisible) < 0) rows.push({ ...sampleKey(incoming, property, saved, firstVisible), ...change })
+    const describe = (row: KeyRow) => property === 'position' ? 'X ' + row.value + '%, Y ' + row.y + '%'
+      : row.value + (property === 'scale' ? '×' : '')
+    const rows: KeyRow[] = []
+    function alignedKey(time: Rational) {
+      const authored = saved.find(k => compare(k.time, time) === 0)
+      const row = authored ?? sampleKey(incoming, property, saved, time)
+      const proposed = { ...row, ...change }
+      if (authored && (Number(row.value) !== Number(proposed.value) || Number(row.y ?? 0) !== Number(proposed.y ?? 0))) {
+        replacements.push(property + ' at ' + f(time) + ' s · ' + describe(row) + ' → ' + describe(proposed)
+          + ' · ' + (row.easing ?? 'LINEAR'))
+      }
+      return proposed
+    }
+    if (compare(boundary, firstVisible) < 0) {
+      const beforeSample = saved.filter(k => compare(k.time, boundary) >= 0 && compare(k.time, firstVisible) < 0)
+      if (!beforeSample.length || compare(beforeSample[0].time, boundary) > 0) {
+        const atCut = sampleKey(incoming, property, saved, boundary)
+        rows.push(beforeSample.length ? atCut : { ...atCut, ...change })
+      }
+      for (const row of beforeSample) {
+        rows.push(row)
+        ranges.push('Keep ' + property + ' at ' + f(row.time) + ' s · ' + describe(row) + ' · ' + (row.easing ?? 'LINEAR'))
+      }
+    }
+    rows.push(alignedKey(firstVisible))
     if (property === 'opacity' && dip !== null) {
       const duration = subtract(end, firstVisible)
       const middleFrame = duration.numerator * BigInt(fps) / (2n * duration.denominator)
@@ -86,5 +111,5 @@ export function matchPlan(cut: SharedTransitionCut, frames: number, fps: number,
     channel('scale', { value: String(pose.scale) })
   if (dip !== null) channel('opacity', {})
   if (!operations.length) throw new Error('Choose an alignment change to preview.')
-  return { steps: operations as [SemanticStep, ...SemanticStep[]], ranges }
+  return { steps: operations as [SemanticStep, ...SemanticStep[]], ranges, replacements }
 }

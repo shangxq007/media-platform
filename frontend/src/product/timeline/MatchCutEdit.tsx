@@ -1,25 +1,32 @@
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { readShotRepresentativeFrame, shotFrameFailure } from '../../api/shot-representative-frame'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { hashPng, readShotRepresentativeFrame, shotFrameFailure } from '../../api/shot-representative-frame'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import { alignedPose, drawMatchFrame, matchPlan, matchTimes, poseAt, type Point } from './match-cut'
 import type { SharedTransitionCut } from './timeline-projection'
 import { formatRational } from './trim'
 
 type Side = 'left' | 'right'
-type Pair = Record<Side, { image: HTMLImageElement; pts: string }> & { frames: number }
+type Pair = Record<Side, { image: HTMLImageElement; pts: string }>
 type Props = ConfirmedEditProps & { onPreview: (plan: SemanticBatch | null) => void; cut: SharedTransitionCut; fps: number; raster: { width: number; height: number } }
 
 export function MatchCutEdit(props: Props) {
   const [open, setOpen] = useState(false)
   return <details onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Align match cut</summary>
-    {open && <FrameAlignment {...props} />}
+    {open && <FrameAlignment key={props.fps} {...props} />}
   </details>
 }
 
 function FrameAlignment({ cut, fps, raster, ...props }: Props) {
-  const [requested, request] = useState(0), [attempt, retry] = useState(0)
+  const [selection, select] = useState({ frames: 0, visit: 0 })
+  const requested = selection.frames
+  const [consent, setConsent] = useState('')
+  const sample = useMemo(() => {
+    try { return { times: matchTimes(cut, requested, fps) } }
+    catch (error) { return { issue: (error as Error).message } }
+  }, [cut, requested, fps])
+  const { times } = sample
   const [pair, setPair] = useState<Pair | null>(null)
   const [failure, setFailure] = useState('')
   const [points, setPoints] = useState<Partial<Record<Side, Point>>>({})
@@ -28,43 +35,51 @@ function FrameAlignment({ cut, fps, raster, ...props }: Props) {
   const canvases = useRef<Partial<Record<Side | 'overlay', HTMLCanvasElement | null>>>({})
   const { head } = props
   const project = head?.projectId, revision = head?.revisionId, hash = head?.contentHash
-  useEffect(() => {
-    if (!project || !revision || !hash) return
+  useLayoutEffect(() => {
+    setPair(null); setPoints({}); setFailure('')
+    if (!project || !revision || !hash || !times) return
     const abort = new AbortController()
-    setFailure('')
+    const activeTimes = times
     async function load() {
-      const times = matchTimes(cut, requested, fps)
       const pin = { projectId: project!, baseRevisionId: revision!, baseContentHash: hash! }
       async function frame(side: Side) {
-        const clip = cut[side], source = formatRational(side === 'left' ? times.leftSource : times.rightSource)
+        const clip = cut[side], source = formatRational(side === 'left' ? activeTimes.leftSource : activeTimes.rightSource)
+        const name = side === 'left' ? 'Outgoing' : 'Incoming'
         const result = await readShotRepresentativeFrame(pin, cut.trackId, clip.clipId, abort.signal, source)
+          .catch(error => { throw new Error(name + ' frame: ' + shotFrameFailure(error)) })
         const e = result.evidence
         if (!e || e.revisionId !== revision || e.contentHash !== hash || e.projectId !== project || e.trackId !== cut.trackId
-          || e.clipId !== clip.clipId || e.artifactId !== clip.artifactId || e.streamId !== clip.mediaStreamId
-          || e.sourceDigest !== clip.contentDigest || result.requestedSampleTime !== source)
-          throw new Error('The returned frame does not match the requested source.')
+          || e.clipId !== clip.clipId || (clip.mediaAssetId !== undefined && e.mediaAssetId !== clip.mediaAssetId)
+          || e.artifactId !== clip.artifactId || e.streamId !== clip.mediaStreamId
+          || e.sourceDigest !== clip.contentDigest || e.sourceStart !== formatRational(clip.sourceStart)
+          || e.sourceEnd !== formatRational(clip.sourceEnd) || result.requestedSampleTime !== source
+          || e.requestedSampleTime !== source || e.presentationTimestamp !== result.presentationTimestamp)
+          throw new Error(name + ' frame evidence does not match the requested source.')
+        const png = result.png
+        const digest = await hashPng(png).catch(() => { throw new Error(name + ' frame PNG digest could not be verified.') })
+        if (digest !== e.pngSha256)
+          throw new Error(name + ' frame PNG digest does not match its evidence.')
+        if (abort.signal.aborted) throw new DOMException('Aborted', 'AbortError')
         const image = new Image()
-        image.src = 'data:image/png;base64,' + result.png
-        await image.decode()
+        image.src = 'data:image/png;base64,' + png
+        await image.decode().catch(() => { throw new Error(name + ' frame PNG could not be decoded.') })
         return { image, pts: e.nativePts + ' × ' + e.timeBase + ' s' }
       }
       const [left, right] = await Promise.all([frame('left'), frame('right')])
       if (abort.signal.aborted) return
-      setPair({ left, right, frames: requested }); setPoints({})
-      setScale(String(poseAt(cut.right, times.incoming).scale)); moveX('0'); moveY('0')
+      setPair({ left, right })
+      setScale(String(poseAt(cut.right, activeTimes.incoming).scale)); moveX('0'); moveY('0')
     }
-    void load().catch(error => { if (!abort.signal.aborted) setFailure(shotFrameFailure(error)) })
+    void load().catch(error => { if (!abort.signal.aborted) setFailure(error instanceof Error ? error.message : 'Could not verify the cut frames.') })
     return () => abort.abort()
-  }, [cut, requested, fps, project, revision, hash, attempt])
+  }, [cut, selection, times, project, revision, hash])
 
-  const ready = pair && pair.frames === requested && !failure
-  const times = matchTimes(cut, pair?.frames ?? 0, fps)
-  const incoming = poseAt(cut.right, times.incoming)
+  const incoming = times && poseAt(cut.right, times.incoming)
   const numbersValid = [scale, dx, dy].every(v => v.trim() && Number.isFinite(Number(v))) && Number(scale) > 0
-  const pose = numbersValid && points.right && points.left
+  const pose = incoming && numbersValid && points.right && points.left
     ? alignedPose(incoming, points.right, points.left, Number(scale), { x: Number(dx) / 100, y: Number(dy) / 100 }) : null
   useLayoutEffect(() => {
-    if (!pair) return
+    if (!pair || !times || !incoming) return
     for (const side of ['left', 'right', 'overlay'] as const) {
       const canvas = canvases.current[side], ctx = canvas?.getContext('2d')
       if (!canvas || !ctx) continue
@@ -84,22 +99,30 @@ function FrameAlignment({ cut, fps, raster, ...props }: Props) {
     }
   })
   let draft: ReturnType<typeof matchPlan> | undefined, issue = ''
-  if (ready && pose) {
+  if (pair && pose) {
     try {
       if (withDip && !dip.trim()) throw new Error('Enter a middle-key opacity.')
       draft = matchPlan(cut, requested, fps, pose, withDip ? Number(dip) : null)
     } catch (error) { issue = (error as Error).message }
   }
-  const identity = JSON.stringify([requested, points, scale, dx, dy, withDip, dip, !!ready])
+  const identity = JSON.stringify([selection.visit, points, scale, dx, dy, withDip, dip, !!pair, draft?.replacements])
+  const needsConsent = !!draft?.replacements.length
+  const reviewable = !!draft && (!needsConsent || consent === identity)
+  useLayoutEffect(() => setConsent(''), [identity])
+  function request(frames: number) {
+    select(previous => ({ frames, visit: previous.visit + 1 }))
+  }
   function canNudge(by: number) {
     try { matchTimes(cut, requested + by, fps); return true } catch { return false }
   }
-  return <ConfirmedClipEdit {...props} edit="match cut" inputIdentity={identity} draft={draft ? () => draft! : null}>
-    <p>{cut.left.clipId} → {cut.right.clipId} · Cut {formatRational(times.boundary)} s · {fps} fps</p>
+  return <ConfirmedClipEdit {...props} edit="match cut" inputIdentity={identity + String(reviewable)} draft={reviewable ? () => draft! : null}
+    previewDisabled={!reviewable} onDiscardDraft={() => setConsent('')}>
+    <p>{cut.left.clipId} → {cut.right.clipId} · Cut {formatRational(times?.boundary ?? cut.time)} s · {fps} fps</p>
     <button type="button" disabled={!canNudge(-1)} onClick={() => request(requested - 1)}>Cut one frame earlier</button>
     <button type="button" disabled={!canNudge(1)} onClick={() => request(requested + 1)}>Cut one frame later</button>
-    {failure && <p role="alert">{failure} <button type="button" onClick={() => retry(attempt + 1)}>Retry cut frames</button></p>}
-    {!ready && !failure && <p role="status">Loading cut frames…</p>}
+    {failure && <p role="alert">{failure} <button type="button" onClick={() => request(requested)}>Retry cut frames</button></p>}
+    {sample.issue && <p role="status">{sample.issue}</p>}
+    {!pair && !failure && !sample.issue && <p role="status">Loading cut frames…</p>}
     {pair && <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
       {(['left', 'right', 'overlay'] as const).map(side => {
         const label = side === 'left' ? 'Outgoing last frame' : side === 'right' ? 'Incoming first frame' : 'Alignment overlay'
@@ -108,7 +131,7 @@ function FrameAlignment({ cut, fps, raster, ...props }: Props) {
           <canvas aria-label={label} ref={node => { canvases.current[side] = node }} width={raster.width} height={raster.height}
             style={{ width: '100%', cursor: side === 'overlay' ? 'default' : 'crosshair' }}
             onClick={event => {
-              if (side === 'overlay' || !ready) return
+              if (side === 'overlay') return
               const rect = event.currentTarget.getBoundingClientRect()
               setPoints({ ...points, [side]: { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height } })
             }} />
@@ -124,5 +147,10 @@ function FrameAlignment({ cut, fps, raster, ...props }: Props) {
     {withDip && <label>Middle-key opacity <input type="number" min="0" max="1" step=".01" value={dip} onChange={e => setDip(e.target.value)} /></label>}
     {issue && <p role="status">{issue}</p>}
     {draft?.ranges.map(line => <p key={line}>{line}</p>)}
+    {needsConsent && <div>
+      {draft!.replacements.map(line => <p key={line}>{line}</p>)}
+      <label><input type="checkbox" checked={consent === identity} onChange={e => setConsent(e.target.checked ? identity : '')} />
+        Replace the authored keys shown above</label>
+    </div>}
   </ConfirmedClipEdit>
 }
