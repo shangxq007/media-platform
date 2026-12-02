@@ -95,7 +95,7 @@ public final class BatchCommitProvenance {
             if (replacesShot && operations.get(index).parameters() instanceof ReplaceShotRenditionParameters pins) {
                 var target = (ClipSelectionTargetRequest) operations.get(index).target();
                 var placement = ((ExplicitObjectSelection) target.selectionSpec()).clipIds().getFirst();
-                json.append("\"renditionChange\":").append(JSON.valueToTree(new RenditionChange(placement.value(), pins))).append(',');
+                json.append("\"renditionChange\":").append(JSON.valueToTree(new RenditionChange(placement.value(), pins)).toString()).append(',');
             }
             if (basisOffset < basis.size() && basis.get(basisOffset).stepIndex() == index) {
                 json.append("\"proposalBasis\":").append(JSON.valueToTree(basis.get(basisOffset++)).toString()).append(',');
