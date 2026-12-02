@@ -2280,6 +2280,9 @@
                 },
                 "shotVersion" : {
                   "type" : "string"
+                },
+                "sourceOrigin" : {
+                  "type" : "string"
                 }
               },
               "required" : [ "artifactId", "contentDigest", "fromArtifactId", "fromContentDigest", "fromStreamId", "mediaStreamId", "shotVersion" ],

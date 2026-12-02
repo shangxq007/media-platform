@@ -208,7 +208,8 @@ public final class TimelineBatchCommandMapper {
                     requiredText(parameters, "shotVersion"), requiredText(parameters, "fromArtifactId"),
                     requiredText(parameters, "fromContentDigest"), requiredText(parameters, "fromStreamId"),
                     requiredText(parameters, "artifactId"), requiredText(parameters, "contentDigest"), requiredText(parameters, "mediaStreamId"),
-                    parameters.containsKey("deliveryRunId") ? requiredText(parameters, "deliveryRunId") : null);
+                    parameters.containsKey("deliveryRunId") ? requiredText(parameters, "deliveryRunId") : null,
+                    parameters.containsKey("sourceOrigin") ? requiredText(parameters, "sourceOrigin") : null);
             case "timeline.clip.voiceover.replace" -> new OperationParameters.ReplaceVoiceoverParameters(
                     new com.example.platform.shared.identity.ArtifactId(requiredText(parameters, "artifactId")),
                     com.example.platform.shared.digest.ContentDigest.sha256(requiredText(parameters, "contentDigest")),

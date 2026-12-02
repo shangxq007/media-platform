@@ -16,14 +16,16 @@ from urllib.parse import quote, urlsplit
 
 from temporalio import activity
 from temporalio.client import Client
+from temporalio.exceptions import ApplicationError
 from temporalio.worker import Worker
 
 
 class PictureProduction:
-    def __init__(self, api, token_file, executable):
+    def __init__(self, api, token_file, executable, enhancer=None):
         self.api = api.rstrip("/")
         self.token_file = token_file
         self.executable = executable
+        self.enhancer = enhancer
 
     @activity.defn(name="ProduceShotPictureV1")
     def produce(self, run_id: str, tenant: str, project: str, input_json: str) -> str:
@@ -31,32 +33,64 @@ class PictureProduction:
         with tempfile.TemporaryDirectory(prefix="shot-picture-") as directory:
             work = Path(directory)
             request = work / "request.json"
-            output = work / "picture.mp4"
+            enhancement = shot.get("enhancement")
+            output = work / ("enhanced-2x.mp4" if enhancement else "picture.mp4")
             request.write_text(input_json)
-            subprocess.run([self.executable, str(request), str(output)], cwd=work, timeout=100,
-                           env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, stdin=subprocess.DEVNULL,
-                           check=True)
-            if not output.is_file() or not 0 < output.stat().st_size <= 64 * 1024 * 1024:
-                raise ValueError("Producer did not deliver a bounded MP4")
-            metadata = work / "rendition.json"
-            metadata.write_text(json.dumps({"intent": shot["intent"], "pass": shot["pass"]}))
-            # Supply the bearer through a private pipe. Neither argv nor activity history contains it.
             token = self.token_file.read_text().strip()
             if not token or any(c.isspace() for c in token):
                 raise ValueError("Invalid worker credential")
-            url = self.api + "/api/tenants/" + quote(tenant, safe="") + "/projects/" + quote(project, safe="") + "/source-media"
+            header = ("Authorization: Bearer " + token + "\n").encode()
+            project_api = self.api + "/api/tenants/" + quote(tenant, safe="") + "/projects/" + quote(project, safe="")
+            local_env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
+            metadata = []
+            if enhancement:
+                if not self.enhancer:
+                    raise ApplicationError("2× super-resolution is not configured on the picture worker", non_retryable=True)
+                original = work / "original.mp4"
+                previous = shot["previous"]
+                try:
+                    subprocess.run(["curl", "--silent", "--show-error", "--fail", "--max-time", "15",
+                                    "--max-filesize", str(64 * 1024 * 1024), "--header", "@-",
+                                    "--output", original, project_api + "/source-artifacts/" +
+                                    quote(previous["artifactId"], safe="") + "/content"],
+                                   cwd=work, input=header, capture_output=True, check=True)
+                    if hashlib.sha256(original.read_bytes()).hexdigest() != previous["contentDigest"]:
+                        raise ValueError("Source bytes do not match the admitted pin")
+                    production = subprocess.run([self.enhancer, request, original, output], cwd=work,
+                                                timeout=100, env=local_env, stdin=subprocess.DEVNULL,
+                                                capture_output=True, text=True, check=True)
+                    receipt, = [json.loads(line.removeprefix("ENHANCEMENT_RECEIPT "))
+                                for line in production.stdout.splitlines() if line.startswith("ENHANCEMENT_RECEIPT ")]
+                    if (receipt["sourceDigest"] != previous["contentDigest"]
+                            or receipt["sourceInterval"] != enhancement or receipt["scale"] != 2
+                            or receipt["outputDigest"] != hashlib.sha256(output.read_bytes()).hexdigest()):
+                        raise ValueError("Enhancement receipt does not match the admitted production")
+                except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                    raise ApplicationError("2× super-resolution could not verify the source or produce the interval") from None
+            else:
+                subprocess.run([self.executable, str(request), str(output)], cwd=work, timeout=100,
+                               env=local_env, stdin=subprocess.DEVNULL, check=True)
+                (work / "rendition.json").write_text(json.dumps({"intent": shot["intent"], "pass": shot["pass"]}))
+                metadata = ["--form", "shotRendition=@rendition.json;type=application/json"]
+            if not output.is_file() or not 0 < output.stat().st_size <= 64 * 1024 * 1024:
+                raise ValueError("Producer did not deliver a bounded MP4")
+            # Supply the bearer through a private pipe. Neither argv nor activity history contains it.
             response = subprocess.run(["curl", "--silent", "--show-error", "--fail", "--max-time", "60",
                                        "--header", "@-", "--header", "Idempotency-Key: shot-production-" + run_id,
-                                       "--form", "file=@picture.mp4;type=video/mp4",
-                                       "--form", "shotRendition=@rendition.json;type=application/json", url],
-                                      cwd=work, input=("Authorization: Bearer " + token + "\n").encode(),
-                                      capture_output=True, check=True)
+                                       "--form", f"file=@{output.name};type=video/mp4", *metadata, project_api + "/source-media"],
+                                      cwd=work, input=header, capture_output=True, check=True)
             accepted = json.loads(response.stdout)
             streams = [s for s in accepted["streams"] if s["kind"] == "VIDEO"]
-            if (accepted["shotRendition"]["shotVersion"] != shot["shotVersion"]
-                    or accepted["shotRendition"]["pass"] != shot["pass"] or len(streams) != 1
-                    or accepted["contentDigest"] != hashlib.sha256(output.read_bytes()).hexdigest()):
+            if (len(streams) != 1 or accepted["contentDigest"] != hashlib.sha256(output.read_bytes()).hexdigest()
+                    or (not enhancement and (accepted["shotRendition"]["shotVersion"] != shot["shotVersion"]
+                                             or accepted["shotRendition"]["pass"] != shot["pass"]))
+                    or (enhancement and (len(accepted["streams"]) != 1 or accepted["duration"] != receipt["duration"]))):
                 raise ValueError("Registered output does not match produced picture")
+            if enhancement:
+                # Worker-only receipt. Implementation details are not placed in the project API or workflow output.
+                print("ENHANCEMENT_PRODUCTION " + json.dumps({
+                    **receipt, "runId": run_id, "artifactId": accepted["artifactId"],
+                    "mediaStreamId": streams[0]["streamId"]}, separators=(",", ":")), flush=True)
             return json.dumps({"artifactId": accepted["artifactId"], "contentDigest": accepted["contentDigest"],
                                "mediaStreamId": streams[0]["streamId"]}, separators=(",", ":"))
 
@@ -68,11 +102,13 @@ async def main():
     parser.add_argument("--api", required=True)
     parser.add_argument("--token-file", type=Path, required=True)
     parser.add_argument("--producer", type=Path, required=True)
+    parser.add_argument("--super-resolution", type=Path)
     args = parser.parse_args()
     endpoint = urlsplit(args.api)
     if endpoint.scheme != "https" and not (endpoint.scheme == "http" and endpoint.hostname in {"localhost","127.0.0.1","::1"}):
         parser.error("Use HTTPS for a remote project API")
-    adapter = PictureProduction(args.api, args.token_file, args.producer.resolve(strict=True))
+    adapter = PictureProduction(args.api, args.token_file, args.producer.resolve(strict=True),
+                                args.super_resolution.resolve(strict=True) if args.super_resolution else None)
     client = await Client.connect(args.temporal, namespace=args.namespace)
     with ThreadPoolExecutor(max_workers=2) as pool:
         await Worker(client, task_queue="shot-picture-production-v1", activities=[adapter.produce],

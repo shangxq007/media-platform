@@ -42,6 +42,7 @@ public final class TimelineOperationWireContract {
                 fields(fields, "string", "shotVersion", "fromArtifactId",
                     "fromContentDigest", "fromStreamId", "artifactId", "contentDigest", "mediaStreamId");
                 fields.put("deliveryRunId", new Field("string", false));
+                fields.put("sourceOrigin", new Field("string", false));
             }
             case "timeline.clip.voiceover.replace" -> fields(fields, "string", "artifactId", "contentDigest", "mediaStreamId", "sourceStart");
             case "timeline.clip.slip" -> fields(fields, "string", "offset");

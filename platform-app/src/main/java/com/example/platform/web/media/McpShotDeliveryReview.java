@@ -11,6 +11,7 @@ import com.example.platform.shared.authorization.CanonicalActor;
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries;
 import com.example.platform.web.artifact.ShotDeliveries;
 import com.example.platform.web.render.TimelineProjectAuthorizationService;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -58,11 +59,12 @@ final class McpShotDeliveryReview {
         var request = delivery.request();
         var previous = request.previous();
         var target = new TimelineBatchCommand.Target(request.placementId(), null, null, null, null);
-        var step = new TimelineOperationStep(OperationDefinition.V3.REPLACE_SHOT_RENDITION.definitionId().value(),
-                target, Map.of("shotVersion", request.shotVersion(), "deliveryRunId", delivery.runId(),
-                        "fromArtifactId", previous.artifactId(), "fromContentDigest", previous.contentDigest(),
-                        "fromStreamId", previous.mediaStreamId(), "artifactId", picture.artifactId(),
-                        "contentDigest", picture.contentDigest(), "mediaStreamId", picture.mediaStreamId()));
+        var parameters = new HashMap<String, Object>(Map.of("shotVersion", request.shotVersion(),
+                "deliveryRunId", delivery.runId(), "fromArtifactId", previous.artifactId(),
+                "fromContentDigest", previous.contentDigest(), "fromStreamId", previous.mediaStreamId(),
+                "artifactId", picture.artifactId(), "contentDigest", picture.contentDigest(), "mediaStreamId", picture.mediaStreamId()));
+        if (request.enhancement() != null) parameters.put("sourceOrigin", request.enhancement().start());
+        var step = new TimelineOperationStep(OperationDefinition.V3.REPLACE_SHOT_RENDITION.definitionId().value(), target, parameters);
         var head = revisions.findHead(projectId, tenant)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var command = new TimelineBatchCommand(UUID.randomUUID().toString(), head.id(), head.contentHash(),

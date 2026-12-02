@@ -230,13 +230,25 @@ public sealed interface OperationParameters permits
     record ReplaceShotRenditionParameters(String shotVersion, String fromArtifactId, String fromContentDigest,
             String fromStreamId, String artifactId, String contentDigest, String mediaStreamId,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-            String deliveryRunId) implements OperationParameters {
+            String deliveryRunId,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            String sourceOrigin) implements OperationParameters {
         public ReplaceShotRenditionParameters(String shotVersion, String fromArtifactId, String fromContentDigest,
                 String fromStreamId, String artifactId, String contentDigest, String mediaStreamId) {
             this(shotVersion, fromArtifactId, fromContentDigest, fromStreamId, artifactId, contentDigest, mediaStreamId, null);
         }
 
+        public ReplaceShotRenditionParameters(String shotVersion, String fromArtifactId, String fromContentDigest,
+                String fromStreamId, String artifactId, String contentDigest, String mediaStreamId, String deliveryRunId) {
+            this(shotVersion, fromArtifactId, fromContentDigest, fromStreamId, artifactId, contentDigest,
+                    mediaStreamId, deliveryRunId, null);
+        }
+
         public ReplaceShotRenditionParameters {
+            if (sourceOrigin != null) {
+                if (deliveryRunId == null) throw new IllegalArgumentException("Source origin requires a reviewed delivery");
+                sourceOrigin = MediaTime.parse(sourceOrigin).toString();
+            }
             if (deliveryRunId != null && !java.util.UUID.fromString(deliveryRunId).toString().equals(deliveryRunId))
                 throw new IllegalArgumentException("Invalid delivery run identity");
             for (String hash : java.util.List.of(shotVersion, fromContentDigest, contentDigest)) {

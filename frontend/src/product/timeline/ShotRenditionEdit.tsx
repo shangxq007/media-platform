@@ -30,7 +30,7 @@ export function ShotRenditionEdit({ project, tracks, ...props }: ConfirmedEditPr
   const shot = current?.shotRendition
   const alternatives = rows.filter(row => row.artifactId !== artifact && shot && row.shotRendition?.shotVersion === shot.shotVersion)
   const next = alternatives.find(row => row.artifactId === replacementId)
-  return <><ShotDeliveryPanel {...props} project={project} placement={shot ? placement : undefined} tracks={tracks} />
+  return <><ShotDeliveryPanel {...props} project={project} placement={shot ? placement : undefined} enhancementPlacement={clip} tracks={tracks} />
     <ConfirmedClipEdit {...props} edit="shot rendition" inputIdentity={JSON.stringify([scope, next?.artifactId, next?.contentDigest])}
     draft={clip && current && shot && next ? () => ({
       step: { definitionId: 'timeline.clip.shot-rendition.replace', target: { clipId: clip.clipId },

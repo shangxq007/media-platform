@@ -279,11 +279,11 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             var to = new com.example.platform.shared.identity.ArtifactId(shot.artifactId());
             var fromDigest = com.example.platform.shared.digest.ContentDigest.sha256(shot.fromContentDigest());
             var toDigest = com.example.platform.shared.digest.ContentDigest.sha256(shot.contentDigest());
-            var rendition = sourceFacts.shotRendition(tenant, projectId, to, toDigest);
-            if (rendition.isEmpty() || !rendition.get().shotVersion().equals(shot.shotVersion())
-                    || sourceFacts.shotRendition(tenant, projectId, from, fromDigest)
-                            .filter(r -> r.shotVersion().equals(shot.shotVersion())).isEmpty()) {
-                throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Both artifacts must belong to the pinned shot version");
+            var origin = shot.sourceOrigin() == null ? com.example.platform.shared.time.MediaTime.ZERO
+                    : com.example.platform.shared.time.MediaTime.parse(shot.sourceOrigin());
+            var start = clip.getTrimStart();
+            if (start.compareTo(origin) < 0) {
+                throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Placement starts before the delivered source interval");
             }
             var end = clip.getTrimEnd();
             for (var transition : currentCandidate.getTransitions()) {
@@ -291,12 +291,20 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                     end = end.add(transition.duration());
                 }
             }
-            if (end.compareTo(com.example.platform.shared.time.MediaTime.parse(rendition.get().intent().duration())) > 0) {
-                throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Placement exceeds the shot-local interval");
+            if (shot.sourceOrigin() == null) {
+                var rendition = sourceFacts.shotRendition(tenant, projectId, to, toDigest);
+                if (rendition.isEmpty() || !rendition.get().shotVersion().equals(shot.shotVersion())
+                        || sourceFacts.shotRendition(tenant, projectId, from, fromDigest)
+                                .filter(r -> r.shotVersion().equals(shot.shotVersion())).isEmpty()) {
+                    throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Both artifacts must belong to the pinned shot version");
+                }
+                if (end.compareTo(com.example.platform.shared.time.MediaTime.parse(rendition.get().intent().duration())) > 0) {
+                    throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Placement exceeds the shot-local interval");
+                }
             }
             var facts = sourceFacts.findForVideoPlayback(tenant, projectId, to, toDigest).orElseThrow(() ->
                     new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Picture source unavailable"));
-            facts.videoIssue(shot.mediaStreamId(), clip.getTrimStart(), end, false).ifPresent(issue -> {
+            facts.videoIssue(shot.mediaStreamId(), start.subtract(origin), end.subtract(origin), false).ifPresent(issue -> {
                 throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, issue.message());
             });
         }

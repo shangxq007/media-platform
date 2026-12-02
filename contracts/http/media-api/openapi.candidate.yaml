@@ -34,7 +34,22 @@ paths:
                 baseRevisionId: {type: string}
                 baseContentHash: {type: string}
                 placementId: {type: string}
-                pass: {type: string, enum: [PREVIS, FINAL]}
+                pass: {type: string, enum: [PREVIS, FINAL, SUPER_RESOLUTION_2X]}
+                enhancement:
+                  type: object
+                  additionalProperties: false
+                  required: [start, end]
+                  description: Frame-aligned, half-open interval on the pinned original source clock, in seconds.
+                  properties:
+                    start: {type: string, pattern: '^(0|[0-9]{1,10}/[1-9][0-9]{0,8})$'}
+                    end: {type: string, pattern: '^[0-9]{1,10}/[1-9][0-9]{0,8}$'}
+              if:
+                properties:
+                  pass: {const: SUPER_RESOLUTION_2X}
+              then:
+                required: [enhancement]
+              else:
+                not: {required: [enhancement]}
       responses:
         '202':
           description: Acknowledgment of admission

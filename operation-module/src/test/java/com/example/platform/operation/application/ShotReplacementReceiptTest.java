@@ -28,10 +28,22 @@ class ShotReplacementReceiptTest {
     }
 
     @Test
+    void intervalOriginIsPinnedByTheReviewedDigest() {
+        var def = OperationDefinition.V3.REPLACE_SHOT_RENDITION;
+        java.util.function.Function<String, String> digest = origin ->
+                com.example.platform.operation.operation.ParameterDigest.compute(def.definitionId(), def.version(),
+                        new ReplaceShotRenditionParameters("1".repeat(64), "source", "2".repeat(64), "s0",
+                                "enhanced", "3".repeat(64), "s1", "a65b366c-de4d-409d-bfad-4d42423918b0", origin));
+        assertEquals(digest.apply("3/8"), digest.apply("6/16"));
+        org.junit.jupiter.api.Assertions.assertNotEquals(digest.apply("3/8"), digest.apply("1/4"));
+        org.junit.jupiter.api.Assertions.assertNotEquals(digest.apply("0"), digest.apply(null));
+    }
+
+    @Test
     void acceptedChangeSurvivesTheRevisionProvenanceRoundTrip() {
         var def = OperationDefinition.V3.REPLACE_SHOT_RENDITION;
         var pins = new ReplaceShotRenditionParameters("1".repeat(64), "clay", "2".repeat(64), "s0",
-                "final", "3".repeat(64), "s1");
+                "final", "3".repeat(64), "s1", "a65b366c-de4d-409d-bfad-4d42423918b0", "3/8");
         var target = new ClipSelectionTargetRequest("project",
                 new SelectionSpec.ExplicitObjectSelection(List.of(TimelineClipId.of("second"))), SelectionSpec.ExpansionPolicy.EXACT);
         var request = new OperationRequest(def.definitionId(), def.version(), target, pins, "base", "hash", null);

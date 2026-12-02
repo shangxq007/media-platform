@@ -986,8 +986,19 @@ public final class OperationPlanner {
             throw new PlanException(PlanErrorCode.INVALID_PLAN, "Picture replacement requires independently routed sound");
         }
         if (p.fromArtifactId().equals(p.artifactId())) return base;
+        var sourceStart = clip.getTrimStart();
+        var sourceEnd = clip.getTrimEnd();
+        if (p.sourceOrigin() != null) {
+            requireForwardUnitMedia(clip, "Replace enhanced picture");
+            var origin = MediaTime.parse(p.sourceOrigin());
+            if (sourceStart.compareTo(origin) < 0) {
+                throw new PlanException(PlanErrorCode.INVALID_PLAN, "Placement starts before the delivered source interval");
+            }
+            sourceStart = sourceStart.subtract(origin);
+            sourceEnd = sourceEnd.subtract(origin);
+        }
         var updated = new TimelineClip(id.value(), p.artifactId(), p.mediaStreamId(), p.artifactId(), p.contentDigest(),
-                clip.getStartTime(), clip.getEndTime(), clip.getTrimStart(), clip.getTrimEnd(), clip.getSourceKind(),
+                clip.getStartTime(), clip.getEndTime(), sourceStart, sourceEnd, clip.getSourceKind(),
                 clip.getTemporalMapping(), clip.getEffects(), clip.getTransform());
         changes.add(new PlannedChange.ClipReplaced(id, updated));
         return replaceClip(base, id, updated);
