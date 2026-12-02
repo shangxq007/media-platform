@@ -71,6 +71,44 @@ class EditorialTemplatePlannerTest {
         assertEquals(5,found.operations().size());
     }
 
+    @Test void reconsidersAnEarlierPickWhenTheLaterRolesOnlyShotWouldCrossAGap() {
+        var a = clip("a", "0", "0", "2");
+        var b = clip("b", "2", "1", "6");
+        var c = clip("c", "7", "6", "22");
+        var d = clip("d", "23", "13", "24");
+        var track = new TimelineTrack("track", "Reel", TrackType.VIDEO, List.of(a, b, c, d));
+        var vocabulary = new com.example.platform.timeline.api.shotlabels.EditorialVocabulary("sequence-roles", 1,
+                List.of(new com.example.platform.timeline.api.shotlabels.EditorialVocabulary.Role("lead", "Lead"),
+                        new com.example.platform.timeline.api.shotlabels.EditorialVocabulary.Role("sound", "Sound")));
+        var definition = new Definition(SCHEMA, ASSEMBLE, "sequence", 1, "Sequence", vocabulary,
+                new Reel(null, "1/1"), List.of(
+                        new Slot("lead", Pick.EARLIEST_ON_REEL, TimelineSourcePreflight.MediaRequirement.PICTURE_ONLY,
+                                Audio.NO_SOURCE_AUDIO_ROUTE, Length.FIT_TARGET),
+                        new Slot("sound", Pick.REQUIRE_CHOICE, TimelineSourcePreflight.MediaRequirement.PICTURE_AND_EMBEDDED_AUDIO,
+                                Audio.SOURCE_AUDIO_AT_UNITY, Length.FIT_TARGET)), null, null);
+        var inputs = Map.of("lead", List.of(bound(b), bound(a)), "sound", List.of(bound(c)));
+        java.util.function.BiFunction<BoundClip, Shot, String> check = (bound, shot) ->
+                shot.clipId().equals("c") && exact(shot.sourceOut()).compareTo(exact("3752/375")) > 0
+                        ? "audio gap at 3752/375" : null;
+        var automatic = selectFitted(basis(definition), definition, track, inputs, Map.of(), exact("8"), List.of(), check);
+        assertEquals(List.of("b", "c"), automatic.shots().stream().map(Shot::clipId).toList());
+        assertEquals(List.of("6/1", "9/1"), automatic.shots().stream().map(Shot::sourceOut).toList());
+        assertEquals("8/1", automatic.duration());
+        assertEquals("audio.gain.set", automatic.operations().getLast().definitionId());
+        var pinned = selectFitted(basis(definition), definition, track, inputs, Map.of("lead", bound(a).ref()),
+                exact("8"), List.of(), check);
+        assertEquals(bound(a).ref(), pinned.roles().getFirst().selected());
+        assertEquals(List.of("audio gap at 3752/375"), pinned.issues());
+        assertTrue(pinned.operations().isEmpty());
+
+        var ambiguous = selectFitted(basis(definition), definition, track,
+                Map.of("lead", inputs.get("lead"), "sound", List.of(bound(d), bound(c))),
+                Map.of(), exact("8"), List.of(), check);
+        assertNull(ambiguous.roles().getLast().selected());
+        assertEquals(List.of("c", "d"), ambiguous.roles().getLast().candidates().stream().map(Candidate::clipId).toList());
+        assertTrue(ambiguous.operations().isEmpty());
+    }
+
     @Test void foldsSavedRangesIntoSixtySecondSampleWithoutTrimmingRequiredSourceAudio() throws Exception {
         var def = fixture("garden-reel");
         var plan = replay(def, "60", Map.of(), CLIPS.get(1));

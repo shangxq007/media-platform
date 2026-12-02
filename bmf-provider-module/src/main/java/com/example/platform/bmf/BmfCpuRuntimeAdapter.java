@@ -32,10 +32,47 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
     static final String GRAPH_PROGRAM = """
             from fractions import Fraction
             import importlib
+            import math
             import os
             import sys
             import bmf
+            from bmf.lib._bmf.sdk import Rational
             ff = importlib.import_module('bmf.builder.ff_filter')
+            def normalize_pixels(video):
+                # Convert with the native frame's color description before rewrapping the planes.
+                video = ff.ff_filter(video, 'scale', 'iw:ih:out_color_matrix=bt601:out_range=tv')
+                return ff.ff_filter(video, 'format', 'yuv420p')
+
+            class PictureActivation(bmf.Module):
+                def __init__(self, node, options):
+                    self.rate = Fraction(options['rate'])
+                    self.phase = Fraction(options['phase'])
+                    self.clock = Rational(self.rate.denominator, self.rate.numerator)
+
+                def process(self, task):
+                    incoming = task.get_inputs()[0]
+                    outgoing = task.get_outputs()[0]
+                    while not incoming.empty():
+                        packet = incoming.get()
+                        if packet.timestamp == bmf.Timestamp.EOF:
+                            outgoing.put(packet)
+                            task.set_timestamp(bmf.Timestamp.DONE)
+                            break
+                        native = packet.get(bmf.VideoFrame)
+                        clock = native.time_base
+                        time = Fraction(native.pts * clock.num, clock.den)
+                        # The first output tick at or after native PTS activates this frame.
+                        # Negative ticks retain the preceding frame for output tick zero.
+                        tick = math.ceil((time - self.phase) * self.rate)
+                        # Reuse pixel storage without the decoder's old FFmpeg stream clock.
+                        frame = bmf.VideoFrame(native.frame())
+                        frame.pts = tick
+                        frame.time_base = self.clock
+                        result = bmf.Packet(frame)
+                        result.timestamp = packet.timestamp
+                        outgoing.put(result)
+                    return bmf.ProcessResult.OK
+
             source, output, operation, start, duration, raster = sys.argv[1:7]
             print('BMF_GRAPH_START ' + operation, flush=True)
             streams = bmf.graph().decode({'input_path': source})
@@ -63,17 +100,10 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     video = ff.setpts(ff.trim(video, duration=duration), 'PTS-STARTPTS')
                 elif operation == 'decode' and len(sys.argv) == 9:
                     rate, phase = sys.argv[7:9]
-                    phase = Fraction(phase)
-                    # Retain look-behind. A frame becomes active at the first output
-                    # sample at or after its native presentation instant (round=up).
-                    # Refine the native clock before moving zero to the authored start.
-                    den = phase.denominator
-                    video = ff.ff_filter(video, 'settb',
-                        'expr=intb/if(eq(intb*round(1/intb),1),'
-                        + str(den) + '/gcd(' + str(den) + ',round(1/intb)),' + str(den) + ')')
-                    offset = '(' + str(phase) + ')/TB'
-                    video = ff.setpts(video, 'if(lt(abs(' + offset + '-round(' + offset
-                                      + ')),0.0001),PTS-round(' + offset + '),NAN)')
+                    # FFmpeg only sees the supported output cadence, not the authored
+                    # phase denominator. The exact comparison happens on native PTS.
+                    video = bmf.py_module(normalize_pixels(video), 'picture_activation',
+                        {'rate': rate, 'phase': phase}, entry='__main__:PictureActivation')
                     video = ff.ff_filter(video, 'fps', 'fps=' + rate + ':start_time=0:round=up')
                     video = ff.trim(video, duration=duration)
                     # Leave a terminal hold in the intermediate. The next BMF fps
@@ -95,8 +125,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 # Convert the samples and explicitly describe the result at the
                 # H.264 boundary. Use the same matrix for all intermediates:
                 # mixed inputs must not acquire the first clip's YUV matrix.
-                video = ff.ff_filter(video, 'scale', 'iw:ih:out_color_matrix=bt601:out_range=tv')
-                video = ff.ff_filter(video, 'format', 'yuv420p')
+                if still or operation != 'decode' or len(sys.argv) != 9:
+                    video = normalize_pixels(video)
                 video = ff.ff_filter(video, 'setparams', 'range=limited:colorspace=bt470bg')
                 audio = streams['audio'] if operation == 'encode-multitrack' else None
                 video.encode(audio, options).run()

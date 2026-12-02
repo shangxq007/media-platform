@@ -20,9 +20,10 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.function.BiFunction;
 import org.springframework.stereotype.Service;
 
 import static com.example.platform.operation.application.EditorialOperations.*;
@@ -158,119 +159,147 @@ public final class EditorialTemplatePlanner {
                 }).orElse(null));
     }
 
-    /** Retry only automatic fitted choices. Every retry allocates a complete new set of windows. */
+    /** Evaluate complete allocations in rank order. A later role's window depends on earlier choices. */
     static Plan selectFitted(Basis basis, Definition template, TimelineTrack track,
                             Map<String, List<BoundClip>> eligible, Map<String, ClipRef> choices,
-                            MediaTime target, List<String> exclusions,
-                            java.util.function.BiFunction<BoundClip, Shot, String> check) {
-        var remaining = new HashMap<>(eligible);
-        var rejected = new ArrayList<>(exclusions);
-        var fits = template.slots().stream().filter(slot -> slot.length() == Length.FIT_TARGET)
-                .map(Slot::role).collect(java.util.stream.Collectors.toUnmodifiableSet());
-        var requestChoice = template.slots().stream().filter(slot -> slot.pick() == Pick.REQUIRE_CHOICE
-                && !choices.containsKey(slot.role())).toList();
-        if (fits.isEmpty()) {
-            return assemble(basis, template, track, select(template.slots(), remaining, choices), target, rejected);
+                            MediaTime target, List<String> exclusions, BiFunction<BoundClip, Shot, String> check) {
+        if (template.slots().stream().noneMatch(slot -> slot.length() == Length.FIT_TARGET)) {
+            return assemble(basis, template, track, select(template.slots(), eligible, choices), target, exclusions);
         }
-        while (true) {
-            // Allocate provisionally for REQUIRE_CHOICE so eligibility is determined on the
-            // delivered window, not on the minimum prefix.
-            var proposed = new HashMap<>(choices);
-            for (var slot : requestChoice) {
-                if (remaining.getOrDefault(slot.role(), List.of()).isEmpty()) continue;
-                var first = remaining.get(slot.role()).stream().min(order(slot.pick())).orElseThrow();
-                proposed.put(slot.role(), first.ref());
+        var ranked = new LinkedHashMap<String, List<BoundClip>>();
+        var pins = new HashMap<>(choices);
+        for (var slot : template.slots()) {
+            var candidates = eligible.getOrDefault(slot.role(), List.of()).stream().sorted(order(slot.pick())).toList();
+            ranked.put(slot.role(), candidates);
+            if (slot.pick() == Pick.REQUIRE_CHOICE && !candidates.isEmpty()) {
+                pins.putIfAbsent(slot.role(), candidates.getFirst().ref());
             }
-            var selected = select(template.slots(), remaining, proposed);
-            var plan = assemble(basis, template, track, selected, target, rejected);
-            var failures = windowFailures(plan, selected, fits, check);
-            if (failures.isEmpty()) {
-                if (target != null && selected.issues().isEmpty() && plan.shortfall() != null
-                        && !MediaTime.ZERO.equals(MediaTime.parse(plan.shortfall()))
-                        && retryInsufficientCapacity(template.slots(), remaining, selected, choices)) continue;
-                return choiceIfAmbiguous(basis, template, track, target, remaining, proposed, requestChoice,
-                        fits, check, plan);
-            }
-            var first = failures.stream().filter(failure -> !choices.containsKey(failure.role()))
-                    .filter(failure -> remaining.get(failure.role()).size() > 1).findFirst().orElse(null);
-            if (first == null) return nonCommittable(plan, failures.stream().map(WindowFailure::detail).toList());
-            var chosen = selected.selected().get(first.role());
-            var alternatives = remaining.get(first.role()).stream().filter(item -> !item.ref().equals(chosen.ref())).toList();
-            rejected.add(first.detail());
-            remaining.put(first.role(), alternatives);
         }
-    }
+        var initial = select(template.slots(), ranked, pins);
+        if (!initial.issues().isEmpty()) return assemble(basis, template, track, initial, target, exclusions);
 
-    private static boolean retryInsufficientCapacity(List<Slot> slots, Map<String, List<BoundClip>> remaining,
-                                                     Selection selected, Map<String, ClipRef> choices) {
-        // Prefer retaining earlier ranked slots if an automatic replacement is needed.
-        for (var slot : slots.reversed()) {
-            if (slot.length() != Length.FIT_TARGET || choices.containsKey(slot.role())) continue;
-            var bound = selected.selected().get(slot.role());
-            if (bound == null) continue;
-            var duration = savedDuration(bound.clip());
-            var longer = remaining.get(slot.role()).stream()
-                    .filter(candidate -> savedDuration(candidate.clip()).compareTo(duration) > 0).toList();
-            if (!longer.isEmpty()) {
-                remaining.put(slot.role(), longer);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static Plan choiceIfAmbiguous(Basis basis, Definition template, TimelineTrack track, MediaTime target,
-                                          Map<String, List<BoundClip>> remaining,
-                                          Map<String, ClipRef> proposed, List<Slot> requestChoice, Set<String> fits,
-                                          java.util.function.BiFunction<BoundClip, Shot, String> check, Plan plan) {
-        if (plan.operations().isEmpty()) return plan;
-        var roles = new ArrayList<>(plan.roles());
+        var search = new FittedSearch(basis, template, track, target, ranked, check);
+        var first = search.find(choices);
+        var observed = new LinkedHashSet<>(exclusions);
+        observed.addAll(search.coverageFailures);
         var issues = new ArrayList<String>();
-        for (var slot : requestChoice) {
+        if (first == null) {
+            var failed = search.bestFailure;
+            if (search.exhausted) issues.add(FittedSearch.LIMIT);
+            if (failed == null) failed = assemble(basis, template, track, initial, target, List.of());
+            issues.addAll(failed.issues());
+            issues.addAll(search.coverageFailures);
+            return new Plan(basis, failed.roles(), failed.shots(), failed.cuts(), failed.targetDuration(), failed.duration(),
+                    failed.shortfall(), List.of(), List.copyOf(issues), List.copyOf(observed));
+        }
+
+        var roles = new ArrayList<>(first.roles());
+        for (var slot : template.slots()) {
+            if (slot.pick() != Pick.REQUIRE_CHOICE || choices.containsKey(slot.role())) continue;
+            var selected = first.roles().stream().filter(role -> role.id().equals(slot.role())).findFirst().orElseThrow();
             var options = new ArrayList<Candidate>();
-            for (var alternative : remaining.getOrDefault(slot.role(), List.of()).stream().sorted(order(slot.pick())).toList()) {
-                var trial = new HashMap<>(proposed);
-                trial.put(slot.role(), alternative.ref());
-                var selected = select(template.slots(), remaining, trial);
-                var allocated = assemble(basis, template, track, selected, target, List.of());
-                if (!allocated.operations().isEmpty() && windowFailures(allocated, selected, fits, check).isEmpty()) {
-                    var clip = alternative.clip();
-                    options.add(new Candidate(alternative.trackId(), alternative.ref().clipId(),
-                            show(clip.getTrimStart()), show(clip.getTrimEnd())));
+            for (var option : selected.candidates()) {
+                var ref = new ClipRef(option.trackId(), option.clipId());
+                var trial = new HashMap<>(choices);
+                trial.put(slot.role(), ref);
+                if (ref.equals(selected.selected()) || search.find(trial) != null) options.add(option);
+                if (search.exhausted) break;
+            }
+            if (options.size() > 1) {
+                issues.add("Choose one of the eligible shots for " + slot.role() + ".");
+                roles.replaceAll(role -> role.id().equals(slot.role()) ? new Role(role.id(), List.copyOf(options), null) : role);
+            }
+            if (search.exhausted) {
+                issues.add(FittedSearch.LIMIT);
+                break;
+            }
+        }
+        if (!issues.isEmpty()) {
+            return new Plan(basis, List.copyOf(roles), List.of(), List.of(), first.targetDuration(), "0",
+                    first.targetDuration(), List.of(), List.copyOf(issues), List.copyOf(observed));
+        }
+        return new Plan(basis, first.roles(), first.shots(), first.cuts(), first.targetDuration(), first.duration(),
+                first.shortfall(), first.operations(), first.issues(), List.copyOf(observed));
+    }
+
+    private static final class FittedSearch {
+        // Prefix checks are bounded by the source reel. Bound complete allocations and their
+        // coverage probes separately, including searches for unpinned REQUIRE_CHOICE alternatives.
+        private static final int MAX_ALLOCATIONS = 1024;
+        private static final int MAX_WINDOW_CHECKS = 4096;
+        private static final int MAX_REPORTED_FAILURES = 32;
+        private static final String LIMIT = "Could not finish checking ranked combinations. Pin a shot or narrow the bindings.";
+
+        private final Basis basis;
+        private final Definition template;
+        private final TimelineTrack track;
+        private final MediaTime target;
+        private final Map<String, List<BoundClip>> ranked;
+        private final BiFunction<BoundClip, Shot, String> check;
+        private final LinkedHashSet<String> coverageFailures = new LinkedHashSet<>();
+        private Plan bestFailure;
+        private int allocations;
+        private int windowChecks;
+        private boolean exhausted;
+
+        private FittedSearch(Basis basis, Definition template, TimelineTrack track, MediaTime target,
+                             Map<String, List<BoundClip>> ranked, BiFunction<BoundClip, Shot, String> check) {
+            this.basis = basis;
+            this.template = template;
+            this.track = track;
+            this.target = target;
+            this.ranked = ranked;
+            this.check = check;
+        }
+
+        private Plan find(Map<String, ClipRef> choices) {
+            return visit(choices, new HashMap<>(), 0);
+        }
+
+        private Plan visit(Map<String, ClipRef> choices, Map<String, ClipRef> path, int index) {
+            if (index == template.slots().size()) return evaluate(path);
+            var role = template.slots().get(index).role();
+            var explicit = choices.get(role);
+            for (var candidate : ranked.get(role)) {
+                if (explicit != null && !explicit.equals(candidate.ref())) continue;
+                path.put(role, candidate.ref());
+                var plan = visit(choices, path, index + 1);
+                if (plan != null || exhausted) return plan;
+            }
+            return null;
+        }
+
+        private Plan evaluate(Map<String, ClipRef> path) {
+            if (allocations++ >= MAX_ALLOCATIONS) {
+                exhausted = true;
+                return null;
+            }
+            var selection = select(template.slots(), ranked, path);
+            var plan = assemble(basis, template, track, selection, target, List.of());
+            if (bestFailure == null || duration(plan).compareTo(duration(bestFailure)) > 0) bestFailure = plan;
+            if (plan.operations().isEmpty()) return null;
+            for (int i = 0; i < template.slots().size(); i++) {
+                if (template.slots().get(i).length() != Length.FIT_TARGET) continue;
+                if (windowChecks++ >= MAX_WINDOW_CHECKS) {
+                    exhausted = true;
+                    return null;
+                }
+                var shot = plan.shots().get(i);
+                var issue = check.apply(selection.selected().get(shot.role()), shot);
+                if (issue != null) {
+                    if (coverageFailures.size() < MAX_REPORTED_FAILURES) coverageFailures.add(issue);
+                    return null;
                 }
             }
-            if (options.size() <= 1) continue;
-            issues.add("Choose one of the eligible shots for " + slot.role() + ".");
-            roles.replaceAll(role -> role.id().equals(slot.role()) ? new Role(role.id(), List.copyOf(options), null) : role);
+            return plan;
         }
-        if (issues.isEmpty()) return plan;
-        return new Plan(plan.basis(), List.copyOf(roles), List.of(), List.of(), plan.targetDuration(), "0",
-                plan.targetDuration(), List.of(), List.copyOf(issues), plan.exclusions());
+
+        private static MediaTime duration(Plan plan) {
+            return MediaTime.parse(plan.duration().equals("0") ? "0/1" : plan.duration());
+        }
     }
 
     private record WindowKey(ClipRef clip, MediaRequirement requirement, String in, String out) {}
-
-    private record WindowFailure(String role, String detail) {}
-
-    private static List<WindowFailure> windowFailures(Plan plan, Selection selected, Set<String> fits,
-                                                       java.util.function.BiFunction<BoundClip, Shot, String> check) {
-        var failures = new ArrayList<WindowFailure>();
-        for (var shot : plan.shots()) {
-            if (!fits.contains(shot.role())) continue;
-            var issue = check.apply(selected.selected().get(shot.role()), shot);
-            if (issue != null) failures.add(new WindowFailure(shot.role(), issue));
-        }
-        return failures;
-    }
-
-    private static Plan nonCommittable(Plan plan, List<String> failed) {
-        var issues = new ArrayList<>(plan.issues());
-        issues.addAll(failed);
-        var exclusions = new ArrayList<>(plan.exclusions());
-        exclusions.addAll(failed);
-        return new Plan(plan.basis(), plan.roles(), plan.shots(), plan.cuts(), plan.targetDuration(),
-                plan.duration(), plan.shortfall(), List.of(), List.copyOf(issues), List.copyOf(exclusions));
-    }
 
     private static String sourceExclusion(BoundClip bound, TimelineVideoSourceInspection.VideoUse coverage) {
         var issue = coverage.issue();

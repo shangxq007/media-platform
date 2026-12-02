@@ -160,11 +160,13 @@ class BmfCpuTranscodeSeamsTest {
     void h264_video_graph_converts_samples_and_sets_the_matching_range_before_encoding() {
         var program = BmfCpuRuntimeAdapter.GRAPH_PROGRAM;
         var steps = List.of(
-                "if operation == 'audio-decode':",
-                "ff.encode(None, audio, options).run()",
-                "else:",
+                "def normalize_pixels(video):",
                 "ff.ff_filter(video, 'scale', 'iw:ih:out_color_matrix=bt601:out_range=tv')",
                 "ff.ff_filter(video, 'format', 'yuv420p')",
+                "if operation == 'audio-decode':",
+                "ff.encode(None, audio, options).run()",
+                "bmf.py_module(normalize_pixels(video), 'picture_activation'",
+                "video = normalize_pixels(video)",
                 "ff.ff_filter(video, 'setparams', 'range=limited:colorspace=bt470bg')",
                 "video.encode(audio, options).run()");
         int previous = -1;
@@ -173,6 +175,18 @@ class BmfCpuTranscodeSeamsTest {
             assertThat(next).as(step).isGreaterThan(previous);
             previous = next;
         }
+    }
+
+    @Test
+    void nanosecond_picture_window_passes_the_unquantized_source_phase_and_output_cadence() {
+        var adapter = new BmfCpuRuntimeAdapter(Path.of("/usr/bin/python3.9"));
+        var plan = new BmfCpuTranscodePlan(TASK_ID, BmfCpuProvider.BINDING, BmfOperation.DECODE,
+                INPUT_ID, OUTPUT_ID, Optional.of(new BmfCpuTranscodePlan.SourceWindow(
+                        MediaTime.ofRational(6_000_000_001L, 1_000_000_000), MediaTime.ofRational(1, 1),
+                        Optional.of(com.example.platform.shared.time.FrameRate.of(24, 1)))));
+        var invocation = (ProcessInvocationSpec) adapter.adapt(plan, runtimeContext(TASK_ID))
+                .commands().getFirst().invocationSpec();
+        assertThat(invocation.arguments()).endsWith("24/1", "6000000001/1000000000");
     }
 
     @Test
