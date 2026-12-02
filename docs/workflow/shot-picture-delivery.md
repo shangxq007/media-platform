@@ -18,15 +18,21 @@ Workflow admission persists a single production plan and its outbox intent. The 
 
 The picture activity adapter requires Python, the Temporal SDK and curl. Start it with `python scripts/workflows/shot_picture_worker.py --temporal <address> --namespace <namespace> --api <project-api-origin> --token-file <project-credential-file> --producer <executable>`. The local executable receives an admitted shot request JSON path and an output MP4 path. It must produce repeatable bytes for the same input. The adapter validates the accepted digest, stream and shot identity after uploading to the regular source-media endpoint. Its per-run upload key survives activity retries. The review package includes a reproducible producer and its input scene.
 
-## 2× super-resolution of a project source
+## Experimental, opt-in 2× upscaling of a project source
 
 Select a timed, forward 1× picture under **Shot placement**. Set the exact half-open **Source in** and
-**Source out** values and choose **Enhance picture 2×**. The existing delivery endpoint accepts
+**Source out** values and choose **Upscale picture 2×**. The existing delivery endpoint accepts
 `pass: "SUPER_RESOLUTION_2X"` with an `enhancement: {start, end}` interval. The input pins the
-revision, placement, original artifact digest and selected stream. Admission requires the interval
-to cover that placement and to fit the original decoded picture. Admission and delivery discovery
-do not mutate the timeline. A fresh authorized editor can rediscover the completed result in the
-project delivery list and scrub both pictures at the same original source instant.
+revision, placement, original artifact digest and selected stream. The editor reads
+`GET /shot-deliveries/picture-requirement` in the same project scope with the revision ID,
+content hash and placement ID. It shows the placement, any extra picture read after the cut
+by an outgoing video transition, and the proposed interval. It preserves an explicitly entered
+shorter interval and shows the uncovered range. Admission rejects such a request before creating
+a run. Replacement Preview uses the same picture requirement against its own pinned revision.
+Admission and delivery discovery do not mutate the timeline. A fresh authorized editor can rediscover the completed result in the
+project delivery list and scrub both pictures at the same original source instant. Explicitly
+acknowledge the comparison before Preview, then explicitly confirm any replacement. The
+original remains in the project. Experimental upscaling is not a quality guarantee.
 
 The first worker implementation accepts short, frame-aligned, zero-origin constant-frame-rate
 video with an even square-pixel raster. Requests are at most four seconds. This CPU implementation

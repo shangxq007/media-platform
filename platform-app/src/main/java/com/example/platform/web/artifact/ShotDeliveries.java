@@ -3,6 +3,7 @@ package com.example.platform.web.artifact;
 import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import com.example.platform.artifact.contract.ShotRendition;
 import com.example.platform.operation.application.ShotDeliveryReview;
+import com.example.platform.operation.application.PictureSourceRequirement;
 import com.example.platform.operation.operation.OperationParameters.ReplaceShotRenditionParameters;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.digest.CanonicalCommandFingerprint;
@@ -13,6 +14,8 @@ import java.util.Objects;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
 import com.example.platform.timeline.canonical.TrackType;
+import com.example.platform.timeline.canonical.TimelineClip;
+import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.workflow.run.RunJson;
 import com.example.platform.workflow.run.WorkflowRunService;
 import com.example.platform.workflow.run.WorkflowRunStore;
@@ -66,18 +69,53 @@ public class ShotDeliveries implements ShotDeliveryReview {
         this.runs = runs;
     }
 
-    public ShotProductionReceipt start(String tenant, String project, String key, Request request) {
-        if (request.baseRevisionId() == null || request.placementId() == null || request.pass() == null)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Revision, placement and requested pass are required");
-        var revision = revisions.findById(tenant, request.baseRevisionId());
+    private record SelectedPicture(TimelineDocument document, TimelineClip clip) {}
+    public record PictureWindow(String start, String end) {
+        static PictureWindow of(PictureSourceRequirement.Window window) {
+            return window == null ? null : new PictureWindow(window.start().toString(), window.end().toString());
+        }
+    }
+    public record PictureRequirement(PictureWindow placement, PictureWindow outgoingExtra, PictureWindow required) {}
+
+    public PictureRequirement pictureRequirement(String tenant, String project, String baseRevisionId,
+                                                 String baseContentHash, String placementId) {
+        var selected = selectedPicture(tenant, project, baseRevisionId, baseContentHash, placementId);
+        var picture = enhancementRequirement(selected);
+        return new PictureRequirement(PictureWindow.of(picture.placement()), PictureWindow.of(picture.outgoingExtra()),
+                PictureWindow.of(picture.required()));
+    }
+
+    private SelectedPicture selectedPicture(String tenant, String project, String baseRevisionId,
+                                            String baseContentHash, String placementId) {
+        if (baseRevisionId == null || placementId == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Revision and placement are required");
+        var revision = revisions.findById(tenant, baseRevisionId);
         if (revision == null || !project.equals(revision.productId()))
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Project revision unavailable");
-        if (!revision.semanticContext().timelineContentDigest().equals(request.baseContentHash()))
+        if (!revision.semanticContext().timelineContentDigest().equals(baseContentHash))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Revision content hash mismatch");
-        var clip = revisions.findPayloadDocument(tenant, request.baseRevisionId()).stream()
-                .flatMap(d -> d.getTracks().stream()).filter(t -> t.type() == TrackType.VIDEO)
-                .flatMap(t -> t.clips().stream()).filter(c -> request.placementId().equals(c.getClipId().value()))
+        var document = revisions.findPayloadDocument(tenant, baseRevisionId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project revision unavailable"));
+        var clip = document.getTracks().stream().filter(t -> t.type() == TrackType.VIDEO)
+                .flatMap(t -> t.clips().stream()).filter(c -> placementId.equals(c.getClipId().value()))
                 .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Picture placement unavailable"));
+        return new SelectedPicture(document, clip);
+    }
+
+    private static PictureSourceRequirement enhancementRequirement(SelectedPicture selected) {
+        var clip = selected.clip();
+        if (!"MEDIA_STREAM".equals(clip.getSourceKind())
+                || !ConstantRateTemporalMapping.identity().equals(clip.getTemporalMapping())) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Select a forward 1× picture placement");
+        }
+        return PictureSourceRequirement.resolve(selected.document(), clip);
+    }
+
+    public ShotProductionReceipt start(String tenant, String project, String key, Request request) {
+        if (request.pass() == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Requested pass is required");
+        var selected = selectedPicture(tenant, project, request.baseRevisionId(), request.baseContentHash(), request.placementId());
+        var clip = selected.clip();
         var previous = new Pin(clip.getArtifactId(), clip.getContentDigest(), clip.getMediaStreamId());
         var source = new ArtifactId(previous.artifactId());
         var digest = ContentDigest.sha256(previous.contentDigest());
@@ -87,11 +125,11 @@ public class ShotDeliveries implements ShotDeliveryReview {
             if (interval == null) throw new IllegalArgumentException("2× super-resolution requires a source interval");
             var start = MediaTime.parse(interval.start());
             var end = MediaTime.parse(interval.end());
-            if (!"MEDIA_STREAM".equals(clip.getSourceKind())
-                    || !ConstantRateTemporalMapping.identity().equals(clip.getTemporalMapping())
-                    || start.compareTo(clip.getTrimStart()) > 0 || end.compareTo(clip.getTrimEnd()) < 0) {
-                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                        "Select a source interval covering the forward 1× picture placement");
+            var missing = enhancementRequirement(selected).missingFrom(start, end);
+            if (!missing.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Missing required picture " +
+                        missing.stream().map(PictureSourceRequirement.Window::display)
+                                .collect(java.util.stream.Collectors.joining(" and ")) + " s.");
             }
             var sourceFacts = facts.findForVideoPlayback(tenant, project, source, digest).orElseThrow(() ->
                     new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Picture source unavailable"));

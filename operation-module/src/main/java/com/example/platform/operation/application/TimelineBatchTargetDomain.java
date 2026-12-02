@@ -281,15 +281,11 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             var toDigest = com.example.platform.shared.digest.ContentDigest.sha256(shot.contentDigest());
             var origin = shot.sourceOrigin() == null ? com.example.platform.shared.time.MediaTime.ZERO
                     : com.example.platform.shared.time.MediaTime.parse(shot.sourceOrigin());
-            var start = clip.getTrimStart();
+            var picture = PictureSourceRequirement.resolve(currentCandidate, clip).required();
+            var start = picture.start();
+            var end = picture.end();
             if (start.compareTo(origin) < 0) {
                 throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Placement starts before the delivered source interval");
-            }
-            var end = clip.getTrimEnd();
-            for (var transition : currentCandidate.getTransitions()) {
-                if (transition.isPairedPictureTransition() && transition.outgoingClipId().equals(id.value())) {
-                    end = end.add(transition.duration());
-                }
             }
             if (shot.sourceOrigin() == null) {
                 var rendition = sourceFacts.shotRendition(tenant, projectId, to, toDigest);

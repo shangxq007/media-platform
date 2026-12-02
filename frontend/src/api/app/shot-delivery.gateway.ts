@@ -19,6 +19,16 @@ function path(tenant: string, project: string) {
 export async function listDeliveries(tenant: string, project: string, signal: AbortSignal) {
   return z.object({ passes: z.string().min(1).array(), deliveries: delivery.array() }).parse((await versionlessApi.get(path(tenant, project), { signal })).data)
 }
+const pictureRequirement = z.object({
+  placement: sourceInterval,
+  outgoingExtra: sourceInterval.nullable(),
+  required: sourceInterval,
+})
+export type PictureRequirement = z.infer<typeof pictureRequirement>
+export async function readPictureRequirement(tenant: string, project: string,
+    params: { baseRevisionId: string; baseContentHash: string; placementId: string }, signal: AbortSignal) {
+  return pictureRequirement.parse((await versionlessApi.get(path(tenant, project) + '/picture-requirement', { params, signal })).data)
+}
 export async function startProduction(tenant: string, project: string, key: string,
     body: { baseRevisionId: string; baseContentHash: string; placementId: string; pass: string; enhancement?: EnhancementInterval }) {
   return admission.parse((await versionlessApi.post(path(tenant, project), body, { headers: { 'Idempotency-Key': key } })).data)

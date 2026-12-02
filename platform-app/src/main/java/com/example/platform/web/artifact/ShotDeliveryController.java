@@ -28,6 +28,14 @@ public class ShotDeliveryController {
                 deliveries.list(tenantId, projectId, null));
     }
 
+    @Operation(operationId = "getPictureRequirement", summary = "Read the pinned placement and outgoing picture requirement")
+    @GetMapping("/picture-requirement")
+    public ShotDeliveries.PictureRequirement requirement(@PathVariable String tenantId, @PathVariable String projectId,
+            @RequestParam String baseRevisionId, @RequestParam String baseContentHash, @RequestParam String placementId) {
+        access.requireRead(tenantId, projectId);
+        return deliveries.pictureRequirement(tenantId, projectId, baseRevisionId, baseContentHash, placementId);
+    }
+
     @Operation(operationId = "startShotProduction", summary = "Acknowledge a shot production request")
     @PostMapping(produces = org.springframework.http.MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.ACCEPTED)
