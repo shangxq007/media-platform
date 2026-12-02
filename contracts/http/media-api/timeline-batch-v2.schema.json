@@ -2263,6 +2263,9 @@
                 "contentDigest" : {
                   "type" : "string"
                 },
+                "deliveryRunId" : {
+                  "type" : "string"
+                },
                 "fromArtifactId" : {
                   "type" : "string"
                 },

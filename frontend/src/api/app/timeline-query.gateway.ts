@@ -58,7 +58,7 @@ const EditReceiptSchema = z.object({
     index: z.number().int().nonnegative(), definitionId: z.string().min(1), version: z.string().min(1),
     renditionChange: z.object({ placementId: IdSchema, pins: z.object({ shotVersion: BatchDigest,
       fromArtifactId: FrameSourceId, fromContentDigest: BatchDigest, fromStreamId: FrameSourceId,
-      artifactId: FrameSourceId, contentDigest: BatchDigest, mediaStreamId: FrameSourceId }) }).optional(),
+      artifactId: FrameSourceId, contentDigest: BatchDigest, mediaStreamId: FrameSourceId, deliveryRunId: IdSchema.optional() }) }).optional(),
     proposalBasis: z.object({ stepIndex: z.number().int().nonnegative(),
       source: z.enum(['GENERATED', 'TEMPLATE', 'IMPORTED_PACKET', 'DETECTED_SPLIT']),
       labelOrigin: z.enum(['SAVED', 'DRAFT', 'IMPORTED', 'EXPLICIT', 'UNKNOWN', 'NOT_APPLICABLE']),

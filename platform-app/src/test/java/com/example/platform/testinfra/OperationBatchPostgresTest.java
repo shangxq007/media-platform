@@ -221,7 +221,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
                     return java.util.Optional.of(new com.example.platform.artifact.contract.ArtifactSourceFacts(duration,
                             List.of(new com.example.platform.artifact.contract.ArtifactSourceFacts.Stream("audio-stream",
                                     com.example.platform.artifact.contract.ArtifactSourceFacts.Kind.AUDIO, duration))));
-                });
+                }, (tenant, project, placement, pins) -> false);
         batch = new CanonicalBatchInvocationService(domain, authorization);
     }
 

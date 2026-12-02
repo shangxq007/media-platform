@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ShotDeliveryPanel } from './ShotDeliveryPanel'
 import { listShotRenditions } from '../../api/app/asset.gateway'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import type { AssetSourcePin } from './gateways'
@@ -29,7 +30,8 @@ export function ShotRenditionEdit({ project, tracks, ...props }: ConfirmedEditPr
   const shot = current?.shotRendition
   const alternatives = rows.filter(row => row.artifactId !== artifact && shot && row.shotRendition?.shotVersion === shot.shotVersion)
   const next = alternatives.find(row => row.artifactId === replacementId)
-  return <ConfirmedClipEdit {...props} edit="shot rendition" inputIdentity={JSON.stringify([scope, next?.artifactId, next?.contentDigest])}
+  return <><ShotDeliveryPanel {...props} project={project} placement={shot ? placement : undefined} tracks={tracks} />
+    <ConfirmedClipEdit {...props} edit="shot rendition" inputIdentity={JSON.stringify([scope, next?.artifactId, next?.contentDigest])}
     draft={clip && current && shot && next ? () => ({
       step: { definitionId: 'timeline.clip.shot-rendition.replace', target: { clipId: clip.clipId },
         parameters: { shotVersion: shot.shotVersion, fromArtifactId: current.artifactId, fromContentDigest: current.contentDigest,
@@ -49,5 +51,5 @@ export function ShotRenditionEdit({ project, tracks, ...props }: ConfirmedEditPr
         {alternatives.map(row => <option key={row.artifactId} value={row.artifactId}>{row.name} · {row.shotRendition?.pass}</option>)}
       </select></label>
     </> : <p role="status">{catalog.failed ? 'Could not load shot renditions.' : 'This source has no recorded camera shot.'}</p>)}
-  </ConfirmedClipEdit>
+  </ConfirmedClipEdit></>
 }

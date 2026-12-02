@@ -59,6 +59,23 @@ public class WorkflowRunStore {
                 .findFirst();
     }
 
+    public record ShotRun(String id, String status, String input, String output) {}
+
+    /** A delivery is the picture step of an admitted production run. Both pins live with that run. */
+    public List<ShotRun> shotRuns(String tenant, String project, String runId) {
+        String sql = "select r.id,r.status,r.inputs_json,s.result_json from workflow.workflow_run r "
+                + "left join workflow.workflow_run_step s on r.id=s.run_id and s.step_id=? and s.status='COMPLETED' "
+                + "where r.tenant_id=? and r.project_id=? and r.definition_id=? and r.definition_version=1";
+        var args = new ArrayList<Object>(List.of(com.example.platform.workflow.plan.ShotProductionPlan.OUTPUT_STEP,
+                tenant, project, com.example.platform.workflow.plan.ShotProductionPlan.DEFINITION));
+        if (runId != null) {
+            sql += " and r.id=?";
+            args.add(runId);
+        }
+        return jdbc.query(sql + " order by r.created_at desc, r.id", (r,i) ->
+                new ShotRun(r.getString(1),r.getString(2),r.getString(3),r.getString(4)), args.toArray());
+    }
+
     public Run require(String id) {
         return jdbc.query("select * from workflow.workflow_run where id=?", ROW, id).stream()
                 .findFirst()

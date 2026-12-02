@@ -225,8 +225,17 @@ public sealed interface OperationParameters permits
 
     @org.springframework.modulith.NamedInterface("invocation")
     record ReplaceShotRenditionParameters(String shotVersion, String fromArtifactId, String fromContentDigest,
-            String fromStreamId, String artifactId, String contentDigest, String mediaStreamId) implements OperationParameters {
+            String fromStreamId, String artifactId, String contentDigest, String mediaStreamId,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            String deliveryRunId) implements OperationParameters {
+        public ReplaceShotRenditionParameters(String shotVersion, String fromArtifactId, String fromContentDigest,
+                String fromStreamId, String artifactId, String contentDigest, String mediaStreamId) {
+            this(shotVersion, fromArtifactId, fromContentDigest, fromStreamId, artifactId, contentDigest, mediaStreamId, null);
+        }
+
         public ReplaceShotRenditionParameters {
+            if (deliveryRunId != null && !java.util.UUID.fromString(deliveryRunId).toString().equals(deliveryRunId))
+                throw new IllegalArgumentException("Invalid delivery run identity");
             for (String hash : java.util.List.of(shotVersion, fromContentDigest, contentDigest)) {
                 if (!hash.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid shot or source digest");
             }

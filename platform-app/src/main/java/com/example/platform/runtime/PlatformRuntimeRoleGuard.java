@@ -83,6 +83,18 @@ public final class PlatformRuntimeRoleGuard {
             return;
         }
 
+        if (role == PlatformRuntimeRole.WORKFLOW_WORKER) {
+            if (web || !startWorkers || !packages.isEmpty() || workers.size() != 1)
+                throw new IllegalStateException("Workflow worker requires one explicit non-web worker");
+            var worker = workers.getFirst();
+            if (!"shot-delivery-v1".equals(worker.getTaskQueue())
+                    || !List.of(com.example.platform.workflow.temporal.PlanWalkWorkflowImpl.class).equals(worker.getWorkflowClasses())
+                    || !List.of("shotResults").equals(worker.getActivityBeans())
+                    || worker.getNexusServiceBeans() != null && !worker.getNexusServiceBeans().isEmpty())
+                throw new IllegalStateException("Workflow worker must own the process workflow and its activities");
+            return;
+        }
+
         // COMBINED role: HTTP and Temporal workers coexist. Explicit new branch — the API and
         // WORKER rules above/below are unchanged. Unlike WORKER, the embedded HTTP server is
         // allowed; every other worker requirement (single canonical worker, ffmpeg capability

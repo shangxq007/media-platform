@@ -1,0 +1,17 @@
+platform:
+  runtime:
+    role: WORKFLOW_WORKER
+spring:
+  main:
+    web-application-type: none
+  temporal:
+    start-workers: true
+    workers:
+      - task-queue: shot-delivery-v1
+        workflow-classes:
+          - com.example.platform.workflow.temporal.PlanWalkWorkflowImpl
+        activity-beans:
+          - shotResults
+    namespace: ${TEMPORAL_NAMESPACE}
+  flyway:
+    enabled: false

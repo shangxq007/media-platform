@@ -74,7 +74,8 @@ public class WorkflowDispatch {
                                 PlanWalkWorkflow.class,
                                 WorkflowOptions.newBuilder()
                                         .setWorkflowId(workflowId(run.id()))
-                                        .setTaskQueue("workflow-process")
+                                        .setTaskQueue(com.example.platform.workflow.plan.ShotProductionPlan.DEFINITION.equals(run.definitionId())
+                                                ? "shot-delivery-v1" : "workflow-process")
                                         .setMemo(
                                                 Map.of(
                                                         "workflowRunId",

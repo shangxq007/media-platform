@@ -526,6 +526,12 @@ GRANT USAGE ON SEQUENCE render.render_binding_inputs_id_seq TO mp_api;
 GRANT USAGE ON SEQUENCE notification.notification_template_id_seq TO mp_api;
 GRANT USAGE ON SEQUENCE media.ingest_preflight_safe_report_records_id_seq TO mp_api;
 GRANT INSERT ON TABLE workflow.workflow_run TO mp_api;
+-- The shot process worker projects completed activities and the terminal run outcome.
+GRANT USAGE ON SCHEMA workflow TO mp_worker;
+GRANT SELECT ON workflow.workflow_run, workflow.workflow_run_step TO mp_worker;
+GRANT UPDATE (status, failure_code, completed_at) ON workflow.workflow_run TO mp_worker;
+GRANT INSERT (run_id, step_id, status, failure_code, result_json),
+    UPDATE (status, failure_code, result_json) ON workflow.workflow_run_step TO mp_worker;
 -- JooqArtifactCommitService attaches the accepted commit receipt and scoped idempotency key.
 GRANT UPDATE (idempotency_key, audit_provenance) ON artifacts.artifact TO mp_worker;
 -- Atomic assignment locks the immutable host snapshot together with its generation.

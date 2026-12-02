@@ -110,7 +110,7 @@ public final class WorkflowDataValidation {
                                 element);
             }
             case SUBWORKFLOW -> validate(node.childPlan().plan(), stringInputs(inputs));
-            case OPERATION_INVOCATION -> result.add(node.id());
+            case OPERATION_INVOCATION, PRODUCE_SHOT_PICTURE -> result.add(node.id());
             case WAIT -> {}
         }
         return result;
@@ -124,7 +124,7 @@ public final class WorkflowDataValidation {
     private Set<String> visibleResults(WorkflowPlan plan, String id) {
         Node node = plan.nodes().stream().filter(n -> n.id().equals(id)).findFirst().orElseThrow();
         return switch (node.kind()) {
-            case OPERATION_INVOCATION -> Set.of(id);
+            case OPERATION_INVOCATION, PRODUCE_SHOT_PICTURE -> Set.of(id);
             case WAIT, FOREACH, SUBWORKFLOW -> Set.of();
             case SEQUENCE, PARALLEL, CHOICE, LOOP -> {
                 Set<String> result = new HashSet<>();

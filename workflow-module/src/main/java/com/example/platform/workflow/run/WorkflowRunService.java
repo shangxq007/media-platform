@@ -66,6 +66,18 @@ public class WorkflowRunService {
 
     @Transactional
     public View start(String tenant, Start command) {
+        return start(tenant, command, false);
+    }
+
+    @Transactional
+    public View startShotProduction(String tenant, String project, String key, String pinnedInputs) {
+        return start(tenant, new Start(com.example.platform.workflow.plan.ShotProductionPlan.DEFINITION,
+                1, project, key, pinnedInputs), true);
+    }
+
+    private View start(String tenant, Start command, boolean shotProduction) {
+        if (!shotProduction && com.example.platform.workflow.plan.ShotProductionPlan.DEFINITION.equals(command.definitionId()))
+            throw new IllegalArgumentException("Use the project shot-delivery admission");
         if (command.idempotencyKey() == null
                 || command.idempotencyKey().isBlank()
                 || command.idempotencyKey().length() > 128)
@@ -96,11 +108,15 @@ public class WorkflowRunService {
                 throw new IllegalArgumentException("Conflicting idempotency key");
             return view(existing.get());
         }
-        var definition =
-                admission.published(tenant, command.definitionId(), command.definitionVersion());
-        if (!scope.projectId().equals(definition.projectId()))
-            throw new IllegalArgumentException("Definition Project mismatch");
-        var plan = admission.resolve(definition);
+        com.example.platform.workflow.plan.WorkflowPlan plan;
+        if (shotProduction) {
+            plan = com.example.platform.workflow.plan.ShotProductionPlan.forProject(tenant, scope.projectId());
+        } else {
+            var definition = admission.published(tenant, command.definitionId(), command.definitionVersion());
+            if (!scope.projectId().equals(definition.projectId()))
+                throw new IllegalArgumentException("Definition Project mismatch");
+            plan = admission.resolve(definition);
+        }
         var bindings = admission.preflight(plan, actor, inputs);
         String id = UUID.randomUUID().toString();
         var run =
@@ -112,8 +128,8 @@ public class WorkflowRunService {
                         command.idempotencyKey(),
                         requestDigest,
                         RunJson.write(actor),
-                        definition.definitionId().value(),
-                        definition.version().versionNumber(),
+                        plan.definitionId(),
+                        plan.definitionVersion(),
                         codec.digest(plan),
                         codec.encode(plan),
                         RunJson.write(inputs),
@@ -128,6 +144,11 @@ public class WorkflowRunService {
                         new RunEvents.Start(tenant, id, run.workflowPlanDigest()),
                         "workflow-start:" + id));
         return view(run);
+    }
+
+    public List<WorkflowRunStore.ShotRun> shotDeliveries(String tenant, String project, String runId) {
+        authorize(actor(tenant), tenant, project, runId, AuthorizationActions.WORKFLOW_EXECUTION_READ);
+        return store.shotRuns(tenant, project, runId);
     }
 
     public View get(String tenant, String id) {

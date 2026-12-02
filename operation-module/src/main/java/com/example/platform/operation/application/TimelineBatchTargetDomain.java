@@ -97,12 +97,16 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
     private final com.example.platform.operation.operation.TextOperationPlanner.FontResolutionInput fonts;
     private final com.example.platform.artifact.app.ArtifactSourceFactsQuery sourceFacts;
 
+    private final ShotDeliveryReview deliveries;
+
     public TimelineBatchTargetDomain(TimelineRevisionCommands revisions,
                                      TimelineRevisionQueries revisionQueries,
                                      TimelineSourceValidation sourceValidator,
                                      TimelineValidation timelineValidator,
                                      com.example.platform.operation.operation.TextOperationPlanner.FontResolutionInput fonts,
-                                     com.example.platform.artifact.app.ArtifactSourceFactsQuery sourceFacts) {
+                                     com.example.platform.artifact.app.ArtifactSourceFactsQuery sourceFacts,
+                                     ShotDeliveryReview deliveries) {
+        this.deliveries = Objects.requireNonNull(deliveries, "deliveries");
         this.fonts = fonts;
         this.sourceFacts = sourceFacts;
         this.revisions = Objects.requireNonNull(revisions, "revisions");
@@ -266,6 +270,10 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                     .filter(c -> c.getClipId().equals(id)).findFirst().orElseThrow(() ->
                             new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Shot placement is unavailable"));
             var tenant = batch.target().tenantId();
+            if (shot.deliveryRunId() != null && !deliveries.matches(tenant, projectId, id.value(), shot)) {
+                throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
+                        "The delivery does not propose this placement and these picture pins");
+            }
             var from = new com.example.platform.shared.identity.ArtifactId(shot.fromArtifactId());
             var to = new com.example.platform.shared.identity.ArtifactId(shot.artifactId());
             var fromDigest = com.example.platform.shared.digest.ContentDigest.sha256(shot.fromContentDigest());

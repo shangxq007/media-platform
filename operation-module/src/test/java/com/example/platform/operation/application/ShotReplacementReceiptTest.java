@@ -15,6 +15,19 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class ShotReplacementReceiptTest {
     @Test
+    void deliveryIdentityIsPartOfTheReviewedOperation() {
+        var def = OperationDefinition.V3.REPLACE_SHOT_RENDITION;
+        var manual = new ReplaceShotRenditionParameters("1".repeat(64), "a", "2".repeat(64), "s0",
+                "b", "3".repeat(64), "s1");
+        var delivered = new ReplaceShotRenditionParameters(manual.shotVersion(), manual.fromArtifactId(),
+                manual.fromContentDigest(), manual.fromStreamId(), manual.artifactId(), manual.contentDigest(),
+                manual.mediaStreamId(), "a65b366c-de4d-409d-bfad-4d42423918b0");
+        org.junit.jupiter.api.Assertions.assertNotEquals(
+                com.example.platform.operation.operation.ParameterDigest.compute(def.definitionId(), def.version(), manual),
+                com.example.platform.operation.operation.ParameterDigest.compute(def.definitionId(), def.version(), delivered));
+    }
+
+    @Test
     void acceptedChangeSurvivesTheRevisionProvenanceRoundTrip() {
         var def = OperationDefinition.V3.REPLACE_SHOT_RENDITION;
         var pins = new ReplaceShotRenditionParameters("1".repeat(64), "clay", "2".repeat(64), "s0",

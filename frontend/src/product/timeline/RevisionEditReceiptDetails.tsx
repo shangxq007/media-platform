@@ -21,6 +21,10 @@ export function RevisionEditReceiptDetails({ revisionId, receipt }: { revisionId
     <ol>{receipt.steps.map(({ index, definitionId, version, renditionChange, proposalBasis: basis }) => <li key={index}>
       <code>{definitionId}</code> · v{version}
       {renditionChange && <div>
+        {renditionChange.pins.deliveryRunId && <>
+          <PropertyRow label="Producing run"><code>{renditionChange.pins.deliveryRunId}</code></PropertyRow>
+          <PropertyRow label="Delivery"><code>{renditionChange.pins.deliveryRunId}/picture</code></PropertyRow>
+        </>}
         <PropertyRow label="Placement"><code>{renditionChange.placementId}</code></PropertyRow>
         <PropertyRow label="Shot version"><code>{renditionChange.pins.shotVersion}</code></PropertyRow>
         <PropertyRow label="Previous picture"><code>{renditionChange.pins.fromArtifactId} · {renditionChange.pins.fromStreamId} · {renditionChange.pins.fromContentDigest}</code></PropertyRow>

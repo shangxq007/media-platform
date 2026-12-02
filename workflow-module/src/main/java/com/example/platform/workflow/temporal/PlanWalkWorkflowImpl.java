@@ -317,6 +317,24 @@ public final class PlanWalkWorkflowImpl implements PlanWalkWorkflow {
                     complete(frame);
                 } else nextDeadline = Math.min(nextDeadline, frame.deadline);
             }
+            case PRODUCE_SHOT_PICTURE -> {
+                var producer = Workflow.newUntypedActivityStub(ActivityOptions.newBuilder()
+                        .setTaskQueue("shot-picture-production-v1")
+                        .setScheduleToCloseTimeout(Duration.ofMinutes(15))
+                        .setStartToCloseTimeout(Duration.ofMinutes(3))
+                        .setRetryOptions(RetryOptions.newBuilder().setMaximumAttempts(3)
+                                .setInitialInterval(Duration.ofSeconds(1)).build()).build());
+                actions.add(Async.procedure(() -> {
+                    state.failureStep = frame.stepId;
+                    String output = producer.execute("ProduceShotPictureV1", String.class, runId,
+                            plan.tenantId(), plan.projectId(), inputs.get("shot"));
+                    projections.stepCompleted(runId, frame.stepId, output);
+                    frame.values.put(node.id(), output);
+                    state.failureStep = null;
+                    frame.done = true;
+                    state.transitions++;
+                }));
+            }
             case OPERATION_INVOCATION -> {
                 Map<String, String> bindings = new TreeMap<>();
                 node.bindings().forEach((key, ref) -> bindings.put(key, value(ref, frame)));

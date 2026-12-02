@@ -82,8 +82,9 @@ public final class ParameterDigest {
                     slide.rightClipId().value(), slide.offset().backward() ? "-" : "+", slide.offset().magnitude().toString());
         }
         if (p instanceof OperationParameters.ReplaceShotRenditionParameters shot) {
-            return framed("shot-rendition-v1", shot.shotVersion(), shot.fromArtifactId(), shot.fromContentDigest(),
+            String pins = framed("shot-rendition-v1", shot.shotVersion(), shot.fromArtifactId(), shot.fromContentDigest(),
                     shot.fromStreamId(), shot.artifactId(), shot.contentDigest(), shot.mediaStreamId());
+            return shot.deliveryRunId() == null ? pins : framed("shot-delivery-v1", pins, shot.deliveryRunId());
         }
         if (p instanceof OperationParameters.ReplaceVoiceoverParameters replacement) {
             return framed(replacement.artifactId().value(), replacement.contentDigest().canonicalValue(),

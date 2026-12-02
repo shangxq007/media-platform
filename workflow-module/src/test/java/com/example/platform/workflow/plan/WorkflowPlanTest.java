@@ -13,6 +13,15 @@ class WorkflowPlanTest {
     static Node timer(String id) {
         return new Node(id, Kind.WAIT, null, new Wait(WaitKind.TIMER, 1), 0, 0, null, null, null, null, null, null);
     }
+    @Test void shotProductionRequiresTheExactAdmittedProcess() {
+        var codec = new WorkflowPlanCodec();
+        var plan = ShotProductionPlan.forProject("tenant", "project");
+        var bytes = codec.encode(plan);
+        assertThat(codec.decode(bytes)).isEqualTo(plan);
+        assertThatThrownBy(() -> codec.decode(bytes.replace(ShotProductionPlan.DEFINITION, "other")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     @Test void codecRoundTripAndPermutationHaveSameDigest() {
         var root = Node.control("root", Kind.SEQUENCE);
         var a = timer("a"); var b = timer("b");

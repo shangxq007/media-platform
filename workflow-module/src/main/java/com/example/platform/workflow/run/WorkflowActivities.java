@@ -16,13 +16,12 @@ import java.util.*;
 
 @Component
 @ActivityImpl(taskQueues = "workflow-process")
-public class WorkflowActivities implements PlanWalkActivities {
-    private final WorkflowRunStore store;
+public class WorkflowActivities extends WorkflowRunProjections implements PlanWalkActivities {
     private final OperationInvocationPort operations;
     private final WorkflowPlanCodec codec = new WorkflowPlanCodec();
 
     public WorkflowActivities(WorkflowRunStore store, OperationInvocationPort operations) {
-        this.store = store;
+        super(store);
         this.operations = operations;
     }
 
@@ -145,34 +144,6 @@ public class WorkflowActivities implements PlanWalkActivities {
             throw invalid("Run not active");
         store.waiting(runId, stepId, kind, deadline);
         store.running(runId);
-    }
-
-    @Override
-    @Transactional
-    public void stepCompleted(String runId, String stepId, String result) {
-        var run = store.lock(runId);
-        if (WorkflowRunStore.terminal(run)) return;
-        store.completed(runId, stepId, result);
-    }
-
-    @Override
-    @Transactional
-    public String terminal(String runId, String status, String failureCode, String failedStep) {
-        if (!Set.of("SUCCEEDED", "FAILED", "CANCELLED", "TIMED_OUT").contains(status))
-            throw invalid("Invalid terminal state");
-        var run = store.lock(runId);
-        if (WorkflowRunStore.terminal(run)) return run.status();
-        String effective = run.cancelRequested() ? "CANCELLED" : status;
-        if (run.cancelRequested()) failureCode = "CANCELLED";
-        if ("SUCCEEDED".equals(effective)
-                && !store.completed(
-                        runId,
-                        WorkflowStepIdentity.root(codec.decode(run.planJson()).rootNodeId())))
-            throw invalid("Cannot complete an unfinished plan");
-        if (!"SUCCEEDED".equals(effective))
-            store.failedStep(runId, failedStep, effective, failureCode);
-        store.terminal(runId, effective, "SUCCEEDED".equals(effective) ? null : failureCode);
-        return effective;
     }
 
     private static ApplicationFailure invalid(String message) {

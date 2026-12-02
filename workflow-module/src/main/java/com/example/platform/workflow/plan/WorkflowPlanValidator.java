@@ -41,6 +41,10 @@ public final class WorkflowPlanValidator {
                             || n.concurrency() < 1 || n.concurrency() > 32) fail("Foreach bound/body");
                 }
                 case WAIT -> { if (count != 0 || n.waitSpec() == null) fail("Wait leaf required"); }
+                case PRODUCE_SHOT_PICTURE -> {
+                    if (count != 0 || !plan.equals(ShotProductionPlan.forProject(plan.tenantId(), plan.projectId())))
+                        fail("Picture production requires its admitted single-step plan");
+                }
                 case OPERATION_INVOCATION -> { if (count != 0 || n.operation() == null) fail("Typed Operation leaf required"); }
                 case SUBWORKFLOW -> {
                     if (count != 0 || n.childPlan() == null) fail("Pinned child plan required");
