@@ -19,20 +19,44 @@ class McpMediaToolsControllerTest {
     final TimelineProjectAuthorizationService access=mock(TimelineProjectAuthorizationService.class);
     final OperationInvocationPort operations=mock(OperationInvocationPort.class);
     final jakarta.validation.ValidatorFactory validators=jakarta.validation.Validation.buildDefaultValidatorFactory();
+    final McpShotDeliveryReview shotReview=mock(McpShotDeliveryReview.class);
     final McpMediaToolsController controller=new McpMediaToolsController(actors,submissions,
         mock(com.example.platform.timeline.api.revision.TimelineRevisionQueries.class),access,operations,
         mock(com.example.platform.render.app.RenderJobService.class),mock(com.example.platform.render.api.GraphRenderLifecycle.class),
         mock(com.example.platform.delivery.app.DeliveryService.class),mock(com.example.platform.artifact.app.ArtifactApplicationService.class),
-        mock(com.example.platform.artifact.app.ArtifactProjectAuthorizationPort.class),json,validators.getValidator());
+        mock(com.example.platform.artifact.app.ArtifactProjectAuthorizationPort.class),json,validators.getValidator(),shotReview);
     @BeforeEach void context(){TenantContext.set("tenant");when(actors.resolveCurrentActor()).thenReturn(Optional.of(CanonicalActor.user("editor","tenant",Set.of(),"unit")));}
     @AfterEach void clear(){TenantContext.clear();validators.close();}
     JsonNode rpc(String method,Map<String,Object> params){var result=controller.rpc(new McpMediaToolsController.Rpc("2.0",1,method,params));assertEquals("private, no-store",result.getHeaders().getCacheControl());return json.valueToTree(result.getBody());}
-    @Test void actualJsonRpcInitializeAndNineProductToolsHaveClosedSchemas() {
+    @Test void actualJsonRpcInitializeAndProductToolsHaveClosedSchemas() {
         assertEquals("2025-03-26",rpc("initialize",Map.of()).at("/result/protocolVersion").asText());
-        var tools=rpc("tools/list",Map.of()).at("/result/tools");assertEquals(9,tools.size());Set<String> names=new HashSet<>();
+        var tools=rpc("tools/list",Map.of()).at("/result/tools");assertEquals(11,tools.size());Set<String> names=new HashSet<>();
         tools.forEach(t->{assertTrue(names.add(t.get("name").asText()));assertFalse(t.at("/inputSchema/additionalProperties").asBoolean());});
-        assertTrue(names.containsAll(Set.of("timeline.revision","timeline.apply_operation","render.submit","render.submit_incremental","render.job","delivery.create","delivery.result","artifact.query")));
+        assertTrue(names.containsAll(Set.of("timeline.revision","timeline.apply_operation","render.submit","render.submit_incremental","render.job","delivery.create","delivery.result","artifact.query","shot_delivery.list","shot_delivery.preview_replacement","timeline.export_otio")));
         assertFalse(names.contains("render_timeline"));verifyNoInteractions(submissions,operations,access);
+    }
+    @Test void shotPreviewOnlyAcceptsProjectAndDiscoveredRunIdentity() {
+        var args = Map.of("projectId","example","runId",UUID.randomUUID().toString(),"clipId","other");
+        assertEquals(-32602,rpc("tools/call", Map.of("name","shot_delivery.preview_replacement","arguments",args))
+                .at("/error/code").asInt());
+        verifyNoInteractions(shotReview,operations,submissions);
+    }
+    @Test void previewOfIncompleteDeliveryStopsBeforeReadingHeadOrPlanning() {
+        var deliveries = mock(com.example.platform.web.artifact.ShotDeliveries.class);
+        var revisions = mock(com.example.platform.timeline.api.revision.TimelineRevisionQueries.class);
+        var batches = mock(com.example.platform.operation.batch.BatchInvocationPort.class);
+        var mapper = mock(com.example.platform.operation.application.TimelineBatchCommandMapper.class);
+        var review = new McpShotDeliveryReview(access, deliveries, revisions, mapper, batches);
+        var run = UUID.randomUUID();
+        var pending = new com.example.platform.web.artifact.ShotDeliveries.Delivery(
+                run + "/picture", run.toString(), "RUNNING", null, null);
+        when(deliveries.list("tenant", "project", run.toString())).thenReturn(List.of(pending));
+        var actor = actors.resolveCurrentActor().orElseThrow();
+        var failure = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> review.preview(actor, "project", run));
+        assertEquals("DELIVERY_NOT_READY", failure.getReason());
+        verify(access).requireRead("tenant", "project");
+        verifyNoInteractions(revisions, mapper, batches);
     }
     @Test void retiredPipelineToolIsNotACompatibilityIngress() {
         assertEquals(-32602,rpc("tools/call",Map.of("name","render_timeline","arguments",Map.of())).at("/error/code").asInt());
@@ -67,7 +91,7 @@ class McpMediaToolsControllerTest {
             .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
             .content("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}"))
             .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
-            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.result.tools.length()").value(9))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.result.tools.length()").value(11))
             .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.result.tools[0].inputSchema.type").value("object"));
     }
 }

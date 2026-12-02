@@ -39,16 +39,21 @@ public class McpMediaToolsController {
     private final ArtifactProjectAuthorizationPort artifactAccess;
     private final ObjectMapper json;
     private final Validator validator;
+    private final McpShotDeliveryReview shotReview;
     public McpMediaToolsController(CanonicalActorResolver actors,RevisionRenderSubmissionService submissions,
             TimelineRevisionQueries revisions,TimelineProjectAuthorizationService projectAccess,
             OperationInvocationPort operations,RenderJobService jobs,GraphRenderLifecycle lifecycle,
             DeliveryService deliveries,ArtifactApplicationService artifacts,
-            ArtifactProjectAuthorizationPort artifactAccess,ObjectMapper json,Validator validator) {
+            ArtifactProjectAuthorizationPort artifactAccess,ObjectMapper json,Validator validator,
+            McpShotDeliveryReview shotReview) {
         this.actors=actors;this.submissions=submissions;this.revisions=revisions;this.projectAccess=projectAccess;
         this.operations=operations;this.jobs=jobs;this.lifecycle=lifecycle;this.deliveries=deliveries;
         this.artifacts=artifacts;this.artifactAccess=artifactAccess;this.json=json;this.validator=validator;
+        this.shotReview=shotReview;
     }
     public record Rpc(String jsonrpc,Object id,String method,Map<String,Object> params) {}
+    public record ProjectArgs(@NotBlank String projectId) {}
+    public record ShotPreviewArgs(@NotBlank String projectId, @NotNull UUID runId) {}
     public record RevisionArgs(@NotBlank String projectId,@NotBlank String revisionId) {}
     public record OperationArgs(@NotBlank String projectId,@NotNull @Valid TimelineClipEditCommand command) {}
     public record RenderArgs(@NotNull @Valid RenderJobSubmissionHttpRequest request,@NotBlank @Size(max=255) String idempotencyKey) {}
@@ -85,6 +90,11 @@ public class McpMediaToolsController {
         if(!TOOL_NAMES.contains(name))throw new IllegalArgumentException("Unknown tool");
         try {
             Object value=switch(name) {
+                case "shot_delivery.list" -> shotReview.list(actor(), bind(args, ProjectArgs.class).projectId());
+                case "shot_delivery.preview_replacement" -> {
+                    var a = bind(args, ShotPreviewArgs.class);
+                    yield shotReview.preview(actor(), a.projectId(), a.runId());
+                }
                 case "timeline.revision" -> revision(bind(args,RevisionArgs.class),false);
                 case "timeline.export_otio" -> revision(bind(args,RevisionArgs.class),true);
                 case "timeline.apply_operation" -> {
@@ -125,7 +135,8 @@ public class McpMediaToolsController {
             return toolResult(value,false);
         } catch(IllegalArgumentException invalid) {throw invalid;}
         catch(RuntimeException failure) {
-            String code=failure instanceof DeliveryFailure d?d.code():
+            String code=failure instanceof com.example.platform.operation.batch.BatchException b?b.code().name():
+                    failure instanceof DeliveryFailure d?d.code():
                     failure instanceof OperationInvocationException o?o.code().name():
                     failure instanceof com.example.platform.shared.web.PlatformException p?p.getErrorCode().code():
                     failure instanceof com.example.platform.identity.api.authorization.AuthorizationDeniedException?"AUTHORIZATION_DENIED":
@@ -165,7 +176,8 @@ public class McpMediaToolsController {
     private static String safeStatusCode(org.springframework.web.server.ResponseStatusException failure) {
         String reason=failure.getReason();return reason!=null && reason.matches("[A-Z][A-Z0-9_]{0,99}")?reason:"HTTP_"+failure.getStatusCode().value();
     }
-    private static final List<String> TOOL_NAMES=List.of("timeline.revision","timeline.export_otio","timeline.apply_operation","render.submit","render.submit_incremental","render.job","delivery.create","delivery.result","artifact.query");
+    private static final List<String> TOOL_NAMES=List.of("timeline.revision","timeline.export_otio","timeline.apply_operation","render.submit","render.submit_incremental","render.job","delivery.create","delivery.result","artifact.query",
+            "shot_delivery.list","shot_delivery.preview_replacement");
     private static Map<String,Object> object(Map<String,Object> properties,String... required) {
         return Map.of("type","object","properties",properties,"required",List.of(required),"additionalProperties",false);
     }
@@ -197,9 +209,17 @@ public class McpMediaToolsController {
         properties.put("artifactId",Map.of("type",List.of("string","null")));schema.put("properties",properties);return schema;
     }
     private static List<Map<String,Object>> catalog() {
-        var definitions=Map.of("timeline.revision",input("projectId","revisionId"),"timeline.export_otio",input("projectId","revisionId"),
+        var definitions=new LinkedHashMap<>(Map.of("timeline.revision",input("projectId","revisionId"),"timeline.export_otio",input("projectId","revisionId"),
                 "timeline.apply_operation",operationInput(),"render.submit",renderInput(false),"render.submit_incremental",renderInput(true),
-                "render.job",input("projectId","renderJobId"),"delivery.create",artifactInput(true),"delivery.result",input("projectId","deliveryId"),"artifact.query",artifactInput(false));
-        return TOOL_NAMES.stream().map(name->Map.<String,Object>of("name",name,"description","Authorized media product operation: "+name,"inputSchema",definitions.get(name))).toList();
+                "render.job",input("projectId","renderJobId"),"delivery.create",artifactInput(true),"delivery.result",input("projectId","deliveryId"),"artifact.query",artifactInput(false)));
+        definitions.put("shot_delivery.list", input("projectId"));
+        definitions.put("shot_delivery.preview_replacement", object(Map.of(
+                "projectId", Map.of("type","string","minLength",1),
+                "runId", Map.of("type","string","format","uuid")), "projectId","runId"));
+        return TOOL_NAMES.stream().map(name->Map.<String,Object>of("name",name,"description",switch(name) {
+            case "shot_delivery.list" -> "List completed picture deliveries in this project with their run, requested revision, placement and reviewed picture pins.";
+            case "shot_delivery.preview_replacement" -> "Preview a listed delivery's placement replacement at the current project HEAD. Returns the ordered operation and Batch v2 preview.";
+            default -> "Authorized media product operation: "+name;
+        },"inputSchema",definitions.get(name))).toList();
     }
 }

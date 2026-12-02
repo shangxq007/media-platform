@@ -6,6 +6,12 @@ An authenticated HTTP client lists the same deliveries with `GET /api/tenants/{t
 
 For a completed delivery, build one `timeline.clip.shot-rendition.replace` step. Use `request.placementId` as its clip target. Supply `request.shotVersion`, the three `from*` fields from `request.previous`, the three destination fields from `proposed`, and the returned `runId` as `deliveryRunId`. Submit a new batch ID for Preview. A stale base requires review against the new HEAD. Each caller must use the digest returned for its own reviewed batch. Revision history retains the run ID and both pins. The picture delivery is the producing run’s `picture` step.
 
+## MCP review
+
+Authenticate at `POST /api/mcp/media`, initialize the MCP session and discover the tools with `tools/list`. Call `shot_delivery.list` with the project ID. Each completed delivery carries the producing run ID, requested revision and hash, target placement, shot version, and previous and proposed picture pins.
+
+Call `shot_delivery.preview_replacement` with that project ID and the run ID returned by discovery. The tool resolves the project's current timeline HEAD. The returned `delivery.request.baseRevisionId` identifies the workflow's original request. The returned `preview.baseRevisionId` and `preview.baseContentHash` identify the revision used for Batch v2 validation. The response includes the ordered operation and its server-issued Preview digest. Project and workflow read permissions apply to both calls. Reopen the project in the editor to inspect the picture and preview the current placement before Confirm.
+
 ## Worker entry points
 
 Workflow admission persists a single production plan and its outbox intent. The process worker runs the existing workflow interpreter on the shot-delivery queue. Launch it with the application Boot jar, Temporal endpoint and namespace, and the worker datasource credentials. The JVM entry is `java -Dloader.main=com.example.platform.runtime.shot.ShotWorkflowWorker -cp <platform-app.jar> org.springframework.boot.loader.launch.PropertiesLauncher`.
