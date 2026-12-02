@@ -3,6 +3,7 @@ package com.example.platform.artifact.contract;
 import com.example.platform.shared.digest.CanonicalCommandFingerprint;
 import com.example.platform.shared.time.MediaTime;
 import java.util.Objects;
+import java.util.Optional;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 /** camera-shot.v1: a rectilinear pinhole camera looks along -Z with +Y up and +X right.
@@ -30,6 +31,26 @@ public record ShotRendition(Intent intent, Pass pass) {
     public ShotRendition {
         Objects.requireNonNull(intent, "shot intent");
         Objects.requireNonNull(pass, "rendition pass");
+    }
+
+    /** Check the decoded picture spans on the common playback clock before registering this pass. */
+    public Optional<String> registrationIssue(ArtifactSourceFacts source) {
+        var selection = source.executableStreamIssue(ArtifactSourceFacts.Kind.VIDEO, Optional.empty());
+        if (selection.isPresent()) return selection;
+
+        var picture = source.streams().stream().filter(stream -> stream.kind() == ArtifactSourceFacts.Kind.VIDEO)
+                .findFirst().orElseThrow();
+        if (picture.stillImage() || picture.decodedCoverage() == null) {
+            return Optional.of("Shot registration requires verified timed picture coverage on the source playback clock.");
+        }
+        var shotEnd = MediaTime.parse(intent.duration());
+        for (var span : picture.decodedCoverage().intervals()) {
+            if (span.end().isGreaterThan(shotEnd)) {
+                return Optional.of("Picture interval [" + span.start() + ", " + span.end() + ") s extends outside shot [0, "
+                        + shotEnd + ") s. Out-of-bounds picture [" + span.start().max(shotEnd) + ", " + span.end() + ") s.");
+            }
+        }
+        return Optional.empty();
     }
 
     @JsonProperty(value = "shotVersion", access = JsonProperty.Access.READ_ONLY)

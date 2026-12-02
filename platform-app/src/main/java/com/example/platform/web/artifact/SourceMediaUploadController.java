@@ -173,11 +173,9 @@ public class SourceMediaUploadController {
             String name = displayName(file.getOriginalFilename(), accepted.artifactId().value());
             if (rendition != null) {
                 var source = sourceFacts.find(tenantId, projectId, accepted.artifactId(), placement.committedDigest()).orElseThrow();
-                var video = source.streams().stream().filter(s -> s.kind() == ArtifactSourceFacts.Kind.VIDEO).toList();
-                if (video.size() != 1 || video.getFirst().stillImage() || video.getFirst().duration().compareTo(
-                        com.example.platform.shared.time.MediaTime.parse(rendition.intent().duration())) > 0) {
-                    throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "The shot requires one picture stream within its local interval");
-                }
+                rendition.registrationIssue(source).ifPresent(issue -> {
+                    throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, issue);
+                });
             }
             sourceCatalog.recordUpload(tenantId, projectId, accepted.artifactId(), placement.committedDigest(), name, rendition);
             return accepted;
