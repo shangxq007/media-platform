@@ -3333,6 +3333,9 @@
             "parameters" : {
               "additionalProperties" : false,
               "properties" : {
+                "featherWidthMicros" : {
+                  "type" : "integer"
+                },
                 "firstEdgeMicros" : {
                   "type" : "integer"
                 },

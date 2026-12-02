@@ -206,17 +206,32 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
 
             class SourceMask(bmf.Module):
                 def __init__(self, node, options):
-                    (t0, x0), (t1, x1) = [key.split('@') for key in options['keys'].split('~')]
+                    keys, _, feather = options['keys'].partition('!')
+                    (t0, x0), (t1, x1) = [key.split('@') for key in keys.split('~')]
+                    self.feather = Fraction(int(feather), 1000000) if feather else 0
                     self.start, self.end = Fraction(t0), Fraction(t1)
                     self.left, self.right = int(x0), int(x1)
                     self.local_time = Fraction(options['first_local'])
                     self.frame_interval = 1 / Fraction(options['rate'])
 
-                def retained_columns(self, width):
+                def apply_mask(self, rgba, width):
                     progress = min(1, max(0, (self.local_time - self.start) / (self.end - self.start)))
-                    edge = self.left + (self.right - self.left) * progress
-                    # Count x such that x + 1/2 < width * edge / 1000000. Exact ties stay outside.
-                    return math.ceil(width * Fraction(edge, 1000000) - Fraction(1, 2))
+                    edge = Fraction(self.left + (self.right - self.left) * progress, 1000000)
+                    half = min(Fraction(self.feather, 2), edge, 1 - edge)
+                    if half == 0:
+                        # Exact pixel-center ties stay outside, as in the hard-edge mask.
+                        rgba[:, math.ceil(width * edge - Fraction(1, 2)):, 3] = 0
+                        return
+                    import numpy as np
+                    # Exact rational source pixel-center samples, before crop or any viewport scale.
+                    start = (edge + half - Fraction(1, 2 * width)) / (2 * half)
+                    step = Fraction(1, width) / (2 * half)
+                    denominator = math.lcm(start.denominator, step.denominator)
+                    n = int(start * denominator)
+                    stride = int(step * denominator)
+                    columns = np.fromiter((max(0, min(255, (255 * (n - x * stride) + denominator // 2) // denominator))
+                                           for x in range(width)), dtype=np.uint16, count=width)
+                    rgba[:, :, 3] = (rgba[:, :, 3].astype(np.uint16) * columns + 127) // 255
 
                 def process(self, task):
                     incoming, outgoing = task.get_inputs()[0], task.get_outputs()[0]
@@ -230,7 +245,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         frame = bmf.VideoFrame(source.frame().clone())
                         frame.copy_props(source)
                         rgba = frame.frame().plane(0).numpy()
-                        rgba[:, self.retained_columns(frame.width):, 3] = 0
+                        self.apply_mask(rgba, frame.width)
                         result = bmf.Packet(frame)
                         result.timestamp = packet.timestamp
                         outgoing.put(result)

@@ -203,7 +203,8 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                         edit + " is only available on the default editing branch");
             }
             if ((batch.operations().size() != 1 && !validStillPhotoFraming(batch, currentCandidate)
-                    && !validCutAnimation(batch.operations(), currentCandidate))
+                    && !validCutAnimation(batch.operations(), currentCandidate)
+                    && !validMaskedCutAnimation(batch.operations(), currentCandidate))
                     || !(operation.target() instanceof com.example.platform.operation.operation.OperationTargetRequest.ClipSelectionTargetRequest request)
                     || !(request.selectionSpec() instanceof com.example.platform.timeline.semantics.selection.SelectionSpec.ExplicitObjectSelection selection)
                     || selection.clipIds().size() != 1) {
@@ -743,7 +744,8 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
     private static boolean preservesParentEffects(TransitionIntent intent) {
         var operations = intent.effectPolicyOperations();
         return transitionPasteBatch(intent) || videoTransitionRemovalBatch(operations)
-                || cutAnimationTarget(operations) != null || photoFramingTarget(operations) != null || operations.size() == 1 && (operations.getFirst().parameters()
+                || cutAnimationTarget(operations) != null || maskedCutAnimation(operations) != null
+                || photoFramingTarget(operations) != null || operations.size() == 1 && (operations.getFirst().parameters()
                 instanceof OperationParameters.TrimParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.TransitionCreateParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.TransitionUpdateParameters
@@ -1159,6 +1161,44 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             });
         }
         return false;
+    }
+
+    private record MaskedCutAnimation(String transitionId, TimelineClipId outgoing, TimelineClipId incoming,
+            com.example.platform.shared.time.MediaTime duration, OperationParameters.PositionParameters position,
+            OperationParameters.ScaleParameters scale) {}
+
+    /** One existing cut transition plus three channel edits on its one incoming clip. */
+    private static MaskedCutAnimation maskedCutAnimation(List<OperationRequest> steps) {
+        if (steps.size() != 4 || !steps.getFirst().definitionId().equals(OperationDefinition.V3.CREATE_CROSS_DISSOLVE.definitionId())
+                || !(steps.getFirst().parameters() instanceof OperationParameters.TransitionCreateParameters transition)
+                || !(steps.get(1).parameters() instanceof OperationParameters.SourceMaskParameters source)
+                || !(steps.get(2).parameters() instanceof OperationParameters.PositionParameters position)
+                || !(steps.get(3).parameters() instanceof OperationParameters.ScaleParameters scale)) return null;
+        var outgoing = explicitClip(steps.getFirst());
+        var incoming = TimelineClipId.of(transition.incomingClipId());
+        if (outgoing == null || outgoing.equals(incoming)
+                || steps.subList(1, 4).stream().anyMatch(step -> !incoming.equals(explicitClip(step)))
+                || !source.mask().firstTime().equals(com.example.platform.shared.time.MediaTime.ZERO)
+                || !source.mask().lastTime().equals(transition.duration())
+                || position.keys().keys().size() != 2 || scale.keys().keys().size() != 2) return null;
+        return new MaskedCutAnimation(transition.transitionId(), outgoing, incoming, transition.duration(), position, scale);
+    }
+
+    private static boolean validMaskedCutAnimation(List<OperationRequest> steps, TimelineDocument candidate) {
+        var channel = maskedCutAnimation(steps);
+        if (channel == null) return false;
+        var saved = candidate.getTransitions().stream()
+                .filter(t -> t.transitionId().equals(channel.transitionId()) && t.supportsCrossDissolve()
+                        && t.outgoingClipId().equals(channel.outgoing().value()) && t.incomingClipId().equals(channel.incoming().value()))
+                .findFirst().orElse(null);
+        var cut = saved == null ? null : sharedCut(candidate, saved);
+        if (cut == null) return false;
+        var start = cut.time();
+        var end = start.add(channel.duration());
+        var position = channel.position().keys().keys();
+        var scale = channel.scale().keys().keys();
+        return start.equals(position.getFirst().time()) && end.equals(position.getLast().time())
+                && start.equals(scale.getFirst().time()) && end.equals(scale.getLast().time());
     }
 
     /** Two paired endpoints for one explicitly selected still photo. */

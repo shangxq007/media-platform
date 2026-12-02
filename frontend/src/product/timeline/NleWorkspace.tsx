@@ -46,6 +46,7 @@ import { NleRenderPanel } from './NleRenderPanel'
 import { TimelineMediaPreview, type PreviewTransport } from './TimelineMediaPreview'
 import { StillPhotoFraming } from './StillPhotoFraming'
 import { PortraitCompositionEdit } from './PortraitCompositionEdit'
+import { TransitionCompositionEdit } from './TransitionCompositionEdit'
 import { ConfirmedClipEdit } from './ConfirmedClipEdit'
 import { photoPlacement, type FramingMotion } from './still-photo-framing'
 import { RevisionComparison, frameCommentFromHash, readRevisionComparison, saveRevisionComparison } from './RevisionComparison'
@@ -358,7 +359,8 @@ export function NleWorkspace({
     && photoSource.digest === fields.contentDigest && photoSource
   const [loading, setLoading] = useState(true)
   const [portraitPreview, setPortraitPreview] = useState<{ revisionId: string; canonicalTimelineJson: string } | null>(null)
-  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition'
+  const [revealPreview, setRevealPreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "reveal" } | null>(null)
+  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
   const issuedCommand = useRef<EditorCommand | null>(null)
   const [commandOwner, setCommandOwner] = useState<EditorCommand | null>(null)
   const [selectionPending, setSelectionPending] = useState(false)
@@ -525,7 +527,7 @@ export function NleWorkspace({
       || (issuedCommand.current === 'suggestion batch' && reason === 'SUGGESTION_BATCH_READBACK')
       || (issuedCommand.current === 'editorial template' && reason === 'EDITORIAL_TEMPLATE_READBACK')
       || (issuedCommand.current === 'trim-history' && reason === 'TRIM_HISTORY_READBACK')
-      || ((issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'photo placement' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover' || issuedCommand.current === 'shot rendition' || issuedCommand.current === 'portrait composition') && reason === 'RANGE_READBACK')
+      || ((issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'photo placement' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover' || issuedCommand.current === 'shot rendition' || issuedCommand.current === 'portrait composition' || issuedCommand.current === 'animated reveal') && reason === 'RANGE_READBACK')
       || (issuedCommand.current === 'paste' && reason === 'PASTE_READBACK')
       || (issuedCommand.current === 'multi-move' && reason === 'MULTI_MOVE_READBACK')
     const authoritativeTransitionOwned = (issuedCommand.current !== null && !ownReadback) || applyInFlight.current
@@ -936,7 +938,7 @@ export function NleWorkspace({
         </Panel>
         <Panel title="Timeline media preview" className="ff-operation-panel">
           <p>Previewing version <strong>{editingBranch}</strong>{historyRevision ? ' (historical revision)' : ''}.</p>
-          <TimelineMediaPreview portraitPreview={portraitPreview} maskPlan={maskPlan} matchPlan={matchPlan} suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
+          <TimelineMediaPreview portraitPreview={revealPreview ?? portraitPreview} maskPlan={maskPlan} matchPlan={matchPlan} suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
         </Panel>
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
           {(videoCutSelection || historyRevision) && <CutSuggestionReview key={'suggestions:' + cutScope + ':' + (historyRevision ?? '')}
@@ -1059,6 +1061,13 @@ export function NleWorkspace({
                     disabled={cutSelectionLocked} access={commandAccess('match cut')} readback={() => loadHead('RANGE_READBACK')}
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'match cut')} />
                 })}
+                {videoCuts.filter(cut => cut.key === selectedVideoCut).map(cut =>
+                  <TransitionCompositionEdit key={JSON.stringify([cutScope, editingHead?.revisionId, cut.key, 'reveal'])}
+                    cut={cut} head={editingHead} tenant={project.tenantId} drawCandidate={setRevealPreview}
+                    disabled={cutSelectionLocked || !!picturePlan || !!dissolvePlan || !!portraitPreview
+                      || !!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!subtitlePlan}
+                    access={commandAccess('animated reveal')} readback={() => loadHead('RANGE_READBACK')}
+                    onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'animated reveal')} />)}
                 <DissolveEdit transitions={transitions} durationEdit={durationEdit} key={JSON.stringify([cutScope, selectedVideoCut])}
                   cutSelection={videoCutSelection} editingFps={editingFps}
                   catalog={transitionCatalog.data} catalogFailed={transitionCatalog.isError}
@@ -1071,7 +1080,7 @@ export function NleWorkspace({
                   onTemplateAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'chapter-entry transition')}
                   onBatchRemoveAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'transition removal')}
                   head={editingHead} tenant={project.tenantId} tracks={tracks}
-                  disabled={!!picturePlan || !!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!subtitlePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
+                  disabled={!!revealPreview || !!picturePlan || !!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!subtitlePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
                   access={commandAccess('dissolve')} readback={() => loadHead('RANGE_READBACK')} onPreview={setDissolvePlan}
                   onAccepted={(base, hash, receipt, step, operations) => trimHistory.recordEdit(base, hash, receipt,
                     operations.length === 2 ? 'transition replacement' :

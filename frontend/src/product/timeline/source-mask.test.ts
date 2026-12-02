@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { sourceMask, retainedSourceColumns } from './source-mask'
+import { sourceMask, retainedSourceColumns, sourceFeatherColumns } from './source-mask'
 import { parseRational } from './trim'
 
 it('samples native-picture edges on the exact clip-local clock and holds both ends', () => {
@@ -26,4 +26,15 @@ it('excludes a column exactly at its center even for a descending edge', () => {
   ] as const) {
     expect(retainedSourceColumns(mask, parseRational(time)!, 320)).toBe(count)
   }
+})
+
+it('centers source feather coverage on the same edge and clips at source endpoints', () => {
+  const mask = sourceMask({ firstTime: '0', firstEdgeMicros: 0, lastTime: '1', lastEdgeMicros: 1000000,
+    featherWidthMicros: 500000 })
+  expect(sourceFeatherColumns(mask, parseRational('0')!, 4)).toBeNull()
+  expect(sourceFeatherColumns(mask, parseRational('1')!, 4)).toBeNull()
+  expect(Array.from(sourceFeatherColumns(mask, parseRational('1/2')!, 4)!)).toEqual([255, 191, 64, 0])
+  expect(Array.from(sourceFeatherColumns(mask, parseRational('1/8')!, 4)!)).toEqual([128, 0, 0, 0])
+  expect(() => sourceMask({ firstTime: '0', firstEdgeMicros: 0, lastTime: '1', lastEdgeMicros: 1000000,
+    featherWidthMicros: 500001 })).toThrow()
 })

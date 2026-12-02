@@ -98,6 +98,25 @@ export interface PortraitIntent {
   foregroundOffsetXMicros: number; foregroundOffsetYMicros: number; foregroundScaleMicros: number
 }
 
+const revealSettings = z.object({ duration: z.string().regex(/^[0-9]+(?:\/[1-9][0-9]*)?$/),
+  featherWidthMicros: z.number().int().min(0).max(500_000), endScaleMicros: z.number().int().min(1_000_000).max(1_250_000),
+  endOffsetXMicros: z.number().int().min(-250_000).max(250_000), endOffsetYMicros: z.number().int().min(-250_000).max(250_000) })
+export type RevealSettings = z.infer<typeof revealSettings>
+const revealPreset = z.object({ id, label: id, defaults: revealSettings })
+export type RevealPreset = z.infer<typeof revealPreset>
+const revealSequence = ['timeline.transition.cross-dissolve.create', 'timeline.clip.mask.set',
+  'timeline.clip.position.keyframes.set', 'timeline.clip.scale.keyframes.set']
+const revealOperations = z.custom<[SemanticStep, ...SemanticStep[]]>(value => Array.isArray(value)
+  && value.length === revealSequence.length && value.every((step, index) => step?.definitionId === revealSequence[index]
+    && step.version === '1.0' && step.parameters && typeof step.parameters === 'object'))
+const revealPlan = z.object({ presetId: id, settings: revealSettings,
+  batch: z.object({ batchId: id, baseRevisionId: id, baseContentHash: id, message: id.optional(), operations: revealOperations }),
+  batchDigest: z.string().regex(/^[a-f0-9]{64}$/), canonicalTimelineJson: z.string().min(1), candidateContentHash: id })
+export interface RevealIntent {
+  presetId: string; baseContentHash: string; batchId: string; outgoingClipId: string; incomingClipId: string;
+  settings?: Partial<RevealSettings>
+}
+
 export const FormalRenderAPI = {
   async listSubtitleFonts(tenant: string, project: string, signal?: AbortSignal) {
     return fontCatalog.parse(await request(c => versionlessApi.get(
@@ -157,6 +176,24 @@ export const FormalRenderAPI = {
     const snapshot = schema.parse(await request(c => versionlessApi.get(`/render/projects/${part(project)}/timeline/revisions/${part(revision)}/snapshot`, c), signal))
     if (snapshot.revisionId !== revision) throw new Error('REVISION_SCOPE_MISMATCH')
     return snapshot
+  },
+  async transitionCompositionRecipes(project: string, signal: AbortSignal) {
+    return z.array(revealPreset).min(1).max(16).parse(await request(config => versionlessApi.get(
+      `/render/projects/${part(project)}/timeline/transition-composition-recipes`, config), signal))
+  },
+  async planTransitionComposition(project: string, revision: string, intent: RevealIntent, signal: AbortSignal) {
+    const plan = revealPlan.parse(await request(config => versionlessApi.post(
+      `/render/projects/${part(project)}/timeline/revisions/${part(revision)}/transition-composition-plan`,
+      intent, config), signal))
+    const [cut, mask, position, scale] = plan.batch.operations
+    const target = (step: SemanticStep) => 'target' in step && step.target && 'clipId' in step.target ? step.target.clipId : undefined
+    if (plan.batch.baseRevisionId !== revision || plan.batch.baseContentHash !== intent.baseContentHash
+        || plan.batch.batchId !== intent.batchId || plan.presetId !== intent.presetId
+        || cut.definitionId !== 'timeline.transition.cross-dissolve.create' || cut.parameters.incomingClipId !== intent.incomingClipId
+        || target(cut) !== intent.outgoingClipId || [mask, position, scale].some(step => target(step) !== intent.incomingClipId)) {
+      throw new Error('Reveal plan does not match this saved cut, preset and revision.')
+    }
+    return plan
   },
   async planPortrait(project: string, revision: string, intent: PortraitIntent, signal: AbortSignal) {
     const plan = portraitPlan.parse(await request(config => versionlessApi.post(

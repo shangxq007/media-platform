@@ -1,0 +1,27 @@
+{
+  "schema": "source-feather-dissolve.v1",
+  "presets": [
+    {
+      "id": "feathered-reveal.v1",
+      "label": "Feathered reveal",
+      "defaults": {
+        "duration": "1/1",
+        "featherWidthMicros": 120000,
+        "endScaleMicros": 1080000,
+        "endOffsetXMicros": 0,
+        "endOffsetYMicros": 0
+      }
+    },
+    {
+      "id": "drifting-reveal.v1",
+      "label": "Drifting reveal",
+      "defaults": {
+        "duration": "3/4",
+        "featherWidthMicros": 200000,
+        "endScaleMicros": 1140000,
+        "endOffsetXMicros": -25000,
+        "endOffsetYMicros": 18000
+      }
+    }
+  ]
+}

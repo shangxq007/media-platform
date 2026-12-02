@@ -109,6 +109,7 @@ public final class TimelineOperationWireContract {
             case "timeline.clip.mask.set" -> {
                 fields(fields, "string", "firstTime", "lastTime");
                 fields(fields, "integer", "firstEdgeMicros", "lastEdgeMicros");
+                fields.put("featherWidthMicros", new Field("integer", false));
             }
             case "timeline.clip.effect.set" -> {
                 fields(fields, "number", "brightness", "contrast", "saturation", "fadeInSeconds", "fadeOutSeconds");

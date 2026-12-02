@@ -53,6 +53,7 @@ export const POST_H7_GOVERNED_PATHS = [
   'product/timeline/NleWorkspace.tsx',
   'product/timeline/NleRenderPanel.tsx',
   'product/timeline/PortraitCompositionEdit.tsx',
+  'product/timeline/TransitionCompositionEdit.tsx',
   'product/timeline/SemanticDiff.tsx',
   'product/timeline/SourceBrowser.tsx',
   'product/timeline/ReplaceVoiceoverEdit.tsx',

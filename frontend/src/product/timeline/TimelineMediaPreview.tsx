@@ -1,4 +1,4 @@
-import { sourceMask, retainedSourceColumns } from './source-mask'
+import { sourceMask, retainedSourceColumns, sourceFeatherColumns } from './source-mask'
 import { easedKeyframeProgress } from './photo-keyframe-easing'
 import { decorationVisible, savedSubtitleFont, selectedTextAlpha, subtitleAnimationActive, subtitlePose, type SubtitleCue } from './subtitle-cues'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
@@ -151,7 +151,7 @@ export interface ComparisonPreview {
 
 export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
   revisionId: string | undefined
-  portraitPreview?: { revisionId: string; canonicalTimelineJson: string } | null
+  portraitPreview?: { revisionId: string; canonicalTimelineJson: string; kind?: "reveal" } | null
   tenantId: string | null
   projectId: string
   matchPlan?: SemanticBatch | null
@@ -606,14 +606,24 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
         if (!sourceContext) { fail(session, new Error('Preview source surface unavailable.')); return }
         sourceContext.clearRect(0, 0, sourceWidth, sourceHeight)
         sourceContext.drawImage(sample, 0, 0)
-        if (adjustColor || blur) {
+        const clipTime = subtract(time, clip.start)
+        const feather = mask && sourceFeatherColumns(mask, clipTime, sourceWidth)
+        if (adjustColor || blur || feather) {
           const frame = sourceContext.getImageData(0, 0, sourceWidth, sourceHeight)
           if (adjustColor) applyBasicVideoColor(frame.data, effect)
           if (blur) applySourceBoxBlur(frame.data, sourceWidth, sourceHeight, blur)
+          if (feather) {
+            for (let offset = 3; offset < frame.data.length;) {
+              for (const coverage of feather) {
+                frame.data[offset] = Math.floor((frame.data[offset] * coverage + 127) / 255)
+                offset += 4
+              }
+            }
+          }
           sourceContext.putImageData(frame, 0, 0)
         }
-        if (mask) {
-          const columns = retainedSourceColumns(mask, subtract(time, clip.start), sourceWidth)
+        if (mask && !feather) {
+          const columns = retainedSourceColumns(mask, clipTime, sourceWidth)
           sourceContext.clearRect(columns, 0, sourceWidth - columns, sourceHeight)
         }
         sample = surface
@@ -1037,7 +1047,7 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
   }
 
   return <section ref={host} aria-label="Timeline media preview" data-preview-status={status}
-    data-preview-draft={draftSnapshot ? "portrait" : undefined} data-preview-revision={revisionId} data-audition-status={audition} data-preview-time={time.toFixed(3)} data-audio-rms="0">
+    data-preview-draft={draftSnapshot ? portraitPreview?.kind ?? "portrait" : undefined} data-preview-revision={revisionId} data-audition-status={audition} data-preview-time={time.toFixed(3)} data-audio-rms="0">
     <p role="status">{
       status === 'PREPARING' ? 'Preparing Timeline media preview…'
         : status === 'READY' ? 'Preview ready.'
