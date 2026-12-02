@@ -57,16 +57,24 @@ class EditorialTemplatePlannerTest {
                                 Audio.SOURCE_AUDIO_AT_UNITY,Length.FIT_TARGET),
                         new Slot("second",Pick.LONGEST_SAVED_RANGE,TimelineSourcePreflight.MediaRequirement.PICTURE_AND_EMBEDDED_AUDIO,
                                 Audio.SOURCE_AUDIO_AT_UNITY,Length.FIT_TARGET)),null,null);
+        var rejectedWindows = new java.util.LinkedHashSet<String>();
         var found = selectFitted(basis(definition),definition,track,
                 Map.of("first",List.of(bound(a),bound(b)),"second",List.of(bound(d),bound(e))),Map.of(),exact("8"),
                 List.of(),(bound,shot) -> {
-                    if (shot.clipId().equals("a") && exact(shot.sourceOut()).compareTo(exact("8"))>0) return "a gap";
-                    if (shot.clipId().equals("d") && exact(shot.sourceOut()).compareTo(exact("11"))>0) return "d gap";
+                    if (shot.clipId().equals("a") && exact(shot.sourceOut()).compareTo(exact("8"))>0) {
+                        rejectedWindows.add("a gap");
+                        return "a gap";
+                    }
+                    if (shot.clipId().equals("d") && exact(shot.sourceOut()).compareTo(exact("11"))>0) {
+                        rejectedWindows.add("d gap");
+                        return "d gap";
+                    }
                     return null;
                 });
         assertEquals(List.of("b","e"),found.shots().stream().map(Shot::clipId).toList());
         assertEquals(List.of("16/1","18/1"),found.shots().stream().map(Shot::sourceOut).toList());
-        assertEquals(List.of("a gap","d gap"),found.exclusions());
+        assertEquals(java.util.Set.of("a gap", "d gap"), rejectedWindows);
+        assertTrue(found.exclusions().isEmpty());
         assertEquals("8/1",found.duration());
         assertEquals(5,found.operations().size());
     }
@@ -98,7 +106,10 @@ class EditorialTemplatePlannerTest {
         var pinned = selectFitted(basis(definition), definition, track, inputs, Map.of("lead", bound(a).ref()),
                 exact("8"), List.of(), check);
         assertEquals(bound(a).ref(), pinned.roles().getFirst().selected());
-        assertEquals(List.of("audio gap at 3752/375"), pinned.issues());
+        assertEquals(List.of("Requested sound source [6/1, 12/1) s · audio gap at 3752/375"), pinned.issues());
+        assertEquals(pinned.issues(), pinned.exclusions());
+        assertEquals(List.of("b"), pinned.roles().getFirst().candidates().stream().map(Candidate::clipId).toList());
+        assertTrue(pinned.roles().getLast().candidates().isEmpty());
         assertTrue(pinned.operations().isEmpty());
 
         var ambiguous = selectFitted(basis(definition), definition, track,
@@ -107,6 +118,41 @@ class EditorialTemplatePlannerTest {
         assertNull(ambiguous.roles().getLast().selected());
         assertEquals(List.of("c", "d"), ambiguous.roles().getLast().candidates().stream().map(Candidate::clipId).toList());
         assertTrue(ambiguous.operations().isEmpty());
+    }
+
+    @Test void successfulFitDoesNotExcludeAShotUsedInItsCoveredWindow() {
+        var plan = fittedAvailabilityPlan(Pick.EARLIEST_ON_REEL, Map.of());
+        assertEquals(List.of("b", "c"), plan.shots().stream().map(Shot::clipId).toList());
+        assertEquals("9/1", plan.shots().getLast().sourceOut());
+        assertEquals(List.of("prefix failure for unselected source"), plan.exclusions());
+        assertEquals(List.of("b"), plan.roles().getFirst().candidates().stream().map(Candidate::clipId).toList());
+    }
+
+    @Test void aSingleDeliverableRequiredChoiceDoesNotAdvertiseTheInfeasibleAlternative() {
+        var plan = fittedAvailabilityPlan(Pick.REQUIRE_CHOICE, Map.of());
+        assertEquals(new ClipRef("track", "b"), plan.roles().getFirst().selected());
+        assertEquals(List.of("b"), plan.roles().getFirst().candidates().stream().map(Candidate::clipId).toList());
+        assertEquals("audio.gain.set", plan.operations().getLast().definitionId());
+    }
+
+    private static Plan fittedAvailabilityPlan(Pick pick, Map<String, ClipRef> choices) {
+        var a = clip("a", "0", "0", "2");
+        var b = clip("b", "2", "1", "6");
+        var c = clip("c", "7", "6", "22");
+        var vocab = new com.example.platform.timeline.api.shotlabels.EditorialVocabulary("scope-roles", 1,
+                List.of(new com.example.platform.timeline.api.shotlabels.EditorialVocabulary.Role("lead", "Lead"),
+                        new com.example.platform.timeline.api.shotlabels.EditorialVocabulary.Role("sound", "Sound")));
+        var definition = new Definition(SCHEMA, ASSEMBLE, "scope-fit", 1, "Scope fit", vocab,
+                new Reel(null, "1/1"), List.of(
+                        new Slot("lead", pick, TimelineSourcePreflight.MediaRequirement.PICTURE_ONLY,
+                                Audio.NO_SOURCE_AUDIO_ROUTE, Length.FIT_TARGET),
+                        new Slot("sound", Pick.EARLIEST_ON_REEL, TimelineSourcePreflight.MediaRequirement.PICTURE_AND_EMBEDDED_AUDIO,
+                                Audio.SOURCE_AUDIO_AT_UNITY, Length.FIT_TARGET)), null, null);
+        return selectFitted(basis(definition), definition, new TimelineTrack("track", "Reel", TrackType.VIDEO, List.of(a, b, c)),
+                Map.of("lead", List.of(bound(b), bound(a)), "sound", List.of(bound(c))), choices, exact("8"),
+                List.of("prefix failure for unselected source"), (bound, shot) ->
+                        shot.clipId().equals("c") && exact(shot.sourceOut()).compareTo(exact("3752/375")) > 0
+                                ? "track / c · audio-stream · Missing source audio [3752/375, 12/1) s." : null);
     }
 
     @Test void foldsSavedRangesIntoSixtySecondSampleWithoutTrimmingRequiredSourceAudio() throws Exception {

@@ -79,3 +79,32 @@ it('forwards checked-on-the-server cut proposals to the shared draft without ope
       template: { id: 'garden-expo-cut-recap', version: 1, digest: 'a'.repeat(64) } }) })])
   expect(screen.queryByRole('button', { name: 'Preview editorial template' })).toBeNull()
 })
+
+it('uses only the server candidate list and keeps a blocked explicit pin visible but unselectable', async () => {
+  const a = { trackId: 'reel', clipId: 'a', sourceIn: '0/1', sourceOut: '2/1' }
+  const b = { trackId: 'reel', clipId: 'b', sourceIn: '1/1', sourceOut: '6/1' }
+  const gap = 'Requested Sound source [6/1, 12/1) s · reel / c · audio:s1 · Missing source audio [3752/375, 12/1) s.'
+  const role = { id: 'Lead', candidates: [b], selected: b }
+  const plan = vi.spyOn(planner, 'planEditorialTemplate')
+    .mockImplementationOnce(async (_pin, input) => ({ ...result(input, '8/1'), roles: [role] }))
+    .mockImplementationOnce(async (_pin, input) => ({ ...result(input, '8/1'),
+      roles: [{ ...role, selected: a }], exclusions: [gap], issues: [gap], operations: [] }))
+    .mockImplementationOnce(async (_pin, input) => ({ ...result(input, '8/1'), roles: [role] }))
+  mount()
+  fireEvent.click(screen.getByRole('button', { name: 'Plan editorial template' }))
+  const first = await screen.findByRole('combobox', { name: 'Choose Lead shot' }) as HTMLSelectElement
+  const available = (select: HTMLSelectElement) => Array.from(select.options).filter(option => !option.disabled).map(option => option.text)
+  expect(available(first)).toEqual(['reel / b · [1/1, 6/1) s'])
+  expect(first.selectedOptions[0].text).toContain('reel / b')
+  expect(screen.queryByRole('list', { name: 'Excluded sources' })).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Plan editorial template' }))
+  await screen.findByRole('list', { name: 'Excluded sources' })
+  const blocked = screen.getByRole('combobox', { name: 'Choose Lead shot' }) as HTMLSelectElement
+  expect(blocked.selectedOptions[0].text).toBe('reel / a · Unavailable in this plan')
+  expect(blocked.selectedOptions[0].disabled).toBe(true)
+  expect(available(blocked)).toEqual(['reel / b · [1/1, 6/1) s'])
+  expect((screen.getByRole('button', { name: 'Stage template operations' }) as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.change(blocked, { target: { value: Array.from(blocked.options).find(option => !option.disabled)!.value } })
+  await waitFor(() => expect(plan.mock.calls[2][1].choices).toEqual({ Lead: { trackId: 'reel', clipId: 'b' } }))
+})

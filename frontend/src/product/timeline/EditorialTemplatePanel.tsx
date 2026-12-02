@@ -157,18 +157,23 @@ export function EditorialTemplatePanel({ pin, timeline, onStageCuts, ...edit }: 
       <p>Template {result.basis.templateId} · version {result.basis.templateVersion}
         {result.basis.savedLabelVersion !== null && ' · Saved label-set version ' + result.basis.savedLabelVersion}</p>
       {result.duration !== null && <p aria-label="Template duration">Planned {result.duration} s · Shortfall {result.shortfall} s</p>}
-      <ul aria-label="Reviewed role bindings">{result.roles.map(role => <li key={role.id}>
-        <label>Choose {role.id} shot <select aria-label={'Choose ' + role.id + ' shot'} value={role.selected ? timelineClipKey(role.selected.trackId, role.selected.clipId) : ''}
-          disabled={pending || !role.candidates.length} onChange={event => {
-            const next = role.candidates.find(c => timelineClipKey(c.trackId, c.clipId) === event.target.value)
-            if (next) void plan({ ...choices, [role.id]: { trackId: next.trackId, clipId: next.clipId } })
-          }}>
-          <option value="" disabled>Choose an eligible shot</option>
-          {role.candidates.map(c => <option key={timelineClipKey(c.trackId, c.clipId)} value={timelineClipKey(c.trackId, c.clipId)}>
-            {c.trackId} / {c.clipId} · [{c.sourceIn}, {c.sourceOut}) s
-          </option>)}
-        </select></label>
-      </li>)}</ul>
+      <ul aria-label="Reviewed role bindings">{result.roles.map(role => {
+        const selected = role.selected ? timelineClipKey(role.selected.trackId, role.selected.clipId) : ''
+        const unavailable = role.candidates.some(c => timelineClipKey(c.trackId, c.clipId) === selected) ? null : role.selected
+        return <li key={role.id}>
+          <label>Choose {role.id} shot <select aria-label={'Choose ' + role.id + ' shot'} value={selected}
+            disabled={pending || !role.candidates.length} onChange={event => {
+              const next = role.candidates.find(c => timelineClipKey(c.trackId, c.clipId) === event.target.value)
+              if (next) void plan({ ...choices, [role.id]: { trackId: next.trackId, clipId: next.clipId } })
+            }}>
+            <option value="" disabled>Choose an eligible shot</option>
+            {unavailable && <option value={selected} disabled>{unavailable.trackId} / {unavailable.clipId} · Unavailable in this plan</option>}
+            {role.candidates.map(c => <option key={timelineClipKey(c.trackId, c.clipId)} value={timelineClipKey(c.trackId, c.clipId)}>
+              {c.trackId} / {c.clipId} · [{c.sourceIn}, {c.sourceOut}) s
+            </option>)}
+          </select></label>
+        </li>
+      })}</ul>
       {result.issues.map((problem, i) => <p key={i} role="alert">{problem}</p>)}
       {!!result.exclusions.length && <ul aria-label="Excluded sources">{result.exclusions.map((reason, i) => <li key={i}>{reason}</li>)}</ul>}
       <ol aria-label="Template decisions">{descriptions.map((text, i) => <li key={i}>{text}</li>)}</ol>
