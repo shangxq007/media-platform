@@ -1,5 +1,6 @@
 package com.example.platform.bmf;
 
+import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
 
 import com.example.platform.render.domain.renderplan.TimedTextMaterializationRequirement.AnimationRaster;
@@ -363,7 +364,10 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             String[] fx = parts[16].split(";", -1);
             if (fx[fx.length - 1].startsWith("mask=")) {
                 if (!parts[0].equals("V") || fx.length < 11) return false;
-                SourceEdgeMask.parseSamples(fx[fx.length - 1].substring(5));
+                String[] mask = fx[fx.length - 1].substring(5).split("\\|", -1);
+                if (mask.length != 4 || !matchesClock(mask[1], parts[1]) || !matchesClock(mask[2], parts[2])
+                        || !matchesClock(mask[3], fx[7])) return false;
+                SourceEdgeMask.parseSamples(mask[0]);
                 fx = java.util.Arrays.copyOf(fx, fx.length - 1);
             }
             if (fx[fx.length - 1].startsWith("wipe=")) {
@@ -416,6 +420,11 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
         } catch (IllegalArgumentException | ArithmeticException invalid) {
             return false;
         }
+    }
+
+    private static boolean matchesClock(String exact, String decimal) {
+        var time = MediaTime.parse(exact);
+        return time.toString().equals(exact) && BmfCpuRuntimeAdapter.seconds(time).equals(decimal);
     }
 
     private static boolean validWipeTiming(String token, String placedStart, String placedEnd, String[] fx) {

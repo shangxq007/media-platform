@@ -192,6 +192,39 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             graph = bmf.graph()
             print('BMF_GRAPH_START multitrack-composite inputs=' + str(count), flush=True)
 
+            class SourceMask(bmf.Module):
+                def __init__(self, node, options):
+                    (t0, x0), (t1, x1) = [key.split('@') for key in options['keys'].split('~')]
+                    self.start, self.end = Fraction(t0), Fraction(t1)
+                    self.left, self.right = int(x0), int(x1)
+                    self.local_time = Fraction(options['first_local'])
+                    self.frame_interval = 1 / Fraction(options['rate'])
+
+                def retained_columns(self, width):
+                    progress = min(1, max(0, (self.local_time - self.start) / (self.end - self.start)))
+                    edge = self.left + (self.right - self.left) * progress
+                    # Count x such that x + 1/2 < width * edge / 1000000. Exact ties stay outside.
+                    return math.ceil(width * Fraction(edge, 1000000) - Fraction(1, 2))
+
+                def process(self, task):
+                    incoming, outgoing = task.get_inputs()[0], task.get_outputs()[0]
+                    while not incoming.empty():
+                        packet = incoming.get()
+                        if packet.timestamp == bmf.Timestamp.EOF:
+                            outgoing.put(packet)
+                            task.set_timestamp(bmf.Timestamp.DONE)
+                            break
+                        source = packet.get(bmf.VideoFrame)
+                        frame = bmf.VideoFrame(source.frame().clone())
+                        frame.copy_props(source)
+                        rgba = frame.frame().plane(0).numpy()
+                        rgba[:, self.retained_columns(frame.width):, 3] = 0
+                        result = bmf.Packet(frame)
+                        result.timestamp = packet.timestamp
+                        outgoing.put(result)
+                        self.local_time += self.frame_interval
+                    return bmf.ProcessResult.OK
+
             def transformed(video, placement, fx, animated_scale, mask):
                 # kind,start,end,gain,mute,pan,posx,posy,scalex,scaley,rot,cropl,cropr,cropt,cropb,opacity,fx
                 px = round(float(placement[6]) * canvas_width)
@@ -224,10 +257,12 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                                 coefficients.append(out_name + in_name + '=' + str(coefficient))
                         video = ff.ff_filter(video, 'colorchannelmixer', ':'.join(coefficients))
                 if mask:
-                    (t0, x0), (t1, x1) = [key.split('@') for key in mask.split('~')]
-                    edge = '(' + x0 + '+(' + x1 + '-' + x0 + ')*clip((T-(' + t0 + '))/((' + t1 + ')-(' + t0 + ')),0,1))/1000000'
-                    video = ff.ff_filter(video, 'geq', r='r(X,Y)', g='g(X,Y)', b='b(X,Y)',
-                                         a='alpha(X,Y)*lt(X+0.5,W*(' + edge + '))', interpolation='nearest')
+                    keys, start, _, elapsed = mask
+                    first_tick = math.ceil(Fraction(start) * output_rate)
+                    first_local = Fraction(elapsed) + first_tick / output_rate - Fraction(start)
+                    video = bmf.py_module(ff.ff_filter(video, 'format', 'rgba'), 'source_mask',
+                                          {'keys': keys, 'first_local': str(first_local), 'rate': rate},
+                                          entry='__main__:SourceMask')
                 video = ff.ff_filter(video, 'crop', 'w=max(1,round(iw*' + str(cr - cl)
                                      + ')):h=max(1,round(ih*' + str(cb - ct) + ')):x=round(iw*' + str(cl)
                                      + '):y=round(ih*' + str(ct) + '):exact=1')
@@ -492,7 +527,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 clip = ff.ff_filter(clip, 'fps', rate)
                 clip = ff.ff_filter(clip, 'tpad', stop='1', stop_mode='clone')
                 fx = placement[16].split(';')
-                mask = fx.pop()[5:] if fx[-1].startswith('mask=') else None
+                mask = fx.pop()[5:].split('|') if fx[-1].startswith('mask=') else None
                 if mask:
                     # Preserve the sharp alpha boundary against contrasting lower tracks.
                     video_params['crf'] = '16'
@@ -512,9 +547,10 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     px, py = 0, 0
                     visible = frames_visible(first_frame, end_frame)
                 else:
-                    if wipe:
-                        first_frame = math.ceil(Fraction(wipe[0]) * output_rate)
-                        end_frame = math.ceil(Fraction(wipe[1]) * output_rate)
+                    if wipe or mask:
+                        timing = wipe if wipe else mask[1:]
+                        first_frame = math.ceil(Fraction(timing[0]) * output_rate)
+                        end_frame = math.ceil(Fraction(timing[1]) * output_rate)
                         if first_frame >= end_frame:
                             continue
                         clip = ff.ff_filter(clip, 'settb', 'expr=' + str(1 / output_rate))
@@ -729,7 +765,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         + "|" + input.authoredDuration()
                         + "|" + (input.wipeDirection() != null ? input.dissolveDuration() : MediaTime.ZERO)
                         + "|" + input.outgoingWipeDuration() + wipeDirectionSuffix(input) : "")
-                + e.mask().map(m -> ";mask=" + m.samples()).orElse("");
+                + e.mask().map(m -> ";mask=" + m.samples() + "|" + input.start() + "|" + input.end() + "|" + input.elapsed()).orElse("");
     }
 
     private final Path python;

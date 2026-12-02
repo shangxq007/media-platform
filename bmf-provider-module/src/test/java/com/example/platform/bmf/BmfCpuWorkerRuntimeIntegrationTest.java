@@ -18,6 +18,8 @@ import com.example.platform.execution.taskgraph.ExecutableTask;
 import com.example.platform.execution.taskgraph.ExecutableTaskId;
 import com.example.platform.extension.domain.CapabilityRequirement;
 import com.example.platform.render.domain.renderplan.RenderRaster;
+import com.example.platform.render.domain.renderplan.VideoEffectSpec;
+import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
 import com.example.platform.sandbox.BubblewrapSandboxCapabilityDetector;
 import com.example.platform.sandbox.SandboxCancellation;
 import com.example.platform.shared.digest.ContentDigest;
@@ -275,11 +277,41 @@ class BmfCpuWorkerRuntimeIntegrationTest {
         assertThat(widthsAtCut(later)).containsExactly(160, 160, 240);
     }
 
+    @Test
+    void magnifiedMaskExcludesTheCenterAtEqualityAndUsesExactRangeElapsed() throws Exception {
+        Path runtime = configuredRuntime();
+        Path source = temp.resolve("wide.mkv");
+        runFfmpeg(List.of("-f", "lavfi", "-i", "color=white:s=800x240:r=24:d=3", "-c:v", "ffv1", source.toString()),
+                temp.resolve("wide-source.log"));
+        assertMaskFrames(runtime, source, "decreasing", 503126, 503124, MediaTime.ZERO, List.of(170, 160, 160));
+        assertMaskFrames(runtime, source, "increasing", 503124, 503126, MediaTime.ZERO, List.of(160, 160, 170));
+        // This crop offset rounds to zero on the nine-decimal FFmpeg placement clock.
+        assertMaskFrames(runtime, source, "past-center", 503124, 503126,
+                MediaTime.parse("1/10000000000000000"), List.of(160, 170, 170));
+    }
+
+    private void assertMaskFrames(Path runtime, Path source, String tag, int first, int last, MediaTime elapsed,
+                                  List<Integer> expected) throws Exception {
+        var mask = new SourceEdgeMask(MediaTime.parse("23/24"), first, MediaTime.parse("25/24"), last);
+        var transform = new BmfCpuTranscodePlan.VideoPlacement(0, 0, 1, 1, 0, .4825, .5225, 0, 1, 1);
+        var effect = new VideoEffectSpec(0, 1, 1, false, 0, 0, true, Optional.of(mask));
+        var input = new BmfCpuTranscodePlan.TimedInput(INPUT_ID, MediaTime.ZERO, MediaTime.parse("3/1"),
+                0, false, 1, false, 0, transform, effect, elapsed, MediaTime.parse("4/1"), MediaTime.ZERO);
+        var widths = widthsAtCut(renderVideo(runtime, source, tag, input), 128);
+        for (int i = 0; i < expected.size(); i++) {
+            assertThat(widths.get(i)).as("%s frame %d", tag, 23 + i).isBetween(expected.get(i) - 2, expected.get(i) + 2);
+        }
+    }
+
     private static List<Integer> widthsAtCut(byte[] frames) {
+        return widthsAtCut(frames, 205);
+    }
+
+    private static List<Integer> widthsAtCut(byte[] frames, int threshold) {
         return java.util.stream.IntStream.rangeClosed(23, 25).map(frame -> {
             int offset = frame * 320 * 240 + 20 * 320;
             int right = 0;
-            while (right < 320 && Byte.toUnsignedInt(frames[offset + right]) >= 205) right++;
+            while (right < 320 && Byte.toUnsignedInt(frames[offset + right]) >= threshold) right++;
             return right;
         }).boxed().toList();
     }
@@ -294,13 +326,6 @@ class BmfCpuWorkerRuntimeIntegrationTest {
     }
 
     private byte[] renderScale(Path runtime, Path source, String tag, double axes, String samples) throws Exception {
-        Path python = runtime.resolve("host-bundle/usr/bin/python3.9");
-        var launcher = BubblewrapSandboxCapabilityDetector.detect().launcher().orElseThrow();
-        var workspace = BmfSandboxWorkspace.under(temp.resolve(tag + "-workspace"));
-        var resolver = new BmfSandboxExecutionPolicyResolver(python, runtime, workspace,
-                Duration.ofSeconds(45), 2_000_000, launcher.capabilities());
-        var executor = new SandboxRuntimeCommandExecutor(launcher, resolver, SandboxCancellation.never(),
-                workspace.outputStagingRoot());
         var duration = MediaTime.parse("3/1");
         var transform = new BmfCpuTranscodePlan.VideoPlacement(0, 0, axes, axes, 0, 0, 1, 0, 1, 1);
         var ramp = Optional.ofNullable(samples)
@@ -308,8 +333,19 @@ class BmfCpuWorkerRuntimeIntegrationTest {
         var input = new BmfCpuTranscodePlan.TimedInput(INPUT_ID, MediaTime.ZERO, duration, 0, false, 1,
                 false, 0, transform, com.example.platform.render.domain.renderplan.VideoEffectSpec.IDENTITY,
                 MediaTime.ZERO, duration, MediaTime.ZERO, Optional.empty(), Optional.empty(), ramp);
+        return renderVideo(runtime, source, tag, input);
+    }
+
+    private byte[] renderVideo(Path runtime, Path source, String tag, BmfCpuTranscodePlan.TimedInput input) throws Exception {
+        Path python = runtime.resolve("host-bundle/usr/bin/python3.9");
+        var launcher = BubblewrapSandboxCapabilityDetector.detect().launcher().orElseThrow();
+        var workspace = BmfSandboxWorkspace.under(temp.resolve(tag + "-workspace"));
+        var resolver = new BmfSandboxExecutionPolicyResolver(python, runtime, workspace,
+                Duration.ofSeconds(45), 2_000_000, launcher.capabilities());
+        var executor = new SandboxRuntimeCommandExecutor(launcher, resolver, SandboxCancellation.never(),
+                workspace.outputStagingRoot());
         var plan = new BmfCpuTranscodePlan(TASK_ID, BmfCpuProvider.BINDING, BmfOperation.MULTITRACK_COMPOSITE,
-                INPUT_ID, OUTPUT_ID, Optional.empty(), List.of(input), Optional.of(duration),
+                INPUT_ID, OUTPUT_ID, Optional.empty(), List.of(input), Optional.of(MediaTime.parse("3/1")),
                 Optional.of(FrameRate.of(24, 1)), new RenderRaster(320, 240), List.of());
         Path encoded = temp.resolve(tag + ".mp4");
         try (var output = executor.execute(new BmfCpuRuntimeAdapter(python).adapt(plan, context(tag)),

@@ -40,6 +40,7 @@ def wrapper(name):
 
 
 bmf = types.ModuleType('bmf')
+bmf.Module = object
 builder = types.ModuleType('bmf.builder')
 filters = types.ModuleType('bmf.builder.ff_filter')
 filters.ff_filter = record
