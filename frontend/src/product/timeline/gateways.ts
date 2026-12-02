@@ -90,6 +90,8 @@ export interface RevisionEditReceipt {
     readonly index: number
     readonly definitionId: string
     readonly version: string
+    readonly renditionChange?: { placementId: string; pins: Extract<SemanticBatch['operations'][number],
+      { definitionId: 'timeline.clip.shot-rendition.replace' }>['parameters'] }
     readonly proposalBasis?: Readonly<NonNullable<SemanticBatch['proposalBasis']>[number]>
   }[]
 }
@@ -175,6 +177,11 @@ export interface OperationGateway {
 }
 
 export interface AssetSourcePin {
+  readonly shotRendition?: { readonly shotVersion: string; readonly pass: 'PREVIS' | 'FINAL'; readonly intent: {
+    readonly format: 'camera-shot.v1'; readonly shotId: string; readonly duration: string
+    readonly startMm: { x: number; y: number; z: number }; readonly endMm: { x: number; y: number; z: number }
+    readonly horizontalFovMillidegrees: number
+  } }
   readonly mediaAssetId: MediaAssetId
   readonly mediaStreamId: MediaStreamId
   readonly artifactId: ArtifactId

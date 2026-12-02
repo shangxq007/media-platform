@@ -56,6 +56,9 @@ const EditReceiptSchema = z.object({
   baseRevisionId: IdSchema, finalCandidateHash: TimelineDigestSchema,
   steps: z.array(z.object({
     index: z.number().int().nonnegative(), definitionId: z.string().min(1), version: z.string().min(1),
+    renditionChange: z.object({ placementId: IdSchema, pins: z.object({ shotVersion: BatchDigest,
+      fromArtifactId: FrameSourceId, fromContentDigest: BatchDigest, fromStreamId: FrameSourceId,
+      artifactId: FrameSourceId, contentDigest: BatchDigest, mediaStreamId: FrameSourceId }) }).optional(),
     proposalBasis: z.object({ stepIndex: z.number().int().nonnegative(),
       source: z.enum(['GENERATED', 'TEMPLATE', 'IMPORTED_PACKET', 'DETECTED_SPLIT']),
       labelOrigin: z.enum(['SAVED', 'DRAFT', 'IMPORTED', 'EXPLICIT', 'UNKNOWN', 'NOT_APPLICABLE']),
@@ -64,8 +67,9 @@ const EditReceiptSchema = z.object({
       framePair: ReviewedFramePair.optional().catch(undefined),
     }).optional(),
   })).min(1).max(200),
-}).refine(trace => trace.steps.some(step => step.proposalBasis !== undefined)
-  && trace.steps.every((step, index) => step.index === index && (!step.proposalBasis || step.proposalBasis.stepIndex === index)))
+}).refine(trace => trace.steps.some(step => step.proposalBasis !== undefined || step.renditionChange !== undefined)
+  && trace.steps.every((step, index) => step.index === index
+    && (!step.renditionChange || step.definitionId === 'timeline.clip.shot-rendition.replace') && (!step.proposalBasis || step.proposalBasis.stepIndex === index)))
 
 const DetailSchema = z.object({ revision: RevisionSchema, changeSummary: SummarySchema, patchOpCount: z.number().int(),
   operationProvenance: z.unknown().optional() })

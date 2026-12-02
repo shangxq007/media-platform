@@ -4,7 +4,12 @@ import { gatewayFailure, responseValidationFailure } from './gateway-error'
 import { versionlessApi } from './versionless-api'
 import { z } from 'zod'
 
+const CameraPosition = z.object({ x: z.number().int(), y: z.number().int(), z: z.number().int() })
 const Source = z.object({
+  shotRendition: z.object({ shotVersion: z.string().regex(/^[0-9a-f]{64}$/), pass: z.enum(['PREVIS', 'FINAL']),
+    intent: z.object({ format: z.literal('camera-shot.v1'), shotId: z.string().min(1), duration: z.string().min(1),
+      startMm: CameraPosition, endMm: CameraPosition, horizontalFovMillidegrees: z.number().int().positive() }),
+  }).optional(),
   artifactId: z.string().min(1).max(64),
   mediaAssetId: z.string().min(1).max(64),
   name: z.string().min(1).max(256),
@@ -20,6 +25,7 @@ function pin(value: z.infer<typeof Source>): AssetSourcePin {
   return {
     artifactId: artifactId(value.artifactId), mediaAssetId: mediaAssetId(value.mediaAssetId),
     name: value.name, contentDigest: sourceContentDigest(value.contentDigest),
+    ...(value.shotRendition ? { shotRendition: value.shotRendition } : {}),
     byteLength: value.byteLength, duration: exactMediaTime(value.duration),
     streams: value.streams.map(stream => ({ streamId: mediaStreamId(stream.streamId), kind: stream.kind,
       duration: exactMediaTime(stream.duration), ...(stream.stillImage && stream.stillImageAspect ? { stillImageAspect: stream.stillImageAspect } : {}) })),
@@ -33,6 +39,16 @@ function path(tenantId: string, projectId: string) {
 
 function contentPath(tenantId: string, projectId: string, artifactId: string) {
   return `/tenants/${encodeURIComponent(tenantId)}/projects/${encodeURIComponent(projectId)}/source-artifacts/${encodeURIComponent(artifactId)}/content`
+}
+
+export async function listShotRenditions(tenant: string, project: string, artifact: string, digest: string, signal: AbortSignal) {
+  try {
+    const response = await versionlessApi.get(path(tenant, project) + '/' + encodeURIComponent(artifact) + '/shot-renditions',
+      { params: { contentDigest: digest }, signal })
+    const parsed = Source.array().safeParse(response.data)
+    if (!parsed.success) return responseValidationFailure('Shot rendition response did not contain valid source pins.')
+    return { ok: true as const, value: parsed.data.map(pin) }
+  } catch (error) { return gatewayFailure(error) }
 }
 
 export const assetGateway: AssetGateway = {

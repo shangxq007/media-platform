@@ -4,6 +4,7 @@ import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import com.example.platform.artifact.app.ArtifactSourceCatalog;
 import com.example.platform.artifact.contract.ArtifactScope;
 import com.example.platform.artifact.contract.ArtifactSourceFacts;
+import com.example.platform.artifact.contract.ShotRendition;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.shared.time.MediaTime;
@@ -126,37 +127,69 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
     }
 
     @Override
-    public void recordDisplayName(String tenant, String project, ArtifactId id, ContentDigest digest, String name) {
+    public void recordUpload(String tenant, String project, ArtifactId id, ContentDigest digest, String name, ShotRendition rendition) {
         TenantGuard.assertSameTenant(tenant);
         if (name == null || name.isBlank() || name.length() > 256 || name.chars().anyMatch(Character::isISOControl)) {
             throw new IllegalArgumentException("bounded source display name required");
         }
+        var metadata = JSON.createObjectNode().put("name", name);
+        if (rendition != null) metadata.set("shotRendition", JSON.valueToTree(rendition));
+        String value = metadata.toString();
         int changed = dsl.execute("""
                 update artifacts.artifact set audit_provenance=jsonb_set(audit_provenance,'{sourceUploadV1}',
-                    jsonb_build_object('name',cast(? as text)),true)
+                    cast(? as jsonb),true)
                 where tenant_id=? and project_id=? and id=? and content_digest=? and artifact_kind='SOURCE_MEDIA'
                   and (audit_provenance->'sourceUploadV1' is null
-                       or audit_provenance->'sourceUploadV1'->>'name'=?)
-                """, name, tenant, project, id.value(), digest.canonicalValue(), name);
-        if (changed != 1) throw new IllegalStateException("source display metadata conflict or scoped Artifact unavailable");
+                       or audit_provenance->'sourceUploadV1'=cast(? as jsonb))
+                """, value, tenant, project, id.value(), digest.canonicalValue(), value);
+        if (changed != 1) throw new IllegalArgumentException("Source upload metadata differs from the registered artifact");
+    }
+
+    private static ShotRendition readRendition(String json) {
+        if (json == null) return null;
+        try { return JSON.readValue(json, ShotRendition.class); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
+            throw new IllegalStateException("Invalid stored shot rendition", invalid);
+        }
+    }
+
+    @Override
+    public Optional<ShotRendition> shotRendition(String tenant, String project, ArtifactId id, ContentDigest digest) {
+        TenantGuard.assertSameTenant(tenant);
+        var row = dsl.fetchOne("""
+                select (audit_provenance->'sourceUploadV1'->'shotRendition')::text from artifacts.artifact
+                where tenant_id=? and project_id=? and id=? and content_digest=? and state='AVAILABLE'
+                """, tenant, project, id.value(), digest.canonicalValue());
+        return row == null ? Optional.empty() : Optional.ofNullable(readRendition(row.get(0, String.class)));
     }
 
     @Override
     public List<SourceEntry> list(String tenant, String project, int limit) {
         TenantGuard.assertSameTenant(tenant);
-        int bounded = Math.max(1, Math.min(limit, 200));
+        return listSources(tenant, project, Math.max(1, Math.min(limit, 200)), null, null);
+    }
+
+    @Override
+    public List<SourceEntry> renditions(String tenant, String project, ArtifactId current, String shotVersion) {
+        TenantGuard.assertSameTenant(tenant);
+        return listSources(tenant, project, 200, shotVersion, current.value());
+    }
+
+    private List<SourceEntry> listSources(String tenant, String project, int bounded, String version, String current) {
         return dsl.fetch("""
                 select id,content_digest,byte_length,
                        coalesce(audit_provenance->'sourceUploadV1'->>'name',id) as display_name,
+                       (audit_provenance->'sourceUploadV1'->'shotRendition')::text as shot,
                        (audit_provenance->'sourceProbeV1')::text as source_facts
                 from artifacts.artifact where tenant_id=? and project_id=? and artifact_kind='SOURCE_MEDIA'
                   and state='AVAILABLE' and jsonb_exists(audit_provenance,'sourceProbeV1')
-                order by created_at desc,id asc limit ?
-                """, tenant, project, bounded).map(row -> new SourceEntry(
+                and (cast(? as text) is null or audit_provenance->'sourceUploadV1'->'shotRendition'->>'shotVersion'=?)
+                order by (id=?) desc,created_at desc,id asc limit ?
+                """, tenant, project, version, version, current, bounded).map(row -> new SourceEntry(
                 new ArtifactId(row.get("id", String.class)),
                 ContentDigest.sha256(row.get("content_digest", String.class)),
                 row.get("byte_length", Long.class), row.get("display_name", String.class),
-                decode(row.get("source_facts", String.class))));
+                decode(row.get("source_facts", String.class)), readRendition(row.get("shot", String.class))));
     }
 
     private static String encode(ArtifactSourceFacts facts, boolean includeDisplayAspect, boolean includeCounts,

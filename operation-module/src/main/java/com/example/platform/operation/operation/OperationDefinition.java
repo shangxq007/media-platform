@@ -266,6 +266,9 @@ public record OperationDefinition(
         public static final OperationDefinition SLIDE_CLIP = new OperationDefinition(
                 OperationDefinitionId.of("timeline.clip.slide"), OperationDefinitionVersion.of(1, 0),
                 Lifecycle.ACTIVE, TargetKind.TIMELINE, 1, 1, OperationParameters.SlideParameters.class);
+        public static final OperationDefinition REPLACE_SHOT_RENDITION = new OperationDefinition(
+                OperationDefinitionId.of("timeline.clip.shot-rendition.replace"), OperationDefinitionVersion.of(1, 0),
+                Lifecycle.ACTIVE, TargetKind.CLIP_SCOPE, 1, 1, OperationParameters.ReplaceShotRenditionParameters.class);
         public static final OperationDefinition REPLACE_VOICEOVER = new OperationDefinition(
                 OperationDefinitionId.of("timeline.clip.voiceover.replace"), OperationDefinitionVersion.of(1, 0),
                 Lifecycle.ACTIVE, TargetKind.CLIP_SCOPE, 1, 1, OperationParameters.ReplaceVoiceoverParameters.class);
@@ -289,7 +292,7 @@ public record OperationDefinition(
         public static final java.util.List<OperationDefinition> ALL =
                 java.util.stream.Stream.concat(V2.ALL.stream(),
                         java.util.stream.Stream.of(INITIALIZE_TIMELINE, IMPORT_TIMELINE, RESTORE_REVISION,
-                                SPLIT_CLIP, PASTE_CLIPS, SLIDE_CLIP, SLIP_CLIP, REPLACE_VOICEOVER, ROLL_CUT, RIPPLE_INSERT, RIPPLE_DELETE, ADD_TRACK, RELOCATE_CLIP, SET_COMPOSITION_ASPECT, SET_OPACITY_KEYS, SET_POSITION_KEYS, SET_SCALE_KEYS, SET_GAIN_KEYS, SET_AUDIO_FADES, SET_SUBTITLE_CUE, REMOVE_SUBTITLE_CUE, SET_VIDEO_TRANSFORM,
+                                SPLIT_CLIP, PASTE_CLIPS, SLIDE_CLIP, SLIP_CLIP, REPLACE_VOICEOVER, REPLACE_SHOT_RENDITION, ROLL_CUT, RIPPLE_INSERT, RIPPLE_DELETE, ADD_TRACK, RELOCATE_CLIP, SET_COMPOSITION_ASPECT, SET_OPACITY_KEYS, SET_POSITION_KEYS, SET_SCALE_KEYS, SET_GAIN_KEYS, SET_AUDIO_FADES, SET_SUBTITLE_CUE, REMOVE_SUBTITLE_CUE, SET_VIDEO_TRANSFORM,
                                 SET_VIDEO_EFFECT, REMOVE_VIDEO_EFFECT, CREATE_CROSS_DISSOLVE,
                                 UPDATE_CROSS_DISSOLVE, DELETE_CROSS_DISSOLVE, CREATE_WIPE, UPDATE_WIPE, DELETE_WIPE,
                                 CREATE_HORIZONTAL_WIPE, UPDATE_HORIZONTAL_WIPE, DELETE_HORIZONTAL_WIPE,

@@ -73,6 +73,7 @@ public final class OperationPlanner {
         TimelineDocument candidate = switch (instance.definitionId().value()) {
             case "timeline.track.add" -> planAddTrack(instance, base, changes);
             case "timeline.clip.slide" -> planSlide(instance, base, changes);
+            case "timeline.clip.shot-rendition.replace" -> planShotReplacement(instance, base, changes);
             case "timeline.clip.voiceover.replace" -> planVoiceoverReplacement(instance, base, changes);
             case "timeline.clip.slip" -> planSlip(instance, base, changes);
             case "timeline.clip.roll" -> planRollCut(instance, base, changes);
@@ -966,6 +967,27 @@ public final class OperationPlanner {
                     "Slide requires exactly one matching touching " + (left ? "left" : "right") + " neighbor on this track");
         }
         return neighbors.getFirst();
+    }
+
+    private TimelineDocument planShotReplacement(OperationInstance instance, TimelineDocument base, List<PlannedChange> changes) {
+        var id = scopeOf(instance).getFirst();
+        var clip = clipOf(base, id);
+        var p = (OperationParameters.ReplaceShotRenditionParameters) instance.parameters();
+        if (!p.fromArtifactId().equals(clip.getArtifactId()) || !p.fromContentDigest().equals(clip.getContentDigest())
+                || !p.fromStreamId().equals(clip.getMediaStreamId()) || !"MEDIA_STREAM".equals(clip.getSourceKind())
+                || base.getTracks().stream().noneMatch(track -> track.type() == com.example.platform.timeline.canonical.TrackType.VIDEO
+                        && track.clips().contains(clip))) {
+            throw new PlanException(PlanErrorCode.INVALID_PLAN, "Placement does not contain the reviewed picture");
+        }
+        if (base.getAudioMix().routes().stream().anyMatch(route -> id.value().equals(route.input().clipId()))) {
+            throw new PlanException(PlanErrorCode.INVALID_PLAN, "Picture replacement requires independently routed sound");
+        }
+        if (p.fromArtifactId().equals(p.artifactId())) return base;
+        var updated = new TimelineClip(id.value(), p.artifactId(), p.mediaStreamId(), p.artifactId(), p.contentDigest(),
+                clip.getStartTime(), clip.getEndTime(), clip.getTrimStart(), clip.getTrimEnd(), clip.getSourceKind(),
+                clip.getTemporalMapping(), clip.getEffects(), clip.getTransform());
+        changes.add(new PlannedChange.ClipReplaced(id, updated));
+        return replaceClip(base, id, updated);
     }
 
     private TimelineDocument planVoiceoverReplacement(OperationInstance instance, TimelineDocument base,

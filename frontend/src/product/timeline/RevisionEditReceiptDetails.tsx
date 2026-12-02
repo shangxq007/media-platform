@@ -18,8 +18,14 @@ export function RevisionEditReceiptDetails({ revisionId, receipt }: { revisionId
     <PropertyRow label="Revision before the edit"><code>{receipt.baseRevisionId}</code></PropertyRow>
     <details><summary>Preview digest</summary><code>{receipt.batchDigest}</code></details>
     <h5>Operations in order</h5>
-    <ol>{receipt.steps.map(({ index, definitionId, version, proposalBasis: basis }) => <li key={index}>
+    <ol>{receipt.steps.map(({ index, definitionId, version, renditionChange, proposalBasis: basis }) => <li key={index}>
       <code>{definitionId}</code> · v{version}
+      {renditionChange && <div>
+        <PropertyRow label="Placement"><code>{renditionChange.placementId}</code></PropertyRow>
+        <PropertyRow label="Shot version"><code>{renditionChange.pins.shotVersion}</code></PropertyRow>
+        <PropertyRow label="Previous picture"><code>{renditionChange.pins.fromArtifactId} · {renditionChange.pins.fromStreamId} · {renditionChange.pins.fromContentDigest}</code></PropertyRow>
+        <PropertyRow label="Accepted picture"><code>{renditionChange.pins.artifactId} · {renditionChange.pins.mediaStreamId} · {renditionChange.pins.contentDigest}</code></PropertyRow>
+      </div>}
       {basis && <div>
         <h6>Recorded proposal basis</h6>
         <PropertyRow label="Origin"><span>{basis.source} · {basis.labelOrigin}</span></PropertyRow>

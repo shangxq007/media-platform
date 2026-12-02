@@ -2251,6 +2251,77 @@
           "additionalProperties" : false,
           "properties" : {
             "definitionId" : {
+              "enum" : [ "timeline.clip.shot-rendition.replace" ],
+              "type" : "string"
+            },
+            "parameters" : {
+              "additionalProperties" : false,
+              "properties" : {
+                "artifactId" : {
+                  "type" : "string"
+                },
+                "contentDigest" : {
+                  "type" : "string"
+                },
+                "fromArtifactId" : {
+                  "type" : "string"
+                },
+                "fromContentDigest" : {
+                  "type" : "string"
+                },
+                "fromStreamId" : {
+                  "type" : "string"
+                },
+                "mediaStreamId" : {
+                  "type" : "string"
+                },
+                "shotVersion" : {
+                  "type" : "string"
+                }
+              },
+              "required" : [ "artifactId", "contentDigest", "fromArtifactId", "fromContentDigest", "fromStreamId", "mediaStreamId", "shotVersion" ],
+              "type" : "object"
+            },
+            "target" : {
+              "oneOf" : [ {
+                "additionalProperties" : false,
+                "properties" : {
+                  "clipId" : {
+                    "minLength" : 1,
+                    "type" : "string"
+                  }
+                },
+                "required" : [ "clipId" ],
+                "type" : "object"
+              }, {
+                "additionalProperties" : false,
+                "properties" : {
+                  "clipIds" : {
+                    "items" : {
+                      "minLength" : 1,
+                      "type" : "string"
+                    },
+                    "maxItems" : 1,
+                    "minItems" : 1,
+                    "type" : "array",
+                    "uniqueItems" : true
+                  }
+                },
+                "required" : [ "clipIds" ],
+                "type" : "object"
+              } ]
+            },
+            "version" : {
+              "enum" : [ "1.0" ],
+              "type" : "string"
+            }
+          },
+          "required" : [ "definitionId", "parameters", "target" ],
+          "type" : "object"
+        }, {
+          "additionalProperties" : false,
+          "properties" : {
+            "definitionId" : {
               "enum" : [ "timeline.clip.roll" ],
               "type" : "string"
             },
@@ -2577,10 +2648,10 @@
                   "items" : {
                     "additionalProperties" : false,
                     "properties" : {
-                  "easing" : {
-                    "enum" : [ "LINEAR", "SMOOTHSTEP" ],
-                    "type" : "string"
-                  },
+                      "easing" : {
+                        "enum" : [ "LINEAR", "SMOOTHSTEP" ],
+                        "type" : "string"
+                      },
                       "time" : {
                         "pattern" : "^[0-9]+/[1-9][0-9]*$",
                         "type" : "string"
@@ -2660,10 +2731,10 @@
                   "items" : {
                     "additionalProperties" : false,
                     "properties" : {
-                  "easing" : {
-                    "enum" : [ "LINEAR", "SMOOTHSTEP" ],
-                    "type" : "string"
-                  },
+                      "easing" : {
+                        "enum" : [ "LINEAR", "SMOOTHSTEP" ],
+                        "type" : "string"
+                      },
                       "multiplierMicros" : {
                         "maximum" : 10000000000000,
                         "minimum" : 1,
@@ -4410,9 +4481,7 @@
                 "type" : "string"
               },
               "format" : {
-                "enum" : [
-                  "cut-frame-pair.v1"
-                ],
+                "enum" : [ "cut-frame-pair.v1" ],
                 "type" : "string"
               },
               "playbackOrigin" : {
@@ -4436,30 +4505,11 @@
                 "type" : "string"
               }
             },
-            "required" : [
-              "afterPts",
-              "artifactId",
-              "beforePts",
-              "boundaryPts",
-              "contentDigest",
-              "format",
-              "playbackOrigin",
-              "sourceEnd",
-              "sourceStart",
-              "streamId",
-              "timeBase"
-            ],
+            "required" : [ "afterPts", "artifactId", "beforePts", "boundaryPts", "contentDigest", "format", "playbackOrigin", "sourceEnd", "sourceStart", "streamId", "timeBase" ],
             "type" : "object"
           },
           "labelOrigin" : {
-            "enum" : [
-              "SAVED",
-              "DRAFT",
-              "IMPORTED",
-              "EXPLICIT",
-              "UNKNOWN",
-              "NOT_APPLICABLE"
-            ],
+            "enum" : [ "SAVED", "DRAFT", "IMPORTED", "EXPLICIT", "UNKNOWN", "NOT_APPLICABLE" ],
             "type" : "string"
           },
           "observationDigest" : {
@@ -4483,11 +4533,7 @@
                 "type" : "integer"
               }
             },
-            "required" : [
-              "digest",
-              "id",
-              "version"
-            ],
+            "required" : [ "digest", "id", "version" ],
             "type" : "object"
           },
           "savedLabelVersion" : {
@@ -4496,12 +4542,7 @@
             "type" : "integer"
           },
           "source" : {
-            "enum" : [
-              "GENERATED",
-              "TEMPLATE",
-              "IMPORTED_PACKET",
-              "DETECTED_SPLIT"
-            ],
+            "enum" : [ "GENERATED", "TEMPLATE", "IMPORTED_PACKET", "DETECTED_SPLIT" ],
             "type" : "string"
           },
           "stepIndex" : {
@@ -4526,19 +4567,11 @@
                 "type" : "integer"
               }
             },
-            "required" : [
-              "digest",
-              "id",
-              "version"
-            ],
+            "required" : [ "digest", "id", "version" ],
             "type" : "object"
           }
         },
-        "required" : [
-          "labelOrigin",
-          "source",
-          "stepIndex"
-        ],
+        "required" : [ "labelOrigin", "source", "stepIndex" ],
         "type" : "object"
       },
       "maxItems" : 200,

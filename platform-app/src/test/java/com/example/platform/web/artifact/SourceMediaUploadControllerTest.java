@@ -68,7 +68,7 @@ class SourceMediaUploadControllerTest {
         byte[] media = new byte[]{0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0};
         assertThrows(ResponseStatusException.class, () -> controller.upload(
                 "tenant-a", "project-a", "upload-1",
-                new MockMultipartFile("file", "source.mp4", "video/mp4", media)));
+                new MockMultipartFile("file", "source.mp4", "video/mp4", media), null));
         verifyNoInteractions(quota, storage, artifacts);
     }
 
@@ -123,13 +123,13 @@ class SourceMediaUploadControllerTest {
                 commercial, quota, new QuotaPolicyService(), storage, artifacts, sourceFacts, sourceCatalog, transactions());
         byte[] media = new byte[]{0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0};
         var result = controller.upload("tenant-a", "project-a", "upload-1",
-                new MockMultipartFile("file", "source.mp4", "video/mp4", media));
+                new MockMultipartFile("file", "source.mp4", "video/mp4", media), null);
         assertEquals("artifact-1", result.artifactId());
         assertEquals("artifact-1", result.mediaAssetId());
         assertEquals("source.mp4", result.name());
         assertEquals("a".repeat(64), result.contentDigest());
-        verify(sourceCatalog).recordDisplayName(eq("tenant-a"), eq("project-a"), eq(new ArtifactId("artifact-1")),
-                eq(ContentDigest.sha256("a".repeat(64))), eq("source.mp4"));
+        verify(sourceCatalog).recordUpload(eq("tenant-a"), eq("project-a"), eq(new ArtifactId("artifact-1")),
+                eq(ContentDigest.sha256("a".repeat(64))), eq("source.mp4"), org.mockito.ArgumentMatchers.isNull());
         var captured = ArgumentCaptor.forClass(ArtifactUploadAdmission.class);
         verify(artifacts).admitPrepared(any(), captured.capture());
         assertEquals("project-a", captured.getValue().scope().projectId());
@@ -150,7 +150,7 @@ class SourceMediaUploadControllerTest {
                         com.example.platform.shared.time.MediaTime.ofMillis(1000))));
         when(sourceCatalog.list("tenant-a", "project-a", 25)).thenReturn(java.util.List.of(
                 new ArtifactSourceCatalog.SourceEntry(new ArtifactId("artifact-1"),
-                        ContentDigest.sha256("a".repeat(64)), 100L, "source.mp4", facts)));
+                        ContentDigest.sha256("a".repeat(64)), 100L, "source.mp4", facts, null)));
         var rows = controller.list("tenant-a", "project-a", 25);
         verify(authorization).requireRead("tenant-a", "project-a");
         assertEquals(1, rows.size());
@@ -177,7 +177,7 @@ class SourceMediaUploadControllerTest {
         var invalid = new MockMultipartFile("file", "invalid\nname.mp4", "video/mp4", new byte[]{1});
 
         assertThrows(ResponseStatusException.class,
-                () -> controller.upload("tenant-a", "project-a", "upload-1", invalid));
+                () -> controller.upload("tenant-a", "project-a", "upload-1", invalid, null));
         verifyNoInteractions(quota, storage, artifacts);
     }
 }

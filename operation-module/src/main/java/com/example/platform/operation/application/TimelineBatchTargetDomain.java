@@ -255,6 +255,42 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                         "Edit one audio crossfade per confirmation");
             }
         }
+        if (instance.parameters() instanceof OperationParameters.ReplaceShotRenditionParameters shot) {
+            if (!(operation.target() instanceof com.example.platform.operation.operation.OperationTargetRequest.ClipSelectionTargetRequest selection)
+                    || !(selection.selectionSpec() instanceof com.example.platform.timeline.semantics.selection.SelectionSpec.ExplicitObjectSelection clips)
+                    || clips.clipIds().size() != 1 || selection.expansionPolicy() != com.example.platform.timeline.semantics.selection.SelectionSpec.ExpansionPolicy.EXACT) {
+                throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Select one exact shot placement");
+            }
+            var id = clips.clipIds().getFirst();
+            var clip = currentCandidate.getTracks().stream().flatMap(track -> track.clips().stream())
+                    .filter(c -> c.getClipId().equals(id)).findFirst().orElseThrow(() ->
+                            new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Shot placement is unavailable"));
+            var tenant = batch.target().tenantId();
+            var from = new com.example.platform.shared.identity.ArtifactId(shot.fromArtifactId());
+            var to = new com.example.platform.shared.identity.ArtifactId(shot.artifactId());
+            var fromDigest = com.example.platform.shared.digest.ContentDigest.sha256(shot.fromContentDigest());
+            var toDigest = com.example.platform.shared.digest.ContentDigest.sha256(shot.contentDigest());
+            var rendition = sourceFacts.shotRendition(tenant, projectId, to, toDigest);
+            if (rendition.isEmpty() || !rendition.get().shotVersion().equals(shot.shotVersion())
+                    || sourceFacts.shotRendition(tenant, projectId, from, fromDigest)
+                            .filter(r -> r.shotVersion().equals(shot.shotVersion())).isEmpty()) {
+                throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Both artifacts must belong to the pinned shot version");
+            }
+            var end = clip.getTrimEnd();
+            for (var transition : currentCandidate.getTransitions()) {
+                if (transition.isPairedPictureTransition() && transition.outgoingClipId().equals(id.value())) {
+                    end = end.add(transition.duration());
+                }
+            }
+            if (end.compareTo(com.example.platform.shared.time.MediaTime.parse(rendition.get().intent().duration())) > 0) {
+                throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Placement exceeds the shot-local interval");
+            }
+            var facts = sourceFacts.findForVideoPlayback(tenant, projectId, to, toDigest).orElseThrow(() ->
+                    new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Picture source unavailable"));
+            facts.videoIssue(shot.mediaStreamId(), clip.getTrimStart(), end, false).ifPresent(issue -> {
+                throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, issue.message());
+            });
+        }
         if (instance.parameters() instanceof OperationParameters.ReplaceVoiceoverParameters replacement) {
             if (batch.operations().size() != 1) {
                 throw new BatchException(BatchErrorCode.UNSUPPORTED_BATCH_OPERATION, null,
@@ -718,6 +754,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 || operations.getFirst().parameters() instanceof OperationParameters.GainParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.AudioFadeParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.ScaleParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.ReplaceShotRenditionParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.ReplaceVoiceoverParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.SlipParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.RollCutParameters

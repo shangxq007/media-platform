@@ -40,6 +40,7 @@ public sealed interface OperationParameters permits
         OperationParameters.SlideParameters,
         OperationParameters.SlipParameters,
         OperationParameters.ReplaceVoiceoverParameters,
+        OperationParameters.ReplaceShotRenditionParameters,
         OperationParameters.RollCutParameters,
         OperationParameters.SplitParameters,
         OperationParameters.PasteClipsParameters,
@@ -218,6 +219,19 @@ public sealed interface OperationParameters permits
                     || List.of(leftClipId, middleClipId, rightClipId).stream().distinct().count() != 3
                     || List.of(leftClipId, middleClipId, rightClipId).stream().anyMatch(id -> !id.value().matches("[A-Za-z0-9._:-]{1,64}"))) {
                 throw new IllegalArgumentException("Slide requires a track, three distinct clip identities and an exact offset");
+            }
+        }
+    }
+
+    @org.springframework.modulith.NamedInterface("invocation")
+    record ReplaceShotRenditionParameters(String shotVersion, String fromArtifactId, String fromContentDigest,
+            String fromStreamId, String artifactId, String contentDigest, String mediaStreamId) implements OperationParameters {
+        public ReplaceShotRenditionParameters {
+            for (String hash : java.util.List.of(shotVersion, fromContentDigest, contentDigest)) {
+                if (!hash.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid shot or source digest");
+            }
+            for (String id : java.util.List.of(fromArtifactId, fromStreamId, artifactId, mediaStreamId)) {
+                if (id.isBlank() || id.length() > 256) throw new IllegalArgumentException("Invalid rendition pin");
             }
         }
     }

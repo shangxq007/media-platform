@@ -71,7 +71,8 @@ public class SourceMediaUploadController {
     @ResponseStatus(HttpStatus.CREATED)
     public UploadResult upload(@PathVariable String tenantId, @PathVariable String projectId,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @RequestPart("file") MultipartFile file) throws IOException {
+            @RequestPart("file") MultipartFile file,
+            @RequestPart(value = "shotRendition", required = false) ShotRendition rendition) throws IOException {
         if (idempotencyKey == null || !idempotencyKey.matches("[A-Za-z0-9._:-]{1,128}")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "bounded Idempotency-Key required");
         }
@@ -99,6 +100,9 @@ public class SourceMediaUploadController {
         if (format.mediaType() != ArtifactMediaType.VIDEO && format.mediaType() != ArtifactMediaType.AUDIO
                 && format != ArtifactOutputFormat.JPEG) {
             throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "timed video, audio or a supported JPEG required");
+        }
+        if (rendition != null && format.mediaType() != ArtifactMediaType.VIDEO) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Shot renditions require timed video");
         }
         try (var signature = file.getInputStream()) {
             format.validate(signature, file.getSize());
@@ -165,31 +169,53 @@ public class SourceMediaUploadController {
                     preflight.storage(), preflight.digest(), preflight.sizeBytes(), preflight.technicalMetadata(),
                     preflight.audit(), preflight.lifecycle(), preflight.lineage(), preflight.idempotencyKey(),
                     quotaResult.operationId());
-            return artifacts.admitPrepared(prepared, admission);
+            var accepted = artifacts.admitPrepared(prepared, admission);
+            String name = displayName(file.getOriginalFilename(), accepted.artifactId().value());
+            if (rendition != null) {
+                var source = sourceFacts.find(tenantId, projectId, accepted.artifactId(), placement.committedDigest()).orElseThrow();
+                var video = source.streams().stream().filter(s -> s.kind() == ArtifactSourceFacts.Kind.VIDEO).toList();
+                if (video.size() != 1 || video.getFirst().stillImage() || video.getFirst().duration().compareTo(
+                        com.example.platform.shared.time.MediaTime.parse(rendition.intent().duration())) > 0) {
+                    throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "The shot requires one picture stream within its local interval");
+                }
+            }
+            sourceCatalog.recordUpload(tenantId, projectId, accepted.artifactId(), placement.committedDigest(), name, rendition);
+            return accepted;
         });
         var acceptedFacts = sourceFacts.find(tenantId, projectId, result.artifactId(), placement.committedDigest())
                 .orElseThrow(() -> new IllegalStateException("accepted source facts unavailable"));
         String displayName = displayName(file.getOriginalFilename(), result.artifactId().value());
-        sourceCatalog.recordDisplayName(tenantId, projectId, result.artifactId(), placement.committedDigest(), displayName);
         return new UploadResult(result.artifactId().value(), result.artifactId().value(), displayName,
                 placement.committedDigest().canonicalValue(), placement.committedLength(),
                 acceptedFacts.duration().toString(), acceptedFacts.streams().stream()
                         .map(stream -> new SourceStream(stream.streamId(), stream.kind().name(),
                                 stream.duration().toString(), stream.stillImage(),
-                                stream.stillImage() ? stream.displayAspectRatio() : null)).toList());
+                                stream.stillImage() ? stream.displayAspectRatio() : null)).toList(), rendition);
     }
 
     @GetMapping
     public List<UploadResult> list(@PathVariable String tenantId, @PathVariable String projectId,
             @RequestParam(defaultValue = "100") int limit) {
         authorization.requireRead(tenantId, projectId);
-        return sourceCatalog.list(tenantId, projectId, limit).stream()
-                .map(item -> new UploadResult(item.artifactId().value(), item.artifactId().value(), item.name(),
+        return sourceCatalog.list(tenantId, projectId, limit).stream().map(SourceMediaUploadController::sourceResult).toList();
+    }
+
+    @GetMapping("/{artifactId}/shot-renditions")
+    public List<UploadResult> renditions(@PathVariable String tenantId, @PathVariable String projectId,
+            @PathVariable String artifactId, @RequestParam String contentDigest) {
+        authorization.requireRead(tenantId, projectId);
+        var pin = new ArtifactId(artifactId);
+        return sourceFacts.shotRendition(tenantId, projectId, pin, ContentDigest.sha256(contentDigest))
+                .map(r -> sourceCatalog.renditions(tenantId, projectId, pin, r.shotVersion()).stream()
+                        .map(SourceMediaUploadController::sourceResult).toList()).orElse(List.of());
+    }
+
+    private static UploadResult sourceResult(ArtifactSourceCatalog.SourceEntry item) {
+        return new UploadResult(item.artifactId().value(), item.artifactId().value(), item.name(),
                         item.digest().canonicalValue(), item.byteLength(), item.facts().duration().toString(),
                         item.facts().streams().stream().map(stream -> new SourceStream(stream.streamId(),
                                 stream.kind().name(), stream.duration().toString(), stream.stillImage(),
-                                stream.stillImage() ? stream.displayAspectRatio() : null)).toList()))
-                .toList();
+                                stream.stillImage() ? stream.displayAspectRatio() : null)).toList(), item.shotRendition());
     }
 
     @GetMapping("/{artifactId}/display-aspect")
@@ -219,7 +245,8 @@ public class SourceMediaUploadController {
     }
 
     public record UploadResult(String artifactId, String mediaAssetId, String name, String contentDigest, long byteLength,
-                               String duration, List<SourceStream> streams) {}
+                               String duration, List<SourceStream> streams,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) ShotRendition shotRendition) {}
     public record SourceStream(String streamId, String kind, String duration,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
             boolean stillImage,

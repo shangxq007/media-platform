@@ -5,6 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.example.platform.operation.batch.BatchStepDescriptor;
 import com.example.platform.operation.batch.OperationBatchPlan;
 import com.example.platform.operation.batch.ProposalBasis;
+import com.example.platform.operation.operation.OperationParameters.ReplaceShotRenditionParameters;
+import com.example.platform.operation.operation.OperationTargetRequest.ClipSelectionTargetRequest;
+import com.example.platform.timeline.semantics.selection.SelectionSpec.ExplicitObjectSelection;
 import java.util.ArrayList;
 import java.util.List;
 import com.example.platform.timeline.api.revision.RevisionProvenance;
@@ -43,7 +46,8 @@ public final class BatchCommitProvenance {
                 com.example.platform.operation.operation.OperationParameters.CompositionAspectParameters aspect && aspect.input() != null);
         boolean restoring = operations.stream().anyMatch(op -> op.parameters() instanceof
                 com.example.platform.operation.operation.OperationParameters.RestoreRevisionParameters);
-        String version = !basis.isEmpty() ? PROPOSAL_FORMAT : restoring ? RESTORE_FORMAT : hasInputs ? "operation-batch-provenance-v2" : FORMAT_VERSION;
+        boolean replacesShot = operations.stream().anyMatch(op -> op.parameters() instanceof ReplaceShotRenditionParameters);
+        String version = !basis.isEmpty() || replacesShot ? PROPOSAL_FORMAT : restoring ? RESTORE_FORMAT : hasInputs ? "operation-batch-provenance-v2" : FORMAT_VERSION;
         StringBuilder json = new StringBuilder(256 + plan.steps().size() * 220);
         json.append('{');
         field(json, "formatVersion", version).append(',');
@@ -88,6 +92,11 @@ public final class BatchCommitProvenance {
                 field(json, "streamId", aspect.input().streamId()).append(',');
                 field(json, "displayAspect", aspect.aspectRatio().toString()).append("},");
             }
+            if (replacesShot && operations.get(index).parameters() instanceof ReplaceShotRenditionParameters pins) {
+                var target = (ClipSelectionTargetRequest) operations.get(index).target();
+                var placement = ((ExplicitObjectSelection) target.selectionSpec()).clipIds().getFirst();
+                json.append("\"renditionChange\":").append(JSON.valueToTree(new RenditionChange(placement.value(), pins))).append(',');
+            }
             if (basisOffset < basis.size() && basis.get(basisOffset).stepIndex() == index) {
                 json.append("\"proposalBasis\":").append(JSON.valueToTree(basis.get(basisOffset++)).toString()).append(',');
             }
@@ -102,7 +111,9 @@ public final class BatchCommitProvenance {
                         String finalCandidateHash, List<TraceStep> steps) {}
 
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-    public record TraceStep(int index, String definitionId, String version, ProposalBasis proposalBasis) {}
+    public record TraceStep(int index, String definitionId, String version, ProposalBasis proposalBasis,
+                            RenditionChange renditionChange) {}
+    public record RenditionChange(String placementId, ReplaceShotRenditionParameters pins) {}
 
     /** Expose only the typed proposal receipt. Legacy history keeps its existing response shape. */
     public static Optional<Trace> proposalTrace(String json) {
@@ -123,7 +134,8 @@ public final class BatchCommitProvenance {
                 if (index != trace.size() || definition == null || version == null || basis != null && basis.stepIndex() != index) {
                     return Optional.empty();
                 }
-                trace.add(new TraceStep(index, definition, version, basis));
+                var change = step.has("renditionChange") ? JSON.treeToValue(step.get("renditionChange"), RenditionChange.class) : null;
+                trace.add(new TraceStep(index, definition, version, basis, change));
             }
             return Optional.of(new Trace(PROPOSAL_FORMAT, root.path("batchId").textValue(), root.path("batchDigest").textValue(),
                     root.path("baseRevisionId").textValue(), root.path("finalCandidateHash").textValue(), List.copyOf(trace)));
