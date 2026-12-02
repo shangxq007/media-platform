@@ -43,6 +43,7 @@ interface PreviewSession {
   controller: AbortController
   urls: string[]
   videos: Map<string, HTMLVideoElement>
+  sharedFrames: { media: HTMLVideoElement; surface: HTMLCanvasElement }[]
   subtitleBlocks: Map<string, SubtitleBitmaps>
   subtitleSurface?: HTMLCanvasElement
   photos: Map<string, ImageBitmap>
@@ -523,11 +524,14 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
     }
     context.fillStyle = '#000'
     context.fillRect(0, 0, target.width, target.height)
+    const sampled = new Set<HTMLCanvasElement>()
     for (const clip of clips) {
       const media = session.videos['get'](clip.clipId)
       const photo = session.photos['get'](clip.clipId)
       if (!media && !photo) continue
-      if (media) {
+      const shared = media && session.sharedFrames.find(frame => frame.media === media)?.surface
+      const captured = shared && sampled.has(shared)
+      if (media && !captured) {
         const offset = Math.max(0, toSeconds(sourceTimeAt(clip, time)))
         const rate = toSeconds(clip.rate)
         if (Math.abs(media.currentTime - offset) > (forceSeek || !session.playing ? 0.001 : 0.12)) {
@@ -577,7 +581,20 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
         ? sourceMask(step.parameters) : clip.mask
       const adjustColor = effect && (effect.brightness !== 0 || effect.contrast !== 1
         || effect.saturation !== 1 || effect.grayscale)
-      let sample: CanvasImageSource = photo ?? media!
+      // A playing HTMLVideoElement can advance between drawImage calls. Freeze one decoded
+      // sample per paint so every coincident layer really reads the same picture.
+      if (shared && !captured) {
+        if (shared.width !== sourceWidth || shared.height !== sourceHeight) {
+          shared.width = sourceWidth
+          shared.height = sourceHeight
+        }
+        const sampleContext = shared.getContext('2d')
+        if (!sampleContext) { fail(session, new Error('Shared preview frame is unavailable.')); return }
+        sampleContext.clearRect(0, 0, sourceWidth, sourceHeight)
+        sampleContext.drawImage(media!, 0, 0)
+        sampled.add(shared)
+      }
+      let sample: CanvasImageSource = photo ?? shared ?? media!
       const blur = effect?.blurRadiusPixels ?? 0
       if (mask || adjustColor || blur) {
         const surface = session.sourceSurface ??= document.createElement('canvas')
@@ -701,7 +718,7 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
   useEffect(() => {
     const resumeAt = lastCursor.current?.revisionId === revisionId ? lastCursor.current?.time ?? ZERO : ZERO
     const session: PreviewSession = {
-      revisionId, controller: new AbortController(), urls: [], videos: new Map(), photos: new Map(), subtitleBlocks: new Map(), audioClips: [], scheduled: [],
+      revisionId, controller: new AbortController(), urls: [], videos: new Map(), sharedFrames: [], photos: new Map(), subtitleBlocks: new Map(), audioClips: [], scheduled: [],
       duration: 0, end: ZERO, seekInputEnd: 0, cursor: toSeconds(resumeAt), cursorExact: resumeAt, origin: 0, playing: false, starting: false, playAttempt: 0,
     }
     current.current = session
@@ -794,11 +811,12 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
           }
           const url = await preparingUrl
           if (!url || signal.aborted) return
-          // Identical pins and clocks share the decoded frame, while picture operations remain layer-local.
+          // Identical pins and clocks share a playback element, but keep separate picture operations.
           const key = [clip.artifactId, clip.mediaStreamId, clip.direction, formatRational(clip.rate),
             formatRational(clip.start), formatRational(clip.end),
             formatRational(clip.sourceStart), formatRational(clip.sourceEnd)].join('\n')
           let ready = identicalPictures[key]
+          const sharesPlayback = !!ready
           if (!ready) {
             const media = document.createElement('video')
             media.preload = 'auto'
@@ -811,7 +829,12 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
             identicalPictures[key] = ready
           }
           const media = await ready
-          if (media && !signal.aborted) session.videos.set(clip.clipId, media)
+          if (media && !signal.aborted) {
+            session.videos.set(clip.clipId, media)
+            if (sharesPlayback && !session.sharedFrames.some(frame => frame.media === media)) {
+              session.sharedFrames.push({ media, surface: document.createElement('canvas') })
+            }
+          }
         })
         await Promise.all(videosReady)
         if (signal.aborted) return
