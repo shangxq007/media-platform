@@ -1,8 +1,6 @@
 import { compare, parseRational, subtract, toSeconds, type Rational } from './trim'
-import type { SemanticStep } from '../../contracts/semantic-batch.generated'
 
 export const sourceMaskEffect = 'video.mask.source-x.v1'
-export type MaskParameters = Extract<SemanticStep, { definitionId: 'timeline.clip.mask.set' }>['parameters']
 
 export function sourceMask(parameters: Record<string, unknown>) {
   const { firstTime, firstEdgeMicros, lastTime, lastEdgeMicros } = parameters

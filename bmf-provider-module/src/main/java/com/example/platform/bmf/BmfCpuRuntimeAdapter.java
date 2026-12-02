@@ -476,6 +476,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             canvas = ff.ff_filter(canvas, 'drawbox', color='black', t='fill')
             canvas = ff.ff_filter(canvas, 'tpad', stop_duration=duration, stop_mode='clone')
             canvas = ff.trim(canvas, duration=duration)
+            video_params = {'codec': 'libx264', 'pix_fmt': 'yuv420p'}
             for path, placement in video_inputs:
                 start, end = placement[1], placement[2]
                 scales = ([p.split(';') for p in placement[18].split('~')[4].split('|')]
@@ -492,6 +493,9 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 clip = ff.ff_filter(clip, 'tpad', stop='1', stop_mode='clone')
                 fx = placement[16].split(';')
                 mask = fx.pop()[5:] if fx[-1].startswith('mask=') else None
+                if mask:
+                    # Preserve the sharp alpha boundary against contrasting lower tracks.
+                    video_params['crf'] = '16'
                 wipe = fx.pop()[5:].split('|') if fx[-1].startswith('wipe=') else None
                 sides = [side for side in picture_sides(wipe) if side[2]]
                 pushes = [side for side in sides if side[3] in ('A', 'D', 'U', 'V')]
@@ -705,7 +709,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 mixed = ff.ff_filter(mixed, 'volume', str(len(audio_inputs) / 2))
                 mixed = ff.ff_filter(mixed, 'aformat', sample_fmts='s16')
             canvas.encode(mixed, {'output_path': output, 'format': 'mp4',
-                                  'video_params': {'codec': 'libx264', 'pix_fmt': 'yuv420p'},
+                                  'video_params': video_params,
                                   'audio_params': {'codec': 'aac', 'sample_rate': 48000, 'channels': 2}}).run()
             if not os.path.isfile(output) or os.path.getsize(output) == 0:
                 raise RuntimeError('BMF multitrack graph produced no media output')
