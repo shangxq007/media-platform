@@ -80,10 +80,32 @@ export interface RevisionChangeSummary {
   readonly assetsRemoved: number
 }
 
+export interface RevisionEditReceipt {
+  readonly batchId: string
+  readonly batchDigest: string
+  readonly baseRevisionId: string
+  readonly finalCandidateHash: string
+  readonly steps: readonly {
+    readonly index: number
+    readonly definitionId: string
+    readonly version: string
+    readonly proposalBasis?: {
+      readonly stepIndex: number
+      readonly source: string
+      readonly labelOrigin: string
+      readonly savedLabelVersion?: number
+      readonly observationDigest?: string
+      readonly template?: { readonly id: string; readonly version: number; readonly digest: string }
+      readonly policy?: { readonly id: string; readonly version: number; readonly digest: string }
+    }
+  }[]
+}
+
 export interface RevisionDetail {
   readonly revision: RevisionListEntry
   readonly changeSummary: RevisionChangeSummary
   readonly changeCount: number
+  readonly editReceipt?: RevisionEditReceipt
 }
 
 export interface SemanticEntityChange {

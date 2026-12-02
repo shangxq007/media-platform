@@ -40,7 +40,26 @@ const CurrentSchema = z.object({
   }),
 })
 
-const DetailSchema = z.object({ revision: RevisionSchema, changeSummary: SummarySchema, patchOpCount: z.number().int() })
+const BatchDigest = z.string().regex(/^[0-9a-f]{64}$/)
+const VersionedEvidence = z.object({ id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/),
+  version: z.number().int().positive(), digest: BatchDigest })
+const EditReceiptSchema = z.object({
+  formatVersion: z.literal('operation-batch-provenance-v4'), batchId: IdSchema, batchDigest: BatchDigest,
+  baseRevisionId: IdSchema, finalCandidateHash: TimelineDigestSchema,
+  steps: z.array(z.object({
+    index: z.number().int().nonnegative(), definitionId: z.string().min(1), version: z.string().min(1),
+    proposalBasis: z.object({ stepIndex: z.number().int().nonnegative(),
+      source: z.enum(['GENERATED', 'TEMPLATE', 'IMPORTED_PACKET', 'DETECTED_SPLIT']),
+      labelOrigin: z.enum(['SAVED', 'DRAFT', 'IMPORTED', 'EXPLICIT', 'UNKNOWN', 'NOT_APPLICABLE']),
+      savedLabelVersion: z.number().int().positive().optional(), observationDigest: BatchDigest.optional(),
+      template: VersionedEvidence.optional(), policy: VersionedEvidence.optional(),
+    }).optional(),
+  })).min(1).max(200),
+}).refine(trace => trace.steps.some(step => step.proposalBasis !== undefined)
+  && trace.steps.every((step, index) => step.index === index && (!step.proposalBasis || step.proposalBasis.stepIndex === index)))
+
+const DetailSchema = z.object({ revision: RevisionSchema, changeSummary: SummarySchema, patchOpCount: z.number().int(),
+  operationProvenance: z.unknown().optional() })
 const ComparisonSchema = z.object({
   fromRevision: RevisionSchema,
   toRevision: RevisionSchema,
@@ -138,10 +157,13 @@ export function createTimelineQueryGateway(transport: VersionlessTransport = ver
         if (parsed.data.revision.id !== requestedRevisionId) {
           return responseValidationFailure('Revision detail identity did not match the exact requested revision.')
         }
+        // Older revisions and unrecognized metadata remain browsable without exposing an Undo target.
+        const receipt = EditReceiptSchema.safeParse(parsed.data.operationProvenance)
         const detail: RevisionDetail = {
           revision: mapRevision(parsed.data.revision),
           changeSummary: mapSummary(parsed.data.changeSummary),
           changeCount: parsed.data.patchOpCount,
+          ...(receipt.success ? { editReceipt: receipt.data } : {}),
         }
         return { ok: true, value: detail }
       } catch (error) { return gatewayFailure(error) }

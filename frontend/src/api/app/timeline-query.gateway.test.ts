@@ -127,3 +127,36 @@ describe('canonical Timeline query mapping', () => {
     if (!result.ok) expect(result.code).toBe('VALIDATION')
   })
 })
+
+const readbackReceipt = {
+  formatVersion: 'operation-batch-provenance-v4', batchId: 'external-command', batchDigest: 'a'.repeat(64),
+  baseRevisionId: 'revision-R0', finalCandidateHash: TIMELINE_DIGEST,
+  steps: [
+    { index: 0, definitionId: 'timeline.clip.move', version: '1.0' },
+    { index: 1, definitionId: 'timeline.transition.cross-dissolve.create', version: '1.0', proposalBasis: {
+      stepIndex: 1, source: 'TEMPLATE', labelOrigin: 'EXPLICIT',
+      template: { id: 'external-template', version: 4, digest: 'b'.repeat(64) },
+    } },
+  ],
+}
+const readDetail = (operationProvenance: unknown) => createTimelineQueryGateway({
+  get: async () => ({ data: { revision: { ...revisionResponse('revision-R1'), parentRevisionId: 'revision-R0' },
+    changeSummary: summary, patchOpCount: 2, operationProvenance } }),
+  post: async () => ({ data: {} }),
+}).getRevision(projectId('project-1'), revisionId('revision-R1'))
+
+it('projects the exact server receipt and preserves each ordered step’s recorded basis', async () => {
+  const response = await readDetail(readbackReceipt)
+  expect(response.ok && response.value.editReceipt).toEqual(readbackReceipt)
+})
+
+it.each([
+  undefined,
+  { ...readbackReceipt, formatVersion: 'operation-batch-provenance-v1' },
+  { ...readbackReceipt, finalCandidateHash: 'not-a-timeline-content-hash' },
+  { ...readbackReceipt, steps: [...readbackReceipt.steps].reverse() },
+])('keeps legacy or unrecognized revision details readable without projecting an edit receipt', async provenance => {
+  const response = await readDetail(provenance)
+  expect(response.ok).toBe(true)
+  expect(response.ok && response.value.editReceipt).toBeUndefined()
+})

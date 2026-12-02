@@ -54,6 +54,7 @@ import { useEditSuggestionDraft } from './edit-suggestion-batch'
 import { verifySavedSnapshotContent } from './snapshot-integrity'
 import { locateCutSuggestion, suggestionPinIssue, type LocatedCutSuggestion } from './cut-suggestions'
 import { RestoreRevisionControl } from './RestoreRevisionControl'
+import { RevisionEditReceiptDetails, receiptUndoSource } from './RevisionEditReceiptDetails'
 import { useTrimHistory } from './useTrimHistory'
 import { CreateEditingBranch } from './CreateEditingBranch'
 import { useTranslation } from '../../localization'
@@ -847,6 +848,9 @@ export function NleWorkspace({
   const trimHistory = useTrimHistory(JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch]), editingHead,
     project.tenantId, trimHistoryAccess, loading || !!historyRevision || clipWriteLocked || trimHistoryAccess.blocked,
     () => loadHead('TRIM_HISTORY_READBACK'), defaultBranch ? undefined : editingBranch)
+  const selectedDetail = state.server.selected
+  const undoSource = defaultBranch && editingHead && selectedDetail
+    ? receiptUndoSource(selectedDetail, editingHead) : undefined
   return (
     <>
       <PageHeading eyebrow="Creative · NLE" title="Timeline editor" description="One canonical Timeline core with explicit server HEAD, read-only revision queries, and preview-before-apply operations." />
@@ -900,7 +904,18 @@ export function NleWorkspace({
           {restoreMessage && <p role="status">{restoreMessage}</p>}
           {state.server.revisions.length ? <ol className="ff-revision-list">{state.server.revisions.map(revision => <li key={revision.id}><button type="button" aria-pressed={state.server.selected?.revision.id === revision.id} disabled={revisionSelectionLocked} onClick={() => { setRestoreMessage(''); void selectRevision(revision.id) }}><span>r{revision.revisionNumber}</span><code>{revision.id}</code><small>{revision.message ?? 'No message'}</small></button></li>)}</ol> : <p>No accepted history projection.</p>}
           {queryMessage ? <p role="status">{queryMessage}</p> : null}
-          {state.server.selected ? <div className="ff-revision-detail"><h3>Selected revision detail</h3><PropertyRow label="Revision"><code>{state.server.selected.revision.id}</code></PropertyRow><PropertyRow label="Source"><span>{state.server.selected.revision.source}</span></PropertyRow><PropertyRow label="Server change count"><span>{state.server.selected.changeCount}</span></PropertyRow></div> : <p>Select a revision explicitly to load detail.</p>}
+          {selectedDetail ? <div className="ff-revision-detail">
+            <h3>Selected revision detail</h3>
+            <PropertyRow label="Revision"><code>{selectedDetail.revision.id}</code></PropertyRow>
+            <PropertyRow label="Source"><span>{selectedDetail.revision.source}</span></PropertyRow>
+            <PropertyRow label="Server change count"><span>{selectedDetail.changeCount}</span></PropertyRow>
+            {selectedDetail.editReceipt && <RevisionEditReceiptDetails revisionId={selectedDetail.revision.id} receipt={selectedDetail.editReceipt} />}
+            {undoSource && editingHead && project.tenantId && !selectionPending && (!loading || commandOwner === 'restore') && <RestoreRevisionControl
+              key={JSON.stringify([project.projectId, editingHead.revisionId, editingHead.contentHash, undoSource])}
+              intent="undo" head={editingHead} source={undoSource} tenantId={project.tenantId}
+              access={commandAccess('restore')} onDraft={setRestoreDraft}
+              onRefresh={async message => { setRestoreMessage(message); await loadHead('RESTORE_READBACK') }} />}
+          </div> : <p>Select a revision explicitly to load detail.</p>}
         </Panel>
         <Panel title="Timeline media preview" className="ff-operation-panel">
           <p>Previewing version <strong>{editingBranch}</strong>{historyRevision ? ' (historical revision)' : ''}.</p>

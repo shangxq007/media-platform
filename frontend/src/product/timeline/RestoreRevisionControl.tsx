@@ -11,14 +11,17 @@ interface RestorePreview {
   noOp: boolean
 }
 
-export function RestoreRevisionControl({ head, source, tenantId, access, onRefresh, onDraft }: {
+export function RestoreRevisionControl({ head, source, tenantId, access, onRefresh, onDraft, intent = 'restore' }: {
   head: CanonicalHeadReference
   source: string
   tenantId: string
   access: EditorCommandAccess
   onDraft?: (hasDraft: boolean) => void
+  intent?: 'restore' | 'undo'
   onRefresh: (message: string) => Promise<void>
 }) {
+  const undo = intent === 'undo'
+  const action = undo ? 'Undo' : 'Restore'
   const [plan, setPlan] = useState<RestorePreview | null>(null)
   const [phase, setPhase] = useState<'idle' | 'previewing' | 'applying' | 'retry'>('idle')
   const [message, setMessage] = useState('')
@@ -46,7 +49,7 @@ export function RestoreRevisionControl({ head, source, tenantId, access, onRefre
         body, digest: result.batchDigest, candidateHash: result.finalCandidateHash, noOp: result.noOp,
       })
     } catch {
-      if (!controller.signal.aborted) setMessage('Restore preview unavailable.')
+      if (!controller.signal.aborted) setMessage(`${action} preview unavailable.`)
     } finally {
       if (!controller.signal.aborted) setPhase('idle')
       request.current = null
@@ -66,21 +69,22 @@ export function RestoreRevisionControl({ head, source, tenantId, access, onRefre
       if (controller.signal.aborted) return
       setPlan(null)
       await onRefresh(plan.noOp ? 'The editing head already has this content. No revision was created.'
-        : `Restore accepted as revision ${accepted.revisionId}.`)
+        : `${action} accepted as revision ${accepted.revisionId}.`)
     } catch (error) {
       if (controller.signal.aborted) return
       const status = (error as { response?: { status?: number } })?.response?.status
       if (status === 409 || status === 412) {
         setPlan(null)
-        await onRefresh('The restore confirmation is stale. Select the source and preview again.')
+        await onRefresh(undo ? 'The undo confirmation is stale. The newer edit was preserved.'
+          : 'The restore confirmation is stale. Select the source and preview again.')
       } else if (status === undefined || status >= 500 || status === 429) {
         retainOwnership = true
         setPhase('retry')
-        setMessage('Restore could not be confirmed. Retry sends the original confirmed request.')
+        setMessage(`${action} could not be confirmed. Retry sends the original confirmed request.`)
         return
       } else {
         setPlan(null)
-        setMessage(`Restore was rejected (HTTP ${status}).`)
+        setMessage(`${action} was rejected (HTTP ${status}).`)
       }
     } finally {
       request.current = null
@@ -89,17 +93,17 @@ export function RestoreRevisionControl({ head, source, tenantId, access, onRefre
     if (!controller.signal.aborted) setPhase('idle')
   }
 
-  return <section aria-label="Restore historical revision">
-    {!plan && <Button disabled={access.blocked || phase !== 'idle'} onClick={() => void preview()}>Preview restore</Button>}
+  return <section aria-label={undo ? "Undo accepted edit" : "Restore historical revision"}>
+    {!plan && <Button disabled={access.blocked || phase !== 'idle'} onClick={() => void preview()}>Preview {intent}</Button>}
     {plan && <>
-      <PropertyRow label="Restore source"><code>{source}</code></PropertyRow>
+      <PropertyRow label={undo ? "Revision before the edit" : "Restore source"}><code>{source}</code></PropertyRow>
       <PropertyRow label="Expected editing head"><code>{plan.body.baseRevisionId}</code></PropertyRow>
       <PropertyRow label="Restored content hash"><code>{plan.candidateHash}</code></PropertyRow>
       <p>{plan.noOp ? 'The content already matches the editing head.' : 'Confirm to append this content as a new revision.'}</p>
       <Button variant="primary" disabled={access.blocked || phase === 'applying'} onClick={() => void apply()}>
-        {phase === 'retry' ? 'Retry confirmed restore' : 'Confirm restore'}
+        {phase === 'retry' ? `Retry confirmed ${intent}` : `Confirm ${intent}`}
       </Button>
-      <Button disabled={access.blocked || phase === 'applying'} onClick={() => { setPlan(null); setPhase('idle'); setMessage(''); access.release() }}>Discard restore</Button>
+      <Button disabled={access.blocked || phase === 'applying'} onClick={() => { setPlan(null); setPhase('idle'); setMessage(''); access.release() }}>Discard {intent}</Button>
     </>}
     {message && <p role="alert">{message}</p>}
   </section>
