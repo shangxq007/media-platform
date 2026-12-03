@@ -4,7 +4,7 @@ PostgreSQL test infrastructure: [offline/Fake commands and deployment gates](scr
 
 # Media Platform
 
-Media Build Platform — low-level reusable media capabilities for AI video production, rendering orchestration, and media asset management.
+Media Platform serves individual creators, teams and external agents through shared editing, asset and production contracts. A creator can start with footage or develop shots from a script. The [creation capability matrix](docs/architecture/governance/project-state/creation-capabilities.md) distinguishes working entry points from planned script, scene and agent workflows.
 
 **Architecture contracts:** See [Platform Constitution](docs/architecture/platform-constitution-v1.md).
 

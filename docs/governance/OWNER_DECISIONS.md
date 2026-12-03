@@ -39,7 +39,7 @@
 
 OD-001–003 and OD-014 govern manual and assisted adoption. OD-004–006, 011–013, 015–016 and 021–022 govern render, analysis and source feasibility. OD-017 and 023–027 give the basis for versioned creative definitions and reusable compositions. See the [creation roadmap](../architecture/governance/project-state/creation-roadmap.md) for the adopted delivery order and the [capability review](../architecture/governance/project-state/creation-capabilities.md) for implemented limits. OD-007–010 and 018–020 continue to apply across these paths.
 
-The September decision digest includes conversation-only choices, alternatives and historical replacements. The private task ledger reconciles its 131 IDs to current records or open questions. An older proposal alone grants no product, publication, infrastructure or model-use authorization. In particular, the early BMF proof of concept has been overtaken by OD-004/015/021. The preference still requires legal binding. Cost evidence, rights checks and project access retain their domain owners.
+The September decision digest includes conversation-only choices, alternatives and historical replacements. The private task ledger reconciles its 131 IDs to current records or open questions. Of 131 distinct definitions, 24 align with effective principles, 66 have partial support, 11 have a changed boundary or priority, 2 are explicitly superseded and 28 lack current evidence. An older proposal alone grants no product, publication, infrastructure or model-use authorization. In particular, the early BMF proof of concept has been overtaken by OD-004/015/021. The preference still requires legal binding. Cost evidence, rights checks and project access retain their domain owners.
 
 ## Change control
 
