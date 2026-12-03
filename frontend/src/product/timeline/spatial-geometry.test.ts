@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { IDENTITY_VIDEO_TRANSFORM as identity, projectTransform, videoTransformParameters } from './timeline-projection'
-import { cropPixels, manipulate, reanchor, spatialFrame } from './spatial-geometry'
+import { baseScaleBounds, IDENTITY_VIDEO_TRANSFORM as identity, projectTransform, videoTransformParameters } from './timeline-projection'
+import { cropPixels, lockedScale, manipulate, reanchor, spatialFrame } from './spatial-geometry'
+import crops from '../../../../contracts/media/spatial-crop-vectors.json'
 import vectors from '../../../../contracts/media/spatial-reference-vectors.json'
 
 describe('platform spatial reference vectors', () => {
@@ -16,6 +17,28 @@ describe('platform spatial reference vectors', () => {
     const shifted = reanchor(t, { x: 0.35, y: 0.8 }, v.width, v.height, v.zoom)
     const after = spatialFrame(shifted, v.width, v.height, v.zoom).forward(v.u, v.v)
     expect(Math.hypot(after.x - out.x, after.y - out.y)).toBeLessThan(0.001)
+  })
+  for (const v of crops) it('samples ' + v.name, () => {
+    expect(cropPixels(v.leftMicros / 1e6, v.rightMicros / 1e6, v.size)).toEqual({ start: v.start, length: v.length })
+  })
+  it('limits a locked corner drag with a single common multiplier', () => {
+    const t = { ...identity, positionX: 0.5, positionY: 0.5, scaleX: 2, scaleY: 1,
+      pivot: { x: 0.99, y: 0.99, mirrorX: false, mirrorY: false } }
+    const result = manipulate(t, 'se', { x: 0.52, y: 0.51 }, { x: 0.62, y: 0.56 }, 1, 1, 1, true)
+    expect([result.scaleX, result.scaleY]).toEqual([10, 5])
+  })
+  it('constrains the common factor to every authored scale key and preserves the pivot', () => {
+    const pose = { ...identity, scaleX: 1, scaleY: 2, rotationDegrees: 37,
+      pivot: { x: 0, y: 1, mirrorX: true, mirrorY: true } }
+    const keys = [500_000, 2_000_000].map(multiplierMicros => ({
+      time: { numerator: 0n, denominator: 1n }, multiplierMicros,
+    }))
+    const limits = baseScaleBounds(keys)
+    expect(limits).toEqual({ min: 2, max: 5_000_000 })
+    expect(lockedScale(pose, 12, limits)).toEqual({ ...pose, scaleX: 2.5, scaleY: 5 })
+    expect(lockedScale(pose, -2, limits)).toEqual({ ...pose, scaleX: 0.000002, scaleY: 0.000004 })
+    const fixed = spatialFrame(pose, 320, 240, 1.25).pivot
+    expect(manipulate(pose, 'sw', fixed, { x: 200, y: 180 }, 320, 240, 1.25, true, limits)).toEqual(pose)
   })
   it('keeps canvas rotation at exact microdegree precision across a turn', () => {
     const offset = 7.320301 * Math.PI / 180

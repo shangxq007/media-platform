@@ -812,8 +812,6 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 py = round(float(placement[7]) * canvas_height)
                 sx, sy = float(placement[8]), float(placement[9])
                 rot = float(placement[10])
-                cl, cr = float(placement[11]), float(placement[12])
-                ct, cb = float(placement[13]), float(placement[14])
                 opacity = float(placement[15])
                 brightness, contrast, saturation = float(fx[0]), float(fx[1]), float(fx[2])
                 grayscale = fx[3] == '1'
@@ -848,17 +846,23 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                                           {'keys': keys, 'first_local': str(first_local), 'rate': rate},
                                           entry='__main__:SourceMask')
                 if spatial:
-                    # Half-open source bounds select centers i+1/2. Subpixel selections
-                    # without a center retain the nearest addressable source sample.
+                    # Source dimensions become known to FFmpeg here. Its signed int dimensions
+                    # keep 2*N*m + U-1 below 2**53. The quotient is at least 1/2_000_000
+                    # from a distinct integer, larger than its binary64 rounding error.
                     def edges(axis, low, high):
-                        first = 'min(' + axis + '-1,ceil(' + axis + '*' + str(low) + '-0.5))'
-                        length = 'max(1,ceil(' + axis + '*' + str(high) + '-0.5)-' + first + ')'
-                        return first, length
-                    left, width = edges('iw', cl, cr)
-                    top, height = edges('ih', ct, cb)
+                        def boundary(token):
+                            micros = Fraction(token) * 1_000_000
+                            if micros.denominator != 1 or not 0 <= micros <= 1_000_000:
+                                raise ValueError('Expected a canonical source crop edge')
+                            return 'floor((2*' + axis + '*' + str(micros.numerator) + '+999999)/2000000)'
+                        first = 'min(' + axis + '-1,' + boundary(low) + ')'
+                        return first, 'max(1,' + boundary(high) + '-' + first + ')'
+                    left, width = edges('iw', placement[11], placement[12])
+                    top, height = edges('ih', placement[13], placement[14])
                     video = ff.ff_filter(video, 'crop', 'w=' + width + ':h=' + height
                                          + ':x=' + left + ':y=' + top + ':exact=1')
                 else:
+                    cl, cr, ct, cb = map(float, placement[11:15])
                     video = ff.ff_filter(video, 'crop', 'w=max(1,round(iw*' + str(cr - cl)
                                          + ')):h=max(1,round(ih*' + str(cb - ct) + ')):x=round(iw*' + str(cl)
                                          + '):y=round(ih*' + str(ct) + '):exact=1')
@@ -1501,8 +1505,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         + seconds(input.end()) + "," + input.gain() + ","
                         + (input.mute() ? "1" : "0") + "," + input.balance() + ","
                         + t.x() + "," + t.y() + "," + t.scaleX() + ","
-                        + t.scaleY() + "," + t.degrees() + "," + t.left() + ","
-                        + t.right() + "," + t.top() + "," + t.bottom() + ","
+                        + t.scaleY() + "," + t.degrees() + "," + t.crop().token(t.directionX() != 0) + ","
                         + t.opacity() + "," + fxToken(input) + t.spatialToken()
                         + input.positionKeys().map(p -> "," + p.canonicalSamples())
                                 .orElse(input.scaleKeys().isPresent() ? "," : "")

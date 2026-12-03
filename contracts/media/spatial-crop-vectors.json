@@ -1,0 +1,482 @@
+[
+  {
+    "name": "320 full",
+    "size": 320,
+    "leftMicros": 0,
+    "rightMicros": 1000000,
+    "start": 0,
+    "length": 320
+  },
+  {
+    "name": "320 extreme-low",
+    "size": 320,
+    "leftMicros": 0,
+    "rightMicros": 1,
+    "start": 0,
+    "length": 1
+  },
+  {
+    "name": "320 extreme-high",
+    "size": 320,
+    "leftMicros": 999999,
+    "rightMicros": 1000000,
+    "start": 319,
+    "length": 1
+  },
+  {
+    "name": "320 subpixel",
+    "size": 320,
+    "leftMicros": 319011,
+    "rightMicros": 319012,
+    "start": 102,
+    "length": 1
+  },
+  {
+    "name": "320 upper -1",
+    "size": 320,
+    "leftMicros": 488437,
+    "rightMicros": 501561,
+    "start": 156,
+    "length": 4
+  },
+  {
+    "name": "320 lower -1",
+    "size": 320,
+    "leftMicros": 501561,
+    "rightMicros": 518437,
+    "start": 160,
+    "length": 6
+  },
+  {
+    "name": "320 upper 0",
+    "size": 320,
+    "leftMicros": 488437,
+    "rightMicros": 501562,
+    "start": 156,
+    "length": 4
+  },
+  {
+    "name": "320 lower 0",
+    "size": 320,
+    "leftMicros": 501562,
+    "rightMicros": 518437,
+    "start": 160,
+    "length": 6
+  },
+  {
+    "name": "320 upper 1",
+    "size": 320,
+    "leftMicros": 488437,
+    "rightMicros": 501563,
+    "start": 156,
+    "length": 5
+  },
+  {
+    "name": "320 lower 1",
+    "size": 320,
+    "leftMicros": 501563,
+    "rightMicros": 518437,
+    "start": 161,
+    "length": 5
+  },
+  {
+    "name": "800 full",
+    "size": 800,
+    "leftMicros": 0,
+    "rightMicros": 1000000,
+    "start": 0,
+    "length": 800
+  },
+  {
+    "name": "800 extreme-low",
+    "size": 800,
+    "leftMicros": 0,
+    "rightMicros": 1,
+    "start": 0,
+    "length": 1
+  },
+  {
+    "name": "800 extreme-high",
+    "size": 800,
+    "leftMicros": 999999,
+    "rightMicros": 1000000,
+    "start": 799,
+    "length": 1
+  },
+  {
+    "name": "800 subpixel",
+    "size": 800,
+    "leftMicros": 319011,
+    "rightMicros": 319012,
+    "start": 255,
+    "length": 1
+  },
+  {
+    "name": "800 upper -1",
+    "size": 800,
+    "leftMicros": 490000,
+    "rightMicros": 503124,
+    "start": 392,
+    "length": 10
+  },
+  {
+    "name": "800 lower -1",
+    "size": 800,
+    "leftMicros": 503124,
+    "rightMicros": 520000,
+    "start": 402,
+    "length": 14
+  },
+  {
+    "name": "800 upper 0",
+    "size": 800,
+    "leftMicros": 490000,
+    "rightMicros": 503125,
+    "start": 392,
+    "length": 10
+  },
+  {
+    "name": "800 lower 0",
+    "size": 800,
+    "leftMicros": 503125,
+    "rightMicros": 520000,
+    "start": 402,
+    "length": 14
+  },
+  {
+    "name": "800 upper 1",
+    "size": 800,
+    "leftMicros": 490000,
+    "rightMicros": 503126,
+    "start": 392,
+    "length": 11
+  },
+  {
+    "name": "800 lower 1",
+    "size": 800,
+    "leftMicros": 503126,
+    "rightMicros": 520000,
+    "start": 403,
+    "length": 13
+  },
+  {
+    "name": "1920 full",
+    "size": 1920,
+    "leftMicros": 0,
+    "rightMicros": 1000000,
+    "start": 0,
+    "length": 1920
+  },
+  {
+    "name": "1920 extreme-low",
+    "size": 1920,
+    "leftMicros": 0,
+    "rightMicros": 1,
+    "start": 0,
+    "length": 1
+  },
+  {
+    "name": "1920 extreme-high",
+    "size": 1920,
+    "leftMicros": 999999,
+    "rightMicros": 1000000,
+    "start": 1919,
+    "length": 1
+  },
+  {
+    "name": "1920 subpixel",
+    "size": 1920,
+    "leftMicros": 319011,
+    "rightMicros": 319012,
+    "start": 613,
+    "length": 1
+  },
+  {
+    "name": "1920 upper -1",
+    "size": 1920,
+    "leftMicros": 487135,
+    "rightMicros": 500259,
+    "start": 935,
+    "length": 25
+  },
+  {
+    "name": "1920 lower -1",
+    "size": 1920,
+    "leftMicros": 500259,
+    "rightMicros": 517135,
+    "start": 960,
+    "length": 33
+  },
+  {
+    "name": "1920 upper 0",
+    "size": 1920,
+    "leftMicros": 487135,
+    "rightMicros": 500260,
+    "start": 935,
+    "length": 25
+  },
+  {
+    "name": "1920 lower 0",
+    "size": 1920,
+    "leftMicros": 500260,
+    "rightMicros": 517135,
+    "start": 960,
+    "length": 33
+  },
+  {
+    "name": "1920 upper 1",
+    "size": 1920,
+    "leftMicros": 487135,
+    "rightMicros": 500261,
+    "start": 935,
+    "length": 26
+  },
+  {
+    "name": "1920 lower 1",
+    "size": 1920,
+    "leftMicros": 500261,
+    "rightMicros": 517135,
+    "start": 961,
+    "length": 32
+  },
+  {
+    "name": "2000 full",
+    "size": 2000,
+    "leftMicros": 0,
+    "rightMicros": 1000000,
+    "start": 0,
+    "length": 2000
+  },
+  {
+    "name": "2000 extreme-low",
+    "size": 2000,
+    "leftMicros": 0,
+    "rightMicros": 1,
+    "start": 0,
+    "length": 1
+  },
+  {
+    "name": "2000 extreme-high",
+    "size": 2000,
+    "leftMicros": 999999,
+    "rightMicros": 1000000,
+    "start": 1999,
+    "length": 1
+  },
+  {
+    "name": "2000 subpixel",
+    "size": 2000,
+    "leftMicros": 319011,
+    "rightMicros": 319012,
+    "start": 638,
+    "length": 1
+  },
+  {
+    "name": "2000 upper -1",
+    "size": 2000,
+    "leftMicros": 490125,
+    "rightMicros": 503249,
+    "start": 980,
+    "length": 26
+  },
+  {
+    "name": "2000 lower -1",
+    "size": 2000,
+    "leftMicros": 503249,
+    "rightMicros": 520125,
+    "start": 1006,
+    "length": 34
+  },
+  {
+    "name": "2000 upper 0",
+    "size": 2000,
+    "leftMicros": 490125,
+    "rightMicros": 503250,
+    "start": 980,
+    "length": 26
+  },
+  {
+    "name": "2000 lower 0",
+    "size": 2000,
+    "leftMicros": 503250,
+    "rightMicros": 520125,
+    "start": 1006,
+    "length": 34
+  },
+  {
+    "name": "2000 upper 1",
+    "size": 2000,
+    "leftMicros": 490125,
+    "rightMicros": 503251,
+    "start": 980,
+    "length": 27
+  },
+  {
+    "name": "2000 lower 1",
+    "size": 2000,
+    "leftMicros": 503251,
+    "rightMicros": 520125,
+    "start": 1007,
+    "length": 33
+  },
+  {
+    "name": "319 full",
+    "size": 319,
+    "leftMicros": 0,
+    "rightMicros": 1000000,
+    "start": 0,
+    "length": 319
+  },
+  {
+    "name": "319 extreme-low",
+    "size": 319,
+    "leftMicros": 0,
+    "rightMicros": 1,
+    "start": 0,
+    "length": 1
+  },
+  {
+    "name": "319 extreme-high",
+    "size": 319,
+    "leftMicros": 999999,
+    "rightMicros": 1000000,
+    "start": 318,
+    "length": 1
+  },
+  {
+    "name": "319 subpixel",
+    "size": 319,
+    "leftMicros": 319011,
+    "rightMicros": 319012,
+    "start": 102,
+    "length": 1
+  },
+  {
+    "name": "319 upper -1",
+    "size": 319,
+    "leftMicros": 486875,
+    "rightMicros": 499999,
+    "start": 155,
+    "length": 4
+  },
+  {
+    "name": "319 lower -1",
+    "size": 319,
+    "leftMicros": 499999,
+    "rightMicros": 516875,
+    "start": 159,
+    "length": 6
+  },
+  {
+    "name": "319 upper 0",
+    "size": 319,
+    "leftMicros": 486875,
+    "rightMicros": 500000,
+    "start": 155,
+    "length": 4
+  },
+  {
+    "name": "319 lower 0",
+    "size": 319,
+    "leftMicros": 500000,
+    "rightMicros": 516875,
+    "start": 159,
+    "length": 6
+  },
+  {
+    "name": "319 upper 1",
+    "size": 319,
+    "leftMicros": 486875,
+    "rightMicros": 500001,
+    "start": 155,
+    "length": 5
+  },
+  {
+    "name": "319 lower 1",
+    "size": 319,
+    "leftMicros": 500001,
+    "rightMicros": 516875,
+    "start": 160,
+    "length": 5
+  },
+  {
+    "name": "801 full",
+    "size": 801,
+    "leftMicros": 0,
+    "rightMicros": 1000000,
+    "start": 0,
+    "length": 801
+  },
+  {
+    "name": "801 extreme-low",
+    "size": 801,
+    "leftMicros": 0,
+    "rightMicros": 1,
+    "start": 0,
+    "length": 1
+  },
+  {
+    "name": "801 extreme-high",
+    "size": 801,
+    "leftMicros": 999999,
+    "rightMicros": 1000000,
+    "start": 800,
+    "length": 1
+  },
+  {
+    "name": "801 subpixel",
+    "size": 801,
+    "leftMicros": 319011,
+    "rightMicros": 319012,
+    "start": 256,
+    "length": 1
+  },
+  {
+    "name": "801 upper -1",
+    "size": 801,
+    "leftMicros": 486875,
+    "rightMicros": 499999,
+    "start": 390,
+    "length": 10
+  },
+  {
+    "name": "801 lower -1",
+    "size": 801,
+    "leftMicros": 499999,
+    "rightMicros": 516875,
+    "start": 400,
+    "length": 14
+  },
+  {
+    "name": "801 upper 0",
+    "size": 801,
+    "leftMicros": 486875,
+    "rightMicros": 500000,
+    "start": 390,
+    "length": 10
+  },
+  {
+    "name": "801 lower 0",
+    "size": 801,
+    "leftMicros": 500000,
+    "rightMicros": 516875,
+    "start": 400,
+    "length": 14
+  },
+  {
+    "name": "801 upper 1",
+    "size": 801,
+    "leftMicros": 486875,
+    "rightMicros": 500001,
+    "start": 390,
+    "length": 11
+  },
+  {
+    "name": "801 lower 1",
+    "size": 801,
+    "leftMicros": 500001,
+    "rightMicros": 516875,
+    "start": 401,
+    "length": 13
+  }
+]

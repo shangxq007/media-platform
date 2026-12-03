@@ -4,9 +4,9 @@ import { Button } from '../../components/design-system'
 import type { SemanticStep } from '../../contracts/semantic-batch.generated'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import { SpatialHandles } from './SpatialHandles'
-import { centerPivot, micro, reanchor, type Point } from './spatial-geometry'
+import { centerPivot, lockedScale, micro, reanchor, type Point } from './spatial-geometry'
 import { positionAt, scaleAt } from './timeline-preview'
-import { IDENTITY_VIDEO_TRANSFORM, videoTransformParameters, type PositionKey, type ProjectedClip,
+import { baseScaleBounds, IDENTITY_VIDEO_TRANSFORM, videoTransformParameters, type PositionKey, type ProjectedClip,
   type ProjectedVideoTransform as Transform } from './timeline-projection'
 import { formatRational, type Rational } from './trim'
 import './spatial-edit.css'
@@ -36,6 +36,7 @@ export function SpatialTransformEdit({ clip, aspect, cursor, canvas, show, inspe
   const [generation, setGeneration] = useState(0)
   const original = clip.transform
   const zoom = scaleAt(clip.scaleKeys, cursor)
+  const limits = baseScaleBounds(clip.scaleKeys)
   const t = draft ?? original
   const p = t.pivot ?? centerPivot
   const dx = Math.round((t.positionX - original.positionX) * 1e6)
@@ -52,8 +53,8 @@ export function SpatialTransformEdit({ clip, aspect, cursor, canvas, show, inspe
     videoTransformParameters(t)
     if (positions?.some(k => Math.max(Math.abs(k.xMicros), Math.abs(k.yMicros)) > 16e6))
       throw new Error('The translated position keys exceed 16 composition dimensions.')
-    if (clip.scaleKeys?.some(k => Math.min(t.scaleX, t.scaleY) * k.multiplierMicros < 1 ||
-      Math.max(t.scaleX, t.scaleY) * k.multiplierMicros > 10e6)) throw new Error('The existing scale keys exceed the supported range with these base scales.')
+    if (Math.round(Math.min(t.scaleX, t.scaleY) * 1e6) < limits.min ||
+        Math.round(Math.max(t.scaleX, t.scaleY) * 1e6) > limits.max) throw new Error('The existing scale keys exceed the supported range with these base scales.')
   } catch (error) { issue = error instanceof Error ? error.message : 'Invalid spatial transform.' }
 
   useLayoutEffect(() => {
@@ -73,10 +74,11 @@ export function SpatialTransformEdit({ clip, aspect, cursor, canvas, show, inspe
     else { setApproved(false); setGeneration(g => g + 1) }
   }
   function number(field: Scalar, value: number) {
-    const next = { ...t, [field]: value }
-    if (locked && field === 'scaleX' && t.scaleX > 0) next.scaleY = micro(t.scaleY * value / t.scaleX)
-    if (locked && field === 'scaleY' && t.scaleY > 0) next.scaleX = micro(t.scaleX * value / t.scaleY)
-    update(next)
+    if (locked && (field === 'scaleX' || field === 'scaleY') && t[field] > 0) {
+      update(lockedScale(t, value / t[field], limits))
+    } else {
+      update({ ...t, [field]: value })
+    }
   }
   const position = positionAt(positions, cursor, t)
   const pose = { ...t, positionX: position.positionX + (push?.x ?? 0) / aspect,
@@ -135,7 +137,7 @@ export function SpatialTransformEdit({ clip, aspect, cursor, canvas, show, inspe
         {changedScaleOrigin && 'Keep framing at the current playhead and scale around this pivot at other times.'}</label>}
       {issue && <p role="alert">{issue}</p>}
       {!gate.disabled && !gate.access.blocked && !issue && canvas.current && createPortal(
-        <SpatialHandles pose={pose} aspect={aspect} zoom={zoom} lock={locked} change={changePose} />, canvas.current)}
+        <SpatialHandles pose={pose} aspect={aspect} zoom={zoom} lock={locked} limits={limits} change={changePose} />, canvas.current)}
     </ConfirmedClipEdit>}
   </section>
 }

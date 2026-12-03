@@ -373,6 +373,9 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             var bottom = new java.math.BigDecimal(parts[14]);
             String[] fx = parts[16].split(";", -1);
             if (fx[fx.length - 1].startsWith("spatial=")) {
+                for (var edge : java.util.List.of(left, right, top, bottom)) {
+                    if (edge.stripTrailingZeros().scale() > 6) return false;
+                }
                 if (!parts[0].equals("V") || fx.length < 11) return false;
                 String[] spatial = fx[fx.length - 1].substring(8).split("\\|", -1);
                 if (spatial.length != 4 || !spatial[0].matches("[01]") || !spatial[1].matches("[01]")) return false;

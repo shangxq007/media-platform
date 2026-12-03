@@ -234,10 +234,24 @@ export interface ScaleKey {
   readonly multiplierMicros: number
 }
 
+function scalePartnerBounds(smallestMicros: number, largestMicros: number) {
+  return { min: Math.ceil(1_000_000 / smallestMicros), max: Math.floor(10_000_000_000_000 / largestMicros) }
+}
+
 export function scaleMultiplierBounds(transform: ProjectedVideoTransform) {
   const x = Math.round(transform.scaleX * 1_000_000)
   const y = Math.round(transform.scaleY * 1_000_000)
-  return { min: Math.ceil(1_000_000 / Math.min(x, y)), max: Math.floor(10_000_000_000_000 / Math.max(x, y)) }
+  return scalePartnerBounds(Math.min(x, y), Math.max(x, y))
+}
+
+export function baseScaleBounds(keys?: readonly ScaleKey[]) {
+  // The identity multiplier also enforces the static scale limits.
+  let smallest = 1_000_000, largest = 1_000_000
+  for (const key of keys ?? []) {
+    smallest = Math.min(smallest, key.multiplierMicros)
+    largest = Math.max(largest, key.multiplierMicros)
+  }
+  return scalePartnerBounds(smallest, largest)
 }
 
 export interface OpacityKeys {

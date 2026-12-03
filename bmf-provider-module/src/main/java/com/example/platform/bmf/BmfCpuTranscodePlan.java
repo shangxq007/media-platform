@@ -177,13 +177,39 @@ public record BmfCpuTranscodePlan(
         }
     }
 
+    /** The authored edges, carried exactly until the decoder exposes its source dimensions. */
+    public record SourceCrop(int left, int right, int top, int bottom) {
+        private static final int UNIT = 1_000_000;
+
+        public SourceCrop {
+            if (left < 0 || left >= right || right > UNIT || top < 0 || top >= bottom || bottom > UNIT) {
+                throw new IllegalArgumentException("Invalid source crop interval");
+            }
+        }
+
+        private static String edge(int micros, boolean spatial) {
+            return spatial ? java.math.BigDecimal.valueOf(micros, 6).toPlainString()
+                    : Double.toString((double) micros / UNIT);
+        }
+
+        String token(boolean spatial) {
+            return edge(left, spatial) + "," + edge(right, spatial) + ","
+                    + edge(top, spatial) + "," + edge(bottom, spatial);
+        }
+    }
+
     /** Native scalar projection of the validated canonical transform. */
     public record VideoPlacement(double x, double y, double scaleX, double scaleY, double degrees,
-                                 double left, double right, double top, double bottom, double opacity,
-                                 double directionX, double directionY, double centerOffsetX, double centerOffsetY) {
+                                 SourceCrop crop, double opacity, double directionX, double directionY,
+                                 double centerOffsetX, double centerOffsetY) {
         public VideoPlacement(double x, double y, double scaleX, double scaleY, double degrees,
                 double left, double right, double top, double bottom, double opacity) {
-            this(x, y, scaleX, scaleY, degrees, left, right, top, bottom, opacity, 0, 0, 0, 0);
+            this(x, y, scaleX, scaleY, degrees, new SourceCrop(micros(left), micros(right), micros(top), micros(bottom)),
+                    opacity, 0, 0, 0, 0);
+        }
+
+        private static int micros(double value) {
+            return java.math.BigDecimal.valueOf(value).movePointRight(6).intValueExact();
         }
 
         String spatialToken() {

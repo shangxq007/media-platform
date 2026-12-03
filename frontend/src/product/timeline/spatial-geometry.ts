@@ -1,4 +1,4 @@
-import type { ProjectedVideoTransform as Transform } from './timeline-projection'
+import { baseScaleBounds, type ProjectedVideoTransform as Transform } from './timeline-projection'
 
 export interface Point { x: number; y: number }
 export interface SpatialPivot extends Point { mirrorX: boolean; mirrorY: boolean }
@@ -33,8 +33,16 @@ export function reanchor(t: Transform, point: Point, width: number, height: numb
 }
 
 export function cropPixels(low: number, high: number, size: number) {
-  const start = Math.min(size - 1, Math.ceil(size * low - 0.5))
-  return { start, length: Math.max(1, Math.ceil(size * high - 0.5) - start) }
+  if (!Number.isSafeInteger(size) || size < 1) throw new Error('Expected a positive source dimension.')
+  function boundary(value: number) {
+    const edge = Math.round(value * 1_000_000)
+    if (!Number.isInteger(edge) || edge < 0 || edge > 1_000_000) throw new Error('Invalid source crop edge.')
+    // ceil((2*N*m - U)/(2*U)). Adding the positive divisor minus one
+    // makes the dividend nonnegative even for the origin, so / truncates toward floor.
+    return Number((2n * BigInt(size) * BigInt(edge) + 999_999n) / 2_000_000n)
+  }
+  const start = Math.min(size - 1, boundary(low))
+  return { start, length: Math.max(1, boundary(high) - start) }
 }
 
 /** Paint into the caller's saved canvas state after its opacity, transition and mask decisions. */
@@ -54,9 +62,20 @@ export function drawSpatialPicture(ctx: CanvasRenderingContext2D, image: CanvasI
 
 export type Handle = 'move' | 'rotate' | 'pivot' | 'nw' | 'ne' | 'sw' | 'se' | 'left' | 'right' | 'top' | 'bottom'
 
+const staticScaleLimits = baseScaleBounds()
+
+export function lockedScale(t: Transform, factor: number, limits = staticScaleLimits): Transform {
+  const x = Math.round(t.scaleX * 1e6), y = Math.round(t.scaleY * 1e6)
+  if (Math.min(x, y) <= 0 || !Number.isFinite(factor)) return t
+  const lower = limits.min / Math.min(x, y), upper = limits.max / Math.max(x, y)
+  if (lower > upper) return t
+  const common = Math.max(lower, Math.min(upper, factor))
+  return { ...t, scaleX: Math.round(x * common) / 1e6, scaleY: Math.round(y * common) / 1e6 }
+}
+
 /** Compute each pointer sample from the gesture's starting pose, avoiding accumulated rounding. */
 export function manipulate(t: Transform, handle: Handle, from: Point, to: Point,
-  width: number, height: number, zoom: number, locked: boolean): Transform {
+  width: number, height: number, zoom: number, locked: boolean, limits = staticScaleLimits): Transform {
   const frame = spatialFrame(t, width, height, zoom)
   const u = frame.inverse(to.x, to.y), start = frame.inverse(from.x, from.y)
   const dx = to.x - from.x, dy = to.y - from.y
@@ -74,13 +93,15 @@ export function manipulate(t: Transform, handle: Handle, from: Point, to: Point,
   }
   if (['nw', 'ne', 'sw', 'se'].includes(handle)) {
     const corner = { x: handle.endsWith('e') ? 1 : 0, y: handle.startsWith('s') ? 1 : 0 }
+    if (corner.x === p.x && corner.y === p.y) return t
     const cornerPoint = frame.forward(corner.x, corner.y)
     const vx = cornerPoint.x - frame.pivot.x, vy = cornerPoint.y - frame.pivot.y
     const factor = 1 + (vx * dx + vy * dy) / (vx * vx + vy * vy || 1)
+    if (locked) return lockedScale(t, factor, limits)
     const fx = corner.x === p.x ? 1 : 1 + (u.x - start.x) / (corner.x - p.x)
     const fy = corner.y === p.y ? 1 : 1 + (u.y - start.y) / (corner.y - p.y)
-    return { ...t, scaleX: clamp(t.scaleX * (locked ? factor : fx), 0.000001, 10),
-      scaleY: clamp(t.scaleY * (locked ? factor : fy), 0.000001, 10) }
+    return { ...t, scaleX: clamp(t.scaleX * fx, limits.min / 1e6, limits.max / 1e6),
+      scaleY: clamp(t.scaleY * fy, limits.min / 1e6, limits.max / 1e6) }
   }
   const cw = t.cropRight - t.cropLeft, ch = t.cropBottom - t.cropTop
   const l = handle === 'left' ? clamp(t.cropLeft + cw * (u.x - start.x), 0, t.cropRight - 0.000001) : t.cropLeft

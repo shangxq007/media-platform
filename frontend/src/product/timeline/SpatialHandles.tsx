@@ -7,8 +7,8 @@ const controls: [Handle, number, number][] = [
   ['left', 0, 0.5], ['right', 1, 0.5], ['top', 0.5, 0], ['bottom', 0.5, 1],
 ]
 
-export function SpatialHandles({ pose, aspect, zoom, lock, change }: {
-  pose: ProjectedVideoTransform; aspect: number; zoom: number; lock: boolean
+export function SpatialHandles({ pose, aspect, zoom, lock, limits, change }: {
+  pose: ProjectedVideoTransform; aspect: number; zoom: number; lock: boolean; limits: { min: number; max: number }
   change: (next: ProjectedVideoTransform, original: ProjectedVideoTransform) => void
 }) {
   const drag = useRef<{ handle: Handle; pose: ProjectedVideoTransform; start: Point; pointer: number } | null>(null)
@@ -32,7 +32,7 @@ export function SpatialHandles({ pose, aspect, zoom, lock, change }: {
     }} onPointerMove={e => {
       const g = drag.current
       if (g && g.pointer === e.pointerId) change(manipulate(g.pose, g.handle, g.start,
-        point(e), aspect, 1, zoom, lock), g.pose)
+        point(e), aspect, 1, zoom, lock, limits), g.pose)
     }} onPointerUp={e => { if (drag.current?.pointer === e.pointerId) drag.current = null }}
     onPointerCancel={() => { const g = drag.current; drag.current = null; if (g) change(g.pose, g.pose) }}
     onLostPointerCapture={() => { drag.current = null }}>

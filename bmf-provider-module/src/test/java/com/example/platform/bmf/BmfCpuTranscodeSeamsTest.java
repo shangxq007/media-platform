@@ -43,6 +43,28 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class BmfCpuTranscodeSeamsTest {
+    @org.junit.jupiter.api.Test
+    void nativeSourceCropTokensRetainEveryAuthoredMicroUnit() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var rows = json.readTree(java.nio.file.Path.of("../contracts/media/spatial-crop-vectors.json").toFile());
+        for (var row : rows) {
+            int size = row.path("size").intValue();
+            int low = row.path("leftMicros").intValue(), high = row.path("rightMicros").intValue();
+            var crop = new BmfCpuTranscodePlan.SourceCrop(low, high, low, high);
+            var token = crop.token(true).split(",");
+            for (int axis = 0; axis < 4; axis += 2) {
+                int first = new java.math.BigDecimal(token[axis]).movePointRight(6).intValueExact();
+                int last = new java.math.BigDecimal(token[axis + 1]).movePointRight(6).intValueExact();
+                assertThat(first).isEqualTo(low);
+                assertThat(last).isEqualTo(high);
+                long start = Math.min(size - 1, Math.ceilDiv(2L * size * first - 1_000_000, 2_000_000L));
+                long end = Math.ceilDiv(2L * size * last - 1_000_000, 2_000_000L);
+                assertThat(start).as(row.path("name").asText()).isEqualTo(row.path("start").longValue());
+                assertThat(Math.max(1, end - start)).isEqualTo(row.path("length").longValue());
+            }
+        }
+    }
+
     private static final ExecutableTaskId TASK_ID = new ExecutableTaskId("a".repeat(64));
     private static final ExecutionInputId INPUT_ID = new ExecutionInputId("source");
     private static final ExecutionOutputId OUTPUT_ID = new ExecutionOutputId("rendered");
