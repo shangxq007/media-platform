@@ -76,6 +76,7 @@ public final class BmfProviderExtension implements ProviderPluginContribution {
 
     private final Path runtimeRoot;
     private final String bundleDigest;
+    private final long reverseWorkspaceBytes;
     private final ProviderBindingPin binding;
 
     /** Declaration-only form used by API planning; a Worker supplies the pinned distribution root. */
@@ -88,6 +89,11 @@ public final class BmfProviderExtension implements ProviderPluginContribution {
     }
 
     public BmfProviderExtension(Path runtimeRoot, String bundleDigest) {
+        this(runtimeRoot, bundleDigest, com.example.platform.bmf.BmfReversePictureWorkspace.DEFAULT_BYTES);
+    }
+
+    public BmfProviderExtension(Path runtimeRoot, String bundleDigest, long reverseWorkspaceBytes) {
+        this.reverseWorkspaceBytes = com.example.platform.bmf.BmfReversePictureWorkspace.requireLimit(reverseWorkspaceBytes);
         this.runtimeRoot = runtimeRoot == null ? null : runtimeRoot.toAbsolutePath().normalize();
         this.bundleDigest = bundleDigest.isEmpty() ? BmfCpuProvider.RUNTIME_BUNDLE_WITH_SNDIO_SHA256 : bundleDigest;
         this.binding = BmfCpuProvider.bindingFor(this.bundleDigest);
@@ -277,7 +283,7 @@ public final class BmfProviderExtension implements ProviderPluginContribution {
         }
         return BmfCpuRuntimeBindingFactory.create(context.executable(), runtimeRoot,
                 context.workspaceRoot(), context.timeout(), context.captureBytes(),
-                context.cancellation());
+                context.cancellation(), reverseWorkspaceBytes);
     }
 
     private static ResourceRequirement bmfResourceRequirements() {

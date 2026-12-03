@@ -682,8 +682,10 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
         boolean audio = operation.equals("audio-decode");
         boolean hold = timing.getFirst().equals("hold");
         if ((!picture && !audio) || (audio && hold)
-                || timing.size() != (picture ? hold ? 4 : 5 : 6)
-                || timing.stream().skip(1).anyMatch(token -> !token.matches("0|[0-9]{1,19}/[1-9][0-9]{0,18}"))) {
+                || timing.size() != (picture ? hold ? 4 : 9 : 6)) return false;
+        int exactFields = picture && !hold ? 5 : timing.size();
+        if ((exactFields != timing.size() && !BmfReversePictureWorkspace.validTokens(timing.subList(exactFields, timing.size())))
+                || timing.subList(1, exactFields).stream().anyMatch(token -> !token.matches("0|[0-9]{1,19}/[1-9][0-9]{0,18}"))) {
             return false;
         }
         try {

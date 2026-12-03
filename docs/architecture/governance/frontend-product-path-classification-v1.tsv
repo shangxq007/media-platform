@@ -317,5 +317,6 @@ frontend/tsconfig.json	REUSE	VIABLE_BUILD_TEST_GOVERNANCE_FOUNDATION
 frontend/tsconfig.node.json	REUSE	VIABLE_BUILD_TEST_GOVERNANCE_FOUNDATION
 frontend/vite.config.ts	REUSE	VIABLE_BUILD_TEST_GOVERNANCE_FOUNDATION
 frontend/vitest.config.ts	REUSE	VIABLE_BUILD_TEST_GOVERNANCE_FOUNDATION
+frontend/src/product/timeline/TemporalHoldEdit.tsx	REUSE	PINNED_BATCH_TEMPORAL_HOLD_AND_RESUME_EDIT
 frontend/src/product/timeline/ConstantRateEdit.tsx	REUSE	PINNED_BATCH_CONSTANT_RATE_AND_SOURCE_AUDIO_EDIT
 frontend/src/product/timeline/ConstantRateEdit.test.ts	REUSE	CONSTANT_RATE_AND_SOURCE_AUDIO_EDIT_REGRESSION

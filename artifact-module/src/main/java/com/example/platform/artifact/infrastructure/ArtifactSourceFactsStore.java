@@ -33,7 +33,7 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
 
     public void record(ArtifactScope scope, ArtifactId id, ContentDigest digest, ArtifactSourceFacts facts) {
         TenantGuard.assertSameTenant(scope.tenantId());
-        String value = encode(facts, true, true, true, true);
+        String value = encode(facts, true, true, true, true, true);
         int changed = dsl.execute("""
                 update artifacts.artifact set audit_provenance=jsonb_set(audit_provenance,'{sourceProbeV1}',
                     coalesce(audit_provenance->'sourceProbeV1',cast(? as jsonb)),true)
@@ -42,10 +42,12 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
+                       or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb))
                 """, value, scope.tenantId(), scope.projectId(), scope.workspaceId(), id.value(),
-                digest.canonicalValue(), value, encode(facts, false, false, false, false), encode(facts, true, false, false, false),
-                encode(facts, true, true, false, false), encode(facts, true, true, true, false));
+                digest.canonicalValue(), value, encode(facts, false, false, false, false, false),
+                encode(facts, true, false, false, false, false), encode(facts, true, true, false, false, false),
+                encode(facts, true, true, true, false, false), encode(facts, true, true, true, true, false));
         if (changed != 1) throw new IllegalStateException("source facts conflict or scoped Artifact unavailable");
     }
 
@@ -75,7 +77,13 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
         return verified(tenant, project, id, digest, PlaybackFacts.PICTURE);
     }
 
-    private enum PlaybackFacts { EXECUTION, PICTURE, ROUTED }
+    @Override
+    public Optional<ArtifactSourceFacts> findForPictureExecution(String tenant, String project, ArtifactId id, ContentDigest digest) {
+        return verified(tenant, project, id, digest, PlaybackFacts.RASTER);
+    }
+
+    private enum PlaybackFacts { EXECUTION, PICTURE, ROUTED, RASTER }
+
 
     // Older immutable observations may lack a stream count or decoded coverage.
     // Reinspect the exact pinned bytes for this request, without rewriting the observation.
@@ -85,11 +93,15 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
         if (existing.isEmpty()) return existing;
         var saved = existing.get();
         // No decode can change a known incompatible stream layout.
-        boolean needsTiming = use != PlaybackFacts.EXECUTION && saved.counts() != null
+        boolean playback = use == PlaybackFacts.PICTURE || use == PlaybackFacts.ROUTED;
+        boolean needsRaster = use == PlaybackFacts.RASTER && saved.counts() != null && saved.counts().video() == 1
+                && saved.streams().stream().anyMatch(stream -> stream.kind() == ArtifactSourceFacts.Kind.VIDEO
+                        && !stream.stillImage() && stream.nativePictureRaster() == null);
+        boolean needsTiming = playback && saved.counts() != null
                 && saved.counts().video() == 1 && (use != PlaybackFacts.ROUTED || saved.counts().audio() == 1)
                 && saved.streams().stream().anyMatch(stream -> !stream.stillImage() && stream.decodedCoverage() == null
                         && (stream.kind() == ArtifactSourceFacts.Kind.VIDEO || use == PlaybackFacts.ROUTED));
-        if (saved.counts() != null && !needsTiming) return existing;
+        if (saved.counts() != null && !needsTiming && !needsRaster) return existing;
         if (probe == null) throw new IllegalArgumentException("Source stream verification unavailable");
         var source = content.readProjectSourceArtifact(new com.example.platform.artifact.app.ArtifactProjectScope(tenant, project), id);
         if (!source.digest().equals(digest)) throw new IllegalArgumentException("Source digest changed");
@@ -109,13 +121,14 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                             && candidate.streamId().equals(stream.streamId())).findFirst().orElseThrow(
                                     () -> new IllegalArgumentException("Historical source stream identity cannot be verified"));
                     var interval = stream.playbackInterval();
-                    if (use != PlaybackFacts.EXECUTION && interval == null) {
+                    if (playback && interval == null) {
                         interval = actual.playbackInterval();
                     }
                     var coverage = stream.decodedCoverage();
-                    if (use != PlaybackFacts.EXECUTION && coverage == null) coverage = actual.decodedCoverage();
+                    if (playback && coverage == null) coverage = actual.decodedCoverage();
                     verifiedStreams.add(new ArtifactSourceFacts.Stream(stream.streamId(), stream.kind(), stream.duration(),
-                            stream.displayAspectRatio(), stream.stillImage(), interval, coverage, actual.nativeSampleRate()));
+                            stream.displayAspectRatio(), stream.stillImage(), interval, coverage, actual.nativeSampleRate(),
+                            actual.nativePictureRaster()));
                 }
                 return Optional.of(new ArtifactSourceFacts(saved.duration(), verifiedStreams, counts));
             } finally {
@@ -193,7 +206,7 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
     }
 
     private static String encode(ArtifactSourceFacts facts, boolean includeDisplayAspect, boolean includeCounts,
-            boolean includePlayback, boolean includeDecodedCoverage) {
+            boolean includePlayback, boolean includeDecodedCoverage, boolean includeRaster) {
         try {
             var root = JSON.createObjectNode();
             root.put("version", 1); root.put("durationTicks", facts.duration().ticks());
@@ -210,6 +223,11 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                         node.put("durationScale", stream.duration().timeScale());
                         if (stream.stillImage()) node.put("stillImageV1", true);
                         if (stream.nativeSampleRate() != null) node.put("nativeSampleRate", stream.nativeSampleRate());
+                        if (includeRaster && stream.nativePictureRaster() != null) {
+                            var raster = node.putObject("nativePictureRasterV1");
+                            raster.put("width", stream.nativePictureRaster().width());
+                            raster.put("height", stream.nativePictureRaster().height());
+                        }
                         if (includePlayback && stream.playbackInterval() != null) {
                             encodeInterval(node.putObject("playbackIntervalV1"), stream.playbackInterval());
                         }
@@ -258,6 +276,16 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                 MediaTime.ofTicks(value.get("endTicks").longValue(), value.get("endScale").longValue()));
     }
 
+    private static ArtifactSourceFacts.NativePictureRaster decodeRaster(com.fasterxml.jackson.databind.JsonNode value) {
+        if (value == null) return null;
+        var width = value.path("width");
+        var height = value.path("height");
+        if (!width.isIntegralNumber() || !width.canConvertToInt() || !height.isIntegralNumber() || !height.canConvertToInt()) {
+            throw new IllegalArgumentException("invalid native picture raster fact");
+        }
+        return new ArtifactSourceFacts.NativePictureRaster(width.intValue(), height.intValue());
+    }
+
     private static ArtifactSourceFacts decode(String value) {
         try {
             var root = JSON.readTree(value);
@@ -278,7 +306,8 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                         MediaTime.ofTicks(node.path("durationTicks").longValue(), node.path("durationScale").longValue()),
                         display == null ? null : display.textValue(), still != null && still.booleanValue(),
                         decodePlayback(node.get("playbackIntervalV1")), decodeCoverage(node.get("decodedCoverageV2")),
-                        node.has("nativeSampleRate") ? node.path("nativeSampleRate").asInt() : null));
+                        node.has("nativeSampleRate") ? node.path("nativeSampleRate").asInt() : null,
+                        decodeRaster(node.get("nativePictureRasterV1"))));
             }
             ArtifactSourceFacts.StreamCounts counts = null;
             if (root.has("streamCountsV1")) {

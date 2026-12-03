@@ -218,28 +218,23 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         self.written = limit
                     return bmf.ProcessResult.OK
 
-            class MappedPicture(bmf.Module):
-                # This consumes the authored source clock; it never reverses a file
-                # or resets PTS before selecting its native presentations.
-                def __init__(self, node, options):
+            class PictureSelection:
+                # Traverse native PTS in decode presentation order, keeping just the
+                # predecessor. Selection visits the exact output grid in ascending source
+                # order. The reverse cursor excludes ties; the hold point includes them.
+                def __init__(self, options):
                     self.reverse = options['mode'] == 'reverse'
                     self.fps = Fraction(options['fps'])
-                    self.clock = Rational(self.fps.denominator, self.fps.numerator)
                     self.phase = Fraction(options['position'])
                     self.speed = Fraction(options['speed'])
                     self.count = math.ceil(Fraction(options['duration']) * self.fps)
                     self.remaining = self.count
-                    self.frames = []
-                    self.bytes = 0
                     self.previous = None
-                    if not 0 < self.count <= 7200:
+                    if not 0 < self.count <= (3600 if self.reverse else 7200):
                         raise ValueError('Mapped picture exceeds the bounded output-frame budget')
 
                 def advance(self, successor):
-                    # At an exclusive reverse cursor the sample is PTS < cursor.
-                    # For a hold point, PTS <= point. Test the next PTS to know
-                    # when the preceding frame is the last eligible presentation.
-                    before = len(self.frames)
+                    before = self.remaining
                     while self.remaining:
                         delta = Fraction(self.remaining - 1, 1) * self.speed / self.fps
                         cursor = self.phase - delta if self.reverse else self.phase
@@ -247,37 +242,237 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                             break
                         if self.previous is None:
                             raise ValueError('Mapped picture has no native presentation at the requested source time')
-                        self.frames.append(self.previous)
                         self.remaining -= 1
-                    if before != len(self.frames):
-                        self.bytes += self.previous.width * self.previous.height * 4
-                        if self.bytes > 192 * 1024 * 1024:
-                            raise ValueError('Reverse picture exceeds the decoded-frame budget; export a shorter range')
+                    return before - self.remaining
+
+                def accept(self, native):
+                    clock = native.time_base
+                    selected = self.advance(Fraction(native.pts * clock.num, clock.den))
+                    previous = self.previous
+                    self.previous = native if self.remaining else None
+                    return previous, selected
+
+
+            def picture_packet(native, tick, fps):
+                frame = bmf.VideoFrame(native)
+                frame.time_base = Rational(fps.denominator, fps.numerator)
+                frame.pts = tick
+                result = bmf.Packet(frame)
+                result.timestamp = math.floor(Fraction(tick * 1000000, 1) / fps)
+                return result
+
+
+            class HeldPicture(bmf.Module):
+                def __init__(self, node, options):
+                    self.selection = PictureSelection(options)
+                    self.held = None
 
                 def process(self, task):
                     incoming, outgoing = task.get_inputs()[0], task.get_outputs()[0]
+                    plan = self.selection
                     while not incoming.empty():
                         packet = incoming.get()
                         if packet.timestamp == bmf.Timestamp.EOF:
-                            self.advance(None)
-                            for tick in range(self.count + 1):
-                                native = self.frames[max(self.count - 1 - tick, 0)]
-                                frame = bmf.VideoFrame(native.frame())
-                                frame.time_base = self.clock
-                                frame.pts = tick
-                                result = bmf.Packet(frame)
-                                result.timestamp = math.floor(Fraction(tick * 1000000, 1) / self.fps)
-                                outgoing.put(result)
-                            self.frames.clear()
+                            if plan.advance(None):
+                                self.held = plan.previous
+                            for tick in range(plan.count + 1):
+                                outgoing.put(picture_packet(self.held.frame(), tick, plan.fps))
                             outgoing.put(packet)
+                            self.held = None
+                            plan.previous = None
                             task.set_timestamp(bmf.Timestamp.DONE)
                             break
-                        if self.remaining:
-                            native = packet.get(bmf.VideoFrame)
-                            clock = native.time_base
-                            self.advance(Fraction(native.pts * clock.num, clock.den))
-                            self.previous = native
+                        if plan.remaining:
+                            native, amount = plan.accept(packet.get(bmf.VideoFrame))
+                            if amount:
+                                self.held = native
                     return bmf.ProcessResult.OK
+
+
+            def release_file_cache(fd, start, length):
+                # The spool is disk-backed, not tmpfs. Keep its already-used cache
+                # reclaimable and do not retain a file-duration-worth of dirty pages.
+                os.posix_fadvise(fd, start, length, os.POSIX_FADV_DONTNEED)
+
+
+            class ReverseBacking:
+                def __init__(self, spool, width, pixels, byte_limit, window):
+                    self.file = spool
+                    self.fd = spool.fileno()
+                    self.max_dimension = width
+                    self.max_pixels = pixels
+                    stat = os.fstatvfs(self.fd)
+                    self.byte_limit = min(byte_limit, max(0, stat.f_bavail * stat.f_frsize - 64 * 1024 * 1024))
+                    self.window = window
+                    self.order = []
+                    self.shapes = None
+                    self.frame_bytes = 0
+                    self.count = 0
+                    self.decoded = 0
+                    self.synced = 0
+                    self.block_start = -1
+                    self.block = None
+                    self.reads = 0
+
+                def append(self, frame, repetitions):
+                    import numpy as np
+                    import bmf.hmp as hmp
+                    width, height = frame.width(), frame.height()
+                    if max(width, height) > self.max_dimension or width * height > self.max_pixels:
+                        raise ValueError('Reverse picture source raster exceeds the bounded execution raster')
+                    planes = [np.ascontiguousarray(hmp.to_numpy(x)) for x in frame.data()]
+                    shapes = tuple(plane.shape for plane in planes)
+                    if self.shapes is None:
+                        self.shapes = shapes
+                        self.width, self.height = width, height
+                        self.info = frame.pix_info()
+                        self.frame_bytes = sum(plane.nbytes for plane in planes)
+                    if shapes != self.shapes or any(plane.dtype != np.uint8 for plane in planes):
+                        raise ValueError('Reverse picture requires a stable decoded source raster')
+                    if (self.count + 1) * self.frame_bytes > self.byte_limit:
+                        raise ValueError('Reverse picture workspace is exhausted; export a shorter range or use a smaller source')
+                    try:
+                        for plane in planes:
+                            view = memoryview(plane).cast('B')
+                            while view:
+                                size = self.file.write(view)
+                                if not size:
+                                    raise OSError('Short reverse picture workspace write')
+                                view = view[size:]
+                        self.order.extend([self.count] * repetitions)
+                        self.count += 1
+                        if self.count * self.frame_bytes - self.synced >= 64 * 1024 * 1024:
+                            self.flush()
+                    except OSError as exc:
+                        raise RuntimeError('Could not write the bounded reverse picture workspace') from exc
+
+                def flush(self):
+                    if self.count * self.frame_bytes > self.synced:
+                        os.fdatasync(self.fd)
+                        # Linux evicts only complete pages. Revisit the partial boundary.
+                        start = self.synced // 4096 * 4096
+                        end = self.count * self.frame_bytes
+                        release_file_cache(self.fd, start, end - start)
+                        self.synced = end
+
+                def picture(self, index):
+                    import numpy as np
+                    import bmf.hmp as hmp
+                    block_start = index // self.window * self.window
+                    if block_start != self.block_start:
+                        self.block = None
+                        offset = block_start * self.frame_bytes
+                        size = min(self.window, self.count - block_start) * self.frame_bytes
+                        self.block = os.pread(self.fd, size, offset)
+                        if len(self.block) != size:
+                            raise RuntimeError('Incomplete reverse picture workspace')
+                        release_file_cache(self.fd, offset, size)
+                        self.block_start = block_start
+                        self.reads += 1
+                    offset = (index - block_start) * self.frame_bytes
+                    planes = []
+                    for shape in self.shapes:
+                        length = math.prod(shape)
+                        # Copy the selected picture only. Packets must not hold references
+                        # to the whole window when the scheduler advances.
+                        plane = np.frombuffer(self.block, np.uint8, length, offset).copy().reshape(shape)
+                        planes.append(hmp.from_numpy(plane))
+                        offset += length
+                    return hmp.Frame(planes, self.width, self.height, self.info)
+
+
+            class ReverseCapture(bmf.Module):
+                def __init__(self, node, options):
+                    self.selection = PictureSelection(options)
+
+                def process(self, task):
+                    incoming = task.get_inputs()[0]
+                    plan = self.selection
+                    while not incoming.empty():
+                        packet = incoming.get()
+                        if packet.timestamp == bmf.Timestamp.EOF:
+                            remaining = plan.advance(None)
+                            if remaining:
+                                reverse_backing.append(plan.previous.frame(), remaining)
+                            plan.previous = None
+                            task.set_timestamp(bmf.Timestamp.DONE)
+                            break
+                        reverse_backing.decoded += 1
+                        if plan.remaining:
+                            native, amount = plan.accept(packet.get(bmf.VideoFrame))
+                            if amount:
+                                reverse_backing.append(native.frame(), amount)
+                    return bmf.ProcessResult.OK
+
+
+            class ReverseRead(bmf.Module):
+                def __init__(self, node, options):
+                    self.fps = Fraction(options['fps'])
+                    self.tick = 0
+                    self.index = None
+                    self.native = None
+
+                def process(self, task):
+                    # Source node publishes one packet per invocation. BMF's bounded
+                    # output queues apply backpressure rather than queuing the whole edit.
+                    outgoing = task.get_outputs()[0]
+                    order = reverse_backing.order
+                    if self.tick > len(order):
+                        self.native = None
+                        reverse_backing.block = None
+                        outgoing.put(bmf.Packet.generate_eof_packet())
+                        task.set_timestamp(bmf.Timestamp.DONE)
+                    else:
+                        index = order[max(len(order) - self.tick - 1, 0)]
+                        if index != self.index:
+                            self.native = None
+                            self.native = reverse_backing.picture(index)
+                            self.index = index
+                        outgoing.put(picture_packet(self.native, self.tick, self.fps))
+                        self.tick += 1
+                    return bmf.ProcessResult.OK
+
+
+            def mapped_cadence(video, rate, duration):
+                # Otherwise BMF defaults the H.264 link to 25 Hz. The single guard
+                # presentation covers the downstream fps filter's final authored tick.
+                video = ff.ff_filter(video, 'fps', 'fps=' + rate + ':start_time=0:round=up')
+                video = ff.trim(video, duration=duration)
+                return ff.ff_filter(video, 'tpad', stop='1', stop_mode='clone')
+
+
+            def reverse_picture(source, output, duration, specification, limits, options):
+                global reverse_backing
+                import tempfile
+                # Use the attempt's existing disk-backed output mount. Linux makes this
+                # file anonymous (or unlinks it on open), including on abrupt process exit.
+                with tempfile.TemporaryFile(dir=os.path.dirname(os.path.abspath(output)), buffering=0) as spool:
+                    reverse_backing = ReverseBacking(spool, *(int(token) for token in limits))
+                    graph = bmf.graph()
+                    # This BMF decoder ends on the decoded presentation clock,
+                    # after reordering. Do not seek past a needed predecessor.
+                    # Round the optimization outward; selection never uses this
+                    # approximate timestamp.
+                    scan_end = float(Fraction(specification['position']) + Fraction(2, 1000000))
+                    picture = graph.decode({'input_path': source, 'end_time': scan_end,
+                                            'dec_params': {'threads': '2'}})['video']
+                    bmf.py_module(normalize_pixels(picture), 'reverse_capture', specification, entry='__main__:ReverseCapture')
+                    graph.run()
+                    if len(reverse_backing.order) != math.ceil(Fraction(specification['duration']) * Fraction(specification['fps'])):
+                        raise RuntimeError('Incomplete reverse picture selection')
+                    reverse_backing.flush()
+                    video = bmf.graph().py_module('reverse_read', {'fps': specification['fps']}, entry='__main__:ReverseRead')
+                    video = normalize_pixels(mapped_cadence(video, specification['fps'], duration))
+                    video = ff.ff_filter(video, 'setparams', 'range=limited:colorspace=bt470bg')
+                    # This is an internal intermediate. Disable x264's temporal
+                    # lookahead and reordering so its decoded queue cannot grow
+                    # by dozens of full native-raster pictures.
+                    options['video_params'].update(threads=2, tune='zerolatency')
+                    video.encode(None, options).run()
+                    print('BMF_REVERSE_PICTURE distinct=%d decoded=%d windows=%d spool_bytes=%d read_window_bytes=%d' %
+                          (reverse_backing.count, reverse_backing.decoded, reverse_backing.reads,
+                           reverse_backing.count * reverse_backing.frame_bytes,
+                           min(reverse_backing.window, reverse_backing.count) * reverse_backing.frame_bytes), flush=True)
 
 
             class ReverseSourceClockAudio(bmf.Module):
@@ -351,12 +546,16 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
 
             source, output, operation, start, duration, raster = sys.argv[1:7]
             print('BMF_GRAPH_START ' + operation, flush=True)
-            streams = bmf.graph().decode({'input_path': source})
             audio_params = {'codec': 'aac', 'sample_rate': 48000, 'channels': 2}
             options = {'output_path': output, 'format': 'mp4',
                        'video_params': {'codec': 'libx264', 'pix_fmt': 'yuv420p'},
                        'audio_params': audio_params}
-            if operation == 'audio-decode':
+            if operation == 'decode' and len(sys.argv) > 7 and sys.argv[7] == 'reverse':
+                mode, rate, position, speed, exact_duration = sys.argv[7:12]
+                reverse_picture(source, output, duration, {'mode': mode, 'fps': rate, 'position': position,
+                    'speed': speed, 'duration': exact_duration}, sys.argv[12:16], options)
+            elif operation == 'audio-decode':
+                streams = bmf.graph().decode({'input_path': source})
                 reverse = len(sys.argv) == 13 and sys.argv[7] == 'reverse'
                 if reverse or len(sys.argv) == 12:
                     if reverse:
@@ -386,23 +585,19 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     audio = ff.ff_filter(audio, 'aresample', '48000:ocl=stereo:clev=1')
                 ff.encode(None, audio, options).run()
             else:
+                streams = bmf.graph().decode({'input_path': source})
                 video = streams['video']
                 # Verified original JPEGs are the only untimed pictures admitted by the source path.
                 # Still samples are identical throughout the bounded source window, including a crop.
                 with open(source, 'rb') as ingress:
                     still = operation == 'decode' and ingress.read(3) == bytes((255, 216, 255))
-                mapped = operation == 'decode' and len(sys.argv) > 7 and sys.argv[7] in ('reverse', 'hold')
-                if mapped:
-                    mode, rate, position = sys.argv[7:10]
-                    speed, exact_duration = sys.argv[10:12] if mode == 'reverse' else ('1', sys.argv[10])
-                    video = bmf.py_module(normalize_pixels(video), 'mapped_picture',
-                        {'mode': mode, 'fps': rate, 'position': position, 'speed': speed,
-                         'duration': exact_duration}, entry='__main__:MappedPicture')
-                    # Publish the exact cadence to the encoder. Without an fps
-                    # link declaration BMF's H.264 encoder defaults to 25 Hz.
-                    video = ff.ff_filter(video, 'fps', 'fps=' + rate + ':start_time=0:round=up')
-                    video = ff.trim(video, duration=duration)
-                    video = ff.ff_filter(video, 'tpad', stop='1', stop_mode='clone')
+                held = operation == 'decode' and len(sys.argv) > 7 and sys.argv[7] == 'hold'
+                if held:
+                    mode, rate, position, exact_duration = sys.argv[7:11]
+                    video = bmf.py_module(normalize_pixels(video), 'held_picture',
+                        {'mode': mode, 'fps': rate, 'position': position, 'speed': '1',
+                         'duration': exact_duration}, entry='__main__:HeldPicture')
+                    video = mapped_cadence(video, rate, duration)
                 elif still:
                     if not 0 < float(duration) <= 60:
                         raise ValueError('Invalid still-photo source window')
@@ -1137,8 +1332,14 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
     }
 
     private final Path python;
+    private final long reverseWorkspaceBytes;
 
     public BmfCpuRuntimeAdapter(Path python) {
+        this(python, BmfReversePictureWorkspace.DEFAULT_BYTES);
+    }
+
+    BmfCpuRuntimeAdapter(Path python, long reverseWorkspaceBytes) {
+        this.reverseWorkspaceBytes = BmfReversePictureWorkspace.requireLimit(reverseWorkspaceBytes);
         Objects.requireNonNull(python, "python");
         if (!python.isAbsolute() || !python.equals(python.normalize())) {
             throw new IllegalArgumentException("BMF Python must be an absolute normalized path");
@@ -1181,6 +1382,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             } else if (plan.operation() == BmfOperation.DECODE) {
                 arguments.addAll(List.of("reverse", frameRateToken(sample), sample.start().add(sample.duration()).toString(),
                         rateToken(sample), sample.outputDuration().toString()));
+                arguments.addAll(BmfReversePictureWorkspace.tokens(reverseWorkspaceBytes));
             } else {
                 var trim = sample.audioTrim().orElseThrow();
                 arguments.addAll(List.of("reverse", sample.start().add(sample.duration()).toString(),

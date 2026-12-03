@@ -8,6 +8,10 @@ import com.example.platform.render.domain.renderplan.RenderArtifactReference.Sou
 import com.example.platform.render.domain.renderplan.RenderComponentKind;
 import com.example.platform.render.domain.renderplan.RenderGraph;
 import com.example.platform.timeline.canonical.TrackType;
+import com.example.platform.render.domain.renderplan.RenderSampleWindow;
+import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
+import com.example.platform.bmfprovider.BmfProviderPlugin;
+import java.math.BigInteger;
 import java.util.HashMap;
 
 import com.example.platform.shared.identity.ArtifactId;
@@ -48,7 +52,7 @@ public final class RenderSourceArtifacts {
 
     /** Check the exact clip and kind of each compiled source edge, including routed embedded audio. */
     static void requireExecutableStreams(TimelineDocument document, RenderGraph graph, String tenant,
-            String project, ArtifactSourceFactsQuery sourceFacts) {
+            String project, ArtifactSourceFactsQuery sourceFacts, long reverseWorkspaceBytes) {
         record ClipKey(String track, String clip) {}
         record AuthoredSource(TrackType type, TimelineClip clip) {}
         var clips = new HashMap<ClipKey, AuthoredSource>();
@@ -59,6 +63,7 @@ public final class RenderSourceArtifacts {
         }
         var cache = new HashMap<SourceArtifact, ArtifactSourceFacts>();
         var audioCache = new HashMap<SourceArtifact, ArtifactSourceFacts>();
+        var rasterCache = new HashMap<SourceArtifact, ArtifactSourceFacts>();
         for (var node : graph.nodes()) {
             for (var reference : node.artifactReferences()) {
                 if (!(reference instanceof SourceArtifact pin)) continue;
@@ -77,8 +82,10 @@ public final class RenderSourceArtifacts {
                     case AUDIO -> ArtifactSourceFacts.Kind.AUDIO;
                     default -> throw new IllegalArgumentException("Unsupported media track kind");
                 };
-                var facts = (embedded ? audioCache : cache).computeIfAbsent(pin,
-                        key -> verifiedFacts(tenant, project, sourceFacts, key, embedded));
+                var reverse = node.requiredSampleWindow().filter(window -> kind == ArtifactSourceFacts.Kind.VIDEO
+                        && window.direction() == PlaybackDirection.REVERSE);
+                var facts = (embedded ? audioCache : reverse.isPresent() ? rasterCache : cache).computeIfAbsent(pin,
+                        key -> verifiedFacts(tenant, project, sourceFacts, key, embedded, reverse.isPresent(), path.get(1)));
                 String selectedId = authored.clip().getMediaStreamId();
                 if (embedded) {
                     var window = node.requiredSampleWindow().orElseThrow(RenderSourceArtifacts::audioCoverageUnavailable);
@@ -92,19 +99,55 @@ public final class RenderSourceArtifacts {
                 } else if (selectedId == null || facts.executableStreamIssue(kind, Optional.of(selectedId)).isPresent()) {
                     throw new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_STREAM_AMBIGUOUS",
                             "Render requires one unambiguous selected source stream of the requested kind");
+                } else if (reverse.isPresent()) {
+                    var raster = facts.streams().stream().filter(stream -> stream.streamId().equals(selectedId))
+                            .findFirst().map(ArtifactSourceFacts.Stream::nativePictureRaster)
+                            .orElseThrow(() -> missingRaster(path.get(1)));
+                    requireReverseWorkspace(path.get(1), raster, reverse.orElseThrow(), reverseWorkspaceBytes);
                 }
             }
         }
     }
 
+    private static void requireReverseWorkspace(String clip, ArtifactSourceFacts.NativePictureRaster raster,
+            RenderSampleWindow sample, long byteLimit) {
+        var rate = sample.frameRate();
+        var duration = sample.end().subtract(sample.start())
+                .multiplyRational(sample.sourceRate().denominator(), sample.sourceRate().numerator());
+        if (rate.numerator().compareTo(BigInteger.valueOf(rate.denominator()).multiply(BigInteger.valueOf(120))) > 0) {
+            throw new RevisionRenderPlanningAndBindingService.SemanticRejection("REVERSE_PICTURE_RESOURCE_LIMIT",
+                    "Clip " + clip + " supports reverse export up to 120 fps. Lower the output frame rate.");
+        }
+        var numerator = BigInteger.valueOf(duration.ticks()).multiply(rate.numerator());
+        var denominator = BigInteger.valueOf(duration.timeScale()).multiply(BigInteger.valueOf(rate.denominator()));
+        var pictures = numerator.add(denominator).subtract(BigInteger.ONE).divide(denominator);
+        BmfProviderPlugin.reverseWorkspaceIssue(raster.width(), raster.height(), pictures, byteLimit).ifPresent(reason -> {
+            throw new RevisionRenderPlanningAndBindingService.SemanticRejection("REVERSE_PICTURE_RESOURCE_LIMIT",
+                    "Clip " + clip + ": " + reason);
+        });
+    }
+
+    private static RevisionRenderPlanningAndBindingService.SemanticRejection missingRaster(String clip) {
+        return new RevisionRenderPlanningAndBindingService.SemanticRejection("REVERSE_PICTURE_RASTER_UNAVAILABLE",
+                "Clip " + clip + " has no verified source raster for reverse export. Reimport a supported video.");
+    }
+
     private static ArtifactSourceFacts verifiedFacts(String tenant, String project, ArtifactSourceFactsQuery sourceFacts,
-            SourceArtifact pin, boolean embedded) {
+            SourceArtifact pin, boolean embedded, boolean reverse, String clip) {
         if (embedded) {
             try {
                 return sourceFacts.findForAudioPlayback(tenant, project, pin.artifactId(), pin.contentDigest())
                         .orElseThrow(RenderSourceArtifacts::audioCoverageUnavailable);
             } catch (ArtifactAccessException | IllegalArgumentException | IllegalStateException unavailable) {
                 throw audioCoverageUnavailable();
+            }
+        }
+        if (reverse) {
+            try {
+                return sourceFacts.findForPictureExecution(tenant, project, pin.artifactId(), pin.contentDigest())
+                        .orElseThrow(() -> missingRaster(clip));
+            } catch (ArtifactAccessException | IllegalArgumentException | IllegalStateException unavailable) {
+                throw missingRaster(clip);
             }
         }
         return sourceFacts.findForExecution(tenant, project, pin.artifactId(), pin.contentDigest()).orElseThrow(

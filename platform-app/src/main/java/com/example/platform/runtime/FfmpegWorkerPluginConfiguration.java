@@ -70,8 +70,9 @@ public class FfmpegWorkerPluginConfiguration {
     @ConditionalOnProperty(name = "platform.bmf-provider.enabled", havingValue = "true")
     BmfProviderExtension bmfProviderExtension(
             @Value("${platform.bmf-worker.runtime-root}") String runtimeRoot,
-            @Value("${platform.bmf.bundle-sha256:}") String bundleDigest) {
-        return new BmfProviderExtension(Path.of(runtimeRoot), bundleDigest);
+            @Value("${platform.bmf.bundle-sha256:}") String bundleDigest,
+            @Value("${platform.bmf.reverse-workspace-bytes:3221225472}") long reverseWorkspaceBytes) {
+        return new BmfProviderExtension(Path.of(runtimeRoot), bundleDigest, reverseWorkspaceBytes);
     }
 
     /**

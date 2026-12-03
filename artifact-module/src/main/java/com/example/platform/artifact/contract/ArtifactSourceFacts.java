@@ -193,8 +193,22 @@ public record ArtifactSourceFacts(MediaTime duration, List<Stream> streams, Stre
     private static MediaTime min(MediaTime a, MediaTime b) { return a.compareTo(b) <= 0 ? a : b; }
     private static MediaTime max(MediaTime a, MediaTime b) { return a.compareTo(b) >= 0 ? a : b; }
 
+    /** Decoded coded-picture raster. Independent of sample aspect ratio and display rotation. */
+    public record NativePictureRaster(int width, int height) {
+        public NativePictureRaster {
+            if (width <= 0 || height <= 0) throw new IllegalArgumentException("Invalid native picture raster");
+        }
+    }
+
     public record Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio, boolean stillImage,
-                         PlaybackInterval playbackInterval, DecodedCoverage decodedCoverage, Integer nativeSampleRate) {
+                         PlaybackInterval playbackInterval, DecodedCoverage decodedCoverage, Integer nativeSampleRate,
+                         NativePictureRaster nativePictureRaster) {
+        public Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio, boolean stillImage,
+                      PlaybackInterval playbackInterval, DecodedCoverage decodedCoverage, Integer nativeSampleRate) {
+            this(streamId, kind, duration, displayAspectRatio, stillImage, playbackInterval, decodedCoverage,
+                    nativeSampleRate, null);
+        }
+
         public Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio, boolean stillImage,
                       PlaybackInterval playbackInterval, DecodedCoverage decodedCoverage) {
             this(streamId, kind, duration, displayAspectRatio, stillImage, playbackInterval, decodedCoverage, null);
@@ -222,6 +236,9 @@ public record ArtifactSourceFacts(MediaTime duration, List<Stream> streams, Stre
             if (!duration.isGreaterThan(MediaTime.ZERO)) throw new IllegalArgumentException("positive stream duration required");
             if (nativeSampleRate != null && (kind != Kind.AUDIO || nativeSampleRate < 1 || nativeSampleRate > 768000)) {
                 throw new IllegalArgumentException("Invalid native audio sample rate");
+            }
+            if (nativePictureRaster != null && kind != Kind.VIDEO) {
+                throw new IllegalArgumentException("A native picture raster requires a video stream");
             }
             if (stillImage && (kind != Kind.VIDEO || displayAspectRatio == null)) {
                 throw new IllegalArgumentException("A still-image projection requires a verified display aspect");

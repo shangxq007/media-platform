@@ -10,6 +10,7 @@ const scriptDirectory = dirname(fileURLToPath(import.meta.url))
 export const repositoryRoot = resolve(scriptDirectory, '../..')
 export const defaultSourceRoot = resolve(repositoryRoot, 'frontend/src')
 
+const GENERIC_CLIENT_CALL = /\b[A-Za-z_$][\w$]*\s*\.\s*(?:get|post|put|patch|delete)\s*\(/
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx'])
 const EXCLUDED_SEGMENTS = new Set(['dist', 'build', 'node_modules', 'vendor', 'fixtures'])
 const PATH_LEDGER = resolve(repositoryRoot, 'docs/architecture/governance/frontend-product-path-classification-v1.tsv')
@@ -51,6 +52,7 @@ export const POST_H7_GOVERNED_PATHS = [
   'product/review/ReviewComments.tsx',
   'product/timeline/ClipEditor.tsx',
   'product/timeline/ConstantRateEdit.tsx',
+  'product/timeline/TemporalHoldEdit.tsx',
   'product/timeline/NleWorkspace.tsx',
   'product/timeline/NleRenderPanel.tsx',
   'product/timeline/PortraitCompositionEdit.tsx',
@@ -203,7 +205,7 @@ export const AUTHORITY_RULES = [
       /['"`]\/(?:timeline-git|render|tenants)(?:['"`]|\/)/,
       /\b(?:api|axios|transport)\s*(?:\.\s*(?:get|post|put|patch|delete)|\[\s*['"](?:get|post|put|patch|delete)['"]\s*\])\s*\(/,
       /\b(?:api|axios|transport)\s*\[[^\]\n]+\]\s*\(/,
-      /\b[A-Za-z_$][\w$]*\s*\.\s*(?:get|post|put|patch|delete)\s*\(/,
+      GENERIC_CLIENT_CALL,
       /\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:api|axios|transport)\s*(?:\.\s*(?:get|post|put|patch|delete)|\[\s*['"](?:get|post|put|patch|delete)['"]\s*\])/,
       /\b(?:const|let|var)\s*\{[^}\n]*(?:get|post|put|patch|delete)[^}\n]*\}\s*=\s*(?:api|axios|transport)\b/,
       /(?<![A-Za-z0-9_.])fetch\s*\(/,
@@ -822,6 +824,42 @@ function lineNumber(text, index) {
   return text.slice(0, index).split('\n').length
 }
 
+// Exempt only the generic client-method heuristic, and only when the member
+// resolves to a TS standard-library collection method. Unknown, shadowed, or
+// transport-shaped objects still report. Explicit transport rules are unchanged.
+function standardCollectionCalls(files) {
+  let program
+  const cache = new Map()
+  return file => {
+    if (cache.has(file)) return cache.get(file)
+    program ??= ts.createProgram(files, {
+      target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.Preserve, skipLibCheck: true,
+      module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
+    })
+    const checker = program.getTypeChecker()
+    const matches = new Set()
+    const source = program.getSourceFile(file)
+    function visit(node) {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+        const name = node.expression.name
+        if (name.text === 'get' || name.text === 'delete') {
+          const declarations = checker.getSymbolAtLocation(name)?.declarations
+          if (declarations?.length && declarations.every(declaration =>
+            program.isSourceFileDefaultLibrary(declaration.getSourceFile())
+              && ts.isInterfaceDeclaration(declaration.parent)
+              && /^(?:ReadonlyMap|Map|WeakMap|Set|WeakSet)$/.test(declaration.parent.name.text))) {
+            matches.add(name.getEnd())
+          }
+        }
+      }
+      ts.forEachChild(node, visit)
+    }
+    if (source) visit(source)
+    cache.set(file, matches)
+    return matches
+  }
+}
+
 export function scanFrontendArchitecture(sourceRoot = defaultSourceRoot) {
   const absoluteRoot = resolve(sourceRoot)
   const files = collectSourceFiles(absoluteRoot)
@@ -829,6 +867,7 @@ export function scanFrontendArchitecture(sourceRoot = defaultSourceRoot) {
     throw new Error(`FRONTEND_ARCHITECTURE_GUARD_EMPTY_SCAN_UNIVERSE: ${absoluteRoot}`)
   }
 
+  const collectionCalls = standardCollectionCalls(files)
   const allRules = [...AUTHORITY_RULES, ...BOUNDED_RULES]
   const violations = Object.fromEntries(allRules.map(rule => [rule.name, []]))
   violations.FRONTEND_ROUTE_SELECTION_LIFETIME_VIOLATION_COUNT.push(...scanRouteSelectionLifetimes(files, absoluteRoot))
@@ -847,6 +886,10 @@ export function scanFrontendArchitecture(sourceRoot = defaultSourceRoot) {
         const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`
         const matcher = new RegExp(pattern.source, flags)
         for (const match of text.matchAll(matcher)) {
+          if (pattern === GENERIC_CLIENT_CALL) {
+            const memberEnd = match.index + match[0].slice(0, -1).trimEnd().length
+            if (collectionCalls(file).has(memberEnd)) continue
+          }
           violations[rule.name].push({
             path,
             line: lineNumber(text, match.index ?? 0),

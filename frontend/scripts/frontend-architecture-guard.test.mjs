@@ -535,6 +535,27 @@ for (const [ruleName, relativePath, source, form] of multiFormPostH7Mutations) {
   })
 }
 
+test('native collections are recognized without exempting structurally similar transports', () => {
+  const root = mkdtempSync(join(tmpdir(), 'native-collection-guard-'))
+  try {
+    const file = join(root, 'product/timeline/NativeCollection.tsx')
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, `
+      const lookup = new Map<string, number>()
+      const holder: { values: ReadonlyMap<string, number> } = { values: lookup }
+      holder.values.get('picture')
+      lookup.delete('picture')
+      function check(lookup: { get(path: string): string }) { return lookup.get('/external') }
+      declare const alternateClient: { get(path: string): Promise<unknown> }
+      alternateClient.get(endpoint)
+    `)
+    const result = scanFrontendArchitecture(root)
+    assert.equal(result.counts.UNSTABLE_ROUTE_DIRECT_COMPONENT_CALL_COUNT, 2)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('tenant authority guard allows authenticated ProjectContext projection and gateway path scope', () => {
   const root = mkdtempSync(join(tmpdir(), 'post-h7-tenant-scope-'))
   try {

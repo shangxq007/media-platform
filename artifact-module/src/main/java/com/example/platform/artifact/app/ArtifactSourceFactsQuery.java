@@ -16,6 +16,11 @@ public interface ArtifactSourceFactsQuery {
             ArtifactId artifactId, ContentDigest digest) {
         return find(tenantId, projectId, artifactId, digest);
     }
+    /** Raster verification for bounded picture execution, including older immutable observations. */
+    default Optional<ArtifactSourceFacts> findForPictureExecution(String tenantId, String projectId,
+            ArtifactId artifactId, ContentDigest digest) {
+        return findForExecution(tenantId, projectId, artifactId, digest);
+    }
     /** Picture coverage may require request-local verification of an older immutable observation. */
     default Optional<ArtifactSourceFacts> findForVideoPlayback(String tenantId, String projectId,
             ArtifactId artifactId, ContentDigest digest) {

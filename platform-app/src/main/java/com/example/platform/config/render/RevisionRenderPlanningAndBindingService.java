@@ -69,6 +69,9 @@ public class RevisionRenderPlanningAndBindingService {
     @Value("${platform.render.media-provider:}")
     private String mediaProvider = "";
 
+    @Value("${platform.bmf.reverse-workspace-bytes:3221225472}")
+    private long reverseWorkspaceBytes = com.example.platform.bmfprovider.BmfProviderPlugin.DEFAULT_REVERSE_WORKSPACE_BYTES;
+
     public RevisionRenderPlanningAndBindingService(
             RevisionRenderPlanningApplicationService planningApplicationService,
             TimelineRevisionCommands timelineRevisionCommands,
@@ -180,7 +183,8 @@ public class RevisionRenderPlanningAndBindingService {
         PhysicalExecutionPlan physicalPlan = planningResult.physicalExecutionPlan();
 
         onStage.accept(PreparationStage.BINDING);
-        RenderSourceArtifacts.requireExecutableStreams(document, renderPlanningResult.graph(), tenantId, projectId, sourceFacts);
+        RenderSourceArtifacts.requireExecutableStreams(document, renderPlanningResult.graph(), tenantId, projectId, sourceFacts,
+                reverseWorkspaceBytes);
         // Declared provider candidates from the catalog projection.
         List<ProviderCandidate> candidates = ProviderCandidateProjection.project(providerPluginCatalog);
         ProviderSelectionPolicy policy = selectionPolicy();
@@ -195,7 +199,7 @@ public class RevisionRenderPlanningAndBindingService {
     }
 
     public record StaticFeasibility(String revisionId, String contentHash, boolean feasible, String reason,
-            String logicalFingerprint, List<String> requiredCapabilities) {}
+            String logicalFingerprint, List<String> requiredCapabilities, String detail) {}
 
     public StaticFeasibility feasibility(String tenantId, String projectId, String revisionId,
             String contentHash, RenderExtent extent) {
@@ -218,13 +222,13 @@ public class RevisionRenderPlanningAndBindingService {
                     bound.physicalPlan().planFingerprint().sha256Hex(), bound.physicalPlan().units().stream()
                             .flatMap(unit -> unit.capabilityRequirementRefs().stream())
                             .filter(ref -> ref.declaration().required())
-                            .map(ref -> ref.declaration().capabilityId().value()).distinct().sorted().toList());
+                            .map(ref -> ref.declaration().capabilityId().value()).distinct().sorted().toList(), null);
         } catch (ProviderBindingException rejected) {
-            return new StaticFeasibility(revisionId, contentHash, false, rejected.reason().name(), null, List.of());
+            return new StaticFeasibility(revisionId, contentHash, false, rejected.reason().name(), null, List.of(), null);
         } catch (ExecutionPlanningException rejected) {
-            return new StaticFeasibility(revisionId, contentHash, false, rejected.reason().name(), null, List.of());
+            return new StaticFeasibility(revisionId, contentHash, false, rejected.reason().name(), null, List.of(), null);
         } catch (SemanticRejection rejected) {
-            return new StaticFeasibility(revisionId, contentHash, false, rejected.code, null, List.of());
+            return new StaticFeasibility(revisionId, contentHash, false, rejected.code, null, List.of(), rejected.getMessage());
         }
     }
 

@@ -159,6 +159,11 @@ export const FormalRenderAPI = {
     }
     return accepted
   },
+  async feasibility(project: string, revision: string, contentHash: string, extent: RenderIntent['extent']) {
+    const path = `/render/projects/${part(project)}/revisions/${part(revision)}/feasibility`
+    return z.object({ feasible: z.boolean(), reason: id, detail: z.string().nullish() })
+      .parse(await request(c => versionlessApi.post(path, { contentHash, extent }, c)))
+  },
   async outputRasters(project: string, signal?: AbortSignal) {
     const path = `/render/projects/${part(project)}/output-rasters`
     return RasterProfile.array().parse(await request(c => versionlessApi.get(path, c), signal))

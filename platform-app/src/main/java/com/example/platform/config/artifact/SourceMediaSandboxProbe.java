@@ -85,7 +85,10 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                         streamDuration, stream.kind() == StreamKind.VIDEO
                                 ? SourceDisplayAspect.fromProbe(raw).orElse(null) : null, false, span, decoded,
                         stream.kind() == StreamKind.AUDIO && raw.path("sample_rate").asInt(0) > 0
-                                ? raw.path("sample_rate").asInt() : null));
+                                ? raw.path("sample_rate").asInt() : null,
+                        stream.kind() == StreamKind.VIDEO && raw.path("width").asInt() > 0 && raw.path("height").asInt() > 0
+                                ? new ArtifactSourceFacts.NativePictureRaster(raw.path("width").asInt(), raw.path("height").asInt())
+                                : null));
             }
             int video = 0;
             int audio = 0;

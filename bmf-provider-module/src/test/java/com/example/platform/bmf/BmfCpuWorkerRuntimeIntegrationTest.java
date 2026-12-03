@@ -58,6 +58,75 @@ class BmfCpuWorkerRuntimeIntegrationTest {
     @TempDir Path temp;
 
     @Test
+    void reverse_hd_crosses_storage_windows_and_retries_after_a_failed_attempt() throws Exception {
+        var runtime = configuredRuntime();
+        var source = temp.resolve("numbered-hd.mkv");
+        var filters = new java.util.ArrayList<String>();
+        for (int bit = 0; bit < 6; bit++) {
+            filters.add("drawbox=x=" + (20 + 40 * bit) + ":y=0:w=36:h=32:c=white:t=fill:enable='gt(bitand(n,"
+                    + (1 << bit) + "),0)'");
+        }
+        runFfmpeg(List.of("-f", "lavfi", "-i", "color=black:s=1920x1080:r=24:d=2",
+                "-vf", String.join(",", filters), "-c:v", "mpeg4", "-g", "48", "-bf", "2",
+                "-q:v", "4", "-threads", "2", source.toString()), temp.resolve("fixture.log"));
+
+        var launcher = BubblewrapSandboxCapabilityDetector.detect().launcher().orElseThrow();
+        var workspace = BmfSandboxWorkspace.under(temp.resolve("reverse-workspace"));
+        var python = runtime.resolve("host-bundle/usr/bin/python3.9");
+        var resolver = new BmfSandboxExecutionPolicyResolver(python, runtime, workspace,
+                Duration.ofSeconds(45), 2_000_000, launcher.capabilities());
+        var executor = new SandboxRuntimeCommandExecutor(launcher, resolver, SandboxCancellation.never(),
+                workspace.outputStagingRoot());
+        var window = new BmfCpuTranscodePlan.SourceWindow(MediaTime.ofRational(6, 24), MediaTime.ofRational(36, 24),
+                Optional.of(FrameRate.of(24, 1)), 1, 1, Optional.empty(),
+                com.example.platform.timeline.semantics.temporal.PlaybackDirection.REVERSE, Optional.empty());
+        var plan = new BmfCpuTranscodePlan(TASK_ID, BmfCpuProvider.BINDING, BmfOperation.DECODE, INPUT_ID, OUTPUT_ID,
+                Optional.of(window), List.of(), Optional.empty(), Optional.empty(), new RenderRaster(1920, 1080));
+
+        // The real sandboxed writer crosses the one-picture quota after opening
+        // its spool. Retry the same source window in a fresh attempt workspace.
+        var limited = new BmfCpuRuntimeAdapter(python, 1920L * 1080 * 3 / 2);
+        assertThatThrownBy(() -> executor.execute(limited.adapt(plan, context("reverse-quota")), List.of(materialized(source))))
+                .isInstanceOf(ProviderNativeExecutionFailure.class);
+        try (var files = Files.walk(workspace.outputStagingRoot())) {
+            assertThat(files.filter(Files::isRegularFile).toList()).isEmpty();
+        }
+
+        Path encoded = temp.resolve("reverse-hd.mp4");
+        try (var output = executor.execute(new BmfCpuRuntimeAdapter(python).adapt(plan, context("reverse-retry")),
+                List.of(materialized(source)))) {
+            Files.copy(output.content(), encoded);
+        }
+        Path gray = temp.resolve("codes.gray");
+        runFfmpeg(List.of("-i", encoded.toString(), "-vf", "crop=256:32:0:0", "-frames:v", "36",
+                "-f", "rawvideo", "-pix_fmt", "gray", gray.toString()), temp.resolve("reverse-codes.log"));
+        var codes = Files.readAllBytes(gray);
+        assertThat(codes).hasSize(36 * 256 * 32);
+        for (int i = 0; i < 36; i++) {
+            int code = 0;
+            for (int bit = 0; bit < 6; bit++) {
+                if (Byte.toUnsignedInt(codes[i * 256 * 32 + 16 * 256 + 30 + 40 * bit]) > 127) code |= 1 << bit;
+            }
+            assertThat(code).as("source identity at output frame %s", i).isEqualTo(41 - i);
+        }
+        try (var files = Files.walk(workspace.outputStagingRoot())) {
+            assertThat(files.filter(Files::isRegularFile).toList()).isEmpty();
+        }
+    }
+
+    @Test
+    void reverse_workspace_accepts_hd_at_thirty_seconds_and_checks_picture_boundaries_exactly() {
+        var budget = BmfReversePictureWorkspace.DEFAULT_BYTES;
+        var limit = java.math.BigInteger.valueOf(720);
+        assertThat(BmfReversePictureWorkspace.rejection(1920, 1080, limit, budget)).isEmpty();
+        assertThat(BmfReversePictureWorkspace.rejection(3840, 2160, java.math.BigInteger.valueOf(258), budget)).isEmpty();
+        assertThat(BmfReversePictureWorkspace.rejection(3840, 2160, java.math.BigInteger.valueOf(259), budget)).isPresent();
+        assertThat(BmfReversePictureWorkspace.rejection(4097, 480, java.math.BigInteger.ONE, budget)).isPresent();
+        assertThat(BmfReversePictureWorkspace.rejection(3, 3, java.math.BigInteger.ONE, 17)).isEmpty();
+        assertThat(BmfReversePictureWorkspace.rejection(3, 3, java.math.BigInteger.ONE, 16)).isPresent();
+    }
+
+    @Test
     void real_graph_runs_under_the_native_worker_sandbox_and_returns_media_bytes() throws Exception {
         Path runtimeRoot = configuredRuntime();
         Path source = Files.copy(Path.of(System.getenv("BMF_TEST_SOURCE")), temp.resolve("source.mp4"));

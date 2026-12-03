@@ -281,6 +281,7 @@ class BmfArchitectureGuardTest {
                         "src/main/java/com/example/platform/bmf/BmfCpuTranscodePlan.java",
                         "src/main/java/com/example/platform/bmf/BmfCpuTranscodeLowerer.java",
                         "src/main/java/com/example/platform/bmf/BmfCpuRuntimeAdapter.java",
+                        "src/main/java/com/example/platform/bmf/BmfReversePictureWorkspace.java",
                         "src/main/java/com/example/platform/bmf/BmfSandboxWorkspace.java",
                         "src/main/java/com/example/platform/bmf/BmfSandboxExecutionPolicyResolver.java",
                         "src/main/java/com/example/platform/bmf/BmfCpuRuntimeBindingFactory.java",
