@@ -1134,6 +1134,10 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     clip = ff.ff_filter(clip, 'settb', 'expr=' + str(1 / output_rate))
                     clip = ff.setpts(clip, 'N+' + str(first_frame))
                     clip = scaled_viewport(clip, placement, origin, first_frame, scales, px, py, pushes, spatial)
+                    # The scale filter changes the texture size per frame. Keep its viewport
+                    # output on a bounded BMF edge before the overlay requests its next input.
+                    # Otherwise filter fusion can leave both sides waiting for a hunger signal.
+                    clip = bmf.py_module(clip, 'pass_through', {}, entry='bmf.modules.pass_through:pass_through')
                     px, py = 0, 0
                     visible = frames_visible(first_frame, end_frame)
                 else:
