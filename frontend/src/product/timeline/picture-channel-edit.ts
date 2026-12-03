@@ -83,6 +83,10 @@ export function stageChannels(clip: ProjectedClip, drafts: Drafts, still: boolea
       patches[p] = convert(clip,p,rows)
       if (view === 'position') patches.POSITION_Y = convert(clip,'POSITION_Y',rows,'y')
       ranges.push(clip.clipId + ' · ' + name, ...rows.map(k => keyTime(k) + ' s · ' + displayKey(view,k)))
+      const retained = new Set(rows.map(k => k.savedTime).filter(Boolean))
+      for (const saved of rowsFor(clip,p)) {
+        if (!retained.has(saved.savedTime)) ranges.push(name + ' · Delete key at ' + keyTime(saved) + ' s')
+      }
       if (!rows.length) ranges.push('Clear all ' + name + ' keys and restore the static value.')
     }
     const channels = { ...readChannels(clip), ...patches }

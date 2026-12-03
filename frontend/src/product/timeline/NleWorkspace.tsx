@@ -595,9 +595,12 @@ export function NleWorkspace({
         const snapshot = await FormalRenderAPI.snapshot(project.projectId, pin.revisionId)
         if (!active) return
         const text = snapshot.canonicalTimelineJson
-        void verifySavedSnapshotContent(text, pin.contentHash).catch(() => false).then(matches => {
-          if (active) setSnapshotVerification({ identity: requestedProjection, matches })
-        })
+        // The verification identity includes the authenticated tenant. Navigation can resolve HEAD first.
+        if (project.tenantId) {
+          void verifySavedSnapshotContent(text, pin.contentHash).catch(() => false).then(matches => {
+            if (active) setSnapshotVerification({ identity: requestedProjection, matches })
+          })
+        }
         const projection = projectSnapshotJson(text)
         setAspectRatio(projection.compositionAspectRatio)
         setProjectionError(null)

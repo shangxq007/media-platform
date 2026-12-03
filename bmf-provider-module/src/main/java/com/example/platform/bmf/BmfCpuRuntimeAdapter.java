@@ -1239,6 +1239,12 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         alpha += '*' + test + '(' + center + ',' + edge + ')'
                     clip = ff.ff_filter(clip, 'geq', r='r(X,Y)', g='g(X,Y)', b='b(X,Y)',
                             a=alpha, interpolation='nearest')
+                if motion:
+                    # A canvas extended from a shorter source can carry rounded timestamps
+                    # after tpad and earlier overlays. Synchronize both inputs on integer
+                    # output ticks before framesync selects the animated picture.
+                    canvas = ff.ff_filter(canvas, 'settb', 'expr=' + str(1 / output_rate))
+                    canvas = ff.setpts(canvas, 'N')
                 canvas = ff.overlay(canvas, clip, x=str(px), y=str(py), enable=visible, format='rgb')
 
             def still_at_output_rate(path):
@@ -1397,15 +1403,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             if not os.path.isfile(output) or os.path.getsize(output) == 0:
                 raise RuntimeError('BMF multitrack graph produced no media output')
             print('BMF_GRAPH_DONE multitrack-composite size=' + str(os.path.getsize(output)), flush=True)
-            """.replace("# PICTURE_CHANNEL_MODULE", pictureChannelModule());
-
-    private static String pictureChannelModule() {
-        try (var input = BmfCpuRuntimeAdapter.class.getResourceAsStream("picture_channels.py")) {
-            return new String(java.util.Objects.requireNonNull(input).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        } catch (java.io.IOException invalid) {
-            throw new java.io.UncheckedIOException(invalid);
-        }
-    }
+            """.replace("# PICTURE_CHANNEL_MODULE", BmfPictureChannelProgram.MODULE);
 
     private static String fxToken(BmfCpuTranscodePlan.TimedInput input) {
         var e = input.effect();
@@ -1423,7 +1421,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 + e.mask().map(m -> ";mask=" + m.samples() + "|" + input.start() + "|" + input.end() + "|" + input.elapsed()).orElse("")
                 + (e.blurRadiusPixels() == 0 ? "" : ";blur=" + e.blurRadiusPixels())
                 + e.animation().map(a -> ";motion=" + a.samples() + "!" + input.start() + "!" + input.end() + "!"
-                        + input.elapsed() + "!" + input.authoredDuration() + "!" + input.transform().pivotXMicros() + "!" + input.transform().pivotYMicros()).orElse("");
+                        + input.elapsed() + "!" + input.authoredDuration() + "!" + (long)input.transform().pivotXMicros() + "!" + (long)input.transform().pivotYMicros()).orElse("");
     }
 
     private final Path python;

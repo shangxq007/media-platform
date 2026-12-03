@@ -99,9 +99,11 @@ export function ClipKeyframeInspector({ clip, stillPhoto=false, playhead, editin
   }
   const frame = clip && row ? localFrame(clip,row.time,editingFps) : null
   const eligible=stage.step && timeInput===null && handleInput===null && !issue
-  const scopeIdentity=JSON.stringify([scope,view,selected,interval,timeInput,handleInput,issue,stage.step])
+  const rawValues = Object.entries(drafts).map(([name, keys]) =>
+    [name, keys.map(k => [keyTime(k), k.value, k.y, k.easing, k.controls])])
+  const scopeIdentity=JSON.stringify([scope,view,selected,interval,timeInput,handleInput,issue,rawValues,stage.step])
   return <section aria-label="Clip keyframe inspector">
-    <ConfirmedClipEdit {...props} edit={view} onPreview={onPreview} onDiscardDraft={reset} inputIdentity={scopeIdentity}
+    <ConfirmedClipEdit {...props} edit={views[view][0].toLowerCase()} onPreview={onPreview} onDiscardDraft={reset} inputIdentity={scopeIdentity}
       draft={eligible && stage.ranges && stage.step ? ()=>({step:stage.step!,ranges:stage.ranges!}) : null}>
       <label>Keyframe property <select aria-label="Keyframe property" value={view} disabled={handleInput!==null || timeInput!==null}
         onChange={e=>{ setView(e.target.value as View);setSelected(null);setSelectedInterval('');setReference(null);setIssue('');setNotice('') }}>
@@ -109,6 +111,7 @@ export function ClipKeyframeInspector({ clip, stillPhoto=false, playhead, editin
       </select></label>
       {Object.keys(drafts).length>0 && <p>Pending channels · {(Object.keys(drafts) as View[]).map(v=>views[v][0]).join(', ')}</p>}
       {!clip ? <p>Select a video clip to edit keyframes.</p> : <>
+        <p>{clip.clipId} · {views[view][0]} · Values hold outside the keyed interval.</p>
         <p data-keyframe-playhead={formatRational(playhead)}>Playhead {formatRational(playhead)} s · {editingFps} fps
           {available && ' · clip '+formatRational(subtract(playhead,clip.start))+' s'}</p>
         {view==='rotation' && <p>Angles increase clockwise. Use 170° → 190° to cross +180°, or add 360° for a full clockwise turn.</p>}

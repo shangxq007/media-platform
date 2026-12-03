@@ -181,7 +181,7 @@ public record BmfCpuTranscodePlan(
     public record VideoPlacement(double x, double y, double scaleX, double scaleY, double degrees,
                                  double leftMicros, double rightMicros, double topMicros, double bottomMicros,
                                  double opacity, double directionX, double directionY, double centerOffsetX, double centerOffsetY,
-                                 int pivotXMicros, int pivotYMicros) {
+                                 double pivotXMicros, double pivotYMicros) {
         public VideoPlacement(double x, double y, double scaleX, double scaleY, double degrees,
                 double leftMicros, double rightMicros, double topMicros, double bottomMicros, double opacity,
                 double directionX, double directionY, double centerOffsetX, double centerOffsetY) {
@@ -189,6 +189,7 @@ public record BmfCpuTranscodePlan(
                     directionX, directionY, centerOffsetX, centerOffsetY, 500_000, 500_000);
         }
         public VideoPlacement {
+            if (!validEdge(pivotXMicros) || !validEdge(pivotYMicros)) throw new IllegalArgumentException("Invalid source pivot");
             if (!(validEdge(leftMicros) && validEdge(rightMicros) && leftMicros < rightMicros
                     && validEdge(topMicros) && validEdge(bottomMicros) && topMicros < bottomMicros)) {
                 throw new IllegalArgumentException("Invalid source crop interval");

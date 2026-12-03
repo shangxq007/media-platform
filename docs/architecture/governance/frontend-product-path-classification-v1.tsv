@@ -325,3 +325,7 @@ frontend/src/product/timeline/SpatialTransformEdit.tsx	REUSE	REVIEWED_PLACEMENT_
 frontend/src/product/timeline/spatial-geometry.ts	REUSE	PROJECTED_AFFINE_GEOMETRY
 frontend/src/product/timeline/spatial-geometry.test.ts	REUSE	AFFINE_REFERENCE_VECTOR_REGRESSION
 frontend/src/product/timeline/spatial-edit.css	REUSE	CANVAS_SPATIAL_HANDLE_STYLES
+frontend/src/product/timeline/EasingGraph.tsx	REUSE	EDITABLE_INTERVAL_EASING_CONTROLS
+frontend/src/product/timeline/picture-channels.ts	REUSE	PLACEMENT_LOCAL_NUMERIC_CHANNEL_PROJECTION
+frontend/src/product/timeline/picture-channel-edit.ts	REUSE	REVIEWED_PLACEMENT_CHANNEL_EDITS
+frontend/src/product/timeline/picture-channels.test.ts	REUSE	SHARED_INTERVAL_EASING_REFERENCE_VECTORS
