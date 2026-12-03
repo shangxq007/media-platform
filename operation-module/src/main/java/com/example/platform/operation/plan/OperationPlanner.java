@@ -1414,11 +1414,7 @@ public final class OperationPlanner {
             }
             var merged = PictureAnimation.localProjection(curves, id.value(), opacityId, clip.getStartTime());
             if (merged.isPresent()) merged.get().requireFits(duration, clip.getTransform());
-            else {
-                long axes = curves.stream().filter(c -> id.value().equals(c.targetEntityId()) && PositionKeys.isPosition(c)).count();
-                if (axes == 1) throw new IllegalArgumentException(
-                        "Clearing one legacy position axis would orphan its paired axis. Clear both or first author independent local keys.");
-            }
+
         } catch (IllegalArgumentException | ArithmeticException invalid) {
             throw new PlanException(PlanErrorCode.INVALID_PLAN, invalid.getMessage());
         }

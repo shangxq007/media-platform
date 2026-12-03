@@ -72,7 +72,10 @@ public record PictureAnimation(List<PictureChannel> channels) {
     public static Optional<PictureAnimation> localProjection(List<CanonicalAutomationCurve> curves,
             String clipId, String opacityTarget, MediaTime start) {
         var bound = curves.stream().filter(c -> belongs(c, clipId, opacityTarget)).toList();
-        if (bound.stream().noneMatch(c -> c.valueType().equals(PictureChannel.VALUE_TYPE))) return Optional.empty();
+        // Clearing one axis of a historical pair leaves its sibling on the original absolute clock.
+        boolean independent = bound.stream().anyMatch(c -> c.valueType().equals(PictureChannel.VALUE_TYPE))
+                || bound.stream().filter(PositionKeys::isPosition).count() == 1;
+        if (!independent) return Optional.empty();
         return Optional.of(new PictureAnimation(bound.stream().map(c -> PictureChannel.read(c, start)).toList()));
     }
 

@@ -114,7 +114,7 @@ describe('N54 unified clip keyframes', () => {
     })
     for (const time of [/Key at 11\/4 s/, /Key at 2\/1 s/, /Key at 3\/1 s/]) {
       f.press(time); f.press('Delete selected key')
-      if (time.source === /Key at 2\/1 s/.source) expect(f.panel().getByText(/Keep two to sixteen keys/)).toBeTruthy()
+      if (time.source === /Key at 2\/1 s/.source) expect(f.panel().getByRole<HTMLButtonElement>('button', { name: 'Preview position' }).disabled).toBe(false)
     }
     f.press('Preview position')
     await f.panel().findByRole('button', { name: 'Confirm position' })
@@ -123,16 +123,20 @@ describe('N54 unified clip keyframes', () => {
     expect(f.panel().getByRole<HTMLButtonElement>('button', { name: 'Add key at playhead' }).disabled).toBe(true)
   })
 
-  it('cannot clear saved opacity by sending an empty or one-key request', () => {
+  it('reviews a retained opacity key and an explicit empty channel with its authored fallback', async () => {
     const f = fixture({ ...clip, opacityKeys: { firstTime: t('2'), firstValue: .4, lastTime: t('5/2'), lastValue: .7 } })
+    const preview = f.propose()
     f.edit('Keyframe property', 'opacity')
     f.press('Select key at playhead')
     f.press('Delete selected key')
-    expect(f.panel().getByText(/Opacity requires at least two keys/)).toBeTruthy()
-    expect(f.panel().getByRole<HTMLButtonElement>('button', { name: 'Preview opacity' }).disabled).toBe(true)
-    f.press(/Key at 2\/1 s/)
-    f.press('Delete selected key')
-    expect(f.panel().getByRole<HTMLButtonElement>('button', { name: 'Preview opacity' }).disabled).toBe(true)
+    f.press('Preview opacity')
+    await f.panel().findByRole('button', { name: 'Confirm opacity' })
+    expect(preview.mock.lastCall?.[2].operations).toEqual([{ definitionId: 'timeline.clip.picture-channels.set',
+      target: { clipId: 'clip-A' }, parameters: { channels: [{ property: 'OPACITY', keys: [{ time: '0/1', value: .4 }] }] } }])
+    f.press('Clear all opacity keys')
+    f.press('Preview opacity')
+    await f.panel().findByText('Clear all Opacity keys and restore 0.4.')
+    expect(preview.mock.lastCall?.[2].operations[0]).toMatchObject({ parameters: { channels: [{ property: 'OPACITY', keys: [] }] } })
     f.press('Discard keyframe draft')
     expect(f.panel().getByRole('button', { name: /Key at 5\/2 s/ })).toBeTruthy()
   })
@@ -338,5 +342,103 @@ describe('N59-F2 retiming summaries', () => {
       { time: '2/1', multiplierMicros: 1000000, easing: 'SMOOTHSTEP' },
       { time: '17/4', multiplierMicros: 1000000 }, { time: '11/2', multiplierMicros: 1000000 },
     ] } })
+  })
+})
+
+describe('locked scale input', () => {
+  const controls = { x1: 100000, y1: 600000, x2: 250000, y2: 800000 }
+  const saved: ProjectedClip = { ...clip, end: t('6'), pictureChannels: {
+    SCALE_X: [{ time: t('1'), value: 1000000 }],
+    SCALE_Y: [{ time: t('0'), value: 1000000, easing: 'HOLD' }, { time: t('2'), value: 3000000 }],
+  } }
+  const label = 'Horizontal scale (×)'
+  function lock(f: ReturnType<typeof fixture>) {
+    f.edit('Keyframe property','sx')
+    f.press('Select key at playhead')
+    f.press('Lock scale aspect')
+    return f.panel().getByLabelText<HTMLInputElement>(label)
+  }
+
+  it('keeps a HOLD partner absent from clean and existing drafts across focus, Enter, cancellation and a late Preview', async () => {
+    const f = fixture(saved,'3')
+    const box = lock(f)
+    fireEvent.focus(box)
+    fireEvent.blur(box)
+    fireEvent.keyDown(box,{ key: 'Enter' })
+    f.edit(label,'1.000000')
+    fireEvent.keyDown(box,{ key: 'Enter' })
+    fireEvent.blur(box)
+    expect(f.panel().queryByText(/Pending channels/)).toBeNull()
+    f.edit('Keyframe property','rotation')
+    f.press('Add key at playhead')
+    f.edit('Unwrapped rotation (° clockwise)','8')
+    const locked = lock(f)
+    const held = hold<typeof result>()
+    const preview = f.propose().mockReturnValueOnce(held.promise)
+    f.press('Preview horizontal scale')
+    fireEvent.focus(locked)
+    f.edit(label,'1.5')
+    expect(f.panel().getByRole<HTMLButtonElement>('button',{name:'Preview horizontal scale'}).disabled).toBe(true)
+    fireEvent.keyDown(locked,{key:'Escape'})
+    fireEvent.blur(locked)
+    await act(async () => held.resolve(result))
+    expect(preview.mock.calls[0][3]?.aborted).toBe(true)
+    expect(f.panel().queryByRole('button',{name:'Confirm horizontal scale'})).toBeNull()
+    f.press('Preview horizontal scale')
+    await f.panel().findByRole('button',{name:'Confirm horizontal scale'})
+    expect(preview.mock.lastCall?.[2].operations[0]).toMatchObject({parameters:{channels:[
+      {property:'ROTATION',keys:[{time:'1/1',value:8000000}]},
+    ]}})
+    f.edit(label,'.')
+    fireEvent.blur(locked)
+    expect(f.panel().queryByRole('button',{name:'Confirm horizontal scale'})).toBeNull()
+    f.edit('Keyframe property','rotation')
+    expect(f.panel().getByText('Pending channels · Rotation')).toBeTruthy()
+    f.switchClip({...clip,clipId:'other'})
+    f.switchClip(saved)
+    expect(f.panel().queryByText(/Pending channels/)).toBeNull()
+  })
+
+  it('reviews a split Bézier, preserves handles, and applies the sampled ratio once per committed value', async () => {
+    const f = fixture({...saved,pictureChannels:{...saved.pictureChannels,SCALE_Y:[
+      {time:t('0'),value:2000000,easing:'CUBIC_BEZIER',controls},{time:t('2'),value:2000000},
+    ]}},'3')
+    const box = lock(f)
+    const preview=f.propose()
+    for (const [text,x,y] of [['.5',500000,1000000],['1.25',1250000,2500000],['20',5000000,10000000]] as const) {
+      f.edit(label,text)
+      fireEvent.keyDown(box,{key:'Enter'})
+      fireEvent.blur(box)
+      f.press('Preview horizontal scale')
+      await f.panel().findByRole('button',{name:'Confirm horizontal scale'})
+      expect(preview.mock.lastCall?.[2].operations[0]).toMatchObject({parameters:{channels:[
+        {property:'SCALE_X',keys:[{time:'1/1',value:x}]},
+        {property:'SCALE_Y',keys:[{time:'0/1',value:2000000,easing:'CUBIC_BEZIER',controls},
+          {time:'1/1',value:y,easing:'CUBIC_BEZIER',controls},{time:'2/1',value:2000000}]},
+      ]}})
+      expect(f.panel().getByText(/Vertical scale · Insert key at clip 1\/1 s · 2× →/)).toBeTruthy()
+      expect(f.panel().getByText(/Vertical scale · Saved interval .*Cubic Bézier/)).toBeTruthy()
+    }
+  })
+
+  it('rejects an overflowing partner atomically and reuses an existing key at capacity', async () => {
+    const vertical = Array.from({length:16},(_,i)=>({time:t(i+'/16'),value:1200000}))
+    const f=fixture({...saved,pictureChannels:{...saved.pictureChannels,SCALE_Y:vertical}},'3')
+    const box=lock(f)
+    f.edit(label,'1.2');fireEvent.blur(box)
+    expect(f.panel().getByRole('alert').textContent).toContain('sixteen keys')
+    expect(f.panel().queryByText(/Pending channels/)).toBeNull()
+    fireEvent.keyDown(box,{key:'Escape'});fireEvent.blur(box)
+    f.switchClip({...saved,clipId:'second',pictureChannels:{SCALE_X:[{time:t('1/2'),value:1000000}],SCALE_Y:vertical}})
+    f.seek(t('5/2'))
+    const second=lock(f)
+    const preview=f.propose()
+    f.edit(label,'0.4');fireEvent.blur(second)
+    f.press('Preview horizontal scale')
+    await f.panel().findByRole('button',{name:'Confirm horizontal scale'})
+    const op=preview.mock.lastCall![2].operations[0]
+    if(op.definitionId!=='timeline.clip.picture-channels.set')throw Error('Expected linked axes')
+    expect(op.parameters.channels[1].keys).toHaveLength(16)
+    expect(op.parameters.channels[1].keys[8]).toEqual({time:'1/2',value:480000})
   })
 })

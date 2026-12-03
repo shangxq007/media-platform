@@ -3,11 +3,11 @@ import { Button, Input } from '../../components/design-system'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import { atLocalFrame, clipContainsKey, keyLimit, localFrame } from './clip-keyframes'
-import { changeMode, displayKey, editRows, keyTime, labels, pairId, sampleRow, setRows, stageChannels, views,
+import { changeMode, displayKey, editRows, keyTime, labels, linkedScaleDraft, pairId, sampleRow, setRows, stageChannels, views,
   type Drafts, type Row, type View } from './picture-channel-edit'
 import { type Mode, type PictureDraft } from './picture-channels'
 import { EasingGraph } from './EasingGraph'
-import { lockedScale, type ScalePair } from './spatial-geometry'
+import type { ScalePair } from './spatial-geometry'
 import type { ProjectedClip } from './timeline-projection'
 import { add, compare, formatRational, parseRational, subtract, toSeconds, type Rational } from './trim'
 
@@ -32,6 +32,7 @@ export function ClipKeyframeInspector({ clip, stillPhoto=false, playhead, editin
   const [notice,setNotice] = useState('')
   const [issue,setIssue] = useState('')
   const [reference,setReference] = useState<ScalePair | null>(null)
+  const [lockedText,setLockedText] = useState<string | null>(null)
   const beforeTyping = useRef<{ row: string; drafts: Drafts } | null>(null)
   const found = clip ? editRows(clip,view,drafts) : []
   const rows = found ?? []
@@ -47,13 +48,13 @@ export function ClipKeyframeInspector({ clip, stillPhoto=false, playhead, editin
     if (onDraft && stage.channels && revision && clipId && !props.disabled) onDraft({ revisionId:revision,clipId,channels:stage.channels })
     return ()=>onDraft?.(null)
   },[onDraft,revision,clipId,stage,props.disabled])
-  useLayoutEffect(()=>{ setPending(null); setSelected(null); setSelectedInterval(''); setTimeInput(null); setHandleInput(null); setReference(null); setIssue(''); setNotice('') },[scope])
-  const reset = () => { setPending(null); setSelectedInterval(''); setSelected(null); setHandleInput(null); setTimeInput(null); setIssue(''); setNotice(''); setReference(null) }
+  useLayoutEffect(()=>{ setPending(null); setSelected(null); setSelectedInterval(''); setTimeInput(null); setHandleInput(null); setReference(null); setLockedText(null); setIssue(''); setNotice('') },[scope])
+  const reset = () => { setPending(null); setSelectedInterval(''); setSelected(null); setHandleInput(null); setTimeInput(null); setIssue(''); setNotice(''); setReference(null); setLockedText(null) }
   function change(next: Row[]) {
     setPending({ scope,drafts:setRows(drafts,view,next) }); setIssue(''); setNotice('')
   }
   function select(k: Row) {
-    setSelected(keyTime(k)); setTimeInput(null); setIssue(''); setNotice(''); setReference(null)
+    setSelected(keyTime(k)); setTimeInput(null); setIssue(''); setNotice(''); setReference(null); setLockedText(null)
   }
   function atCursor() {
     if (!clip || !available || !found) return
@@ -79,6 +80,7 @@ export function ClipKeyframeInspector({ clip, stillPhoto=false, playhead, editin
   }
   function lockRatio() {
     if (!clip || !row) return
+    setLockedText(null); setIssue('')
     if (reference) { setReference(null); return }
     try {
       const sample=(v:'sx'|'sy')=>Number(sampleRow(clip,v,editRows(clip,v,drafts) ?? [],row.time).value)
@@ -86,27 +88,23 @@ export function ClipKeyframeInspector({ clip, stillPhoto=false, playhead, editin
     } catch(error) { setIssue(String(error)) }
   }
   function commitLocked() {
-    if (!reference || !row || !clip || !axisView) return
-    if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(row.value.trim()) || !Number.isFinite(Number(row.value)) || Number(row.value)<=0) return
-    const axis=view==='sx' ? 'scaleX':'scaleY', partner=view==='sx' ? 'sy':'sx'
-    const scaled=lockedScale(clip.transform,Number(row.value)/reference[axis],undefined,reference)
-    const otherRows=editRows(clip,partner,drafts) ?? []
-    const other=otherRows.find(k=>compare(k.time,row.time)===0) ?? sampleRow(clip,partner,otherRows,row.time)
-    const updated={ ...other,value:String(scaled[axis==='scaleX'?'scaleY':'scaleX']) }
-    const next=setRows(drafts,view,rows.map(k=>k===row ? {...k,value:String(scaled[axis])}:k))
-    setPending({scope,drafts:setRows(next,partner,[...otherRows.filter(k=>compare(k.time,row.time)!==0),updated])})
-    setHandleInput(null)
+    if (lockedText === null || !reference || !row || !clip || !axisView) return
+    try {
+      const next = linkedScaleDraft(clip,drafts,view,row,lockedText,reference)
+      if (next !== drafts) setPending({scope,drafts:next})
+      setLockedText(null); setIssue('')
+    } catch (error) { setIssue(error instanceof Error ? error.message : 'Invalid scale.') }
   }
   const frame = clip && row ? localFrame(clip,row.time,editingFps) : null
-  const eligible=stage.step && timeInput===null && handleInput===null && !issue
+  const eligible=stage.step && lockedText===null && timeInput===null && handleInput===null && !issue
   const rawValues = Object.entries(drafts).map(([name, keys]) =>
     [name, keys.map(k => [keyTime(k), k.value, k.y, k.easing, k.controls])])
-  const scopeIdentity=JSON.stringify([scope,view,selected,interval,timeInput,handleInput,issue,rawValues,stage.step])
+  const scopeIdentity=JSON.stringify([scope,view,selected,interval,lockedText,timeInput,handleInput,issue,rawValues,stage.step])
   return <section aria-label="Clip keyframe inspector">
     <ConfirmedClipEdit {...props} edit={views[view][0].toLowerCase()} onPreview={onPreview} onDiscardDraft={reset} inputIdentity={scopeIdentity}
       draft={eligible && stage.ranges && stage.step ? ()=>({step:stage.step!,ranges:stage.ranges!}) : null}>
       <label>Keyframe property <select aria-label="Keyframe property" value={view} disabled={handleInput!==null || timeInput!==null}
-        onChange={e=>{ setView(e.target.value as View);setSelected(null);setSelectedInterval('');setReference(null);setIssue('');setNotice('') }}>
+        onChange={e=>{ setView(e.target.value as View);setLockedText(null);setSelected(null);setSelectedInterval('');setReference(null);setIssue('');setNotice('') }}>
         {(Object.keys(views) as View[]).map(v=><option key={v} value={v}>{views[v][0]}</option>)}
       </select></label>
       {Object.keys(drafts).length>0 && <p>Pending channels · {(Object.keys(drafts) as View[]).map(v=>views[v][0]).join(', ')}</p>}
@@ -137,11 +135,21 @@ export function ClipKeyframeInspector({ clip, stillPhoto=false, playhead, editin
         {axisView && !!editRows(clip,'scale',drafts)?.length && <Button type="button" onClick={convertZoom}>Convert zoom to X/Y scale keys</Button>}
         {row && <div aria-label="Selected key">
           {(view==='position'?['value','y'] as const:['value'] as const).map(axis=><label key={axis}>{axis==='y'?'Key Y (%)':names[view]}
-            <Input aria-label={axis==='y'?'Key Y (%)':names[view]} value={row[axis] ?? ''}
+            <Input aria-label={axis==='y'?'Key Y (%)':names[view]} value={reference && lockedText!==null ? lockedText : row[axis] ?? ''}
               onFocus={()=>{beforeTyping.current={row:keyTime(row),drafts}}}
-              onChange={e=>{change(rows.map(k=>k===row?{...k,[axis]:e.target.value}:k));if(reference) setHandleInput(e.target.value)}}
-              onBlur={commitLocked} onKeyDown={e=>{if(e.key==='Enter') commitLocked()
-                if(e.key==='Escape' && beforeTyping.current?.row===keyTime(row)){ setPending({scope,drafts:beforeTyping.current.drafts});setHandleInput(null);setIssue('') }}}/></label>)}
+              onChange={e=>{
+                if (reference) { setLockedText(e.target.value); setIssue('') }
+                else change(rows.map(k=>k===row?{...k,[axis]:e.target.value}:k))
+              }}
+              onBlur={commitLocked} onKeyDown={e=>{
+                if (e.key==='Enter') commitLocked()
+                if (e.key==='Escape') {
+                  if (reference) { setLockedText(null); setIssue('') }
+                  else if (beforeTyping.current?.row===keyTime(row)) {
+                    setPending({scope,drafts:beforeTyping.current.drafts});setIssue('')
+                  }
+                }
+              }}/></label>)}
           {axisView && <Button type="button" aria-pressed={!!reference} onClick={lockRatio}>Lock scale aspect</Button>}
           <label>Clip-local editing frame <Input aria-label="Clip-local editing frame"
             value={timeInput?.kind==='frame'?timeInput.raw:frame?.denominator===1n?String(frame.numerator):''}
@@ -152,10 +160,10 @@ export function ClipKeyframeInspector({ clip, stillPhoto=false, playhead, editin
             onKeyDown={e=>{if(e.key==='Escape'){setTimeInput(null);setIssue('')}}}
             onChange={e=>{setTimeInput({kind:'seconds',raw:e.target.value});setIssue('')}}/></label>
           <Button type="button" onClick={move}>Move selected key</Button>
-          <Button type="button" onClick={()=>{change(rows.filter(k=>k!==row));setSelected(null);setTimeInput(null);setHandleInput(null)}}>Delete selected key</Button>
+          <Button type="button" onClick={()=>{change(rows.filter(k=>k!==row));setReference(null);setLockedText(null);setSelected(null);setTimeInput(null);setHandleInput(null)}}>Delete selected key</Button>
         </div>}
         {notice && <p role="status">{notice}</p>}{issue && <p role="alert">{issue}</p>}{stage.error && <p>{stage.error}</p>}
-        {view!=='opacity' && rows.length>0 && <Button type="button" onClick={()=>{change([]);setSelected(null);setTimeInput(null);setHandleInput(null)}}>Clear all {view} keys</Button>}
+        {rows.length>0 && <Button type="button" onClick={()=>{change([]);setReference(null);setLockedText(null);setSelected(null);setTimeInput(null);setHandleInput(null)}}>Clear all {view} keys</Button>}
         {Object.keys(drafts).length>0 && <Button type="button" onClick={reset}>Discard keyframe draft</Button>}
       </>}
     </ConfirmedClipEdit>

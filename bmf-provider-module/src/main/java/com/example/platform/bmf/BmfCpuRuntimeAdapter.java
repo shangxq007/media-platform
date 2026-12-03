@@ -709,12 +709,12 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
 
             pictures = [p for p in placements if p[0] == 'V']
             options = {'hungry_check': 1}
-            separate_mask_filters = (any(';mask=' in p[16] for p in pictures)
-                                     and not any(uses_scaled_viewport(scale_points(p)) for p in pictures))
-            if separate_mask_filters:
-                # In a static masked range the native source clock can start after the
-                # output clock. Separate the source-mask filters from the overlay so
-                # each can request its first frame. The same bounded queues still apply.
+            partial_motion = any(';motion=' in p[16] and Fraction(p[16].split(';')[7]) > 0 for p in pictures)
+            separate_filters = ((partial_motion or any(';mask=' in p[16] for p in pictures))
+                                and not any(uses_scaled_viewport(scale_points(p)) for p in pictures))
+            if separate_filters:
+                # The mask or picture-channel input can start on a later clock than the overlay.
+                # Both must be able to request their own first frame through bounded queues.
                 options['optimize_graph'] = False
             graph = bmf.graph(options)
 
@@ -1395,7 +1395,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                          if len(audio_inputs) > 1 else audio_inputs[0])
                 mixed = ff.ff_filter(mixed, 'volume', str(len(audio_inputs) / 2))
                 mixed = ff.ff_filter(mixed, 'aformat', sample_fmts='s16')
-            if separate_mask_filters:
+            if separate_filters:
                 # The overlay can repeat the terminal picture while its inputs flush.
                 canvas = ff.trim(canvas, end_frame=math.ceil(Fraction(duration) * output_rate))
             canvas.encode(mixed, {'output_path': output, 'format': 'mp4',

@@ -9,6 +9,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PictureChannelTest {
     @Test
+    void survivingLegacyPositionAxisKeepsItsClockAndOwnership() {
+        var start = MediaTime.parse("1/2");
+        var position = new PositionKeys(List.of(
+                new PositionKeys.Key(MediaTime.parse("26/45"), 480000, 540000, PhotoKeyframeEasing.SMOOTHSTEP),
+                new PositionKeys.Key(MediaTime.parse("5/2"), 530000, 480000)));
+        var x = position.curve("picture", true, null);
+        var y = position.curve("picture", false, null);
+        assertTrue(PictureAnimation.localProjection(List.of(x, y), "picture", null, start).isEmpty());
+        var surviving = PictureAnimation.localProjection(List.of(y), "picture", null, start).orElseThrow();
+        assertEquals(PictureChannel.Property.POSITION_Y, surviving.channels().getFirst().property());
+        var first = surviving.channels().getFirst().keys().getFirst();
+        assertEquals(MediaTime.parse("7/90"), first.time());
+        assertEquals(540000, first.value());
+        assertEquals("SMOOTHSTEP", first.easing().canonical());
+        assertEquals("float", y.valueType());
+        assertEquals("position-y-picture/26/45", y.keyframes().getFirst().keyframeId());
+    }
+
+    @Test
     void solvesSharedCurveVectors() throws Exception {
         var vectors = new ObjectMapper().readTree(Path.of("../contracts/media/picture-channel-vectors.json").toFile());
         for (var vector : vectors) {

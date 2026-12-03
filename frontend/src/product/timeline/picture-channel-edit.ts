@@ -1,6 +1,7 @@
-import { keyframeChangeSummary, keyframeStep, type KeyProperty, type KeyRow } from './clip-keyframes'
+import { keyframeChangeSummary, keyframeStep, keyLimit, type KeyProperty, type KeyRow } from './clip-keyframes'
 import { defaultControls, properties, readChannels, sampleChannel, validateChannels, wireChannel,
   type Controls, type Mode, type PictureChannels, type PictureKey, type PictureStep, type Property } from './picture-channels'
+import { lockedScale, type ScalePair } from './spatial-geometry'
 import type { ProjectedClip } from './timeline-projection'
 import { add, compare, formatRational, subtract, type Rational } from './trim'
 import type { SemanticStep } from '../../contracts/semantic-batch.generated'
@@ -70,6 +71,49 @@ export function displayKey(view: View, k: Row) {
   return k.value + (view === 'x' || view === 'y' ? '%' : view === 'rotation' ? '°' : view === 'opacity' ? '' : '×')
 }
 
+export function linkedScaleDraft(clip: ProjectedClip, drafts: Drafts, view: 'sx'|'sy', row: Row, raw: string, reference: ScalePair) {
+  const value = numeric(raw, views[view][1]) / 1e6
+  if (value <= 0 || !Number.isFinite(value)) throw new Error('Enter a positive scale.')
+  if (value === Number(row.value)) return drafts
+  const horizontal = view === 'sx'
+  const partner = horizontal ? 'sy' : 'sx'
+  const axis = horizontal ? 'scaleX' : 'scaleY'
+  const other = horizontal ? 'scaleY' : 'scaleX'
+  const scaled = lockedScale(clip.transform, value / reference[axis], undefined, reference)
+  if (scaled[axis] === Number(row.value)) return drafts
+  const rows = editRows(clip, partner, drafts)!
+  const existing = rows.find(k => compare(k.time, row.time) === 0)
+  if (!existing && rows.length >= keyLimit) throw new Error(views[partner][0] + ' already has sixteen keys.')
+  // Splitting an interval retains its outgoing mode and controls on both sections.
+  const rightIndex = rows.findIndex(k => compare(k.time, row.time) > 0)
+  const left = rows[(rightIndex < 0 ? rows.length : rightIndex) - 1]
+  const key = existing ?? { time: row.time, easing: left?.easing, controls: left?.controls }
+  const primary = editRows(clip, view, drafts)!.map(k => compare(k.time, row.time) === 0 ? { ...k, value: String(scaled[axis]) } : k)
+  return setRows(setRows(drafts, view, primary), partner, [
+    ...rows.filter(k => k !== existing), { ...key, value: String(scaled[other]) },
+  ])
+}
+
+function describeMode(k: Row) {
+  const c = k.controls
+  return labels[k.easing ?? 'LINEAR'] + (c ? ' · (' + c.x1/1e6 + ', ' + c.y1/1e6 + ') (' + c.x2/1e6 + ', ' + c.y2/1e6 + ')' : '')
+}
+
+function scaleReview(clip: ProjectedClip, view: 'sx'|'sy', rows: Row[]) {
+  const previous = rowsFor(clip, views[view][1])
+  const name = views[view][0]
+  const lines: string[] = []
+  for (const k of rows) {
+    const existing = previous.find(old => compare(k.time,old.time) === 0)
+    if (existing && Number(existing.value) === Number(k.value)) continue
+    const old = existing ?? sampleRow(clip,view,previous,k.time)
+    lines.push(name + ' · ' + (existing ? 'Change' : 'Insert') + ' key at clip ' + formatRational(subtract(k.time,clip.start))
+      + ' s · ' + old.value + '× → ' + k.value + '×')
+  }
+  previous.slice(0,-1).forEach((k,i) => lines.push(name + ' · Saved interval ' + pairId(k,previous[i+1]) + ' s · ' + describeMode(k)))
+  return lines
+}
+
 export function stageChannels(clip: ProjectedClip, drafts: Drafts, still: boolean): {
   step?: SemanticStep; channels?: PictureChannels; ranges?: string[]; error?: string
 } {
@@ -87,29 +131,30 @@ export function stageChannels(clip: ProjectedClip, drafts: Drafts, still: boolea
       for (const saved of rowsFor(clip,p)) {
         if (!retained.has(saved.savedTime)) ranges.push(name + ' · Delete key at ' + keyTime(saved) + ' s')
       }
-      if (!rows.length) ranges.push('Clear all ' + name + ' keys and restore the static value.')
+      if (!rows.length) {
+        const fallback = sampleRow(clip,view,[],clip.start)
+        ranges.push('Clear all ' + name + ' keys and restore ' + displayKey(view,fallback)
+          + (view === 'scale' ? ' of the authored base scales.' : '.'))
+      }
+      if (view === 'sx' || view === 'sy') ranges.push(...scaleReview(clip,view,rows))
     }
     const channels = { ...readChannels(clip), ...patches }
     validateChannels(channels, clip)
     const [view, rows] = changed[0]
     const legacy = view === 'position' || view === 'scale' || view === 'opacity'
-    const saved = readChannels(clip)
-    const established = !!saved[views[view][1]]?.length
-    const legacyCount = rows.length >= 2 || rows.length === 0 && view !== 'opacity' || established
+    const legacyCount = rows.length >= 2 || rows.length === 0 && view !== 'opacity'
     if (changed.length === 1 && legacy && legacyCount && !clip.pictureChannels && rows.every(k => !k.easing || k.easing === 'LINEAR'
       || k.easing === 'SMOOTHSTEP' && still && view !== 'opacity')) {
       // Keep established single-channel operations and historical receipt identity when they express the edit exactly.
       const compatible = rows as KeyRow[]
       const result = keyframeStep(clip, view as KeyProperty, compatible)
-      if (!result.step) return { error: result.error }
-      return { channels, step: result.step, ranges: [...ranges, ...keyframeChangeSummary(clip,result.step,compatible).lines] }
+      if (result.step) return { channels, step: result.step, ranges: [...ranges, ...keyframeChangeSummary(clip,result.step,compatible).lines] }
     }
     for (const [view, rows] of changed) {
       const [name] = views[view]
       rows.forEach((k,i) => {
         if (k.savedTime && k.savedTime !== keyTime(k)) ranges.push(name + ' · Key moved · ' + k.savedTime + ' → ' + keyTime(k) + ' s')
-        if (i+1 < rows.length) ranges.push(name + ' · ' + pairId(k,rows[i+1]) + ' s · ' + labels[k.easing ?? 'LINEAR']
-          + (k.controls ? ' · (' + k.controls.x1/1e6 + ', ' + k.controls.y1/1e6 + ') (' + k.controls.x2/1e6 + ', ' + k.controls.y2/1e6 + ')' : ''))
+        if (i+1 < rows.length) ranges.push(name + ' · ' + pairId(k,rows[i+1]) + ' s · ' + describeMode(k))
       })
     }
     const step: PictureStep = { definitionId: 'timeline.clip.picture-channels.set', target: { clipId: clip.clipId },

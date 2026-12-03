@@ -112,7 +112,9 @@ type Saved = Record<string, unknown>
 export function projectPictureChannels(clip: ProjectedClip, curves: Saved[], opacityId?: unknown) {
   const bound = curves.filter(c => properties.some(p => paths[p] === c.parameterPath
     && c.targetEntityId === (p === 'OPACITY' ? opacityId : clip.clipId)))
-  if (!bound.some(c => c.valueType === 'picture-scalar-local-v1')) return null
+  const independent = bound.some(c => c.valueType === 'picture-scalar-local-v1')
+    || bound.filter(c => c.parameterPath === paths.POSITION_X || c.parameterPath === paths.POSITION_Y).length === 1
+  if (!independent) return null
   const channels: PictureChannels = {}
   for (const c of bound) {
     const p = properties.find(k => paths[k] === c.parameterPath)!
