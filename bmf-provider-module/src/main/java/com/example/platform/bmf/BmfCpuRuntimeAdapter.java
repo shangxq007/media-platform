@@ -1450,19 +1450,19 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             if separate_filters or layered:
                 # The overlay can repeat the terminal picture while its inputs flush.
                 canvas = ff.trim(canvas, end_frame=math.ceil(Fraction(duration) * output_rate))
-            canvas.encode(mixed, {'output_path': output, 'format': 'mp4',
+            encoder = canvas.encode(mixed, {'output_path': output, 'format': 'mp4',
                                   'video_params': video_params,
                                   'audio_params': {'codec': 'aac', 'sample_rate': 48000, 'channels': 2}})
             if layered:
                 # Bound buffering in *frames*, including each 8 MiB HD RGBA stream.
                 # The installed BMF builder serializes node metadata to the engine.
-                graph.generate_config_file()
+                graph.generate_config_file(file_name='')
                 config = graph.get_graph_config()
                 for node in config.get_nodes():
                     node.get_meta_info().queue_length_limit = 2
                 graph.run_by_config(config)
             else:
-                graph.run()
+                encoder.run()
             if not os.path.isfile(output) or os.path.getsize(output) == 0:
                 raise RuntimeError('BMF multitrack graph produced no media output')
             print('BMF_GRAPH_DONE multitrack-composite size=' + str(os.path.getsize(output)), flush=True)
