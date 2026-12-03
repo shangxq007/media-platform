@@ -60,7 +60,7 @@ class BmfCpuWorkerRuntimeIntegrationTest {
     @Test
     void reverse_hd_crosses_storage_windows_and_retries_after_a_failed_attempt() throws Exception {
         var runtime = configuredRuntime();
-        var source = temp.resolve("numbered-hd.mkv");
+        var source = temp.resolve("numbered-hd.mov");
         var filters = new java.util.ArrayList<String>();
         for (int bit = 0; bit < 6; bit++) {
             filters.add("drawbox=x=" + (20 + 40 * bit) + ":y=0:w=36:h=32:c=white:t=fill:enable='gt(bitand(n,"
