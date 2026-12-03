@@ -224,7 +224,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
                         var duration = time("8/1");
                         var raster = new ArtifactSourceFacts.NativePictureRaster(640, 480, true);
                         return java.util.Optional.of(new ArtifactSourceFacts(duration, List.of(new ArtifactSourceFacts.Stream(
-                                "video-stream", ArtifactSourceFacts.Kind.VIDEO, duration, "4/3", false, null, null, null, raster))));
+                                "video-stream", ArtifactSourceFacts.Kind.VIDEO, duration, "4:3", false, null, null, null, raster))));
                     }
                     if (!TENANT.equals(tenant) || !PROJECT.equals(project) || !"f1-replacement".equals(artifact.value())
                             || !digest.canonicalValue().equals("b".repeat(64))) return java.util.Optional.empty();
@@ -652,7 +652,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         var invalid = new TimelineOperationStep(mask.definitionId(), new TimelineBatchCommand.Target("absent",null,null,null,null), layer.parameters());
         var rejected = mapper.toBatchRequest(TENANT,PROJECT,new TimelineBatchCommand("bad-pair",base.revisionId(),hash(base),null,List.of(transform,invalid)));
         var failure = assertThrows(BatchException.class, () -> applyPrepared(rejected));
-        assertEquals(1, failure.stepIndex());
+        assertEquals(1, failure.stepIndex(), failure::getMessage);
         assertEquals(revisions, count("timeline.timeline_revision"));
         assertEquals(commands, count("timeline.apply_command"));
         var request = mapper.toBatchRequest(TENANT,PROJECT,new TimelineBatchCommand("valid-pair",base.revisionId(),hash(base),null,List.of(transform,mask)));

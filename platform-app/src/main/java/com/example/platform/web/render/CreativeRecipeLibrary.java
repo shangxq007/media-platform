@@ -65,9 +65,9 @@ public class CreativeRecipeLibrary {
         }
         var digest = CreativeRecipeDefinition.digest(definition);
         var v = CREATIVE_RECIPE_VERSION;
-        db.insertInto(v).set(v.TENANT_ID, tenant).set(v.RECIPE_ID, recipeId).set(v.VERSION, version)
-            .set(v.NAME, input.name().strip()).set(v.CONTENT_DIGEST, digest).set(v.DEFINITION, encode(definition))
-            .set(v.AUTHOR_ID, actor.actorId()).set(v.SOURCE_REVISION_ID, input.baseRevisionId()).execute();
+        db.insertInto(v, v.TENANT_ID, v.RECIPE_ID, v.VERSION, v.NAME, v.CONTENT_DIGEST, v.DEFINITION, v.AUTHOR_ID, v.SOURCE_REVISION_ID)
+            .values(tenant, recipeId, version, input.name().strip(), digest, encode(definition), actor.actorId(), input.baseRevisionId())
+            .execute();
         return new Version(recipeId, project, version, input.name().strip(), digest, definition, false);
     }
 
