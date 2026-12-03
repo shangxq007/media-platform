@@ -244,10 +244,16 @@ class PhysicalExecutionPlanCanonicalCodecNullSafetyTest {
     }
 
     @Test
-    void authoredAudioBoundaryIsDistinctFromTheSampleWindowEnd() {
+    void authoredAudioTrimIsDistinctFromTheRequestedSampleWindow() {
         var speed = new com.example.platform.timeline.semantics.clip.MediaClip.Rational(5, 7);
-        var first = new RenderSampleWindow(ZERO, TWO, FPS, speed, Optional.of(TWO));
-        var interior = new RenderSampleWindow(ZERO, TWO, FPS, speed, Optional.of(MediaTime.ofRational(3, 1)));
+        var start = MediaTime.ofRational(1, 1);
+        var end = MediaTime.ofRational(3, 1);
+        var first = new RenderSampleWindow(start, TWO, FPS, speed,
+                Optional.of(new RenderSampleWindow.AudioTrim(ZERO, TWO)));
+        var interior = new RenderSampleWindow(start, TWO, FPS, speed,
+                Optional.of(new RenderSampleWindow.AudioTrim(ZERO, end)));
+        var laterTrim = new RenderSampleWindow(start, TWO, FPS, speed,
+                Optional.of(new RenderSampleWindow.AudioTrim(start, end)));
         var inputs = List.of(sourceInput("input-a", "ln-a"));
         var tailPlan = plan(List.of(unit("audio-decode", "ln-a", first, null, null,
                 inputs, List.of(outputDeclaration("ln-a")))), null);
@@ -256,8 +262,11 @@ class PhysicalExecutionPlanCanonicalCodecNullSafetyTest {
         byte[] encoded = PhysicalExecutionPlanCanonicalCodec.encode(interiorPlan);
         assertThat(encoded).isNotEqualTo(PhysicalExecutionPlanCanonicalCodec.encode(tailPlan));
         assertThat(PhysicalExecutionPlanCanonicalCodec.decode(encoded)).isEqualTo(interiorPlan);
+        var laterPlan = plan(List.of(unit("audio-decode", "ln-a", laterTrim, null, null,
+                inputs, List.of(outputDeclaration("ln-a")))), null);
+        assertThat(encoded).isNotEqualTo(PhysicalExecutionPlanCanonicalCodec.encode(laterPlan));
         assertThat(PhysicalExecutionPlanCanonicalCodec.decode(encoded).units().getFirst().temporalWindow()
-                .audioTrimEnd()).contains(MediaTime.ofRational(3, 1));
+                .audioTrim()).contains(new RenderSampleWindow.AudioTrim(ZERO, end));
     }
 
     private static byte[] assertDoesNotThrowEncoding(PhysicalExecutionPlan plan) {

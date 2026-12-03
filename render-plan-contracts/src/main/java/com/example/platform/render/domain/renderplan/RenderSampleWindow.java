@@ -15,11 +15,11 @@ import java.util.Optional;
  * @param end       window end (exclusive, exact; equal to start only for freeze points)
  * @param frameRate exact output frame rate for frame-conversion boundaries
  * @param sourceRate forward source seconds per timeline second, normally 1/1
- * @param audioTrimEnd authored exclusive interpolation boundary, when this is a retimed audio window
+ * @param audioTrim authored half-open source bounds for retimed audio, independent of the output range
  */
 public record RenderSampleWindow(MediaTime start, MediaTime end, FrameRate frameRate,
                                  MediaClip.Rational sourceRate,
-                                 Optional<MediaTime> audioTrimEnd) {
+                                 Optional<AudioTrim> audioTrim) {
 
     public RenderSampleWindow(MediaTime start, MediaTime end, FrameRate frameRate, MediaClip.Rational sourceRate) {
         this(start, end, frameRate, sourceRate, Optional.empty());
@@ -38,16 +38,30 @@ public record RenderSampleWindow(MediaTime start, MediaTime end, FrameRate frame
         Objects.requireNonNull(end, "end");
         Objects.requireNonNull(frameRate, "frameRate");
         Objects.requireNonNull(sourceRate, "sourceRate");
-        Objects.requireNonNull(audioTrimEnd, "audioTrimEnd");
-        if (audioTrimEnd.isPresent() && (sourceRate.numerator() == sourceRate.denominator()
-                || audioTrimEnd.orElseThrow().isLessThan(end))) {
-            throw new IllegalArgumentException("audio interpolation boundary must cover the retimed source window");
+        Objects.requireNonNull(audioTrim, "audioTrim");
+        if (audioTrim.isPresent() && (sourceRate.numerator() == sourceRate.denominator()
+                || !audioTrim.orElseThrow().covers(start, end))) {
+            throw new IllegalArgumentException("authored audio trim must cover the retimed source window");
         }
         if (start.isEqualTo(end) && sourceRate.numerator() != sourceRate.denominator()) {
             throw new IllegalArgumentException("a point window cannot be retimed");
         }
         if (start.isGreaterThan(end)) {
             throw new IllegalArgumentException("sample window start must be <= end");
+        }
+    }
+
+    public record AudioTrim(MediaTime start, MediaTime end) {
+        public AudioTrim {
+            Objects.requireNonNull(start, "start");
+            Objects.requireNonNull(end, "end");
+            if (start.isLessThan(MediaTime.ZERO) || !start.isLessThan(end)) {
+                throw new IllegalArgumentException("authored audio trim must be nonnegative and nonempty");
+            }
+        }
+
+        public boolean covers(MediaTime from, MediaTime to) {
+            return !from.isLessThan(start) && !to.isGreaterThan(end);
         }
     }
 

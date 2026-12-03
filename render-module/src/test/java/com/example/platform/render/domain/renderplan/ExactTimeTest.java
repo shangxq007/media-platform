@@ -71,14 +71,16 @@ class ExactTimeTest {
         assertEquals(MediaTime.ofRational(17, 4), window.start());
         assertEquals(MediaTime.ofRational(61, 8), window.end());
         assertEquals(new MediaClip.Rational(3, 2), window.sourceRate());
-        assertTrue(window.audioTrimEnd().isEmpty(), "the picture has no audio interpolation boundary");
+        assertTrue(window.audioTrim().isEmpty(), "the picture has no audio interpolation boundary");
         var embedded = result.plan().nodes().stream()
                 .filter(node -> node.operationKey().equals("audio-decode"))
                 .findFirst().orElseThrow().requiredSampleWindow().orElseThrow();
         assertEquals(window.start(), embedded.start());
         assertEquals(window.end(), embedded.end());
         assertEquals(window.sourceRate(), embedded.sourceRate());
-        assertEquals(MediaTime.ofRational(8, 1), embedded.audioTrimEnd().orElseThrow());
+        var authored = embedded.audioTrim().orElseThrow();
+        assertEquals(MediaTime.ofRational(2, 1), authored.start());
+        assertEquals(MediaTime.ofRational(8, 1), authored.end());
     }
 
     @Test

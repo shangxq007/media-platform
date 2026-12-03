@@ -419,7 +419,10 @@ final class ExecutableTaskCanonicalCodec {
         if (window.retimed()) {
             writer.field("sourceRateNumerator", Long.toString(window.sourceRate().numerator()))
                   .field("sourceRateDenominator", Long.toString(window.sourceRate().denominator()));
-            window.audioTrimEnd().ifPresent(end -> writer.field("audioTrimEnd", mediaTime(end)));
+            window.audioTrim().ifPresent(trim -> {
+                writer.field("audioTrimStart", mediaTime(trim.start()));
+                writer.field("audioTrimEnd", mediaTime(trim.end()));
+            });
         }
         return optional("RenderSampleWindow", writer.build());
     }

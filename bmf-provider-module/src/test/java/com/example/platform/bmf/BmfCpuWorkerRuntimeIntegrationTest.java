@@ -18,6 +18,7 @@ import com.example.platform.execution.taskgraph.ExecutableTask;
 import com.example.platform.execution.taskgraph.ExecutableTaskId;
 import com.example.platform.extension.domain.CapabilityRequirement;
 import com.example.platform.render.domain.renderplan.RenderRaster;
+import com.example.platform.render.domain.renderplan.RenderSampleWindow.AudioTrim;
 import com.example.platform.render.domain.renderplan.VideoEffectSpec;
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
 import com.example.platform.sandbox.BubblewrapSandboxCapabilityDetector;
@@ -75,6 +76,61 @@ class BmfCpuWorkerRuntimeIntegrationTest {
         if (preserved != null && !preserved.isBlank()) {
             Files.write(Path.of(preserved), bytes);
         }
+    }
+
+    @Test
+    void retimed_audio_does_not_resample_excluded_native_samples() throws Exception {
+        var runtime = configuredRuntime();
+        var python = runtime.resolve("host-bundle/usr/bin/python3.9");
+        var launcher = BubblewrapSandboxCapabilityDetector.detect().launcher().orElseThrow();
+        var workspace = BmfSandboxWorkspace.under(temp.resolve("authored-audio"));
+        var executor = new SandboxRuntimeCommandExecutor(launcher,
+                new BmfSandboxExecutionPolicyResolver(python, runtime, workspace,
+                        Duration.ofSeconds(30), 2_000_000, launcher.capabilities()),
+                SandboxCancellation.never(), workspace.outputStagingRoot());
+        var end = MediaTime.parse("1/1");
+        var window = new BmfCpuTranscodePlan.SourceWindow(MediaTime.ZERO, end, Optional.empty(), 1, 2,
+                Optional.of(new AudioTrim(MediaTime.ZERO, end)));
+        var plan = new BmfCpuTranscodePlan(TASK_ID, BmfCpuProvider.BINDING, BmfOperation.AUDIO_DECODE,
+                INPUT_ID, OUTPUT_ID, Optional.of(window));
+        for (int rate : List.of(32000, 44100, 48000, 96000)) {
+            byte[][] vectors = new byte[2][];
+            for (int i = 0; i < 2; i++) {
+                String tag = "native-trim-" + rate + "-" + i;
+                Path wave = trimmedAudioFixture(rate, i == 0 ? 0 : 32767, tag);
+                Path encoded = temp.resolve(tag + ".mp4");
+                var bundle = new BmfCpuRuntimeAdapter(python).adapt(plan, context(tag));
+                try (var output = executor.execute(bundle, List.of(materialized(wave)))) {
+                    Files.copy(output.content(), encoded);
+                }
+                Path decoded = temp.resolve(tag + ".f32le");
+                runFfmpeg(List.of("-i", encoded.toString(), "-vn", "-f", "f32le", decoded.toString()),
+                        temp.resolve(tag + "-decode.log"));
+                vectors[i] = Files.readAllBytes(decoded);
+            }
+            assertThat(vectors[0]).as("native rate %d Hz", rate).isEqualTo(vectors[1]);
+            assertThat(vectors[0].length).isGreaterThanOrEqualTo(96_000 * 2 * Float.BYTES);
+            var pcm = java.nio.ByteBuffer.wrap(vectors[0]).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
+            assertThat(rms(pcm, 0, 1.97, 1.99)).isGreaterThan(.2);
+            assertThat(rms(pcm, 1, 1.97, 1.99)).isGreaterThan(.1);
+        }
+    }
+
+    private Path trimmedAudioFixture(int rate, int excluded, String tag) throws Exception {
+        int samples = rate + rate / 10;
+        int block = 2 * Short.BYTES;
+        var wav = java.nio.ByteBuffer.allocate(44 + block * samples).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        wav.put(new byte[]{'R', 'I', 'F', 'F'}).putInt(36 + block * samples)
+                .put(new byte[]{'W', 'A', 'V', 'E', 'f', 'm', 't', ' '}).putInt(16)
+                .putShort((short) 1).putShort((short) 2).putInt(rate).putInt(rate * block)
+                .putShort((short) block).putShort((short) 16)
+                .put(new byte[]{'d', 'a', 't', 'a'}).putInt(block * samples);
+        for (int sample = 0; sample < samples; sample++) {
+            int left = sample >= rate ? excluded : sample >= rate * 9 / 10 ? 12000 : 0;
+            int right = sample >= rate ? excluded : sample >= rate * 9 / 10 ? -9000 : 0;
+            wav.putShort((short) left).putShort((short) right);
+        }
+        return Files.write(temp.resolve(tag + ".wav"), wav.array());
     }
 
     @Test

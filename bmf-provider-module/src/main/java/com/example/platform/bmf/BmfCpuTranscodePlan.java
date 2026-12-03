@@ -9,6 +9,7 @@ import com.example.platform.execution.domain.ExecutionOutputId;
 import com.example.platform.execution.domain.provider.ProviderBindingPin;
 import com.example.platform.execution.taskgraph.ExecutableTaskId;
 import com.example.platform.shared.time.MediaTime;
+import com.example.platform.render.domain.renderplan.RenderSampleWindow.AudioTrim;
 import com.example.platform.workerfabric.domain.providernative.ProviderNativeExecutionPlan;
 import java.util.Objects;
 import java.util.Optional;
@@ -189,7 +190,7 @@ public record BmfCpuTranscodePlan(
     public record SourceWindow(MediaTime start, MediaTime duration,
                                Optional<com.example.platform.shared.time.FrameRate> pictureRate,
                                long speedNumerator, long speedDenominator,
-                               Optional<MediaTime> audioTrimEnd) {
+                               Optional<AudioTrim> audioTrim) {
         public SourceWindow(MediaTime start, MediaTime duration,
                             Optional<com.example.platform.shared.time.FrameRate> pictureRate,
                             long speedNumerator, long speedDenominator) {
@@ -212,10 +213,10 @@ public record BmfCpuTranscodePlan(
             Objects.requireNonNull(start, "start");
             Objects.requireNonNull(duration, "duration");
             Objects.requireNonNull(pictureRate, "pictureRate");
-            Objects.requireNonNull(audioTrimEnd, "audioTrimEnd");
-            if (audioTrimEnd.isPresent() && (pictureRate.isPresent() || speedNumerator == speedDenominator
-                    || audioTrimEnd.orElseThrow().isLessThan(start.add(duration)))) {
-                throw new IllegalArgumentException("retimed audio requires a valid authored interpolation boundary");
+            Objects.requireNonNull(audioTrim, "audioTrim");
+            if (audioTrim.isPresent() && (pictureRate.isPresent() || speedNumerator == speedDenominator
+                    || !audioTrim.orElseThrow().covers(start, start.add(duration)))) {
+                throw new IllegalArgumentException("retimed audio requires authored trim bounds covering the window");
             }
             if (speedNumerator <= 0 || speedDenominator <= 0) {
                 throw new IllegalArgumentException("source speed must be positive");
@@ -263,8 +264,8 @@ public record BmfCpuTranscodePlan(
             throw new IllegalArgumentException("only a decode unit may carry a source window");
         }
         if (operation == BmfOperation.AUDIO_DECODE && sourceWindow.filter(SourceWindow::retimed)
-                .filter(window -> window.audioTrimEnd().isEmpty()).isPresent()) {
-            throw new IllegalArgumentException("a retimed audio unit needs the authored trim end");
+                .filter(window -> window.audioTrim().isEmpty()).isPresent()) {
+            throw new IllegalArgumentException("a retimed audio unit needs the authored trim bounds");
         }
         compositeInputs = java.util.List.copyOf(compositeInputs);
         subtitles = java.util.List.copyOf(subtitles);

@@ -86,6 +86,56 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         outgoing.put(result)
                     return bmf.ProcessResult.OK
 
+            class AuthoredAudioTrim(bmf.Module):
+                # Apply the clip's exact half-open bounds on the native sample
+                # lattice, before any filter that reads across sample times.
+                def __init__(self, node, options):
+                    self.start = Fraction(options['start'])
+                    self.end = Fraction(options['end'])
+
+                def process(self, task):
+                    import numpy as np
+                    import bmf.hmp as hmp
+                    incoming, outgoing = task.get_inputs()[0], task.get_outputs()[0]
+                    while not incoming.empty():
+                        packet = incoming.get()
+                        if packet.timestamp == bmf.Timestamp.EOF:
+                            outgoing.put(packet)
+                            task.set_timestamp(bmf.Timestamp.DONE)
+                            break
+                        frame = packet.get(bmf.AudioFrame)
+                        rate = int(frame.sample_rate)
+                        clock = frame.time_base
+                        first = math.floor(Fraction(frame.pts * clock.num * rate, clock.den) + Fraction(1, 2))
+                        start, end = math.ceil(self.start * rate), math.ceil(self.end * rate)
+                        if first >= end or start >= end:
+                            continue
+                        length = min(frame.nsamples, end - first)
+                        prefix = min(length, max(0, start - first))
+                        # Provide the symmetric sample-rate filter with a fixed
+                        # held right margin, only if the last in-trim sample
+                        # actually exists. Never bridge a gap or a packet edge.
+                        pad = (max(64, math.ceil(Fraction(64 * rate, 48000)))
+                               if first + length == end and rate != 48000 and prefix < length else 0)
+                        if length == frame.nsamples and not prefix and not pad:
+                            outgoing.put(packet)
+                            continue
+                        planes = []
+                        for plane in hmp.to_numpy(frame.planes):
+                            samples = np.empty(length + pad, dtype=plane.dtype)
+                            samples[:prefix] = 0
+                            samples[prefix:length] = plane[prefix:length]
+                            samples[length:] = samples[length - 1]
+                            planes.append(hmp.from_numpy(samples))
+                        bounded = bmf.AudioFrame(planes, frame.layout, True)
+                        bounded.sample_rate = rate
+                        bounded.pts = frame.pts
+                        bounded.time_base = clock
+                        wrapped = bmf.Packet(bounded)
+                        wrapped.timestamp = packet.timestamp
+                        outgoing.put(wrapped)
+                    return bmf.ProcessResult.OK
+
             class SourceClockAudio(bmf.Module):
                 # Bounded streaming resampler. Exact rational phase at every packet
                 # boundary, followed by linear interpolation on the 48 kHz lattice.
@@ -176,9 +226,13 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                        'video_params': {'codec': 'libx264', 'pix_fmt': 'yuv420p'},
                        'audio_params': audio_params}
             if operation == 'audio-decode':
-                if len(sys.argv) == 11:
-                    speed, exact_start, exact_duration, trim_end = sys.argv[7:11]
-                    audio = ff.ff_filter(streams['audio'], 'aresample', '48000:ocl=stereo:clev=1')
+                if len(sys.argv) == 12:
+                    speed, exact_start, exact_duration, trim_start, trim_end = sys.argv[7:12]
+                    # Planar format conversion alone keeps the input rate and layout.
+                    audio = ff.ff_filter(streams['audio'], 'aformat', sample_fmts='fltp')
+                    audio = bmf.py_module(audio, 'authored_audio_trim',
+                        {'start': trim_start, 'end': trim_end}, entry='__main__:AuthoredAudioTrim')
+                    audio = ff.ff_filter(audio, 'aresample', '48000:ocl=stereo:clev=1')
                     audio = ff.ff_filter(audio, 'aformat', sample_fmts='fltp', channel_layouts='stereo')
                     # Suppress source frequencies above the new Nyquist when accelerating.
                     if Fraction(speed) > 1:
@@ -979,8 +1033,9 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             arguments.add(sample.start().ticks() + "/" + sample.start().timeScale());
             var exact = sample.outputDuration();
             arguments.add(exact.ticks() + "/" + exact.timeScale());
-            var trim = sample.audioTrimEnd().orElseThrow();
-            arguments.add(trim.ticks() + "/" + trim.timeScale());
+            var trim = sample.audioTrim().orElseThrow();
+            arguments.add(trim.start().ticks() + "/" + trim.start().timeScale());
+            arguments.add(trim.end().ticks() + "/" + trim.end().timeScale());
         } else if (plan.compositeFrameRate().isPresent()) {
             var rate = plan.compositeFrameRate().orElseThrow();
             arguments.add(rate.numerator() + "/" + rate.denominator());

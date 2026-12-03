@@ -152,7 +152,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             }
         } else if (BmfCpuRuntimeAdapter.GRAPH_PROGRAM.equals(program)) {
             if ((arguments.size() != 9 && arguments.size() != 11
-                    && arguments.size() != 12 && arguments.size() != 13)
+                    && arguments.size() != 12 && arguments.size() != 14)
                     || !arguments.get(4).equals(ProviderNativeOutputFiles.RENDER_OUTPUT)
                     || !isKnownOperation(arguments.get(5))
                     || !isNonNegativeSeconds(arguments.get(6))
@@ -675,12 +675,13 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
         boolean picture = operation.equals("decode");
         boolean audio = operation.equals("audio-decode");
         String positiveRatio = "[1-9][0-9]{0,18}/[1-9][0-9]{0,18}";
-        if ((!picture && !audio) || timing.size() != (picture ? 3 : 4)
+        if ((!picture && !audio) || timing.size() != (picture ? 3 : 5)
                 || new BigDecimal(duration).signum() <= 0
                 || !timing.get(0).matches(positiveRatio)
                 || !timing.get(1).matches("0|[0-9]{1,19}/[1-9][0-9]{0,18}")
                 || !timing.get(2).matches(positiveRatio)
-                || (audio && !timing.get(3).matches(positiveRatio))) return false;
+                || (audio && (!timing.get(3).matches("[0-9]{1,19}/[1-9][0-9]{0,18}")
+                        || !timing.get(4).matches(positiveRatio)))) return false;
         try {
             var first = MediaTime.parse(timing.get(0));
             var phase = MediaTime.parse(timing.get(1));
@@ -691,7 +692,8 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             }
             if (picture) return true;
             var sourceEnd = phase.add(third.multiplyRational(speed.ticks(), speed.timeScale()));
-            return !MediaTime.parse(timing.get(3)).isLessThan(sourceEnd);
+            return !phase.isLessThan(MediaTime.parse(timing.get(3)))
+                    && !MediaTime.parse(timing.get(4)).isLessThan(sourceEnd);
         } catch (IllegalArgumentException | ArithmeticException malformed) {
             return false;
         }

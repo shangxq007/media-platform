@@ -711,7 +711,10 @@ public final class RenderPlanCanonicalCodec {
             s(sb, frameRateCanonical(w.frameRate()));
             if (w.retimed()) {
                 s(sb, "SOURCE_RATE:" + w.sourceRate().numerator() + "/" + w.sourceRate().denominator());
-                w.audioTrimEnd().ifPresent(end -> s(sb, "AUDIO_TRIM_END:" + mediaTimeCanonical(end)));
+                w.audioTrim().ifPresent(trim -> {
+                    s(sb, "AUDIO_TRIM_START:" + mediaTimeCanonical(trim.start()));
+                    s(sb, "AUDIO_TRIM_END:" + mediaTimeCanonical(trim.end()));
+                });
             }
         } else {
             sb.append(OPTIONAL_ABSENT);

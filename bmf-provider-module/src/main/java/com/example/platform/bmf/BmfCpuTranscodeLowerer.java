@@ -246,14 +246,14 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
             throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
                     "Retimed decode supports forward rates from 1/4 through 4");
         }
-        if (!picture && window.retimed() && window.audioTrimEnd().isEmpty()) {
+        if (!picture && window.retimed() && window.audioTrim().isEmpty()) {
             throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
-                    "Retimed audio decode requires an authored trim end");
+                    "Retimed audio decode requires the authored trim bounds");
         }
         return Optional.of(new BmfCpuTranscodePlan.SourceWindow(
                 window.start(), window.end().subtract(window.start()),
                 picture ? Optional.of(window.frameRate()) : Optional.empty(),
-                window.sourceRate().numerator(), window.sourceRate().denominator(), window.audioTrimEnd()));
+                window.sourceRate().numerator(), window.sourceRate().denominator(), window.audioTrim()));
     }
 
     private static void requireDeclaredCapabilities(List<CapabilityRequirementRef> references,

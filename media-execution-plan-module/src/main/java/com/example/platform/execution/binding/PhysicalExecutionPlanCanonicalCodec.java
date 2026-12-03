@@ -801,7 +801,8 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                 .exactLong(exact(window.frameRate().numerator())).exactLong(window.frameRate().denominator())
                 .exactLong(window.sourceRate().numerator())
                 .exactLong(window.sourceRate().denominator());
-        window.audioTrimEnd().ifPresent(end -> writer.exactLong(end.ticks()).exactLong(end.timeScale()));
+        window.audioTrim().ifPresent(trim -> writer.exactLong(trim.start().ticks()).exactLong(trim.start().timeScale())
+                .exactLong(trim.end().ticks()).exactLong(trim.end().timeScale()));
         return writer.build();
     }
 
@@ -813,7 +814,7 @@ public final class PhysicalExecutionPlanCanonicalCodec {
         if (!reader.hasRemaining()) return new RenderSampleWindow(start, end, rate);
         var speed = new com.example.platform.timeline.semantics.clip.MediaClip.Rational(reader.exactLong(), reader.exactLong());
         return new RenderSampleWindow(start, end, rate, speed, reader.hasRemaining()
-                ? java.util.Optional.of(time(reader)) : java.util.Optional.empty());
+                ? java.util.Optional.of(new RenderSampleWindow.AudioTrim(time(reader), time(reader))) : java.util.Optional.empty());
     }
 
     private static String coverage(RenderExecutionCoverage coverage) {

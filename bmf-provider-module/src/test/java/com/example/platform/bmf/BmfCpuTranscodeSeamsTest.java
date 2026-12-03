@@ -217,13 +217,14 @@ class BmfCpuTranscodeSeamsTest {
             boolean picture = operation == BmfOperation.DECODE;
             var window = new BmfCpuTranscodePlan.SourceWindow(start, sourceDuration,
                     picture ? Optional.of(com.example.platform.shared.time.FrameRate.of(24, 1)) : Optional.empty(),
-                    3, 2, picture ? Optional.empty() : Optional.of(MediaTime.ofRational(8, 1)));
+                    3, 2, picture ? Optional.empty() : Optional.of(new RenderSampleWindow.AudioTrim(
+                            MediaTime.ofRational(2, 1), MediaTime.ofRational(8, 1))));
             var plan = new BmfCpuTranscodePlan(TASK_ID, BmfCpuProvider.BINDING, operation,
                     INPUT_ID, OUTPUT_ID, Optional.of(window));
             var command = adapter.adapt(plan, context).commands().getFirst();
             var invocation = (ProcessInvocationSpec) command.invocationSpec();
             if (picture) assertThat(invocation.arguments()).endsWith("24/1", "17/4", "3/2");
-            else assertThat(invocation.arguments()).endsWith("3/2", "17/4", "9/4", "8/1");
+            else assertThat(invocation.arguments()).endsWith("3/2", "17/4", "9/4", "2/1", "8/1");
             assertThat(resolver.resolve(command, List.of())).isInstanceOfSatisfying(SandboxResolution.Rejected.class,
                     rejection -> assertThat(rejection.failure().message()).contains("input count"));
             var modified = new java.util.ArrayList<>(invocation.arguments());
@@ -235,14 +236,18 @@ class BmfCpuTranscodeSeamsTest {
                     rejection -> assertThat(rejection.failure().message()).contains("bounded forward rate"));
             if (!picture) {
                 // The span ends at 61/8 in source time, even when the authored trim ends at 8.
-                for (String boundary : List.of("7/1", "8/1extra")) {
-                    var invalid = new java.util.ArrayList<>(invocation.arguments());
-                    invalid.set(12, boundary);
-                    var rejected = new ExecutionCommand(TASK_ID, context.providerBindingPin(),
-                            context.platformExecutionAttemptId(), context.platformOwnershipGeneration(), 0,
-                            ProcessInvocationSpec.of(python.toString(), invalid));
-                    assertThat(resolver.resolve(rejected, List.of())).isInstanceOfSatisfying(SandboxResolution.Rejected.class,
-                            rejection -> assertThat(rejection.failure().message()).contains("bounded forward rate"));
+                for (var boundary : java.util.Map.of(12, List.of("5/1", "-1/1"),
+                        13, List.of("7/1", "8/1extra")).entrySet()) {
+                    for (String token : boundary.getValue()) {
+                        var invalid = new java.util.ArrayList<>(invocation.arguments());
+                        invalid.set(boundary.getKey(), token);
+                        var rejected = new ExecutionCommand(TASK_ID, context.providerBindingPin(),
+                                context.platformExecutionAttemptId(), context.platformOwnershipGeneration(), 0,
+                                ProcessInvocationSpec.of(python.toString(), invalid));
+                        assertThat(resolver.resolve(rejected, List.of()))
+                                .isInstanceOfSatisfying(SandboxResolution.Rejected.class,
+                                        rejection -> assertThat(rejection.failure().message()).contains("bounded forward rate"));
+                    }
                 }
             }
         }
