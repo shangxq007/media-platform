@@ -1112,6 +1112,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
 
             video_inputs = [(path, placement) for path, placement in zip(paths, placements)
                             if placement[0] == 'V']
+            animated_composition = any(';motion=' in placement[16] for _, placement in video_inputs)
             if video_inputs:
                 base = decode_picture(video_inputs[0][0])
                 canvas = ff.ff_filter(ff.scale(base, raster), 'fps', rate)
@@ -1239,10 +1240,10 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         alpha += '*' + test + '(' + center + ',' + edge + ')'
                     clip = ff.ff_filter(clip, 'geq', r='r(X,Y)', g='g(X,Y)', b='b(X,Y)',
                             a=alpha, interpolation='nearest')
-                if motion:
-                    # A canvas extended from a shorter source can carry rounded timestamps
-                    # after tpad and earlier overlays. Synchronize both inputs on integer
-                    # output ticks before framesync selects the animated picture.
+                if animated_composition:
+                    # Synchronize every layer in the animated composition. A canvas extended
+                    # from a shorter source can carry rounded timestamps after tpad and overlay.
+                    # The outgoing layer must also release its last frame at the exact cut.
                     canvas = ff.ff_filter(canvas, 'settb', 'expr=' + str(1 / output_rate))
                     canvas = ff.setpts(canvas, 'N')
                 canvas = ff.overlay(canvas, clip, x=str(px), y=str(py), enable=visible, format='rgb')
