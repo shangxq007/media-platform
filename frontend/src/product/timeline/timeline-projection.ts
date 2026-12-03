@@ -1,3 +1,4 @@
+import type { SpatialPivot } from './spatial-geometry'
 import { sourceMask, sourceMaskEffect, type SourceMask } from './source-mask'
 import type { PhotoKeyframeEasing } from './photo-keyframe-easing'
 import { subtitleDecorationId } from '../../contracts/app/render-job'
@@ -96,6 +97,7 @@ export interface ProjectedTransition {
 }
 
 export interface ProjectedVideoTransform {
+  readonly pivot?: SpatialPivot
   readonly positionX: number
   readonly positionY: number
   readonly scaleX: number
@@ -121,6 +123,7 @@ const TRANSFORM_FIELDS = {
 } as const
 const UNIT = 1_000_000
 const FORMAT = 'composition-transform-micro-v1'
+const PIVOT_FORMAT = 'composition-transform-micro-v2'
 
 function object(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid ' + label)
@@ -148,22 +151,26 @@ type TransformParameters = Extract<SemanticStep, { definitionId: 'timeline.clip.
 
 export function videoTransformParameters(draft: ProjectedVideoTransform): TransformParameters {
   const encoded = Object.fromEntries(Object.entries(TRANSFORM_FIELDS).map(([property, wire]) => {
-    const value = draft[property as keyof ProjectedVideoTransform]
+    const value = draft[property as keyof typeof TRANSFORM_FIELDS]
     if (!Number.isFinite(value)) throw new Error('Invalid transform ' + property)
     return [wire, Math.round(value * UNIT)]
   }))
-  const parameters = { ...encoded, format: FORMAT }
+  const p = draft.pivot
+  const parameters = p ? { ...encoded, format: PIVOT_FORMAT, pivot: {
+    xMicros: Math.round(p.x * UNIT), yMicros: Math.round(p.y * UNIT), mirrorX: p.mirrorX, mirrorY: p.mirrorY,
+  } } : { ...encoded, format: FORMAT }
   projectTransform(parameters)
   return parameters as TransformParameters
 }
 
-function projectTransform(value: unknown): ProjectedVideoTransform {
+export function projectTransform(value: unknown): ProjectedVideoTransform {
   if (value == null) return IDENTITY_VIDEO_TRANSFORM
   const fields = object(value, 'Timeline transform')
-  if (fields.format !== FORMAT || Object.keys(fields).length !== 11) {
+  const spatial = fields.format === PIVOT_FORMAT
+  if ((!spatial && fields.format !== FORMAT) || Object.keys(fields).length !== (spatial ? 12 : 11)) {
     throw new Error('Unsupported Timeline transform format')
   }
-  const exact = (property: keyof ProjectedVideoTransform, min: number, max: number) => {
+  const exact = (property: keyof typeof TRANSFORM_FIELDS, min: number, max: number) => {
     const v = projectedNumber(fields[TRANSFORM_FIELDS[property]], property, min * UNIT, max * UNIT)
     if (!Number.isInteger(v)) throw new Error('Nonintegral Timeline transform ' + property)
     return v / UNIT
@@ -179,7 +186,13 @@ function projectTransform(value: unknown): ProjectedVideoTransform {
   if (transform.cropLeft >= transform.cropRight || transform.cropTop >= transform.cropBottom) {
     throw new Error('Invalid Timeline crop rectangle')
   }
-  return transform
+  if (!spatial) return transform
+  const p = object(fields.pivot, 'pivot')
+  const x = projectedNumber(p.xMicros, 'pivot X', 0, UNIT)
+  const y = projectedNumber(p.yMicros, 'pivot Y', 0, UNIT)
+  if (Object.keys(p).length !== 4 || !Number.isInteger(x) || !Number.isInteger(y)
+    || typeof p.mirrorX !== 'boolean' || typeof p.mirrorY !== 'boolean') throw new Error('Invalid spatial pivot')
+  return { ...transform, pivot: { x: x / UNIT, y: y / UNIT, mirrorX: p.mirrorX, mirrorY: p.mirrorY } }
 }
 
 function projectEffect(value: unknown): ProjectedVideoEffect {

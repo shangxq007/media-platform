@@ -1,0 +1,128 @@
+import { useLayoutEffect, useMemo, useState, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
+import type { SemanticStep } from '../../contracts/semantic-batch.generated'
+import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
+import { SpatialHandles } from './SpatialHandles'
+import { centerPivot, micro, reanchor, type Point } from './spatial-geometry'
+import { positionAt, scaleAt } from './timeline-preview'
+import { IDENTITY_VIDEO_TRANSFORM, videoTransformParameters, type PositionKey, type ProjectedClip,
+  type ProjectedVideoTransform as Transform } from './timeline-projection'
+import { formatRational, type Rational } from './trim'
+import './spatial-edit.css'
+
+export interface SpatialDraft {
+  revision: string; clipId: string; transform: Transform; positions?: readonly PositionKey[]
+}
+
+type Scalar = Exclude<keyof Transform, 'pivot'>
+const fields: [Scalar, string][] = [
+  ['positionX', 'Position X'], ['positionY', 'Position Y'], ['scaleX', 'Scale X'], ['scaleY', 'Scale Y'],
+  ['rotationDegrees', 'Rotation'], ['cropLeft', 'Crop left'], ['cropRight', 'Crop right'],
+  ['cropTop', 'Crop top'], ['cropBottom', 'Crop bottom'], ['opacity', 'Opacity'],
+]
+const presets: [string, number, number][] = [
+  ['Center', 0.5, 0.5], ['Top left', 0, 0], ['Top right', 1, 0], ['Bottom left', 0, 1], ['Bottom right', 1, 1],
+]
+
+export function SpatialTransformEdit({ clip, aspect, cursor, canvas, show, inspect, push, ...gate }: ConfirmedEditProps & {
+  clip: ProjectedClip; aspect: number; cursor: Rational; canvas: RefObject<HTMLDivElement | null>
+  show: (draft: SpatialDraft | null) => void; inspect: () => void; push?: Point
+}) {
+  const [draft, setDraft] = useState<Transform | null>(null)
+  const [locked, setLocked] = useState(true)
+  const [approved, setApproved] = useState(false)
+  const [generation, setGeneration] = useState(0)
+  const original = clip.transform
+  const zoom = scaleAt(clip.scaleKeys, cursor)
+  const t = draft ?? original
+  const p = t.pivot ?? centerPivot
+  const dx = Math.round((t.positionX - original.positionX) * 1e6)
+  const dy = Math.round((t.positionY - original.positionY) * 1e6)
+  const positions = useMemo(() => dx || dy ? clip.positionKeys?.map(k => ({ ...k,
+    xMicros: k.xMicros + dx, yMicros: k.yMicros + dy })) : clip.positionKeys, [clip.positionKeys, dx, dy])
+  const movedKeys = !!positions && (!!dx || !!dy)
+  const changedScaleOrigin = !!clip.scaleKeys?.some(k => k.multiplierMicros !== clip.scaleKeys?.[0].multiplierMicros)
+    && JSON.stringify(t.pivot) !== JSON.stringify(original.pivot)
+  const needsDecision = movedKeys || changedScaleOrigin
+  let issue = ''
+  try {
+    videoTransformParameters(t)
+    if (positions?.some(k => Math.max(Math.abs(k.xMicros), Math.abs(k.yMicros)) > 16e6))
+      throw new Error('The translated position keys exceed 16 composition dimensions.')
+    if (clip.scaleKeys?.some(k => Math.min(t.scaleX, t.scaleY) * k.multiplierMicros < 1 ||
+      Math.max(t.scaleX, t.scaleY) * k.multiplierMicros > 10e6)) throw new Error('The existing scale keys exceed the supported range with these base scales.')
+  } catch (error) { issue = error instanceof Error ? error.message : 'Invalid spatial transform.' }
+
+  useLayoutEffect(() => {
+    if (draft && gate.head && !gate.disabled && !issue) show({ revision: gate.head.revisionId, clipId: clip.clipId, transform: draft, positions })
+    return () => show(null)
+  }, [draft, gate.head?.revisionId, clip.clipId, gate.disabled, issue, positions, show])
+
+  function update(next: Transform) {
+    setApproved(false)
+    setGeneration(g => g + 1)
+    setDraft(next)
+  }
+  function cancel() { setGeneration(g => g + 1); setDraft(null); setApproved(false) }
+  function number(field: Scalar, value: number) {
+    const next = { ...t, [field]: value }
+    if (locked && field === 'scaleX' && t.scaleX > 0) next.scaleY = micro(t.scaleY * value / t.scaleX)
+    if (locked && field === 'scaleY' && t.scaleY > 0) next.scaleX = micro(t.scaleX * value / t.scaleY)
+    update(next)
+  }
+  const position = positionAt(positions, cursor, t)
+  const pose = { ...t, positionX: position.positionX + (push?.x ?? 0) / aspect,
+    positionY: position.positionY + (push?.y ?? 0) }
+  const animatedX = pose.positionX - t.positionX, animatedY = pose.positionY - t.positionY
+  function changePose(next: Transform) {
+    update({ ...next, positionX: micro(next.positionX - animatedX), positionY: micro(next.positionY - animatedY) })
+  }
+  function pivot(point: Point) { changePose(reanchor(pose, point, aspect, 1, zoom)) }
+  const step = (): [SemanticStep, ...SemanticStep[]] => {
+    const target = { clipId: clip.clipId }
+    const ops: [SemanticStep, ...SemanticStep[]] = [{ definitionId: 'timeline.clip.transform.set',
+      target, parameters: videoTransformParameters(t) }]
+    if (movedKeys && positions) ops.push({ definitionId: 'timeline.clip.position.keyframes.set', target, parameters: {
+      keys: positions.map(({ time, ...key }) => ({ time: formatRational(time), ...key })) } })
+    return ops
+  }
+  return <section aria-label="Video transform controls">
+    <button type="button" disabled={gate.disabled || gate.access.blocked} onClick={() => {
+      if (draft) cancel()
+      else { inspect(); update(original.pivot ? original : reanchor(original, centerPivot, aspect, 1, zoom)) }
+    }}>{draft ? 'Discard spatial draft' : 'Edit spatial transform'}</button>
+    {draft && <ConfirmedClipEdit {...gate} useServerCandidate edit="spatial transform" inputIdentity={String(generation) + String(approved)}
+      previewDisabled={!!issue || needsDecision && !approved} onDiscardDraft={cancel}
+      draft={() => ({ steps: step(), ranges: [clip.clipId + ' · pivot position ' + t.positionX + ', ' + t.positionY
+        + ' · scale ' + t.scaleX + ', ' + t.scaleY + ' · rotation ' + t.rotationDegrees + '°',
+        ...(movedKeys ? ['Translate all ' + positions!.length + ' position keys by ' + dx + ', ' + dy + ' millionths.'] : [])] })}>
+      <div className="ff-nle-transform-grid">
+        {fields.map(([field, label]) => <label key={field}>{label}
+          <input aria-label={'Video ' + label.toLowerCase().replace('position x', 'position X').replace('position y', 'position Y').replace('scale x', 'scale X').replace('scale y', 'scale Y')}
+            type="number" step="any" disabled={field === 'opacity' && !!clip.opacityKeys}
+            value={Number.isFinite(t[field]) ? t[field] : ''} onChange={e => number(field, e.target.valueAsNumber)} />
+        </label>)}
+        <label>Lock aspect ratio <input type="checkbox" checked={locked} onChange={e => setLocked(e.target.checked)} /></label>
+        {(['x', 'y'] as const).map(axis => {
+          const flip = axis === 'x' ? 'mirrorX' : 'mirrorY'
+          return <label key={axis}>Mirror {axis === 'x' ? 'horizontally' : 'vertically'}
+            <input type="checkbox" checked={p[flip]} onChange={e => update({ ...t, pivot: { ...p, [flip]: e.target.checked } })} /></label>
+        })}
+        {(['x', 'y'] as const).map(axis => <label key={axis}>Pivot {axis.toUpperCase()}
+          <input type="number" min={0} max={1} step="any" value={Number.isFinite(p[axis]) ? p[axis] : ''}
+            onChange={e => pivot({ ...p, [axis]: e.target.valueAsNumber })} /></label>)}
+      </div>
+      {presets.map(([label, x, y]) => <button type="button" key={label} onClick={() => pivot({ x, y })}>Pivot {label.toLowerCase()}</button>)}
+      <button type="button" onClick={() => update({ ...IDENTITY_VIDEO_TRANSFORM, pivot: centerPivot, positionX: 0.5, positionY: 0.5,
+        opacity: clip.opacityKeys ? original.opacity : 1 })}>Reset static transform</button>
+      <p>Position is the pivot in composition fractions. Crop and pivot use source fractions. Corner handles resize, blue edges crop, purple rotates, and yellow moves the pivot.</p>
+      {clip.opacityKeys && <p>Opacity follows its authored keys. Edit opacity in the keyframe inspector.</p>}
+      {needsDecision && <label><input type="checkbox" checked={approved} onChange={e => setApproved(e.target.checked)} />
+        {movedKeys && 'Translate ' + positions!.length + ' authored position keys by (' + dx + ', ' + dy + ') millionths. '}
+        {changedScaleOrigin && 'Keep framing at the current playhead and scale around this pivot at other times.'}</label>}
+      {issue && <p role="alert">{issue}</p>}
+      {!gate.disabled && !gate.access.blocked && !issue && canvas.current && createPortal(
+        <SpatialHandles pose={pose} aspect={aspect} zoom={zoom} lock={locked} change={changePose} />, canvas.current)}
+    </ConfirmedClipEdit>}
+  </section>
+}

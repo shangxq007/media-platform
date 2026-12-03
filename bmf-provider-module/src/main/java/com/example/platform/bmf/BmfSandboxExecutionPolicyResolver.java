@@ -372,6 +372,16 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             var top = new java.math.BigDecimal(parts[13]);
             var bottom = new java.math.BigDecimal(parts[14]);
             String[] fx = parts[16].split(";", -1);
+            if (fx[fx.length - 1].startsWith("spatial=")) {
+                if (!parts[0].equals("V") || fx.length < 11) return false;
+                String[] spatial = fx[fx.length - 1].substring(8).split("\\|", -1);
+                if (spatial.length != 4 || !spatial[0].matches("[01]") || !spatial[1].matches("[01]")) return false;
+                var limit = BigDecimal.valueOf(10L * (raster.width() + raster.height()));
+                for (int i = 2; i < 4; i++) {
+                    if (spatial[i].length() > 32 || new BigDecimal(spatial[i]).abs().compareTo(limit) > 0) return false;
+                }
+                fx = java.util.Arrays.copyOf(fx, fx.length - 1);
+            }
             if (fx[fx.length - 1].startsWith("blur=")) {
                 String radius = fx[fx.length - 1].substring(5);
                 if (!parts[0].equals("V") || fx.length < 11 || !radius.matches("[1-9][0-9]?")

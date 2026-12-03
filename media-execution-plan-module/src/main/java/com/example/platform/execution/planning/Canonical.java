@@ -264,7 +264,7 @@ public final class Canonical {
                     + "|" + timed.transform().scaleXMicros() + "|" + timed.transform().scaleYMicros()
                     + "|" + timed.transform().rotationMicroDegrees() + "|" + timed.transform().cropLeftMicros()
                     + "|" + timed.transform().cropRightMicros() + "|" + timed.transform().cropTopMicros()
-                    + "|" + timed.transform().cropBottomMicros() + "|" + timed.transform().opacityMicros()
+                    + "|" + timed.transform().cropBottomMicros() + "|" + timed.transform().opacityMicros() + timed.transform().identitySuffix()
                     + "|" + timed.effect().brightness() + "|" + timed.effect().contrast()
                     + "|" + timed.effect().saturation() + "|" + timed.effect().grayscale()
                     + "|" + timed.effect().fadeInSeconds() + "|" + timed.effect().fadeOutSeconds()

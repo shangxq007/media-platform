@@ -1919,7 +1919,7 @@ describe('branch editor command ownership', () => {
     expect(deleteClip.matches(':disabled')).toBe(true)
     fireEvent.click(deleteClip)
     fireEvent.keyDown(screen.getByRole('region', { name: 'Edit existing clip' }), { key: 'Delete' })
-    for (const name of ['Add video track', 'Preview trim', 'Apply video transform', 'Apply video effect',
+    for (const name of ['Add video track', 'Preview trim', 'Edit spatial transform', 'Apply video effect',
       'Remove video effect', 'Delete cross dissolve', 'Apply audio mix', 'Apply custom aspect']) {
       const control = screen.getByRole('button', { name })
       expect(control.matches(':disabled'), name).toBe(true)

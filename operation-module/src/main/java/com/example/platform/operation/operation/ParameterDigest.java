@@ -251,7 +251,7 @@ public final class ParameterDigest {
             return "video-transform(" + t.positionXMicros() + "," + t.positionYMicros() + ","
                     + t.scaleXMicros() + "," + t.scaleYMicros() + "," + t.rotationMicroDegrees() + ","
                     + t.cropLeftMicros() + "," + t.cropRightMicros() + "," + t.cropTopMicros() + "," + t.cropBottomMicros()
-                    + "," + t.opacityMicros() + ")";
+                    + "," + t.opacityMicros() + t.identitySuffix() + ")";
         }
         if (p instanceof OperationParameters.AudioGainParameters g) {
             return "gain(" + g.gain().linear() + ")";

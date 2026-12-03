@@ -220,7 +220,7 @@ public sealed interface RenderDependency permits
     }
 
     record VideoPlacement(double x, double y, double scaleX, double scaleY, double degrees,
-            double left, double right, double top, double bottom, double opacity) {}
+            double left, double right, double top, double bottom, double opacity, com.example.platform.timeline.semantics.effect.VideoTransform.Pivot pivot) {}
 
     /** Independent authored-edge and shared-cut envelopes on a timed audio input. */
     record AudioFades(MediaTime in, MediaTime out, MediaTime crossfadeIn, MediaTime crossfadeOut) {
@@ -468,7 +468,7 @@ public sealed interface RenderDependency permits
                     transform.scaleXMicros() / unit, transform.scaleYMicros() / unit,
                     transform.rotationMicroDegrees() / unit, transform.cropLeftMicros() / unit,
                     transform.cropRightMicros() / unit, transform.cropTopMicros() / unit,
-                    transform.cropBottomMicros() / unit, transform.opacityMicros() / unit);
+                    transform.cropBottomMicros() / unit, transform.opacityMicros() / unit, transform.pivot());
         }
 
         /** Compatibility constructor: neutral mix values and identity transform. */
@@ -511,7 +511,7 @@ public sealed interface RenderDependency permits
                     + ":" + gainLinear() + ":" + muted() + ":" + balanceValue()
                     + ":" + t.positionXMicros() + ":" + t.positionYMicros() + ":" + t.scaleXMicros() + ":" + t.scaleYMicros()
                     + ":" + t.rotationMicroDegrees() + ":" + t.cropLeftMicros() + ":" + t.cropRightMicros()
-                    + ":" + t.cropTopMicros() + ":" + t.cropBottomMicros() + ":" + t.opacityMicros()
+                    + ":" + t.cropTopMicros() + ":" + t.cropBottomMicros() + ":" + t.opacityMicros() + t.identitySuffix()
                     + ":" + effect.brightness() + ":" + effect.contrast() + ":" + effect.saturation()
                     + ":" + effect.grayscale() + ":" + effect.fadeInSeconds() + ":"
                     + effect.fadeOutSeconds() + ":" + effect.enabled()

@@ -114,6 +114,10 @@ public final class TransitionCompositionRecipe {
 
     static PositionKeys.Key pushInEndpoint(MediaTime end, CompositionAspectRatio aspect,
             VideoTransform transform, int zoom, int offsetX, int offsetY) {
+        if (transform.pivot() != null) {
+            return new PositionKeys.Key(end, positionMicros((long) transform.positionXMicros() + offsetX),
+                    positionMicros((long) transform.positionYMicros() + offsetY));
+        }
         int angle = Math.abs(transform.rotationMicroDegrees());
         int growth = zoom - UNIT;
         long dx;

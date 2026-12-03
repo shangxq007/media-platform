@@ -1,0 +1,112 @@
+[
+  {
+    "name": "legacy rotated bounds",
+    "width": 320,
+    "height": 240,
+    "transform": {
+      "format": "composition-transform-micro-v1",
+      "positionXMicros": 40000,
+      "positionYMicros": 110000,
+      "scaleXMicros": 650000,
+      "scaleYMicros": 800000,
+      "rotationMicroDegrees": 37000000,
+      "cropLeftMicros": 125000,
+      "cropRightMicros": 875000,
+      "cropTopMicros": 100000,
+      "cropBottomMicros": 900000,
+      "opacityMicros": 850000
+    },
+    "u": 0.23,
+    "v": 0.64,
+    "zoom": 1,
+    "x": 92.60417720093206,
+    "y": 153.32716218220537
+  },
+  {
+    "name": "portrait horizontal mirror",
+    "width": 240,
+    "height": 320,
+    "transform": {
+      "format": "composition-transform-micro-v2",
+      "positionXMicros": 550000,
+      "positionYMicros": 430000,
+      "scaleXMicros": 800000,
+      "scaleYMicros": 450000,
+      "rotationMicroDegrees": -90000000,
+      "cropLeftMicros": 125000,
+      "cropRightMicros": 875000,
+      "cropTopMicros": 100000,
+      "cropBottomMicros": 900000,
+      "opacityMicros": 850000,
+      "pivot": {
+        "xMicros": 250000,
+        "yMicros": 750000,
+        "mirrorX": true,
+        "mirrorY": false
+      }
+    },
+    "u": 0.23,
+    "v": 0.64,
+    "zoom": 1,
+    "x": 116.16,
+    "y": 133.76
+  },
+  {
+    "name": "landscape vertical mirror",
+    "width": 320,
+    "height": 240,
+    "transform": {
+      "format": "composition-transform-micro-v2",
+      "positionXMicros": 560000,
+      "positionYMicros": 470000,
+      "scaleXMicros": 640000,
+      "scaleYMicros": 830000,
+      "rotationMicroDegrees": 37000000,
+      "cropLeftMicros": 125000,
+      "cropRightMicros": 875000,
+      "cropTopMicros": 100000,
+      "cropBottomMicros": 900000,
+      "opacityMicros": 850000,
+      "pivot": {
+        "xMicros": 310000,
+        "yMicros": 690000,
+        "mirrorX": false,
+        "mirrorY": true
+      }
+    },
+    "u": 0.23,
+    "v": 0.64,
+    "zoom": 1.2,
+    "x": 156.30529380734893,
+    "y": 110.51312680889744
+  },
+  {
+    "name": "combined mirrors",
+    "width": 320,
+    "height": 240,
+    "transform": {
+      "format": "composition-transform-micro-v2",
+      "positionXMicros": 400000,
+      "positionYMicros": 650000,
+      "scaleXMicros": 500000,
+      "scaleYMicros": 625000,
+      "rotationMicroDegrees": -29000000,
+      "cropLeftMicros": 125000,
+      "cropRightMicros": 875000,
+      "cropTopMicros": 100000,
+      "cropBottomMicros": 900000,
+      "opacityMicros": 850000,
+      "pivot": {
+        "xMicros": 220000,
+        "yMicros": 570000,
+        "mirrorX": true,
+        "mirrorY": true
+      }
+    },
+    "u": 0.23,
+    "v": 0.64,
+    "zoom": 0.88,
+    "x": 122.28889456127158,
+    "y": 148.60112585133882
+  }
+]

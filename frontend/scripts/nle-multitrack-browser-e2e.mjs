@@ -184,8 +184,14 @@ try {
     'rotationMicroDegrees', 'cropLeftMicros', 'cropRightMicros', 'cropTopMicros', 'cropBottomMicros', 'opacityMicros']
   const applyTransform = async (clipId, t) => {
     await field('Clip').selectOption(clipId)
+    await edit.getByRole('button', { name: 'Edit spatial transform' }).click()
+    await field('Lock aspect ratio').uncheck()
+    const { width, height } = await field('Timeline preview canvas').evaluate(c => ({ width: c.width, height: c.height }))
+    const angle = t.rotationDegrees * Math.PI / 180
+    const cx = (Math.abs(Math.cos(angle)) * t.scaleX + Math.abs(Math.sin(angle)) * t.scaleY * height / width) / 2
+    const cy = (Math.abs(Math.sin(angle)) * t.scaleX * width / height + Math.abs(Math.cos(angle)) * t.scaleY) / 2
     const values = {
-      'Video position X': t.positionX, 'Video position Y': t.positionY,
+      'Video position X': t.positionX + cx, 'Video position Y': t.positionY + cy,
       'Video scale X': t.scaleX, 'Video scale Y': t.scaleY,
       'Video rotation': t.rotationDegrees, 'Video opacity': t.opacity,
       'Video crop left': t.cropLeft, 'Video crop right': t.cropRight,
@@ -193,7 +199,8 @@ try {
     }
     for (const [label, value] of Object.entries(values)) await field(label).fill(String(value))
     await page.waitForTimeout(60)
-    await edit.getByRole('button', { name: 'Apply video transform' }).click()
+    await edit.getByRole('button', { name: 'Preview spatial transform' }).click()
+    await edit.getByRole('button', { name: 'Confirm spatial transform' }).click()
     current = await waitRevision(current.revisionId)
     await page.waitForFunction(() => {
       const status = document.querySelector('[data-preview-status]')?.dataset.previewStatus
@@ -207,7 +214,8 @@ try {
         'Video scale X': 'scaleXMicros', 'Video scale Y': 'scaleYMicros', 'Video rotation': 'rotationMicroDegrees',
         'Video opacity': 'opacityMicros', 'Video crop left': 'cropLeftMicros', 'Video crop right': 'cropRightMicros',
         'Video crop top': 'cropTopMicros', 'Video crop bottom': 'cropBottomMicros' }[key]
-      assert.equal(transformed.format, 'composition-transform-micro-v1')
+      assert.equal(transformed.format, 'composition-transform-micro-v2')
+      assert.deepEqual(transformed.pivot, { xMicros: 500000, yMicros: 500000, mirrorX: false, mirrorY: false })
       assert.equal(transformed[property], Math.round(value * 1_000_000), clipId + ' ' + property)
     }
   }
@@ -465,6 +473,12 @@ try {
     const t = clip.transform
     const actual = t === undefined ? [0, 0, 1, 1, 0, 0, 1, 0, 1, 1]
       : transformFields.map(property => t[property] / 1_000_000)
+    if (t?.format === 'composition-transform-micro-v2') {
+      const {width, height} = await field('Timeline preview canvas').evaluate(c => ({width:c.width,height:c.height}))
+      const a = expected[4] * Math.PI / 180
+      expected[0] = Math.round(1e6 * (expected[0] + (Math.abs(Math.cos(a))*expected[2] + Math.abs(Math.sin(a))*expected[3]*height/width)/2))/1e6
+      expected[1] = Math.round(1e6 * (expected[1] + (Math.abs(Math.sin(a))*expected[2]*width/height + Math.abs(Math.cos(a))*expected[3])/2))/1e6
+    }
     assert.deepEqual(actual, expected, clipId + ' reloaded transform')
   }
   report.revisionId = current.revisionId

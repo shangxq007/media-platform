@@ -1,3 +1,5 @@
+import { SpatialTransformEdit, type SpatialDraft } from './SpatialTransformEdit'
+import { pushOffsetsAt } from './timeline-preview'
 import { SourceMaskEdit } from './SourceMaskEdit'
 import { useQuery } from '@tanstack/react-query'
 import { loadVideoTransitionCatalog } from '../../api/app/transition-catalog'
@@ -42,7 +44,7 @@ import { ClipClipboard } from './ClipClipboard'
 import { ClipEditor } from './ClipEditor'
 import { FormalRenderAPI } from '../../api/formal-render'
 import { projectSnapshotJson, sharedTransitionCuts, timelineEnd, type ProjectedTrack } from './timeline-projection'
-import { add, formatRational, parseRational, toSeconds, ZERO, type Rational } from './trim'
+import { add, compare, formatRational, parseRational, toSeconds, ZERO, type Rational } from './trim'
 import type { TransitionDurationEdit } from './TransitionDurationHandle'
 import { NleRenderPanel } from './NleRenderPanel'
 import { TimelineMediaPreview, type PreviewTransport } from './TimelineMediaPreview'
@@ -364,7 +366,7 @@ export function NleWorkspace({
   const [revealPreview, setRevealPreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "reveal" } | null>(null)
   const [holdPreview, setHoldPreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "hold" } | null>(null)
   const [ratePreview, setRatePreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "rate" } | null>(null)
-  type EditorCommand = 'freeze frame' | 'constant rate' | 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
+  type EditorCommand = 'spatial transform' | 'freeze frame' | 'constant rate' | 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
   const issuedCommand = useRef<EditorCommand | null>(null)
   const [commandOwner, setCommandOwner] = useState<EditorCommand | null>(null)
   const [selectionPending, setSelectionPending] = useState(false)
@@ -424,6 +426,8 @@ export function NleWorkspace({
   const [photoPlan, setPhotoPlan] = useState<SemanticBatch | null>(null)
   const [photoDraft, setPhotoDraft] = useState<FramingMotion | null>(null)
   const [stillSources, setStillSources] = useState<{ tenantId: string; projectId: string; revisionId: string; clips: readonly string[]; audioStreamCounts: Readonly<Record<string, number>> } | null>(null)
+  const spatialHost = useRef<HTMLDivElement>(null)
+  const [spatialDraft, setSpatialDraft] = useState<SpatialDraft | null>(null)
   const framingCanvas = useRef<PreviewTransport>(null)
   const [matchPlan, setMatchPlan] = useState<SemanticBatch | null>(null)
   const [maskPlan, setMaskPlan] = useState<SemanticBatch | null>(null)
@@ -942,7 +946,7 @@ export function NleWorkspace({
         </Panel>
         <Panel title="Timeline media preview" className="ff-operation-panel">
           <p>Previewing version <strong>{editingBranch}</strong>{historyRevision ? ' (historical revision)' : ''}.</p>
-          <TimelineMediaPreview portraitPreview={holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={maskPlan} matchPlan={matchPlan} suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
+          <TimelineMediaPreview spatialHost={spatialHost} spatialDraft={spatialDraft} portraitPreview={holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={maskPlan} matchPlan={matchPlan} suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
         </Panel>
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
           {(videoCutSelection || historyRevision) && <CutSuggestionReview key={'suggestions:' + cutScope + ':' + (historyRevision ?? '')}
@@ -1104,6 +1108,15 @@ export function NleWorkspace({
                   || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked
                   || !loadedProjection || loadedProjection !== requestedProjection
                 return <>
+                  {clip && editingHead && <SpatialTransformEdit key={JSON.stringify([cutScope, editingHead.revisionId, clip.clipId])}
+                    clip={clip} aspect={aspectRatio.numerator / aspectRatio.denominator} canvas={spatialHost} cursor={keyframePlayhead}
+                    push={savedProjection && pushOffsetsAt(savedProjection.timeline, keyframePlayhead, aspectRatio.numerator / aspectRatio.denominator, 1)[clip.clipId] || undefined}
+                    inspect={() => { framingCanvas.current?.pause()
+                      if (compare(keyframePlayhead, clip.start) < 0 || compare(keyframePlayhead, clip.end) >= 0) framingCanvas.current?.seek(clip.start) }}
+                    head={editingHead} tenant={project.tenantId} show={setSpatialDraft}
+                    disabled={disabled || !!photoDraft || !!photoPlan || !!holdPreview || !!ratePreview || !!revealPreview || !!maskPlan || !!keyframePlan}
+                    access={commandAccess('spatial transform')} readback={() => loadHead('RANGE_READBACK')}
+                    onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'spatial transform')} />}
                   {clip && !isStill && !clip.freezePosition && editingHead
                     && scopedMedia?.audioStreamCounts[clip.clipId] !== undefined && <ConstantRateEdit
                     key={JSON.stringify([cutScope, clip.clipId])} clip={clip}

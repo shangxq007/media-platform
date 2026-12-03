@@ -1,3 +1,4 @@
+import { spatialFrame } from './spatial-geometry'
 import type { CompositionAspectRatio } from '../../contracts/app/composition-aspect'
 import type { SemanticStep } from '../../contracts/semantic-batch.generated'
 import { scaleMultiplierBounds, videoTransformParameters, type ProjectedClip, type ProjectedVideoTransform, type PositionKey, type ScaleKey } from './timeline-projection'
@@ -22,14 +23,6 @@ export interface FramingMotion {
 const unit = 1_000_000
 const plane = (aspect: CompositionAspectRatio) => aspect.numerator / aspect.denominator
 
-function axes(t: ProjectedVideoTransform, aspect: CompositionAspectRatio, zoom: number) {
-  const w = plane(aspect)
-  const a = t.rotationDegrees * Math.PI / 180, c = Math.cos(a), s = Math.sin(a)
-  const dw = w * t.scaleX * zoom, dh = t.scaleY * zoom
-  const rw = Math.abs(dw * c) + Math.abs(dh * s), rh = Math.abs(dw * s) + Math.abs(dh * c)
-  return { w, c, s, dw, dh, rw, rh }
-}
-
 export function photoFrames(clip: ProjectedClip, fps: number): [Rational, Rational] | null {
   const duration = subtract(clip.end, clip.start)
   const n = duration.numerator * BigInt(fps), d = duration.denominator
@@ -40,9 +33,8 @@ export function photoFrames(clip: ProjectedClip, fps: number): [Rational, Ration
 export function initialPhotoFrame(t: ProjectedVideoTransform, aspect: CompositionAspectRatio): PhotoFrame {
   // Seed the controls for an explicit edit. If the canvas centre falls outside
   // the crop, this clamped focus cannot describe the authored placement.
-  const { w, c, s, dw, dh, rw, rh } = axes(t, aspect, 1)
-  const dx = w / 2 - (t.positionX * w + rw / 2), dy = 0.5 - (t.positionY + rh / 2)
-  const u = (dx * c + dy * s) / dw + 0.5, v = (dy * c - dx * s) / dh + 0.5
+  const w = plane(aspect)
+  const { x: u, y: v } = spatialFrame(t, w, 1).inverse(w / 2, 0.5)
   const point = (start: number, end: number, position: number) =>
     String(Number(((start + (end - start) * Math.max(0, Math.min(1, position))) * 100).toFixed(6)))
   return { x: point(t.cropLeft, t.cropRight, u), y: point(t.cropTop, t.cropBottom, v), zoom: '1' }
@@ -54,11 +46,12 @@ export function solvePhotoFrame(t: ProjectedVideoTransform, aspect: CompositionA
   const scale = Math.round(Number(frame.zoom) * unit)
   const allowed = scaleMultiplierBounds(t)
   if (scale < allowed.min || scale > allowed.max || x < t.cropLeft || x > t.cropRight || y < t.cropTop || y > t.cropBottom) return null
-  const { w, c, s, dw, dh, rw, rh } = axes(t, aspect, scale / unit)
-  const dx = ((x - t.cropLeft) / (t.cropRight - t.cropLeft) - 0.5) * dw
-  const dy = ((y - t.cropTop) / (t.cropBottom - t.cropTop) - 0.5) * dh
-  const posX = Math.round(unit * (w / 2 - rw / 2 - (dx * c - dy * s)) / w)
-  const posY = Math.round(unit * (0.5 - rh / 2 - (dx * s + dy * c)))
+  const w = plane(aspect)
+  const frameAtOrigin = spatialFrame({ ...t, positionX: 0, positionY: 0 }, w, 1, scale / unit)
+  const focus = frameAtOrigin.forward((x - t.cropLeft) / (t.cropRight - t.cropLeft),
+    (y - t.cropTop) / (t.cropBottom - t.cropTop))
+  const posX = Math.round(unit * (0.5 - focus.x / w))
+  const posY = Math.round(unit * (0.5 - focus.y))
   if (Math.max(Math.abs(posX), Math.abs(posY)) > 16 * unit) return null
   return { xMicros: posX, yMicros: posY, multiplierMicros: scale }
 }

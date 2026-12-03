@@ -1,5 +1,6 @@
+import { cropPixels, spatialFrame } from './spatial-geometry'
+import type { SpatialDraft } from './SpatialTransformEdit'
 import { sourceMask, retainedSourceColumns, sourceFeatherColumns } from './source-mask'
-import { easedKeyframeProgress } from './photo-keyframe-easing'
 import { decorationVisible, savedSubtitleFont, selectedTextAlpha, subtitleAnimationActive, subtitlePose, type SubtitleCue } from './subtitle-cues'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import { DEFAULT_COMPOSITION_ASPECT } from '../../contracts/app/composition-aspect'
@@ -10,7 +11,7 @@ import { FormalRenderAPI } from '../../api/formal-render'
 import { assetGateway } from '../../api/app/asset.gateway'
 import { parseRational, add, compare, subtract, toSeconds, formatRational, ZERO, type Rational } from './trim'
 import { avcPreviewBlob } from './avc-preview-color'
-import { activeClipsAt, audioCrossfadePlacement, audioFadeEnvelope, decimalCursor, clockCursor, scaleAt, sourceTimeAt, timelineDuration, transitionForIncoming, pushOffsetsAt, wipeRegionsAt, applySourceBoxBlur } from './timeline-preview'
+import { activeClipsAt, audioCrossfadePlacement, audioFadeEnvelope, decimalCursor, clockCursor, positionAt, scaleAt, sourceTimeAt, timelineDuration, transitionForIncoming, pushOffsetsAt, wipeRegionsAt, applySourceBoxBlur } from './timeline-preview'
 import { audioRouteFor, projectSnapshotJson, type ProjectedAudioFades, type ProjectedVideoEffect, type ProjectedClip, type ProjectedTransition, type ScaleKey, type TimelineProjection } from './timeline-projection'
 import { projectId as validateProjectId } from './types'
 
@@ -194,7 +195,7 @@ export interface ComparisonPreview {
   onEnd(): void
 }
 
-export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
+export function TimelineMediaPreview({ spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
   revisionId: string | undefined
   portraitPreview?: { revisionId: string; canonicalTimelineJson: string; kind?: "reveal" | "rate" | "hold" } | null
   tenantId: string | null
@@ -207,6 +208,8 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
   voiceoverPlan?: SemanticBatch | null
   opacityPreview?: { revisionId: string; clipId: string; keys: import('./timeline-projection').OpacityKeys } | null
   positionPreview?: { revisionId: string; clipId: string; keys: readonly import('./timeline-projection').PositionKey[] } | null
+  spatialHost?: React.RefObject<HTMLDivElement | null>
+  spatialDraft?: SpatialDraft | null
   scalePreview?: { revisionId: string; clipId: string; keys: readonly import('./timeline-projection').ScaleKey[] } | null
   gainPreview?: { revisionId: string; clipId: string; keys: readonly ScaleKey[] } | null
   fadePreview?: ({ revisionId: string; clipId: string } & Partial<ProjectedAudioFades>) | null
@@ -231,9 +234,11 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
   transient.current = opacityPreview
   const positionDraft = useRef(positionPreview)
   positionDraft.current = positionPreview
+  const spatial = useRef(spatialDraft)
+  spatial.current = spatialDraft
   const scaleDraft = useRef(scalePreview)
   scaleDraft.current = scalePreview
-  useEffect(() => { if (current.current?.projection) draw(current.current) }, [matchPlan, maskPlan, opacityPreview, dissolvePlan, positionPreview, scalePreview])
+  useEffect(() => { if (current.current?.projection) draw(current.current) }, [matchPlan, maskPlan, opacityPreview, dissolvePlan, positionPreview, scalePreview, spatialDraft])
   useEffect(() => { if (current.current?.playing) pause() }, [matchPlan])
   const gainDraft = useRef(gainPreview)
   gainDraft.current = gainPreview
@@ -615,24 +620,22 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
         ? transitionForIncoming(projection, clip.clipId) : null
       const transitionAlpha = transition && !transition.wipeDirection && !transition.pushDirection
         ? Math.min(1, Math.max(0, (now - clipStart) / toSeconds(transition.duration))) : 1
-      const t = clip.transform
+      const edit = spatial.current
+      const draft = edit && edit.revision === session.revisionId && edit.clipId === clip.clipId ? edit : null
+      const t = draft?.transform ?? clip.transform
       const sourceWidth = photo?.width ?? media?.videoWidth
       const sourceHeight = photo?.height ?? media?.videoHeight
       if (!sourceWidth || !sourceHeight) {
         fail(session, new Error('Source video dimensions are unavailable.'))
         return
       }
-      const sx = sourceWidth * t.cropLeft
-      const sy = sourceHeight * t.cropTop
-      const sw = Math.max(1, sourceWidth * (t.cropRight - t.cropLeft))
-      const sh = Math.max(1, sourceHeight * (t.cropBottom - t.cropTop))
+      const cx = t.pivot ? cropPixels(t.cropLeft, t.cropRight, sourceWidth) : null
+      const cy = t.pivot ? cropPixels(t.cropTop, t.cropBottom, sourceHeight) : null
+      const sx = cx?.start ?? sourceWidth * t.cropLeft, sy = cy?.start ?? sourceHeight * t.cropTop
+      const sw = cx?.length ?? Math.max(1, sourceWidth * (t.cropRight - t.cropLeft))
+      const sh = cy?.length ?? Math.max(1, sourceHeight * (t.cropBottom - t.cropTop))
       const zoom = scaleDraft.current
       const scale = scaleAt(zoom && zoom.revisionId === revisionId && zoom.clipId === clip.clipId ? zoom.keys : clip.scaleKeys, time)
-      const dw = target.width * t.scaleX * scale
-      const dh = target.height * t.scaleY * scale
-      const radians = t.rotationDegrees * Math.PI / 180
-      const rotatedWidth = Math.abs(dw * Math.cos(radians)) + Math.abs(dh * Math.sin(radians))
-      const rotatedHeight = Math.abs(dw * Math.sin(radians)) + Math.abs(dh * Math.cos(radians))
       const maskBatch = reviewedMask.current
       const step = maskBatch?.baseRevisionId === session.revisionId ? maskBatch?.operations[0] : undefined
       const mask = step?.definitionId === 'timeline.clip.mask.set' && 'clipId' in step.target && step.target.clipId === clip.clipId
@@ -706,21 +709,15 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
       }
       context.globalAlpha = opacity * fadeIn * fadeOut * transitionAlpha
       const preview = positionDraft.current
-      const positions = preview && preview.revisionId === revisionId && preview.clipId === clip.clipId ? preview.keys : clip.positionKeys
-      let { positionX, positionY } = t
-      if (positions?.length) {
-        const index = positions.findIndex(key => compare(time, key.time) <= 0)
-        const right = index < 0 ? positions[positions.length - 1] : positions[index]
-        const left = index <= 0 ? right : positions[index - 1]
-        const fraction = left === right ? 0 : easedKeyframeProgress(
-          toSeconds(subtract(time, left.time)) / toSeconds(subtract(right.time, left.time)), left.easing)
-        positionX = (left.xMicros + fraction * (right.xMicros - left.xMicros)) / 1000000
-        positionY = (left.yMicros + fraction * (right.yMicros - left.yMicros)) / 1000000
-      }
+      const positions = preview && preview.revisionId === revisionId && preview.clipId === clip.clipId ? preview.keys : draft?.positions ?? clip.positionKeys
+      const { positionX, positionY } = positionAt(positions, time, t)
       const pushOffset = pushOffsets?.[clip.clipId]
-      context.translate(positionX * target.width + rotatedWidth / 2 + (pushOffset?.x ?? 0),
-        positionY * target.height + rotatedHeight / 2 + (pushOffset?.y ?? 0))
-      context.rotate(radians)
+      const frame = spatialFrame({ ...t, positionX, positionY }, target.width, target.height, scale)
+      const center = frame.forward(0.5, 0.5)
+      context.translate(center.x + (pushOffset?.x ?? 0), center.y + (pushOffset?.y ?? 0))
+      context.rotate(t.rotationDegrees * Math.PI / 180)
+      if (t.pivot?.mirrorX || t.pivot?.mirrorY) context.scale(t.pivot.mirrorX ? -1 : 1, t.pivot.mirrorY ? -1 : 1)
+      const dw = target.width * t.scaleX * scale, dh = target.height * t.scaleY * scale
       context.drawImage(sample, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh)
       context.restore()
     }
@@ -1153,8 +1150,10 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
     {audition !== 'idle' && <p role="status">{audition === 'loading' ? 'Loading replacement audio…'
       : audition === 'ready' ? 'Auditioning replacement voiceover. Saved revision is unchanged.'
         : 'Replacement audio cannot be auditioned. The preview is playing saved media.'}</p>}
+    <div ref={spatialHost} style={{ position: 'relative', width: '100%', maxWidth: 480 }}>
     <canvas ref={canvas} width={320} height={240} hidden={status === 'FAILED'} aria-label="Timeline preview canvas"
       style={{ display: status === 'FAILED' ? 'none' : 'block', width: '100%', maxWidth: 480, background: '#000', borderRadius: 4 }} />
+    </div>
     {!comparison && <><div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
       <Button type="button" disabled={!duration || (audition === 'loading' && status !== 'PLAYING') || !['READY', 'PAUSED', 'PLAYING'].includes(status)}
         onClick={() => void toggle()}>{status === 'PLAYING' ? 'Pause Timeline' : 'Play Timeline'}</Button>

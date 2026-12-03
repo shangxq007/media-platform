@@ -2,7 +2,7 @@ import { aspectLabel, type CompositionAspectRatio } from '../../contracts/app/co
 import { COMPOSITION_PRESETS, customCompositionAspect } from './composition-raster'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { FormalRenderAPI, type ClipEdit } from '../../api/formal-render'
-import { audioRouteFor, cutTrackLabel, IDENTITY_VIDEO_EFFECT, IDENTITY_VIDEO_TRANSFORM, projectSnapshotJson, videoTransformParameters, type ProjectedClip, type ProjectedAudioRoute, type ProjectedTrack, type ProjectedTransition, type SharedTransitionCut, type ProjectedVideoEffect, type ProjectedVideoTransform } from './timeline-projection'
+import { audioRouteFor, cutTrackLabel, IDENTITY_VIDEO_EFFECT, projectSnapshotJson, type ProjectedClip, type ProjectedAudioRoute, type ProjectedTrack, type ProjectedTransition, type SharedTransitionCut, type ProjectedVideoEffect } from './timeline-projection'
 import { readEditingBranch } from '../../api/app/timeline-query.gateway'
 import { projectId } from './types'
 import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
@@ -110,7 +110,6 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
     viewedRevisionId, historicalRevisionId ? null : head?.contentHash])
   const [tracks, setTracks] = useState<readonly ProjectedTrack[]>([])
   const [audioRoutes, setAudioRoutes] = useState<readonly ProjectedAudioRoute[]>([])
-  const [transforms, setTransforms] = useState<Record<string, ProjectedVideoTransform>>({})
   const [effects, setEffects] = useState<Record<string, ProjectedVideoEffect>>({})
   const [transitions, setTransitions] = useState<readonly ProjectedTransition[]>([])
   const [destinationTrackId, setDestinationTrackId] = useState('')
@@ -122,16 +121,6 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
   const [audioGain, setAudioGain] = useState(1)
   const [audioMute, setAudioMute] = useState(false)
   const [audioPan, setAudioPan] = useState(0)
-  const [tx, setTx] = useState(0)
-  const [ty, setTy] = useState(0)
-  const [sx, setSx] = useState(1)
-  const [sy, setSy] = useState(1)
-  const [rotation, setRotation] = useState(0)
-  const [cropLeft, setCropLeft] = useState(0)
-  const [cropRight, setCropRight] = useState(1)
-  const [cropTop, setCropTop] = useState(0)
-  const [cropBottom, setCropBottom] = useState(1)
-  const [opacity, setOpacity] = useState(1)
   const [brightness, setBrightness] = useState(0)
   const [contrast, setContrast] = useState(1)
   const [saturation, setSaturation] = useState(1)
@@ -213,7 +202,7 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
 
   async function refresh() {
     const owned = ++generation.current
-    if (!viewedRevisionId) { setAspectRatio(null); setTracks([]); setAudioRoutes([]); setTransforms({}); setEffects({}); setTransitions([]); setClipGeometry({ scope: null, rows: [] }); setSelected(''); return }
+    if (!viewedRevisionId) { setAspectRatio(null); setTracks([]); setAudioRoutes([]); setEffects({}); setTransitions([]); setClipGeometry({ scope: null, rows: [] }); setSelected(''); return }
     try {
       const snapshot = await FormalRenderAPI.snapshot(project.projectId, viewedRevisionId)
       const projection = projectSnapshotJson(snapshot.canonicalTimelineJson)
@@ -224,14 +213,13 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
       setAspectHeight(String(projection.compositionAspectRatio.denominator))
       setTracks(projection.tracks)
       setAudioRoutes(projection.audioRoutes)
-      setTransforms(Object.fromEntries(projection.clips.map(clip => [clip.clipId, clip.transform])))
       setEffects(Object.fromEntries(projection.clips.map(clip => [clip.clipId, clip.effect])))
       setTransitions(projection.transitions)
       setClipGeometry({ scope: snapshotScope, rows })
       setSelected(current => rows.some(row => row.clipId === current) ? current : rows[0]?.clipId ?? '')
     } catch (error) {
       if (owned === generation.current) {
-        setAspectRatio(null); setTracks([]); setAudioRoutes([]); setTransforms({}); setEffects({}); setTransitions([]); setClipGeometry({ scope: null, rows: [] }); setActionFailed(true)
+        setAspectRatio(null); setTracks([]); setAudioRoutes([]); setEffects({}); setTransitions([]); setClipGeometry({ scope: null, rows: [] }); setActionFailed(true)
         setMessage(error instanceof Error ? error.message : 'Clip readback failed.')
       }
     }
@@ -252,19 +240,7 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
     setAudioMute(activeAudioRoute?.mute ?? false)
     setAudioPan(activeAudioRoute?.pan ?? 0)
   }, [active?.clipId, activeAudioRoute?.gain, activeAudioRoute?.mute, activeAudioRoute?.pan, head?.revisionId])
-  const activeTransform = active ? transforms[active.clipId] ?? IDENTITY_VIDEO_TRANSFORM : IDENTITY_VIDEO_TRANSFORM
   const activeEffect = active ? effects[active.clipId] ?? IDENTITY_VIDEO_EFFECT : IDENTITY_VIDEO_EFFECT
-  useEffect(() => {
-    setTx(activeTransform.positionX); setTy(activeTransform.positionY)
-    setSx(activeTransform.scaleX); setSy(activeTransform.scaleY)
-    setRotation(activeTransform.rotationDegrees)
-    setCropLeft(activeTransform.cropLeft); setCropRight(activeTransform.cropRight)
-    setCropTop(activeTransform.cropTop); setCropBottom(activeTransform.cropBottom)
-    setOpacity(activeTransform.opacity)
-  }, [active?.clipId, activeTransform.positionX, activeTransform.positionY, activeTransform.scaleX,
-    activeTransform.scaleY, activeTransform.rotationDegrees, activeTransform.cropLeft,
-    activeTransform.cropRight, activeTransform.cropTop, activeTransform.cropBottom,
-    activeTransform.opacity, head?.revisionId])
   useEffect(() => {
     setBrightness(activeEffect.brightness); setContrast(activeEffect.contrast)
     setSaturation(activeEffect.saturation); setGrayscale(activeEffect.grayscale)
@@ -508,27 +484,6 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
     finally { setBusy(false) }
   }
 
-  async function applyTransform() {
-    if (!head || !project.tenantId || !active || !canEdit()) return
-    setBusy(true); setMessage(''); setActionFailed(false)
-    try {
-      const parameters = videoTransformParameters({ positionX: tx, positionY: ty, scaleX: sx, scaleY: sy,
-        rotationDegrees: rotation, cropLeft, cropRight, cropTop, cropBottom, opacity })
-      const fingerprint = JSON.stringify([project.projectId, active.clipId, parameters, head.revisionId])
-      keys.current[fingerprint] ??= crypto.randomUUID()
-      const accepted = await FormalRenderAPI.applyVideoTransform(project.tenantId, project.projectId, {
-        baseRevisionId: head.revisionId, baseContentHash: head.contentHash, clipId: active.clipId,
-        parameters, commandId: keys.current[fingerprint] })
-      const authoritative = await FormalRenderAPI.head(project.projectId)
-      if (accepted.revisionId !== authoritative.revisionId || accepted.contentHash !== authoritative.contentHash) {
-        throw headMismatch()
-      }
-      await onRevisionChanged()
-      setMessage(`Video transform applied at revision ${authoritative.revisionId}.`)
-    } catch (error) { handleFailure(error, 'Video transform', null, true) }
-    finally { setBusy(false) }
-  }
-
   async function applyAspect(resolve: () => CompositionAspectRatio | Promise<CompositionAspectRatio>,
       input?: { artifactId: string; contentDigest: string; streamId: string }) {
     if (!head || !project.tenantId || !aspectRatio || !canEdit()) return
@@ -564,13 +519,6 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
         throw new Error('Match Source unavailable for the selected stream.')
       }
     }, { artifactId: active.artifactId, contentDigest: active.contentDigest, streamId: active.mediaStreamId })
-  }
-
-  function resetTransform() {
-    if (!canEdit()) return
-    setTx(0); setTy(0); setSx(1); setSy(1); setRotation(0)
-    setCropLeft(0); setCropRight(1); setCropTop(0); setCropBottom(1); setOpacity(1)
-    setMessage('Transform reset in the editor; apply to save the default transform.')
   }
 
   async function applyEffect() {
@@ -1201,24 +1149,6 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
       </Button>
       <Button type="button" disabled={editsDisabled || activeTrack?.type !== 'VIDEO'} onClick={matchSourceAspect}>Match Source</Button>
     </fieldset>
-    {active && activeTrack?.type === 'VIDEO' && <fieldset className="ff-nle-transform-controls" aria-label="Video transform controls" disabled={!head || !project.tenantId || editsDisabled}>
-      <legend>Video transform · {active.clipId}</legend>
-      <div className="ff-nle-transform-grid">
-        <label>Position X (canvas fraction) <Input aria-label="Video position X" type="number" step={0.000001} value={tx} onChange={event => setTx(Number(event.target.value))} /></label>
-        <label>Position Y (canvas fraction) <Input aria-label="Video position Y" type="number" step={0.000001} value={ty} onChange={event => setTy(Number(event.target.value))} /></label>
-        <label>Scale X <Input aria-label="Video scale X" type="number" step={0.05} value={sx} onChange={event => setSx(Number(event.target.value))} /></label>
-        <label>Scale Y <Input aria-label="Video scale Y" type="number" step={0.05} value={sy} onChange={event => setSy(Number(event.target.value))} /></label>
-        <label>Rotation° <Input aria-label="Video rotation" type="number" step={1} value={rotation} onChange={event => setRotation(Number(event.target.value))} /></label>
-        <label>Opacity <Input aria-label="Video opacity" type="number" min={0} max={1} step={0.05} value={opacity} onChange={event => setOpacity(Number(event.target.value))} /></label>
-        <label>Crop L <Input aria-label="Video crop left" type="number" min={0} max={1} step={0.01} value={cropLeft} onChange={event => setCropLeft(Number(event.target.value))} /></label>
-        <label>Crop R <Input aria-label="Video crop right" type="number" min={0} max={1} step={0.01} value={cropRight} onChange={event => setCropRight(Number(event.target.value))} /></label>
-        <label>Crop T <Input aria-label="Video crop top" type="number" min={0} max={1} step={0.01} value={cropTop} onChange={event => setCropTop(Number(event.target.value))} /></label>
-        <label>Crop B <Input aria-label="Video crop bottom" type="number" min={0} max={1} step={0.01} value={cropBottom} onChange={event => setCropBottom(Number(event.target.value))} /></label>
-      </div>
-      <Button type="button" disabled={!head || !active || editsDisabled} onClick={() => void applyTransform()}>Apply video transform</Button>
-      <Button type="button" disabled={editsDisabled} onClick={resetTransform}>Reset transform</Button>
-      <p role="status">Canonical transform: position {activeTransform.positionX.toFixed(6)},{activeTransform.positionY.toFixed(6)} · scale {activeTransform.scaleX.toFixed(2)},{activeTransform.scaleY.toFixed(2)} · rotation {activeTransform.rotationDegrees.toFixed(0)}° · opacity {activeTransform.opacity.toFixed(2)}</p>
-    </fieldset>}
     {active && activeTrack?.type === 'VIDEO' && <fieldset className="ff-nle-effect-controls" aria-label="Video effect controls" disabled={!head || !project.tenantId || editsDisabled}>
       <legend>Video effect · {active.clipId}</legend>
       <div className="ff-nle-transform-grid">

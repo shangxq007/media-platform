@@ -101,7 +101,10 @@ public final class TimelineOperationWireContract {
                 fields.put("interiorKeys", new Field("opacity-interior-array", false));
             }
             case "timeline.clip.transform.set" -> {
-                fields(fields, "string", "format");
+                fields.put("format", new Field("string", true, List.of(
+                        com.example.platform.timeline.semantics.effect.VideoTransform.FORMAT,
+                        com.example.platform.timeline.semantics.effect.VideoTransform.PIVOT_FORMAT)));
+                fields.put("pivot", new Field("spatial-pivot", false));
                 fields(fields, "integer", "positionXMicros", "positionYMicros", "scaleXMicros", "scaleYMicros",
                         "rotationMicroDegrees", "cropLeftMicros", "cropRightMicros", "cropTopMicros",
                         "cropBottomMicros", "opacityMicros");
@@ -208,7 +211,7 @@ public final class TimelineOperationWireContract {
     static void validate(OperationDefinition definition, TimelineOperationStep step, Map<String, Object> values) {
         Description wire = describe(definition);
         if (definition.equals(OperationDefinition.V3.SET_VIDEO_TRANSFORM)
-                && !com.example.platform.timeline.semantics.effect.VideoTransform.FORMAT.equals(values.get("format"))) {
+                && !wire.parameters().get("format").allowedValues().contains(values.getOrDefault("format", ""))) {
             throw new IllegalArgumentException("Unsupported composition transform format");
         }
         if (!wire.parameters().keySet().containsAll(values.keySet())) {

@@ -79,8 +79,7 @@ public final class TimelineBatchSchema {
         wire.parameters().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> {
             String name = entry.getKey();
             var field = entry.getValue();
-            parameters.put(name, name.equals("format") && definition.equals(OperationDefinition.V3.SET_VIDEO_TRANSFORM)
-                    ? literal(VideoTransform.FORMAT) : definition.targetKind() == OperationDefinition.TargetKind.TEXT
+            parameters.put(name, definition.targetKind() == OperationDefinition.TargetKind.TEXT
                             ? com.example.platform.operation.application.TextParameterSchema.field(definition, name)
                             : field.allowedValues().isEmpty() ? parameterType(field.type())
                                     : Map.of("type", field.type(), "enum", field.allowedValues()));
@@ -89,7 +88,18 @@ public final class TimelineBatchSchema {
             }
             if (field.required()) requiredParameters.add(name);
         });
-        fields.put("parameters", object(parameters, requiredParameters));
+        if (definition.equals(OperationDefinition.V3.SET_VIDEO_TRANSFORM)) {
+            var legacy = new LinkedHashMap<>(parameters);
+            legacy.remove("pivot");
+            legacy.put("format", literal(VideoTransform.FORMAT));
+            var spatial = new LinkedHashMap<>(parameters);
+            spatial.put("format", literal(VideoTransform.PIVOT_FORMAT));
+            var requiredSpatial = new ArrayList<>(requiredParameters);
+            requiredSpatial.add("pivot");
+            fields.put("parameters", Map.of("oneOf", List.of(object(legacy, requiredParameters), object(spatial, requiredSpatial))));
+        } else {
+            fields.put("parameters", object(parameters, requiredParameters));
+        }
         if (!requiredParameters.isEmpty()) required.add("parameters");
         var target = definition.equals(OperationDefinition.V1.CREATE_GROUP) ? null : target(wire.target(), wire.maxCardinality());
         if (target != null) {
@@ -146,6 +156,10 @@ public final class TimelineBatchSchema {
 
     private static Map<String, Object> parameterType(String type) {
         return switch (type) {
+            case "spatial-pivot" -> object(Map.of("xMicros", Map.of("type", "integer", "minimum", 0, "maximum", VideoTransform.UNIT),
+                    "yMicros", Map.of("type", "integer", "minimum", 0, "maximum", VideoTransform.UNIT),
+                    "mirrorX", Map.of("type", "boolean"), "mirrorY", Map.of("type", "boolean")),
+                    List.of("xMicros", "yMicros", "mirrorX", "mirrorY"));
             case "integer", "number", "boolean", "string" -> Map.of("type", type);
             case "composition-aspect-rational-v1" -> ASPECT;
             case "revision-id" -> Map.of("type", "string", "pattern", "^"

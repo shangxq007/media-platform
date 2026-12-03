@@ -586,6 +586,7 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                     .field("fadeIn", Double.toString(timed.effect().fadeInSeconds()))
                     .field("fadeOut", Double.toString(timed.effect().fadeOutSeconds()))
                     .field("effectEnabled", Boolean.toString(timed.effect().enabled()));
+            if (timed.transform().pivot() != null) writer.field("pivot", timed.transform().pivot().samples());
             timed.effect().mask().ifPresent(mask -> writer.field("sourceMask", mask.samples()));
             if (timed.effect().blurRadiusPixels() != 0) {
                 writer.field("sourceBoxBlurRadius", Integer.toString(timed.effect().blurRadiusPixels()));

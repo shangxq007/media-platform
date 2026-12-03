@@ -157,7 +157,7 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
             RenderDependency.VideoPlacement transform) {
         return new BmfCpuTranscodePlan.VideoPlacement(transform.x(), transform.y(), transform.scaleX(),
                 transform.scaleY(), transform.degrees(), transform.left(), transform.right(),
-                transform.top(), transform.bottom(), transform.opacity());
+                transform.top(), transform.bottom(), transform.opacity(), transform.pivot());
     }
 
     private static boolean isMultiInputComposite(

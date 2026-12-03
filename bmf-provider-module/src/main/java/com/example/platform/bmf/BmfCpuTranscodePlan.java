@@ -179,7 +179,19 @@ public record BmfCpuTranscodePlan(
 
     /** Native scalar projection of the validated canonical transform. */
     public record VideoPlacement(double x, double y, double scaleX, double scaleY, double degrees,
-                                 double left, double right, double top, double bottom, double opacity) {
+                                 double left, double right, double top, double bottom, double opacity, com.example.platform.timeline.semantics.effect.VideoTransform.Pivot pivot) {
+        public VideoPlacement(double x, double y, double scaleX, double scaleY, double degrees,
+                double left, double right, double top, double bottom, double opacity) {
+            this(x, y, scaleX, scaleY, degrees, left, right, top, bottom, opacity, null);
+        }
+
+        String spatialToken(RenderRaster raster) {
+            if (pivot == null) return "";
+            var center = pivot.centerOffset(scaleX * raster.width(), scaleY * raster.height(), degrees);
+            return ";spatial=" + (pivot.mirrorX() ? "1" : "0") + "|" + (pivot.mirrorY() ? "1" : "0")
+                    + "|" + center.x() + "|" + center.y();
+        }
+
         static final VideoPlacement IDENTITY = new VideoPlacement(0, 0, 1, 1, 0, 0, 1, 0, 1, 1);
         static boolean fitsIntermediateRaster(RenderRaster raster, double scaleX, double scaleY, double degrees) {
             return com.example.platform.execution.compatibility.MediaLoweringEnvelope

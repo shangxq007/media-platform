@@ -4,7 +4,7 @@ import { easedKeyframeProgress } from './photo-keyframe-easing'
  * this module never mutates the Timeline or performs a write.
  */
 import { add, compare, multiply, rational, subtract, toSeconds, ZERO, type Rational } from './trim'
-import type { ProjectedAudioFades, ProjectedClip, ProjectedTransition, ProjectedVideoTransform, ScaleKey, TimelineProjection } from './timeline-projection'
+import type { PositionKey, ProjectedAudioFades, ProjectedClip, ProjectedTransition, ProjectedVideoTransform, ScaleKey, TimelineProjection } from './timeline-projection'
 
 export function timelineDuration(projection: TimelineProjection): Rational {
   let end: Rational = { numerator: 0n, denominator: 1n }
@@ -147,6 +147,17 @@ export function clockCursor(seconds: number): Rational {
   const exponent = (encodedExponent || 1) - 1075
   return exponent < 0 ? rational(significand, 1n << BigInt(-exponent))
     : { numerator: significand << BigInt(exponent), denominator: 1n }
+}
+
+export function positionAt(keys: readonly PositionKey[] | undefined, time: Rational, t: ProjectedVideoTransform) {
+  if (!keys?.length) return { positionX: t.positionX, positionY: t.positionY }
+  const index = keys.findIndex(k => compare(time, k.time) <= 0)
+  const right = index < 0 ? keys[keys.length - 1] : keys[index]
+  const left = index <= 0 ? right : keys[index - 1]
+  const phase = left === right ? 0 : easedKeyframeProgress(
+    toSeconds(subtract(time, left.time)) / toSeconds(subtract(right.time, left.time)), left.easing)
+  return { positionX: (left.xMicros + (right.xMicros - left.xMicros) * phase) / 1e6,
+    positionY: (left.yMicros + (right.yMicros - left.yMicros) * phase) / 1e6 }
 }
 
 /** Evaluate the uniform multiplier at the same exact cursor used by the clip. */

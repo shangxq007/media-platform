@@ -3247,45 +3247,110 @@
               "type" : "string"
             },
             "parameters" : {
-              "additionalProperties" : false,
-              "properties" : {
-                "cropBottomMicros" : {
-                  "type" : "integer"
+              "oneOf" : [ {
+                "additionalProperties" : false,
+                "properties" : {
+                  "cropBottomMicros" : {
+                    "type" : "integer"
+                  },
+                  "cropLeftMicros" : {
+                    "type" : "integer"
+                  },
+                  "cropRightMicros" : {
+                    "type" : "integer"
+                  },
+                  "cropTopMicros" : {
+                    "type" : "integer"
+                  },
+                  "format" : {
+                    "enum" : [ "composition-transform-micro-v1" ],
+                    "type" : "string"
+                  },
+                  "opacityMicros" : {
+                    "type" : "integer"
+                  },
+                  "positionXMicros" : {
+                    "type" : "integer"
+                  },
+                  "positionYMicros" : {
+                    "type" : "integer"
+                  },
+                  "rotationMicroDegrees" : {
+                    "type" : "integer"
+                  },
+                  "scaleXMicros" : {
+                    "type" : "integer"
+                  },
+                  "scaleYMicros" : {
+                    "type" : "integer"
+                  }
                 },
-                "cropLeftMicros" : {
-                  "type" : "integer"
+                "required" : [ "cropBottomMicros", "cropLeftMicros", "cropRightMicros", "cropTopMicros", "format", "opacityMicros", "positionXMicros", "positionYMicros", "rotationMicroDegrees", "scaleXMicros", "scaleYMicros" ],
+                "type" : "object"
+              }, {
+                "additionalProperties" : false,
+                "properties" : {
+                  "cropBottomMicros" : {
+                    "type" : "integer"
+                  },
+                  "cropLeftMicros" : {
+                    "type" : "integer"
+                  },
+                  "cropRightMicros" : {
+                    "type" : "integer"
+                  },
+                  "cropTopMicros" : {
+                    "type" : "integer"
+                  },
+                  "format" : {
+                    "enum" : [ "composition-transform-micro-v2" ],
+                    "type" : "string"
+                  },
+                  "opacityMicros" : {
+                    "type" : "integer"
+                  },
+                  "pivot" : {
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "mirrorX" : {
+                        "type" : "boolean"
+                      },
+                      "mirrorY" : {
+                        "type" : "boolean"
+                      },
+                      "xMicros" : {
+                        "maximum" : 1000000,
+                        "minimum" : 0,
+                        "type" : "integer"
+                      },
+                      "yMicros" : {
+                        "maximum" : 1000000,
+                        "minimum" : 0,
+                        "type" : "integer"
+                      }
+                    },
+                    "required" : [ "mirrorX", "mirrorY", "xMicros", "yMicros" ],
+                    "type" : "object"
+                  },
+                  "positionXMicros" : {
+                    "type" : "integer"
+                  },
+                  "positionYMicros" : {
+                    "type" : "integer"
+                  },
+                  "rotationMicroDegrees" : {
+                    "type" : "integer"
+                  },
+                  "scaleXMicros" : {
+                    "type" : "integer"
+                  },
+                  "scaleYMicros" : {
+                    "type" : "integer"
+                  }
                 },
-                "cropRightMicros" : {
-                  "type" : "integer"
-                },
-                "cropTopMicros" : {
-                  "type" : "integer"
-                },
-                "format" : {
-                  "enum" : [ "composition-transform-micro-v1" ],
-                  "type" : "string"
-                },
-                "opacityMicros" : {
-                  "type" : "integer"
-                },
-                "positionXMicros" : {
-                  "type" : "integer"
-                },
-                "positionYMicros" : {
-                  "type" : "integer"
-                },
-                "rotationMicroDegrees" : {
-                  "type" : "integer"
-                },
-                "scaleXMicros" : {
-                  "type" : "integer"
-                },
-                "scaleYMicros" : {
-                  "type" : "integer"
-                }
-              },
-              "required" : [ "cropBottomMicros", "cropLeftMicros", "cropRightMicros", "cropTopMicros", "format", "opacityMicros", "positionXMicros", "positionYMicros", "rotationMicroDegrees", "scaleXMicros", "scaleYMicros" ],
-              "type" : "object"
+                "required" : [ "cropBottomMicros", "cropLeftMicros", "cropRightMicros", "cropTopMicros", "format", "opacityMicros", "pivot", "positionXMicros", "positionYMicros", "rotationMicroDegrees", "scaleXMicros", "scaleYMicros" ],
+                "type" : "object"
+              } ]
             },
             "target" : {
               "oneOf" : [ {
