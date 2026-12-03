@@ -18,7 +18,8 @@ const Source = z.object({
   byteLength: z.number().int().positive(),
   duration: z.string().regex(/^[0-9]+(?:\/[1-9][0-9]*)?$/),
   streams: z.array(z.object({ streamId: z.string().min(1).max(64), kind: z.enum(['VIDEO', 'AUDIO']),
-    duration: z.string().regex(/^[0-9]+(?:\/[1-9][0-9]*)?$/), stillImage: z.boolean().optional(), stillImageAspect: z.string().regex(/^[1-9][0-9]{0,3}:[1-9][0-9]{0,3}$/).optional() })).min(1),
+    duration: z.string().regex(/^[0-9]+(?:\/[1-9][0-9]*)?$/), stillImage: z.boolean().optional(), nativeSampleRate: z.number().int().positive().optional(),
+    playbackStart: z.string().regex(/^\d+(?:\/[1-9]\d*)?$/).optional(), stillImageAspect: z.string().regex(/^[1-9][0-9]{0,3}:[1-9][0-9]{0,3}$/).optional() })).min(1),
 })
 
 function pin(value: z.infer<typeof Source>): AssetSourcePin {
@@ -29,7 +30,10 @@ function pin(value: z.infer<typeof Source>): AssetSourcePin {
     ...(value.shotRendition ? { shotRendition: value.shotRendition } : {}),
     byteLength: value.byteLength, duration: exactMediaTime(value.duration),
     streams: value.streams.map(stream => ({ streamId: mediaStreamId(stream.streamId), kind: stream.kind,
-      duration: exactMediaTime(stream.duration), ...(stream.stillImage && stream.stillImageAspect ? { stillImageAspect: stream.stillImageAspect } : {}) })),
+      duration: exactMediaTime(stream.duration),
+      ...(stream.nativeSampleRate !== undefined ? { nativeSampleRate: stream.nativeSampleRate } : {}),
+      ...(stream.playbackStart !== undefined ? { playbackStart: stream.playbackStart } : {}),
+      ...(stream.stillImage && stream.stillImageAspect ? { stillImageAspect: stream.stillImageAspect } : {}) })),
     mediaStreamId: mediaStreamId(value.streams.find(stream => stream.kind === 'VIDEO')?.streamId ?? value.streams[0].streamId),
   }
 }

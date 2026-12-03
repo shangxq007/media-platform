@@ -98,6 +98,8 @@ class ExactTimeTest {
         RenderSampleWindow window = decode.requiredSampleWindow().orElseThrow();
         assertEquals(MediaTime.ofRational(0, 1), window.start());
         assertEquals(MediaTime.ofRational(2, 1), window.end());
+        assertEquals(PlaybackDirection.REVERSE, window.direction());
+        assertTrue(window.mappedPresentation());
     }
 
     @Test
@@ -114,6 +116,7 @@ class ExactTimeTest {
         RenderSampleWindow window = decode.requiredSampleWindow().orElseThrow();
         assertTrue(window.isFreezePoint(), "freeze -> point window");
         assertEquals(window.start(), window.end(), "point window [p,p]");
+        assertTrue(window.holdDuration().orElseThrow().isGreaterThan(MediaTime.ZERO));
     }
 
     private RenderNode firstDecode(RenderPlanningResult result) {

@@ -103,11 +103,11 @@ public final class PortraitCompositionRecipe {
                         Map.entry("sourceStart", clip.getTrimStart().toString()), Map.entry("sourceEnd", clip.getTrimEnd().toString()),
                         Map.entry("timelineStart", clip.getStartTime().toString()), Map.entry("timelineEnd", clip.getEndTime().toString()),
                         Map.entry("rateNumerator", 1), Map.entry("rateDenominator", 1), Map.entry("direction", "FORWARD"))),
-                step("timeline.clip.transform.set", "2.0", background, parameters(geometry.background())),
+                step("timeline.clip.transform.set", "2.0", background, TimelineTransformFields.encode(geometry.background())),
                 step("timeline.clip.effect.set", "2.0", background, Map.of("brightness", 0, "contrast", 1,
                         "saturation", 1, "grayscale", false, "fadeInSeconds", 0, "fadeOutSeconds", 0,
                         "enabled", true, "blurRadiusPixels", blur)),
-                step("timeline.clip.transform.set", "2.0", foreground, parameters(geometry.foreground())));
+                step("timeline.clip.transform.set", "2.0", foreground, TimelineTransformFields.encode(geometry.foreground())));
         var command = new TimelineBatchCommand(request.batchId(), revision, request.baseContentHash(),
                 "Portrait composition", steps);
         var result = batches.previewTimelineCandidate(mapper.toBatchRequest(tenant, project, command),
@@ -146,12 +146,4 @@ public final class PortraitCompositionRecipe {
                 clip == null ? null : new TimelineBatchCommand.Target(clip, null, null, null, null), parameters, null);
     }
 
-    private static Map<String, Object> parameters(VideoTransform transform) {
-        return Map.ofEntries(Map.entry("format", transform.format()),
-                Map.entry("positionXMicros", transform.positionXMicros()), Map.entry("positionYMicros", transform.positionYMicros()),
-                Map.entry("scaleXMicros", transform.scaleXMicros()), Map.entry("scaleYMicros", transform.scaleYMicros()),
-                Map.entry("rotationMicroDegrees", transform.rotationMicroDegrees()), Map.entry("cropLeftMicros", transform.cropLeftMicros()),
-                Map.entry("cropRightMicros", transform.cropRightMicros()), Map.entry("cropTopMicros", transform.cropTopMicros()),
-                Map.entry("cropBottomMicros", transform.cropBottomMicros()), Map.entry("opacityMicros", transform.opacityMicros()));
-    }
 }

@@ -188,7 +188,8 @@ public class SourceMediaUploadController {
                 acceptedFacts.duration().toString(), acceptedFacts.streams().stream()
                         .map(stream -> new SourceStream(stream.streamId(), stream.kind().name(),
                                 stream.duration().toString(), stream.stillImage(),
-                                stream.stillImage() ? stream.displayAspectRatio() : null)).toList(), rendition);
+                                stream.stillImage() ? stream.displayAspectRatio() : null,
+                                stream.nativeSampleRate(), audioPlaybackStart(stream))).toList(), rendition);
     }
 
     @GetMapping
@@ -213,7 +214,8 @@ public class SourceMediaUploadController {
                         item.digest().canonicalValue(), item.byteLength(), item.facts().duration().toString(),
                         item.facts().streams().stream().map(stream -> new SourceStream(stream.streamId(),
                                 stream.kind().name(), stream.duration().toString(), stream.stillImage(),
-                                stream.stillImage() ? stream.displayAspectRatio() : null)).toList(), item.shotRendition());
+                                stream.stillImage() ? stream.displayAspectRatio() : null,
+                                stream.nativeSampleRate(), audioPlaybackStart(stream))).toList(), item.shotRendition());
     }
 
     @GetMapping("/{artifactId}/display-aspect")
@@ -245,9 +247,18 @@ public class SourceMediaUploadController {
     public record UploadResult(String artifactId, String mediaAssetId, String name, String contentDigest, long byteLength,
                                String duration, List<SourceStream> streams,
                                @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) ShotRendition shotRendition) {}
+    private static String audioPlaybackStart(com.example.platform.artifact.contract.ArtifactSourceFacts.Stream stream) {
+        return stream.nativeSampleRate() == null || stream.playbackInterval() == null
+                ? null : stream.playbackInterval().start().toString();
+    }
+
     public record SourceStream(String streamId, String kind, String duration,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
             boolean stillImage,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-            String stillImageAspect) {}
+            String stillImageAspect,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            Integer nativeSampleRate,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            String playbackStart) {}
 }

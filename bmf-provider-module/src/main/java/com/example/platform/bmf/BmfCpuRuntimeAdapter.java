@@ -218,6 +218,137 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         self.written = limit
                     return bmf.ProcessResult.OK
 
+            class MappedPicture(bmf.Module):
+                # This consumes the authored source clock; it never reverses a file
+                # or resets PTS before selecting its native presentations.
+                def __init__(self, node, options):
+                    self.reverse = options['mode'] == 'reverse'
+                    self.fps = Fraction(options['fps'])
+                    self.clock = Rational(self.fps.denominator, self.fps.numerator)
+                    self.phase = Fraction(options['position'])
+                    self.speed = Fraction(options['speed'])
+                    self.count = math.ceil(Fraction(options['duration']) * self.fps)
+                    self.remaining = self.count
+                    self.frames = []
+                    self.bytes = 0
+                    self.previous = None
+                    if not 0 < self.count <= 7200:
+                        raise ValueError('Mapped picture exceeds the bounded output-frame budget')
+
+                def advance(self, successor):
+                    # At an exclusive reverse cursor the sample is PTS < cursor.
+                    # For a hold point, PTS <= point. Test the next PTS to know
+                    # when the preceding frame is the last eligible presentation.
+                    before = len(self.frames)
+                    while self.remaining:
+                        delta = Fraction(self.remaining - 1, 1) * self.speed / self.fps
+                        cursor = self.phase - delta if self.reverse else self.phase
+                        if successor is not None and (successor < cursor or not self.reverse and successor == cursor):
+                            break
+                        if self.previous is None:
+                            raise ValueError('Mapped picture has no native presentation at the requested source time')
+                        self.frames.append(self.previous)
+                        self.remaining -= 1
+                    if before != len(self.frames):
+                        self.bytes += self.previous.width * self.previous.height * 4
+                        if self.bytes > 192 * 1024 * 1024:
+                            raise ValueError('Reverse picture exceeds the decoded-frame budget; export a shorter range')
+
+                def process(self, task):
+                    incoming, outgoing = task.get_inputs()[0], task.get_outputs()[0]
+                    while not incoming.empty():
+                        packet = incoming.get()
+                        if packet.timestamp == bmf.Timestamp.EOF:
+                            self.advance(None)
+                            for tick in range(self.count + 1):
+                                native = self.frames[max(self.count - 1 - tick, 0)]
+                                frame = bmf.VideoFrame(native.frame())
+                                frame.time_base = self.clock
+                                frame.pts = tick
+                                result = bmf.Packet(frame)
+                                result.timestamp = math.floor(Fraction(tick * 1000000, 1) / self.fps)
+                                outgoing.put(result)
+                            self.frames.clear()
+                            outgoing.put(packet)
+                            task.set_timestamp(bmf.Timestamp.DONE)
+                            break
+                        if self.remaining:
+                            native = packet.get(bmf.VideoFrame)
+                            clock = native.time_base
+                            self.advance(Fraction(native.pts * clock.num, clock.den))
+                            self.previous = native
+                    return bmf.ProcessResult.OK
+
+
+            class ReverseSourceClockAudio(bmf.Module):
+                # Buffer only the sample interval used by this bounded export. The
+                # right anchor is one canonical PCM sample before the exclusive
+                # source cursor. An interior extent never changes the clip bounds.
+                def __init__(self, node, options):
+                    import numpy as np
+                    self.speed = Fraction(options['speed'])
+                    self.hi = Fraction(options['hi']) * 48000
+                    duration = Fraction(options['duration']) * 48000
+                    self.count = math.ceil(duration)
+                    self.lo = self.hi - self.speed * duration
+                    self.trim = math.ceil(Fraction(options['trim_start']) * 48000)
+                    self.trim_end = math.ceil(Fraction(options['trim_end']) * 48000)
+                    self.first = max(self.trim, math.floor(self.lo - 1))
+                    self.end = min(self.trim_end, math.ceil(self.hi))
+                    if not 0 < self.end - self.first <= 30 * 4 * 48000 + 2:
+                        raise ValueError('Reverse audio exceeds the bounded source sample window')
+                    self.samples = np.empty((2, self.end - self.first), dtype=np.float32)
+                    self.available = np.zeros(self.end - self.first, dtype=np.bool_)
+
+                def process(self, task):
+                    import numpy as np
+                    from bmf.lib._bmf import sdk
+                    import bmf.hmp as hmp
+                    incoming, outgoing = task.get_inputs()[0], task.get_outputs()[0]
+                    while not incoming.empty():
+                        packet = incoming.get()
+                        if packet.timestamp == bmf.Timestamp.EOF:
+                            if not self.available.all():
+                                raise ValueError('Reversed source audio contains a missing sample interval')
+                            phase = self.hi - 1
+                            denominator = math.lcm(phase.denominator, self.speed.denominator)
+                            origin = int(phase * denominator)
+                            step = int(self.speed * denominator)
+                            for start in range(0, self.count, 4096):
+                                length = min(4096, self.count - start)
+                                index = np.empty(length, dtype=np.intp)
+                                mix = np.empty(length, dtype=np.float64)
+                                position = origin - start * step
+                                for i in range(length):
+                                    sample, remainder = divmod(max(self.trim * denominator, position), denominator)
+                                    index[i] = sample - self.first
+                                    mix[i] = remainder / denominator
+                                    position -= step
+                                values = self.samples[:, index].copy()
+                                interpolate = (mix != 0) & (index < self.samples.shape[1] - 1)
+                                left = index[interpolate]
+                                weight = mix[interpolate]
+                                values[:, interpolate] = self.samples[:, left] * (1 - weight) + self.samples[:, left + 1] * weight
+                                frame = bmf.AudioFrame([hmp.from_numpy(np.ascontiguousarray(ch)) for ch in values],
+                                                       sdk.kLAYOUT_STEREO, True)
+                                frame.sample_rate = 48000
+                                frame.time_base = Rational(1, 48000)
+                                frame.pts = start
+                                result = bmf.Packet(frame)
+                                result.timestamp = start * 1000000 // 48000
+                                outgoing.put(result)
+                            outgoing.put(packet)
+                            task.set_timestamp(bmf.Timestamp.DONE)
+                            break
+                        native = packet.get(bmf.AudioFrame)
+                        clock = native.time_base
+                        first = math.floor(Fraction(native.pts * clock.num * 48000, clock.den) + Fraction(1, 2))
+                        lo, hi = max(first, self.first), min(first + native.nsamples, self.end)
+                        if lo < hi:
+                            self.samples[:, lo-self.first:hi-self.first] = np.asarray(hmp.to_numpy(native.planes))[:, lo-first:hi-first]
+                            self.available[lo-self.first:hi-self.first] = True
+                    return bmf.ProcessResult.OK
+
             source, output, operation, start, duration, raster = sys.argv[1:7]
             print('BMF_GRAPH_START ' + operation, flush=True)
             streams = bmf.graph().decode({'input_path': source})
@@ -226,8 +357,12 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                        'video_params': {'codec': 'libx264', 'pix_fmt': 'yuv420p'},
                        'audio_params': audio_params}
             if operation == 'audio-decode':
-                if len(sys.argv) == 12:
-                    speed, exact_start, exact_duration, trim_start, trim_end = sys.argv[7:12]
+                reverse = len(sys.argv) == 13 and sys.argv[7] == 'reverse'
+                if reverse or len(sys.argv) == 12:
+                    if reverse:
+                        upper, speed, exact_duration, trim_start, trim_end = sys.argv[8:13]
+                    else:
+                        speed, exact_start, exact_duration, trim_start, trim_end = sys.argv[7:12]
                     # Planar format conversion alone keeps the input rate and layout.
                     audio = ff.ff_filter(streams['audio'], 'aformat', sample_fmts='fltp')
                     audio = bmf.py_module(audio, 'authored_audio_trim',
@@ -237,9 +372,14 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     # Suppress source frequencies above the new Nyquist when accelerating.
                     if Fraction(speed) > 1:
                         audio = ff.ff_filter(audio, 'lowpass', frequency=str(float(Fraction(21000) / Fraction(speed))))
-                    audio = bmf.py_module(audio, 'source_clock_audio',
-                        {'speed': speed, 'start': exact_start, 'duration': exact_duration,
-                         'authored_end': trim_end}, entry='__main__:SourceClockAudio')
+                    if reverse:
+                        audio = bmf.py_module(audio, 'reverse_source_clock_audio',
+                            {'speed': speed, 'hi': upper, 'duration': exact_duration,
+                             'trim_start': trim_start, 'trim_end': trim_end}, entry='__main__:ReverseSourceClockAudio')
+                    else:
+                        audio = bmf.py_module(audio, 'source_clock_audio',
+                            {'speed': speed, 'start': exact_start, 'duration': exact_duration,
+                             'authored_end': trim_end}, entry='__main__:SourceClockAudio')
                 else:
                     audio = ff.atrim(streams['audio'], start=start, duration=duration)
                     audio = ff.asetpts(audio, 'PTS-STARTPTS')
@@ -251,7 +391,19 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 # Still samples are identical throughout the bounded source window, including a crop.
                 with open(source, 'rb') as ingress:
                     still = operation == 'decode' and ingress.read(3) == bytes((255, 216, 255))
-                if still:
+                mapped = operation == 'decode' and len(sys.argv) > 7 and sys.argv[7] in ('reverse', 'hold')
+                if mapped:
+                    mode, rate, position = sys.argv[7:10]
+                    speed, exact_duration = sys.argv[10:12] if mode == 'reverse' else ('1', sys.argv[10])
+                    video = bmf.py_module(normalize_pixels(video), 'mapped_picture',
+                        {'mode': mode, 'fps': rate, 'position': position, 'speed': speed,
+                         'duration': exact_duration}, entry='__main__:MappedPicture')
+                    # Publish the exact cadence to the encoder. Without an fps
+                    # link declaration BMF's H.264 encoder defaults to 25 Hz.
+                    video = ff.ff_filter(video, 'fps', 'fps=' + rate + ':start_time=0:round=up')
+                    video = ff.trim(video, duration=duration)
+                    video = ff.ff_filter(video, 'tpad', stop='1', stop_mode='clone')
+                elif still:
                     if not 0 < float(duration) <= 60:
                         raise ValueError('Invalid still-photo source window')
                     video = ff.ff_filter(video, 'scale', 'ceil(iw/2)*2:ceil(ih/2)*2')
@@ -1020,7 +1172,21 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 window.map(value -> plan.operation() == BmfOperation.AUDIO_DECODE
                         ? coveredAudioDuration(value.outputDuration()) : seconds(value.outputDuration())).orElse("0"),
                 rasterToken(plan)));
-        if (plan.operation() == BmfOperation.DECODE && window.flatMap(BmfCpuTranscodePlan.SourceWindow::pictureRate).isPresent()) {
+        var temporal = window.filter(value -> value.reversed() || value.holdDuration().isPresent());
+        if (temporal.isPresent()) {
+            var sample = temporal.orElseThrow();
+            if (sample.holdDuration().isPresent()) {
+                arguments.addAll(List.of("hold", frameRateToken(sample), sample.start().toString(),
+                        sample.outputDuration().toString()));
+            } else if (plan.operation() == BmfOperation.DECODE) {
+                arguments.addAll(List.of("reverse", frameRateToken(sample), sample.start().add(sample.duration()).toString(),
+                        rateToken(sample), sample.outputDuration().toString()));
+            } else {
+                var trim = sample.audioTrim().orElseThrow();
+                arguments.addAll(List.of("reverse", sample.start().add(sample.duration()).toString(),
+                        rateToken(sample), sample.outputDuration().toString(), trim.start().toString(), trim.end().toString()));
+            }
+        } else if (plan.operation() == BmfOperation.DECODE && window.flatMap(BmfCpuTranscodePlan.SourceWindow::pictureRate).isPresent()) {
             var sample = window.orElseThrow();
             var rate = sample.pictureRate().orElseThrow();
             arguments.add(rate.numerator() + "/" + rate.denominator());
@@ -1042,6 +1208,11 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             arguments.add(seconds(plan.compositeDuration().orElseThrow()));
         }
         return ProcessInvocationSpec.of(python.toString(), arguments);
+    }
+
+    private static String frameRateToken(BmfCpuTranscodePlan.SourceWindow sample) {
+        var rate = sample.pictureRate().orElseThrow();
+        return rate.numerator() + "/" + rate.denominator();
     }
 
     private static String rateToken(BmfCpuTranscodePlan.SourceWindow sample) {

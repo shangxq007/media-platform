@@ -115,7 +115,7 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                     var coverage = stream.decodedCoverage();
                     if (use != PlaybackFacts.EXECUTION && coverage == null) coverage = actual.decodedCoverage();
                     verifiedStreams.add(new ArtifactSourceFacts.Stream(stream.streamId(), stream.kind(), stream.duration(),
-                            stream.displayAspectRatio(), stream.stillImage(), interval, coverage));
+                            stream.displayAspectRatio(), stream.stillImage(), interval, coverage, actual.nativeSampleRate()));
                 }
                 return Optional.of(new ArtifactSourceFacts(saved.duration(), verifiedStreams, counts));
             } finally {
@@ -209,6 +209,7 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                         node.put("kind", stream.kind().name()); node.put("durationTicks", stream.duration().ticks());
                         node.put("durationScale", stream.duration().timeScale());
                         if (stream.stillImage()) node.put("stillImageV1", true);
+                        if (stream.nativeSampleRate() != null) node.put("nativeSampleRate", stream.nativeSampleRate());
                         if (includePlayback && stream.playbackInterval() != null) {
                             encodeInterval(node.putObject("playbackIntervalV1"), stream.playbackInterval());
                         }
@@ -276,7 +277,8 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                         ArtifactSourceFacts.Kind.valueOf(node.path("kind").asText()),
                         MediaTime.ofTicks(node.path("durationTicks").longValue(), node.path("durationScale").longValue()),
                         display == null ? null : display.textValue(), still != null && still.booleanValue(),
-                        decodePlayback(node.get("playbackIntervalV1")), decodeCoverage(node.get("decodedCoverageV2"))));
+                        decodePlayback(node.get("playbackIntervalV1")), decodeCoverage(node.get("decodedCoverageV2")),
+                        node.has("nativeSampleRate") ? node.path("nativeSampleRate").asInt() : null));
             }
             ArtifactSourceFacts.StreamCounts counts = null;
             if (root.has("streamCountsV1")) {

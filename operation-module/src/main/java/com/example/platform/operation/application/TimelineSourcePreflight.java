@@ -52,7 +52,7 @@ public final class TimelineSourcePreflight {
         var in = parseSourceTime(request.sourceIn());
         var out = parseSourceTime(request.sourceOut());
         if (out.compareTo(in) <= 0) throw new IllegalArgumentException("Source out must be after source in.");
-        var use = assess(tenant, project, clip, request.requirement(), in, out);
+        var use = assessCoverage(tenant, project, clip, request.requirement(), in, out, false);
         var issue = use.issue() == null ? null : new SourceIssue(use.issue().streamKind(), use.issue().reason(),
                 use.issue().missing() == null ? null : Range.of(use.issue().missing().in(), use.issue().missing().out()));
         var saved = clip.getTrimStart() == null || clip.getTrimEnd() == null ? null : Range.of(clip.getTrimStart(), clip.getTrimEnd());
@@ -77,12 +77,22 @@ public final class TimelineSourcePreflight {
 
     TimelineVideoSourceInspection.VideoUse assess(String tenant, String project, TimelineClip clip, MediaRequirement requirement,
                                                       MediaTime in, MediaTime out) {
-        if (!"MEDIA_STREAM".equals(clip.getSourceKind()) || !ConstantRateTemporalMapping.identity().equals(clip.getTemporalMapping())
+        return assessCoverage(tenant, project, clip, requirement, in, out, true);
+    }
+
+    private TimelineVideoSourceInspection.VideoUse assessCoverage(String tenant, String project, TimelineClip clip,
+            MediaRequirement requirement, MediaTime in, MediaTime out, boolean editorial) {
+        if (clip.getTemporalMapping() instanceof com.example.platform.timeline.semantics.temporal.FreezeTemporalMapping
+                && requirement == MediaRequirement.PICTURE_AND_EMBEDDED_AUDIO) {
+            return new TimelineVideoSourceInspection.VideoUse(clip.getMediaStreamId(), null, List.of(),
+                    new TimelineVideoSourceInspection.SourceIssue("AUDIO", "A held picture does not play embedded audio.", null));
+        }
+        if (!"MEDIA_STREAM".equals(clip.getSourceKind()) || editorial && !ConstantRateTemporalMapping.identity().equals(clip.getTemporalMapping())
                 || clip.getTrimStart() == null || clip.getTrimEnd() == null || clip.getMediaAssetId() == null
                 || clip.getMediaStreamId() == null || clip.getArtifactId() == null || clip.getContentDigest() == null
-                || !clip.getTrimEnd().subtract(clip.getTrimStart()).equals(clip.getEndTime().subtract(clip.getStartTime()))) {
+                || editorial && !clip.getTrimEnd().subtract(clip.getTrimStart()).equals(clip.getEndTime().subtract(clip.getStartTime()))) {
             return new TimelineVideoSourceInspection.VideoUse(clip.getMediaStreamId(), null, List.of(),
-                    new TimelineVideoSourceInspection.SourceIssue("SOURCE", "Source inspection requires a pinned video source at 1× forward speed.", null));
+                    new TimelineVideoSourceInspection.SourceIssue("SOURCE", editorial ? "Source inspection requires a pinned video source at 1× forward speed." : "Source inspection requires a pinned video source.", null));
         }
         var binding = new MediaStreamSourceBinding(MediaAssetId.of(clip.getMediaAssetId()),
                 MediaStreamId.of(clip.getMediaStreamId()), new ArtifactId(clip.getArtifactId()),

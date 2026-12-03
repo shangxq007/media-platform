@@ -98,6 +98,19 @@ export interface PortraitIntent {
   foregroundOffsetXMicros: number; foregroundOffsetYMicros: number; foregroundScaleMicros: number
 }
 
+const holdOperations = z.custom<[SemanticStep, ...SemanticStep[]]>(value => Array.isArray(value)
+  && value.length > 0 && value.every(step => step && holdSteps.has(step.definitionId) && step.parameters))
+const holdSteps = new Set(['timeline.move', 'timeline.delete', 'timeline.trim', 'timeline.media-clip.add',
+  'timeline.temporal.freeze', 'timeline.clip.transform.set', 'audio.mute.set', 'audio.gain.set', 'audio.balance.set'])
+const holdPlan = z.object({
+  batch: z.object({ batchId: id, baseRevisionId: id, baseContentHash: id, message: id.optional(), operations: holdOperations }),
+  batchDigest: z.string().regex(/^[a-f0-9]{64}$/), candidateContentHash: id, canonicalTimelineJson: z.string().min(1),
+  sourcePosition: z.string().regex(/^\d+(?:\/[1-9]\d*)?$/), nativePts: z.string().regex(/^-?\d+$/), timeBase: id,
+  png: z.string().min(12).max(5_600_000).pipe(z.base64()), holdClipId: id, resumeClipId: id.nullable(),
+})
+export interface HoldIntent {
+  batchId: string; baseContentHash: string; trackId: string; clipId: string; at: string; duration: string
+}
 const revealSettings = z.object({ duration: z.string().regex(/^[0-9]+(?:\/[1-9][0-9]*)?$/),
   featherWidthMicros: z.number().int().min(0).max(500_000), endScaleMicros: z.number().int().min(1_000_000).max(1_250_000),
   endOffsetXMicros: z.number().int().min(-250_000).max(250_000), endOffsetYMicros: z.number().int().min(-250_000).max(250_000) })
@@ -193,6 +206,13 @@ export const FormalRenderAPI = {
         || target(cut) !== intent.outgoingClipId || [mask, position, scale].some(step => target(step) !== intent.incomingClipId)) {
       throw new Error('Reveal plan does not match this saved cut, preset and revision.')
     }
+    return plan
+  },
+  async planHold(project: string, revision: string, intent: HoldIntent, signal: AbortSignal) {
+    const plan = holdPlan.parse(await request(config => versionlessApi.post(
+      `/render/projects/${part(project)}/timeline/revisions/${part(revision)}/temporal-hold-plan`, intent, config), signal))
+    if (plan.batch.baseRevisionId !== revision || plan.batch.baseContentHash !== intent.baseContentHash
+        || plan.batch.batchId !== intent.batchId) throw new Error('Hold preview does not match this draft and revision.')
     return plan
   },
   async planPortrait(project: string, revision: string, intent: PortraitIntent, signal: AbortSignal) {

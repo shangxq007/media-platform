@@ -8,15 +8,20 @@ import { add, formatRational, multiply, parseRational, subtract } from './trim'
 type Candidate = { revisionId: string; canonicalTimelineJson: string; kind: 'rate' }
 type AudioChoice = 'follow' | 'mute'
 
-export function constantRateDraft(clip: ProjectedClip, text: string, audio: AudioChoice | null) {
+export function constantRateDraft(clip: ProjectedClip, text: string, audio: AudioChoice | null,
+  direction: ProjectedClip['direction'] = clip.direction) {
   const rate = parseRational(text)
   const safe = BigInt(Number.MAX_SAFE_INTEGER)
   if (!rate || rate.numerator * 4n < rate.denominator || rate.numerator > rate.denominator * 4n
-      || rate.numerator > safe || rate.denominator > safe || clip.direction !== 'FORWARD') return null
+      || rate.numerator > safe || rate.denominator > safe || clip.freezePosition) return null
   const steps: [SemanticStep, ...SemanticStep[]] = [{
     definitionId: 'timeline.temporal.set-rate', target: { clipId: clip.clipId },
     parameters: { numerator: Number(rate.numerator), denominator: Number(rate.denominator) },
   }]
+  if (direction !== clip.direction) steps.push({
+    definitionId: 'timeline.temporal.set-direction', target: { clipId: clip.clipId },
+    parameters: { direction },
+  })
   if (audio !== null) steps.push({
     definitionId: 'audio.mute.set', target: { audioTrackId: clip.trackId, clipId: clip.clipId },
     parameters: { muted: audio === 'mute' },
@@ -33,11 +38,11 @@ export function ConstantRateEdit({ clip, route, audioStreamCount, drawCandidate,
   drawCandidate: (candidate: Candidate | null) => void
 }) {
   const scope = JSON.stringify([props.head?.projectId, props.head?.revisionId, clip.clipId])
-  const [form, setForm] = useState<{ scope: string; rate: string; audio: AudioChoice } | null>(null)
+  const [form, setForm] = useState<{ scope: string; rate: string; audio: AudioChoice; direction: ProjectedClip['direction'] } | null>(null)
   const audio = route && !route.mute ? 'follow' : 'mute'
   const current = form?.scope === scope
-    ? form : { scope, rate: formatRational(clip.rate), audio } as const
-  const proposed = constantRateDraft(clip, current.rate, audioStreamCount === 1 ? current.audio : null)
+    ? form : { scope, rate: formatRational(clip.rate), audio, direction: clip.direction } as const
+  const proposed = constantRateDraft(clip, current.rate, audioStreamCount === 1 ? current.audio : null, current.direction)
   const onPreview = useCallback((batch: SemanticBatch | null, canonicalTimelineJson?: string) => {
     drawCandidate(batch && canonicalTimelineJson
       ? { revisionId: batch.baseRevisionId, canonicalTimelineJson, kind: 'rate' } : null)
@@ -45,11 +50,17 @@ export function ConstantRateEdit({ clip, route, audioStreamCount, drawCandidate,
   return <ConfirmedClipEdit {...props} edit="constant rate" useServerCandidate onPreview={onPreview}
     inputIdentity={JSON.stringify(current)} onDiscardDraft={() => setForm(null)}
     draft={proposed && audioStreamCount <= 1 ? () => ({ steps: proposed.steps, ranges: [
+      current.direction === 'REVERSE' ? 'Play picture in reverse.' : 'Play picture forward.',
       'Source [' + formatRational(clip.sourceStart) + ', ' + formatRational(clip.sourceEnd) + ') s is unchanged.',
       'Timeline [' + formatRational(clip.start) + ', ' + formatRational(proposed.end) + ') s.',
       audioStreamCount ? (current.audio === 'follow' ? 'Clip audio follows the picture. Its pitch changes with speed.'
         : 'Only this clip’s source audio is muted.') : 'This clip has no embedded audio.',
     ] }) : null}>
+    <label>Playback direction <select className="ff-input" aria-label="Playback direction" value={current.direction}
+      onChange={event => setForm({ ...current, direction: event.target.value === 'REVERSE' ? 'REVERSE' : 'FORWARD' })}>
+      <option value="FORWARD">Forward</option>
+      <option value="REVERSE">Reverse</option>
+    </select></label>
     <label>Playback rate <Input aria-label="Exact playback rate" value={current.rate}
       onChange={event => setForm({ ...current, rate: event.target.value })} /></label>
     <p>Enter an exact rate from 1/4× to 4×. For example, enter 3/2 for 1.5×. The source trim and timeline start stay fixed.</p>

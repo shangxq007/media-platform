@@ -238,22 +238,35 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
         if (window == null) {
             return Optional.empty();
         }
-        if (window.isFreezePoint()) {
+        if (window.isFreezePoint() && (window.holdDuration().isEmpty() || !picture)) {
             throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
                     "bounded V1 decode does not serve zero-length freeze windows");
         }
-        if (window.sourceRate().doubleValue() < 0.25 || window.sourceRate().doubleValue() > 4) {
+        var rate = MediaTime.ofRational(window.sourceRate().numerator(), window.sourceRate().denominator());
+        if (rate.isLessThan(MediaTime.parse("1/4")) || rate.isGreaterThan(MediaTime.parse("4/1"))) {
             throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
-                    "Retimed decode supports forward rates from 1/4 through 4");
+                    "Constant-rate decode supports rates from 1/4 through 4");
         }
-        if (!picture && window.retimed() && window.audioTrim().isEmpty()) {
+        if (window.holdDuration().filter(d -> d.isGreaterThan(MediaTime.parse("60/1"))).isPresent()) {
+            throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
+                    "A held export window supports up to 60 seconds. Export a shorter range.");
+        }
+        boolean reverse = window.direction() == com.example.platform.timeline.semantics.temporal.PlaybackDirection.REVERSE;
+        if (reverse && window.end().subtract(window.start())
+                .multiplyRational(window.sourceRate().denominator(), window.sourceRate().numerator())
+                .isGreaterThan(MediaTime.parse("30/1"))) {
+            throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
+                    "A reverse export window supports up to 30 seconds. Export a shorter range.");
+        }
+        if (!picture && (window.retimed() || reverse) && window.audioTrim().isEmpty()) {
             throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
                     "Retimed audio decode requires the authored trim bounds");
         }
         return Optional.of(new BmfCpuTranscodePlan.SourceWindow(
                 window.start(), window.end().subtract(window.start()),
                 picture ? Optional.of(window.frameRate()) : Optional.empty(),
-                window.sourceRate().numerator(), window.sourceRate().denominator(), window.audioTrim()));
+                window.sourceRate().numerator(), window.sourceRate().denominator(), window.audioTrim(),
+                window.direction(), window.holdDuration()));
     }
 
     private static void requireDeclaredCapabilities(List<CapabilityRequirementRef> references,

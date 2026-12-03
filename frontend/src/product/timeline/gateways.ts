@@ -189,7 +189,7 @@ export interface AssetSourcePin {
   readonly name: string
   readonly byteLength: number
   readonly duration: ExactMediaTime
-  readonly streams: readonly { readonly streamId: MediaStreamId; readonly kind: 'VIDEO' | 'AUDIO'; readonly duration: ExactMediaTime; readonly stillImageAspect?: string }[]
+  readonly streams: readonly { readonly streamId: MediaStreamId; readonly kind: 'VIDEO' | 'AUDIO'; readonly duration: ExactMediaTime; readonly stillImageAspect?: string; readonly nativeSampleRate?: number; readonly playbackStart?: string }[]
 }
 
 export interface AssetGateway {

@@ -109,6 +109,12 @@ describe('timeline media preview time mapping', () => {
     expect(formatRational(sourceTimeAt(projection.clips[2], t('13/2')))).toBe('3/2')
   })
 
+  it('keeps the exact pinned source position through an interior hold', () => {
+    const hold = { ...projection.clips[2], start: t('5/2'), end: t('4'), freezePosition: t('137/24') }
+    expect(['5/2', '3', '95/24'].map(time => formatRational(sourceTimeAt(hold, t(time)))))
+      .toEqual(['137/24', '137/24', '137/24'])
+  })
+
   it('reports duration and clamps seek time', () => {
     expect(formatRational(timelineDuration(projection))).toBe('7/1')
     expect(formatRational(clampTimelineTime(t('99'), t('7')))).toBe('7/1')

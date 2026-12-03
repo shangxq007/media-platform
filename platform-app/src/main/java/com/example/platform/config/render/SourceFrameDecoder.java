@@ -148,6 +148,10 @@ final class SourceFrameDecoder {
     }
 
     static Selection select(JsonNode probe, int streamIndex, Fraction sample) throws IOException {
+        return select(probe, streamIndex, sample, false);
+    }
+
+    static Selection select(JsonNode probe, int streamIndex, Fraction sample, boolean exclusive) throws IOException {
         Clock clock = clock(probe, streamIndex);
         // Translate the zero-based source time against the earliest exact A/V
         // start, not the rounded format.start_time or the selected track alone.
@@ -161,7 +165,8 @@ final class SourceFrameDecoder {
                     || previous != null && pts.longValue() < previous) {
                 throw new IOException("Decoded presentation order unavailable");
             }
-            if (clock.presentation(pts.longValue()).compareTo(instant) > 0) break;
+            int order = clock.presentation(pts.longValue()).compareTo(instant);
+            if (order > 0 || exclusive && order == 0) break;
             previous = pts.longValue();
             chosen = index;
         }
@@ -172,7 +177,8 @@ final class SourceFrameDecoder {
             // do not hold end-of-stream pixels past that exclusive boundary.
             var last = frames.path(chosen);
             long duration = last.path("duration").asLong(last.path("pkt_duration").asLong(0));
-            if (duration <= 0 || instant.compareTo(pts.add(clock.presentation(duration))) >= 0) {
+            int order = instant.compareTo(pts.add(clock.presentation(duration)));
+            if (duration <= 0 || order > 0 || !exclusive && order == 0) {
                 throw new IOException("No frame covers the requested sample");
             }
         }

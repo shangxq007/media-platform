@@ -28,6 +28,33 @@ function closeSubtitle(images: SubtitleBitmaps) {
 
 type PreviewStatus = 'IDLE' | 'PREPARING' | 'READY' | 'PLAYING' | 'PAUSED' | 'FAILED'
 interface AudioClip { clip: ProjectedClip; buffer: AudioBuffer; gain: number; mute: boolean; pan: number }
+
+function pictureSeek(clip: ProjectedClip, time: Rational) {
+  // Bridge to Chrome's media seek clock after calculating the exact source cursor.
+  const seconds = toSeconds(sourceTimeAt(clip, time))
+  return Math.max(0, seconds + (clip.freezePosition ? 0.000002 : clip.direction === 'REVERSE' ? -0.000002 : 0))
+}
+
+function reverseNativeTrim(context: AudioContext, buffer: AudioBuffer, clip: ProjectedClip, origin: Rational) {
+  const tick = (time: Rational) => {
+    const value = subtract(time, origin)
+    const scaled = value.numerator * BigInt(buffer.sampleRate)
+    if (scaled < 0n) throw new Error('The reverse trim starts before the recorded sound')
+    return Number((scaled + value.denominator - 1n) / value.denominator)
+  }
+  const lo = tick(clip.sourceStart)
+  const hi = tick(clip.sourceEnd)
+  if (hi > buffer.length || hi <= lo || hi - lo > 120 * buffer.sampleRate) {
+    throw new Error('Reverse audio needs complete sound and a source trim of at most 120 seconds')
+  }
+  const result = context.createBuffer(buffer.numberOfChannels, hi - lo, buffer.sampleRate)
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    const input = buffer.getChannelData(channel)
+    const output = result.getChannelData(channel)
+    for (let i = 0; i < output.length; i++) output[i] = input[hi - 1 - i]
+  }
+  return result
+}
 interface ScheduledAudio {
   source: AudioBufferSourceNode
   param: AudioParam
@@ -169,7 +196,7 @@ export interface ComparisonPreview {
 
 export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
   revisionId: string | undefined
-  portraitPreview?: { revisionId: string; canonicalTimelineJson: string; kind?: "reveal" | "rate" } | null
+  portraitPreview?: { revisionId: string; canonicalTimelineJson: string; kind?: "reveal" | "rate" | "hold" } | null
   tenantId: string | null
   projectId: string
   matchPlan?: SemanticBatch | null
@@ -550,13 +577,15 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
       const shared = media && session.sharedFrames.find(frame => frame.media === media)?.surface
       const captured = shared && sampled.has(shared)
       if (media && !captured) {
-        const offset = Math.max(0, toSeconds(sourceTimeAt(clip, time)))
+        const offset = pictureSeek(clip, time)
+        const forward = clip.direction === 'FORWARD' && !clip.freezePosition
         const rate = toSeconds(clip.rate)
-        const retimedForward = clip.direction === 'FORWARD' && rate !== 1
+        const retimedForward = forward && rate !== 1
+        if (!forward && !media.paused) media.pause()
         const liveRetime = retimedForward && session.playing && !forceSeek
         const drift = (offset - media.currentTime) / rate
-        const tolerance = forceSeek || !session.playing ? 0.001 : liveRetime ? rate * 0.24 : 0.12
-        if (Math.abs(media.currentTime - offset) > tolerance && (!liveRetime || !media.seeking)) {
+        const tolerance = !forward ? 0.0000001 : forceSeek || !session.playing ? 0.001 : liveRetime ? rate * 0.24 : 0.12
+        if (Math.abs(media.currentTime - offset) > tolerance && (forward && !liveRetime || !media.seeking)) {
           media.currentTime = offset
         }
         if (liveRetime && !media.seeking) {
@@ -566,13 +595,13 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
           const targetSpeed = rate * (1 + Math.max(-0.18, Math.min(0.18, drift * 4)))
           if (Math.abs(media.playbackRate - targetSpeed) > 0.01) media.playbackRate = targetSpeed
         }
-        if (session.playing && clip.direction === 'FORWARD' && media.paused && !media.seeking) {
+        if (session.playing && forward && media.paused && !media.seeking) {
           if (!liveRetime) media.playbackRate = rate
           void media.play().catch(error => {
             if (session.playing && error.name !== 'AbortError') fail(session, error)
           })
         }
-        if (media.seeking || media.readyState < 2) continue
+        if (media.readyState < 2 || media.seeking && forward) continue
       }
       const effect = clip.effect.enabled ? clip.effect : null
       const now = toSeconds(time)
@@ -792,7 +821,10 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
         const videoClips = videoTracks.flatMap(track => track.clips)
         // Embedded video audio participates only through an explicit canonical
         // AudioRoute. A second video track never implicitly adds its audio.
-        const routedVideoClips = videoClips.filter(clip => audioRouteFor(projection, clip.trackId, clip.clipId) !== null)
+        const routedVideoClips = videoClips.filter(clip => {
+          const route = audioRouteFor(projection, clip.trackId, clip.clipId)
+          return route !== null && !clip.freezePosition && !(clip.direction === 'REVERSE' && route.mute)
+        })
         // Embedded video audio is opt-in through an explicit canonical AudioRoute.
         // No video-track-count heuristic silently adds or drops audio.
         const independentAudio = audioTracks.flatMap(track => track.clips)
@@ -815,8 +847,8 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
         }
         for (const clip of audioClips) {
           const streams = verifiedSources.get(clip.artifactId)?.streams.filter(stream => stream.kind === 'AUDIO')
-          if (streams?.length !== 1 || clip.direction !== 'FORWARD'
-              || (independentAudio.includes(clip) && clip.rate.numerator !== clip.rate.denominator)) {
+          if (streams?.length !== 1 || (independentAudio.includes(clip) && (clip.direction !== 'FORWARD'
+              || clip.freezePosition || clip.rate.numerator !== clip.rate.denominator))) {
             throw new Error('Preview does not support the selected audio stream or mapping for ' + clip.clipId)
           }
         }
@@ -855,6 +887,7 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
           if (!url || signal.aborted) return
           // Identical pins and clocks share a playback element, but keep separate picture operations.
           const key = [clip.artifactId, clip.mediaStreamId, clip.direction, formatRational(clip.rate),
+            clip.freezePosition ? formatRational(clip.freezePosition) : '',
             formatRational(clip.start), formatRational(clip.end),
             formatRational(clip.sourceStart), formatRational(clip.sourceEnd)].join('\n')
           let ready = identicalPictures[key]
@@ -868,10 +901,10 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
             media.addEventListener('error', () => fail(session, new Error('A video source became unavailable.')), { signal })
             session.videos.set(clip.clipId, media)
             ready = loadVideo(media, url, signal).then(async () => {
-              if (clip.direction === 'FORWARD' && clip.rate.numerator !== clip.rate.denominator) {
+              if (clip.freezePosition || clip.direction === 'REVERSE' || clip.rate.numerator !== clip.rate.denominator) {
                 // Do not spend the first active frames seeking from source zero.
                 // The first decoded picture and the scheduled sound share the trim in-point.
-                await cueRetimedPicture(media, toSeconds(clip.sourceStart), signal)
+                await cueRetimedPicture(media, pictureSeek(clip, clip.start), signal)
               }
               return signal.aborted ? null : media
             })
@@ -906,12 +939,22 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
           session.output = analyser
           const buffers = new Map<string, AudioBuffer>()
           for (const clip of audioClips) {
-            let buffer = buffers['get'](clip.artifactId)
+            const reverse = clip.direction === 'REVERSE'
+            const facts = verifiedSources.get(clip.artifactId)?.streams.find(s => s.kind === 'AUDIO')
+            const nativeRate = facts?.nativeSampleRate
+            const origin = parseRational(facts?.playbackStart)
+            const key = [clip.artifactId, reverse ? nativeRate : 'output'].join(':')
+            let buffer = buffers.get(key)
             if (!buffer) {
-              buffer = await context.decodeAudioData(await blobs['get'](clip.artifactId)!.arrayBuffer())
+              if (reverse && (!nativeRate || !origin || nativeRate < 8000 || nativeRate > 96000)) {
+                throw new Error('Reverse sound needs a verified native audio clock from 8 to 96 kHz. Reimport this source or mute it.')
+              }
+              const decoder = reverse ? new OfflineAudioContext(2, 1, nativeRate!) : context
+              buffer = await decoder.decodeAudioData(await blobs.get(clip.artifactId)!.arrayBuffer())
               if (signal.aborted) return
-              buffers.set(clip.artifactId, buffer)
+              buffers.set(key, buffer)
             }
+            if (reverse) buffer = reverseNativeTrim(context, buffer, clip, origin!)
             const route = audioRouteFor(projection, clip.trackId, clip.clipId)
             session.audioClips.push({ clip, buffer,
               gain: route?.gain ?? 1, mute: route?.mute ?? false, pan: route?.pan ?? 0 })
@@ -989,7 +1032,8 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
         right.connect(merger, 0, 1)
         merger.connect(session.mixer)
         // Web Audio takes offset and duration in source-buffer seconds, not timeline seconds.
-        source.start(session.origin + start, toSeconds(clip.sourceStart) + (start - clipStart) * speed, duration * speed)
+        const inPoint = clip.direction === 'REVERSE' ? 0 : toSeconds(clip.sourceStart)
+        source.start(session.origin + start, inPoint + (start - clipStart) * speed, duration * speed)
         session.scheduled.push(scheduled)
       }
     }

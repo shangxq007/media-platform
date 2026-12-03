@@ -824,7 +824,9 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                                         ? clip.getTrimEnd().add(transition.duration()) : clip.getTrimEnd()));
                 boolean routedEmbeddedAudio = checkEmbeddedAudio && track.type() == com.example.platform.timeline.canonical.TrackType.VIDEO
                         && candidate.getAudioMix().routes().stream().anyMatch(route -> route.input().trackId().equals(trackId)
-                                && route.input().clipId().equals(id.value()));
+                                && route.input().clipId().equals(id.value())
+                                && !(clip.getTemporalMapping() instanceof com.example.platform.timeline.semantics.temporal.FreezeTemporalMapping)
+                                && !(route.mute().muted() && reversePicture(clip)));
                 var validation = routedEmbeddedAudio
                         ? sourceValidator.validateRoutedVideo(binding, target.tenantId(), target.projectId())
                         : sourceValidator.validate(binding, target.tenantId(), target.projectId(), track.type());
@@ -895,18 +897,26 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                     .filter(input -> input.trackId().equals(track.trackId())).toList();
             if (inputs.isEmpty()) continue;
             if (base == null) base = resolveBase(batch.target(), batch.baseRevisionId(), batch.baseContentHash());
-            var previousInputs = base.getAudioMix().routes().stream().map(route -> route.input())
-                    .collect(java.util.stream.Collectors.toSet());
+            var previousRoutes = base.getAudioMix().routes().stream()
+                    .collect(java.util.stream.Collectors.toMap(route -> route.input(), route -> route));
             var previousClips = base.getTracks().stream().filter(t -> t.trackId().equals(track.trackId()))
                     .flatMap(t -> t.clips().stream())
                     .collect(java.util.stream.Collectors.toMap(TimelineClip::getClipId, clip -> clip));
             var changed = track.clips().stream().filter(clip -> inputs.stream().anyMatch(input ->
-                    input.clipId().equals(clip.getClipId().value()) && (!previousInputs.contains(input)
-                            || !sameSourceWindow(previousClips.get(clip.getClipId()), clip))))
+                    input.clipId().equals(clip.getClipId().value()) && (!previousRoutes.containsKey(input)
+                            || previousRoutes.get(input).mute().muted() && candidate.getAudioMix().routes().stream()
+                                    .anyMatch(route -> route.input().equals(input) && !route.mute().muted())
+                            || !sameSourceWindow(previousClips.get(clip.getClipId()), clip)
+                            || reversePicture(clip) && !reversePicture(previousClips.get(clip.getClipId())))))
                     .map(TimelineClip::getClipId).toList();
             if (!changed.isEmpty()) validateMediaRanges(batch, candidate, track.trackId(), changed,
                     "Embedded audio coverage", true);
         }
+    }
+
+    private static boolean reversePicture(TimelineClip clip) {
+        return clip != null && clip.getTemporalMapping() instanceof ConstantRateTemporalMapping rate
+                && rate.direction() == PlaybackDirection.REVERSE;
     }
 
     private static boolean sameSourceWindow(TimelineClip previous, TimelineClip current) {

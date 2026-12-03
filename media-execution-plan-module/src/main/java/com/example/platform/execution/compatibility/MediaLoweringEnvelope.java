@@ -97,8 +97,11 @@ public enum MediaLoweringEnvelope {
         return unit.typedInputs().size() == 1 && hasCapability(unit, capability);
     }
 
-    private static boolean decode(PhysicalPlanUnit unit, String capability) {
-        return single(unit, capability) && (unit.temporalWindow() == null || !unit.temporalWindow().isFreezePoint());
+    private boolean decode(PhysicalPlanUnit unit, String capability) {
+        var window = unit.temporalWindow();
+        return single(unit, capability) && (window == null
+                || (this == TIMED_TRACKS_H264_V1 || !window.mappedPresentation())
+                && (!window.isFreezePoint() || window.holdDuration().isPresent() && capability.equals("video.decode")));
     }
 
     private static boolean frameExtraction(PhysicalPlanUnit unit) {

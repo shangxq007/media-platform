@@ -76,6 +76,38 @@ public class ShotRepresentativeFrames {
         });
     }
 
+    public record HeldPresentation(com.example.platform.shared.time.MediaTime position, String nativePts,
+                                   String timeBase, byte[] png) {}
+
+    /** Resolve the exact frame independently of browser seek precision. */
+    public HeldPresentation presentationForHold(String tenant, Pin pin, String timelineTime) {
+        var source = resolve(tenant, pin);
+        if (source.clip().getTemporalMapping() instanceof
+                com.example.platform.timeline.semantics.temporal.FreezeTemporalMapping held) {
+            var position = held.sourcePosition();
+            var frame = read(tenant, pin.projectId(), pin.revisionId(), pin.contentHash(), pin.trackId(), pin.clipId(), position);
+            return new HeldPresentation(position, frame.evidence().nativePts(), frame.evidence().timeBase(), frame.png());
+        }
+        return inspect(tenant, pin, (resolved, bytes) -> SourceFrameDecoder.fromBytes(bytes, path -> {
+            var at = com.example.platform.shared.time.MediaTime.parse(timelineTime);
+            var clip = resolved.clip();
+            if (!at.isGreaterThan(clip.getStartTime()) || !at.isLessThan(clip.getEndTime())
+                    || !(clip.getTemporalMapping() instanceof
+                    com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping rate)) {
+                throw new IllegalArgumentException("Select an interior point on a timed video placement");
+            }
+            boolean reverse = rate.direction() == com.example.platform.timeline.semantics.temporal.PlaybackDirection.REVERSE;
+            var requested = rate.sourceCursor(clip.getTrimStart(), clip.getTrimEnd(), at.subtract(clip.getStartTime()));
+            var observation = SourceFrameDecoder.observations(path, resolved.streamIndex());
+            var position = com.example.platform.config.media.SourcePlaybackClock.Fraction.of(requested);
+            var frame = SourceFrameDecoder.select(observation, resolved.streamIndex(), position, reverse);
+            var clock = SourceFrameDecoder.clock(observation, resolved.streamIndex());
+            var normalized = clock.presentation(frame.pts()).subtract(clock.origin()).mediaTime();
+            return new HeldPresentation(normalized, Long.toString(frame.pts()), frame.timeBase(),
+                    SourceFrameDecoder.png(path, resolved.streamIndex(), frame));
+        }));
+    }
+
     <T> T inspect(String tenant, Pin pin, Inspection<T> inspection) {
         var source = resolve(tenant, pin);
         if (!decodes.tryAcquire()) throw new Unavailable(Failure.BUSY);

@@ -168,8 +168,25 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
         boolean hasTransform = clips.stream().anyMatch(clip -> !clip.transform().equals(
                 com.example.platform.timeline.semantics.effect.VideoTransform.IDENTITY));
         boolean animated = clips.stream().anyMatch(clip -> revision.opacity(clip.clipId()).isPresent() || revision.position(clip.clipId()).isPresent() || revision.scale(clip.clipId()).isPresent());
-        boolean retimedPicture = clips.stream().anyMatch(clip -> forwardRetime(clip)
+        boolean retimedPicture = clips.stream().anyMatch(clip -> mappedPicture(clip)
                 && revision.track(clip.trackId()).type() == com.example.platform.timeline.canonical.TrackType.VIDEO);
+        for (var clip : clips) {
+            var start = maxMediaTime(clip.timelineRange().start(), request.extent().start());
+            var end = minMediaTime(clip.timelineRange().end(), request.extent().end());
+            if (start.isLessThan(end)) {
+                var duration = end.subtract(start);
+                boolean reverse = clip.temporalMapping() instanceof ConstantRateTemporalMapping m
+                        && m.direction() == PlaybackDirection.REVERSE;
+                boolean held = clip.temporalMapping() instanceof FreezeTemporalMapping;
+                if (reverse && duration.isGreaterThan(MediaTime.ofRational(30, 1))
+                        || held && duration.isGreaterThan(MediaTime.ofRational(60, 1))) {
+                    diagnostics.add(RenderPlanningDiagnostic.diagnostic(RenderPlanningDiagnosticCode.PLANNING_UNSUPPORTED,
+                            RenderDiagnosticSeverity.ERROR, "Export a shorter range of clip " + clip.clipId()
+                                    + (reverse ? "; reverse windows support up to 30 seconds" : "; held windows support up to 60 seconds")));
+                    return new RenderMaterializationResult(nodes, edges, diagnostics);
+                }
+            }
+        }
         boolean timedTracks = retimedPicture || revision.textElements().stream().anyMatch(text -> text.subtitleCue() != null) || animated || hasAudioTracks || hasAudioRoutes || hasTransform || hasBasicEffects || !dissolvesByIncoming.isEmpty()
                 || clips.stream().map(MediaClip::trackId).distinct().count() > 1;
         boolean partialCoverage = clips.size() == 1 && request.extent() != null
@@ -188,16 +205,22 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
         if (multiClip) {
             boolean unsupported = false;
             for (MediaClip clip : clips) {
-                unsupported |= !(clip.temporalMapping() instanceof ConstantRateTemporalMapping mapping
-                        && mapping.direction() == PlaybackDirection.FORWARD
-                        && (mapping.rate().numerator() == mapping.rate().denominator()
-                        || revision.track(clip.trackId()).type() == com.example.platform.timeline.canonical.TrackType.VIDEO));
+                boolean picture = revision.track(clip.trackId()).type() == com.example.platform.timeline.canonical.TrackType.VIDEO;
+                if (picture) {
+                    boolean nonForward = clip.temporalMapping() instanceof FreezeTemporalMapping
+                            || clip.temporalMapping() instanceof ConstantRateTemporalMapping m && m.direction() == PlaybackDirection.REVERSE;
+                    unsupported |= nonForward && (dissolvesByIncoming.containsKey(clip.clipId())
+                            || outgoingWipes.containsKey(clip.clipId()));
+                } else {
+                    unsupported |= !(clip.temporalMapping() instanceof ConstantRateTemporalMapping m
+                            && m.direction() == PlaybackDirection.FORWARD && m.rate().numerator() == m.rate().denominator());
+                }
             }
             if (unsupported) {
                 diagnostics.add(RenderPlanningDiagnostic.diagnostic(
                         RenderPlanningDiagnosticCode.PLANNING_UNSUPPORTED,
                         RenderDiagnosticSeverity.ERROR,
-                        "Composition requires forward picture and unit-rate independent audio"));
+                        "Use forward unit-rate independent audio and remove the transition attached to a reversed or held clip"));
                 return new RenderMaterializationResult(nodes, edges, diagnostics);
             }
         }
@@ -263,7 +286,9 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
             // Explicit embedded-audio route on a video clip: decode the same source
             // artifact through a distinct audio-decode unit so the composite has a
             // unique audio input identity. No implicit per-video-track mixing exists.
-            if (!audio && routeFor(audioMix, clip.trackId(), clip.clipId()) != null) {
+            var embeddedRoute = routeFor(audioMix, clip.trackId(), clip.clipId());
+            if (!audio && embeddedRoute != null && !(clip.temporalMapping() instanceof FreezeTemporalMapping)
+                    && !(decodeWindow.direction() == PlaybackDirection.REVERSE && embeddedRoute.mute().muted())) {
                 RenderComponentPath embeddedPath = new RenderComponentPath(
                         RenderComponentKind.CLIP, List.of(clip.trackId(), clip.clipId(), "embedded-audio"));
                 List<RenderArtifactReference> embeddedArtifacts = new ArrayList<>();
@@ -278,10 +303,11 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                 RenderNodeId embeddedId = RenderNodeId.of(
                         new RenderNodeKind.Decode(), embeddedPath, "audio-decode", embeddedFp);
                 // Bound native resampling by the clip, not by an interior export range.
-                RenderSampleWindow embeddedWindow = decodeWindow.retimed()
+                RenderSampleWindow embeddedWindow = decodeWindow.retimed() || decodeWindow.direction() == PlaybackDirection.REVERSE
                         ? new RenderSampleWindow(decodeWindow.start(), decodeWindow.end(), decodeWindow.frameRate(),
                                 decodeWindow.sourceRate(), Optional.of(new RenderSampleWindow.AudioTrim(
-                                        clip.sourceRange().start(), clip.sourceRange().end())))
+                                        clip.sourceRange().start(), clip.sourceRange().end())),
+                                decodeWindow.direction(), Optional.empty())
                         : decodeWindow;
                 RenderExecutionCoverage embeddedCoverage = new RenderExecutionCoverage(
                         clip.timelineRange().start(), clip.timelineRange().end(),
@@ -603,10 +629,11 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
         return result;
     }
 
-    private static boolean forwardRetime(MediaClip clip) {
-        return clip.temporalMapping() instanceof ConstantRateTemporalMapping mapping
-                && mapping.direction() == PlaybackDirection.FORWARD
-                && mapping.rate().numerator() != mapping.rate().denominator();
+    private static boolean mappedPicture(MediaClip clip) {
+        return clip.temporalMapping() instanceof FreezeTemporalMapping
+                || clip.temporalMapping() instanceof ConstantRateTemporalMapping mapping
+                && (mapping.direction() == PlaybackDirection.REVERSE
+                || mapping.rate().numerator() != mapping.rate().denominator());
     }
 
     private static boolean hasExactEditorialFrameGrid(List<MediaClip> clips, RenderExtent extent,
@@ -650,7 +677,10 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
 
         if (mapping instanceof FreezeTemporalMapping freeze) {
             MediaTime pos = freeze.sourcePosition();
-            return new RenderSampleWindow(pos, pos, frameRate);
+            var start = maxMediaTime(clip.timelineRange().start(), request.extent().start());
+            var end = minMediaTime(clip.timelineRange().end(), request.extent().end());
+            return new RenderSampleWindow(pos, pos, frameRate, new MediaClip.Rational(1, 1), Optional.empty(),
+                    PlaybackDirection.FORWARD, Optional.of(end.subtract(start)));
         }
 
         if (mapping instanceof ConstantRateTemporalMapping constantRate) {
@@ -659,19 +689,20 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
             MediaTime overlapEnd = minMediaTime(clip.timelineRange().end(), request.extent().end());
             if (overlapStart.isGreaterThanOrEqualTo(overlapEnd)) {
                 // no overlap: degenerate window at the boundary
-                MediaTime mapped = mapTimelineToSource(constantRate, clip, overlapStart);
+                MediaTime mapped = clip.timelineToSourceTime(overlapStart);
                 return new RenderSampleWindow(mapped, mapped, frameRate);
             }
-            MediaTime srcStart = mapTimelineToSource(constantRate, clip, overlapStart);
-            MediaTime srcEnd = mapTimelineToSource(constantRate, clip, overlapEnd);
+            MediaTime srcStart = clip.timelineToSourceTime(overlapStart);
+            MediaTime srcEnd = clip.timelineToSourceTime(overlapEnd);
             // direction does not change window magnitude (C11): order by value
             MediaTime winStart = minMediaTime(srcStart, srcEnd);
             MediaTime winEnd = maxMediaTime(srcStart, srcEnd);
             // clip to source range authority
             winStart = maxMediaTime(winStart, sourceRange.start());
             winEnd = minMediaTime(winEnd, sourceRange.end());
-            if (forwardRetime(clip) && winStart.isLessThan(winEnd)) {
-                return new RenderSampleWindow(winStart, winEnd, frameRate, constantRate.rate());
+            if (mappedPicture(clip) && winStart.isLessThan(winEnd)) {
+                return new RenderSampleWindow(winStart, winEnd, frameRate, constantRate.rate(), Optional.empty(),
+                        constantRate.direction(), Optional.empty());
             }
             return new RenderSampleWindow(winStart, winEnd, frameRate);
         }
@@ -689,20 +720,6 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                         + ": " + mapping.getClass().getSimpleName()));
         // Degenerate zero-length window (fail-closed; planner will surface the ERROR diagnostic)
         return new RenderSampleWindow(sourceRange.start(), sourceRange.start(), frameRate);
-    }
-
-    /**
-     * Maps a timeline position to source position via a constant-rate mapping
-     * (C10/C11). Consumes TemporalMapping semantics without redefining them.
-     */
-    private MediaTime mapTimelineToSource(ConstantRateTemporalMapping mapping, MediaClip clip, MediaTime timelineTime) {
-        MediaTime offset = timelineTime.subtract(clip.timelineRange().start());
-        MediaClip.Rational rate = mapping.rate();
-        MediaTime sourceOffset = offset.multiplyRational(rate.numerator(), rate.denominator());
-        if (mapping.direction() == com.example.platform.timeline.semantics.temporal.PlaybackDirection.REVERSE) {
-            return clip.sourceRange().end().subtract(sourceOffset);
-        }
-        return clip.sourceRange().start().add(sourceOffset);
     }
 
     /**

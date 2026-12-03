@@ -165,12 +165,13 @@ public class RevisionRenderPlanningAndBindingService {
                 planning.renderRequest(),
                 planning.sourceResolution(),
                 planning.capabilityContext());
-        var rasterRejection = renderPlanningResult.diagnostics().stream()
+        var semanticRejection = renderPlanningResult.diagnostics().stream()
                 .filter(diagnostic -> diagnostic.code() == RenderPlanningDiagnosticCode.OUTPUT_RASTER_ASPECT_MISMATCH
-                        || diagnostic.code() == RenderPlanningDiagnosticCode.OUTPUT_RASTER_ASPECT_UNSUPPORTED)
+                        || diagnostic.code() == RenderPlanningDiagnosticCode.OUTPUT_RASTER_ASPECT_UNSUPPORTED
+                        || diagnostic.code() == RenderPlanningDiagnosticCode.PLANNING_UNSUPPORTED)
                 .findFirst();
-        if (rasterRejection.isPresent()) {
-            throw new SemanticRejection(rasterRejection.get().code().name(), rasterRejection.get().message());
+        if (semanticRejection.isPresent()) {
+            throw new SemanticRejection(semanticRejection.get().code().name(), semanticRejection.get().message());
         }
 
         // #21 provider-neutral execution planning.

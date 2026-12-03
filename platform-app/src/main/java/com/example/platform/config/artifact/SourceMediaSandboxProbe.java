@@ -83,7 +83,9 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                 streams.add(new ArtifactSourceFacts.Stream(stream.id().value(),
                         stream.kind() == StreamKind.VIDEO ? ArtifactSourceFacts.Kind.VIDEO : ArtifactSourceFacts.Kind.AUDIO,
                         streamDuration, stream.kind() == StreamKind.VIDEO
-                                ? SourceDisplayAspect.fromProbe(raw).orElse(null) : null, false, span, decoded));
+                                ? SourceDisplayAspect.fromProbe(raw).orElse(null) : null, false, span, decoded,
+                        stream.kind() == StreamKind.AUDIO && raw.path("sample_rate").asInt(0) > 0
+                                ? raw.path("sample_rate").asInt() : null));
             }
             int video = 0;
             int audio = 0;

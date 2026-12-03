@@ -10,6 +10,7 @@ import com.example.platform.execution.domain.provider.ProviderBindingPin;
 import com.example.platform.execution.taskgraph.ExecutableTaskId;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.render.domain.renderplan.RenderSampleWindow.AudioTrim;
+import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
 import com.example.platform.workerfabric.domain.providernative.ProviderNativeExecutionPlan;
 import java.util.Objects;
 import java.util.Optional;
@@ -190,7 +191,18 @@ public record BmfCpuTranscodePlan(
     public record SourceWindow(MediaTime start, MediaTime duration,
                                Optional<com.example.platform.shared.time.FrameRate> pictureRate,
                                long speedNumerator, long speedDenominator,
-                               Optional<AudioTrim> audioTrim) {
+                               Optional<AudioTrim> audioTrim,
+                               PlaybackDirection direction, Optional<MediaTime> holdDuration) {
+        public SourceWindow(MediaTime start, MediaTime duration,
+                            Optional<com.example.platform.shared.time.FrameRate> pictureRate,
+                            long speedNumerator, long speedDenominator, Optional<AudioTrim> audioTrim) {
+            this(start, duration, pictureRate, speedNumerator, speedDenominator, audioTrim,
+                    PlaybackDirection.FORWARD, Optional.empty());
+        }
+
+        public boolean reversed() {
+            return direction == PlaybackDirection.REVERSE;
+        }
         public SourceWindow(MediaTime start, MediaTime duration,
                             Optional<com.example.platform.shared.time.FrameRate> pictureRate,
                             long speedNumerator, long speedDenominator) {
@@ -207,21 +219,28 @@ public record BmfCpuTranscodePlan(
             return speedNumerator != speedDenominator;
         }
         public MediaTime outputDuration() {
-            return duration.multiplyRational(speedDenominator, speedNumerator);
+            return holdDuration.orElseGet(() -> duration.multiplyRational(speedDenominator, speedNumerator));
         }
         public SourceWindow {
             Objects.requireNonNull(start, "start");
             Objects.requireNonNull(duration, "duration");
             Objects.requireNonNull(pictureRate, "pictureRate");
             Objects.requireNonNull(audioTrim, "audioTrim");
-            if (audioTrim.isPresent() && (pictureRate.isPresent() || speedNumerator == speedDenominator
+            Objects.requireNonNull(direction, "direction");
+            Objects.requireNonNull(holdDuration, "holdDuration");
+            if (audioTrim.isPresent() && (pictureRate.isPresent() || direction != PlaybackDirection.REVERSE && speedNumerator == speedDenominator
                     || !audioTrim.orElseThrow().covers(start, start.add(duration)))) {
                 throw new IllegalArgumentException("retimed audio requires authored trim bounds covering the window");
             }
             if (speedNumerator <= 0 || speedDenominator <= 0) {
                 throw new IllegalArgumentException("source speed must be positive");
             }
-            if (duration.ticks() <= 0) {
+            if (holdDuration.isPresent()) {
+                if (duration.ticks() != 0 || holdDuration.orElseThrow().ticks() <= 0 || pictureRate.isEmpty()
+                        || direction != PlaybackDirection.FORWARD || speedNumerator != speedDenominator) {
+                    throw new IllegalArgumentException("held picture needs a source point and positive output duration");
+                }
+            } else if (duration.ticks() <= 0) {
                 throw new IllegalArgumentException("source window duration must be positive");
             }
         }
@@ -263,7 +282,7 @@ public record BmfCpuTranscodePlan(
         if (sourceWindow.isPresent() && operation != BmfOperation.DECODE && operation != BmfOperation.AUDIO_DECODE) {
             throw new IllegalArgumentException("only a decode unit may carry a source window");
         }
-        if (operation == BmfOperation.AUDIO_DECODE && sourceWindow.filter(SourceWindow::retimed)
+        if (operation == BmfOperation.AUDIO_DECODE && sourceWindow.filter(window -> window.retimed() || window.reversed())
                 .filter(window -> window.audioTrim().isEmpty()).isPresent()) {
             throw new IllegalArgumentException("a retimed audio unit needs the authored trim bounds");
         }

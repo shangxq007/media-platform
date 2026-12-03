@@ -194,7 +194,11 @@ public record ArtifactSourceFacts(MediaTime duration, List<Stream> streams, Stre
     private static MediaTime max(MediaTime a, MediaTime b) { return a.compareTo(b) >= 0 ? a : b; }
 
     public record Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio, boolean stillImage,
-                         PlaybackInterval playbackInterval, DecodedCoverage decodedCoverage) {
+                         PlaybackInterval playbackInterval, DecodedCoverage decodedCoverage, Integer nativeSampleRate) {
+        public Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio, boolean stillImage,
+                      PlaybackInterval playbackInterval, DecodedCoverage decodedCoverage) {
+            this(streamId, kind, duration, displayAspectRatio, stillImage, playbackInterval, decodedCoverage, null);
+        }
         public Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio, boolean stillImage,
                       PlaybackInterval playbackInterval) {
             this(streamId, kind, duration, displayAspectRatio, stillImage, playbackInterval, null);
@@ -216,6 +220,9 @@ public record ArtifactSourceFacts(MediaTime duration, List<Stream> streams, Stre
             Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(duration, "duration");
             if (!duration.isGreaterThan(MediaTime.ZERO)) throw new IllegalArgumentException("positive stream duration required");
+            if (nativeSampleRate != null && (kind != Kind.AUDIO || nativeSampleRate < 1 || nativeSampleRate > 768000)) {
+                throw new IllegalArgumentException("Invalid native audio sample rate");
+            }
             if (stillImage && (kind != Kind.VIDEO || displayAspectRatio == null)) {
                 throw new IllegalArgumentException("A still-image projection requires a verified display aspect");
             }

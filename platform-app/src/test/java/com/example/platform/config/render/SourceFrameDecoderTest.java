@@ -52,6 +52,15 @@ class SourceFrameDecoderTest {
     }
 
     @Test
+    void reverseUsesStrictPredecessorWithNonzeroOrigin() throws Exception {
+        var probe = probe(480, "{\"pts\":480},{\"pts\":484},{\"pts\":488,\"duration\":4}");
+        assertEquals(480, SourceFrameDecoder.select(probe, 2, Fraction.of(4, 96), true).pts());
+        assertEquals(484, SourceFrameDecoder.select(probe, 2, Fraction.of(5, 96), true).pts());
+        assertEquals(488, SourceFrameDecoder.select(probe, 2, Fraction.of(12, 96), true).pts());
+        assertThrows(IOException.class, () -> SourceFrameDecoder.select(probe, 2, Fraction.of(0, 96), true));
+    }
+
+    @Test
     void leadingAudioEstablishesTheSharedClockAcrossDifferentTimeBases() throws Exception {
         var probe = json.readTree("""
             {"streams":[

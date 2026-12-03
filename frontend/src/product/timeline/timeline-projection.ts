@@ -22,7 +22,7 @@ export interface SharedTransitionCut {
   time: Rational
 }
 
-const unitForward = (clip: ProjectedClip) => clip.direction === 'FORWARD'
+const unitForward = (clip: ProjectedClip) => clip.direction === 'FORWARD' && !clip.freezePosition
   && clip.rate.numerator === clip.rate.denominator
 
 /** Adjacent pairs at exact shared boundaries in the accepted projection. */
@@ -259,6 +259,7 @@ export interface ProjectedClip {
   readonly sourceEnd: Rational
   readonly rate: Rational
   readonly direction: 'FORWARD' | 'REVERSE'
+  readonly freezePosition?: Rational
   readonly transform: ProjectedVideoTransform
   readonly effect: ProjectedVideoEffect
 }
@@ -305,10 +306,14 @@ function projectClip(value: unknown, trackId: string): ProjectedClip {
   const sourceEnd = exactTime(clip.trimEnd, 'source end')
   if (compare(start, end) >= 0 || compare(sourceStart, sourceEnd) >= 0) throw new Error('Invalid clip range')
   const mapping = object(clip.temporalMapping, 'Timeline temporal mapping')
-  if (mapping.kind !== 'CONSTANT_RATE' || (mapping.direction !== 'FORWARD' && mapping.direction !== 'REVERSE')) {
+  const freezePosition = mapping.kind === 'FREEZE' ? exactTime(mapping.sourcePosition, 'held source frame') : undefined
+  if (freezePosition && (compare(freezePosition, sourceStart) < 0 || compare(freezePosition, sourceEnd) >= 0)) {
+    throw new Error('Held source frame must be inside the trim')
+  }
+  if (!freezePosition && (mapping.kind !== 'CONSTANT_RATE' || (mapping.direction !== 'FORWARD' && mapping.direction !== 'REVERSE'))) {
     throw new Error('Unsupported Timeline temporal mapping')
   }
-  const rate = object(mapping.rate, 'Timeline playback rate')
+  const rate = freezePosition ? { numerator: 1, denominator: 1 } : object(mapping.rate, 'Timeline playback rate')
   const numerator = projectedNumber(rate.numerator, 'playback rate numerator', 1, Number.MAX_SAFE_INTEGER)
   const denominator = projectedNumber(rate.denominator, 'playback rate denominator', 1, Number.MAX_SAFE_INTEGER)
   if (!Number.isSafeInteger(numerator) || !Number.isSafeInteger(denominator)) throw new Error('Inexact Timeline rate')
@@ -320,7 +325,8 @@ function projectClip(value: unknown, trackId: string): ProjectedClip {
     artifactId: text(clip.artifactId, 'clip artifact'), contentDigest,
     mediaStreamId: text(clip.mediaStreamId, 'clip media stream'),
     rate: { numerator: BigInt(numerator), denominator: BigInt(denominator) },
-    direction: mapping.direction, mask, transform: projectTransform(clip.transform), effect: projectEffect(clip.effects),
+    direction: mapping.direction === 'REVERSE' ? 'REVERSE' : 'FORWARD',
+    ...(freezePosition ? { freezePosition } : {}), mask, transform: projectTransform(clip.transform), effect: projectEffect(clip.effects),
   }
 }
 

@@ -111,6 +111,7 @@ export function activeClipAt(projection: TimelineProjection, timelineTime: Ratio
  * FORWARD trimStart + offset*rate; REVERSE trimEnd - offset*rate.
  */
 export function sourceTimeAt(clip: ProjectedClip, timelineTime: Rational): Rational {
+  if (clip.freezePosition) return clip.freezePosition
   const offset = subtract(timelineTime, clip.start)
   const delta = multiply(offset, clip.rate)
   return clip.direction === 'REVERSE' ? subtract(clip.sourceEnd, delta) : add(clip.sourceStart, delta)

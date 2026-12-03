@@ -151,7 +151,8 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
                 }
             }
         } else if (BmfCpuRuntimeAdapter.GRAPH_PROGRAM.equals(program)) {
-            if ((arguments.size() != 9 && arguments.size() != 11
+            boolean mapped = arguments.size() > 9 && (arguments.get(9).equals("reverse") || arguments.get(9).equals("hold"));
+            if ((!mapped && arguments.size() != 9 && arguments.size() != 11
                     && arguments.size() != 12 && arguments.size() != 14)
                     || !arguments.get(4).equals(ProviderNativeOutputFiles.RENDER_OUTPUT)
                     || !isKnownOperation(arguments.get(5))
@@ -163,7 +164,12 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             operation = arguments.get(5);
             start = arguments.get(6);
             duration = arguments.get(7);
-            if (arguments.size() == 11) {
+            if (mapped) {
+                singleTiming = List.copyOf(arguments.subList(9, arguments.size()));
+                if (!validMappedTiming(operation, singleTiming)) {
+                    return rejected("BMF mapped decode requires an exact bounded reverse or hold window");
+                }
+            } else if (arguments.size() == 11) {
                 String timingRate = arguments.get(9);
                 String outputDuration = arguments.get(10);
                 if (operation.equals("decode")) {
@@ -669,6 +675,40 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
         if (token.length() > 24 || !token.matches("[0-9]+(?:\\.[0-9]+)?(?:E-?[0-9]{1,3})?")) return false;
         BigDecimal value = new BigDecimal(token);
         return value.signum() >= 0 && value.compareTo(BigDecimal.ONE) <= 0;
+    }
+
+    private static boolean validMappedTiming(String operation, List<String> timing) {
+        boolean picture = operation.equals("decode");
+        boolean audio = operation.equals("audio-decode");
+        boolean hold = timing.getFirst().equals("hold");
+        if ((!picture && !audio) || (audio && hold)
+                || timing.size() != (picture ? hold ? 4 : 5 : 6)
+                || timing.stream().skip(1).anyMatch(token -> !token.matches("0|[0-9]{1,19}/[1-9][0-9]{0,18}"))) {
+            return false;
+        }
+        try {
+            if (picture) {
+                var fps = MediaTime.parse(timing.get(1));
+                if (fps.ticks() <= 0 || fps.isGreaterThan(MediaTime.parse("120/1"))) return false;
+                if (hold) {
+                    var duration = MediaTime.parse(timing.get(3));
+                    return duration.ticks() > 0 && !duration.isGreaterThan(MediaTime.parse("60/1"));
+                }
+            }
+            var hi = MediaTime.parse(timing.get(picture ? 2 : 1));
+            var speed = MediaTime.parse(timing.get(picture ? 3 : 2));
+            var duration = MediaTime.parse(timing.get(picture ? 4 : 3));
+            if (speed.isLessThan(MediaTime.parse("1/4")) || speed.isGreaterThan(MediaTime.parse("4/1"))
+                    || duration.ticks() <= 0 || duration.isGreaterThan(MediaTime.parse("30/1"))) return false;
+            var lo = hi.subtract(duration.multiplyRational(speed.ticks(), speed.timeScale()));
+            if (lo.isLessThan(MediaTime.ZERO)) return false;
+            if (picture) return true;
+            var trimLo = MediaTime.parse(timing.get(4));
+            var trimHi = MediaTime.parse(timing.get(5));
+            return !lo.isLessThan(trimLo) && !hi.isGreaterThan(trimHi);
+        } catch (IllegalArgumentException | ArithmeticException malformed) {
+            return false;
+        }
     }
 
     private static boolean validRetimedTiming(String operation, String duration, List<String> timing) {

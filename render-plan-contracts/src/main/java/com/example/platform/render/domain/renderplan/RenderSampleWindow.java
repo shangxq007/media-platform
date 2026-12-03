@@ -3,6 +3,7 @@ package com.example.platform.render.domain.renderplan;
 import com.example.platform.shared.time.FrameRate;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.semantics.clip.MediaClip;
+import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -19,7 +20,17 @@ import java.util.Optional;
  */
 public record RenderSampleWindow(MediaTime start, MediaTime end, FrameRate frameRate,
                                  MediaClip.Rational sourceRate,
-                                 Optional<AudioTrim> audioTrim) {
+                                 Optional<AudioTrim> audioTrim,
+                                 PlaybackDirection direction, Optional<MediaTime> holdDuration) {
+
+    public RenderSampleWindow(MediaTime start, MediaTime end, FrameRate frameRate, MediaClip.Rational sourceRate,
+                              Optional<AudioTrim> audioTrim) {
+        this(start, end, frameRate, sourceRate, audioTrim, PlaybackDirection.FORWARD, Optional.empty());
+    }
+
+    public boolean mappedPresentation() {
+        return direction == PlaybackDirection.REVERSE || holdDuration.isPresent();
+    }
 
     public RenderSampleWindow(MediaTime start, MediaTime end, FrameRate frameRate, MediaClip.Rational sourceRate) {
         this(start, end, frameRate, sourceRate, Optional.empty());
@@ -39,11 +50,17 @@ public record RenderSampleWindow(MediaTime start, MediaTime end, FrameRate frame
         Objects.requireNonNull(frameRate, "frameRate");
         Objects.requireNonNull(sourceRate, "sourceRate");
         Objects.requireNonNull(audioTrim, "audioTrim");
-        if (audioTrim.isPresent() && (sourceRate.numerator() == sourceRate.denominator()
+        Objects.requireNonNull(direction, "direction");
+        Objects.requireNonNull(holdDuration, "holdDuration");
+        if (holdDuration.isPresent() && (!start.isEqualTo(end) || holdDuration.orElseThrow().ticks() <= 0
+                || direction != PlaybackDirection.FORWARD || audioTrim.isPresent())) {
+            throw new IllegalArgumentException("a hold needs a single source position and positive output duration");
+        }
+        if (audioTrim.isPresent() && (direction == PlaybackDirection.FORWARD && sourceRate.numerator() == sourceRate.denominator()
                 || !audioTrim.orElseThrow().covers(start, end))) {
             throw new IllegalArgumentException("authored audio trim must cover the retimed source window");
         }
-        if (start.isEqualTo(end) && sourceRate.numerator() != sourceRate.denominator()) {
+        if (start.isEqualTo(end) && (direction == PlaybackDirection.REVERSE || sourceRate.numerator() != sourceRate.denominator())) {
             throw new IllegalArgumentException("a point window cannot be retimed");
         }
         if (start.isGreaterThan(end)) {

@@ -792,7 +792,7 @@ public final class PhysicalExecutionPlanCanonicalCodec {
     }
 
     private static String window(RenderSampleWindow window) {
-        if (!window.retimed()) {
+        if (!window.retimed() && !window.mappedPresentation()) {
             return time("RenderSampleWindow", window.start(), window.end(), window.frameRate());
         }
         var writer = new CanonicalWriter().tag("RenderSampleWindow")
@@ -801,6 +801,10 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                 .exactLong(exact(window.frameRate().numerator())).exactLong(window.frameRate().denominator())
                 .exactLong(window.sourceRate().numerator())
                 .exactLong(window.sourceRate().denominator());
+        if (window.mappedPresentation()) {
+            writer.field("direction", window.direction().name());
+            window.holdDuration().ifPresent(hold -> writer.field("hold", hold.ticks() + "/" + hold.timeScale()));
+        }
         window.audioTrim().ifPresent(trim -> writer.exactLong(trim.start().ticks()).exactLong(trim.start().timeScale())
                 .exactLong(trim.end().ticks()).exactLong(trim.end().timeScale()));
         return writer.build();
@@ -813,8 +817,13 @@ public final class PhysicalExecutionPlanCanonicalCodec {
         FrameRate rate = frameRate(reader);
         if (!reader.hasRemaining()) return new RenderSampleWindow(start, end, rate);
         var speed = new com.example.platform.timeline.semantics.clip.MediaClip.Rational(reader.exactLong(), reader.exactLong());
+        var direction = reader.optionalField("direction")
+                .map(com.example.platform.timeline.semantics.temporal.PlaybackDirection::valueOf)
+                .orElse(com.example.platform.timeline.semantics.temporal.PlaybackDirection.FORWARD);
+        var hold = reader.optionalField("hold").map(MediaTime::parse);
         return new RenderSampleWindow(start, end, rate, speed, reader.hasRemaining()
-                ? java.util.Optional.of(new RenderSampleWindow.AudioTrim(time(reader), time(reader))) : java.util.Optional.empty());
+                ? java.util.Optional.of(new RenderSampleWindow.AudioTrim(time(reader), time(reader)))
+                : java.util.Optional.empty(), direction, hold);
     }
 
     private static String coverage(RenderExecutionCoverage coverage) {

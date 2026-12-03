@@ -419,6 +419,8 @@ final class ExecutableTaskCanonicalCodec {
         if (window.retimed()) {
             writer.field("sourceRateNumerator", Long.toString(window.sourceRate().numerator()))
                   .field("sourceRateDenominator", Long.toString(window.sourceRate().denominator()));
+            if (window.mappedPresentation()) writer.field("direction", window.direction().name());
+            window.holdDuration().ifPresent(hold -> writer.field("hold", mediaTime(hold)));
             window.audioTrim().ifPresent(trim -> {
                 writer.field("audioTrimStart", mediaTime(trim.start()));
                 writer.field("audioTrimEnd", mediaTime(trim.end()));

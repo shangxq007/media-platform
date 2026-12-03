@@ -27,10 +27,12 @@ describe('constant rate draft', () => {
     expect(constantRateDraft(trimmed, '3/2', null)?.steps).toHaveLength(1)
   })
 
-  it('does not offer this forward workflow for an already reverse clip or out-of-range rate', () => {
+  it('accepts both directions and rejects out-of-range rates', () => {
     for (const invalid of ['0', '-2', '3/0', '5', '1/5', '9007199254740997/9007199254740999']) {
       expect(constantRateDraft(trimmed, invalid, 'mute')).toBeNull()
     }
-    expect(constantRateDraft({ ...trimmed, direction: 'REVERSE' }, '3/2', 'follow')).toBeNull()
+    expect(constantRateDraft({ ...trimmed, direction: 'REVERSE' }, '3/2', 'follow', 'FORWARD')?.steps[1]).toEqual({
+      definitionId: 'timeline.temporal.set-direction', target: { clipId: 'selected' }, parameters: { direction: 'FORWARD' },
+    })
   })
 })
