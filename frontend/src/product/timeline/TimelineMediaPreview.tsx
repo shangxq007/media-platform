@@ -794,6 +794,7 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
         if (signal.aborted) return
         if (scopedSources && !scopedSources.ok) throw new Error(scopedSources.message)
         const verifiedSources = new Map(scopedSources?.value.map(source => [String(source.artifactId), source]))
+        const audioStreamCounts: Record<string, number> = Object.create(null)
         for (const track of projection.tracks) {
           for (const clip of track.clips) {
             const source = verifiedSources.get(clip.artifactId)
@@ -802,6 +803,7 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
                 || selected[0].streamId !== clip.mediaStreamId) {
               throw new Error('Preview does not support the selected source stream for ' + clip.clipId)
             }
+            if (track.type === 'VIDEO') audioStreamCounts[clip.clipId] = source.streams.filter(stream => stream.kind === 'AUDIO').length
           }
         }
         for (const clip of audioClips) {
@@ -879,9 +881,7 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
         await Promise.all(videosReady)
         if (signal.aborted) return
         stillCallback.current?.({ tenantId: tenant, projectId, revisionId: revision, clips: Array.from(session.photos.keys()),
-          audioStreamCounts: Object.fromEntries(videoClips.map(clip => [
-            clip.clipId, verifiedSources.get(clip.artifactId)?.streams.filter(stream => stream.kind === 'AUDIO').length ?? 0,
-          ])) })
+          audioStreamCounts })
         if (audioClips.length) {
           const context = sharedAudio ? sharedAudio() : new AudioContext({ sampleRate: 48_000 })
           session.audio = context

@@ -417,8 +417,8 @@ final class ExecutableTaskCanonicalCodec {
                 .field("end", mediaTime(window.end()))
                 .field("frameRate", frameRate(window.frameRate()));
         if (window.retimed()) {
-            writer.field("sourceRateNumerator", Long.toString(window.sourcePerTimeline().numerator()))
-                  .field("sourceRateDenominator", Long.toString(window.sourcePerTimeline().denominator()));
+            writer.field("sourceRateNumerator", Long.toString(window.sourceRate().numerator()))
+                  .field("sourceRateDenominator", Long.toString(window.sourceRate().denominator()));
         }
         return optional("RenderSampleWindow", writer.build());
     }

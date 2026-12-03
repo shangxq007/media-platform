@@ -50,6 +50,7 @@ export const POST_H7_GOVERNED_PATHS = [
   'product/review/ReviewWorkspace.tsx',
   'product/review/ReviewComments.tsx',
   'product/timeline/ClipEditor.tsx',
+  'product/timeline/ConstantRateEdit.tsx',
   'product/timeline/NleWorkspace.tsx',
   'product/timeline/NleRenderPanel.tsx',
   'product/timeline/PortraitCompositionEdit.tsx',

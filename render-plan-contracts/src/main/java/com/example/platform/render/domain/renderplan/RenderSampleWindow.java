@@ -13,25 +13,25 @@ import java.util.Objects;
  * @param start     window start (inclusive, exact)
  * @param end       window end (exclusive, exact; equal to start only for freeze points)
  * @param frameRate exact output frame rate for frame-conversion boundaries
- * @param sourcePerTimeline forward source seconds per timeline second, normally 1/1
+ * @param sourceRate forward source seconds per timeline second, normally 1/1
  */
 public record RenderSampleWindow(MediaTime start, MediaTime end, FrameRate frameRate,
-                                 MediaClip.Rational sourcePerTimeline) {
+                                 MediaClip.Rational sourceRate) {
 
     public RenderSampleWindow(MediaTime start, MediaTime end, FrameRate frameRate) {
         this(start, end, frameRate, new MediaClip.Rational(1, 1));
     }
 
     public boolean retimed() {
-        return sourcePerTimeline.numerator() != sourcePerTimeline.denominator();
+        return sourceRate.numerator() != sourceRate.denominator();
     }
 
     public RenderSampleWindow {
         Objects.requireNonNull(start, "start");
         Objects.requireNonNull(end, "end");
         Objects.requireNonNull(frameRate, "frameRate");
-        Objects.requireNonNull(sourcePerTimeline, "sourcePerTimeline");
-        if (start.isEqualTo(end) && sourcePerTimeline.numerator() != sourcePerTimeline.denominator()) {
+        Objects.requireNonNull(sourceRate, "sourceRate");
+        if (start.isEqualTo(end) && sourceRate.numerator() != sourceRate.denominator()) {
             throw new IllegalArgumentException("a point window cannot be retimed");
         }
         if (start.isGreaterThan(end)) {

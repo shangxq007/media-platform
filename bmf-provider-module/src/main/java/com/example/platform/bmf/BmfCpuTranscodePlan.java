@@ -188,25 +188,27 @@ public record BmfCpuTranscodePlan(
     /** Exact source interval and rate for a DECODE unit. */
     public record SourceWindow(MediaTime start, MediaTime duration,
                                Optional<com.example.platform.shared.time.FrameRate> pictureRate,
-                               com.example.platform.timeline.semantics.clip.MediaClip.Rational sourcePerTimeline) {
+                               long speedNumerator, long speedDenominator) {
         public SourceWindow(MediaTime start, MediaTime duration) {
             this(start, duration, Optional.empty());
         }
         public SourceWindow(MediaTime start, MediaTime duration,
                             Optional<com.example.platform.shared.time.FrameRate> pictureRate) {
-            this(start, duration, pictureRate, new com.example.platform.timeline.semantics.clip.MediaClip.Rational(1, 1));
+            this(start, duration, pictureRate, 1, 1);
         }
         public boolean retimed() {
-            return sourcePerTimeline.numerator() != sourcePerTimeline.denominator();
+            return speedNumerator != speedDenominator;
         }
         public MediaTime outputDuration() {
-            return duration.multiplyRational(sourcePerTimeline.denominator(), sourcePerTimeline.numerator());
+            return duration.multiplyRational(speedDenominator, speedNumerator);
         }
         public SourceWindow {
             Objects.requireNonNull(start, "start");
             Objects.requireNonNull(duration, "duration");
             Objects.requireNonNull(pictureRate, "pictureRate");
-            Objects.requireNonNull(sourcePerTimeline, "sourcePerTimeline");
+            if (speedNumerator <= 0 || speedDenominator <= 0) {
+                throw new IllegalArgumentException("source speed must be positive");
+            }
             if (duration.ticks() <= 0) {
                 throw new IllegalArgumentException("source window duration must be positive");
             }

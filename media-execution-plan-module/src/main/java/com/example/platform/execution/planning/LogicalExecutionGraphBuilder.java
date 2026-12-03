@@ -215,7 +215,7 @@ final class LogicalExecutionGraphBuilder {
         }
         return canonicalTime(w.start()) + "-" + canonicalTime(w.end())
                 + "@" + (w.frameRate() != null ? canonicalFrameRate(w.frameRate()) : "null")
-                + (w.retimed() ? "*" + w.sourcePerTimeline().numerator() + "/" + w.sourcePerTimeline().denominator() : "");
+                + (w.retimed() ? "*" + w.sourceRate().numerator() + "/" + w.sourceRate().denominator() : "");
     }
 
     static String canonicalCoverage(RenderExecutionCoverage c) {

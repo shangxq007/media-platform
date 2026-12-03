@@ -70,7 +70,7 @@ class ExactTimeTest {
         var window = firstDecode(result).requiredSampleWindow().orElseThrow();
         assertEquals(MediaTime.ofRational(17, 4), window.start());
         assertEquals(MediaTime.ofRational(61, 8), window.end());
-        assertEquals(new MediaClip.Rational(3, 2), window.sourcePerTimeline());
+        assertEquals(new MediaClip.Rational(3, 2), window.sourceRate());
     }
 
     @Test

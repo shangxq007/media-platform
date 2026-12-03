@@ -964,7 +964,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
     }
 
     private static String rateToken(BmfCpuTranscodePlan.SourceWindow sample) {
-        return sample.sourcePerTimeline().numerator() + "/" + sample.sourcePerTimeline().denominator();
+        return sample.speedNumerator() + "/" + sample.speedDenominator();
     }
 
     private ProcessInvocationSpec compositeInvocation(BmfCpuTranscodePlan plan) {

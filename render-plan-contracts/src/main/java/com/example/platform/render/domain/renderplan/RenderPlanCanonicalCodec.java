@@ -710,7 +710,7 @@ public final class RenderPlanCanonicalCodec {
             s(sb, mediaTimeCanonical(w.end()));
             s(sb, frameRateCanonical(w.frameRate()));
             if (w.retimed()) {
-                s(sb, "SOURCE_RATE:" + w.sourcePerTimeline().numerator() + "/" + w.sourcePerTimeline().denominator());
+                s(sb, "SOURCE_RATE:" + w.sourceRate().numerator() + "/" + w.sourceRate().denominator());
             }
         } else {
             sb.append(OPTIONAL_ABSENT);

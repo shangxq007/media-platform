@@ -799,8 +799,8 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                 .exactLong(window.start().ticks()).exactLong(window.start().timeScale())
                 .exactLong(window.end().ticks()).exactLong(window.end().timeScale())
                 .exactLong(exact(window.frameRate().numerator())).exactLong(window.frameRate().denominator())
-                .exactLong(window.sourcePerTimeline().numerator())
-                .exactLong(window.sourcePerTimeline().denominator()).build();
+                .exactLong(window.sourceRate().numerator())
+                .exactLong(window.sourceRate().denominator()).build();
     }
 
     private static RenderSampleWindow window(FrameReader reader) {

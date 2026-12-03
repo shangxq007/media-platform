@@ -211,13 +211,12 @@ class BmfCpuTranscodeSeamsTest {
                 BmfSandboxWorkspace.under(Path.of("/workspace")), Duration.ofSeconds(1), 1024,
                 SandboxRuntimeCapabilities.unavailable("test"));
         var context = runtimeContext(TASK_ID);
-        var speed = new com.example.platform.timeline.semantics.clip.MediaClip.Rational(3, 2);
         var start = MediaTime.ofRational(17, 4);
         var sourceDuration = MediaTime.ofRational(27, 8);
         for (var operation : List.of(BmfOperation.DECODE, BmfOperation.AUDIO_DECODE)) {
             boolean picture = operation == BmfOperation.DECODE;
             var window = new BmfCpuTranscodePlan.SourceWindow(start, sourceDuration,
-                    picture ? Optional.of(com.example.platform.shared.time.FrameRate.of(24, 1)) : Optional.empty(), speed);
+                    picture ? Optional.of(com.example.platform.shared.time.FrameRate.of(24, 1)) : Optional.empty(), 3, 2);
             var plan = new BmfCpuTranscodePlan(TASK_ID, BmfCpuProvider.BINDING, operation,
                     INPUT_ID, OUTPUT_ID, Optional.of(window));
             var command = adapter.adapt(plan, context).commands().getFirst();
