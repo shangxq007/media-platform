@@ -1118,8 +1118,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 spatial = fx.pop()[8:].split('|') if fx[-1].startswith('spatial=') else None
                 blur = int(fx.pop()[5:]) if fx[-1].startswith('blur=') else 0
                 mask = fx.pop()[5:].split('|') if fx[-1].startswith('mask=') else None
-                if mask:
-                    # Preserve the sharp alpha boundary against contrasting lower tracks.
+                if mask or spatial:
+                    # Preserve fine transformed color and alpha edges through the final delivery encode.
                     video_params['crf'] = '16'
                 wipe = fx.pop()[5:].split('|') if fx[-1].startswith('wipe=') else None
                 sides = [side for side in picture_sides(wipe) if side[2]]
