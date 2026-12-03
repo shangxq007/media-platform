@@ -502,6 +502,7 @@ public sealed interface OperationParameters permits
         }
     }
 
+    @org.springframework.modulith.NamedInterface("invocation")
     record SourceMaskParameters(SourceEdgeMask mask) implements OperationParameters {
         public SourceMaskParameters { java.util.Objects.requireNonNull(mask); }
     }

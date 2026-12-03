@@ -76,7 +76,7 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "operation-module/src/main/java/com/example/platform/operation/operation/OperationDefinitionVersion.java": "4fd8c29fcb4ab015b32d83f7b364fa527e1ff2936ad3be71a5ce244c76e197ce",
     "operation-module/src/main/java/com/example/platform/operation/operation/OperationErrorCode.java": "3c87cc67c56966a0fa50032f405c56d89ec7659ef5c49e21e14239206404b13b",
     "operation-module/src/main/java/com/example/platform/operation/operation/OperationInstance.java": "edb0498ebe979829a449c71dc9c90d5c16575b9cd41a42f731e7e5231913d2eb",
-    "operation-module/src/main/java/com/example/platform/operation/operation/OperationParameters.java": "17783ef69c3bc2b924a51416b32262d609e0148d028ec2f5aacc7a4f7f5554b0",
+    "operation-module/src/main/java/com/example/platform/operation/operation/OperationParameters.java": "01f624194389e60ddb374d21f55bfcf93a6d08b66deb1950f397c8a08453af31",
     "operation-module/src/main/java/com/example/platform/operation/operation/OperationRequest.java": "ddda77c0e58bacd6de5d5e58aa93e5f690a10c1d110cc1d70540142a31def649",
     "operation-module/src/main/java/com/example/platform/operation/operation/OperationRequestResolver.java": "886b83ca3ca6dea62bb166ef5323f8357fd3c3aea3456a1c81bb5fca6b2674c7",
     "operation-module/src/main/java/com/example/platform/operation/operation/OperationResolutionException.java": "c7d7992a674eadd2a839fb8117a68e3a97fcc7d8a8969cd141f97696142902b6",

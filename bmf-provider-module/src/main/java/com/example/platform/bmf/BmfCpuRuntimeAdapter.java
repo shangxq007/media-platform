@@ -711,8 +711,11 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             pictures = [p for p in placements if p[0] == 'V']
             options = {'hungry_check': 1}
             partial_motion = any(';motion=' in p[16] and Fraction(p[16].split(';')[7]) > 0 for p in pictures)
-            separate_filters = ((partial_motion or any(';mask=' in p[16] for p in pictures))
-                                and not any(uses_scaled_viewport(scale_points(p)) for p in pictures))
+            # A layer blend synchronizes two RGBA overlay branches. Keep their first-frame
+            # demand independent on interior ranges, including a scaled legacy backdrop.
+            layer_range = any(';layer=' in p[16] and Fraction(p[16].split(';')[7]) > 0 for p in pictures)
+            separate_filters = (layer_range or ((partial_motion or any(';mask=' in p[16] for p in pictures))
+                                and not any(uses_scaled_viewport(scale_points(p)) for p in pictures)))
             if separate_filters:
                 # The mask or picture-channel input can start on a later clock than the overlay.
                 # Both must be able to request their own first frame through bounded queues.
