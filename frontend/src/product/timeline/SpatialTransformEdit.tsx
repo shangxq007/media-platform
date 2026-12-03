@@ -31,6 +31,7 @@ export function SpatialTransformEdit({ clip, aspect, cursor, canvas, show, inspe
   const [draft, setDraft] = useState<Transform | null>(null)
   const [locked, setLocked] = useState(true)
   const [approved, setApproved] = useState(false)
+  const [emptyFields, setEmptyFields] = useState<string[]>([])
   const [generation, setGeneration] = useState(0)
   const original = clip.transform
   const zoom = scaleAt(clip.scaleKeys, cursor)
@@ -46,6 +47,7 @@ export function SpatialTransformEdit({ clip, aspect, cursor, canvas, show, inspe
   const needsDecision = movedKeys || changedScaleOrigin
   let issue = ''
   try {
+    if (emptyFields.length) throw new Error('Enter a number for ' + emptyFields.join(', ') + '.')
     videoTransformParameters(t)
     if (positions?.some(k => Math.max(Math.abs(k.xMicros), Math.abs(k.yMicros)) > 16e6))
       throw new Error('The translated position keys exceed 16 composition dimensions.')
@@ -63,7 +65,12 @@ export function SpatialTransformEdit({ clip, aspect, cursor, canvas, show, inspe
     setGeneration(g => g + 1)
     setDraft(next)
   }
-  function cancel() { setGeneration(g => g + 1); setDraft(null); setApproved(false) }
+  function cancel() { setEmptyFields([]); setGeneration(g => g + 1); setDraft(null); setApproved(false) }
+  function input(label: string, value: number, apply: (value: number) => void) {
+    setEmptyFields(fields => [...fields.filter(field => field !== label), ...(Number.isFinite(value) ? [] : [label])])
+    if (Number.isFinite(value)) apply(value)
+    else { setApproved(false); setGeneration(g => g + 1) }
+  }
   function number(field: Scalar, value: number) {
     const next = { ...t, [field]: value }
     if (locked && field === 'scaleX' && t.scaleX > 0) next.scaleY = micro(t.scaleY * value / t.scaleX)
@@ -100,7 +107,7 @@ export function SpatialTransformEdit({ clip, aspect, cursor, canvas, show, inspe
         {fields.map(([field, label]) => <label key={field}>{label[0].toUpperCase() + label.slice(1)}
           <input aria-label={'Video ' + label}
             type="number" step="any" disabled={field === 'opacity' && !!clip.opacityKeys}
-            value={Number.isFinite(t[field]) ? t[field] : ''} onChange={e => number(field, e.target.valueAsNumber)} />
+            value={emptyFields.includes(label) ? '' : t[field]} onChange={e => input(label, e.target.valueAsNumber, v => number(field, v))} />
         </label>)}
         <label>Lock aspect ratio <input type="checkbox" checked={locked} onChange={e => setLocked(e.target.checked)} /></label>
         {(['x', 'y'] as const).map(axis => {
@@ -109,12 +116,12 @@ export function SpatialTransformEdit({ clip, aspect, cursor, canvas, show, inspe
             <input type="checkbox" checked={p[flip]} onChange={e => update({ ...t, pivot: { ...p, [flip]: e.target.checked } })} /></label>
         })}
         {(['x', 'y'] as const).map(axis => <label key={axis}>Pivot {axis.toUpperCase()}
-          <input type="number" min={0} max={1} step="any" value={Number.isFinite(p[axis]) ? p[axis] : ''}
-            onChange={e => pivot({ ...p, [axis]: e.target.valueAsNumber })} /></label>)}
+          <input type="number" min={0} max={1} step="any" value={emptyFields.includes('pivot ' + axis) ? '' : p[axis]}
+            onChange={e => input('pivot ' + axis, e.target.valueAsNumber, value => pivot({ ...p, [axis]: value }))} /></label>)}
       </div>
       {presets.map(([label, x, y]) => <button type="button" key={label} onClick={() => pivot({ x, y })}>Pivot {label.toLowerCase()}</button>)}
-      <button type="button" onClick={() => update({ ...IDENTITY_VIDEO_TRANSFORM, pivot: centerPivot, positionX: 0.5, positionY: 0.5,
-        opacity: clip.opacityKeys ? original.opacity : 1 })}>Reset static transform</button>
+      <button type="button" onClick={() => { setEmptyFields([]); update({ ...IDENTITY_VIDEO_TRANSFORM, pivot: centerPivot, positionX: 0.5, positionY: 0.5,
+        opacity: clip.opacityKeys ? original.opacity : 1 }) }}>Reset static transform</button>
       <p>Position is the pivot in composition fractions. Crop and pivot use source fractions. Corner handles resize, blue edges crop, purple rotates, and yellow moves the pivot.</p>
       {clip.opacityKeys && <p>Opacity follows its authored keys. Edit opacity in the keyframe inspector.</p>}
       {needsDecision && <label><input type="checkbox" checked={approved} onChange={e => setApproved(e.target.checked)} />

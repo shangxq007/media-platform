@@ -1,4 +1,4 @@
-import { cropPixels, spatialFrame } from './spatial-geometry'
+import { drawSpatialPicture } from './spatial-geometry'
 import type { SpatialDraft } from './SpatialTransformEdit'
 import { sourceMask, retainedSourceColumns, sourceFeatherColumns } from './source-mask'
 import { decorationVisible, savedSubtitleFont, selectedTextAlpha, subtitleAnimationActive, subtitlePose, type SubtitleCue } from './subtitle-cues'
@@ -629,11 +629,6 @@ export function TimelineMediaPreview({ spatialHost, spatialDraft, matchPlan, mas
         fail(session, new Error('Source video dimensions are unavailable.'))
         return
       }
-      const cx = t.pivot ? cropPixels(t.cropLeft, t.cropRight, sourceWidth) : null
-      const cy = t.pivot ? cropPixels(t.cropTop, t.cropBottom, sourceHeight) : null
-      const sx = cx?.start ?? sourceWidth * t.cropLeft, sy = cy?.start ?? sourceHeight * t.cropTop
-      const sw = cx?.length ?? Math.max(1, sourceWidth * (t.cropRight - t.cropLeft))
-      const sh = cy?.length ?? Math.max(1, sourceHeight * (t.cropBottom - t.cropTop))
       const zoom = scaleDraft.current
       const scale = scaleAt(zoom && zoom.revisionId === revisionId && zoom.clipId === clip.clipId ? zoom.keys : clip.scaleKeys, time)
       const maskBatch = reviewedMask.current
@@ -712,13 +707,8 @@ export function TimelineMediaPreview({ spatialHost, spatialDraft, matchPlan, mas
       const positions = preview && preview.revisionId === revisionId && preview.clipId === clip.clipId ? preview.keys : draft?.positions ?? clip.positionKeys
       const { positionX, positionY } = positionAt(positions, time, t)
       const pushOffset = pushOffsets?.[clip.clipId]
-      const frame = spatialFrame({ ...t, positionX, positionY }, target.width, target.height, scale)
-      const center = frame.forward(0.5, 0.5)
-      context.translate(center.x + (pushOffset?.x ?? 0), center.y + (pushOffset?.y ?? 0))
-      context.rotate(t.rotationDegrees * Math.PI / 180)
-      if (t.pivot?.mirrorX || t.pivot?.mirrorY) context.scale(t.pivot.mirrorX ? -1 : 1, t.pivot.mirrorY ? -1 : 1)
-      const dw = target.width * t.scaleX * scale, dh = target.height * t.scaleY * scale
-      context.drawImage(sample, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh)
+      drawSpatialPicture(context, sample, sourceWidth, sourceHeight, { ...t, positionX, positionY },
+        target.width, target.height, scale, pushOffset)
       context.restore()
     }
     const cuePlan = currentSubtitlePlan.current

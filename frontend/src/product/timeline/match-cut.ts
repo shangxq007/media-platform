@@ -1,3 +1,4 @@
+import { drawSpatialPicture } from './spatial-geometry'
 import type { SemanticStep } from '../../contracts/semantic-batch.generated'
 import { keyframeStep, sampleKey, savedKeyRows, type KeyProperty, type KeyRow } from './clip-keyframes'
 import { sourceTimeAt } from './timeline-preview'
@@ -35,16 +36,9 @@ export function alignedPose(base: ReturnType<typeof poseAt>, from: Point, to: Po
 // Both panes and the overlay use the same clipped, rotated output plane as the timeline canvas.
 export function drawMatchFrame(ctx: CanvasRenderingContext2D, image: HTMLImageElement, clip: ProjectedClip,
   pose: ReturnType<typeof poseAt>, width: number, height: number) {
-  const t = clip.transform, angle = t.rotationDegrees * Math.PI / 180
-  const w = width * t.scaleX * pose.scale, h = height * t.scaleY * pose.scale
-  const rw = Math.abs(w * Math.cos(angle)) + Math.abs(h * Math.sin(angle))
-  const rh = Math.abs(w * Math.sin(angle)) + Math.abs(h * Math.cos(angle))
   ctx.save()
-  ctx.translate(pose.x * width + rw / 2, pose.y * height + rh / 2)
-  ctx.rotate(angle)
-  ctx.drawImage(image, image.naturalWidth * t.cropLeft, image.naturalHeight * t.cropTop,
-    Math.max(1, image.naturalWidth * (t.cropRight - t.cropLeft)), Math.max(1, image.naturalHeight * (t.cropBottom - t.cropTop)),
-    -w / 2, -h / 2, w, h)
+  drawSpatialPicture(ctx, image, image.naturalWidth, image.naturalHeight,
+    { ...clip.transform, positionX: pose.x, positionY: pose.y }, width, height, pose.scale)
   ctx.restore()
 }
 

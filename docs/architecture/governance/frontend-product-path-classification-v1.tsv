@@ -320,3 +320,8 @@ frontend/vitest.config.ts	REUSE	VIABLE_BUILD_TEST_GOVERNANCE_FOUNDATION
 frontend/src/product/timeline/TemporalHoldEdit.tsx	REUSE	PINNED_BATCH_TEMPORAL_HOLD_AND_RESUME_EDIT
 frontend/src/product/timeline/ConstantRateEdit.tsx	REUSE	PINNED_BATCH_CONSTANT_RATE_AND_SOURCE_AUDIO_EDIT
 frontend/src/product/timeline/ConstantRateEdit.test.ts	REUSE	CONSTANT_RATE_AND_SOURCE_AUDIO_EDIT_REGRESSION
+frontend/src/product/timeline/SpatialHandles.tsx	REUSE	CANVAS_POINTER_COORDINATE_EDITING
+frontend/src/product/timeline/SpatialTransformEdit.tsx	REUSE	REVIEWED_PLACEMENT_TRANSFORM_OPERATION
+frontend/src/product/timeline/spatial-geometry.ts	REUSE	PROJECTED_AFFINE_GEOMETRY
+frontend/src/product/timeline/spatial-geometry.test.ts	REUSE	AFFINE_REFERENCE_VECTOR_REGRESSION
+frontend/src/product/timeline/spatial-edit.css	REUSE	CANVAS_SPATIAL_HANDLE_STYLES

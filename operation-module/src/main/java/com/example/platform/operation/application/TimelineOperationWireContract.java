@@ -211,7 +211,7 @@ public final class TimelineOperationWireContract {
     static void validate(OperationDefinition definition, TimelineOperationStep step, Map<String, Object> values) {
         Description wire = describe(definition);
         if (definition.equals(OperationDefinition.V3.SET_VIDEO_TRANSFORM)
-                && !wire.parameters().get("format").allowedValues().contains(values.getOrDefault("format", ""))) {
+                && (!(values.get("format") instanceof String format) || !wire.parameters().get("format").allowedValues().contains(format))) {
             throw new IllegalArgumentException("Unsupported composition transform format");
         }
         if (!wire.parameters().keySet().containsAll(values.keySet())) {

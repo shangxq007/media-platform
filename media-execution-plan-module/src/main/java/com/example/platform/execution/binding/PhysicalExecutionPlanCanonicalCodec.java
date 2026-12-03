@@ -1,6 +1,7 @@
 package com.example.platform.execution.binding;
 
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
+import com.example.platform.timeline.semantics.effect.VideoTransform;
 
 import com.example.platform.render.domain.renderplan.RenderDependency.WipeDirection;
 import com.example.platform.render.domain.renderplan.RenderDependency.WipeCurve;
@@ -578,15 +579,15 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                     .field("cr", Integer.toString(timed.transform().cropRightMicros()))
                     .field("ct", Integer.toString(timed.transform().cropTopMicros()))
                     .field("cb", Integer.toString(timed.transform().cropBottomMicros()))
-                    .field("opacity", Integer.toString(timed.transform().opacityMicros()))
-                    .field("brightness", Double.toString(timed.effect().brightness()))
+                    .field("opacity", Integer.toString(timed.transform().opacityMicros()));
+            if (timed.transform().pivot() != null) writer.field("pivot", timed.transform().pivot().samples());
+            writer.field("brightness", Double.toString(timed.effect().brightness()))
                     .field("contrast", Double.toString(timed.effect().contrast()))
                     .field("saturation", Double.toString(timed.effect().saturation()))
                     .field("grayscale", Boolean.toString(timed.effect().grayscale()))
                     .field("fadeIn", Double.toString(timed.effect().fadeInSeconds()))
                     .field("fadeOut", Double.toString(timed.effect().fadeOutSeconds()))
                     .field("effectEnabled", Boolean.toString(timed.effect().enabled()));
-            if (timed.transform().pivot() != null) writer.field("pivot", timed.transform().pivot().samples());
             timed.effect().mask().ifPresent(mask -> writer.field("sourceMask", mask.samples()));
             if (timed.effect().blurRadiusPixels() != 0) {
                 writer.field("sourceBoxBlurRadius", Integer.toString(timed.effect().blurRadiusPixels()));
@@ -680,12 +681,13 @@ public final class PhysicalExecutionPlanCanonicalCodec {
         var gain = com.example.platform.audio.domain.mix.AudioGain.of(Double.parseDouble(reader.field("gain")));
         var mute = com.example.platform.audio.domain.mix.AudioMute.of(reader.fieldBoolean("mute"));
         var balance = com.example.platform.audio.domain.mix.StereoBalance.of(Double.parseDouble(reader.field("balance")));
-        var transform = new com.example.platform.timeline.semantics.effect.VideoTransform(
+        var transform = new VideoTransform(
                 Integer.parseInt(reader.field("tx")), Integer.parseInt(reader.field("ty")),
                 Integer.parseInt(reader.field("sx")), Integer.parseInt(reader.field("sy")),
                 Integer.parseInt(reader.field("rot")), Integer.parseInt(reader.field("cl")),
                 Integer.parseInt(reader.field("cr")), Integer.parseInt(reader.field("ct")),
-                Integer.parseInt(reader.field("cb")), Integer.parseInt(reader.field("opacity")));
+                Integer.parseInt(reader.field("cb")), Integer.parseInt(reader.field("opacity")),
+                reader.optionalField("pivot").map(VideoTransform.Pivot::parseSamples).orElse(null));
         var effect = new com.example.platform.render.domain.renderplan.VideoEffectSpec(
                 Double.parseDouble(reader.field("brightness")), Double.parseDouble(reader.field("contrast")),
                 Double.parseDouble(reader.field("saturation")), reader.fieldBoolean("grayscale"),

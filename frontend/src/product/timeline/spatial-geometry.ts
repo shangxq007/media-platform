@@ -37,6 +37,21 @@ export function cropPixels(low: number, high: number, size: number) {
   return { start, length: Math.max(1, Math.ceil(size * high - 0.5) - start) }
 }
 
+/** Paint into the caller's saved canvas state after its opacity, transition and mask decisions. */
+export function drawSpatialPicture(ctx: CanvasRenderingContext2D, image: CanvasImageSource,
+  sourceWidth: number, sourceHeight: number, t: Transform, width: number, height: number, zoom: number, push?: Point) {
+  const x = t.pivot ? cropPixels(t.cropLeft, t.cropRight, sourceWidth) : null
+  const y = t.pivot ? cropPixels(t.cropTop, t.cropBottom, sourceHeight) : null
+  const center = spatialFrame(t, width, height, zoom).forward(0.5, 0.5)
+  ctx.translate(center.x + (push?.x ?? 0), center.y + (push?.y ?? 0))
+  ctx.rotate(t.rotationDegrees * Math.PI / 180)
+  if (t.pivot?.mirrorX || t.pivot?.mirrorY) ctx.scale(t.pivot.mirrorX ? -1 : 1, t.pivot.mirrorY ? -1 : 1)
+  const dw = width * t.scaleX * zoom, dh = height * t.scaleY * zoom
+  ctx.drawImage(image, x?.start ?? sourceWidth * t.cropLeft, y?.start ?? sourceHeight * t.cropTop,
+    x?.length ?? Math.max(1, sourceWidth * (t.cropRight - t.cropLeft)),
+    y?.length ?? Math.max(1, sourceHeight * (t.cropBottom - t.cropTop)), -dw / 2, -dh / 2, dw, dh)
+}
+
 export type Handle = 'move' | 'rotate' | 'pivot' | 'nw' | 'ne' | 'sw' | 'se' | 'left' | 'right' | 'top' | 'bottom'
 
 /** Compute each pointer sample from the gesture's starting pose, avoiding accumulated rounding. */

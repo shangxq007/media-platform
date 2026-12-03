@@ -7,6 +7,17 @@ import org.junit.jupiter.api.Test;
 
 class VideoTransformTest {
     @Test
+    void persistedPivotRoundTripsWithoutLosingEitherReflection() {
+        for (boolean horizontal : new boolean[]{false, true}) {
+            for (boolean vertical : new boolean[]{false, true}) {
+                var pivot = new VideoTransform.Pivot(321_000, 678_900, horizontal, vertical);
+                assertEquals(pivot, VideoTransform.Pivot.parseSamples(pivot.samples()));
+            }
+        }
+        assertThrows(IllegalArgumentException.class, () -> VideoTransform.Pivot.parseSamples("2|3|2|0"));
+    }
+
+    @Test
     void identityPreservesFullCanvasLayout() {
         assertEquals(0, VideoTransform.IDENTITY.positionXMicros());
         assertEquals(VideoTransform.UNIT, VideoTransform.IDENTITY.scaleXMicros());

@@ -40,6 +40,16 @@ public record VideoTransform(
             return new Offset(cos * dx - sin * dy, sin * dx + cos * dy);
         }
 
+        public static Pivot parseSamples(String samples) {
+            String[] parts = samples.split("\\|", -1);
+            if (parts.length == 4) {
+                var pivot = new Pivot(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]),
+                        parts[2].equals("1"), parts[3].equals("1"));
+                if (pivot.samples().equals(samples)) return pivot;
+            }
+            throw new IllegalArgumentException("Invalid encoded spatial pivot");
+        }
+
         public String samples() {
             return xMicros + "|" + yMicros + "|" + (mirrorX ? "1" : "0") + "|" + (mirrorY ? "1" : "0");
         }

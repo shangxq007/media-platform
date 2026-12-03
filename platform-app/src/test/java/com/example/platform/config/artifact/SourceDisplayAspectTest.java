@@ -9,6 +9,18 @@ class SourceDisplayAspectTest {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @Test
+    void spatialPlacementRequiresVerifiedSquareUprightSamples() throws Exception {
+        var stream = JSON.createObjectNode().put("width", 320).put("height", 240);
+        assertThat(SourceDisplayAspect.uprightSquarePixels(stream)).isFalse();
+        stream.put("sample_aspect_ratio", "2:1");
+        assertThat(SourceDisplayAspect.uprightSquarePixels(stream)).isFalse();
+        stream.put("sample_aspect_ratio", "1:1");
+        assertThat(SourceDisplayAspect.uprightSquarePixels(stream)).isTrue();
+        stream.putObject("tags").put("rotate", 180);
+        assertThat(SourceDisplayAspect.uprightSquarePixels(stream)).isFalse();
+    }
+
+    @Test
     void usesExactSampleAspectAndDisplayMatrixAxisOrder() throws Exception {
         var source = JSON.readTree("""
                 {"width": 256, "height": 144, "sample_aspect_ratio": "2:1", "display_aspect_ratio": "32:9"}
