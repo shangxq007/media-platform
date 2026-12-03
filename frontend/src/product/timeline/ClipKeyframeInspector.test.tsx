@@ -330,6 +330,7 @@ describe('N59-F2 retiming summaries', () => {
     f.press('Add key at playhead')
     const preview = f.propose()
     expect((await summary(f, 'Scale')).slice(4)).toEqual([
+      'Scale · Delete key at 4/1 s',
       'Scale · Saved interval 2/1 → 4/1 · Smoothstep', 'Scale · Saved interval 4/1 → 11/2 · Linear',
       'Scale · Proposed interval 2/1 → 17/4 · Smoothstep', 'Scale · Proposed interval 17/4 → 11/2 · Linear',
     ])
