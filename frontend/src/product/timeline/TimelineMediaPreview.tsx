@@ -906,6 +906,17 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
                 // The first decoded picture and the scheduled sound share the trim in-point.
                 await cueRetimedPicture(media, pictureSeek(clip, clip.start), signal)
               }
+              if (clip.freezePosition && !signal.aborted) {
+                // Derive a single stable picture from this pinned source and
+                // clock. Repeated media seeks can invalidate the decoded frame.
+                const held = await createImageBitmap(media)
+                if (signal.aborted) held.close()
+                else session.photos.set(clip.clipId, held)
+                session.videos.delete(clip.clipId)
+                media.removeAttribute('src')
+                media.load()
+                return null
+              }
               return signal.aborted ? null : media
             })
             identicalPictures[key] = ready
@@ -920,7 +931,8 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
         })
         await Promise.all(videosReady)
         if (signal.aborted) return
-        stillCallback.current?.({ tenantId: tenant, projectId, revisionId: revision, clips: Array.from(session.photos.keys()),
+        stillCallback.current?.({ tenantId: tenant, projectId, revisionId: revision,
+          clips: videoClips.filter(clip => !clip.freezePosition && session.photos.has(clip.clipId)).map(clip => clip.clipId),
           audioStreamCounts })
         if (audioClips.length) {
           const context = sharedAudio ? sharedAudio() : new AudioContext({ sampleRate: 48_000 })
