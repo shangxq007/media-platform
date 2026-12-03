@@ -53,7 +53,7 @@ export function ConstantRateEdit({ clip, route, audioStreamCount, drawCandidate,
     <label>Playback rate <Input aria-label="Exact playback rate" value={current.rate}
       onChange={event => setForm({ ...current, rate: event.target.value })} /></label>
     <p>Enter an exact rate from 1/4× to 4×. For example, enter 3/2 for 1.5×. The source trim and timeline start stay fixed.</p>
-    {audioStreamCount === 1 && <label>Source audio <select aria-label="Source audio" value={current.audio}
+    {audioStreamCount === 1 && <label>Source audio <select className="ff-input" aria-label="Source audio" value={current.audio}
       onChange={event => setForm({ ...current, audio: event.target.value === 'follow' ? 'follow' : 'mute' })}>
       <option value="follow">Follow picture (pitch changes with speed)</option>
       <option value="mute">Mute this clip’s source audio</option>
