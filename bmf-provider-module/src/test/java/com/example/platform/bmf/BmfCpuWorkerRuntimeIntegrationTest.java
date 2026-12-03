@@ -21,6 +21,7 @@ import com.example.platform.render.domain.renderplan.RenderRaster;
 import com.example.platform.render.domain.renderplan.RenderSampleWindow.AudioTrim;
 import com.example.platform.render.domain.renderplan.VideoEffectSpec;
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
+import com.example.platform.timeline.semantics.effect.PictureLayer;
 import com.example.platform.sandbox.BubblewrapSandboxCapabilityDetector;
 import com.example.platform.sandbox.SandboxCancellation;
 import com.example.platform.shared.digest.ContentDigest;
@@ -400,6 +401,20 @@ class BmfCpuWorkerRuntimeIntegrationTest {
 
         assertThat(widthsAtCut(equal)).containsExactly(160, 240, 240);
         assertThat(widthsAtCut(later)).containsExactly(160, 160, 240);
+    }
+
+    @Test
+    void translucentScreenOverTransparencyFlattensAgainstFullRangeRgbBlack() throws Exception {
+        Path runtime = configuredRuntime();
+        Path source = scaleSource("white-layer", List.of());
+        var placement = new BmfCpuTranscodePlan.VideoPlacement(0, 0, 1, 1, 0, 0, 1, 0, 1, .6);
+        var effect = new VideoEffectSpec(0, 1, 1, false, 0, 0, true, Optional.empty(), 0,
+                Optional.empty(), new PictureLayer(null, PictureLayer.Blend.SCREEN));
+        var duration = MediaTime.parse("3/1");
+        var input = new BmfCpuTranscodePlan.TimedInput(INPUT_ID, MediaTime.ZERO, duration,
+                0, false, 1, false, 0, placement, effect, MediaTime.ZERO, duration, MediaTime.ZERO);
+        byte[] luma = renderVideo(runtime, source, "translucent-screen", input);
+        assertThat(Byte.toUnsignedInt(luma[24 * 320 * 240 + 120 * 320 + 160])).isBetween(150, 156);
     }
 
     @Test

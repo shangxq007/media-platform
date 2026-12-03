@@ -1297,7 +1297,10 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                                         'hstack', inputs=2, shortest=1)
                     canvas = bmf.py_module(pair, 'picture_blend', {'mode': blend}, entry='__main__:LayerBlend')
             if layered:
-                canvas = ff.ff_filter(ff.ff_filter(canvas, 'format', 'gbrap'), 'premultiply', inplace=1)
+                # RGB code zero is presentation black. A carried YUV limited-range flag
+                # would make premultiply add a 16-code pedestal to transparent RGB.
+                canvas = ff.ff_filter(ff.ff_filter(canvas, 'format', 'gbrap'), 'setrange', 'full')
+                canvas = ff.ff_filter(canvas, 'premultiply', inplace=1)
                 canvas = ff.ff_filter(canvas, 'format', 'gbrp')
 
             def still_at_output_rate(path):
