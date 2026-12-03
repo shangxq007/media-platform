@@ -723,6 +723,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
 
             print('BMF_GRAPH_START multitrack-composite inputs=' + str(count), flush=True)
 
+            # PICTURE_CHANNEL_MODULE
+
             class SourceMask(bmf.Module):
                 def __init__(self, node, options):
                     keys, _, feather = options['keys'].partition('!')
@@ -806,7 +808,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         outgoing.put(result)
                     return bmf.ProcessResult.OK
 
-            def transformed(video, placement, fx, animated_scale, mask, blur, spatial):
+            def transformed(video, placement, fx, animated_scale, mask, blur, spatial, motion=False):
                 # kind,start,end,gain,mute,pan,posx,posy,scalex,scaley,rot,cropl,cropr,cropt,cropb,opacity,fx
                 px = round(float(placement[6]) * canvas_width)
                 py = round(float(placement[7]) * canvas_height)
@@ -866,7 +868,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     video = ff.ff_filter(video, 'crop', 'w=max(1,round(iw*' + str(cr - cl)
                                          + ')):h=max(1,round(ih*' + str(cb - ct) + ')):x=round(iw*' + str(cl)
                                          + '):y=round(ih*' + str(ct) + '):exact=1')
-                if spatial:
+                if spatial and not motion:
                     if spatial[0] == '1':
                         video = ff.ff_filter(video, 'hflip')
                     if spatial[1] == '1':
@@ -892,7 +894,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                             ramp += '+(' + a1 + '-' + a0 + ')*clip((T-(' + t0 + '))/((' + t1 + ')-(' + t0 + ')),0,1)'
                     video = ff.ff_filter(video, 'geq', r='r(X,Y)', g='g(X,Y)', b='b(X,Y)',
                                          a='alpha(X,Y)*(' + ramp + ')', interpolation='nearest')
-                elif opacity < 1:
+                elif opacity < 1 and not motion:
                     video = ff.ff_filter(video, 'colorchannelmixer', 'aa=' + str(opacity))
                 if effect_enabled and fade_in > 0:
                     video = ff.ff_filter(video, 'fade', 't=in:st=0'
@@ -1135,9 +1137,10 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 clip = ff.ff_filter(clip, 'tpad', stop='1', stop_mode='clone')
                 fx = placement[16].split(';')
                 spatial = fx.pop()[8:].split('|') if fx[-1].startswith('spatial=') else None
+                motion = fx.pop()[7:].split('!') if fx[-1].startswith('motion=') else None
                 blur = int(fx.pop()[5:]) if fx[-1].startswith('blur=') else 0
                 mask = fx.pop()[5:].split('|') if fx[-1].startswith('mask=') else None
-                if mask or spatial:
+                if mask or spatial or motion:
                     # Preserve fine transformed color and alpha edges through the final delivery encode.
                     video_params['crf'] = '16'
                 wipe = fx.pop()[5:].split('|') if fx[-1].startswith('wipe=') else None
@@ -1147,8 +1150,25 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     fx[9] = '0'  # Paired picture transitions preserve authored alpha.
                 # Evaluate using timestamps relative to the authored clip, then place on output.
                 clip = ff.setpts(clip, 'PTS-STARTPTS+' + fx[7] + '/TB')
-                clip, px, py = transformed(clip, placement, fx, animated_scale, mask, blur, spatial)
-                if animated_scale:
+                clip, px, py = transformed(clip, placement, fx, animated_scale or motion, mask, blur, spatial, bool(motion))
+                if motion:
+                    curves, exact_start, exact_end, elapsed, authored_duration, pivot_x, pivot_y = motion
+                    first_frame = math.ceil(Fraction(exact_start) * output_rate)
+                    end_frame = math.ceil(Fraction(exact_end) * output_rate)
+                    if first_frame >= end_frame:
+                        continue
+                    local = Fraction(elapsed) + first_frame / output_rate - Fraction(exact_start)
+                    options = {'first_local': str(local), 'rate': rate, 'raster': [canvas_width, canvas_height],
+                               'curves': curves, 'base': [float(placement[i]) for i in (6, 7, 8, 9, 10, 15)],
+                               'pivot': [int(pivot_x)/1e6, int(pivot_y)/1e6,
+                                         bool(spatial and spatial[0]=='1'), bool(spatial and spatial[1]=='1'), bool(spatial)]}
+                    clip = bmf.py_module(ff.ff_filter(clip, 'format', 'rgba'), 'picture_channels', options,
+                                         entry='__main__:PictureChannels')
+                    clip = ff.ff_filter(clip, 'settb', 'expr=' + str(1 / output_rate))
+                    clip = ff.setpts(clip, 'N+' + str(first_frame))
+                    clip, px, py = position_layer(clip, '', start, elapsed, pushes=pushes)
+                    visible = frames_visible(first_frame, end_frame)
+                elif animated_scale:
                     origin = Fraction(exact_start) - Fraction(elapsed)
                     clip = ff.ff_filter(clip, 'settb', 'expr=' + str(1 / output_rate))
                     clip = ff.setpts(clip, 'N+' + str(first_frame))
@@ -1377,7 +1397,15 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             if not os.path.isfile(output) or os.path.getsize(output) == 0:
                 raise RuntimeError('BMF multitrack graph produced no media output')
             print('BMF_GRAPH_DONE multitrack-composite size=' + str(os.path.getsize(output)), flush=True)
-            """;
+            """.replace("# PICTURE_CHANNEL_MODULE", pictureChannelModule());
+
+    private static String pictureChannelModule() {
+        try (var input = BmfCpuRuntimeAdapter.class.getResourceAsStream("picture_channels.py")) {
+            return new String(java.util.Objects.requireNonNull(input).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException invalid) {
+            throw new java.io.UncheckedIOException(invalid);
+        }
+    }
 
     private static String fxToken(BmfCpuTranscodePlan.TimedInput input) {
         var e = input.effect();
@@ -1393,7 +1421,9 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         + "|" + (input.wipeDirection() != null ? input.dissolveDuration() : MediaTime.ZERO)
                         + "|" + input.outgoingWipeDuration() + wipeDirectionSuffix(input) : "")
                 + e.mask().map(m -> ";mask=" + m.samples() + "|" + input.start() + "|" + input.end() + "|" + input.elapsed()).orElse("")
-                + (e.blurRadiusPixels() == 0 ? "" : ";blur=" + e.blurRadiusPixels());
+                + (e.blurRadiusPixels() == 0 ? "" : ";blur=" + e.blurRadiusPixels())
+                + e.animation().map(a -> ";motion=" + a.samples() + "!" + input.start() + "!" + input.end() + "!"
+                        + input.elapsed() + "!" + input.authoredDuration() + "!" + input.transform().pivotXMicros() + "!" + input.transform().pivotYMicros()).orElse("");
     }
 
     private final Path python;

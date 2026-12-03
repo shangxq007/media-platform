@@ -385,6 +385,12 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
                 }
                 fx = java.util.Arrays.copyOf(fx, fx.length - 1);
             }
+            boolean motion = fx[fx.length - 1].startsWith("motion=");
+            if (motion) {
+                if (!parts[0].equals("V") || parts.length != 17 || fx.length < 11
+                        || !validMotion(fx[fx.length - 1].substring(7), parts, fx, scaleX, scaleY, raster)) return false;
+                fx = java.util.Arrays.copyOf(fx, fx.length - 1);
+            }
             if (fx[fx.length - 1].startsWith("blur=")) {
                 String radius = fx[fx.length - 1].substring(5);
                 if (!parts[0].equals("V") || fx.length < 11 || !radius.matches("[1-9][0-9]?")
@@ -409,6 +415,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             if ((fx.length != 10 && fx.length != 11 && fx.length != 14) || !isNonNegativeSeconds(fx[7])
                     || !isNonNegativeSeconds(fx[8]) || !isNonNegativeSeconds(fx[9])
                     || new java.math.BigDecimal(fx[8]).signum() <= 0) return false;
+            if (motion && fx.length != 10) return false;
             if (fx.length == 11 && (!parts[0].equals("V") || !validOpacityCurve(fx))) return false;
             if (fx.length == 14 && (!parts[0].equals("V") || !validOpacityRamp(fx))) return false;
             if (parts[0].equals("A") && parts.length > 17
@@ -451,6 +458,24 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
         } catch (IllegalArgumentException | ArithmeticException invalid) {
             return false;
         }
+    }
+
+    private static boolean validMotion(String token, String[] placement, String[] effect, BigDecimal sx,
+            BigDecimal sy, RenderRaster raster) {
+        if (token.length() > 25_000 || (long)raster.width() * raster.height() > 2_073_600L) return false;
+        var parts = token.split("!", -1);
+        if (parts.length != 7 || !matchesClock(parts[1], placement[1]) || !matchesClock(parts[2], placement[2])
+                || !matchesClock(parts[3], effect[7]) || !matchesClock(parts[4], effect[8])) return false;
+        for (int i = 5; i <= 6; i++) {
+            if (!parts[i].matches("0|[1-9][0-9]{0,6}") || Integer.parseInt(parts[i]) > 1_000_000) return false;
+        }
+        var duration = MediaTime.parse(parts[4]);
+        if (MediaTime.parse(parts[3]).compareTo(duration) >= 0) return false;
+        var animation = com.example.platform.timeline.semantics.effect.PictureAnimation.parseSamples(parts[0]);
+        var base = new com.example.platform.timeline.semantics.effect.VideoTransform(0, 0, sx.movePointRight(6).intValueExact(),
+                sy.movePointRight(6).intValueExact(), 0, 0, 1_000_000, 0, 1_000_000, 1_000_000);
+        animation.requireFits(duration, base);
+        return true;
     }
 
     private static boolean matchesClock(String exact, String decimal) {

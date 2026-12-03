@@ -167,7 +167,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
         boolean hasBasicEffects = clips.stream().anyMatch(clip -> clip.mask().isPresent() || clip.effect().enabled() && !clip.effect().identity());
         boolean hasTransform = clips.stream().anyMatch(clip -> !clip.transform().equals(
                 com.example.platform.timeline.semantics.effect.VideoTransform.IDENTITY));
-        boolean animated = clips.stream().anyMatch(clip -> revision.opacity(clip.clipId()).isPresent() || revision.position(clip.clipId()).isPresent() || revision.scale(clip.clipId()).isPresent());
+        boolean animated = clips.stream().anyMatch(clip -> revision.animation(clip.clipId()).isPresent() || revision.opacity(clip.clipId()).isPresent() || revision.position(clip.clipId()).isPresent() || revision.scale(clip.clipId()).isPresent());
         boolean retimedPicture = clips.stream().anyMatch(clip -> mappedPicture(clip)
                 && revision.track(clip.trackId()).type() == com.example.platform.timeline.canonical.TrackType.VIDEO);
         for (var clip : clips) {
@@ -175,6 +175,11 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
             var end = minMediaTime(clip.timelineRange().end(), request.extent().end());
             if (start.isLessThan(end)) {
                 var duration = end.subtract(start);
+                if (revision.animation(clip.clipId()).isPresent() && (long)raster.width() * raster.height() > 2_073_600L) {
+                    diagnostics.add(RenderPlanningDiagnostic.diagnostic(RenderPlanningDiagnosticCode.PLANNING_UNSUPPORTED,
+                            RenderDiagnosticSeverity.ERROR, "Picture animation supports up to 2073600 output pixels per frame"));
+                    return new RenderMaterializationResult(nodes, edges, diagnostics);
+                }
                 boolean reverse = clip.temporalMapping() instanceof ConstantRateTemporalMapping m
                         && m.direction() == PlaybackDirection.REVERSE;
                 boolean held = clip.temporalMapping() instanceof FreezeTemporalMapping;
@@ -527,7 +532,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                                         RenderDependency.TimedTrackInput.video(start, end,
                                                 handleLayers.getOrDefault(clip.clipId(), revision.layer(clip.trackId())),
                                                 clip.transform(),
-                                                VideoEffectSpec.from(clip.effect(), clip.mask()),
+                                                VideoEffectSpec.from(clip.effect(), clip.mask(), revision.animation(clip.clipId())),
                                                 clip.timelineRange().start(), clip.timelineRange().end(),
                                                 Optional.ofNullable(dissolvesByIncoming.get(clip.clipId())), revision.opacity(clip.clipId()).map(RenderDependency.OpacityRamp::new),
                                                 revision.position(clip.clipId()).map(RenderDependency.PositionRamp::new), revision.scale(clip.clipId()).map(RenderDependency.ScaleRamp::new),

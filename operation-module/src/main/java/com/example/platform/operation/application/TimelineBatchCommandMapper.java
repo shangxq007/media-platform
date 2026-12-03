@@ -1,5 +1,8 @@
 package com.example.platform.operation.application;
 
+import com.example.platform.timeline.semantics.effect.PictureAnimation;
+import com.example.platform.timeline.semantics.effect.PictureChannel;
+import com.example.platform.timeline.semantics.effect.IntervalEasing;
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
 
 import com.example.platform.audio.domain.mix.AudioGain;
@@ -256,6 +259,7 @@ public final class TimelineBatchCommandMapper {
             case "timeline.clip.audio-fades.set" -> new OperationParameters.AudioFadeParameters(
                     fadeDuration(parameters, "fadeIn"), fadeDuration(parameters, "fadeOut"));
             case "timeline.clip.gain.keyframes.set" -> gainKeys(parameters);
+            case "timeline.clip.picture-channels.set" -> pictureChannels(parameters);
             case "timeline.clip.scale.keyframes.set" -> scaleKeys(parameters);
             case "timeline.clip.position.keyframes.set" -> positionKeys(parameters);
             case "timeline.clip.opacity.keyframes.set" -> opacityKeys(parameters);
@@ -635,6 +639,36 @@ public final class TimelineBatchCommandMapper {
         if (!key.containsKey("easing")) return com.example.platform.timeline.semantics.effect.PhotoKeyframeEasing.LINEAR;
         if (!(key.get("easing") instanceof String value)) throw new IllegalArgumentException("Photo key easing must be a string");
         return com.example.platform.timeline.semantics.effect.PhotoKeyframeEasing.parse(value);
+    }
+
+    private static OperationParameters.PictureChannelsParameters pictureChannels(Map<String, Object> parameters) {
+        if (!(parameters.get("channels") instanceof List<?> raw) || raw.isEmpty()
+                || raw.size() > PictureChannel.Property.values().length) throw new IllegalArgumentException("Invalid picture channel count");
+        var changes = new java.util.ArrayList<PictureChannel>();
+        for (var item : raw) {
+            if (!(item instanceof Map<?, ?> channel) || !channel.keySet().equals(java.util.Set.of("property", "keys"))
+                    || !(channel.get("property") instanceof String name) || !(channel.get("keys") instanceof List<?> rows)
+                    || rows.size() > PictureChannel.MAX_KEYS) throw new IllegalArgumentException("A picture channel needs a property and bounded keys");
+            var property = PictureChannel.Property.valueOf(name);
+            var keys = new java.util.ArrayList<PictureChannel.Key>();
+            for (var row : rows) {
+                if (!(row instanceof Map<?, ?> k) || !java.util.Set.of("time", "value", "easing", "controls").containsAll(k.keySet())
+                        || !(k.get("time") instanceof String time) || !time.matches("[0-9]{1,19}/[1-9][0-9]{0,18}")) {
+                    throw new IllegalArgumentException(property + " needs a rational local time and numeric value");
+                }
+                var mode = k.containsKey("easing") ? IntervalEasing.Mode.valueOf(String.valueOf(k.get("easing"))) : IntervalEasing.Mode.LINEAR;
+                IntervalEasing.Controls controls = null;
+                if (k.containsKey("controls")) {
+                    if (!(k.get("controls") instanceof Map<?, ?> c) || !c.keySet().equals(java.util.Set.of("x1", "y1", "x2", "y2"))) {
+                        throw new IllegalArgumentException(property + " needs four Bezier coordinates");
+                    }
+                    controls = new IntervalEasing.Controls(cueInteger(c, "x1"), cueInteger(c, "y1"), cueInteger(c, "x2"), cueInteger(c, "y2"));
+                }
+                keys.add(new PictureChannel.Key(MediaTime.parse(time), requiredDouble(k, "value"), new IntervalEasing(mode, controls)));
+            }
+            changes.add(new PictureChannel(property, keys));
+        }
+        return new OperationParameters.PictureChannelsParameters(new PictureAnimation(changes));
     }
 
     private static OperationParameters.ScaleParameters scaleKeys(Map<String, Object> parameters) {

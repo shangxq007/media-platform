@@ -164,7 +164,8 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
                 transform.scaleY(), transform.degrees(), authored.cropLeftMicros(), authored.cropRightMicros(),
                 authored.cropTopMicros(), authored.cropBottomMicros(), transform.opacity(),
                 pivot == null ? 0 : pivot.mirrorX() ? -1 : 1, pivot == null ? 0 : pivot.mirrorY() ? -1 : 1,
-                center == null ? 0 : center.x(), center == null ? 0 : center.y());
+                center == null ? 0 : center.x(), center == null ? 0 : center.y(),
+                pivot == null ? 500_000 : pivot.xMicros(), pivot == null ? 500_000 : pivot.yMicros());
     }
 
     private static boolean isMultiInputComposite(

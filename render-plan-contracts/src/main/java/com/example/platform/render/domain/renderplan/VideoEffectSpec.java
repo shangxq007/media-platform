@@ -1,5 +1,6 @@
 package com.example.platform.render.domain.renderplan;
 
+import com.example.platform.timeline.semantics.effect.PictureAnimation;
 import java.util.Optional;
 
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
@@ -15,7 +16,11 @@ public record VideoEffectSpec(
         boolean grayscale,
         double fadeInSeconds,
         double fadeOutSeconds,
-        boolean enabled, Optional<SourceEdgeMask> mask, int blurRadiusPixels) {
+        boolean enabled, Optional<SourceEdgeMask> mask, int blurRadiusPixels, Optional<PictureAnimation> animation) {
+    public VideoEffectSpec(double brightness, double contrast, double saturation, boolean grayscale,
+            double fadeInSeconds, double fadeOutSeconds, boolean enabled, Optional<SourceEdgeMask> mask, int blurRadiusPixels) {
+        this(brightness, contrast, saturation, grayscale, fadeInSeconds, fadeOutSeconds, enabled, mask, blurRadiusPixels, Optional.empty());
+    }
 
     public VideoEffectSpec(double brightness, double contrast, double saturation, boolean grayscale,
             double fadeInSeconds, double fadeOutSeconds, boolean enabled) {
@@ -31,6 +36,7 @@ public record VideoEffectSpec(
 
     public VideoEffectSpec {
         Objects.requireNonNull(mask);
+        Objects.requireNonNull(animation);
         new BasicVideoEffect(brightness, contrast, saturation, grayscale,
                 fadeInSeconds, fadeOutSeconds, enabled, blurRadiusPixels);
     }
@@ -40,8 +46,12 @@ public record VideoEffectSpec(
     }
 
     public static VideoEffectSpec from(BasicVideoEffect effect, Optional<SourceEdgeMask> mask) {
+        return from(effect, mask, Optional.empty());
+    }
+
+    public static VideoEffectSpec from(BasicVideoEffect effect, Optional<SourceEdgeMask> mask, Optional<PictureAnimation> animation) {
         Objects.requireNonNull(effect, "effect");
         return new VideoEffectSpec(effect.brightness(), effect.contrast(), effect.saturation(),
-                effect.grayscale(), effect.fadeInSeconds(), effect.fadeOutSeconds(), effect.enabled(), mask, effect.blurRadiusPixels());
+                effect.grayscale(), effect.fadeInSeconds(), effect.fadeOutSeconds(), effect.enabled(), mask, effect.blurRadiusPixels(), animation);
     }
 }

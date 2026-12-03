@@ -1,3 +1,4 @@
+import { poseAtLocal, type PictureDraft } from './picture-channels'
 import { drawSpatialPicture } from './spatial-geometry'
 import type { SpatialDraft } from './SpatialTransformEdit'
 import { sourceMask, retainedSourceColumns, sourceFeatherColumns } from './source-mask'
@@ -195,7 +196,7 @@ export interface ComparisonPreview {
   onEnd(): void
 }
 
-export function TimelineMediaPreview({ spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
+export function TimelineMediaPreview({ pictureDraft, spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
   revisionId: string | undefined
   portraitPreview?: { revisionId: string; canonicalTimelineJson: string; kind?: "reveal" | "rate" | "hold" } | null
   tenantId: string | null
@@ -209,6 +210,7 @@ export function TimelineMediaPreview({ spatialHost, spatialDraft, matchPlan, mas
   opacityPreview?: { revisionId: string; clipId: string; keys: import('./timeline-projection').OpacityKeys } | null
   positionPreview?: { revisionId: string; clipId: string; keys: readonly import('./timeline-projection').PositionKey[] } | null
   spatialHost?: React.RefObject<HTMLDivElement | null>
+  pictureDraft?: PictureDraft | null
   spatialDraft?: SpatialDraft | null
   scalePreview?: { revisionId: string; clipId: string; keys: readonly import('./timeline-projection').ScaleKey[] } | null
   gainPreview?: { revisionId: string; clipId: string; keys: readonly ScaleKey[] } | null
@@ -234,11 +236,13 @@ export function TimelineMediaPreview({ spatialHost, spatialDraft, matchPlan, mas
   transient.current = opacityPreview
   const positionDraft = useRef(positionPreview)
   positionDraft.current = positionPreview
+  const motionDraft = useRef(pictureDraft)
+  motionDraft.current = pictureDraft
   const spatial = useRef(spatialDraft)
   spatial.current = spatialDraft
   const scaleDraft = useRef(scalePreview)
   scaleDraft.current = scalePreview
-  useEffect(() => { if (current.current?.projection) draw(current.current) }, [matchPlan, maskPlan, opacityPreview, dissolvePlan, positionPreview, scalePreview, spatialDraft])
+  useEffect(() => { if (current.current?.projection) draw(current.current) }, [matchPlan, maskPlan, opacityPreview, dissolvePlan, positionPreview, scalePreview, spatialDraft, pictureDraft])
   useEffect(() => { if (current.current?.playing) pause() }, [matchPlan])
   const gainDraft = useRef(gainPreview)
   gainDraft.current = gainPreview
@@ -622,7 +626,10 @@ export function TimelineMediaPreview({ spatialHost, spatialDraft, matchPlan, mas
         ? Math.min(1, Math.max(0, (now - clipStart) / toSeconds(transition.duration))) : 1
       const edit = spatial.current
       const draft = edit && edit.revision === session.revisionId && edit.clipId === clip.clipId ? edit : null
-      const t = draft?.transform ?? clip.transform
+      const pending = motionDraft.current
+      const channels = pending?.revisionId === session.revisionId && pending?.clipId === clip.clipId ? pending.channels : clip.pictureChannels
+      const baseTransform = draft?.transform ?? clip.transform
+      const t = channels ? poseAtLocal(baseTransform, channels, subtract(time, clip.start)) : baseTransform
       const sourceWidth = photo?.width ?? media?.videoWidth
       const sourceHeight = photo?.height ?? media?.videoHeight
       if (!sourceWidth || !sourceHeight) {
@@ -630,7 +637,7 @@ export function TimelineMediaPreview({ spatialHost, spatialDraft, matchPlan, mas
         return
       }
       const zoom = scaleDraft.current
-      const scale = scaleAt(zoom && zoom.revisionId === revisionId && zoom.clipId === clip.clipId ? zoom.keys : clip.scaleKeys, time)
+      const scale = channels ? 1 : scaleAt(zoom && zoom.revisionId === revisionId && zoom.clipId === clip.clipId ? zoom.keys : clip.scaleKeys, time)
       const maskBatch = reviewedMask.current
       const step = maskBatch?.baseRevisionId === session.revisionId ? maskBatch?.operations[0] : undefined
       const mask = step?.definitionId === 'timeline.clip.mask.set' && 'clipId' in step.target && step.target.clipId === clip.clipId
@@ -694,7 +701,7 @@ export function TimelineMediaPreview({ spatialHost, spatialDraft, matchPlan, mas
       const override = transient.current
       const keys = override && override.revisionId === revisionId && override.clipId === clip.clipId ? override.keys : clip.opacityKeys
       let opacity = t.opacity
-      if (keys) {
+      if (keys && !channels) {
         const samples = [{ time: keys.firstTime, value: keys.firstValue }, ...(keys.interiorKeys ?? []),
           { time: keys.lastTime, value: keys.lastValue }]
         const next = samples.findIndex(k => compare(time, k.time) <= 0)
@@ -705,7 +712,7 @@ export function TimelineMediaPreview({ spatialHost, spatialDraft, matchPlan, mas
       context.globalAlpha = opacity * fadeIn * fadeOut * transitionAlpha
       const preview = positionDraft.current
       const positions = preview && preview.revisionId === revisionId && preview.clipId === clip.clipId ? preview.keys : draft?.positions ?? clip.positionKeys
-      const { positionX, positionY } = positionAt(positions, time, t)
+      const { positionX, positionY } = channels ? t : positionAt(positions, time, t)
       const pushOffset = pushOffsets?.[clip.clipId]
       drawSpatialPicture(context, sample, sourceWidth, sourceHeight, { ...t, positionX, positionY },
         target.width, target.height, scale, pushOffset)

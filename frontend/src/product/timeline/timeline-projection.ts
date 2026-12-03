@@ -1,3 +1,4 @@
+import { projectPictureChannels, type PictureChannels } from './picture-channels'
 import type { SpatialPivot } from './spatial-geometry'
 import { sourceMask, sourceMaskEffect, type SourceMask } from './source-mask'
 import type { PhotoKeyframeEasing } from './photo-keyframe-easing'
@@ -268,6 +269,7 @@ export interface ProjectedAudioFades {
 }
 
 export interface ProjectedClip {
+  readonly pictureChannels?: PictureChannels
   readonly opacityKeys?: OpacityKeys
   readonly mask?: SourceMask
   readonly positionKeys?: readonly PositionKey[]
@@ -455,7 +457,14 @@ export function projectTimeline(document: unknown): TimelineProjection {
     return { trackId, name: typeof track.name === 'string' ? track.name : trackId, type: track.type === 'video' ? 'VIDEO' : 'AUDIO',
       clips: entries(track.clips, 'track clips').map(rawClip => {
         let clip = projectClip(rawClip, trackId)
-        const channels = curves.filter(c => c.targetEntityId === clip.clipId &&
+        const effects = entries(object(rawClip, 'clip').effects ?? [], 'effects').map(e => object(e, 'effect'))
+        const motion = projectPictureChannels(clip, curves, effects.find(e => e.effectKey === 'video.basic')?.id)
+        if (motion) {
+          if (track.type !== 'video') throw new Error('Picture channels require a video placement.')
+          motion.bound.forEach(c => consumed.add(c))
+          clip = { ...clip, pictureChannels: motion.channels }
+        }
+        const channels = curves.filter(c => !consumed.has(c) && c.targetEntityId === clip.clipId &&
           (c.parameterPath === 'transform.positionXMicros' || c.parameterPath === 'transform.positionYMicros'))
         if (channels.length) {
           const x = channels.find(c => c.parameterPath === 'transform.positionXMicros')
@@ -484,7 +493,7 @@ export function projectTimeline(document: unknown): TimelineProjection {
           channels.forEach(c => consumed.add(c))
           clip = { ...clip, positionKeys }
         }
-        const scales = curves.filter(c => c.targetEntityId === clip.clipId && c.parameterPath === 'transform.scaleMultiplierMicros')
+        const scales = curves.filter(c => !consumed.has(c) && c.targetEntityId === clip.clipId && c.parameterPath === 'transform.scaleMultiplierMicros')
         if (scales.length) {
           const channel = scales[0]
           const keys = entries(channel.keyframes, 'scale keys')
@@ -528,7 +537,7 @@ export function projectTimeline(document: unknown): TimelineProjection {
           consumed.add(channel)
           clip = { ...clip, gainKeys }
         }
-        const effects = entries(object(rawClip, 'clip').effects ?? [], 'effects').map(e => object(e, 'effect'))
+
         const edge = (key: string): Rational => {
           const found = effects.filter(effect => effect.effectKey === key)
           if (!found.length) return ZERO

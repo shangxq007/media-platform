@@ -93,6 +93,7 @@ public final class TimelineOperationWireContract {
                 fields.put("fadeOut", new Field("audio-fade-duration", false));
             }
             case "timeline.clip.gain.keyframes.set" -> fields(fields, "gain-key-array", "keys");
+            case "timeline.clip.picture-channels.set" -> fields(fields, "picture-channel-array", "channels");
             case "timeline.clip.scale.keyframes.set" -> fields(fields, "scale-key-array", "keys");
             case "timeline.clip.position.keyframes.set" -> fields(fields, "position-key-array", "keys");
             case "timeline.clip.opacity.keyframes.set" -> {

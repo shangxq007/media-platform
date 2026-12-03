@@ -68,6 +68,7 @@ public final class OperationPlanDigest {
     public static String changeKey(PlannedChange c) {
         return switch (c) {
             case PlannedChange.GainKeysSet change -> "gain-keys(" + change.clipId().value() + ")";
+            case PlannedChange.PictureChannelsSet change -> "picture-channels(" + change.clipId().value() + ")";
             case PlannedChange.ScaleKeysSet change -> "scale-keys(" + change.clipId().value() + ")";
             case PlannedChange.PositionKeysSet change -> "position-keys(" + change.clipId().value() + ")";
             case PlannedChange.OpacityKeysSet change -> "opacity-keys(" + change.clipId().value() + "," + change.automationId() + ")";

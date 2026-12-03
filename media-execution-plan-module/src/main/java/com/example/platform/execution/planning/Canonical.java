@@ -269,6 +269,7 @@ public final class Canonical {
                     + "|" + timed.effect().saturation() + "|" + timed.effect().grayscale()
                     + "|" + timed.effect().fadeInSeconds() + "|" + timed.effect().fadeOutSeconds()
                     + "|" + timed.effect().enabled() + timed.effect().mask().map(m -> "|source-mask|" + framed(m.samples())).orElse("")
+                    + timed.effect().animation().map(a -> "|picture-channels-v1|" + a.samples()).orElse("")
                     + (timed.effect().blurRadiusPixels() == 0 ? "" : "|source-box-blur|" + timed.effect().blurRadiusPixels())
                     + "|" + framed(timed.authoredStart().toString())
                     + "|" + framed(timed.authoredEnd().toString())

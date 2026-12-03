@@ -30,3 +30,11 @@
 .spatial-fields input[type="checkbox"] { justify-self: start; }
 .spatial-presets { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0; }
 .spatial-inspector p { margin: var(--space-2) 0; }
+
+.easing-graph figure { margin: .5rem 0; }
+.easing-graph svg { display: block; height: 11rem; width: 100%; touch-action: none; }
+.easing-graph circle { cursor: grab; }
+.easing-graph fieldset { display: flex; flex-wrap: wrap; gap: .5rem; }
+.easing-graph input { max-width: 7rem; }
+.picture-key-strip { position: relative; height: 1.5rem; margin: .6rem .75rem; border-bottom: 1px solid currentColor; }
+.picture-key-strip button { position: absolute; transform: translateX(-50%); background: transparent; color: inherit; border: 0; cursor: pointer; }

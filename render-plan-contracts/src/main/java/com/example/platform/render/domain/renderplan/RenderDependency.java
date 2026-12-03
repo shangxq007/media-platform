@@ -378,6 +378,12 @@ public sealed interface RenderDependency permits
             java.util.Objects.requireNonNull(dissolve, "dissolve");
             if (opacityKeys.isPresent() && (opacityKeys.get().firstTime().isLessThan(authoredStart)
                     || !opacityKeys.get().lastTime().isLessThan(authoredEnd))) throw new IllegalArgumentException("Opacity ramp outside clip");
+            if (effect.animation().isPresent()) {
+                if (audio || opacityKeys.isPresent() || positionKeys.isPresent() || scaleKeys.isPresent()) {
+                    throw new IllegalArgumentException("Conflicting picture channel projection");
+                }
+                effect.animation().get().requireFits(authoredEnd.subtract(authoredStart), transform);
+            }
             positionKeys.ifPresent(p -> {
                 if (audio) throw new IllegalArgumentException("Position keys require a video placement");
                 p.keys().requireInside(authoredStart, authoredEnd);
@@ -515,6 +521,7 @@ public sealed interface RenderDependency permits
                     + ":" + effect.brightness() + ":" + effect.contrast() + ":" + effect.saturation()
                     + ":" + effect.grayscale() + ":" + effect.fadeInSeconds() + ":"
                     + effect.fadeOutSeconds() + ":" + effect.enabled()
+                    + effect.animation().map(a -> ":picture-channels-v1:" + a.samples()).orElse("")
                     + effect.mask().map(m -> ":source-mask:" + m.samples()).orElse("")
                     + ":" + authoredStart + ":" + authoredEnd
                     + dissolve.map(d -> ":" + d.transitionId().length() + ":" + d.transitionId()

@@ -1,5 +1,6 @@
 package com.example.platform.operation.operation;
 
+import com.example.platform.timeline.semantics.effect.PictureAnimation;
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
 
 import com.example.platform.audio.domain.mix.AudioGain;
@@ -54,6 +55,7 @@ public sealed interface OperationParameters permits
         OperationParameters.StereoBalanceParameters,
         OperationParameters.OpacityParameters,
         OperationParameters.PositionParameters,
+        OperationParameters.PictureChannelsParameters,
         OperationParameters.ScaleParameters,
         OperationParameters.GainParameters,
         OperationParameters.AudioFadeParameters,
@@ -175,6 +177,13 @@ public sealed interface OperationParameters permits
     @org.springframework.modulith.NamedInterface("invocation")
     record GainParameters(com.example.platform.timeline.semantics.effect.GainKeys keys) implements OperationParameters {
         public GainParameters { java.util.Objects.requireNonNull(keys); }
+    }
+
+    @org.springframework.modulith.NamedInterface("invocation")
+    record PictureChannelsParameters(PictureAnimation changes) implements OperationParameters {
+        public PictureChannelsParameters {
+            if (changes.channels().isEmpty()) throw new IllegalArgumentException("Select at least one picture channel");
+        }
     }
 
     @org.springframework.modulith.NamedInterface("invocation")

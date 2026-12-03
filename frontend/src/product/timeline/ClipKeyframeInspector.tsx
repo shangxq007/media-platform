@@ -1,140 +1,159 @@
-import { useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, Input } from '../../components/design-system'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
-import { atLocalFrame, clipContainsKey, keyframeChangeSummary, keyframeStep, keyId, keyLimit, keyProperties, keyPropertyLabel,
-  localFrame, sampleKey, savedKeyRows, sortedKeys, type KeyProperty, type KeyRow } from './clip-keyframes'
+import { atLocalFrame, clipContainsKey, keyLimit, localFrame } from './clip-keyframes'
+import { changeMode, displayKey, editRows, keyTime, labels, pairId, sampleRow, setRows, stageChannels, views,
+  type Drafts, type Row, type View } from './picture-channel-edit'
+import { type Mode, type PictureDraft } from './picture-channels'
+import { EasingGraph } from './EasingGraph'
+import { lockedScale, type ScalePair } from './spatial-geometry'
 import type { ProjectedClip } from './timeline-projection'
-import { compare, formatRational, subtract, type Rational } from './trim'
+import { add, compare, formatRational, parseRational, subtract, toSeconds, type Rational } from './trim'
 
-const instructions: Record<KeyProperty, string> = {
-  position: 'Keys replace the static position and use the canvas width and height. Two to sixteen keys, or remove them all to restore static position.',
-  scale: 'A multiplier of 1 keeps the static scale. Both axes scale together. Two to sixteen keys, or remove them all to restore static scale.',
-  opacity: 'Two to sixteen keys replace static opacity.',
-}
-const LONG_MAX = 9223372036854775807n
-const segmentId = (left: KeyRow, right: KeyRow) => keyId(left) + ' → ' + keyId(right)
-const representable = (time: Rational) => time.numerator <= LONG_MAX && time.denominator <= LONG_MAX
+const names: Record<View,string> = { position:'Key X (%)',x:'Key X (%)',y:'Key Y (%)',scale:'Key scale multiplier',
+  sx:'Horizontal scale (×)',sy:'Vertical scale (×)',rotation:'Unwrapped rotation (° clockwise)',opacity:'Key opacity (0–1)' }
+const maxLong = 9223372036854775807n
+const representable = (t: Rational) => t.numerator <= maxLong && t.denominator <= maxLong
+const empty: Drafts = {}
 
-export function ClipKeyframeInspector({ clip, stillPhoto = false, playhead, editingFps, onPreview, ...props }: ConfirmedEditProps & {
-  clip?: ProjectedClip
-  stillPhoto?: boolean
-  playhead: Rational
-  editingFps: number
-  onPreview: (batch: SemanticBatch | null) => void
+export function ClipKeyframeInspector({ clip, stillPhoto=false, playhead, editingFps, onPreview, onDraft, seek, ...props }: ConfirmedEditProps & {
+  clip?: ProjectedClip; stillPhoto?: boolean; playhead: Rational; editingFps: number
+  onPreview(batch: SemanticBatch | null): void; onDraft?(draft: PictureDraft | null): void; seek?(t: Rational): void
 }) {
-  const [property, setProperty] = useState<KeyProperty>('position')
-  const scope = JSON.stringify([props.head?.projectId, props.head?.revisionId, props.head?.contentHash, clip?.trackId, clip?.clipId, property])
-  const [draftRows, setDraft] = useState<{ scope: string; rows: KeyRow[] } | null>(null)
-  const [selection, setSelection] = useState<{ scope: string; key: string } | null>(null)
-  const [interval, setInterval] = useState<{ scope: string; id: string } | null>(null)
-  const [frame, setFrame] = useState<{ scope: string; key: string; fps: number; input: string } | null>(null)
-  const [notice, setNotice] = useState('')
-  const [issue, setIssue] = useState('')
-  const rows = draftRows?.scope === scope ? draftRows.rows : clip ? savedKeyRows(clip, property) : []
-  const row = selection?.scope === scope ? rows.find(key => keyId(key) === selection.key) : undefined
-  const intervals = stillPhoto && property !== 'opacity' ? rows.slice(0, -1).map((left, i) => ({
-    id: segmentId(left, rows[i + 1]), left, right: rows[i + 1],
-  })) : []
-  const selectedInterval = intervals.find(item => interval?.scope === scope && interval.id === item.id)
-  const stage = clip && draftRows?.scope === scope ? keyframeStep(clip, property, rows) : null
-  const proposed = stage?.step ?? null
-  const available = !!clip && clipContainsKey(clip, playhead)
-  const occupied = rows.find(key => compare(key.time, playhead) === 0)
-  const selectedFrame = clip && row ? localFrame(clip, row.time, editingFps) : undefined
-  const frameValue = row && frame?.scope === scope && frame.fps === editingFps && frame.key === keyId(row)
-    ? frame.input : selectedFrame?.denominator === 1n ? String(selectedFrame.numerator) : ''
-
-  useLayoutEffect(() => {
-    setDraft(null); setSelection(null); setInterval(null); setFrame(null); setNotice(''); setIssue('')
-  }, [scope])
-
-  function select(key: KeyRow) {
-    setSelection({ scope, key: keyId(key) }); setFrame(null); setIssue(''); setNotice('')
+  const scope = JSON.stringify([props.head?.projectId,props.head?.revisionId,props.head?.contentHash,clip?.trackId,clip?.clipId])
+  const [view,setView] = useState<View>('position')
+  const [pending,setPending] = useState<{ scope: string; drafts: Drafts } | null>(null)
+  const drafts = pending?.scope===scope ? pending.drafts : empty
+  const [selected,setSelected] = useState<string | null>(null)
+  const [interval,setSelectedInterval] = useState('')
+  const [timeInput,setTimeInput] = useState<{ kind:'frame'|'seconds'; raw:string } | null>(null)
+  const [handleInput,setHandleInput] = useState<string | null>(null)
+  const [notice,setNotice] = useState('')
+  const [issue,setIssue] = useState('')
+  const [reference,setReference] = useState<ScalePair | null>(null)
+  const beforeTyping = useRef<{ row: string; drafts: Drafts } | null>(null)
+  const found = clip ? editRows(clip,view,drafts) : []
+  const rows = found ?? []
+  const row = rows.find(k => keyTime(k)===selected)
+  const intervals = rows.slice(0,-1).map((left,i)=>({ left,id:pairId(left,rows[i+1]) }))
+  const segment = intervals.find(i => i.id===interval)
+  const occupied = rows.find(k=>compare(k.time,playhead)===0)
+  const available = !!clip && clipContainsKey(clip,playhead)
+  const axisView = view==='sx' || view==='sy'
+  const stage = useMemo(()=>clip ? stageChannels(clip,drafts,stillPhoto) : {},[clip,drafts,stillPhoto])
+  const revision = props.head?.revisionId, clipId = clip?.clipId
+  useLayoutEffect(()=>{
+    if (onDraft && stage.channels && revision && clipId && !props.disabled) onDraft({ revisionId:revision,clipId,channels:stage.channels })
+    return ()=>onDraft?.(null)
+  },[onDraft,revision,clipId,stage,props.disabled])
+  useLayoutEffect(()=>{ setPending(null); setSelected(null); setSelectedInterval(''); setTimeInput(null); setHandleInput(null); setReference(null); setIssue(''); setNotice('') },[scope])
+  const reset = () => { setPending(null); setSelectedInterval(''); setSelected(null); setHandleInput(null); setTimeInput(null); setIssue(''); setNotice(''); setReference(null) }
+  function change(next: Row[]) {
+    setPending({ scope,drafts:setRows(drafts,view,next) }); setIssue(''); setNotice('')
   }
-  function change(rows: KeyRow[]) {
-    setDraft({ scope, rows: sortedKeys(rows) }); setIssue(''); setNotice('')
+  function select(k: Row) {
+    setSelected(keyTime(k)); setTimeInput(null); setIssue(''); setNotice(''); setReference(null)
   }
-  function addAtCursor() {
-    if (!clip || !available) return
+  function atCursor() {
+    if (!clip || !available || !found) return
     if (occupied) { select(occupied); setNotice('Selected the existing key at the playhead. Nothing was replaced.'); return }
-    if (!representable(playhead) || rows.length >= keyLimit) return
-    const key = sampleKey(clip, property, rows, playhead)
-    change([...rows, key]); select(key)
+    try { const k=sampleRow(clip,view,rows,playhead); change([...rows,k]); select(k) }
+    catch(error) { setIssue(String(error)) }
   }
   function move() {
-    if (!clip || !row) return
-    const next = atLocalFrame(clip, frameValue, editingFps)
-    if (!next || !clipContainsKey(clip, next)) { setIssue('Enter a whole clip-local frame inside the clip. Its end is excluded.'); return }
-    if (rows.some(key => key !== row && compare(key.time, next) === 0)) { setIssue('This frame already has a key. Neither key was changed.'); return }
-    const moved = { ...row, time: next }
-    change(rows.map(key => key === row ? moved : key)); select(moved)
+    if (!clip || !row || !timeInput) return
+    const local = timeInput.kind==='seconds' && parseRational(timeInput.raw)
+    const next = local ? add(clip.start,local) : timeInput.kind==='frame' ? atLocalFrame(clip,timeInput.raw,editingFps) : null
+    if (!next || !representable(next) || !clipContainsKey(clip,next)) { setIssue('Enter an exact time inside the clip. Its end is excluded.'); return }
+    if (rows.some(k=>k!==row && compare(k.time,next)===0)) { setIssue('This time already has a key. Neither key was changed.'); return }
+    const moved={ ...row,time:next }
+    change(rows.map(k=>k===row ? moved : k)); select(moved)
   }
-  const reset = () => { setDraft(null); setSelection(null); setInterval(null); setFrame(null); setIssue(''); setNotice('') }
-  const displayKey = (key: KeyRow) => property === 'position' ? 'X ' + key.value + '% · Y ' + key.y + '%'
-    : property === 'scale' ? key.value + '×' : key.value
-
+  function convertZoom() {
+    if (!clip) return
+    const zoom=editRows(clip,'scale',drafts) ?? []
+    const scaled=(axis:number)=>zoom.map(k=>({ ...k,value:String(Math.round(axis * Number(k.value)*1e6)/1e6) }))
+    setPending({scope,drafts:{...drafts,scale:[],sx:scaled(clip.transform.scaleX),sy:scaled(clip.transform.scaleY)}})
+    setNotice('Review clearing zoom and replacing it with both effective scale axes, rounded to one millionth.')
+  }
+  function lockRatio() {
+    if (!clip || !row) return
+    if (reference) { setReference(null); return }
+    try {
+      const sample=(v:'sx'|'sy')=>Number(sampleRow(clip,v,editRows(clip,v,drafts) ?? [],row.time).value)
+      setReference({ scaleX:sample('sx'),scaleY:sample('sy') })
+    } catch(error) { setIssue(String(error)) }
+  }
+  function commitLocked() {
+    if (!reference || !row || !clip || !axisView) return
+    if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(row.value.trim()) || !Number.isFinite(Number(row.value)) || Number(row.value)<=0) return
+    const axis=view==='sx' ? 'scaleX':'scaleY', partner=view==='sx' ? 'sy':'sx'
+    const scaled=lockedScale(clip.transform,Number(row.value)/reference[axis],undefined,reference)
+    const otherRows=editRows(clip,partner,drafts) ?? []
+    const other=otherRows.find(k=>compare(k.time,row.time)===0) ?? sampleRow(clip,partner,otherRows,row.time)
+    const updated={ ...other,value:String(scaled[axis==='scaleX'?'scaleY':'scaleX']) }
+    const next=setRows(drafts,view,rows.map(k=>k===row ? {...k,value:String(scaled[axis])}:k))
+    setPending({scope,drafts:setRows(next,partner,[...otherRows.filter(k=>compare(k.time,row.time)!==0),updated])})
+    setHandleInput(null)
+  }
+  const frame = clip && row ? localFrame(clip,row.time,editingFps) : null
+  const eligible=stage.step && timeInput===null && handleInput===null && !issue
+  const scopeIdentity=JSON.stringify([scope,view,selected,interval,timeInput,handleInput,issue,stage.step])
   return <section aria-label="Clip keyframe inspector">
-    <ConfirmedClipEdit {...props} edit={property} onPreview={onPreview} onDiscardDraft={reset}
-      inputIdentity={JSON.stringify([scope, row && selection?.key, frame?.input, selectedInterval?.id, proposed])}
-      draft={proposed && clip ? () => ({
-        step: proposed,
-        ranges: [
-          ...(rows.length ? [clip.clipId + ' · ' + keyPropertyLabel[property],
-            ...rows.map(key => formatRational(key.time) + ' s · ' + displayKey(key))]
-            : [clip.clipId + ' · Restore the static ' + property + '.']),
-          ...keyframeChangeSummary(clip, proposed, rows).lines,
-        ],
-      }) : null}>
-      <label>Keyframe property <select aria-label="Keyframe property" value={property}
-        onChange={e => setProperty(e.target.value as KeyProperty)}>
-        {keyProperties.map(p => <option key={p} value={p}>{keyPropertyLabel[p]}</option>)}
+    <ConfirmedClipEdit {...props} edit={view} onPreview={onPreview} onDiscardDraft={reset} inputIdentity={scopeIdentity}
+      draft={eligible && stage.ranges && stage.step ? ()=>({step:stage.step!,ranges:stage.ranges!}) : null}>
+      <label>Keyframe property <select aria-label="Keyframe property" value={view} disabled={handleInput!==null || timeInput!==null}
+        onChange={e=>{ setView(e.target.value as View);setSelected(null);setSelectedInterval('');setReference(null);setIssue('');setNotice('') }}>
+        {(Object.keys(views) as View[]).map(v=><option key={v} value={v}>{views[v][0]}</option>)}
       </select></label>
+      {Object.keys(drafts).length>0 && <p>Pending channels · {(Object.keys(drafts) as View[]).map(v=>views[v][0]).join(', ')}</p>}
       {!clip ? <p>Select a video clip to edit keyframes.</p> : <>
-        <p>{clip.clipId} · {keyPropertyLabel[property]}. {instructions[property]} {stillPhoto && property !== 'opacity' ? 'Choose easing for each interval. ' : 'Values interpolate linearly. '}Values hold before the first and after the last key.</p>
-        <p data-keyframe-playhead={formatRational(playhead)}>Playhead {formatRational(playhead)} s
-          {available ? ' · clip ' + formatRational(subtract(playhead, clip.start)) + ' s · frame '
-            + formatRational(localFrame(clip, playhead, editingFps)).replace(/\/1$/, '') : ' · outside the selected clip'} at {editingFps} fps.</p>
-        {available && !representable(playhead) && <p>Seek to an exact editing time before adding a key.</p>}
-        {rows.length > 0 ? <ul aria-label="Keyframes">
-          {rows.map(key => <li key={keyId(key)}><Button type="button" aria-pressed={key === row}
-            onClick={() => select(key)}>{'Key at ' + formatRational(key.time) + ' s · clip ' + formatRational(subtract(key.time, clip.start))
-            + ' s · ' + displayKey(key)}</Button></li>)}
-        </ul> : <p>No keys in this property.</p>}
-        {intervals.length > 0 && <fieldset>
-          <legend>Interval easing</legend>
-          <label>Keyframe interval <select aria-label="Keyframe interval" value={selectedInterval?.id ?? ''}
-            onChange={e => setInterval({ scope, id: e.target.value })}>
-            <option value="">Select an interval</option>
-            {intervals.map(item => <option key={item.id} value={item.id}>{item.id} s</option>)}
-          </select></label>
-          {selectedInterval && <label>Interval easing <select aria-label="Interval easing"
-            value={selectedInterval.left.easing ?? 'LINEAR'}
-            onChange={e => change(rows.map(key => key === selectedInterval.left
-              ? { ...key, easing: e.target.value === 'SMOOTHSTEP' ? 'SMOOTHSTEP' : undefined } : key))}>
-            <option value="LINEAR">Linear</option><option value="SMOOTHSTEP">Smoothstep</option>
-          </select></label>}
+        <p data-keyframe-playhead={formatRational(playhead)}>Playhead {formatRational(playhead)} s · {editingFps} fps
+          {available && ' · clip '+formatRational(subtract(playhead,clip.start))+' s'}</p>
+        {view==='rotation' && <p>Angles increase clockwise. Use 170° → 190° to cross +180°, or add 360° for a full clockwise turn.</p>}
+        {found===null && <p>Position axes have independent intervals. Select Position X or Position Y to edit them.</p>}
+        {rows.length>0 && <div className="picture-key-strip" aria-label="Placement key markers">
+          {rows.map(k=><button type="button" key={keyTime(k)} aria-label={'Seek to '+keyTime(k)+' seconds'}
+            style={{left:(100*toSeconds(subtract(k.time,clip.start))/toSeconds(subtract(clip.end,clip.start)))+'%'}}
+            onClick={()=>{select(k);seek?.(k.time)}}>◆</button>)}</div>}
+        {rows.length>0 && <ul aria-label="Keyframes">{rows.map(k=><li key={keyTime(k)}><Button type="button"
+          aria-pressed={k===row} onClick={()=>select(k)}>{'Key at '+keyTime(k)+' s · clip '+formatRational(subtract(k.time,clip.start))+' s · '+displayKey(view,k)}</Button></li>)}</ul>}
+        {intervals.length>0 && <fieldset><legend>Interval easing</legend>
+          <label>Keyframe interval <select aria-label="Keyframe interval" value={segment?.id ?? ''} disabled={handleInput!==null}
+            onChange={e=>setSelectedInterval(e.target.value)}><option value="">Select an interval</option>
+            {intervals.map(i=><option key={i.id} value={i.id}>{i.id} s</option>)}</select></label>
+          {segment && <><label>Interval easing <select aria-label="Interval easing" value={segment.left.easing ?? 'LINEAR'}
+            onChange={e=>{change(rows.map(k=>k===segment.left?changeMode(k,e.target.value as Mode):k));setHandleInput(null)}}>
+            {(Object.keys(labels) as Mode[]).map(mode=><option key={mode} value={mode}>{labels[mode]}</option>)}</select></label>
+            <EasingGraph key={view+segment.id+(segment.left.easing??'LINEAR')} mode={segment.left.easing??'LINEAR'} controls={segment.left.controls}
+              onUnfinished={setHandleInput} onChange={controls=>change(rows.map(k=>k===segment.left?{...k,controls}:k))}/></>}
         </fieldset>}
-        <Button type="button" onClick={addAtCursor}
-          disabled={!available || (!occupied && (rows.length >= keyLimit || !representable(playhead)))}>
-          {occupied ? 'Select key at playhead' : 'Add key at playhead'}
-        </Button>
+        <Button type="button" disabled={!found || !available || !occupied && (rows.length>=keyLimit || !representable(playhead))}
+          onClick={atCursor}>{occupied?'Select key at playhead':'Add key at playhead'}</Button>
+        {axisView && !!editRows(clip,'scale',drafts)?.length && <Button type="button" onClick={convertZoom}>Convert zoom to X/Y scale keys</Button>}
         {row && <div aria-label="Selected key">
-          {([['value', property === 'position' ? 'Key X (%)' : property === 'scale' ? 'Key scale multiplier' : 'Key opacity (0–1)'],
-            ...(property === 'position' ? [['y', 'Key Y (%)']] : [])] as ['value' | 'y', string][]).map(([axis, label]) =>
-            <label key={axis}>{label} <Input aria-label={label} value={row[axis] ?? ''}
-              onChange={e => change(rows.map(key => key === row ? { ...key, [axis]: e.target.value } : key))} /></label>)}
-          <label>Clip-local editing frame <Input aria-label="Clip-local editing frame" inputMode="numeric"
-            placeholder={selectedFrame?.denominator !== 1n ? 'Off grid' : undefined} value={frameValue}
-            onChange={e => { setFrame({ scope, key: keyId(row), fps: editingFps, input: e.target.value }); setIssue('') }} /></label>
+          {(view==='position'?['value','y'] as const:['value'] as const).map(axis=><label key={axis}>{axis==='y'?'Key Y (%)':names[view]}
+            <Input aria-label={axis==='y'?'Key Y (%)':names[view]} value={row[axis] ?? ''}
+              onFocus={()=>{beforeTyping.current={row:keyTime(row),drafts}}}
+              onChange={e=>{change(rows.map(k=>k===row?{...k,[axis]:e.target.value}:k));if(reference) setHandleInput(e.target.value)}}
+              onBlur={commitLocked} onKeyDown={e=>{if(e.key==='Enter') commitLocked()
+                if(e.key==='Escape' && beforeTyping.current?.row===keyTime(row)){ setPending({scope,drafts:beforeTyping.current.drafts});setHandleInput(null);setIssue('') }}}/></label>)}
+          {axisView && <Button type="button" aria-pressed={!!reference} onClick={lockRatio}>Lock scale aspect</Button>}
+          <label>Clip-local editing frame <Input aria-label="Clip-local editing frame"
+            value={timeInput?.kind==='frame'?timeInput.raw:frame?.denominator===1n?String(frame.numerator):''}
+            onKeyDown={e=>{if(e.key==='Escape'){setTimeInput(null);setIssue('')}}}
+            onChange={e=>{setTimeInput({kind:'frame',raw:e.target.value});setIssue('')}}/></label>
+          <label>Clip-local time (rational seconds) <Input aria-label="Clip-local time (rational seconds)"
+            value={timeInput?.kind==='seconds'?timeInput.raw:formatRational(subtract(row.time,clip.start))}
+            onKeyDown={e=>{if(e.key==='Escape'){setTimeInput(null);setIssue('')}}}
+            onChange={e=>{setTimeInput({kind:'seconds',raw:e.target.value});setIssue('')}}/></label>
           <Button type="button" onClick={move}>Move selected key</Button>
-          <Button type="button" onClick={() => { change(rows.filter(key => key !== row)); setSelection(null); setFrame(null) }}>Delete selected key</Button>
+          <Button type="button" onClick={()=>{change(rows.filter(k=>k!==row));setSelected(null);setTimeInput(null);setHandleInput(null)}}>Delete selected key</Button>
         </div>}
-        {notice && <p role="status">{notice}</p>}
-        {issue && <p role="alert">{issue}</p>}
-        {stage?.error && <p>{stage.error}</p>}
-        {property !== 'opacity' && rows.length > 0 && <Button type="button" onClick={() => { change([]); setSelection(null); setFrame(null) }}>Clear all {property} keys</Button>}
-        {draftRows?.scope === scope && <Button type="button" onClick={reset}>Discard keyframe draft</Button>}
+        {notice && <p role="status">{notice}</p>}{issue && <p role="alert">{issue}</p>}{stage.error && <p>{stage.error}</p>}
+        {view!=='opacity' && rows.length>0 && <Button type="button" onClick={()=>{change([]);setSelected(null);setTimeInput(null);setHandleInput(null)}}>Clear all {view} keys</Button>}
+        {Object.keys(drafts).length>0 && <Button type="button" onClick={reset}>Discard keyframe draft</Button>}
       </>}
     </ConfirmedClipEdit>
   </section>

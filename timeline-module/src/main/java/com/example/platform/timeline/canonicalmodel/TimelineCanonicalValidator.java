@@ -1,5 +1,7 @@
 package com.example.platform.timeline.canonicalmodel;
 
+import com.example.platform.timeline.semantics.effect.PictureAnimation;
+import com.example.platform.timeline.semantics.effect.PictureChannel;
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
 
 import com.example.platform.shared.time.MediaTime;
@@ -457,7 +459,26 @@ public final class TimelineCanonicalValidator {
         var videoIds = new java.util.HashSet<String>();
         candidate.tracks().stream().filter(t -> t.type() == TimelineCandidate.TrackType.VIDEO)
                 .flatMap(t -> t.clips().stream()).forEach(c -> videoIds.add(c.clipId()));
-        var position = candidate.automations().stream().filter(
+        var localBindings = new java.util.HashSet<CanonicalAutomationCurve>();
+        for (String id : videoIds) {
+            var clip = clipsById.get(id);
+            var opacityTarget = clip.effects().stream().filter(e -> BasicVideoEffect.EFFECT_KEY.equals(e.effectKey()))
+                    .map(TimelineClipEffect::id).filter(java.util.Objects::nonNull).findFirst().orElse(null);
+            try {
+                var animation = PictureAnimation.localProjection(candidate.automations(), id, opacityTarget, clip.timelineStart());
+                if (animation.isEmpty()) continue;
+                candidate.automations().stream().filter(c -> PictureAnimation.belongs(c, id, opacityTarget)).forEach(localBindings::add);
+                for (var channel : animation.get().channels()) {
+                    if (channel.keys().getLast().time().compareTo(clip.duration()) >= 0) {
+                        throw new IllegalArgumentException(channel.property() + " keys exceed the half-open placement");
+                    }
+                }
+            } catch (IllegalArgumentException | ArithmeticException invalid) {
+                diagnostics.add(error(TimelineDiagnosticCode.TIMELINE_AUTOMATION_TARGET_MISSING,
+                        TimelineModelPath.root().field("automations"), id, invalid.getMessage()));
+            }
+        }
+        var position = candidate.automations().stream().filter(c -> !localBindings.contains(c)).filter(
                 com.example.platform.timeline.semantics.effect.PositionKeys::isPosition).toList();
         for (String id : position.stream().map(CanonicalAutomationCurve::targetEntityId).distinct().toList()) {
             var clip = clipsById.get(id);
@@ -470,7 +491,7 @@ public final class TimelineCanonicalValidator {
                         TimelineModelPath.root().field("automations"), id, invalid.getMessage()));
             }
         }
-        var scales = candidate.automations().stream().filter(
+        var scales = candidate.automations().stream().filter(c -> !localBindings.contains(c)).filter(
                 com.example.platform.timeline.semantics.effect.ScaleKeys::isScale).toList();
         for (String id : scales.stream().map(CanonicalAutomationCurve::targetEntityId).distinct().toList()) {
             var clip = clipsById.get(id);
@@ -501,7 +522,13 @@ public final class TimelineCanonicalValidator {
         }
         for (int i = 0; i < candidate.automations().size(); i++) {
             CanonicalAutomationCurve a = candidate.automations().get(i);
+            if (localBindings.contains(a)) continue;
             String target = a.targetEntityId();
+            if (a.valueType().equals(PictureChannel.VALUE_TYPE)) {
+                diagnostics.add(error(TimelineDiagnosticCode.TIMELINE_AUTOMATION_TARGET_MISSING,
+                        TimelineModelPath.root().field("automations").index(i), target, "Picture channel requires its placement or basic effect owner"));
+                continue;
+            }
             if (com.example.platform.timeline.semantics.effect.PositionKeys.isPosition(a)
                     || com.example.platform.timeline.semantics.effect.ScaleKeys.isScale(a)
                     || com.example.platform.timeline.semantics.effect.GainKeys.isGain(a)) continue;

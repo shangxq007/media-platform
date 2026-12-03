@@ -592,6 +592,7 @@ public final class PhysicalExecutionPlanCanonicalCodec {
             if (timed.effect().blurRadiusPixels() != 0) {
                 writer.field("sourceBoxBlurRadius", Integer.toString(timed.effect().blurRadiusPixels()));
             }
+            timed.effect().animation().ifPresent(a -> writer.field("pictureChannels", a.samples()));
             writer.field("authoredStart", timed.authoredStart().toString())
                     .field("authoredEnd", timed.authoredEnd().toString())
                     .optional(timed.dissolve().isPresent(), timed.dissolve().map(dissolve -> {
@@ -693,7 +694,8 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                 Double.parseDouble(reader.field("saturation")), reader.fieldBoolean("grayscale"),
                 Double.parseDouble(reader.field("fadeIn")), Double.parseDouble(reader.field("fadeOut")),
                 reader.fieldBoolean("effectEnabled"), reader.optionalField("sourceMask").map(SourceEdgeMask::parseSamples),
-                reader.optionalField("sourceBoxBlurRadius").map(Integer::parseInt).orElse(0));
+                reader.optionalField("sourceBoxBlurRadius").map(Integer::parseInt).orElse(0),
+                reader.optionalField("pictureChannels").map(com.example.platform.timeline.semantics.effect.PictureAnimation::parseSamples));
         var authoredStart = MediaTime.parse(reader.field("authoredStart"));
         var authoredEnd = MediaTime.parse(reader.field("authoredEnd"));
         var dissolve = dissolve(reader.optionalNested());

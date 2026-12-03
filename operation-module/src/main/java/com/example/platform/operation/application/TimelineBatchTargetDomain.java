@@ -172,7 +172,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                     invalid.getMessage(), invalid);
         }
         if (instance.parameters() instanceof OperationParameters.VideoTransformParameters transform
-                && transform.transform().pivot() != null) {
+                && transform.transform().pivot() != null || instance.parameters() instanceof OperationParameters.PictureChannelsParameters) {
             var id = explicitClip(operation);
             boolean supported = currentCandidate.getTracks().stream()
                     .filter(track -> track.type() == com.example.platform.timeline.canonical.TrackType.VIDEO)
@@ -186,6 +186,11 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                             && Boolean.TRUE.equals(stream.nativePictureRaster().uprightSquarePixels()));
             if (!supported) throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
                     "Select a picture placement with verified upright square pixels. Normalize video display rotation and sample aspect before import.");
+        }
+        if (instance.parameters() instanceof OperationParameters.PictureChannelsParameters
+                && (!RevisionRef.MAIN_REF.equals(batch.target().refId()) || batch.operations().size() != 1)) {
+            throw new BatchException(BatchErrorCode.UNSUPPORTED_BATCH_OPERATION, null,
+                    "Review the selected placement's picture channels together in one operation on the editing branch");
         }
         if (instance.parameters() instanceof OperationParameters.PasteClipsParameters paste) {
             validatePaste(batch, paste, currentCandidate);
@@ -296,6 +301,13 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             var to = new com.example.platform.shared.identity.ArtifactId(shot.artifactId());
             var fromDigest = com.example.platform.shared.digest.ContentDigest.sha256(shot.fromContentDigest());
             var toDigest = com.example.platform.shared.digest.ContentDigest.sha256(shot.contentDigest());
+            if ((clip.getTransform().pivot() != null || com.example.platform.timeline.semantics.effect.PictureAnimation
+                    .forClip(currentCandidate.getAutomations(), clip).isPresent())
+                    && sourceFacts.findForSpatialEditing(tenant, projectId, to, toDigest).stream().flatMap(f -> f.streams().stream())
+                    .filter(stream -> stream.streamId().equals(shot.mediaStreamId())).noneMatch(stream -> stream.stillImage()
+                        || stream.nativePictureRaster() != null && Boolean.TRUE.equals(stream.nativePictureRaster().uprightSquarePixels()))) {
+                throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Animated picture replacement requires a verified upright square-pixel source");
+            }
             var origin = shot.sourceOrigin() == null ? com.example.platform.shared.time.MediaTime.ZERO
                     : com.example.platform.shared.time.MediaTime.parse(shot.sourceOrigin());
             var picture = PictureSourceRequirement.resolve(currentCandidate, clip).required();
@@ -785,6 +797,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 || operations.getFirst().parameters() instanceof OperationParameters.PositionParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.GainParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.AudioFadeParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.PictureChannelsParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.ScaleParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.ReplaceShotRenditionParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.ReplaceVoiceoverParameters

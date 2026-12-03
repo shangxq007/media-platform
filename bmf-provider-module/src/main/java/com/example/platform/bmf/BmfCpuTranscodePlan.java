@@ -180,7 +180,14 @@ public record BmfCpuTranscodePlan(
     /** Native scalar projection. Integer micro-units up to 1,000,000 are exact in the double-only native plan. */
     public record VideoPlacement(double x, double y, double scaleX, double scaleY, double degrees,
                                  double leftMicros, double rightMicros, double topMicros, double bottomMicros,
-                                 double opacity, double directionX, double directionY, double centerOffsetX, double centerOffsetY) {
+                                 double opacity, double directionX, double directionY, double centerOffsetX, double centerOffsetY,
+                                 int pivotXMicros, int pivotYMicros) {
+        public VideoPlacement(double x, double y, double scaleX, double scaleY, double degrees,
+                double leftMicros, double rightMicros, double topMicros, double bottomMicros, double opacity,
+                double directionX, double directionY, double centerOffsetX, double centerOffsetY) {
+            this(x, y, scaleX, scaleY, degrees, leftMicros, rightMicros, topMicros, bottomMicros, opacity,
+                    directionX, directionY, centerOffsetX, centerOffsetY, 500_000, 500_000);
+        }
         public VideoPlacement {
             if (!(validEdge(leftMicros) && validEdge(rightMicros) && leftMicros < rightMicros
                     && validEdge(topMicros) && validEdge(bottomMicros) && topMicros < bottomMicros)) {

@@ -1,5 +1,7 @@
 package com.example.platform.operation.plan;
 
+import com.example.platform.timeline.semantics.effect.PictureAnimation;
+import com.example.platform.timeline.semantics.effect.PictureChannel;
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
 
 import com.example.platform.audio.domain.mix.AudioMix;
@@ -71,6 +73,15 @@ public final class OperationPlanner {
                     "instance base " + instance.baseRevisionId()
                             + " does not match independently hydrated base " + hydratedBaseRevisionId);
         }
+        var definition = instance.definitionId().value();
+        if (definition.equals("timeline.clip.opacity.keyframes.set") || definition.equals("timeline.clip.position.keyframes.set")
+                || definition.equals("timeline.clip.scale.keyframes.set")) {
+            var clip = clipOf(base, scopeOf(instance).getFirst());
+            if (PictureAnimation.forClip(base.getAutomations(), clip).isPresent()) {
+                throw new PlanException(PlanErrorCode.INVALID_PLAN,
+                        "Review changes to this placement through picture channels to preserve its authored intervals");
+            }
+        }
         List<PlannedChange> changes = new ArrayList<>();
         TimelineDocument candidate = switch (instance.definitionId().value()) {
             case "timeline.track.add" -> planAddTrack(instance, base, changes);
@@ -88,6 +99,7 @@ public final class OperationPlanner {
             case "timeline.subtitle.cue.set", "timeline.subtitle.cue.remove" -> SubtitleCuePlanner.plan(instance, base, changes);
             case "timeline.clip.audio-fades.set" -> planAudioFades(instance, base, changes);
             case "timeline.clip.gain.keyframes.set" -> planGain(instance, base, changes);
+            case "timeline.clip.picture-channels.set" -> planPictureChannels(instance, base, changes);
             case "timeline.clip.scale.keyframes.set" -> planScale(instance, base, changes);
             case "timeline.clip.position.keyframes.set" -> planPosition(instance, base, changes);
             case "timeline.clip.opacity.keyframes.set" -> planOpacity(instance, base, changes);
@@ -115,6 +127,12 @@ public final class OperationPlanner {
             default -> throw new PlanException(PlanErrorCode.INVALID_PLAN,
                     "unsupported operation " + instance.definitionId());
         };
+        candidate = protectPlacementCurves(instance.definitionId().value(), base, candidate);
+        return finish(instance, candidate, changes, List.of(), null);
+    }
+
+    private static TimelineDocument protectPlacementCurves(String operation, TimelineDocument base, TimelineDocument candidate) {
+        var curves = candidate.getAutomations();
         if (!base.getAutomations().isEmpty()) {
             var targets = base.getAutomations().stream().filter(a -> a.parameterPath().equals("opacity"))
                     .map(a -> a.targetEntityId()).collect(java.util.stream.Collectors.toSet());
@@ -125,17 +143,35 @@ public final class OperationPlanner {
                         && clip.getClipId().value().equals(c.targetEntityId()));
                 boolean gain = base.getAutomations().stream().anyMatch(c -> GainKeys.isGain(c)
                         && clip.getClipId().value().equals(c.targetEntityId()));
-                if (!position && !scale && !gain && clip.getEffects().stream().noneMatch(e -> targets.contains(e.id()))) continue;
-                var samePlacement = candidate.getTracks().stream().filter(t -> t.trackId().equals(track.trackId()))
-                        .flatMap(t -> t.clips().stream()).anyMatch(c -> c.getClipId().equals(clip.getClipId())
-                                && c.getStartTime().equals(clip.getStartTime()) && c.getEndTime().equals(clip.getEndTime()));
-                // Roll keeps absolute key times and checks each affected channel against the new edges.
-                if (!samePlacement && !instance.definitionId().value().equals("timeline.clip.roll")) throw new PlanException(PlanErrorCode.INVALID_PLAN,
+                var animation = PictureAnimation.forClip(base.getAutomations(), clip);
+                if (animation.isEmpty() && !position && !scale && !gain
+                        && clip.getEffects().stream().noneMatch(e -> targets.contains(e.id()))) continue;
+                var placementTrack = candidate.getTracks().stream()
+                        .filter(t -> t.clips().stream().anyMatch(c -> c.getClipId().equals(clip.getClipId()))).findFirst();
+                var next = placementTrack.flatMap(t -> t.clips().stream()
+                        .filter(c -> c.getClipId().equals(clip.getClipId())).findFirst());
+                if (next.isPresent() && placementTrack.get().trackId().equals(track.trackId())
+                        && next.get().getStartTime().equals(clip.getStartTime()) && next.get().getEndTime().equals(clip.getEndTime())) continue;
+                if (animation.isPresent() && !gain) {
+                    boolean trim = operation.equals("timeline.trim");
+                    if (next.isEmpty() || !(trim || operation.equals("timeline.move") || operation.equals("timeline.clip.relocate"))) {
+                        throw new PlanException(PlanErrorCode.INVALID_PLAN, operation + " cannot preserve picture keyframes on " + clip.getClipId().value());
+                    }
+                    try {
+                        curves = PictureAnimation.retime(curves, clip, next.get(), trim);
+                    } catch (IllegalArgumentException | ArithmeticException invalid) {
+                        throw new PlanException(PlanErrorCode.INVALID_PLAN, invalid.getMessage());
+                    }
+                    continue;
+                }
+                if (!operation.equals("timeline.clip.roll")) throw new PlanException(PlanErrorCode.INVALID_PLAN,
                         "This edit would move or remove a clip with absolute " + (gain ? "gain" : scale ? "scale" : position ? "position" : "opacity")
                                 + " keys: " + clip.getClipId().value());
             }
         }
-        return finish(instance, candidate, changes, List.of(), null);
+        if (curves.equals(candidate.getAutomations())) return candidate;
+        return new TimelineDocument(candidate.getSchemaVersion(), candidate.getTracks(), candidate.getMetadata(), candidate.getAudioMix(),
+                candidate.getSemanticRelationships(), candidate.getTextElements(), candidate.getTransitions(), curves);
     }
 
     /** Plans text only. The batch domain supplies the cue and proven edit span from its immutable base. */
@@ -542,6 +578,10 @@ public final class OperationPlanner {
         if (!(clip.getTemporalMapping() instanceof ConstantRateTemporalMapping mapping)) {
             throw new PlanException(PlanErrorCode.UNSUPPORTED_TEMPORAL_STATE,
                     "split requires a constant-rate temporal mapping");
+        }
+        if (PictureAnimation.forClip(base.getAutomations(), clip).isPresent()) {
+            throw new PlanException(PlanErrorCode.UNSUPPORTED_TEMPORAL_STATE,
+                    "Split would divide authored picture channels between two placement identities. Review clearing or trimming those keys first.");
         }
         if (!clip.getEffects().isEmpty()) {
             throw new PlanException(PlanErrorCode.UNSUPPORTED_TEMPORAL_STATE,
@@ -1336,6 +1376,58 @@ public final class OperationPlanner {
                 base.getSemanticRelationships(), base.getTextElements(), base.getTransitions(), curves);
     }
 
+    private TimelineDocument planPictureChannels(OperationInstance instance, TimelineDocument base, List<PlannedChange> changes) {
+        var id = scopeOf(instance).getFirst();
+        var clip = clipOf(base, id);
+        if (!"MEDIA_STREAM".equals(clip.getSourceKind()) || base.getTracks().stream().noneMatch(t ->
+                t.type() == com.example.platform.timeline.canonical.TrackType.VIDEO && t.clips().contains(clip))) {
+            throw new PlanException(PlanErrorCode.INVALID_PLAN, "Picture channels require a picture placement");
+        }
+        var basic = clip.getEffects().stream().filter(e -> BasicVideoEffect.EFFECT_KEY.equals(e.effectKey())).findFirst();
+        String opacityId = basic.map(TimelineClipEffect::id).orElse("video-basic-" + id.value());
+        var curves = new ArrayList<>(base.getAutomations());
+        var doc = base;
+        try {
+            var duration = clip.getEndTime().subtract(clip.getStartTime());
+            var patch = ((OperationParameters.PictureChannelsParameters)instance.parameters()).changes();
+            for (var channel : patch.channels()) {
+                boolean opacity = channel.property() == PictureChannel.Property.OPACITY;
+                var target = opacity ? opacityId : id.value();
+                var existing = curves.stream().filter(c -> c.targetEntityId().equals(target)
+                        && c.parameterPath().equals(channel.property().path())).toList();
+                if (existing.size() > 1) throw new IllegalArgumentException("Ambiguous " + channel.property() + " binding");
+                var old = existing.isEmpty() ? null : existing.getFirst();
+                channel.requireFits(duration, clip.getTransform());
+                if (old != null && PictureChannel.read(old, clip.getStartTime()).equals(channel)) continue;
+                curves.removeAll(existing);
+                if (channel.keys().isEmpty()) continue;
+                if (opacity && basic.isEmpty()) {
+                    var effects = new ArrayList<>(clip.getEffects());
+                    effects.add(new TimelineClipEffect(target, BasicVideoEffect.EFFECT_KEY, BasicVideoEffect.IDENTITY.toParameters()));
+                    doc = replaceClip(doc, id, new TimelineClip(id.value(), clip.getMediaAssetId(), clip.getMediaStreamId(),
+                            clip.getArtifactId(), clip.getContentDigest(), clip.getStartTime(), clip.getEndTime(),
+                            clip.getTrimStart(), clip.getTrimEnd(), clip.getSourceKind(), clip.getTemporalMapping(), effects, clip.getTransform()));
+                }
+                var bound = channel.bind(target, old, clip.getStartTime());
+                if (curves.stream().anyMatch(c -> c.automationId().equals(bound.automationId()))) throw new IllegalArgumentException("Channel ID collision");
+                curves.add(bound);
+            }
+            var merged = PictureAnimation.localProjection(curves, id.value(), opacityId, clip.getStartTime());
+            if (merged.isPresent()) merged.get().requireFits(duration, clip.getTransform());
+            else {
+                long axes = curves.stream().filter(c -> id.value().equals(c.targetEntityId()) && PositionKeys.isPosition(c)).count();
+                if (axes == 1) throw new IllegalArgumentException(
+                        "Clearing one legacy position axis would orphan its paired axis. Clear both or first author independent local keys.");
+            }
+        } catch (IllegalArgumentException | ArithmeticException invalid) {
+            throw new PlanException(PlanErrorCode.INVALID_PLAN, invalid.getMessage());
+        }
+        if (curves.equals(base.getAutomations())) return base;
+        changes.add(new PlannedChange.PictureChannelsSet(id));
+        return new TimelineDocument(doc.getSchemaVersion(), doc.getTracks(), doc.getMetadata(), doc.getAudioMix(),
+                doc.getSemanticRelationships(), doc.getTextElements(), doc.getTransitions(), curves);
+    }
+
     private TimelineDocument planScale(OperationInstance instance, TimelineDocument base, List<PlannedChange> changes) {
         var id = scopeOf(instance).getFirst();
         var clip = clipOf(base, id);
@@ -1466,7 +1558,9 @@ public final class OperationPlanner {
                 clip.getStartTime(), clip.getEndTime(), clip.getTrimStart(), clip.getTrimEnd(),
                 clip.getSourceKind(), clip.getTemporalMapping(), clip.getEffects(), params.transform());
         try {
-            ScaleKeys.forClip(base.getAutomations(), clip.getClipId().value()).ifPresent(k -> k.requireBounds(params.transform()));
+            var animation = PictureAnimation.forClip(base.getAutomations(), clip);
+            if (animation.isPresent()) animation.get().requireFits(clip.getEndTime().subtract(clip.getStartTime()), params.transform());
+            else ScaleKeys.forClip(base.getAutomations(), clip.getClipId().value()).ifPresent(k -> k.requireBounds(params.transform()));
         } catch (IllegalArgumentException invalid) {
             throw new PlanException(PlanErrorCode.INVALID_PLAN, invalid.getMessage());
         }

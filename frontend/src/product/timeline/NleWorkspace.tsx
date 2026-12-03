@@ -1,3 +1,4 @@
+import type { PictureDraft } from './picture-channels'
 import { SpatialTransformEdit, type SpatialDraft } from './SpatialTransformEdit'
 import { pushOffsetsAt } from './timeline-preview'
 import { SourceMaskEdit } from './SourceMaskEdit'
@@ -422,6 +423,7 @@ export function NleWorkspace({
   const [audioCrossfadePlan, setAudioCrossfadePlan] = useState<SemanticBatch | null>(null)
   const [dissolvePlan, setDissolvePlan] = useState<SemanticBatch | null>(null)
   const [transitions, setTransitions] = useState<readonly import('./timeline-projection').ProjectedTransition[]>([])
+  const [pictureDraft,setPictureDraft] = useState<PictureDraft | null>(null)
   const [keyframePlan, setKeyframePlan] = useState<SemanticBatch | null>(null)
   const [photoPlan, setPhotoPlan] = useState<SemanticBatch | null>(null)
   const [photoDraft, setPhotoDraft] = useState<FramingMotion | null>(null)
@@ -946,7 +948,7 @@ export function NleWorkspace({
         </Panel>
         <Panel title="Timeline media preview" className="ff-operation-panel">
           <p>Previewing version <strong>{editingBranch}</strong>{historyRevision ? ' (historical revision)' : ''}.</p>
-          <TimelineMediaPreview spatialHost={spatialHost} spatialDraft={spatialDraft} portraitPreview={holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={maskPlan} matchPlan={matchPlan} suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
+          <TimelineMediaPreview pictureDraft={pictureDraft} spatialHost={spatialHost} spatialDraft={spatialDraft} portraitPreview={holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={maskPlan} matchPlan={matchPlan} suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
         </Panel>
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
           {(videoCutSelection || historyRevision) && <CutSuggestionReview key={'suggestions:' + cutScope + ':' + (historyRevision ?? '')}
@@ -1064,7 +1066,7 @@ export function NleWorkspace({
               cutInspector={videoCutSelection && <div id={cutInspectorId} data-cut-inspector>
                 {videoCuts.filter(cut => cut.key === selectedVideoCut).map(cut => {
                   const raster = previewRaster(aspectRatio)
-                  return raster && <MatchCutEdit key={JSON.stringify([cutScope, editingHead?.revisionId, cut.key])}
+                  return raster && !cut.left.pictureChannels && !cut.right.pictureChannels && <MatchCutEdit key={JSON.stringify([cutScope, editingHead?.revisionId, cut.key])}
                     cut={cut} fps={editingFps} raster={raster} onPreview={setMatchPlan} head={editingHead} tenant={project.tenantId}
                     disabled={cutSelectionLocked} access={commandAccess('match cut')} readback={() => loadHead('RANGE_READBACK')}
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'match cut')} />
@@ -1072,7 +1074,7 @@ export function NleWorkspace({
                 {videoCuts.filter(cut => cut.key === selectedVideoCut).map(cut =>
                   <TransitionCompositionEdit key={JSON.stringify([cutScope, editingHead?.revisionId, cut.key, 'reveal'])}
                     cut={cut} head={editingHead} tenant={project.tenantId} drawCandidate={setRevealPreview}
-                    disabled={cutSelectionLocked || !!picturePlan || !!dissolvePlan || !!portraitPreview
+                    disabled={!!cut.left.pictureChannels || !!cut.right.pictureChannels || cutSelectionLocked || !!picturePlan || !!dissolvePlan || !!portraitPreview
                       || !!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!subtitlePlan}
                     access={commandAccess('animated reveal')} readback={() => loadHead('RANGE_READBACK')}
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'animated reveal')} />)}
@@ -1108,7 +1110,8 @@ export function NleWorkspace({
                   || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked
                   || !loadedProjection || loadedProjection !== requestedProjection
                 return <>
-                  {clip && editingHead && <SpatialTransformEdit key={JSON.stringify(['spatial', cutScope, editingHead.revisionId, clip.clipId])}
+                  {clip?.pictureChannels && <p>Use the keyframe inspector to edit this placement’s animated pose. Static framing and cut-alignment tools require a placement without these channels.</p>}
+                  {clip && !clip.pictureChannels && editingHead && <SpatialTransformEdit key={JSON.stringify(['spatial', cutScope, editingHead.revisionId, clip.clipId])}
                     clip={clip} aspect={aspectRatio.numerator / aspectRatio.denominator} canvas={spatialHost} cursor={keyframePlayhead}
                     push={savedProjection && pushOffsetsAt(savedProjection.timeline, keyframePlayhead, aspectRatio.numerator / aspectRatio.denominator, 1)[clip.clipId] || undefined}
                     inspect={() => { framingCanvas.current?.pause()
@@ -1140,13 +1143,13 @@ export function NleWorkspace({
                     onBatchReview={verifiedSuggestionProjection ? suggestionBatch.stageSplit : undefined}
                     readback={() => loadHead('DETECTED_SPLIT_READBACK')}
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'split')} />}
-                  {isStill && clip && <StillPhotoFraming key={JSON.stringify([cutScope, clip.clipId])}
+                  {isStill && clip && !clip.pictureChannels && <StillPhotoFraming key={JSON.stringify([cutScope, clip.clipId])}
                     head={editingHead} tenant={project.tenantId} clip={clip} aspect={aspectRatio} fps={editingFps}
                     disabled={disabled || !!keyframePlan || !!maskPlan} access={commandAccess('photo framing')}
                     inspect={time => { framingCanvas.current?.pause(); framingCanvas.current?.seek(time) }}
                     drawDraft={setPhotoDraft} onPreview={setPhotoPlan} readback={() => loadHead('RANGE_READBACK')}
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'photo framing')} />}
-                  {clip && !isStill && editingHead && aspectRatio.numerator === 9 && aspectRatio.denominator === 16 && <PortraitCompositionEdit
+                  {clip && !clip.pictureChannels && !isStill && editingHead && aspectRatio.numerator === 9 && aspectRatio.denominator === 16 && <PortraitCompositionEdit
                     key={JSON.stringify([cutScope, clip.clipId])} clipId={clip.clipId} head={editingHead} tenant={project.tenantId}
                     disabled={disabled || !!picturePlan || !!photoDraft || !!keyframePlan} access={commandAccess('portrait composition')}
                     drawCandidate={setPortraitPreview} readback={() => loadHead('RANGE_READBACK')}
@@ -1157,9 +1160,10 @@ export function NleWorkspace({
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'source mask')} />}
                   <ClipKeyframeInspector key={cutScope} head={editingHead} tenant={project.tenantId}
                     clip={clip} stillPhoto={isStill} playhead={keyframePlayhead} editingFps={editingFps} disabled={disabled || !!photoPlan || !!photoDraft || !!maskPlan}
+                    onDraft={setPictureDraft} seek={time=>{framingCanvas.current?.pause();framingCanvas.current?.seek(time)}}
                     access={commandAccess('keyframes')} readback={() => loadHead('RANGE_READBACK')} onPreview={setKeyframePlan}
                     onAccepted={(base, hash, receipt, step) => trimHistory.recordEdit(base, hash, receipt,
-                      isStill && clip && keyframeChangeSummary(clip, step).affectsEasing ? 'photo easing' : step.definitionId.split('.')[2] as KeyProperty)} />
+                      step.definitionId === 'timeline.clip.picture-channels.set' ? 'picture animation' : isStill && clip && keyframeChangeSummary(clip, step).affectsEasing ? 'photo easing' : step.definitionId.split('.')[2] as KeyProperty)} />
                 </>
               } : undefined}
               onSelectTrack={trackId => dispatch({ type: 'TRACK_SELECTED', trackId })}

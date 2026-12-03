@@ -235,6 +235,9 @@ public final class ParameterDigest {
         if (p instanceof OperationParameters.GainParameters gain) {
             return framed("gain-keys-v1", gain.keys().canonicalSamples());
         }
+        if (p instanceof OperationParameters.PictureChannelsParameters picture) {
+            return framed("picture-channels-v1", picture.changes().samples());
+        }
         if (p instanceof OperationParameters.ScaleParameters scale) {
             return framed("scale-keys-v1", scale.keys().canonicalSamples());
         }

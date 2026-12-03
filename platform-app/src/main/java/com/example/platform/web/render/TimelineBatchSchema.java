@@ -1,5 +1,7 @@
 package com.example.platform.web.render;
 
+import com.example.platform.timeline.semantics.effect.PictureChannel;
+import com.example.platform.timeline.semantics.effect.IntervalEasing;
 import com.example.platform.fonttext.typography.SubtitleBlockLayout;
 import com.example.platform.operation.application.TimelineOperationWireContract;
 import com.example.platform.operation.application.TimelineBatchCommand;
@@ -206,6 +208,17 @@ public final class TimelineBatchSchema {
                 yield Map.of("type", "array", "items", frame, "maxItems",
                         com.example.platform.timeline.semantics.effect.GainKeys.MAX_KEYS,
                         "not", Map.of("minItems", 1, "maxItems", 1));
+            }
+            case "picture-channel-array" -> {
+                var coordinate = Map.of("type", "integer", "minimum", 0, "maximum", 1_000_000);
+                var controls = object(Map.of("x1", coordinate, "y1", coordinate, "x2", coordinate, "y2", coordinate),
+                        List.of("x1", "y1", "x2", "y2"));
+                var key = object(Map.of("time", Map.of("type", "string", "pattern", "^[0-9]{1,19}/[1-9][0-9]{0,18}$"),
+                        "value", Map.of("type", "number"), "easing", Map.of("type", "string", "enum", IntervalEasing.Mode.values()),
+                        "controls", controls), List.of("time", "value"));
+                var channel = object(Map.of("property", Map.of("type", "string", "enum", PictureChannel.Property.values()),
+                        "keys", Map.of("type", "array", "items", key, "maxItems", PictureChannel.MAX_KEYS)), List.of("property", "keys"));
+                yield Map.of("type", "array", "items", channel, "minItems", 1, "maxItems", PictureChannel.Property.values().length);
             }
             case "scale-key-array" -> {
                 var frame = object(Map.of("easing", photoEasing(), "time", Map.of("type", "string", "pattern", "^[0-9]{1,19}/[1-9][0-9]{0,18}$"),

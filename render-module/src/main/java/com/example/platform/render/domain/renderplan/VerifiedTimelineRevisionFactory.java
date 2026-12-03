@@ -1,5 +1,6 @@
 package com.example.platform.render.domain.renderplan;
 
+import com.example.platform.timeline.semantics.effect.PictureAnimation;
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
 
 import com.example.platform.audio.domain.mix.AudioMix;
@@ -117,7 +118,21 @@ public final class VerifiedTimelineRevisionFactory {
         var position = new java.util.HashMap<String, com.example.platform.timeline.semantics.effect.PositionKeys>();
         var scale = new java.util.HashMap<String, com.example.platform.timeline.semantics.effect.ScaleKeys>();
         var gain = new java.util.HashMap<String, com.example.platform.timeline.semantics.effect.GainKeys>();
+        var animation = new java.util.HashMap<String, PictureAnimation>();
+        var projected = new java.util.HashSet<com.example.platform.timeline.canonicalmodel.CanonicalAutomationCurve>();
+        for (var track : document.getTracks()) for (var clip : track.clips()) {
+            if (track.type() != com.example.platform.timeline.canonical.TrackType.VIDEO) continue;
+            String id = clip.getClipId().value();
+            var target = clip.getEffects().stream().filter(e -> BasicVideoEffect.EFFECT_KEY.equals(e.effectKey()))
+                    .map(e -> e.id()).filter(Objects::nonNull).findFirst().orElse(null);
+            PictureAnimation.localProjection(document.getAutomations(), id, target, clip.getStartTime()).ifPresent(a -> {
+                a.requireFits(clip.getEndTime().subtract(clip.getStartTime()), clip.getTransform());
+                animation.put(id, a);
+                document.getAutomations().stream().filter(c -> PictureAnimation.belongs(c, id, target)).forEach(projected::add);
+            });
+        }
         for (var curve : document.getAutomations()) {
+            if (projected.contains(curve)) continue;
             if (com.example.platform.timeline.semantics.effect.GainKeys.isGain(curve)) {
                 var owner = document.getTracks().stream().filter(t -> t.type() == com.example.platform.timeline.canonical.TrackType.AUDIO)
                         .flatMap(t -> t.clips().stream()).filter(c -> c.getClipId().value().equals(curve.targetEntityId())
@@ -172,7 +187,7 @@ public final class VerifiedTimelineRevisionFactory {
             fades.put(clip.getClipId().value(), envelope);
         }
         return VerifiedTimelineRevision.create(reference, clips, tracks, audioMix, textElements,
-                document.getTransitions(), opacity, position, scale, gain, fades, document.getMetadata().effectiveCompositionAspectRatio());
+                document.getTransitions(), opacity, position, scale, gain, animation, fades, document.getMetadata().effectiveCompositionAspectRatio());
     }
 
     /** Base64 SHA-256 -> lowercase hex (ContentDigest canonical form). */
