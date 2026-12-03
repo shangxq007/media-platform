@@ -56,23 +56,25 @@ Immutable historical evidence (do NOT edit; correct via new governance record):
 - ADRs under `docs/architecture/adr/`
 - The consolidation record `docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md`
 
-## 4. Recovery workflow (new session)
+## 4. Recover the creation project
 
-1. READ `current-state.yaml` — where are we, what is next
-2. READ `roadmap-tracks.yaml` — active tracks and their next actions
-3. READ relevant IDs in `architecture-registry.yaml`
-4. READ `deferred-items.yaml` — what was consciously deferred
-5. READ `validation-inventory.yaml` — which validation projects prove the platform
-6. FOLLOW linked immutable decisions/evidence (decision recoveries, amendments,
-   canonical contracts, ADRs, acceptance records)
-7. CONTINUE WORK
+| Question | Maintained record |
+|---|---|
+| Who can authorize work or change semantics? | [Root instructions](../../../../AGENTS.md), then [effective decisions](../../../governance/OWNER_DECISIONS.md) and the [architecture entry](../../current/architecture-entrypoint.md). |
+| Where is integrated product work? | Read `creation_handoff` in [current-state.yaml](current-state.yaml). Compare its commit and tree to freshly fetched main and the named external integration receipt. Fields below that section preserve the Roadmap #22 checkpoint consumed by its phase guards. |
+| What can a creator actually do? | [Creation capabilities and traced handoff](creation-capabilities.md). Resolve symbols at the integrated revision. |
+| What comes next, and what moved? | [Creation roadmap and deferred editing work](creation-roadmap.md). The older [tracks](roadmap-tracks.yaml) and [deferred infrastructure](deferred-items.yaml) retain their original scope. |
+| Which task is pending and what may run? | Current external Owner assignment, frozen branch receipt and review verdict. A clean checkout can locate branch tips using `git ls-remote --heads origin`. A branch name alone conveys no permission. |
 
-Do not re-derive architecture from conversation memory. The repository is the
-authority.
+**Refresh responsibility.** At issue the Owner sets scope, base and allowed actions in the external task record. At freeze the writer records candidate, parent, tree and evidence. At review the reviewer attaches a verdict to that exact candidate. Correction creates a new freeze and preserves earlier receipts. At authorized integration the integrator records the ordinary push and independent refetch. On the next authorized documentation update, refresh only affected capability rows, roadmap and integrated checkpoint. Deployment requires its own environment receipt from the operator. A pending candidate and an integrated product revision can coexist.
+
+**Short context export.** Resolve fetched main and the named candidate with `git show -s --format='%H %T %P' <ref>`. Compare each to its own receipt. Include the UTC generation time, source revision of these documents, last integrated product, candidate disposition, open limits, next authorized action and evidence names. If refs change or review receives a correction, regenerate the dated project attachment. A future integration replaces the pending status only after containment and an independent fetch. Keep durable project instructions until rules change. The release operator alone updates deployment evidence.
+
+The historical architecture registry and milestone publications remain available through the indexes above. Record a new effective Owner decision in the [decision register](../../../governance/OWNER_DECISIONS.md) before updating a derived index.
 
 ## 5. Authority precedence
 
-Repository-wide precedence is defined once in
+For architecture records the historical classification is defined in
 `docs/architecture/governance/source-of-truth/authority-precedence.md`
 (L0 user approval ... L7 historical record). In short, for this directory:
 
@@ -90,7 +92,7 @@ until the index is corrected by a new governance update.
 - Update current-state.yaml on every adopted milestone/epoch/phase/closure
   change, with concrete repository evidence (SHA/tree or doc path) in the same
   update.
-- Add architecture-registry entries when a discussion is ADOPTED; never reuse
+- Add architecture-registry cross-references after the effective decision is recorded; never reuse
   an existing ID for a different principle (stable IDs).
 - One primary status per foundation entry; statuses are
   ADOPTED / PLANNED / POC_CANDIDATE / REFERENCE_ONLY / DEFERRED.
@@ -116,7 +118,7 @@ REJECTED — considered and rejected
 
 ## 8. Recording a new adopted discussion
 
-1. Add stable-ID entry/entries to `architecture-registry.yaml`
+1. Record the decision in the effective Owner register, then index its stable reference in `architecture-registry.yaml`
    (status: ADOPTED, persistence: REPOSITORY_PERSISTED).
 2. If a technology is involved, set its foundation-inventory status.
 3. If work is consciously postponed, add a deferred-items entry.

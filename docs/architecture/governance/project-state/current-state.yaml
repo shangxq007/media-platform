@@ -1,3 +1,17 @@
+creation_handoff:
+  verified_at: "2026-12-04"
+  last_integrated_product: N86-F1
+  integrated_commit: 32b1c03f617f4852a94a4b4003a15548bfe3215c
+  integrated_tree: 1fb75614d239b1323151406e1e8e584120d5246c
+  integration_evidence: N86_F1_MAIN_INTEGRATION_RECEIPT.json
+  roadmap: creation-roadmap.md
+  capabilities: creation-capabilities.md
+  pending_candidates: resolve_from_current_owner_task_and_fresh_remote_refs
+  deployment: no_environment_observation
+  historical_fields_scope: Roadmap_22_bootstrap_and_phase_19
+
+# The original machine-consumed Roadmap 22 checkpoint follows. Its main, next
+# gate and authorization fields describe that checkpoint only.
 project:
   name: media-platform
   governance_schema_version: 1

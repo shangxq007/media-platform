@@ -1,11 +1,13 @@
 ---
-status: current
+status: historical
 created: 2026-06-27
 scope: platform-wide
 owner: chief-platform-architect
 ---
 
-# Current Phase — Capability Production Era
+# Capability Production Era — June 2026 checkpoint
+
+For current priorities and the integrated baseline follow the [project-state index](../architecture/governance/project-state/README.md). This page preserves the earlier planning order.
 
 ## Completed
 

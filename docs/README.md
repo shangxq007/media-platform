@@ -1,17 +1,10 @@
 # Platform Documentation
 
-> **Last Updated:** 2026-06-24
+## Start here
 
-## Canonical Knowledge Layers
+Read the [repository instructions](../AGENTS.md) and [effective Owner decisions](governance/OWNER_DECISIONS.md). Tool-specific adapters defer to the root instructions. The [architecture entry](architecture/current/architecture-entrypoint.md) locates accepted semantics and source evidence. For integrated creation capabilities, remaining work, and session recovery, use the [project-state index](architecture/governance/project-state/README.md).
 
-### Tier 0 — Always Load (Agent Boot)
-
-| Document | Purpose | Trust |
-|----------|---------|-------|
-| [AGENTS.md](../AGENTS.md) | Agent config — priorities, rules, module list | 9.5/10 |
-| [.kilo/agents/main.md](../.kilo/agents/main.md) | Detailed module boundaries and development rules | 9.5/10 |
-
-These two documents are the **primary source of truth** for AI agents. They are actively maintained and verified against code.
+The catalogue below dates from June 2026. Verify each observation at the revision being reviewed.
 
 ### Tier 1 — Load by Context
 
@@ -60,7 +53,6 @@ These two documents are the **primary source of truth** for AI agents. They are 
 | Document | Purpose |
 |----------|---------|
 | [AGENTS.md](../AGENTS.md) | Primary agent configuration |
-| [.kilo/agents/main.md](../.kilo/agents/main.md) | Module boundaries and development rules |
 | [Current System State](architecture/current/current-system-state.md) | What is implemented |
 | [Current Module Status](architecture/current/current-module-status.md) | Module status |
 | [Production Safety](production-safety.md) | Production startup checks |
@@ -94,22 +86,9 @@ Blueprints describe **target architecture**, not current implementation. They in
 | [Current System State](architecture/current/current-system-state.md) | What is implemented |
 | [Current Module Status](architecture/current/current-module-status.md) | Module status |
 
-### Recommended Reading Order
+### Recommended reading order
 
-For new agents or developers joining the project:
-
-```
-1. AGENTS.md                                  — Project overview, rules, safety constraints
-2. Current System State                       — What is actually implemented
-3. OTIO Render Platform Blueprint             — Primary architectural vision
-4. Timeline Git Blueprint                     — Version control architecture
-5. Current Timeline Git Status                — What is implemented in Timeline Git
-6. Reference Architecture Map                 — What we learn from (OTIO, Git, Perforce, Unity, Figma)
-7. Asset Ecosystem Blueprint                  — Marketplace, search, asset ingestion vision
-8. Timeline Git Product Readiness             — Product maturity assessment
-9. Architecture Re-Prioritization             — Strategic decisions (2026-06-24)
-10. Known Limitations                         — What is not production-ready
-```
+Follow the [reading guide](handoff/reading-guide.md) and select the relevant source contract from the [documentation index](documentation/documentation-index.md).
 
 ### Historical Documents (Do Not Trust for Current State)
 
@@ -155,7 +134,7 @@ Current system state documents. These describe **what is actually implemented** 
 Runbooks and operational guides. These contain **commands and procedures** for running the system.
 
 ### review/
-Review reports and validation results. Recent reports are **current truth**; older reports are **point-in-time snapshots**.
+Review reports and validation results. Each report records observations at its stated revision and date.
 
 ### roadmap/
 Future work and planned improvements. These describe **what is not yet implemented**.
@@ -165,7 +144,7 @@ Deprecated or historical documents. These are **not current truth** and should n
 
 ---
 
-## Current Status (2026-06-22)
+## Historical checkpoint (2026-06-22)
 
 - **ModularityTest**: ✅ Re-enabled (2026-06-22)
 - **Manual Preview**: ✅ READY
@@ -176,7 +155,7 @@ See [Known Limitations](review/known-limitations.md) for production blockers.
 
 ---
 
-## Important Notes
+## Notes from the June checkpoint
 
 > **Blueprint documents describe target architecture. Current state documents describe implemented reality.**
 

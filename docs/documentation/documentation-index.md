@@ -4,6 +4,8 @@ Classification checkpoint: 2026-09-22. The [path-level classification inventory]
 
 ## Current normative guidance
 
+For contemporary creation planning, capability evidence and handoff, open the [project-state index](../architecture/governance/project-state/README.md).
+
 - [Architecture entrypoint](../architecture/current/architecture-entrypoint.md): logical and deployment views, identifiers, flow and authority links.
 - [Authority rules](../architecture/governance/source-of-truth/architecture-authority-model.md): implementation, approved semantics, intent and derived views.
 - [Canonical semantic contracts](../architecture/governance/canonical-contracts/canonical-contract-registry.json).

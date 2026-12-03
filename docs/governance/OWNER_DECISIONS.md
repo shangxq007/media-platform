@@ -33,6 +33,13 @@
 | OD-025 | Declarative creative compositions combine versioned primitives and parameters into reusable effects and transitions. | ACTIVE | Creative composition | Presets configure primitives. Composition describes creative meaning and providers implement it through the existing execution foundation. |
 | OD-026 | Creative Packs distribute declarative presets, resources and typed compositions, with separately admitted executable implementations where required. | ACTIVE | Creative distribution | A pack update preserves references and meaning in existing revisions. |
 | OD-027 | Creative semantic conformance requires that each implementation reproduce platform-defined parameter, geometry, timing and interpolation semantics. | ACTIVE | Provider admission | OD-021 governs feasibility and selection. Unsupported semantics require explicit rejection. |
+| OD-028 | Use the [review evidence packaging and retention policy](review-evidence-packaging.md). | ACTIVE | Task evidence, corrections, independent review and Owner handoff | Retain verified originals and supply every decisive input on first delivery. |
+
+## Creative project direction and older decisions
+
+OD-001–003 and OD-014 govern manual and assisted adoption. OD-004–006, 011–013, 015–016 and 021–022 govern render, analysis and source feasibility. OD-017 and 023–027 give the basis for versioned creative definitions and reusable compositions. See the [creation roadmap](../architecture/governance/project-state/creation-roadmap.md) for the adopted delivery order and the [capability review](../architecture/governance/project-state/creation-capabilities.md) for implemented limits. OD-007–010 and 018–020 continue to apply across these paths.
+
+The September decision digest includes conversation-only choices, alternatives and historical replacements. The private task ledger reconciles its 131 IDs to current records or open questions. An older proposal alone grants no product, publication, infrastructure or model-use authorization. In particular, the early BMF proof of concept has been overtaken by OD-004/015/021. The preference still requires legal binding. Cost evidence, rights checks and project access retain their domain owners.
 
 ## Change control
 

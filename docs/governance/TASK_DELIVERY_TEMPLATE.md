@@ -33,3 +33,7 @@
 - Baseline/identity mismatch.
 - Real defect requiring out-of-scope domain/database/identity change.
 - Missing real credentials/runtime; report exact blocker without self-approval.
+
+## Evidence to return
+
+Follow the [packaging and retention policy](review-evidence-packaging.md). Identify the default review ZIP, required companions, complete retained set and custodian, frozen identities, regression scope, fresh and reused runs, restoration checks and external receipts. List what the Owner must upload, watch and retain.

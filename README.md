@@ -25,17 +25,9 @@ Applications → Workflow → Creative Planning → Timeline → Capability Runt
 **New contributors start here:** [Reading Guide](docs/handoff/reading-guide.md)
 
 
-## Project State Discoverability
+## Project state and creation planning
 
-PROJECT_STATE_CURRENTLY_BRANCH_SCOPED=YES
-
-While Roadmap #22 remains intentionally unmerged, the project-state index exists on the active governed Roadmap #22 branch:
-
-`agent/roadmap22-executable-task-graph-worker-fabric-decision-recovery`
-
-Canonical `main` does not yet contain `docs/architecture/governance/project-state/`. Do not advance canonical main independently merely to publish these files, because that would diverge the fast-forward Roadmap #22 integration history.
-
-After Roadmap #22 canonical integration, project-state becomes reachable from canonical main. Do not create a second project-state authority.
+Start with the [project-state index](docs/architecture/governance/project-state/README.md) for creator paths, remaining capabilities, the adopted roadmap and the latest verified integration. The Roadmap #22 bootstrap is available on main. Its original branch and phase records remain historical evidence. Candidate status and permissions come from the current Owner task and its remote receipt.
 
 ## Quick Start
 

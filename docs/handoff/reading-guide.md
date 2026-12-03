@@ -11,7 +11,8 @@ owner: chief-platform-architect
 
 1. `AGENTS.md` — Project overview, rules, constraints
 2. `docs/architecture/platform-constitution-v1.md` — Frozen architecture, 10 invariants, 7 SPIs
-3. `docs/handoff/current-phase.md` — Current priorities
+3. [Project-state index](../architecture/governance/project-state/README.md) — creation roadmap, capability limits, latest integration and review handoff.
+4. [Owner decisions](../governance/OWNER_DECISIONS.md) — accepted direction and exceptions.
 
 ## Recommended Reading (Human Developers — 2 hours)
 
