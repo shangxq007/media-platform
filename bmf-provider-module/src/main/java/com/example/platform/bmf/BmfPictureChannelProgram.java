@@ -8,7 +8,7 @@ final class BmfPictureChannelProgram {
             # Inserted into the private BMF multitrack graph. Each packet owns one output raster.
 
 
-            def channel_progress(mode, elapsed):
+            def channel_progress(mode, elapsed, exact=False):
                 if elapsed <= 0:
                     return 0.
                 if elapsed >= 1:
@@ -21,9 +21,15 @@ final class BmfPictureChannelProgram {
                     return elapsed * elapsed * (3 - 2 * elapsed)
                 x1, y1, x2, y2 = mode[1:]
 
+                if exact:
+                    # Match the frontend order of operations on authored integer handles.
+                    x1, y1, x2, y2 = (round(p * 1e6) for p in mode[1:])
+                    elapsed = float(elapsed.numerator) / float(elapsed.denominator)
+
                 def cubic(t, a, b):
                     s = 1 - t
-                    return t * (3 * s * (s * a + t * b) + t * t)
+                    inner = s * a + t * b
+                    return t * ((3 * s * inner / 1e6 if exact else 3 * s * inner) + t * t)
 
                 lo, hi = 0., 1.
                 for _ in range(56):
@@ -35,16 +41,18 @@ final class BmfPictureChannelProgram {
                 return cubic((lo + hi) / 2, y1, y2)
 
 
-            def channel_sample(keys, time):
+            def channel_sample(keys, time, exact=False):
+                number = Fraction if exact else float
                 if time <= keys[0][0]:
-                    return keys[0][1]
+                    return number(keys[0][1])
                 for left, right in zip(keys, keys[1:]):
                     if time == right[0]:
-                        return right[1]
+                        return number(right[1])
                     if time < right[0]:
-                        progress = channel_progress(left[2], float((time - left[0]) / (right[0] - left[0])))
-                        return left[1] + (right[1] - left[1]) * progress
-                return keys[-1][1]
+                        elapsed = (time - left[0]) / (right[0] - left[0])
+                        progress = channel_progress(left[2], number(elapsed), exact)
+                        return number(left[1]) + number(right[1] - left[1]) * number(progress)
+                return number(keys[-1][1])
 
 
             def read_channels(text):
@@ -141,6 +149,59 @@ final class BmfPictureChannelProgram {
                         self.clock += self.interval
                     return bmf.ProcessResult.OK
 
+            def hard_direction(angle):
+                quarter = math.floor(angle / 90e6 + .5)
+                offset = angle - quarter * 90e6
+                radians = offset * (math.pi / 180e6)
+                squared = -radians * radians
+                c, s, ct, st = 1., radians, 1., radians
+                for k in range(2, 21, 2):
+                    ct *= squared / ((k - 1) * k)
+                    st *= squared / (k * (k + 1))
+                    c += ct
+                    s += st
+                if abs(offset) == 45e6:
+                    s = math.copysign(c, offset)
+                cosine, sine = ((c, s), (-s, c), (-c, -s), (s, -c))[quarter % 4]
+                c, s = Fraction(cosine), Fraction(sine)
+                return c.numerator * s.denominator, s.numerator * c.denominator
+
+
+            def hard_mask_spans(kind, width, height, dimensions, angle):
+                # In doubled source millionths a pixel center is (2*x+1)*1e6.
+                scale = math.prod(v.denominator for v in dimensions)
+                cx, cy, w, h = (v.numerator * (scale // v.denominator) for v in dimensions)
+                c, s = hard_direction(angle)
+                step = 2000000 * scale
+                dx, dy = step//2 - 2*width*cx, step//2 - 2*height*cy
+                rx, ry, norm = width*w, height*h, c*c + s*s
+                u, v = c*dx + s*dy, c*dy - s*dx
+                ux, vx = c*step, -s*step
+
+                def interval(a, b, limit):
+                    if a == 0:
+                        return (0, width) if abs(b) <= limit else (0, 0)
+                    if a < 0:
+                        a, b = -a, -b
+                    return max(0, min(width, -((limit+b)//a))), max(0, min(width, (limit-b)//a + 1))
+
+                if kind == 'RECTANGLE':
+                    ru, rv = math.isqrt(rx*rx*norm - 1), math.isqrt(ry*ry*norm - 1)
+                    for y in range(height):
+                        l1, r1 = interval(ux, u-vx*y, ru)
+                        l2, r2 = interval(vx, v+ux*y, rv)
+                        left, right = max(l1, l2), min(r1, r2)
+                        yield (left, right) if left < right else (0, 0)
+                else:
+                    a, b = ux*ry, vx*rx
+                    length = a*a + b*b
+                    bound = length * rx*rx * ry*ry * norm
+                    for y in range(height):
+                        p, q = (u-vx*y)*ry, (v+ux*y)*rx
+                        remaining = bound - (a*q - b*p)**2
+                        yield interval(length, a*p + b*q, math.isqrt(remaining - 1)) if remaining > 0 else (0, 0)
+
+
             class ShapeMask(PictureChannels):
                 def __init__(self, node, options):
                     self.shape, *geometry, invert = options['shape']
@@ -153,10 +214,27 @@ final class BmfPictureChannelProgram {
                 def draw(self, source):
                     import numpy as np
                     keys = ('MASK_CENTER_X', 'MASK_CENTER_Y', 'MASK_WIDTH', 'MASK_HEIGHT', 'MASK_ANGLE', 'MASK_FEATHER')
-                    cx, cy, w, h, angle, feather = [
-                        channel_sample(self.curves[key], self.clock) if key in self.curves else value
-                        for key, value in zip(keys, self.base)]
+                    def sample(i, exact=False):
+                        key = keys[i]
+                        if key in self.curves:
+                            return channel_sample(self.curves[key], self.clock, exact)
+                        return Fraction(self.base[i]) if exact else self.base[i]
+
+                    feather = sample(5)
                     height, width = source.shape[:2]
+                    if not feather:
+                        dimensions = [sample(i, True) for i in range(4)]
+                        turn = sample(4, True)
+                        angle = float(turn.numerator) / float(turn.denominator)
+                        out = source.copy()
+                        for row, (left, right) in enumerate(hard_mask_spans(self.shape, width, height, dimensions, angle)):
+                            if self.invert:
+                                out[row, left:right, 3] = 0
+                            else:
+                                out[row, :left, 3] = 0
+                                out[row, right:, 3] = 0
+                        return out
+                    cx, cy, w, h, angle = (sample(i) for i in range(5))
                     rx, ry = w * width / 2e6, h * height / 2e6
                     theta = math.radians(angle / 1e6)
                     c, s = math.cos(theta), math.sin(theta)
@@ -171,7 +249,7 @@ final class BmfPictureChannelProgram {
                         u, v = c * dx + s * dy, c * dy - s * dx
                         dist = (np.minimum(rx - np.abs(u), ry - np.abs(v)) if self.shape == 'RECTANGLE'
                                 else (1 - np.sqrt((u / rx)**2 + (v / ry)**2)) * min(rx, ry))
-                        coverage = np.clip(.5 + dist / band, 0, 1) if band else (dist > 0)
+                        coverage = np.clip(.5 + dist / band, 0, 1)
                         if self.invert:
                             coverage = 1. - coverage
                         out[row:end, :, 3] = np.floor(source[row:end, :, 3] * coverage + .5)

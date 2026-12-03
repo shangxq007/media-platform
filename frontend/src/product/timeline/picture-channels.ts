@@ -44,13 +44,18 @@ export function curveProgress(elapsed: number, mode: Mode = 'LINEAR', controls?:
   return cubic((low + high) / 2, controls.y1, controls.y2)
 }
 
+export function channelSegment(keys: readonly PictureKey[], local: Rational) {
+  const i = keys.findIndex(k => compare(k.time, local) >= 0)
+  if (i < 0) return { left: keys[keys.length - 1] }
+  const right = keys[i]
+  if (i === 0 || compare(local, right.time) === 0) return { left: right }
+  return { left: keys[i - 1], right }
+}
+
 export function sampleChannel(keys: readonly PictureKey[] | undefined, local: Rational, fallback: number) {
   if (!keys?.length) return fallback
-  const i = keys.findIndex(k => compare(k.time, local) >= 0)
-  if (i < 0) return keys[keys.length - 1].value
-  const right = keys[i]
-  if (i === 0 || compare(local, right.time) === 0) return right.value
-  const left = keys[i - 1]
+  const { left, right } = channelSegment(keys, local)
+  if (!right) return left.value
   const elapsed = toSeconds(subtract(local, left.time)) / toSeconds(subtract(right.time, left.time))
   return left.value + (right.value - left.value) * curveProgress(elapsed, left.easing, left.controls)
 }

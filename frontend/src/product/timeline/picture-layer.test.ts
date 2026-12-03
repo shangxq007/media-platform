@@ -1,3 +1,4 @@
+import vectors from "../../../../contracts/media/hard-mask-vectors.json"
 import { describe, it, expect } from 'vitest'
 import { applyShape, defaultShape, maskAt, type ShapeMask } from './picture-layer'
 import { parseRational } from './trim'
@@ -33,4 +34,34 @@ describe('source-space shape coverage', () => {
     expect(maskAt(defaultShape,channels,parseRational('69/900')!).widthMicros).toBe(250000)
     expect(maskAt(defaultShape,channels,t)).toEqual({...defaultShape,widthMicros:750000})
   })
+})
+
+describe('hard-mask conformance', () => {
+  for (const row of vectors) {
+    it(row.name, () => {
+      for (const shape of ['RECTANGLE', 'ELLIPSE'] as const) {
+        for (const inverted of [false, true]) {
+          const [w, h] = row.size, [x, y] = row.pixel
+          const mask = { ...defaultShape, shape, inverted, centerXMicros: row.center[0], centerYMicros: row.center[1],
+            widthMicros: row.extent[0], heightMicros: row.extent[1], angleMicroDegrees: row.angle }
+          const inside = shape === 'RECTANGLE' ? row.rectangle : row.ellipse
+          expect(alpha(w, h, mask)(x, y)).toBe(inside !== inverted ? 255 : 0)
+        }
+      }
+    })
+  }
+
+  for (const easing of ['LINEAR', 'SMOOTHSTEP', 'CUBIC_BEZIER'] as const) {
+    it('keeps a fixed right edge with '+easing+' fractional geometry', () => {
+      const keys = (start: number, end: number) => [
+        { time: parseRational('0')!, value: start, easing, controls: { x1: 125000, y1: 400000, x2: 650000, y2: 975000 } },
+        { time: parseRational('5/24')!, value: end }]
+      const channels = { MASK_CENTER_X: keys(500000, 502501), MASK_WIDTH: keys(26250, 21248) }
+      for (let f = 0; f < 6; f++) {
+        const mask = maskAt({ ...defaultShape, centerYMicros: 501250 }, channels, parseRational(f+'/24')!)
+        const at = alpha(800, 400, mask)
+        expect([at(409, 200), at(410, 200)]).toEqual([255, 0])
+      }
+    })
+  }
 })
