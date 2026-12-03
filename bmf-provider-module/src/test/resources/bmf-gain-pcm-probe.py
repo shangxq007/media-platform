@@ -45,7 +45,11 @@ builder = types.ModuleType('bmf.builder')
 filters = types.ModuleType('bmf.builder.ff_filter')
 filters.ff_filter = record
 filters.__getattr__ = wrapper
-bmf.graph = lambda: types.SimpleNamespace(decode=lambda _: {'audio': Stream()})
+def make_graph(options):
+    assert options == {'hungry_check': 1}
+    return types.SimpleNamespace(decode=lambda _: {'audio': Stream()})
+
+bmf.graph = make_graph
 sys.modules.update({'bmf': bmf, 'bmf.builder': builder, 'bmf.builder.ff_filter': filters})
 graph_args[2] = str(output / 'graph-marker.bin')
 sys.argv = ['bmf-production-graph', *graph_args]
