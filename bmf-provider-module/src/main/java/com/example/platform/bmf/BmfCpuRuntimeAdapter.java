@@ -1357,7 +1357,10 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 left = (1.0 - float(pan)) / 2.0
                 right = (1.0 + float(pan)) / 2.0
                 audio = ff.ff_filter(audio, 'pan', 'stereo|c0=' + str(left) + '*c0|c1=' + str(right) + '*c1')
-                audio_inputs.append(ff.atrim(ff.ff_filter(audio, 'apad'), duration=duration))
+                # A separate padding node must stop producing silence even when the
+                # downstream trim has already received its last sample.
+                padded = ff.ff_filter(audio, 'apad', 'whole_dur=' + duration)
+                audio_inputs.append(ff.atrim(padded, duration=duration))
 
             mixed = None
             if audio_inputs:
