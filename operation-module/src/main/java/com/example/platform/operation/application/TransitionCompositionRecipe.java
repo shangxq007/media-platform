@@ -5,12 +5,14 @@ import static com.example.platform.timeline.semantics.effect.VideoTransform.UNIT
 import com.example.platform.operation.batch.OperationBatchContext;
 import com.example.platform.shared.authorization.CanonicalActor;
 import com.example.platform.shared.time.MediaTime;
+import com.example.platform.timeline.canonical.CompositionAspectRatio;
 import com.example.platform.timeline.canonical.TimelineClip;
 import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.semantics.effect.PositionKeys;
 import com.example.platform.timeline.semantics.effect.ScaleKeys;
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
+import com.example.platform.timeline.semantics.effect.VideoTransform;
 import com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.MapperFeature;
@@ -88,6 +90,9 @@ public final class TransitionCompositionRecipe {
             throw new IllegalArgumentException("This incoming clip already has framing or mask keys. Edit those channels directly.");
         }
         var transform = incoming.getTransform();
+        var startPosition = new PositionKeys.Key(cut, transform.positionXMicros(), transform.positionYMicros());
+        var endPosition = pushInEndpoint(end, baseline.getMetadata().effectiveCompositionAspectRatio(), transform,
+                settings.endScaleMicros(), settings.endOffsetXMicros(), settings.endOffsetYMicros());
         String transitionId = "reveal-" + request.batchId();
         var steps = List.of(
                 step("timeline.transition.cross-dissolve.create", id(outgoing), Map.of("transitionId", transitionId,
@@ -95,9 +100,7 @@ public final class TransitionCompositionRecipe {
                 step("timeline.clip.mask.set", id(incoming),
                         new SourceEdgeMask(MediaTime.ZERO, 0, duration, UNIT, settings.featherWidthMicros()).parameters()),
                 step("timeline.clip.position.keyframes.set", id(incoming), Map.of("keys", List.of(
-                        position(cut, transform.positionXMicros(), transform.positionYMicros()),
-                        position(end, endPosition(transform.positionXMicros(), transform.scaleXMicros(), settings.endScaleMicros(), settings.endOffsetXMicros()),
-                                endPosition(transform.positionYMicros(), transform.scaleYMicros(), settings.endScaleMicros(), settings.endOffsetYMicros()))))),
+                        position(startPosition), position(endPosition)))),
                 step("timeline.clip.scale.keyframes.set", id(incoming), Map.of("keys", List.of(
                         Map.of("time", cut.toString(), "multiplierMicros", UNIT),
                         Map.of("time", end.toString(), "multiplierMicros", settings.endScaleMicros())))));
@@ -109,13 +112,47 @@ public final class TransitionCompositionRecipe {
                         settings.endOffsetXMicros(), settings.endOffsetYMicros()));
     }
 
-    private static int endPosition(int position, int scale, int zoom, int offset) {
-        // Keep the center of the authored footprint at rest unless an end offset requests drift.
-        return position + offset - Math.toIntExact(((long) scale * (zoom - UNIT) + UNIT) / (2 * UNIT));
+    static PositionKeys.Key pushInEndpoint(MediaTime end, CompositionAspectRatio aspect,
+            VideoTransform transform, int zoom, int offsetX, int offsetY) {
+        int angle = Math.abs(transform.rotationMicroDegrees());
+        int growth = zoom - UNIT;
+        long dx;
+        long dy;
+        if (angle % (180 * UNIT) == 0) {
+            // Preserve the exact fixed-point rounding for an unrotated footprint.
+            dx = ((long) transform.scaleXMicros() * growth + UNIT) / (2 * UNIT);
+            dy = ((long) transform.scaleYMicros() * growth + UNIT) / (2 * UNIT);
+        } else {
+            // The aspect pair is a representative pixel raster. Crop selects the
+            // source rectangle and does not change the authored destination dimensions.
+            double canvasWidth = aspect.numerator();
+            double canvasHeight = aspect.denominator();
+            double width = canvasWidth * transform.scaleXMicros() / UNIT;
+            double height = canvasHeight * transform.scaleYMicros() / UNIT;
+            double radians = StrictMath.toRadians(angle / (double) UNIT);
+            // Match the preview/render AABB convention, including exact quarter turns.
+            double cos = angle == 90 * UNIT ? 0 : Math.abs(StrictMath.cos(radians));
+            double sin = angle == 90 * UNIT ? 1 : Math.abs(StrictMath.sin(radians));
+            double rotatedWidth = cos * width + sin * height;
+            double rotatedHeight = sin * width + cos * height;
+            // The top-left anchor moves by half the growth of the rotated footprint.
+            dx = Math.round(rotatedWidth * growth / (2 * canvasWidth));
+            dy = Math.round(rotatedHeight * growth / (2 * canvasHeight));
+        }
+        return new PositionKeys.Key(end,
+                positionMicros((long) transform.positionXMicros() + offsetX - dx),
+                positionMicros((long) transform.positionYMicros() + offsetY - dy));
     }
 
-    private static Map<String, Object> position(MediaTime time, int x, int y) {
-        return Map.of("time", time.toString(), "xMicros", x, "yMicros", y);
+    private static int positionMicros(long micros) {
+        if (micros < -PositionKeys.LIMIT || micros > PositionKeys.LIMIT) {
+            throw new IllegalArgumentException("Push-in framing would exceed the supported position bounds");
+        }
+        return (int) micros;
+    }
+
+    private static Map<String, Object> position(PositionKeys.Key key) {
+        return Map.of("time", key.time().toString(), "xMicros", key.xMicros(), "yMicros", key.yMicros());
     }
 
     private static TimelineOperationStep step(String definition, String clip, Map<String, Object> p) {
