@@ -709,7 +709,9 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
 
             pictures = [p for p in placements if p[0] == 'V']
             options = {'hungry_check': 1}
-            if any(';mask=' in p[16] for p in pictures) and not any(uses_scaled_viewport(scale_points(p)) for p in pictures):
+            separate_mask_filters = (any(';mask=' in p[16] for p in pictures)
+                                     and not any(uses_scaled_viewport(scale_points(p)) for p in pictures))
+            if separate_mask_filters:
                 # In a static masked range the native source clock can start after the
                 # output clock. Separate the source-mask filters from the overlay so
                 # each can request its first frame. The same bounded queues still apply.
@@ -1359,6 +1361,9 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                          if len(audio_inputs) > 1 else audio_inputs[0])
                 mixed = ff.ff_filter(mixed, 'volume', str(len(audio_inputs) / 2))
                 mixed = ff.ff_filter(mixed, 'aformat', sample_fmts='s16')
+            if separate_mask_filters:
+                # The overlay can repeat the terminal picture while its inputs flush.
+                canvas = ff.trim(canvas, end_frame=math.ceil(Fraction(duration) * output_rate))
             canvas.encode(mixed, {'output_path': output, 'format': 'mp4',
                                   'video_params': video_params,
                                   'audio_params': {'codec': 'aac', 'sample_rate': 48000, 'channels': 2}}).run()
