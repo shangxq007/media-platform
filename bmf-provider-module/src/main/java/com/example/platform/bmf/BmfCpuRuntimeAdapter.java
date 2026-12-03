@@ -713,7 +713,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             partial_motion = any(';motion=' in p[16] and Fraction(p[16].split(';')[7]) > 0 for p in pictures)
             # A layer blend synchronizes two RGBA overlay branches. Keep their first-frame
             # demand independent on interior ranges, including a scaled legacy backdrop.
-            layer_range = any(';layer=' in p[16] and Fraction(p[16].split(';')[7]) > 0 for p in pictures)
+            layer_range = any(';layer=' in p[16] and (Fraction(p[1]) > 0 or Fraction(p[16].split(';')[7]) > 0)
+                              for p in pictures)
             separate_filters = (layer_range or ((partial_motion or any(';mask=' in p[16] for p in pictures))
                                 and not any(uses_scaled_viewport(scale_points(p)) for p in pictures)))
             if separate_filters:
@@ -1120,15 +1121,6 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                             if placement[0] == 'V']
             layered = any(';layer=' in p[16] for _, p in video_inputs)
             animated_composition = layered or any(';motion=' in placement[16] for _, placement in video_inputs)
-            if video_inputs:
-                base = decode_picture(video_inputs[0][0])
-                canvas = ff.ff_filter(ff.scale(base, raster), 'fps', rate)
-            else:
-                waveform = graph.decode({'input_path': paths[0]})['audio']
-                canvas = ff.ff_filter(waveform, 'showwaves', 's=' + raster + ':r=' + rate)
-            canvas = ff.ff_filter(canvas, 'drawbox', color='black', t='fill')
-            canvas = ff.ff_filter(canvas, 'tpad', stop_duration=duration, stop_mode='clone')
-            canvas = ff.trim(canvas, duration=duration)
             def blank_backdrop():
                 frame = ff.trim(decode_picture(video_inputs[0][0]), end_frame=1)
                 frame = ff.scale(frame, raster)
@@ -1139,7 +1131,17 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 return ff.trim(frame, end_frame=math.ceil(Fraction(duration) * output_rate))
 
             if layered:
-                canvas = ff.ff_filter(ff.ff_filter(canvas, 'format', 'rgba'), 'colorchannelmixer', 'aa=0')
+                canvas = blank_backdrop()
+            else:
+                if video_inputs:
+                    base = decode_picture(video_inputs[0][0])
+                    canvas = ff.ff_filter(ff.scale(base, raster), 'fps', rate)
+                else:
+                    waveform = graph.decode({'input_path': paths[0]})['audio']
+                    canvas = ff.ff_filter(waveform, 'showwaves', 's=' + raster + ':r=' + rate)
+                canvas = ff.ff_filter(canvas, 'drawbox', color='black', t='fill')
+                canvas = ff.ff_filter(canvas, 'tpad', stop_duration=duration, stop_mode='clone')
+                canvas = ff.trim(canvas, duration=duration)
             video_params = {'codec': 'libx264', 'pix_fmt': 'yuv420p', 'threads': 4}
             for path, placement in video_inputs:
                 start, end = placement[1], placement[2]
@@ -1161,6 +1163,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 motion = fx.pop()[7:].split('!') if fx[-1].startswith('motion=') else None
                 blur = int(fx.pop()[5:]) if fx[-1].startswith('blur=') else 0
                 mask = fx.pop()[5:].split('|') if fx[-1].startswith('mask=') else None
+                if layer:
+                    video_params['preset'] = 'veryfast'
                 if mask or spatial or motion or layer:
                     # Preserve fine transformed color and alpha edges through the final delivery encode.
                     video_params['crf'] = '16'
@@ -1276,7 +1280,19 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 if blend == 'NORMAL':
                     canvas = ff.overlay(canvas, clip, x=str(px), y=str(py), enable=visible, format='rgb')
                 else:
-                    placed = ff.overlay(blank_backdrop(), clip, x=str(px), y=str(py), enable=visible, format='rgb')
+                    if (motion or animated_scale) and px == 0 and py == 0:
+                        # The sampled picture is already canvas-sized. Add transparent frame
+                        # ticks on its own stream so a delayed placement never needs a second
+                        # full-duration decoder and overlay to schedule its first picture.
+                        placed = ff.trim(clip, end_frame=end_frame - first_frame)
+                        placed = ff.ff_filter(placed, 'format', 'rgba')
+                        placed = ff.setpts(placed, 'PTS-STARTPTS')
+                        output_frames = math.ceil(Fraction(duration) * output_rate)
+                        placed = ff.ff_filter(placed, 'tpad', start=first_frame, stop=output_frames-end_frame, color='black@0')
+                        placed = ff.ff_filter(placed, 'settb', 'expr=' + str(1 / output_rate))
+                        placed = ff.setpts(placed, 'N')
+                    else:
+                        placed = ff.overlay(blank_backdrop(), clip, x=str(px), y=str(py), enable=visible, format='rgb')
                     pair = ff.ff_filter([ff.ff_filter(canvas, 'format', 'rgba'), ff.ff_filter(placed, 'format', 'rgba')],
                                         'hstack', inputs=2, shortest=1)
                     canvas = bmf.py_module(pair, 'picture_blend', {'mode': blend}, entry='__main__:LayerBlend')
@@ -1436,7 +1452,17 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 canvas = ff.trim(canvas, end_frame=math.ceil(Fraction(duration) * output_rate))
             canvas.encode(mixed, {'output_path': output, 'format': 'mp4',
                                   'video_params': video_params,
-                                  'audio_params': {'codec': 'aac', 'sample_rate': 48000, 'channels': 2}}).run()
+                                  'audio_params': {'codec': 'aac', 'sample_rate': 48000, 'channels': 2}})
+            if layered:
+                # Bound buffering in *frames*, including each 8 MiB HD RGBA stream.
+                # The installed BMF builder serializes node metadata to the engine.
+                graph.generate_config_file()
+                config = graph.get_graph_config()
+                for node in config.get_nodes():
+                    node.get_meta_info().queue_length_limit = 2
+                graph.run_by_config(config)
+            else:
+                graph.run()
             if not os.path.isfile(output) or os.path.getsize(output) == 0:
                 raise RuntimeError('BMF multitrack graph produced no media output')
             print('BMF_GRAPH_DONE multitrack-composite size=' + str(os.path.getsize(output)), flush=True)

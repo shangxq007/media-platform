@@ -191,7 +191,18 @@ final class BmfPictureChannelProgram {
                         upper = source[row:row+64]
                         if not upper[:, :, 3].any():
                             continue
-                        b = backdrop[row:row+64].astype(np.float32) / 255
+                        lower = backdrop[row:row+64]
+                        if np.all(lower[:, :, 3] == 255):
+                            # With an opaque accumulated layer, the difference from its
+                            # original color has one factor for each 8-bit input.
+                            b = lower[:, :, :3].astype(np.uint32)
+                            s = upper[:, :, :3].astype(np.uint32)
+                            a = upper[:, :, 3:]
+                            change = (b * (255-s) if self.mode == 'MULTIPLY' else (255-b) * s)
+                            delta = (change * a + 32512) // 65025
+                            out[row:row+64, :, :3] = b - delta if self.mode == 'MULTIPLY' else b + delta
+                            continue
+                        b = lower.astype(np.float32) / 255
                         s = upper.astype(np.float32) / 255
                         a, d = s[:, :, 3:], b[:, :, 3:]
                         bs, ss = b[:, :, :3], s[:, :, :3]
