@@ -42,6 +42,17 @@ final class SourceDisplayAspect {
         return Optional.of(swapsAxes.get() ? denominator + ":" + numerator : numerator + ":" + denominator);
     }
 
+    /** Spatial R1 admits video only when decoded and displayed axes agree. */
+    static boolean uprightSquarePixels(JsonNode stream) {
+        if (fromProbe(stream).isEmpty() || !"1:1".equals(stream.path("sample_aspect_ratio").asText())) return false;
+        var tag = stream.path("tags").path("rotate");
+        if (!tag.isMissingNode() && !"0".equals(tag.asText())) return false;
+        for (var side : stream.path("side_data_list")) {
+            if (side.has("displaymatrix") || side.has("rotation") || "Display Matrix".equals(side.path("side_data_type").asText())) return false;
+        }
+        return true;
+    }
+
     private static Optional<Boolean> orientationSwapsAxes(JsonNode stream) {
         var tag = stream.path("tags").path("rotate");
         Optional<Boolean> tagged = rotationSwapsAxes(tag);

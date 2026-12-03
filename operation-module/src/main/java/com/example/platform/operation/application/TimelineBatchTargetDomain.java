@@ -171,6 +171,22 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
                     invalid.getMessage(), invalid);
         }
+        if (instance.parameters() instanceof OperationParameters.VideoTransformParameters transform
+                && transform.transform().pivot() != null) {
+            var id = explicitClip(operation);
+            boolean supported = currentCandidate.getTracks().stream()
+                    .filter(track -> track.type() == com.example.platform.timeline.canonical.TrackType.VIDEO)
+                    .flatMap(track -> track.clips().stream()).filter(clip -> clip.getClipId().equals(id))
+                    .filter(clip -> "MEDIA_STREAM".equals(clip.getSourceKind()))
+                    .flatMap(clip -> sourceFacts.findForSpatialEditing(batch.target().tenantId(), projectId,
+                            new com.example.platform.shared.identity.ArtifactId(clip.getArtifactId()),
+                            com.example.platform.shared.digest.ContentDigest.sha256(clip.getContentDigest())).stream()
+                            .flatMap(facts -> facts.streams().stream()).filter(stream -> stream.streamId().equals(clip.getMediaStreamId())))
+                    .anyMatch(stream -> stream.stillImage() || stream.nativePictureRaster() != null
+                            && Boolean.TRUE.equals(stream.nativePictureRaster().uprightSquarePixels()));
+            if (!supported) throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
+                    "Select a picture placement with verified upright square pixels. Normalize video display rotation and sample aspect before import.");
+        }
         if (instance.parameters() instanceof OperationParameters.PasteClipsParameters paste) {
             validatePaste(batch, paste, currentCandidate);
         }
@@ -202,7 +218,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 throw new BatchException(BatchErrorCode.REF_NOT_SUPPORTED, null,
                         edit + " is only available on the default editing branch");
             }
-            if ((batch.operations().size() != 1 && !validStillPhotoFraming(batch, currentCandidate)
+            if ((batch.operations().size() != 1 && !spatialPositionBatch(batch.operations()) && !validStillPhotoFraming(batch, currentCandidate)
                     && !validCutAnimation(batch.operations(), currentCandidate)
                     && !validMaskedCutAnimation(batch.operations(), currentCandidate))
                     || !(operation.target() instanceof com.example.platform.operation.operation.OperationTargetRequest.ClipSelectionTargetRequest request)
@@ -745,8 +761,9 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
         var operations = intent.effectPolicyOperations();
         return transitionPasteBatch(intent) || videoTransitionRemovalBatch(operations)
                 || cutAnimationTarget(operations) != null || maskedCutAnimation(operations) != null
-                || photoFramingTarget(operations) != null || operations.size() == 1 && (operations.getFirst().parameters()
+                || spatialPositionBatch(operations) || photoFramingTarget(operations) != null || operations.size() == 1 && (operations.getFirst().parameters()
                 instanceof OperationParameters.TrimParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.VideoTransformParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.TransitionCreateParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.TransitionUpdateParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.HorizontalWipeCreateParameters
@@ -1125,6 +1142,16 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
 
     private static String exactTime(MediaTime value) {
         return value.ticks() + "/" + value.timeScale();
+    }
+
+    /** One pivot/position edit may translate the same placement's absolute position curve atomically. */
+    private static boolean spatialPositionBatch(List<OperationRequest> steps) {
+        if (steps.size() != 2 || !(steps.getFirst().parameters() instanceof OperationParameters.VideoTransformParameters t)
+                || t.transform().pivot() == null || !(steps.get(1).parameters() instanceof OperationParameters.PositionParameters)) {
+            return false;
+        }
+        var id = explicitClip(steps.getFirst());
+        return id != null && id.equals(explicitClip(steps.get(1)));
     }
 
     private static TimelineClipId explicitClip(OperationRequest operation) {

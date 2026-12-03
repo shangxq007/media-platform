@@ -1481,7 +1481,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         + t.x() + "," + t.y() + "," + t.scaleX() + ","
                         + t.scaleY() + "," + t.degrees() + "," + t.left() + ","
                         + t.right() + "," + t.top() + "," + t.bottom() + ","
-                        + t.opacity() + "," + fxToken(input) + t.spatialToken(plan.raster())
+                        + t.opacity() + "," + fxToken(input) + t.spatialToken()
                         + input.positionKeys().map(p -> "," + p.canonicalSamples())
                                 .orElse(input.scaleKeys().isPresent() ? "," : "")
                         + input.scaleKeys().map(k -> "," + input.start() + "~" + input.end() + "~" + input.elapsed()

@@ -21,6 +21,11 @@ public interface ArtifactSourceFactsQuery {
             ArtifactId artifactId, ContentDigest digest) {
         return findForExecution(tenantId, projectId, artifactId, digest);
     }
+    /** Verified source display basis for source-relative spatial editing. */
+    default Optional<ArtifactSourceFacts> findForSpatialEditing(String tenantId, String projectId,
+            ArtifactId artifactId, ContentDigest digest) {
+        return findForPictureExecution(tenantId, projectId, artifactId, digest);
+    }
     /** Picture coverage may require request-local verification of an older immutable observation. */
     default Optional<ArtifactSourceFacts> findForVideoPlayback(String tenantId, String projectId,
             ArtifactId artifactId, ContentDigest digest) {

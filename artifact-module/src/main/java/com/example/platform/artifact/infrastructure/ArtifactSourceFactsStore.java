@@ -33,7 +33,7 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
 
     public void record(ArtifactScope scope, ArtifactId id, ContentDigest digest, ArtifactSourceFacts facts) {
         TenantGuard.assertSameTenant(scope.tenantId());
-        String value = encode(facts, true, true, true, true, true);
+        String value = encode(facts, true, true, true, true, true, true);
         int changed = dsl.execute("""
                 update artifacts.artifact set audit_provenance=jsonb_set(audit_provenance,'{sourceProbeV1}',
                     coalesce(audit_provenance->'sourceProbeV1',cast(? as jsonb)),true)
@@ -43,9 +43,10 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
+                       or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb))
                 """, value, scope.tenantId(), scope.projectId(), scope.workspaceId(), id.value(),
-                digest.canonicalValue(), value, encode(facts, false, false, false, false, false),
+                digest.canonicalValue(), value, encode(facts, true, true, true, true, true), encode(facts, false, false, false, false, false),
                 encode(facts, true, false, false, false, false), encode(facts, true, true, false, false, false),
                 encode(facts, true, true, true, false, false), encode(facts, true, true, true, true, false));
         if (changed != 1) throw new IllegalStateException("source facts conflict or scoped Artifact unavailable");
@@ -82,7 +83,12 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
         return verified(tenant, project, id, digest, PlaybackFacts.RASTER);
     }
 
-    private enum PlaybackFacts { EXECUTION, PICTURE, ROUTED, RASTER }
+    @Override
+    public Optional<ArtifactSourceFacts> findForSpatialEditing(String tenant, String project, ArtifactId id, ContentDigest digest) {
+        return verified(tenant, project, id, digest, PlaybackFacts.SPATIAL);
+    }
+
+    private enum PlaybackFacts { EXECUTION, PICTURE, ROUTED, RASTER, SPATIAL }
 
 
     // Older immutable observations may lack a stream count or decoded coverage.
@@ -94,9 +100,10 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
         var saved = existing.get();
         // No decode can change a known incompatible stream layout.
         boolean playback = use == PlaybackFacts.PICTURE || use == PlaybackFacts.ROUTED;
-        boolean needsRaster = use == PlaybackFacts.RASTER && saved.counts() != null && saved.counts().video() == 1
+        boolean needsRaster = (use == PlaybackFacts.RASTER || use == PlaybackFacts.SPATIAL) && saved.counts() != null && saved.counts().video() == 1
                 && saved.streams().stream().anyMatch(stream -> stream.kind() == ArtifactSourceFacts.Kind.VIDEO
-                        && !stream.stillImage() && stream.nativePictureRaster() == null);
+                        && !stream.stillImage() && (stream.nativePictureRaster() == null || use == PlaybackFacts.SPATIAL
+                            && stream.nativePictureRaster().uprightSquarePixels() == null));
         boolean needsTiming = playback && saved.counts() != null
                 && saved.counts().video() == 1 && (use != PlaybackFacts.ROUTED || saved.counts().audio() == 1)
                 && saved.streams().stream().anyMatch(stream -> !stream.stillImage() && stream.decodedCoverage() == null
@@ -207,6 +214,11 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
 
     private static String encode(ArtifactSourceFacts facts, boolean includeDisplayAspect, boolean includeCounts,
             boolean includePlayback, boolean includeDecodedCoverage, boolean includeRaster) {
+        return encode(facts, includeDisplayAspect, includeCounts, includePlayback, includeDecodedCoverage, includeRaster, false);
+    }
+
+    private static String encode(ArtifactSourceFacts facts, boolean includeDisplayAspect, boolean includeCounts,
+            boolean includePlayback, boolean includeDecodedCoverage, boolean includeRaster, boolean includeSpatial) {
         try {
             var root = JSON.createObjectNode();
             root.put("version", 1); root.put("durationTicks", facts.duration().ticks());
@@ -227,6 +239,9 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                             var raster = node.putObject("nativePictureRasterV1");
                             raster.put("width", stream.nativePictureRaster().width());
                             raster.put("height", stream.nativePictureRaster().height());
+                            if (includeSpatial && stream.nativePictureRaster().uprightSquarePixels() != null) {
+                                raster.put("uprightSquarePixels", stream.nativePictureRaster().uprightSquarePixels());
+                            }
                         }
                         if (includePlayback && stream.playbackInterval() != null) {
                             encodeInterval(node.putObject("playbackIntervalV1"), stream.playbackInterval());
@@ -283,7 +298,10 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
         if (!width.isIntegralNumber() || !width.canConvertToInt() || !height.isIntegralNumber() || !height.canConvertToInt()) {
             throw new IllegalArgumentException("invalid native picture raster fact");
         }
-        return new ArtifactSourceFacts.NativePictureRaster(width.intValue(), height.intValue());
+        var display = value.get("uprightSquarePixels");
+        if (display != null && !display.isBoolean()) throw new IllegalArgumentException("invalid picture display basis");
+        return new ArtifactSourceFacts.NativePictureRaster(width.intValue(), height.intValue(),
+                display == null ? null : display.booleanValue());
     }
 
     private static ArtifactSourceFacts decode(String value) {

@@ -179,17 +179,17 @@ public record BmfCpuTranscodePlan(
 
     /** Native scalar projection of the validated canonical transform. */
     public record VideoPlacement(double x, double y, double scaleX, double scaleY, double degrees,
-                                 double left, double right, double top, double bottom, double opacity, com.example.platform.timeline.semantics.effect.VideoTransform.Pivot pivot) {
+                                 double left, double right, double top, double bottom, double opacity,
+                                 double directionX, double directionY, double centerOffsetX, double centerOffsetY) {
         public VideoPlacement(double x, double y, double scaleX, double scaleY, double degrees,
                 double left, double right, double top, double bottom, double opacity) {
-            this(x, y, scaleX, scaleY, degrees, left, right, top, bottom, opacity, null);
+            this(x, y, scaleX, scaleY, degrees, left, right, top, bottom, opacity, 0, 0, 0, 0);
         }
 
-        String spatialToken(RenderRaster raster) {
-            if (pivot == null) return "";
-            var center = pivot.centerOffset(scaleX * raster.width(), scaleY * raster.height(), degrees);
-            return ";spatial=" + (pivot.mirrorX() ? "1" : "0") + "|" + (pivot.mirrorY() ? "1" : "0")
-                    + "|" + center.x() + "|" + center.y();
+        String spatialToken() {
+            if (directionX == 0) return "";
+            return ";spatial=" + (directionX < 0 ? "1" : "0") + "|" + (directionY < 0 ? "1" : "0")
+                    + "|" + centerOffsetX + "|" + centerOffsetY;
         }
 
         static final VideoPlacement IDENTITY = new VideoPlacement(0, 0, 1, 1, 0, 0, 1, 0, 1, 1);

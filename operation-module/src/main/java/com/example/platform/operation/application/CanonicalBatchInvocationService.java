@@ -81,7 +81,9 @@ public final class CanonicalBatchInvocationService implements BatchInvocationPor
         var resolved = resolveSubtitleFont(request, null);
         OperationBatchPlan<TimelineDocument> plan = planner.plan(resolved, domain);
         String candidate = resolved.operations().stream().anyMatch(operation ->
-                operation.parameters() instanceof com.example.platform.operation.operation.OperationParameters.SetTemporalRateParameters)
+                operation.parameters() instanceof com.example.platform.operation.operation.OperationParameters.SetTemporalRateParameters
+                        || operation.parameters() instanceof com.example.platform.operation.operation.OperationParameters.VideoTransformParameters t
+                                && t.transform().pivot() != null)
                 ? com.example.platform.timeline.app.TimelineDocumentJsonSerializer.serialize(plan.finalCandidate())
                 : null;
         if (resolved.operations().getFirst().parameters() instanceof SubtitleCueParameters cue) {

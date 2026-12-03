@@ -1108,7 +1108,7 @@ export function NleWorkspace({
                   || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked
                   || !loadedProjection || loadedProjection !== requestedProjection
                 return <>
-                  {clip && editingHead && <SpatialTransformEdit key={JSON.stringify([cutScope, editingHead.revisionId, clip.clipId])}
+                  {clip && editingHead && <SpatialTransformEdit key={JSON.stringify(['spatial', cutScope, editingHead.revisionId, clip.clipId])}
                     clip={clip} aspect={aspectRatio.numerator / aspectRatio.denominator} canvas={spatialHost} cursor={keyframePlayhead}
                     push={savedProjection && pushOffsetsAt(savedProjection.timeline, keyframePlayhead, aspectRatio.numerator / aspectRatio.denominator, 1)[clip.clipId] || undefined}
                     inspect={() => { framingCanvas.current?.pause()

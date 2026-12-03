@@ -32,13 +32,14 @@ export interface ConfirmedEditProps {
   onAccepted: (base: string, hash: string, receipt: { revisionId: string; contentHash: string }, step: SemanticStep, operations: readonly SemanticStep[]) => void
 }
 
-export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, previewDisabled = false, onPreview, onDiscardDraft, validatePreview, previewFailure, useServerCandidate = false, staleMessage, staleShotLabelMessage, verifyBasis, expectedShotLabelVersion, children }: ConfirmedEditProps & {
+export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, previewDisabled = false, onPreview, onDiscardDraft, validatePreview, previewFailure, keepRejectedDraft = false, useServerCandidate = false, staleMessage, staleShotLabelMessage, verifyBasis, expectedShotLabelVersion, children }: ConfirmedEditProps & {
   edit: string
   confirmLabel?: string
   refId?: string
   inputIdentity: string
   draft: ((signal: AbortSignal) => DraftProposal | Promise<DraftProposal>) | null
   previewDisabled?: boolean
+  keepRejectedDraft?: boolean
   useServerCandidate?: boolean
   onPreview?: (batch: SemanticBatch | null, canonicalSnapshot?: string) => void
   onDiscardDraft?: () => void
@@ -148,7 +149,7 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
         setFailed(true)
         setMessage(previewFailure?.(error) ?? (error as {response?: {data?: {detail?: string}}}).response?.data?.detail
           ?? (error instanceof Error ? error.message : label + ' preview unavailable.'))
-        if ((error as { response?: { status?: number } }).response?.status === 422) onDiscardDraft?.()
+        if (!keepRejectedDraft && (error as { response?: { status?: number } }).response?.status === 422) onDiscardDraft?.()
       }
     } finally {
       if (reading.current === request) {

@@ -107,7 +107,7 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
                 throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
                         "BMF multitrack composition requires exact audio or video placement");
             }
-            var placement = placement(timed.placement());
+            var placement = placement(timed.placement(), extent.raster());
             if (!timed.audio() && !BmfCpuTranscodePlan.VideoPlacement.fitsIntermediateRaster(
                     extent.raster(), placement.scaleX(), placement.scaleY(), placement.degrees())) {
                 throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
@@ -154,10 +154,15 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
     }
 
     private static BmfCpuTranscodePlan.VideoPlacement placement(
-            RenderDependency.VideoPlacement transform) {
+            RenderDependency.VideoPlacement transform, com.example.platform.render.domain.renderplan.RenderRaster raster) {
+        var pivot = transform.pivot();
+        var center = pivot == null ? null : pivot.centerOffset(transform.scaleX() * raster.width(),
+                transform.scaleY() * raster.height(), transform.degrees());
         return new BmfCpuTranscodePlan.VideoPlacement(transform.x(), transform.y(), transform.scaleX(),
                 transform.scaleY(), transform.degrees(), transform.left(), transform.right(),
-                transform.top(), transform.bottom(), transform.opacity(), transform.pivot());
+                transform.top(), transform.bottom(), transform.opacity(),
+                pivot == null ? 0 : pivot.mirrorX() ? -1 : 1, pivot == null ? 0 : pivot.mirrorY() ? -1 : 1,
+                center == null ? 0 : center.x(), center == null ? 0 : center.y());
     }
 
     private static boolean isMultiInputComposite(

@@ -194,7 +194,9 @@ public record ArtifactSourceFacts(MediaTime duration, List<Stream> streams, Stre
     private static MediaTime max(MediaTime a, MediaTime b) { return a.compareTo(b) >= 0 ? a : b; }
 
     /** Decoded coded-picture raster. Independent of sample aspect ratio and display rotation. */
-    public record NativePictureRaster(int width, int height) {
+    public record NativePictureRaster(int width, int height, Boolean uprightSquarePixels) {
+        public NativePictureRaster(int width, int height) { this(width, height, null); }
+
         public NativePictureRaster {
             if (width <= 0 || height <= 0) throw new IllegalArgumentException("Invalid native picture raster");
         }

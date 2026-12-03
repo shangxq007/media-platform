@@ -16,9 +16,9 @@ export interface SpatialDraft {
 
 type Scalar = Exclude<keyof Transform, 'pivot'>
 const fields: [Scalar, string][] = [
-  ['positionX', 'Position X'], ['positionY', 'Position Y'], ['scaleX', 'Scale X'], ['scaleY', 'Scale Y'],
-  ['rotationDegrees', 'Rotation'], ['cropLeft', 'Crop left'], ['cropRight', 'Crop right'],
-  ['cropTop', 'Crop top'], ['cropBottom', 'Crop bottom'], ['opacity', 'Opacity'],
+  ['positionX', 'position X'], ['positionY', 'position Y'], ['scaleX', 'scale X'], ['scaleY', 'scale Y'],
+  ['rotationDegrees', 'rotation'], ['cropLeft', 'crop left'], ['cropRight', 'crop right'],
+  ['cropTop', 'crop top'], ['cropBottom', 'crop bottom'], ['opacity', 'opacity'],
 ]
 const presets: [string, number, number][] = [
   ['Center', 0.5, 0.5], ['Top left', 0, 0], ['Top right', 1, 0], ['Bottom left', 0, 1], ['Bottom right', 1, 1],
@@ -91,14 +91,14 @@ export function SpatialTransformEdit({ clip, aspect, cursor, canvas, show, inspe
       if (draft) cancel()
       else { inspect(); update(original.pivot ? original : reanchor(original, centerPivot, aspect, 1, zoom)) }
     }}>{draft ? 'Discard spatial draft' : 'Edit spatial transform'}</button>
-    {draft && <ConfirmedClipEdit {...gate} useServerCandidate edit="spatial transform" inputIdentity={String(generation) + String(approved)}
+    {draft && <ConfirmedClipEdit {...gate} useServerCandidate keepRejectedDraft edit="spatial transform" inputIdentity={String(generation) + String(approved)}
       previewDisabled={!!issue || needsDecision && !approved} onDiscardDraft={cancel}
       draft={() => ({ steps: step(), ranges: [clip.clipId + ' · pivot position ' + t.positionX + ', ' + t.positionY
         + ' · scale ' + t.scaleX + ', ' + t.scaleY + ' · rotation ' + t.rotationDegrees + '°',
         ...(movedKeys ? ['Translate all ' + positions!.length + ' position keys by ' + dx + ', ' + dy + ' millionths.'] : [])] })}>
       <div className="ff-nle-transform-grid">
-        {fields.map(([field, label]) => <label key={field}>{label}
-          <input aria-label={'Video ' + label.toLowerCase().replace('position x', 'position X').replace('position y', 'position Y').replace('scale x', 'scale X').replace('scale y', 'scale Y')}
+        {fields.map(([field, label]) => <label key={field}>{label[0].toUpperCase() + label.slice(1)}
+          <input aria-label={'Video ' + label}
             type="number" step="any" disabled={field === 'opacity' && !!clip.opacityKeys}
             value={Number.isFinite(t[field]) ? t[field] : ''} onChange={e => number(field, e.target.valueAsNumber)} />
         </label>)}
