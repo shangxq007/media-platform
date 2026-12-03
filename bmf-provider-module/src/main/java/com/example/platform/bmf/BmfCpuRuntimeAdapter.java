@@ -697,7 +697,14 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             canvas_width, canvas_height = map(int, raster.split('x'))
             placements = [value.split(',') for value in sys.argv[6 + count:6 + 2 * count]]
             subtitles = [value.split(',') for value in sys.argv[6 + 2 * count:]]
-            graph = bmf.graph()
+            # Bound the native filters' private per-input caches as well as
+            # scheduler edge queues. On unequal branches the early source must
+            # wait for the filter's hunger signal rather than filling its cache.
+            graph = bmf.graph({'hungry_check': 1})
+
+            def decode_picture(path):
+                return graph.decode({'input_path': path, 'dec_params': {'threads': '2'}})['video']
+
             print('BMF_GRAPH_START multitrack-composite inputs=' + str(count), flush=True)
 
             class SourceMask(bmf.Module):
@@ -1064,7 +1071,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             video_inputs = [(path, placement) for path, placement in zip(paths, placements)
                             if placement[0] == 'V']
             if video_inputs:
-                base = graph.decode({'input_path': video_inputs[0][0]})['video']
+                base = decode_picture(video_inputs[0][0])
                 canvas = ff.ff_filter(ff.scale(base, raster), 'fps', rate)
             else:
                 waveform = graph.decode({'input_path': paths[0]})['audio']
@@ -1072,7 +1079,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             canvas = ff.ff_filter(canvas, 'drawbox', color='black', t='fill')
             canvas = ff.ff_filter(canvas, 'tpad', stop_duration=duration, stop_mode='clone')
             canvas = ff.trim(canvas, duration=duration)
-            video_params = {'codec': 'libx264', 'pix_fmt': 'yuv420p'}
+            video_params = {'codec': 'libx264', 'pix_fmt': 'yuv420p', 'threads': 4}
             for path, placement in video_inputs:
                 start, end = placement[1], placement[2]
                 scales = ([p.split(';') for p in placement[18].split('~')[4].split('|')]
@@ -1084,7 +1091,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     end_frame = math.ceil(Fraction(exact_end) * output_rate)
                     if first_frame >= end_frame:
                         continue
-                clip = graph.decode({'input_path': path})['video']
+                clip = decode_picture(path)
                 clip = ff.ff_filter(clip, 'fps', rate)
                 clip = ff.ff_filter(clip, 'tpad', stop='1', stop_mode='clone')
                 fx = placement[16].split(';')
@@ -1163,7 +1170,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 canvas = ff.overlay(canvas, clip, x=str(px), y=str(py), enable=visible, format='rgb')
 
             def still_at_output_rate(path):
-                block = graph.decode({'input_path': path})['video']
+                block = decode_picture(path)
                 # Duplicate pixels first, then assign one exact output-frame tick to each duplicate.
                 block = ff.ff_filter(block, 'format', 'rgba')
                 frames = -(-Fraction(duration) * output_rate // 1)
