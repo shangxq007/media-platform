@@ -177,39 +177,39 @@ public record BmfCpuTranscodePlan(
         }
     }
 
-    /** The authored edges, carried exactly until the decoder exposes its source dimensions. */
-    public record SourceCrop(int left, int right, int top, int bottom) {
-        private static final int UNIT = 1_000_000;
-
-        public SourceCrop {
-            if (left < 0 || left >= right || right > UNIT || top < 0 || top >= bottom || bottom > UNIT) {
+    /** Native scalar projection. Integer micro-units up to 1,000,000 are exact in the double-only native plan. */
+    public record VideoPlacement(double x, double y, double scaleX, double scaleY, double degrees,
+                                 double leftMicros, double rightMicros, double topMicros, double bottomMicros,
+                                 double opacity, double directionX, double directionY, double centerOffsetX, double centerOffsetY) {
+        public VideoPlacement {
+            if (!(validEdge(leftMicros) && validEdge(rightMicros) && leftMicros < rightMicros
+                    && validEdge(topMicros) && validEdge(bottomMicros) && topMicros < bottomMicros)) {
                 throw new IllegalArgumentException("Invalid source crop interval");
             }
         }
 
-        private static String edge(int micros, boolean spatial) {
-            return spatial ? java.math.BigDecimal.valueOf(micros, 6).toPlainString()
-                    : Double.toString((double) micros / UNIT);
-        }
-
-        String token(boolean spatial) {
-            return edge(left, spatial) + "," + edge(right, spatial) + ","
-                    + edge(top, spatial) + "," + edge(bottom, spatial);
-        }
-    }
-
-    /** Native scalar projection of the validated canonical transform. */
-    public record VideoPlacement(double x, double y, double scaleX, double scaleY, double degrees,
-                                 SourceCrop crop, double opacity, double directionX, double directionY,
-                                 double centerOffsetX, double centerOffsetY) {
         public VideoPlacement(double x, double y, double scaleX, double scaleY, double degrees,
                 double left, double right, double top, double bottom, double opacity) {
-            this(x, y, scaleX, scaleY, degrees, new SourceCrop(micros(left), micros(right), micros(top), micros(bottom)),
+            this(x, y, scaleX, scaleY, degrees, micros(left), micros(right), micros(top), micros(bottom),
                     opacity, 0, 0, 0, 0);
+        }
+
+        private static boolean validEdge(double value) {
+            return value >= 0 && value <= 1_000_000 && value == Math.rint(value);
         }
 
         private static int micros(double value) {
             return java.math.BigDecimal.valueOf(value).movePointRight(6).intValueExact();
+        }
+
+        private String edgeToken(double micros) {
+            return directionX == 0 ? Double.toString(micros / 1_000_000)
+                    : java.math.BigDecimal.valueOf((long) micros, 6).toPlainString();
+        }
+
+        String cropToken() {
+            return edgeToken(leftMicros) + "," + edgeToken(rightMicros) + ","
+                    + edgeToken(topMicros) + "," + edgeToken(bottomMicros);
         }
 
         String spatialToken() {

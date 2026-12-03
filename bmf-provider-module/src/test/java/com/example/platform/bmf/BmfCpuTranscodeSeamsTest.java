@@ -50,8 +50,9 @@ class BmfCpuTranscodeSeamsTest {
         for (var row : rows) {
             int size = row.path("size").intValue();
             int low = row.path("leftMicros").intValue(), high = row.path("rightMicros").intValue();
-            var crop = new BmfCpuTranscodePlan.SourceCrop(low, high, low, high);
-            var token = crop.token(true).split(",");
+            var placement = new BmfCpuTranscodePlan.VideoPlacement(0, 0, 1, 1, 0,
+                    low, high, low, high, 1, 1, 1, 0, 0);
+            var token = placement.cropToken().split(",");
             for (int axis = 0; axis < 4; axis += 2) {
                 int first = new java.math.BigDecimal(token[axis]).movePointRight(6).intValueExact();
                 int last = new java.math.BigDecimal(token[axis + 1]).movePointRight(6).intValueExact();
