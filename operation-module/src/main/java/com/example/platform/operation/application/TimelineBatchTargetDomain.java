@@ -189,9 +189,9 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                     "Select a picture placement with verified upright square pixels. Normalize video display rotation and sample aspect before import.");
         }
         if ((instance.parameters() instanceof OperationParameters.PictureChannelsParameters || instance.parameters() instanceof OperationParameters.PictureLayerParameters)
-                && (!RevisionRef.MAIN_REF.equals(batch.target().refId()) || batch.operations().size() != 1)) {
+                && (!RevisionRef.MAIN_REF.equals(batch.target().refId()) || batch.operations().size() != 1 && !orderedPictureEdits(batch.operations()))) {
             throw new BatchException(BatchErrorCode.UNSUPPORTED_BATCH_OPERATION, null,
-                    "Review the selected placement's picture channels together in one operation on the editing branch");
+                    "On main, select explicit picture placements and order each placement’s transform, layer and channels once");
         }
         if (instance.parameters() instanceof OperationParameters.PasteClipsParameters paste) {
             validatePaste(batch, paste, currentCandidate);
@@ -774,7 +774,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
         var operations = intent.effectPolicyOperations();
         return transitionPasteBatch(intent) || videoTransitionRemovalBatch(operations)
                 || cutAnimationTarget(operations) != null || maskedCutAnimation(operations) != null
-                || spatialPositionBatch(operations) || photoFramingTarget(operations) != null || operations.size() == 1 && (operations.getFirst().parameters()
+                || orderedPictureEdits(operations) || spatialPositionBatch(operations) || photoFramingTarget(operations) != null || operations.size() == 1 && (operations.getFirst().parameters()
                 instanceof OperationParameters.TrimParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.VideoTransformParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.TransitionCreateParameters
@@ -1000,7 +1000,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                         plan.baseRevisionId(), result.timelineContentHash(),
                         batch.target().refId(), plan.outcomes(), result.replayed());
             }
-            RevisionProvenance provenance = BatchCommitProvenance.of(plan, batch.message(), batch.operations(), batch.proposalBasis());
+            RevisionProvenance provenance = BatchCommitProvenance.of(plan, batch.message(), batch.operations(), batch.proposalBasis(), batch.recipeAdoption());
             TimelineRevisionCommands.RevisionWriteResult result =
                     batch.operations().getFirst().parameters() instanceof OperationParameters.RestoreRevisionParameters restore
                     ? revisions.saveRestoreForCommand(mutationContext, targetRef, plan.baseRevisionId(),
@@ -1157,6 +1157,28 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
 
     private static String exactTime(MediaTime value) {
         return value.ticks() + "/" + value.timeScale();
+    }
+
+    /** Layer settings establish the mask owner before local channels can address it. */
+    private static boolean orderedPictureEdits(List<OperationRequest> steps) {
+        if (steps.size() < 2) return false;
+        var ranks = new java.util.HashMap<TimelineClipId, Integer>();
+        for (var step : steps) {
+            int rank = switch (step.parameters()) {
+                case OperationParameters.VideoTransformParameters p when p.transform().pivot() != null -> 1;
+                case OperationParameters.PictureLayerParameters ignored -> 2;
+                case OperationParameters.PictureChannelsParameters ignored -> 3;
+                default -> 0;
+            };
+            var clip = explicitClip(step);
+            if (clip == null || rank <= ranks.getOrDefault(clip, 0)
+                    || !(step.target() instanceof OperationTargetRequest.ClipSelectionTargetRequest selected)
+                    || selected.expansionPolicy() != com.example.platform.timeline.semantics.selection.SelectionSpec.ExpansionPolicy.EXACT) {
+                return false;
+            }
+            ranks.put(clip, rank);
+        }
+        return true;
     }
 
     /** One pivot/position edit may translate the same placement's absolute position curve atomically. */

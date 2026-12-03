@@ -200,7 +200,7 @@ export interface ComparisonPreview {
 
 export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
   revisionId: string | undefined
-  portraitPreview?: { revisionId: string; canonicalTimelineJson: string; kind?: "reveal" | "rate" | "hold" } | null
+  portraitPreview?: { revisionId: string; canonicalTimelineJson: string; kind?: "reveal" | "rate" | "hold" | "recipe" } | null
   tenantId: string | null
   projectId: string
   matchPlan?: SemanticBatch | null

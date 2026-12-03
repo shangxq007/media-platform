@@ -29,6 +29,8 @@ public record PictureChannel(Property property, List<Key> keys) {
         private final String path;
         private final long min, max;
         Property(String path, long min, long max) { this.path = path; this.min = min; this.max = max; }
+        public long minimum() { return min; }
+        public long maximum() { return max; }
         public boolean isMask() { return path.startsWith("mask.v1."); }
         public String path() { return path; }
         public static Property fromPath(String path) {

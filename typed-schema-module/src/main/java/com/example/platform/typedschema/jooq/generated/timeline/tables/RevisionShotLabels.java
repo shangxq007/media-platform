@@ -203,7 +203,7 @@ public class RevisionShotLabels extends TableImpl<RevisionShotLabelsRecord> {
     public List<Check<RevisionShotLabelsRecord>> getChecks() {
         return Arrays.asList(
             Internal.createCheck(this, DSL.name("revision_shot_labels_label_version_check"), "((label_version > 0))", true),
-            Internal.createCheck(this, DSL.name("revision_shot_labels_shots_check"), "((jsonb_typeof(shots) = 'array'::text))", true)
+            Internal.createCheck(this, DSL.name("revision_shot_labels_payload_shape"), "(((jsonb_typeof(shots) = 'array'::text) OR ((jsonb_typeof(shots) = 'object'::text) AND (shots ? 'vocabulary'::text) AND (jsonb_typeof((shots -> 'vocabulary'::text)) = 'object'::text) AND (shots ? 'shots'::text) AND (jsonb_typeof((shots -> 'shots'::text)) = 'array'::text))))", true)
         );
     }
 

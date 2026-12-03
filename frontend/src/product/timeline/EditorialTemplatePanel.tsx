@@ -51,8 +51,8 @@ export function EditorialTemplatePanel({ pin, timeline, onStageCuts, ...edit }: 
   const [open, setOpen] = useState(false)
   const [custom, setCustom] = useState<EditorialTemplate | null>(null)
   const [definition, setDefinition] = useState('')
-  const [template, setTemplate] = useState(examples[0])
-  const [duration, setDuration] = useState(examples[0].reel?.defaultDuration ?? '')
+  const [template, setTemplate] = useState<EditorialTemplate | null>(null)
+  const [duration, setDuration] = useState('')
   const [useSaved, setUseSaved] = useState(true)
   const [bindings, setBindings] = useState<Record<string, string>>({})
   const [choices, setChoices] = useState<Record<string, ClipRef>>({})
@@ -80,7 +80,7 @@ export function EditorialTemplatePanel({ pin, timeline, onStageCuts, ...edit }: 
   }
 
   async function plan(nextChoices: Record<string, ClipRef>) {
-    if (edit.disabled || !edit.access.canStart()) return
+    if (!template || edit.disabled || !edit.access.canStart()) return
     retire()
     const request = new AbortController()
     reading.current = request
@@ -112,16 +112,17 @@ export function EditorialTemplatePanel({ pin, timeline, onStageCuts, ...edit }: 
 
   const result = review?.plan
   const basis = review?.basis
-  const reel = template.recipe === sourceReelRecipe
+  const reel = template?.recipe === sourceReelRecipe
   const operations = result?.operations ?? []
   const packet = reel && staged && operations.length ? result : null
   const expected = packet?.basis.savedLabelVersion ?? undefined
   const descriptions = result ? [...result.shots.map(shotDescription), ...result.cuts.map(cutDescription)] : []
   const fields = <fieldset disabled={pending} className="space-y-2">
-    <label>Editorial template <select aria-label="Editorial template" value={key(template)} onChange={event => {
+    <label>Editorial template <select aria-label="Editorial template" value={template ? key(template) : ''} onChange={event => {
       const next = plans.find(item => key(item) === event.target.value)
       if (next) chooseTemplate(next)
     }}>
+      <option value="" disabled>Choose a template or load a definition</option>
       {plans.map(item => <option key={key(item)} value={key(item)}>{item.title} · v{item.version}</option>)}
     </select></label>
     <details>
@@ -134,7 +135,7 @@ export function EditorialTemplatePanel({ pin, timeline, onStageCuts, ...edit }: 
         } catch { setError('The template definition is invalid.') }
       }}>Use template definition</Button>
     </details>
-    <p>Vocabulary {template.vocabulary.id} · version {template.vocabulary.version}</p>
+    {template && <><p>Vocabulary {template.vocabulary.id} · version {template.vocabulary.version}</p>
     {template.recipe === sourceReelRecipe && <label>Target duration (seconds) <Input value={duration} maxLength={25}
       onChange={event => { retire(); setDuration(event.target.value) }} /></label>}
     <label>Role binding source <select aria-label="Role binding source" value={useSaved ? 'saved' : 'explicit'} onChange={event => {
@@ -145,7 +146,7 @@ export function EditorialTemplatePanel({ pin, timeline, onStageCuts, ...edit }: 
         retire(); setChoices({}); setBindings(old => ({ ...old, [clip.key]: event.target.value }))
       }}><option value="">Unbound</option>{template.slots.map(slot => <option key={slot.role}>{slot.role}</option>)}</select></label>
     </li>)}</ul>}
-    <Button type="button" onClick={() => void plan(choices)}>Plan editorial template</Button>
+    <Button type="button" onClick={() => void plan(choices)}>Plan editorial template</Button></>}
   </fieldset>
 
   const content = <>

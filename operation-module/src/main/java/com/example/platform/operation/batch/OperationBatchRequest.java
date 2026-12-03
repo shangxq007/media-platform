@@ -23,7 +23,18 @@ public record OperationBatchRequest(
         List<OperationRequest> operations,
         String message,
         Integer expectedShotLabelVersion,
-        List<ProposalBasis> proposalBasis) {
+        List<ProposalBasis> proposalBasis,
+        RecipeAdoption recipeAdoption) {
+
+    public OperationBatchRequest(String batchId, VersionedAggregateRef target, String expectedHeadRevisionId,
+            List<OperationRequest> operations, String message, Integer expectedShotLabelVersion, List<ProposalBasis> proposalBasis) {
+        this(batchId, target, expectedHeadRevisionId, operations, message, expectedShotLabelVersion, proposalBasis, null);
+    }
+
+    public OperationBatchRequest withRecipe(RecipeAdoption adoption) {
+        return new OperationBatchRequest(batchId, target, expectedHeadRevisionId, operations, message,
+                expectedShotLabelVersion, proposalBasis, Objects.requireNonNull(adoption));
+    }
 
     public OperationBatchRequest(String batchId, VersionedAggregateRef target, String expectedHeadRevisionId,
                                  List<OperationRequest> operations, String message) {

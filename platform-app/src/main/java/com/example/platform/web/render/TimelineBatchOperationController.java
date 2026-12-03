@@ -62,7 +62,7 @@ public class TimelineBatchOperationController {
         this.actors = actors;
     }
 
-    @PostMapping(value = "/preview", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(value = {"/preview", "/discover"}, consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<BatchPreview> preview(
             @PathVariable String tenantId, @PathVariable String projectId,
             @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
@@ -92,7 +92,7 @@ public class TimelineBatchOperationController {
         return ResponseEntity.status(status).body(result);
     }
 
-    private static String planDigest(String confirmation) {
+    static String planDigest(String confirmation) {
         if (confirmation == null) throw new IllegalArgumentException("Preview digest required in If-Match");
         if (!confirmation.matches(CONFIRMATION_PATTERN)) {
             throw new IllegalArgumentException("If-Match must contain a quoted batch digest");
@@ -200,6 +200,10 @@ public class TimelineBatchOperationController {
 
     @ExceptionHandler(BatchException.class)
     ResponseEntity<ProblemDetail> batchFailure(BatchException failure) {
+        return rejection(failure);
+    }
+
+    static ResponseEntity<ProblemDetail> rejection(BatchException failure) {
         HttpStatus status = switch (failure.code()) {
             case EMPTY_BATCH, MIXED_BASE -> HttpStatus.BAD_REQUEST;
             case AUTHORIZATION_DENIED, AUTHORIZATION_CONTEXT_MISMATCH -> HttpStatus.FORBIDDEN;
@@ -218,6 +222,10 @@ public class TimelineBatchOperationController {
         problem.setType(URI.create("urn:media-platform:operation-batch:"
                 + failure.code().name().toLowerCase()));
         problem.setProperty("errorCode", failure.code().name());
+        if (failure.operation() != null) {
+            problem.setProperty("operation", failure.operation());
+            problem.setProperty("recovery", "Correct the identified placement or parameters and preview the complete ordered request again.");
+        }
         if (failure.stepIndex() != null) {
             problem.setProperty("stepIndex", failure.stepIndex());
         }

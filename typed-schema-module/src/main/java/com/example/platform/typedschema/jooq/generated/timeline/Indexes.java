@@ -5,6 +5,8 @@ package com.example.platform.typedschema.jooq.generated.timeline;
 
 
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ApplyCommand;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipe;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipeGrant;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ReviewDecision;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ReviewThread;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineComment;
@@ -29,6 +31,8 @@ public class Indexes {
     // INDEX definitions
     // -------------------------------------------------------------------------
 
+    public static final Index CREATIVE_RECIPE_DISCOVERY = Internal.createIndex(DSL.name("creative_recipe_discovery"), CreativeRecipeGrant.CREATIVE_RECIPE_GRANT, new OrderField[] { CreativeRecipeGrant.CREATIVE_RECIPE_GRANT.TENANT_ID, CreativeRecipeGrant.CREATIVE_RECIPE_GRANT.DESTINATION_PROJECT_ID }, false);
+    public static final Index CREATIVE_RECIPE_OWNER = Internal.createIndex(DSL.name("creative_recipe_owner"), CreativeRecipe.CREATIVE_RECIPE, new OrderField[] { CreativeRecipe.CREATIVE_RECIPE.TENANT_ID, CreativeRecipe.CREATIVE_RECIPE.OWNER_PROJECT_ID }, false);
     public static final Index IDX_TIMELINE_SNAPSHOT_PROJECT = Internal.createIndex(DSL.name("idx_timeline_snapshot_project"), TimelineSnapshot.TIMELINE_SNAPSHOT, new OrderField[] { TimelineSnapshot.TIMELINE_SNAPSHOT.PROJECT_ID }, false);
     public static final Index IX_APPLY_COMMAND_FINGERPRINT = Internal.createIndex(DSL.name("ix_apply_command_fingerprint"), ApplyCommand.APPLY_COMMAND, new OrderField[] { ApplyCommand.APPLY_COMMAND.FINGERPRINT }, false);
     public static final Index IX_REVIEW_DECISION_REVIEW = Internal.createIndex(DSL.name("ix_review_decision_review"), ReviewDecision.REVIEW_DECISION, new OrderField[] { ReviewDecision.REVIEW_DECISION.REVIEW_ID }, false);

@@ -6,6 +6,9 @@ package com.example.platform.typedschema.jooq.generated.timeline;
 
 import com.example.platform.typedschema.jooq.generated.DefaultCatalog;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ApplyCommand;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipe;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipeGrant;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipeVersion;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ProjectRevisionCounter;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ReviewDecision;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ReviewThread;
@@ -43,6 +46,21 @@ public class Timeline extends SchemaImpl {
      * The table <code>timeline.apply_command</code>.
      */
     public final ApplyCommand APPLY_COMMAND = ApplyCommand.APPLY_COMMAND;
+
+    /**
+     * The table <code>timeline.creative_recipe</code>.
+     */
+    public final CreativeRecipe CREATIVE_RECIPE = CreativeRecipe.CREATIVE_RECIPE;
+
+    /**
+     * The table <code>timeline.creative_recipe_grant</code>.
+     */
+    public final CreativeRecipeGrant CREATIVE_RECIPE_GRANT = CreativeRecipeGrant.CREATIVE_RECIPE_GRANT;
+
+    /**
+     * The table <code>timeline.creative_recipe_version</code>.
+     */
+    public final CreativeRecipeVersion CREATIVE_RECIPE_VERSION = CreativeRecipeVersion.CREATIVE_RECIPE_VERSION;
 
     /**
      * The table <code>timeline.project_revision_counter</code>.
@@ -111,6 +129,9 @@ public class Timeline extends SchemaImpl {
     public final List<Table<?>> getTables() {
         return Arrays.asList(
             ApplyCommand.APPLY_COMMAND,
+            CreativeRecipe.CREATIVE_RECIPE,
+            CreativeRecipeGrant.CREATIVE_RECIPE_GRANT,
+            CreativeRecipeVersion.CREATIVE_RECIPE_VERSION,
             ProjectRevisionCounter.PROJECT_REVISION_COUNTER,
             ReviewDecision.REVIEW_DECISION,
             ReviewThread.REVIEW_THREAD,

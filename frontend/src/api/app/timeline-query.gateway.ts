@@ -52,7 +52,8 @@ const ReviewedFramePair = z.object({
   beforePts: NativePts, afterPts: NativePts, boundaryPts: NativePts,
 })
 const EditReceiptSchema = z.object({
-  formatVersion: z.literal('operation-batch-provenance-v4'), batchId: IdSchema, batchDigest: BatchDigest,
+  creativeRecipe: z.object({ recipeId: IdSchema, version: z.number().int().positive(), contentDigest: BatchDigest, bindingDigest: BatchDigest }).optional(),
+  formatVersion: z.enum(['operation-batch-provenance-v4','operation-batch-provenance-v5']), batchId: IdSchema, batchDigest: BatchDigest,
   baseRevisionId: IdSchema, finalCandidateHash: TimelineDigestSchema,
   steps: z.array(z.object({
     index: z.number().int().nonnegative(), definitionId: z.string().min(1), version: z.string().min(1),
@@ -67,7 +68,7 @@ const EditReceiptSchema = z.object({
       framePair: ReviewedFramePair.optional().catch(undefined),
     }).optional(),
   })).min(1).max(200),
-}).refine(trace => trace.steps.some(step => step.proposalBasis !== undefined || step.renditionChange !== undefined)
+}).refine(trace => (trace.formatVersion === 'operation-batch-provenance-v5' ? !!trace.creativeRecipe : trace.steps.some(step => step.proposalBasis !== undefined || step.renditionChange !== undefined))
   && trace.steps.every((step, index) => step.index === index
     && (!step.renditionChange || step.definitionId === 'timeline.clip.shot-rendition.replace') && (!step.proposalBasis || step.proposalBasis.stepIndex === index)))
 

@@ -5,6 +5,9 @@ package com.example.platform.typedschema.jooq.generated.timeline;
 
 
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ApplyCommand;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipe;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipeGrant;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipeVersion;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ProjectRevisionCounter;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ReviewDecision;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ReviewThread;
@@ -27,6 +30,21 @@ public class Tables {
      * The table <code>timeline.apply_command</code>.
      */
     public static final ApplyCommand APPLY_COMMAND = ApplyCommand.APPLY_COMMAND;
+
+    /**
+     * The table <code>timeline.creative_recipe</code>.
+     */
+    public static final CreativeRecipe CREATIVE_RECIPE = CreativeRecipe.CREATIVE_RECIPE;
+
+    /**
+     * The table <code>timeline.creative_recipe_grant</code>.
+     */
+    public static final CreativeRecipeGrant CREATIVE_RECIPE_GRANT = CreativeRecipeGrant.CREATIVE_RECIPE_GRANT;
+
+    /**
+     * The table <code>timeline.creative_recipe_version</code>.
+     */
+    public static final CreativeRecipeVersion CREATIVE_RECIPE_VERSION = CreativeRecipeVersion.CREATIVE_RECIPE_VERSION;
 
     /**
      * The table <code>timeline.project_revision_counter</code>.

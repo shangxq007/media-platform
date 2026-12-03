@@ -4,6 +4,8 @@ creation_handoff:
   integrated_commit: 32b1c03f617f4852a94a4b4003a15548bfe3215c
   integrated_tree: 1fb75614d239b1323151406e1e8e584120d5246c
   integration_evidence: N86_F1_MAIN_INTEGRATION_RECEIPT.json
+  integrated_governance: G-CONTEXT-R1
+  governance_integration_evidence: G_CONTEXT_R1_MAIN_INTEGRATION_RECEIPT.json
   roadmap: creation-roadmap.md
   capabilities: creation-capabilities.md
   pending_candidates: resolve_from_current_owner_task_and_fresh_remote_refs

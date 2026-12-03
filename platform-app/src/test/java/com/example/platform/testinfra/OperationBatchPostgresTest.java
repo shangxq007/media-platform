@@ -25,6 +25,10 @@ import com.example.platform.operation.operation.OperationTargetRequest;
 import com.example.platform.operation.application.CanonicalBatchInvocationService;
 import com.example.platform.operation.application.SubtitleFontPolicy;
 import com.example.platform.operation.application.TimelineBatchTargetDomain;
+import com.example.platform.operation.application.TimelineBatchCommand;
+import com.example.platform.operation.application.TimelineBatchCommandMapper;
+import com.example.platform.operation.application.TimelineOperationStep;
+import com.example.platform.artifact.contract.ArtifactSourceFacts;
 import com.example.platform.outbox.app.OutboxEventRouter;
 import com.example.platform.outbox.app.OutboxEventService;
 import com.example.platform.outbox.app.PostgresNotificationService;
@@ -215,6 +219,13 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         labels = new TimelineShotLabelService(revisionQueries, new ShotLabelVersions(dsl));
         domain = new TimelineBatchTargetDomain(saveService, revisionQueries, sourceValidation,
                 new InternalTimelineValidationService(), null, (tenant, project, artifact, digest) -> {
+                    if (TENANT.equals(tenant) && PROJECT.equals(project) && "n41-source".equals(artifact.value())
+                            && digest.canonicalValue().equals("a".repeat(64))) {
+                        var duration = time("8/1");
+                        var raster = new ArtifactSourceFacts.NativePictureRaster(640, 480, true);
+                        return java.util.Optional.of(new ArtifactSourceFacts(duration, List.of(new ArtifactSourceFacts.Stream(
+                                "video-stream", ArtifactSourceFacts.Kind.VIDEO, duration, "4/3", false, null, null, null, raster))));
+                    }
                     if (!TENANT.equals(tenant) || !PROJECT.equals(project) || !"f1-replacement".equals(artifact.value())
                             || !digest.canonicalValue().equals("b".repeat(64))) return java.util.Optional.empty();
                     var duration = time("8/1");
@@ -619,6 +630,42 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         var op = OperationDefinition.V3.DELETE_VERTICAL_PUSH;
         return new OperationRequest(op.definitionId(), op.version(), new OperationTargetRequest.TransitionTargetRequest("replace-me"),
                 new OperationParameters.TransitionDeleteParameters("replace-me"), revision.revisionId(), hash(revision), null);
+    }
+
+    @Test
+    void spatialTransformAndFeatheredLayerShareOneReceiptAndKeepTheSibling() {
+        var base = replacementFixture(true);
+        var mapper = new TimelineBatchCommandMapper();
+        var target = new TimelineBatchCommand.Target("clip-a", null, null, null, null);
+        var t = new com.example.platform.timeline.semantics.effect.VideoTransform(560000, 520000, 800000, 750000,
+                12000000, 0, 1000000, 0, 1000000, 1000000,
+                new com.example.platform.timeline.semantics.effect.VideoTransform.Pivot(500000, 500000, false, false));
+        var transform = new TimelineOperationStep("timeline.clip.transform.set", target,
+                new com.fasterxml.jackson.databind.ObjectMapper().convertValue(t, new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>() {}));
+        var layer = new com.example.platform.timeline.semantics.effect.PictureLayer(
+                new com.example.platform.timeline.semantics.effect.PictureLayer.Mask(
+                    com.example.platform.timeline.semantics.effect.PictureLayer.Shape.ELLIPSE, 500000,500000,650000,520000,8000000,85000,false),
+                com.example.platform.timeline.semantics.effect.PictureLayer.Blend.SCREEN);
+        var mask = new TimelineOperationStep("timeline.clip.picture-layer.set", target, layer.parameters());
+        var before = saveService.findPayloadDocument(TENANT, base.revisionId()).orElseThrow();
+        long revisions = count("timeline.timeline_revision"), commands = count("timeline.apply_command");
+        var invalid = new TimelineOperationStep(mask.definitionId(), new TimelineBatchCommand.Target("absent",null,null,null,null), layer.parameters());
+        var rejected = mapper.toBatchRequest(TENANT,PROJECT,new TimelineBatchCommand("bad-pair",base.revisionId(),hash(base),null,List.of(transform,invalid)));
+        var failure = assertThrows(BatchException.class, () -> applyPrepared(rejected));
+        assertEquals(1, failure.stepIndex());
+        assertEquals(revisions, count("timeline.timeline_revision"));
+        assertEquals(commands, count("timeline.apply_command"));
+        var request = mapper.toBatchRequest(TENANT,PROJECT,new TimelineBatchCommand("valid-pair",base.revisionId(),hash(base),null,List.of(transform,mask)));
+        var result = applyPrepared(request);
+        var after = saveService.findPayloadDocument(TENANT,result.newRevisionId()).orElseThrow();
+        var edited = after.getTracks().getFirst().clips().getFirst();
+        assertEquals(t,edited.getTransform());
+        assertEquals(layer,com.example.platform.timeline.semantics.effect.PictureLayer.forEffects(edited.getEffects()));
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        assertEquals(json.valueToTree(before.getTracks().getFirst().clips().get(1)),json.valueToTree(after.getTracks().getFirst().clips().get(1)));
+        assertEquals(revisions + 1,count("timeline.timeline_revision"));
+        assertTrue(applyPrepared(request).replayed());
+        assertEquals(commands + 1,count("timeline.apply_command"));
     }
 
     private TimelineRevision replacementFixture(boolean withOther) {

@@ -17,6 +17,8 @@ import com.example.platform.typedschema.jooq.generated.publication.tables.Social
 import com.example.platform.typedschema.jooq.generated.render.tables.RenderExecutionContext.RenderExecutionContextPath;
 import com.example.platform.typedschema.jooq.generated.render.tables.RenderJob.RenderJobPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ApplyCommand.ApplyCommandPath;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipe.CreativeRecipePath;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipeGrant.CreativeRecipeGrantPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineRevision.TimelineRevisionPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineSnapshot.TimelineSnapshotPath;
 import com.example.platform.typedschema.jooq.generated.workflow.tables.WorkflowRun.WorkflowRunPath;
@@ -293,6 +295,32 @@ public class Project extends TableImpl<ProjectRecord> {
             _renderExecutionContext = new RenderExecutionContextPath(this, null, com.example.platform.typedschema.jooq.generated.render.Keys.RENDER_EXECUTION_CONTEXT__RENDER_EXECUTION_CONTEXT_PROJECT_ID_TENANT_ID_WORKSPACE_ID_FKEY.getInverseKey());
 
         return _renderExecutionContext;
+    }
+
+    private transient CreativeRecipeGrantPath _creativeRecipeGrant;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>timeline.creative_recipe_grant</code> table
+     */
+    public CreativeRecipeGrantPath creativeRecipeGrant() {
+        if (_creativeRecipeGrant == null)
+            _creativeRecipeGrant = new CreativeRecipeGrantPath(this, null, com.example.platform.typedschema.jooq.generated.timeline.Keys.CREATIVE_RECIPE_GRANT__CREATIVE_RECIPE_GRANT_TENANT_ID_DESTINATION_PROJECT_ID_FKEY.getInverseKey());
+
+        return _creativeRecipeGrant;
+    }
+
+    private transient CreativeRecipePath _creativeRecipe;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>timeline.creative_recipe</code> table
+     */
+    public CreativeRecipePath creativeRecipe() {
+        if (_creativeRecipe == null)
+            _creativeRecipe = new CreativeRecipePath(this, null, com.example.platform.typedschema.jooq.generated.timeline.Keys.CREATIVE_RECIPE__CREATIVE_RECIPE_TENANT_ID_OWNER_PROJECT_ID_FKEY.getInverseKey());
+
+        return _creativeRecipe;
     }
 
     private transient ApplyCommandPath _applyCommand;

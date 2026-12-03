@@ -66,11 +66,25 @@ public final class CanonicalBatchInvocationService implements BatchInvocationPor
         requireProjectAccess(request, context.actor(), TIMELINE_READ);
     }
 
+    private OperationBatchPlan<TimelineDocument> plan(OperationBatchRequest batch) {
+        try {
+            return planner.plan(batch, domain);
+        } catch (BatchException failure) {
+            if (failure.stepIndex() == null) throw failure;
+            var step = batch.operations().get(failure.stepIndex());
+            if (!(step.target() instanceof com.example.platform.operation.operation.OperationTargetRequest.ClipSelectionTargetRequest scope)
+                    || !(scope.selectionSpec() instanceof com.example.platform.timeline.semantics.selection.SelectionSpec.ExplicitObjectSelection selection)
+                    || selection.clipIds().size() != 1) throw failure;
+            throw failure.withOperation(new BatchException.StepIdentity(step.definitionId().value(),
+                    step.version().toString(), selection.clipIds().getFirst().value()));
+        }
+    }
+
     record TimelineCandidate(String batchDigest, String finalCandidateHash, TimelineDocument document) {}
 
     TimelineCandidate previewTimelineCandidate(OperationBatchRequest request, OperationBatchContext context) {
         requirePreviewAccess(request, context);
-        var plan = planner.plan(resolveSubtitleFont(request, null), domain);
+        var plan = plan(resolveSubtitleFont(request, null));
         return new TimelineCandidate(plan.batchDigest(), plan.finalCandidateHash(),
                 plan.finalCandidate());
     }
@@ -79,8 +93,8 @@ public final class CanonicalBatchInvocationService implements BatchInvocationPor
     public BatchPreview preview(OperationBatchRequest request, OperationBatchContext context) {
         requirePreviewAccess(request, context);
         var resolved = resolveSubtitleFont(request, null);
-        OperationBatchPlan<TimelineDocument> plan = planner.plan(resolved, domain);
-        String candidate = resolved.operations().stream().anyMatch(operation ->
+        OperationBatchPlan<TimelineDocument> plan = plan(resolved);
+        String candidate = resolved.recipeAdoption() != null || resolved.operations().stream().anyMatch(operation ->
                 operation.parameters() instanceof com.example.platform.operation.operation.OperationParameters.SetTemporalRateParameters
                         || operation.parameters() instanceof com.example.platform.operation.operation.OperationParameters.VideoTransformParameters t
                                 && t.transform().pivot() != null)
@@ -102,7 +116,7 @@ public final class CanonicalBatchInvocationService implements BatchInvocationPor
         requireTenantContext(request, context.actor());
         requireProjectAccess(request, context.actor(), TIMELINE_READ);
         var resolved = resolveSubtitleFont(request, context);
-        OperationBatchPlan<TimelineDocument> plan = planner.plan(resolved, domain);
+        OperationBatchPlan<TimelineDocument> plan = plan(resolved);
         if (!plan.batchDigest().equals(context.expectedBatchDigest())
                 && resolved.operations().getFirst().parameters() instanceof SubtitleCueParameters cue
                 && domain.completedBatchDocument(request, context).isPresent()) {
@@ -110,7 +124,7 @@ public final class CanonicalBatchInvocationService implements BatchInvocationPor
             // explicit Sans. Check that old plan version only on an existing
             // exact receipt. New commands always bind the choice separately.
             resolved = replaceCue(resolved, cue.asLegacyReceipt());
-            plan = planner.plan(resolved, domain);
+            plan = plan(resolved);
         }
 
         if (!plan.batchDigest().equals(context.expectedBatchDigest())) {

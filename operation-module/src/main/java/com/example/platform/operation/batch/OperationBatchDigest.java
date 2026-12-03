@@ -46,6 +46,14 @@ public final class OperationBatchDigest {
             update(digest, step.candidateHash());
         }
         update(digest, finalCandidateHash);
+        if (request.recipeAdoption() != null) {
+            var pin = request.recipeAdoption();
+            update(digest, "CREATIVE_RECIPE_V1");
+            update(digest, pin.recipeId());
+            update(digest, Integer.toString(pin.version()));
+            update(digest, pin.contentDigest());
+            update(digest, pin.bindingDigest());
+        }
         // The unguarded digest protocol is unchanged, including for old receipts.
         if (request.expectedShotLabelVersion() != null) {
             update(digest, "SAVED_SHOT_LABEL_VERSION_V1");

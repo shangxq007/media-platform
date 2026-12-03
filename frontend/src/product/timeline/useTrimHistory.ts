@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getOidcSessionKey, subscribeOidcSessionRetirement } from '../../auth/oidcClient'
+import { adoptedParent } from '../../api/creative-recipes'
 import { FormalRenderAPI } from '../../api/formal-render'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
 
 type Direction = 'Undo' | 'Redo'
-const editKinds = ['picture layer', 'source mask', 'match cut', 'trim', 'split', 'ripple delete', 'ripple insert', 'roll', 'slip', 'slide', 'opacity', 'position', 'scale', 'gain',
+const editKinds = ['creative recipe', 'picture layer', 'source mask', 'match cut', 'trim', 'split', 'ripple delete', 'ripple insert', 'roll', 'slip', 'slide', 'opacity', 'position', 'scale', 'gain',
   'picture animation', 'spatial transform', 'audio fades', 'subtitle', 'subtitle animation', 'dissolve', 'wipe', 'push', 'audio crossfade', 'replace voiceover', 'shot rendition', 'transition replacement', 'transition duration', 'transition paste', 'transition removal', 'chapter-entry transition', 'cut suggestion', 'suggestion batch', 'rough cut', 'editorial template', 'portrait composition', 'animated reveal', 'constant rate', 'freeze frame', 'photo framing', 'photo easing', 'photo placement'] as const
 type EditKind = typeof editKinds[number]
 interface History {
@@ -25,7 +26,7 @@ interface Attempt {
   digest: string
 }
 
-const canResumeHistory = (edits: readonly EditKind[]) => edits.includes('picture animation') || edits.includes('spatial transform') || edits.includes('picture layer') || edits.includes('source mask') || edits.includes('match cut') || edits.includes('transition replacement') || edits.includes('transition duration') || edits.includes('transition paste') || edits.includes('transition removal') || edits.includes('chapter-entry transition') || edits.includes('cut suggestion') || edits.includes('suggestion batch') || edits.includes('rough cut') || edits.includes('editorial template') || edits.includes('portrait composition') || edits.includes('animated reveal') || edits.includes('constant rate') || edits.includes('freeze frame') || edits.includes('photo framing') || edits.includes('photo easing') || edits.includes('subtitle animation')
+const canResumeHistory = (edits: readonly EditKind[]) => edits.includes('creative recipe') || edits.includes('picture animation') || edits.includes('spatial transform') || edits.includes('picture layer') || edits.includes('source mask') || edits.includes('match cut') || edits.includes('transition replacement') || edits.includes('transition duration') || edits.includes('transition paste') || edits.includes('transition removal') || edits.includes('chapter-entry transition') || edits.includes('cut suggestion') || edits.includes('suggestion batch') || edits.includes('rough cut') || edits.includes('editorial template') || edits.includes('portrait composition') || edits.includes('animated reveal') || edits.includes('constant rate') || edits.includes('freeze frame') || edits.includes('photo framing') || edits.includes('photo easing') || edits.includes('subtitle animation')
 
 function readReplacementHistory(key: string, scope: string): History | null {
   try {
@@ -94,9 +95,19 @@ export function useTrimHistory(scope: string, head: CanonicalHeadReference | nul
     if (!historyScopeKey || liveSessionKey.current !== sessionKey || observed?.scope !== scope
         || latestHistory.current?.scope === scope) return
     const saved = readReplacementHistory(historyScopeKey, scope)
-    if (!saved) return
-    if (matchesHead(saved, observed.head)) updateHistory({ ...saved, verified: true })
-    else writeReplacementHistory(historyScopeKey, null)
+    if (saved && matchesHead(saved, observed.head)) {
+      updateHistory({ ...saved, verified: true })
+      return
+    }
+    if (saved) writeReplacementHistory(historyScopeKey, null)
+    const { projectId, revisionId, contentHash } = observed.head
+    const request = new AbortController()
+    void adoptedParent(projectId, revisionId, contentHash, request.signal).then(parent => {
+      if (!parent || request.signal.aborted || latestHistory.current?.scope === scope || liveSessionKey.current !== sessionKey) return
+      updateHistory({ scope, head: revisionId, hash: contentHash, verified: true,
+        revisions: [parent, revisionId], edits: ['creative recipe'], cursor: 1 })
+    }).catch(() => { /* History remains available through the revision browser. */ })
+    return () => request.abort()
   }, [historyScopeKey, observed, scope, sessionKey, updateHistory])
 
   function acceptHistory(next: History | null) {

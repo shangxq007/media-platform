@@ -24,7 +24,11 @@ Owner 采纳 2026-12-03 版 1.1 的 N86–N98 方向。集成事实从[项目状
 2. **从构想到成片。** N89→90→91 后，N92 与 N93 各用同一镜头生产一个可播放候选。作者先剪白模，再用手选实拍或 AI 成品替换一处；对照旧修订、相机投影和时钟。N94 补入轨前找素材；N97 验证第二场景表示。
 3. **人与 Agent 接续。** N87→88 先做一项真实配方的跨端提案；N95 再加等待、重试与恢复，N96 加自然语言发起、澄清和接管。一次操作只产生一份预览依据、一次确认、一条修订及一组可恢复回执。N98 换素材、词表和声音策略复跑。
 
-### N87 的组合边界
+### N87 候选与后续依赖
+
+在 N86-F1 之后的治理主线，同一放置的空间变换和图层设置单独可预览，同时提交返回 HTTP 422。N87 候选将有序图像操作交给同一 Batch，在前一步候选上验证下一步。配方以显式版本绑定目标工程的素材，写入现有修订与命令；跨项目使用须有授权。复核时以冻结提交、独立远端回取、原始计数和正式导出为准。N88 可复用这套审阅与采用契约，需另行授权。[配方库与接口](../../current/creative-recipe-library.md)
+
+#### 集成父版的历史诊断
 
 F1 的首次父版夹具把 spatial transform 和 picture layer 一起发往 Batch v2 Preview，记录 HTTP 422；正式测量用两次独立操作完成。`TimelineBatchTargetDomain.planStep` 在 `PictureLayerParameters` 或 `PictureChannelsParameters` 遇到非 main 编辑 ref 或 steps 数非 1 时抛出 `UNSUPPORTED_BATCH_OPERATION`，控制器映射为 422。空间输入另须通过已验证正向方形像素/静图检查。合法的形状与 blend 可同属一个 picture-layer 操作；同一放置 pivot transform 后跟 position 的精确两步由 `spatialPositionBatch` 判定。还有特定 still framing、cut animation 和 masked cut animation 形状，均检查目标、次序或时刻。不能把这些白名单外推到任意步骤或任意 ref。
 

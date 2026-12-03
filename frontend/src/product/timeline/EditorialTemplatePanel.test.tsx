@@ -23,6 +23,11 @@ function mount() {
     tenant="tenant" disabled={false} readback={async () => undefined} onAccepted={vi.fn()}
     access={{ blocked: false, canStart: () => true, claim: () => true, release: vi.fn() }} />)
   fireEvent.click(screen.getByRole('button', { name: 'Open editorial templates' }))
+  const list = screen.getByRole('combobox', { name: 'Editorial template' }) as HTMLSelectElement
+  if (!list.value) {
+    expect(screen.queryByRole('button', { name: 'Plan editorial template' })).toBeNull()
+    fireEvent.change(list, { target: { value: list.options[1].value } })
+  }
   return onStageCuts
 }
 afterEach(() => vi.restoreAllMocks())

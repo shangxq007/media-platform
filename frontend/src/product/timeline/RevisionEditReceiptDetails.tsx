@@ -17,6 +17,9 @@ export function RevisionEditReceiptDetails({ revisionId, receipt }: { revisionId
     <PropertyRow label="Accepted content hash"><code>{receipt.finalCandidateHash}</code></PropertyRow>
     <PropertyRow label="Revision before the edit"><code>{receipt.baseRevisionId}</code></PropertyRow>
     <details><summary>Preview digest</summary><code>{receipt.batchDigest}</code></details>
+    {receipt.creativeRecipe && <PropertyRow label="Creative recipe"><code>{receipt.creativeRecipe.recipeId}</code> · v{receipt.creativeRecipe.version}
+      <details><summary>Content and binding pins</summary><code>{receipt.creativeRecipe.contentDigest}</code> <code>{receipt.creativeRecipe.bindingDigest}</code></details>
+    </PropertyRow>}
     <h5>Operations in order</h5>
     <ol>{receipt.steps.map(({ index, definitionId, version, renditionChange, proposalBasis: basis }) => <li key={index}>
       <code>{definitionId}</code> · v{version}
