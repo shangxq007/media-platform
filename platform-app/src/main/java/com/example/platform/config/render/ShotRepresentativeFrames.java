@@ -97,7 +97,7 @@ public class ShotRepresentativeFrames {
                 throw new IllegalArgumentException("Select an interior point on a timed video placement");
             }
             boolean reverse = rate.direction() == com.example.platform.timeline.semantics.temporal.PlaybackDirection.REVERSE;
-            var requested = rate.sourceCursor(clip.getTrimStart(), clip.getTrimEnd(), at.subtract(clip.getStartTime()));
+            var requested = com.example.platform.timeline.semantics.clip.TimelineSourcePlayback.cursor(pin.trackId(), clip, at);
             var observation = SourceFrameDecoder.observations(path, resolved.streamIndex());
             var position = com.example.platform.config.media.SourcePlaybackClock.Fraction.of(requested);
             var frame = SourceFrameDecoder.select(observation, resolved.streamIndex(), position, reverse);

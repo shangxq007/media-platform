@@ -1,7 +1,6 @@
 package com.example.platform.timeline.semantics.temporal;
 
 import com.example.platform.timeline.semantics.clip.MediaClip;
-import com.example.platform.shared.time.MediaTime;
 import java.util.Objects;
 
 /**
@@ -49,12 +48,6 @@ public record ConstantRateTemporalMapping(MediaClip.Rational rate, PlaybackDirec
     /** Identity canonical form: 1/1 + FORWARD (R1). */
     public static ConstantRateTemporalMapping identity() {
         return new ConstantRateTemporalMapping(new MediaClip.Rational(1, 1), PlaybackDirection.FORWARD);
-    }
-
-    /** Exact cursor; a reverse presentation samples strictly before this boundary. */
-    public MediaTime sourceCursor(MediaTime trimIn, MediaTime trimOut, MediaTime clipElapsed) {
-        var distance = clipElapsed.multiplyRational(rate.numerator(), rate.denominator());
-        return direction == PlaybackDirection.REVERSE ? trimOut.subtract(distance) : trimIn.add(distance);
     }
 
     private static long gcd(long a, long b) {

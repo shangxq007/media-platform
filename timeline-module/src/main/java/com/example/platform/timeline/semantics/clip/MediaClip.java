@@ -6,6 +6,7 @@ import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
 
 import com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping;
 import com.example.platform.timeline.semantics.temporal.FreezeTemporalMapping;
+import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
 import com.example.platform.timeline.semantics.temporal.TemporalMapping;
 import com.example.platform.timeline.semantics.effect.VideoTransform;
 import com.example.platform.timeline.semantics.effect.BasicVideoEffect;
@@ -176,7 +177,13 @@ public final class MediaClip {
     public MediaTime timelineToSourceTime(MediaTime timelineTime) {
         MediaTime offset = timelineTime.subtract(timelineRange.start());
         if (temporalMapping instanceof ConstantRateTemporalMapping cm) {
-            return cm.sourceCursor(sourceRange.start(), sourceRange.end(), offset);
+            // source offset = timeline offset * rate magnitude
+            MediaTime sourceOffset = offset.multiplyRational(
+                    cm.rate().numerator(), cm.rate().denominator());
+            if (cm.direction() == PlaybackDirection.REVERSE) {
+                return sourceRange.end().subtract(sourceOffset);
+            }
+            return sourceRange.start().add(sourceOffset);
         }
         // FreezeTemporalMapping: any local time maps to the frozen source position
         return ((FreezeTemporalMapping) temporalMapping).sourcePosition();

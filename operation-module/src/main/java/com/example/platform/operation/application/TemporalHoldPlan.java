@@ -87,7 +87,7 @@ public final class TemporalHoldPlan {
                 throw new IllegalArgumentException("Choose a decoded presentation strictly inside the selected placement");
             }
             var reverse = rate.direction() == PlaybackDirection.REVERSE;
-            var boundary = rate.sourceCursor(clip.getTrimStart(), clip.getTrimEnd(), at.subtract(clip.getStartTime()));
+            var boundary = com.example.platform.timeline.semantics.clip.TimelineSourcePlayback.cursor(track.trackId(), clip, at);
             if (sourcePosition.isGreaterThan(boundary) || reverse && sourcePosition.isEqualTo(boundary)) {
                 throw new IllegalArgumentException("The reviewed picture is not eligible at the exact source cursor");
             }
