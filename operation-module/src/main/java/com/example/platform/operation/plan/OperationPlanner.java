@@ -1174,19 +1174,13 @@ public final class OperationPlanner {
             }
             long num = params.rate().numerator();
             long den = params.rate().denominator();
-            var mapping = ConstantRateTemporalMapping.of(num, den, current.direction());
-            if (mapping.equals(current)) continue;
-            rejectTransitionMutation(base, id, "set rate");
-            MediaTime newEnd;
-            try {
-                // The pinned source span is authoritative, even on repeated rate edits.
-                MediaTime newOccupied = clip.getTrimEnd().subtract(clip.getTrimStart()).multiplyRational(den, num);
-                newEnd = clip.getStartTime().add(newOccupied);
-                ClipAudioFades.fromEffects(clip.getEffects()).requireFits(newOccupied);
-            } catch (IllegalArgumentException | ArithmeticException invalid) {
-                throw new PlanException(PlanErrorCode.INVALID_PLAN, "Rate does not fit the exact clip duration or its audio fades");
-            }
-            TimelineClip updated = withTemporal(withPlacement(clip, clip.getStartTime(), newEnd), mapping);
+            // preserve sourceRange: newOccupied = oldOccupied x oldRate / newRate (exact rational)
+            MediaTime occupied = clip.getEndTime().subtract(clip.getStartTime());
+            MediaTime newOccupied = occupied.multiplyRational(
+                    current.rate().numerator() * den, current.rate().denominator() * num);
+            MediaTime newEnd = clip.getStartTime().add(newOccupied);
+            TimelineClip updated = withTemporal(withPlacement(clip, clip.getStartTime(), newEnd),
+                    ConstantRateTemporalMapping.of(num, den, current.direction()));
             changes.add(new PlannedChange.ClipReplaced(id, updated));
             cur = replaceClip(cur, id, updated);
         }
