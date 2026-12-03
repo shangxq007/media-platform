@@ -17,6 +17,15 @@ describe('platform spatial reference vectors', () => {
     const after = spatialFrame(shifted, v.width, v.height, v.zoom).forward(v.u, v.v)
     expect(Math.hypot(after.x - out.x, after.y - out.y)).toBeLessThan(0.001)
   })
+  it('keeps canvas rotation at exact microdegree precision across a turn', () => {
+    const offset = 7.320301 * Math.PI / 180
+    for (const [initial, expected] of [[37, 44.320301], [179, -173.679699]]) {
+      const t = { ...reanchor(identity, { x: 0.5, y: 0.5 }, 400, 200), rotationDegrees: initial }
+      const next = manipulate(t, 'rotate', { x: 210, y: 100 },
+        { x: 200 + 10 * Math.cos(offset), y: 100 + 10 * Math.sin(offset) }, 400, 200, 1, false)
+      expect(next.rotationDegrees).toBe(expected)
+    }
+  })
   it('uses exact half-open center ties and keeps the opposite crop edge stationary during drag', () => {
     expect(cropPixels(0.125, 0.625, 4)).toEqual({ start: 0, length: 2 })
     const t = reanchor(identity, { x: 0.5, y: 0.5 }, 400, 200)

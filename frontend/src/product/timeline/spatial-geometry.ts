@@ -66,7 +66,11 @@ export function manipulate(t: Transform, handle: Handle, from: Point, to: Point,
   if (handle === 'pivot') return reanchor(t, { x: clamp(p.x + u.x - start.x, 0, 1), y: clamp(p.y + u.y - start.y, 0, 1) }, width, height, zoom)
   if (handle === 'rotate') {
     const angle = (point: Point) => Math.atan2(point.y - frame.pivot.y, point.x - frame.pivot.x)
-    return { ...t, rotationDegrees: ((micro(t.rotationDegrees + (angle(to) - angle(from)) * 180 / Math.PI) + 540) % 360) - 180 }
+    const degrees = t.rotationDegrees + (angle(to) - angle(from)) * 180 / Math.PI
+    const microDegrees = Math.round(degrees * 1_000_000)
+    const fullTurn = 360_000_000
+    const turns = Math.floor((microDegrees + fullTurn / 2) / fullTurn)
+    return { ...t, rotationDegrees: (microDegrees - turns * fullTurn) / 1_000_000 }
   }
   if (['nw', 'ne', 'sw', 'se'].includes(handle)) {
     const corner = { x: handle.endsWith('e') ? 1 : 0, y: handle.startsWith('s') ? 1 : 0 }
