@@ -55,7 +55,7 @@ class TestDatabaseIsolationGuardTest extends PostgresTestContainerSupport {
     }
 
     @Test
-    @DisplayName("shared runtime flyway history is exactly this build's V1 — no cross-build leakage")
+    @DisplayName("shared runtime Flyway history matches the exact approved migration inventory")
     void sharedRuntimeHistoryIsExactlyThisBuildsV1() throws Exception {
         // The shared runtime's default (public) schema is migrated by the Spring context
         // tests. This guard asserts its flyway_schema_history holds exactly one applied
@@ -72,7 +72,7 @@ class TestDatabaseIsolationGuardTest extends PostgresTestContainerSupport {
             }
         }
 
-        assertEquals(java.util.List.of("1", "2", "3", "4"), versions,
+        assertEquals(java.util.List.of("1", "2", "3", "4", "5"), versions,
                 "Unexpected applied migration inventory in the shared runtime, got: " + versions);
         assertEquals("1", versions.get(0), "first applied migration must be version 1");
         assertEquals("V1__baseline.sql", scripts.get(0),
@@ -80,7 +80,7 @@ class TestDatabaseIsolationGuardTest extends PostgresTestContainerSupport {
         // GCR-2 (GREENFIELD_DATABASE_HAS_ONE_CONSOLIDATED_CANONICAL_FLYWAY_V1_V1):
         // former V2..V7 incremental migrations are consolidated into canonical V1.
         assertEquals(java.util.List.of("V1__baseline.sql", "V2__domain_schemas.sql", "V3__revision_shot_labels.sql",
-                "V4__versioned_revision_shot_labels.sql"),scripts,
+                "V4__versioned_revision_shot_labels.sql", "V5__creative_recipe_library.sql"), scripts,
                 "Only the approved migrations may be present in the shared runtime: " + scripts);
         assertFalse(scripts.contains("V7__user_workflow_definition_v1.sql"),
                 "No leaked V7 migration must be present");
