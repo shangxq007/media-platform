@@ -62,10 +62,12 @@ export function drawSpatialPicture(ctx: CanvasRenderingContext2D, image: CanvasI
 
 export type Handle = 'move' | 'rotate' | 'pivot' | 'nw' | 'ne' | 'sw' | 'se' | 'left' | 'right' | 'top' | 'bottom'
 
+export type ScalePair = Pick<Transform, 'scaleX' | 'scaleY'>
+
 const staticScaleLimits = baseScaleBounds()
 
-export function lockedScale(t: Transform, factor: number, limits = staticScaleLimits): Transform {
-  const x = Math.round(t.scaleX * 1e6), y = Math.round(t.scaleY * 1e6)
+export function lockedScale(t: Transform, factor: number, limits = staticScaleLimits, reference: ScalePair = t): Transform {
+  const x = Math.round(reference.scaleX * 1e6), y = Math.round(reference.scaleY * 1e6)
   if (Math.min(x, y) <= 0 || !Number.isFinite(factor)) return t
   const lower = limits.min / Math.min(x, y), upper = limits.max / Math.max(x, y)
   if (lower > upper) return t
@@ -75,7 +77,7 @@ export function lockedScale(t: Transform, factor: number, limits = staticScaleLi
 
 /** Compute each pointer sample from the gesture's starting pose, avoiding accumulated rounding. */
 export function manipulate(t: Transform, handle: Handle, from: Point, to: Point,
-  width: number, height: number, zoom: number, locked: boolean, limits = staticScaleLimits): Transform {
+  width: number, height: number, zoom: number, locked: boolean, limits = staticScaleLimits, reference: ScalePair = t): Transform {
   const frame = spatialFrame(t, width, height, zoom)
   const u = frame.inverse(to.x, to.y), start = frame.inverse(from.x, from.y)
   const dx = to.x - from.x, dy = to.y - from.y
@@ -97,7 +99,11 @@ export function manipulate(t: Transform, handle: Handle, from: Point, to: Point,
     const cornerPoint = frame.forward(corner.x, corner.y)
     const vx = cornerPoint.x - frame.pivot.x, vy = cornerPoint.y - frame.pivot.y
     const factor = 1 + (vx * dx + vy * dy) / (vx * vx + vy * vy || 1)
-    if (locked) return lockedScale(t, factor, limits)
+    if (locked) {
+      if (factor === 1) return t
+      const axis = reference.scaleX >= reference.scaleY ? 'scaleX' : 'scaleY'
+      return lockedScale(t, (t[axis] / reference[axis]) * factor, limits, reference)
+    }
     const fx = corner.x === p.x ? 1 : 1 + (u.x - start.x) / (corner.x - p.x)
     const fy = corner.y === p.y ? 1 : 1 + (u.y - start.y) / (corner.y - p.y)
     return { ...t, scaleX: clamp(t.scaleX * fx, limits.min / 1e6, limits.max / 1e6),

@@ -27,6 +27,15 @@ describe('platform spatial reference vectors', () => {
     const result = manipulate(t, 'se', { x: 0.52, y: 0.51 }, { x: 0.62, y: 0.56 }, 1, 1, 1, true)
     expect([result.scaleX, result.scaleY]).toEqual([10, 5])
   })
+  it('enlarges a quantized gesture start along its captured aspect', () => {
+    const reference = { scaleX: 1, scaleY: 0.75 }
+    const tiny = { ...identity, positionX: 0.5, positionY: 0.5, scaleX: 0.000002, scaleY: 0.000002,
+      pivot: { x: 0.5, y: 0.5, mirrorX: false, mirrorY: false } }
+    const frame = spatialFrame(tiny, 1e6, 1e6)
+    const from = frame.forward(1, 1), to = { x: from.x + 499999, y: from.y + 499999 }
+    const result = manipulate(tiny, 'se', from, to, 1e6, 1e6, 1, true, baseScaleBounds(), reference)
+    expect(result).toEqual({ ...tiny, ...reference })
+  })
   it('constrains the common factor to every authored scale key and preserves the pivot', () => {
     const pose = { ...identity, scaleX: 1, scaleY: 2, rotationDegrees: 37,
       pivot: { x: 0, y: 1, mirrorX: true, mirrorY: true } }

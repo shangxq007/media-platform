@@ -17,7 +17,7 @@
   gap: var(--space-3);
 }
 .spatial-fields label { display: grid; gap: var(--space-1); align-content: start; }
-.spatial-fields input[type="number"] {
+.spatial-fields input:is([type="number"], [inputmode="decimal"]) {
   min-width: 0;
   width: 100%;
   padding: var(--space-2);
