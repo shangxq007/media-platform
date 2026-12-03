@@ -3,3 +3,30 @@
 .spatial-left,.spatial-right,.spatial-top,.spatial-bottom { background: #53d6ff; border-radius: 3px; }
 .spatial-pivot { border-radius: 50%; background: #ffd34e; cursor: crosshair; }
 .spatial-rotate { border-radius: 50%; background: #ae87ff; }
+
+.spatial-inspector fieldset {
+  margin: var(--space-3) 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+.spatial-inspector legend { padding: 0 var(--space-2); font-weight: 600; }
+.spatial-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: var(--space-3);
+}
+.spatial-fields label { display: grid; gap: var(--space-1); align-content: start; }
+.spatial-fields input[type="number"] {
+  min-width: 0;
+  width: 100%;
+  padding: var(--space-2);
+  color: var(--text-primary);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.spatial-fields input[type="checkbox"] { justify-self: start; }
+.spatial-presets { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0; }
+.spatial-inspector p { margin: var(--space-2) 0; }

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { Button } from '../../components/design-system'
 import type { SemanticStep } from '../../contracts/semantic-batch.generated'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import { SpatialHandles } from './SpatialHandles'
@@ -93,17 +94,17 @@ export function SpatialTransformEdit({ clip, aspect, cursor, canvas, show, inspe
       keys: positions.map(({ time, ...key }) => ({ time: formatRational(time), ...key })) } })
     return ops
   }
-  return <section aria-label="Video transform controls">
-    <button type="button" disabled={gate.disabled || gate.access.blocked} onClick={() => {
+  return <section className="spatial-inspector" aria-label="Video transform controls">
+    <Button type="button" disabled={gate.disabled || gate.access.blocked} onClick={() => {
       if (draft) cancel()
       else { inspect(); update(original.pivot ? original : reanchor(original, centerPivot, aspect, 1, zoom)) }
-    }}>{draft ? 'Discard spatial draft' : 'Edit spatial transform'}</button>
+    }}>{draft ? 'Discard spatial draft' : 'Edit spatial transform'}</Button>
     {draft && <ConfirmedClipEdit {...gate} useServerCandidate keepRejectedDraft edit="spatial transform" inputIdentity={String(generation) + String(approved)}
       previewDisabled={!!issue || needsDecision && !approved} onDiscardDraft={cancel}
       draft={() => ({ steps: step(), ranges: [clip.clipId + ' · pivot position ' + t.positionX + ', ' + t.positionY
         + ' · scale ' + t.scaleX + ', ' + t.scaleY + ' · rotation ' + t.rotationDegrees + '°',
         ...(movedKeys ? ['Translate all ' + positions!.length + ' position keys by ' + dx + ', ' + dy + ' millionths.'] : [])] })}>
-      <div className="ff-nle-transform-grid">
+      <div className="spatial-fields">
         {fields.map(([field, label]) => <label key={field}>{label[0].toUpperCase() + label.slice(1)}
           <input aria-label={'Video ' + label}
             type="number" step="any" disabled={field === 'opacity' && !!clip.opacityKeys}
@@ -119,9 +120,14 @@ export function SpatialTransformEdit({ clip, aspect, cursor, canvas, show, inspe
           <input type="number" min={0} max={1} step="any" value={emptyFields.includes('pivot ' + axis) ? '' : p[axis]}
             onChange={e => input('pivot ' + axis, e.target.valueAsNumber, value => pivot({ ...p, [axis]: value }))} /></label>)}
       </div>
-      {presets.map(([label, x, y]) => <button type="button" key={label} onClick={() => pivot({ x, y })}>Pivot {label.toLowerCase()}</button>)}
-      <button type="button" onClick={() => { setEmptyFields([]); update({ ...IDENTITY_VIDEO_TRANSFORM, pivot: centerPivot, positionX: 0.5, positionY: 0.5,
-        opacity: clip.opacityKeys ? original.opacity : 1 }) }}>Reset static transform</button>
+      <div className="spatial-presets" role="group" aria-label="Pivot alignment">
+        {presets.map(([label, x, y]) => <Button type="button" key={label} onClick={() => {
+          setEmptyFields(fields => fields.filter(field => !field.startsWith('pivot ')))
+          pivot({ x, y })
+        }}>Pivot {label.toLowerCase()}</Button>)}
+      </div>
+      <Button type="button" onClick={() => { setEmptyFields([]); update({ ...IDENTITY_VIDEO_TRANSFORM, pivot: centerPivot, positionX: 0.5, positionY: 0.5,
+        opacity: clip.opacityKeys ? original.opacity : 1 }) }}>Reset static transform</Button>
       <p>Position is the pivot in composition fractions. Crop and pivot use source fractions. Corner handles resize, blue edges crop, purple rotates, and yellow moves the pivot.</p>
       {clip.opacityKeys && <p>Opacity follows its authored keys. Edit opacity in the keyframe inspector.</p>}
       {needsDecision && <label><input type="checkbox" checked={approved} onChange={e => setApproved(e.target.checked)} />
