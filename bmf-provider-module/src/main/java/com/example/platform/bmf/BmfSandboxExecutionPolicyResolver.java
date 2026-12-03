@@ -151,7 +151,8 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
                 }
             }
         } else if (BmfCpuRuntimeAdapter.GRAPH_PROGRAM.equals(program)) {
-            if ((arguments.size() != 9 && arguments.size() != 11 && arguments.size() != 12)
+            if ((arguments.size() != 9 && arguments.size() != 11
+                    && arguments.size() != 12 && arguments.size() != 13)
                     || !arguments.get(4).equals(ProviderNativeOutputFiles.RENDER_OUTPUT)
                     || !isKnownOperation(arguments.get(5))
                     || !isNonNegativeSeconds(arguments.get(6))
@@ -178,8 +179,8 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
                     return rejected("BMF output timing requires a final encode, positive rate and duration");
                 }
                 singleTiming = List.of(timingRate, outputDuration);
-            } else if (arguments.size() == 12) {
-                singleTiming = List.copyOf(arguments.subList(9, 12));
+            } else if (arguments.size() >= 12) {
+                singleTiming = List.copyOf(arguments.subList(9, arguments.size()));
                 if (!validRetimedTiming(operation, duration, singleTiming)) {
                     return rejected("BMF retimed decode requires bounded forward rate and exact phase");
                 }
@@ -671,19 +672,26 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
     }
 
     private static boolean validRetimedTiming(String operation, String duration, List<String> timing) {
-        String a = timing.get(0), b = timing.get(1), c = timing.get(2);
-        if (new BigDecimal(duration).signum() <= 0
-                || !a.matches("[1-9][0-9]{0,18}/[1-9][0-9]{0,18}")
-                || !b.matches("0|[0-9]{1,19}/[1-9][0-9]{0,18}")
-                || !c.matches("[1-9][0-9]{0,18}/[1-9][0-9]{0,18}")) return false;
+        boolean picture = operation.equals("decode");
+        boolean audio = operation.equals("audio-decode");
+        String positiveRatio = "[1-9][0-9]{0,18}/[1-9][0-9]{0,18}";
+        if ((!picture && !audio) || timing.size() != (picture ? 3 : 4)
+                || new BigDecimal(duration).signum() <= 0
+                || !timing.get(0).matches(positiveRatio)
+                || !timing.get(1).matches("0|[0-9]{1,19}/[1-9][0-9]{0,18}")
+                || !timing.get(2).matches(positiveRatio)
+                || (audio && !timing.get(3).matches(positiveRatio))) return false;
         try {
-            var first = MediaTime.parse(a);
-            MediaTime.parse(b);
-            var third = MediaTime.parse(c);
-            var speed = operation.equals("decode") ? third : first;
-            return (operation.equals("decode") || operation.equals("audio-decode"))
-                    && !speed.isLessThan(MediaTime.ofRational(1, 4))
-                    && !speed.isGreaterThan(MediaTime.ofRational(4, 1));
+            var first = MediaTime.parse(timing.get(0));
+            var phase = MediaTime.parse(timing.get(1));
+            var third = MediaTime.parse(timing.get(2));
+            var speed = picture ? third : first;
+            if (speed.isLessThan(MediaTime.ofRational(1, 4)) || speed.isGreaterThan(MediaTime.ofRational(4, 1))) {
+                return false;
+            }
+            if (picture) return true;
+            var sourceEnd = phase.add(third.multiplyRational(speed.ticks(), speed.timeScale()));
+            return !MediaTime.parse(timing.get(3)).isLessThan(sourceEnd);
         } catch (IllegalArgumentException | ArithmeticException malformed) {
             return false;
         }

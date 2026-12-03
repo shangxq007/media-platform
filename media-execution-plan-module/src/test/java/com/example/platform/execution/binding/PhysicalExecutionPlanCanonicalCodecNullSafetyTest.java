@@ -35,6 +35,7 @@ import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.shared.time.FrameRate;
 import com.example.platform.shared.time.MediaTime;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -240,6 +241,23 @@ class PhysicalExecutionPlanCanonicalCodecNullSafetyTest {
         byte[] bytes = PhysicalExecutionPlanCanonicalCodec.encode(fast);
         assertThat(bytes).isNotEqualTo(PhysicalExecutionPlanCanonicalCodec.encode(normal));
         assertThat(PhysicalExecutionPlanCanonicalCodec.decode(bytes)).isEqualTo(fast);
+    }
+
+    @Test
+    void authoredAudioBoundaryIsDistinctFromTheSampleWindowEnd() {
+        var speed = new com.example.platform.timeline.semantics.clip.MediaClip.Rational(5, 7);
+        var first = new RenderSampleWindow(ZERO, TWO, FPS, speed, Optional.of(TWO));
+        var interior = new RenderSampleWindow(ZERO, TWO, FPS, speed, Optional.of(MediaTime.ofRational(3, 1)));
+        var inputs = List.of(sourceInput("input-a", "ln-a"));
+        var tailPlan = plan(List.of(unit("audio-decode", "ln-a", first, null, null,
+                inputs, List.of(outputDeclaration("ln-a")))), null);
+        var interiorPlan = plan(List.of(unit("audio-decode", "ln-a", interior, null, null,
+                inputs, List.of(outputDeclaration("ln-a")))), null);
+        byte[] encoded = PhysicalExecutionPlanCanonicalCodec.encode(interiorPlan);
+        assertThat(encoded).isNotEqualTo(PhysicalExecutionPlanCanonicalCodec.encode(tailPlan));
+        assertThat(PhysicalExecutionPlanCanonicalCodec.decode(encoded)).isEqualTo(interiorPlan);
+        assertThat(PhysicalExecutionPlanCanonicalCodec.decode(encoded).units().getFirst().temporalWindow()
+                .audioTrimEnd()).contains(MediaTime.ofRational(3, 1));
     }
 
     private static byte[] assertDoesNotThrowEncoding(PhysicalExecutionPlan plan) {

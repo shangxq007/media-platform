@@ -34,6 +34,14 @@ existing canonical bytes; providers without this lowering reject retimed
 windows rather than silently producing unit-rate media. A range uses the
 same source clock, intersected with the requested revision-pinned extent.
 
+The audio plan carries the authored exclusive trim end separately from the
+requested source span. An integer source position reads its sample directly.
+Fractional positions use the next contiguous in-trim sample, regardless of
+decoder packetization. If that next timestamp is at or past the authored
+end, the resampler holds the last in-trim sample. An interior export edge
+does not apply that hold rule. A missing interval is not filled or
+interpolated across. Codec padding is separate from the authored PCM count.
+
 ## Baseline behavior retained
 
 Before this feature, the canonical rate and direction operations could

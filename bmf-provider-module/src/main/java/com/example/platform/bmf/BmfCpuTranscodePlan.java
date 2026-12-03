@@ -188,7 +188,13 @@ public record BmfCpuTranscodePlan(
     /** Exact source interval and rate for a DECODE unit. */
     public record SourceWindow(MediaTime start, MediaTime duration,
                                Optional<com.example.platform.shared.time.FrameRate> pictureRate,
-                               long speedNumerator, long speedDenominator) {
+                               long speedNumerator, long speedDenominator,
+                               Optional<MediaTime> audioTrimEnd) {
+        public SourceWindow(MediaTime start, MediaTime duration,
+                            Optional<com.example.platform.shared.time.FrameRate> pictureRate,
+                            long speedNumerator, long speedDenominator) {
+            this(start, duration, pictureRate, speedNumerator, speedDenominator, Optional.empty());
+        }
         public SourceWindow(MediaTime start, MediaTime duration) {
             this(start, duration, Optional.empty());
         }
@@ -206,6 +212,11 @@ public record BmfCpuTranscodePlan(
             Objects.requireNonNull(start, "start");
             Objects.requireNonNull(duration, "duration");
             Objects.requireNonNull(pictureRate, "pictureRate");
+            Objects.requireNonNull(audioTrimEnd, "audioTrimEnd");
+            if (audioTrimEnd.isPresent() && (pictureRate.isPresent() || speedNumerator == speedDenominator
+                    || audioTrimEnd.orElseThrow().isLessThan(start.add(duration)))) {
+                throw new IllegalArgumentException("retimed audio requires a valid authored interpolation boundary");
+            }
             if (speedNumerator <= 0 || speedDenominator <= 0) {
                 throw new IllegalArgumentException("source speed must be positive");
             }
@@ -250,6 +261,10 @@ public record BmfCpuTranscodePlan(
         }
         if (sourceWindow.isPresent() && operation != BmfOperation.DECODE && operation != BmfOperation.AUDIO_DECODE) {
             throw new IllegalArgumentException("only a decode unit may carry a source window");
+        }
+        if (operation == BmfOperation.AUDIO_DECODE && sourceWindow.filter(SourceWindow::retimed)
+                .filter(window -> window.audioTrimEnd().isEmpty()).isPresent()) {
+            throw new IllegalArgumentException("a retimed audio unit needs the authored trim end");
         }
         compositeInputs = java.util.List.copyOf(compositeInputs);
         subtitles = java.util.List.copyOf(subtitles);

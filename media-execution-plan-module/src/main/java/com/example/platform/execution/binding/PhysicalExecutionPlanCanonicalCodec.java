@@ -795,12 +795,14 @@ public final class PhysicalExecutionPlanCanonicalCodec {
         if (!window.retimed()) {
             return time("RenderSampleWindow", window.start(), window.end(), window.frameRate());
         }
-        return new CanonicalWriter().tag("RenderSampleWindow")
+        var writer = new CanonicalWriter().tag("RenderSampleWindow")
                 .exactLong(window.start().ticks()).exactLong(window.start().timeScale())
                 .exactLong(window.end().ticks()).exactLong(window.end().timeScale())
                 .exactLong(exact(window.frameRate().numerator())).exactLong(window.frameRate().denominator())
                 .exactLong(window.sourceRate().numerator())
-                .exactLong(window.sourceRate().denominator()).build();
+                .exactLong(window.sourceRate().denominator());
+        window.audioTrimEnd().ifPresent(end -> writer.exactLong(end.ticks()).exactLong(end.timeScale()));
+        return writer.build();
     }
 
     private static RenderSampleWindow window(FrameReader reader) {
@@ -808,10 +810,10 @@ public final class PhysicalExecutionPlanCanonicalCodec {
         MediaTime start = time(reader);
         MediaTime end = time(reader);
         FrameRate rate = frameRate(reader);
-        return reader.hasRemaining()
-                ? new RenderSampleWindow(start, end, rate,
-                        new com.example.platform.timeline.semantics.clip.MediaClip.Rational(reader.exactLong(), reader.exactLong()))
-                : new RenderSampleWindow(start, end, rate);
+        if (!reader.hasRemaining()) return new RenderSampleWindow(start, end, rate);
+        var speed = new com.example.platform.timeline.semantics.clip.MediaClip.Rational(reader.exactLong(), reader.exactLong());
+        return new RenderSampleWindow(start, end, rate, speed, reader.hasRemaining()
+                ? java.util.Optional.of(time(reader)) : java.util.Optional.empty());
     }
 
     private static String coverage(RenderExecutionCoverage coverage) {

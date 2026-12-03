@@ -277,7 +277,12 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                         embeddedArtifacts, embeddedCaps, List.of(), List.of()));
                 RenderNodeId embeddedId = RenderNodeId.of(
                         new RenderNodeKind.Decode(), embeddedPath, "audio-decode", embeddedFp);
-                RenderSampleWindow embeddedWindow = computeDecodeWindow(clip, request, diagnostics);
+                // The requested sample span can end before the authored audio trim.
+                // Interior export edges must not change the clip's interpolation.
+                RenderSampleWindow embeddedWindow = decodeWindow.retimed()
+                        ? new RenderSampleWindow(decodeWindow.start(), decodeWindow.end(), decodeWindow.frameRate(),
+                                decodeWindow.sourceRate(), Optional.of(clip.sourceRange().end()))
+                        : decodeWindow;
                 RenderExecutionCoverage embeddedCoverage = new RenderExecutionCoverage(
                         clip.timelineRange().start(), clip.timelineRange().end(),
                         request.extent() != null ? request.extent().frameRate() : null);

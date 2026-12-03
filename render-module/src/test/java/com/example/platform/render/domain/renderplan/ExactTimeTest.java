@@ -64,13 +64,21 @@ class ExactTimeTest {
                 new RenderExtent(MediaTime.ofRational(5, 2), MediaTime.ofRational(19, 4), FrameRate.of(24, 1)),
                 original.outputs());
         var result = new DefaultRenderPlanner().plan(new RenderPlanningInput(
-                TestPlans.verifiedAuthoredSnapshotWithClip(clip), range,
+                TestPlans.verifiedAuthoredSnapshotWithClip(clip, TestPlans.audioMix()), range,
                 new SourceResolutionInput(Map.of(TestPlans.artifactId(), RenderSourceResolutionState.RESOLVED)),
                 TestPlans.fullCapabilityContext()));
         var window = firstDecode(result).requiredSampleWindow().orElseThrow();
         assertEquals(MediaTime.ofRational(17, 4), window.start());
         assertEquals(MediaTime.ofRational(61, 8), window.end());
         assertEquals(new MediaClip.Rational(3, 2), window.sourceRate());
+        assertTrue(window.audioTrimEnd().isEmpty(), "the picture has no audio interpolation boundary");
+        var embedded = result.plan().nodes().stream()
+                .filter(node -> node.operationKey().equals("audio-decode"))
+                .findFirst().orElseThrow().requiredSampleWindow().orElseThrow();
+        assertEquals(window.start(), embedded.start());
+        assertEquals(window.end(), embedded.end());
+        assertEquals(window.sourceRate(), embedded.sourceRate());
+        assertEquals(MediaTime.ofRational(8, 1), embedded.audioTrimEnd().orElseThrow());
     }
 
     @Test

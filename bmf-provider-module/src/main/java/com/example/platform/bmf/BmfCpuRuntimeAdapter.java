@@ -92,7 +92,13 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 def __init__(self, node, options):
                     self.rate = Fraction(options['speed'])
                     self.source = Fraction(options['start']) * 48000
-                    self.count = math.ceil(Fraction(options['duration']) * 48000)
+                    duration = Fraction(options['duration']) * 48000
+                    self.count = math.ceil(duration)
+                    self.end = self.source + self.rate * duration
+                    self.trim = math.ceil(Fraction(options['authored_end']) * 48000)
+                    self.denominator = math.lcm(self.source.denominator, self.rate.denominator)
+                    self.origin = int(self.source * self.denominator)
+                    self.step = int(self.rate * self.denominator)
                     self.written = 0
                     self.previous = None
                     self.previous_end = None
@@ -105,33 +111,52 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     while not incoming.empty():
                         packet = incoming.get()
                         if packet.timestamp == bmf.Timestamp.EOF:
-                            if self.written != self.count:
+                            if self.written != self.count or self.previous_end is None or self.previous_end < self.end:
                                 raise ValueError('Retimed audio source does not cover the planned samples')
                             outgoing.put(packet)
                             task.set_timestamp(bmf.Timestamp.DONE)
                             break
-                        if self.written >= self.count:
+                        if self.written >= self.count and self.previous_end >= self.end:
                             continue
                         native = packet.get(bmf.AudioFrame)
                         clock = native.time_base
                         first = math.floor(Fraction(native.pts * clock.num * 48000, clock.den) + Fraction(1, 2))
-                        end = first + native.nsamples
-                        planes = np.asarray(hmp.to_numpy(native.planes), dtype=np.float32)[:, :native.nsamples]
+                        if (self.previous_end is not None and self.previous_end < first
+                                and self.previous_end < self.end and first > self.source):
+                            raise ValueError('Retimed audio source contains a missing sample interval')
+                        end = min(first + native.nsamples, self.trim)
+                        if end <= first:
+                            continue
+                        planes = np.asarray(hmp.to_numpy(native.planes), dtype=np.float32)[:, :end-first]
                         if self.previous_end == first:
                             planes = np.concatenate((self.previous, planes), axis=1)
                             first -= 1
                         self.previous = planes[:, -1:].copy()
                         self.previous_end = end
-                        limit = min(self.count, math.ceil((end - 1 - self.source) / self.rate))
+                        # An exact position can consume the final packet sample
+                        # directly. Fractional positions normally need a real
+                        # successor. Only the authored exclusive end permits hold.
+                        limit = self.count if end == self.trim else min(
+                            self.count, math.floor((end - 1 - self.source) / self.rate) + 1)
                         if limit <= self.written:
                             continue
-                        phase = self.source + self.written * self.rate - first
+                        phase = self.origin + self.written * self.step - first * self.denominator
                         if phase < 0:
                             raise ValueError('Retimed audio source contains a missing sample interval')
-                        distance = float(phase) + np.arange(limit - self.written) * float(self.rate)
-                        index = np.floor(distance).astype(np.int64)
-                        mix = distance - index
-                        result = (planes[:, index] * (1 - mix) + planes[:, index + 1] * mix).astype(np.float32)
+                        count = limit - self.written
+                        index = np.empty(count, dtype=np.intp)
+                        mix = np.empty(count, dtype=np.float64)
+                        for i in range(count):
+                            index[i], remainder = divmod(phase, self.denominator)
+                            mix[i] = remainder / self.denominator
+                            phase += self.step
+                        # Copy exact and held samples instead of involving
+                        # their neighbors in the interpolation arithmetic.
+                        result = planes[:, index].copy()
+                        interpolate = (mix != 0) & (index < planes.shape[1] - 1)
+                        left = index[interpolate]
+                        weight = mix[interpolate]
+                        result[:, interpolate] = planes[:, left] * (1 - weight) + planes[:, left + 1] * weight
                         out = bmf.AudioFrame([hmp.from_numpy(np.ascontiguousarray(ch)) for ch in result],
                                              sdk.kLAYOUT_STEREO, True)
                         out.sample_rate = 48000
@@ -151,17 +176,16 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                        'video_params': {'codec': 'libx264', 'pix_fmt': 'yuv420p'},
                        'audio_params': audio_params}
             if operation == 'audio-decode':
-                if len(sys.argv) == 10:
-                    speed, exact_start, exact_duration = sys.argv[7:10]
+                if len(sys.argv) == 11:
+                    speed, exact_start, exact_duration, trim_end = sys.argv[7:11]
                     audio = ff.ff_filter(streams['audio'], 'aresample', '48000:ocl=stereo:clev=1')
                     audio = ff.ff_filter(audio, 'aformat', sample_fmts='fltp', channel_layouts='stereo')
-                    # Supply one interpolation successor at the actual end of coverage.
-                    audio = ff.ff_filter(audio, 'apad', pad_len='1')
                     # Suppress source frequencies above the new Nyquist when accelerating.
                     if Fraction(speed) > 1:
                         audio = ff.ff_filter(audio, 'lowpass', frequency=str(float(Fraction(21000) / Fraction(speed))))
                     audio = bmf.py_module(audio, 'source_clock_audio',
-                        {'speed': speed, 'start': exact_start, 'duration': exact_duration}, entry='__main__:SourceClockAudio')
+                        {'speed': speed, 'start': exact_start, 'duration': exact_duration,
+                         'authored_end': trim_end}, entry='__main__:SourceClockAudio')
                 else:
                     audio = ff.atrim(streams['audio'], start=start, duration=duration)
                     audio = ff.asetpts(audio, 'PTS-STARTPTS')
@@ -955,6 +979,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             arguments.add(sample.start().ticks() + "/" + sample.start().timeScale());
             var exact = sample.outputDuration();
             arguments.add(exact.ticks() + "/" + exact.timeScale());
+            var trim = sample.audioTrimEnd().orElseThrow();
+            arguments.add(trim.ticks() + "/" + trim.timeScale());
         } else if (plan.compositeFrameRate().isPresent()) {
             var rate = plan.compositeFrameRate().orElseThrow();
             arguments.add(rate.numerator() + "/" + rate.denominator());

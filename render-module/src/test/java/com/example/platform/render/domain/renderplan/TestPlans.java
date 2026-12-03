@@ -518,12 +518,17 @@ final class TestPlans {
      */
     static VerifiedRenderSemanticSnapshot verifiedAuthoredSnapshotWithClip(
             com.example.platform.timeline.canonical.TimelineClip customClip) {
+        return verifiedAuthoredSnapshotWithClip(customClip, AudioMix.EMPTY);
+    }
+
+    static VerifiedRenderSemanticSnapshot verifiedAuthoredSnapshotWithClip(
+            com.example.platform.timeline.canonical.TimelineClip customClip, AudioMix mix) {
         TimelineDocument document = new TimelineDocument(
                 TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(new TimelineTrack(TRACK_ID, "v1",
                         TrackType.VIDEO, List.of(customClip))),
                 TimelineMetadata.empty(),
-                AudioMix.EMPTY,
+                mix,
                 List.of(),
                 List.of(textElement()));
         TimelineContentDigester digester = new TimelineContentDigester();
