@@ -242,9 +242,13 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
             throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
                     "bounded V1 decode does not serve zero-length freeze windows");
         }
+        if (window.sourcePerTimeline().doubleValue() < 0.25 || window.sourcePerTimeline().doubleValue() > 4) {
+            throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
+                    "Retimed decode supports forward rates from 1/4 through 4");
+        }
         return Optional.of(new BmfCpuTranscodePlan.SourceWindow(
                 window.start(), window.end().subtract(window.start()),
-                picture ? Optional.of(window.frameRate()) : Optional.empty()));
+                picture ? Optional.of(window.frameRate()) : Optional.empty(), window.sourcePerTimeline()));
     }
 
     private static void requireDeclaredCapabilities(List<CapabilityRequirementRef> references,

@@ -47,6 +47,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 def __init__(self, node, options):
                     self.rate = Fraction(options['rate'])
                     self.phase = Fraction(options['phase'])
+                    self.speed = Fraction(options.get('speed', '1'))
                     self.clock = Rational(self.rate.denominator, self.rate.numerator)
                     self.last_frame = None
                     self.last_timestamp = None
@@ -74,7 +75,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         time = Fraction(native.pts * clock.num, clock.den)
                         # The first output tick at or after native PTS activates this frame.
                         # Negative ticks retain the preceding frame for output tick zero.
-                        tick = math.ceil((time - self.phase) * self.rate)
+                        tick = math.ceil((time - self.phase) * self.rate / self.speed)
                         # Reuse pixel storage without the decoder's old FFmpeg stream clock.
                         frame = bmf.VideoFrame(native.frame())
                         frame.pts = tick
@@ -85,6 +86,63 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         outgoing.put(result)
                     return bmf.ProcessResult.OK
 
+            class SourceClockAudio(bmf.Module):
+                # Bounded streaming resampler. Exact rational phase at every packet
+                # boundary, followed by linear interpolation on the 48 kHz lattice.
+                def __init__(self, node, options):
+                    self.rate = Fraction(options['speed'])
+                    self.source = Fraction(options['start']) * 48000
+                    self.count = math.ceil(Fraction(options['duration']) * 48000)
+                    self.written = 0
+                    self.previous = None
+                    self.previous_end = None
+
+                def process(self, task):
+                    import numpy as np
+                    from bmf.lib._bmf import sdk
+                    import bmf.hmp as hmp
+                    incoming, outgoing = task.get_inputs()[0], task.get_outputs()[0]
+                    while not incoming.empty():
+                        packet = incoming.get()
+                        if packet.timestamp == bmf.Timestamp.EOF:
+                            if self.written != self.count:
+                                raise ValueError('Retimed audio source does not cover the planned samples')
+                            outgoing.put(packet)
+                            task.set_timestamp(bmf.Timestamp.DONE)
+                            break
+                        if self.written >= self.count:
+                            continue
+                        native = packet.get(bmf.AudioFrame)
+                        clock = native.time_base
+                        first = math.floor(Fraction(native.pts * clock.num * 48000, clock.den) + Fraction(1, 2))
+                        end = first + native.nsamples
+                        planes = np.asarray(hmp.to_numpy(native.planes), dtype=np.float32)[:, :native.nsamples]
+                        if self.previous_end == first:
+                            planes = np.concatenate((self.previous, planes), axis=1)
+                            first -= 1
+                        self.previous = planes[:, -1:].copy()
+                        self.previous_end = end
+                        limit = min(self.count, math.ceil((end - 1 - self.source) / self.rate))
+                        if limit <= self.written:
+                            continue
+                        phase = self.source + self.written * self.rate - first
+                        if phase < 0:
+                            raise ValueError('Retimed audio source contains a missing sample interval')
+                        distance = float(phase) + np.arange(limit - self.written) * float(self.rate)
+                        index = np.floor(distance).astype(np.int64)
+                        mix = distance - index
+                        result = (planes[:, index] * (1 - mix) + planes[:, index + 1] * mix).astype(np.float32)
+                        out = bmf.AudioFrame([hmp.from_numpy(np.ascontiguousarray(ch)) for ch in result],
+                                             sdk.kLAYOUT_STEREO, True)
+                        out.sample_rate = 48000
+                        out.pts = self.written
+                        out.time_base = Rational(1, 48000)
+                        wrapped = bmf.Packet(out)
+                        wrapped.timestamp = packet.timestamp
+                        outgoing.put(wrapped)
+                        self.written = limit
+                    return bmf.ProcessResult.OK
+
             source, output, operation, start, duration, raster = sys.argv[1:7]
             print('BMF_GRAPH_START ' + operation, flush=True)
             streams = bmf.graph().decode({'input_path': source})
@@ -93,9 +151,21 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                        'video_params': {'codec': 'libx264', 'pix_fmt': 'yuv420p'},
                        'audio_params': audio_params}
             if operation == 'audio-decode':
-                audio = ff.atrim(streams['audio'], start=start, duration=duration)
-                audio = ff.asetpts(audio, 'PTS-STARTPTS')
-                audio = ff.ff_filter(audio, 'aresample', '48000:ocl=stereo:clev=1')
+                if len(sys.argv) == 10:
+                    speed, exact_start, exact_duration = sys.argv[7:10]
+                    audio = ff.ff_filter(streams['audio'], 'aresample', '48000:ocl=stereo:clev=1')
+                    audio = ff.ff_filter(audio, 'aformat', sample_fmts='fltp', channel_layouts='stereo')
+                    # Supply one interpolation successor at the actual end of coverage.
+                    audio = ff.ff_filter(audio, 'apad', pad_len='1')
+                    # Suppress source frequencies above the new Nyquist when accelerating.
+                    if Fraction(speed) > 1:
+                        audio = ff.ff_filter(audio, 'lowpass', frequency=str(float(Fraction(21000) / Fraction(speed))))
+                    audio = bmf.py_module(audio, 'source_clock_audio',
+                        {'speed': speed, 'start': exact_start, 'duration': exact_duration}, entry='__main__:SourceClockAudio')
+                else:
+                    audio = ff.atrim(streams['audio'], start=start, duration=duration)
+                    audio = ff.asetpts(audio, 'PTS-STARTPTS')
+                    audio = ff.ff_filter(audio, 'aresample', '48000:ocl=stereo:clev=1')
                 ff.encode(None, audio, options).run()
             else:
                 video = streams['video']
@@ -110,12 +180,13 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     video = ff.ff_filter(video, 'tpad', stop_duration=str(float(duration) + 0.1), stop_mode='clone')
                     video = ff.fps(video, '24')
                     video = ff.setpts(ff.trim(video, duration=duration), 'PTS-STARTPTS')
-                elif operation == 'decode' and len(sys.argv) == 9:
+                elif operation == 'decode' and len(sys.argv) in (9, 10):
                     rate, phase = sys.argv[7:9]
+                    speed = sys.argv[9] if len(sys.argv) == 10 else '1'
                     # FFmpeg only sees the supported output cadence, not the authored
                     # phase denominator. The exact comparison happens on native PTS.
                     video = bmf.py_module(normalize_pixels(video), 'picture_activation',
-                        {'rate': rate, 'phase': phase}, entry='__main__:PictureActivation')
+                        {'rate': rate, 'phase': phase, 'speed': speed}, entry='__main__:PictureActivation')
                     video = ff.ff_filter(video, 'fps', 'fps=' + rate + ':start_time=0:round=up')
                     video = ff.trim(video, duration=duration)
                     # Leave a terminal hold in the intermediate. The next BMF fps
@@ -137,7 +208,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 # Convert the samples and explicitly describe the result at the
                 # H.264 boundary. Use the same matrix for all intermediates:
                 # mixed inputs must not acquire the first clip's YUV matrix.
-                if still or operation != 'decode' or len(sys.argv) != 9:
+                if still or operation != 'decode' or len(sys.argv) not in (9, 10):
                     video = normalize_pixels(video)
                 video = ff.ff_filter(video, 'setparams', 'range=limited:colorspace=bt470bg')
                 audio = streams['audio'] if operation == 'encode-multitrack' else None
@@ -869,19 +940,31 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 materializedInputToken(plan.inputId()), ProviderNativeOutputFiles.RENDER_OUTPUT,
                 plan.operation().operationKey(), window.map(value -> seconds(value.start())).orElse("0"),
                 window.map(value -> plan.operation() == BmfOperation.AUDIO_DECODE
-                        ? coveredAudioDuration(value.duration()) : seconds(value.duration())).orElse("0"),
+                        ? coveredAudioDuration(value.outputDuration()) : seconds(value.outputDuration())).orElse("0"),
                 rasterToken(plan)));
         if (plan.operation() == BmfOperation.DECODE && window.flatMap(BmfCpuTranscodePlan.SourceWindow::pictureRate).isPresent()) {
             var sample = window.orElseThrow();
             var rate = sample.pictureRate().orElseThrow();
             arguments.add(rate.numerator() + "/" + rate.denominator());
             arguments.add(sample.start().ticks() + "/" + sample.start().timeScale());
+            if (sample.retimed()) arguments.add(rateToken(sample));
+        } else if (plan.operation() == BmfOperation.AUDIO_DECODE
+                && window.filter(BmfCpuTranscodePlan.SourceWindow::retimed).isPresent()) {
+            var sample = window.orElseThrow();
+            arguments.add(rateToken(sample));
+            arguments.add(sample.start().ticks() + "/" + sample.start().timeScale());
+            var exact = sample.outputDuration();
+            arguments.add(exact.ticks() + "/" + exact.timeScale());
         } else if (plan.compositeFrameRate().isPresent()) {
             var rate = plan.compositeFrameRate().orElseThrow();
             arguments.add(rate.numerator() + "/" + rate.denominator());
             arguments.add(seconds(plan.compositeDuration().orElseThrow()));
         }
         return ProcessInvocationSpec.of(python.toString(), arguments);
+    }
+
+    private static String rateToken(BmfCpuTranscodePlan.SourceWindow sample) {
+        return sample.sourcePerTimeline().numerator() + "/" + sample.sourcePerTimeline().denominator();
     }
 
     private ProcessInvocationSpec compositeInvocation(BmfCpuTranscodePlan plan) {

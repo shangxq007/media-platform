@@ -5,6 +5,7 @@ import { Button } from '../../components/design-system'
 import type { SemanticBatch, SemanticStep } from '../../contracts/semantic-batch.generated'
 import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
 import type { ReactNode } from 'react'
+import { verifySavedSnapshotContent } from './snapshot-integrity'
 
 interface RangePlan {
   tenant: string
@@ -31,13 +32,14 @@ export interface ConfirmedEditProps {
   onAccepted: (base: string, hash: string, receipt: { revisionId: string; contentHash: string }, step: SemanticStep, operations: readonly SemanticStep[]) => void
 }
 
-export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, previewDisabled = false, onPreview, onDiscardDraft, validatePreview, previewFailure, staleMessage, staleShotLabelMessage, verifyBasis, expectedShotLabelVersion, children }: ConfirmedEditProps & {
+export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, previewDisabled = false, onPreview, onDiscardDraft, validatePreview, previewFailure, useServerCandidate = false, staleMessage, staleShotLabelMessage, verifyBasis, expectedShotLabelVersion, children }: ConfirmedEditProps & {
   edit: string
   confirmLabel?: string
   refId?: string
   inputIdentity: string
   draft: ((signal: AbortSignal) => DraftProposal | Promise<DraftProposal>) | null
   previewDisabled?: boolean
+  useServerCandidate?: boolean
   onPreview?: (batch: SemanticBatch | null, canonicalSnapshot?: string) => void
   onDiscardDraft?: () => void
   validatePreview?: (body: SemanticBatch, result: SemanticBatchPreview) => string | undefined
@@ -130,7 +132,17 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
         display = { ...body, operations: [{ ...step, parameters: { ...step.parameters, fontProfile: font.id } }] }
         ranges.push(`Preview font: ${font.label} (${font.id})`)
       }
-      setPlan({ tenant, project: head.projectId, context, body, display, digest: result.batchDigest, ranges, canonicalSnapshot: pinnedCandidate?.canonicalSnapshot })
+      let canonicalSnapshot = pinnedCandidate?.canonicalSnapshot
+      if (useServerCandidate) {
+        if (result.batchId !== body.batchId || result.baseRevisionId !== body.baseRevisionId
+            || result.baseContentHash !== body.baseContentHash || !result.canonicalTimelineJson || !result.finalCandidateHash
+            || !await verifySavedSnapshotContent(result.canonicalTimelineJson, result.finalCandidateHash)) {
+          throw new Error('The server preview could not be verified on this revision.')
+        }
+        if (request.signal.aborted || reading.current !== request) return
+        canonicalSnapshot = result.canonicalTimelineJson
+      }
+      setPlan({ tenant, project: head.projectId, context, body, display, digest: result.batchDigest, ranges, canonicalSnapshot })
     } catch (error) {
       if (!request.signal.aborted) {
         setFailed(true)

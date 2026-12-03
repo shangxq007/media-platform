@@ -109,7 +109,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
         String start;
         String duration;
         String rate = null;
-        String outputDuration = null;
+        List<String> singleTiming = List.of();
         RenderRaster raster;
         if (multiInput) {
             int count;
@@ -151,7 +151,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
                 }
             }
         } else if (BmfCpuRuntimeAdapter.GRAPH_PROGRAM.equals(program)) {
-            if ((arguments.size() != 9 && arguments.size() != 11)
+            if ((arguments.size() != 9 && arguments.size() != 11 && arguments.size() != 12)
                     || !arguments.get(4).equals(ProviderNativeOutputFiles.RENDER_OUTPUT)
                     || !isKnownOperation(arguments.get(5))
                     || !isNonNegativeSeconds(arguments.get(6))
@@ -163,19 +163,25 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             start = arguments.get(6);
             duration = arguments.get(7);
             if (arguments.size() == 11) {
-                rate = arguments.get(9);
-                outputDuration = arguments.get(10);
+                String timingRate = arguments.get(9);
+                String outputDuration = arguments.get(10);
                 if (operation.equals("decode")) {
-                    if (!rate.matches("[1-9][0-9]{0,18}/[1-9][0-9]{0,18}")
+                    if (!timingRate.matches("[1-9][0-9]{0,18}/[1-9][0-9]{0,18}")
                             || !outputDuration.matches("[0-9]{1,19}/[1-9][0-9]{0,18}")
                             || new java.math.BigDecimal(duration).signum() <= 0) {
                         return rejected("BMF picture sampling requires a nonnegative source phase and positive window");
                     }
                 } else if (!(operation.equals("encode") || operation.equals("encode-multitrack"))
-                        || !rate.matches("[1-9][0-9]*/[1-9][0-9]*")
+                        || !timingRate.matches("[1-9][0-9]*/[1-9][0-9]*")
                         || !isNonNegativeSeconds(outputDuration)
                         || new java.math.BigDecimal(outputDuration).signum() <= 0) {
                     return rejected("BMF output timing requires a final encode, positive rate and duration");
+                }
+                singleTiming = List.of(timingRate, outputDuration);
+            } else if (arguments.size() == 12) {
+                singleTiming = List.copyOf(arguments.subList(9, 12));
+                if (!validRetimedTiming(operation, duration, singleTiming)) {
+                    return rejected("BMF retimed decode requires bounded forward rate and exact phase");
                 }
             }
             raster = parseRaster(arguments.get(8));
@@ -274,10 +280,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
                 args.add(start);
                 args.add(duration);
                 args.add(raster.width() + "x" + raster.height());
-                if (outputDuration != null) {
-                    args.add(rate);
-                    args.add(outputDuration);
-                }
+                args.addAll(singleTiming);
             }
             var requirement = new SandboxExecutionRequirement(
                     ProcessRequirement.of(Set.of(python.toString()), python.toString(), args, timeout),
@@ -665,6 +668,25 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
         if (token.length() > 24 || !token.matches("[0-9]+(?:\\.[0-9]+)?(?:E-?[0-9]{1,3})?")) return false;
         BigDecimal value = new BigDecimal(token);
         return value.signum() >= 0 && value.compareTo(BigDecimal.ONE) <= 0;
+    }
+
+    private static boolean validRetimedTiming(String operation, String duration, List<String> timing) {
+        String a = timing.get(0), b = timing.get(1), c = timing.get(2);
+        if (new BigDecimal(duration).signum() <= 0
+                || !a.matches("[1-9][0-9]{0,18}/[1-9][0-9]{0,18}")
+                || !b.matches("0|[0-9]{1,19}/[1-9][0-9]{0,18}")
+                || !c.matches("[1-9][0-9]{0,18}/[1-9][0-9]{0,18}")) return false;
+        try {
+            var first = MediaTime.parse(a);
+            MediaTime.parse(b);
+            var third = MediaTime.parse(c);
+            var speed = operation.equals("decode") ? third : first;
+            return (operation.equals("decode") || operation.equals("audio-decode"))
+                    && !speed.isLessThan(MediaTime.ofRational(1, 4))
+                    && !speed.isGreaterThan(MediaTime.ofRational(4, 1));
+        } catch (IllegalArgumentException | ArithmeticException malformed) {
+            return false;
+        }
     }
 
     private static boolean isNonNegativeSeconds(String value) {

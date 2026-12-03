@@ -168,13 +168,15 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
         boolean hasTransform = clips.stream().anyMatch(clip -> !clip.transform().equals(
                 com.example.platform.timeline.semantics.effect.VideoTransform.IDENTITY));
         boolean animated = clips.stream().anyMatch(clip -> revision.opacity(clip.clipId()).isPresent() || revision.position(clip.clipId()).isPresent() || revision.scale(clip.clipId()).isPresent());
-        boolean timedTracks = revision.textElements().stream().anyMatch(text -> text.subtitleCue() != null) || animated || hasAudioTracks || hasAudioRoutes || hasTransform || hasBasicEffects || !dissolvesByIncoming.isEmpty()
+        boolean retimedPicture = clips.stream().anyMatch(clip -> forwardRetime(clip)
+                && revision.track(clip.trackId()).type() == com.example.platform.timeline.canonical.TrackType.VIDEO);
+        boolean timedTracks = retimedPicture || revision.textElements().stream().anyMatch(text -> text.subtitleCue() != null) || animated || hasAudioTracks || hasAudioRoutes || hasTransform || hasBasicEffects || !dissolvesByIncoming.isEmpty()
                 || clips.stream().map(MediaClip::trackId).distinct().count() > 1;
         boolean partialCoverage = clips.size() == 1 && request.extent() != null
                 && (clips.getFirst().timelineRange().start().isGreaterThan(request.extent().start())
                         || clips.getFirst().timelineRange().end().isLessThan(request.extent().end()));
         boolean multiClip = clips.size() > 1 || timedTracks || partialCoverage;
-        if ((animated || hasTransform || hasBasicEffects || !dissolvesByIncoming.isEmpty())
+        if ((animated || retimedPicture || hasTransform || hasBasicEffects || !dissolvesByIncoming.isEmpty())
                 && !hasExactEditorialFrameGrid(audioCrossfades.isEmpty() ? clips : clips.stream()
                         .filter(c -> revision.track(c.trackId()).type() == com.example.platform.timeline.canonical.TrackType.VIDEO)
                         .toList(), request.extent(), outgoingWipes)) {
@@ -188,13 +190,14 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
             for (MediaClip clip : clips) {
                 unsupported |= !(clip.temporalMapping() instanceof ConstantRateTemporalMapping mapping
                         && mapping.direction() == PlaybackDirection.FORWARD
-                        && mapping.rate().numerator() == 1 && mapping.rate().denominator() == 1);
+                        && (mapping.rate().numerator() == mapping.rate().denominator()
+                        || revision.track(clip.trackId()).type() == com.example.platform.timeline.canonical.TrackType.VIDEO));
             }
             if (unsupported) {
                 diagnostics.add(RenderPlanningDiagnostic.diagnostic(
                         RenderPlanningDiagnosticCode.PLANNING_UNSUPPORTED,
                         RenderDiagnosticSeverity.ERROR,
-                        "Composed media clips require forward unit rate"));
+                        "Composition requires forward picture and unit-rate independent audio"));
                 return new RenderMaterializationResult(nodes, edges, diagnostics);
             }
         }
@@ -595,6 +598,12 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
         return result;
     }
 
+    private static boolean forwardRetime(MediaClip clip) {
+        return clip.temporalMapping() instanceof ConstantRateTemporalMapping mapping
+                && mapping.direction() == PlaybackDirection.FORWARD
+                && mapping.rate().numerator() != mapping.rate().denominator();
+    }
+
     private static boolean hasExactEditorialFrameGrid(List<MediaClip> clips, RenderExtent extent,
             Map<String, CanonicalTransition> outgoingPairedPictures) {
         try {
@@ -656,6 +665,9 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
             // clip to source range authority
             winStart = maxMediaTime(winStart, sourceRange.start());
             winEnd = minMediaTime(winEnd, sourceRange.end());
+            if (forwardRetime(clip) && winStart.isLessThan(winEnd)) {
+                return new RenderSampleWindow(winStart, winEnd, frameRate, constantRate.rate());
+            }
             return new RenderSampleWindow(winStart, winEnd, frameRate);
         }
 

@@ -34,6 +34,7 @@ import { keyframeChangeSummary, type KeyProperty } from './clip-keyframes'
 import { SubtitleEdit } from './SubtitleEdit'
 import type { SubtitleCue } from './subtitle-cues'
 import { AudioFadeEdit, GainEdit } from './AudioAutomationEdit'
+import { ConstantRateEdit } from './ConstantRateEdit'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import { SourceRangeEdit } from './SourceRangeEdit'
 import { ClipClipboard } from './ClipClipboard'
@@ -360,7 +361,8 @@ export function NleWorkspace({
   const [loading, setLoading] = useState(true)
   const [portraitPreview, setPortraitPreview] = useState<{ revisionId: string; canonicalTimelineJson: string } | null>(null)
   const [revealPreview, setRevealPreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "reveal" } | null>(null)
-  type EditorCommand = 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
+  const [ratePreview, setRatePreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "rate" } | null>(null)
+  type EditorCommand = 'constant rate' | 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
   const issuedCommand = useRef<EditorCommand | null>(null)
   const [commandOwner, setCommandOwner] = useState<EditorCommand | null>(null)
   const [selectionPending, setSelectionPending] = useState(false)
@@ -419,7 +421,7 @@ export function NleWorkspace({
   const [keyframePlan, setKeyframePlan] = useState<SemanticBatch | null>(null)
   const [photoPlan, setPhotoPlan] = useState<SemanticBatch | null>(null)
   const [photoDraft, setPhotoDraft] = useState<FramingMotion | null>(null)
-  const [stillSources, setStillSources] = useState<{ tenantId: string; projectId: string; revisionId: string; clips: readonly string[] } | null>(null)
+  const [stillSources, setStillSources] = useState<{ tenantId: string; projectId: string; revisionId: string; clips: readonly string[]; audioStreamCounts: Readonly<Record<string, number>> } | null>(null)
   const framingCanvas = useRef<PreviewTransport>(null)
   const [matchPlan, setMatchPlan] = useState<SemanticBatch | null>(null)
   const [maskPlan, setMaskPlan] = useState<SemanticBatch | null>(null)
@@ -938,7 +940,7 @@ export function NleWorkspace({
         </Panel>
         <Panel title="Timeline media preview" className="ff-operation-panel">
           <p>Previewing version <strong>{editingBranch}</strong>{historyRevision ? ' (historical revision)' : ''}.</p>
-          <TimelineMediaPreview portraitPreview={revealPreview ?? portraitPreview} maskPlan={maskPlan} matchPlan={matchPlan} suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
+          <TimelineMediaPreview portraitPreview={ratePreview ?? revealPreview ?? portraitPreview} maskPlan={maskPlan} matchPlan={matchPlan} suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
         </Panel>
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
           {(videoCutSelection || historyRevision) && <CutSuggestionReview key={'suggestions:' + cutScope + ':' + (historyRevision ?? '')}
@@ -1093,13 +1095,22 @@ export function NleWorkspace({
                 const clip = loadedProjection && loadedProjection === requestedProjection
                   ? tracks.find(track => track.type === 'VIDEO' && track.clips.some(clip => clip.clipId === selectedClipId))
                     ?.clips.find(clip => clip.clipId === selectedClipId) : undefined
-                const isStill = !!clip && stillSources?.projectId === project.projectId && stillSources?.tenantId === project.tenantId
-                  && stillSources?.revisionId === editingHead?.revisionId
-                  && stillSources?.clips.includes(clip.clipId)
+                const scopedMedia = stillSources?.projectId === project.projectId && stillSources?.tenantId === project.tenantId
+                  && stillSources?.revisionId === editingHead?.revisionId ? stillSources : null
+                const isStill = !!clip && scopedMedia?.clips.includes(clip.clipId)
                 const disabled = !!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!subtitlePlan
                   || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked
                   || !loadedProjection || loadedProjection !== requestedProjection
                 return <>
+                  {clip && !isStill && clip.direction === 'FORWARD' && editingHead
+                    && scopedMedia?.audioStreamCounts[clip.clipId] !== undefined && <ConstantRateEdit
+                    key={JSON.stringify([cutScope, clip.clipId])} clip={clip}
+                    route={savedProjection?.timeline.audioRoutes.find(route => route.trackId === clip.trackId && route.clipId === clip.clipId)}
+                    audioStreamCount={scopedMedia.audioStreamCounts[clip.clipId]} head={editingHead} tenant={project.tenantId}
+                    disabled={disabled || !!revealPreview || !!portraitPreview || !!picturePlan || !!photoDraft}
+                    drawCandidate={setRatePreview} access={commandAccess('constant rate')}
+                    readback={() => loadHead('RANGE_READBACK')}
+                    onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'constant rate')} />}
                   {clip && !isStill && editingHead && <IntraClipCutReview
                     key={JSON.stringify([cutScope, editingHead.revisionId, editingHead.contentHash, clip.trackId, clip.clipId])}
                     head={editingHead} tenant={project.tenantId} clip={clip}

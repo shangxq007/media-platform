@@ -141,6 +141,36 @@ class OperationPlannerFieldPreservationTest {
     }
 
     @Test
+    void constantRatePreservesSourceWindowDirectionAndIndependentRoutes() {
+        TimelineDocument rich = RichTimelineDocument.rich();
+        TimelineTrack track = rich.getTracks().getFirst();
+        var original = track.clips().getLast();
+        for (var direction : PlaybackDirection.values()) {
+            var trimmed = new com.example.platform.timeline.canonical.TimelineClip(
+                    original.getClipId().value(), original.getMediaAssetId(), original.getMediaStreamId(),
+                    original.getArtifactId(), original.getContentDigest(), MediaTime.ofRational(2, 1),
+                    MediaTime.ofRational(8, 1), MediaTime.ofRational(2, 1), MediaTime.ofRational(8, 1),
+                    original.getSourceKind(), ConstantRateTemporalMapping.of(1, 1, direction));
+            var base = new TimelineDocument(rich.getSchemaVersion(),
+                    List.of(new TimelineTrack(track.trackId(), track.name(), track.type(),
+                            List.of(track.clips().get(0), track.clips().get(1), trimmed))),
+                    rich.getMetadata(), rich.getAudioMix(), rich.getSemanticRelationships(),
+                    rich.getTextElements(), rich.getTransitions(), rich.getAutomations());
+            var operation = instance(OperationDefinition.V1.SET_TEMPORAL_RATE, clipTarget("clip-3"),
+                    new OperationParameters.SetTemporalRateParameters(
+                            new com.example.platform.timeline.semantics.clip.MediaClip.Rational(6, 4)));
+            var candidate = plan(operation, base);
+            CanonicalFieldsAssert.assertPreserved(base, candidate, Field.TRACKS);
+            var clip = candidate.getTracks().getFirst().clips().getLast();
+            assertEquals(trimmed.getStartTime(), clip.getStartTime());
+            assertEquals(MediaTime.ofRational(6, 1), clip.getEndTime());
+            assertEquals(trimmed.getTrimStart(), clip.getTrimStart());
+            assertEquals(trimmed.getTrimEnd(), clip.getTrimEnd());
+            assertEquals(ConstantRateTemporalMapping.of(3, 2, direction), clip.getTemporalMapping());
+        }
+    }
+
+    @Test
     void reverseFractionalRateTrimConsumesTheCorrectSourceEdge() {
         TimelineDocument rich = RichTimelineDocument.rich();
         TimelineTrack track = rich.getTracks().getFirst();

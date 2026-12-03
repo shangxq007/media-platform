@@ -116,6 +116,24 @@ function loadVideo(media: HTMLVideoElement, url: string, signal: AbortSignal) {
   })
 }
 
+async function cueRetimedPicture(media: HTMLVideoElement, offset: number, signal: AbortSignal) {
+  if (signal.aborted || Math.abs(media.currentTime - offset) <= 0.001) return
+  await new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      media.removeEventListener('seeked', seeked)
+      media.removeEventListener('error', failed)
+      signal.removeEventListener('abort', aborted)
+    }
+    const seeked = () => { cleanup(); resolve() }
+    const failed = () => { cleanup(); reject(new Error('The retimed picture could not reach its source in-point.')) }
+    const aborted = () => { cleanup(); reject(signal.reason) }
+    media.addEventListener('seeked', seeked)
+    media.addEventListener('error', failed)
+    signal.addEventListener('abort', aborted, { once: true })
+    media.currentTime = offset
+  })
+}
+
 /** Playback derived from the exact canonical revision. */
 /** RGB code values, brightness then contrast, followed by BT.601 luma saturation. */
 function applyBasicVideoColor(samples: Uint8ClampedArray, effect: ProjectedVideoEffect) {
@@ -151,7 +169,7 @@ export interface ComparisonPreview {
 
 export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
   revisionId: string | undefined
-  portraitPreview?: { revisionId: string; canonicalTimelineJson: string; kind?: "reveal" } | null
+  portraitPreview?: { revisionId: string; canonicalTimelineJson: string; kind?: "reveal" | "rate" } | null
   tenantId: string | null
   projectId: string
   matchPlan?: SemanticBatch | null
@@ -166,7 +184,7 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
   gainPreview?: { revisionId: string; clipId: string; keys: readonly ScaleKey[] } | null
   fadePreview?: ({ revisionId: string; clipId: string } & Partial<ProjectedAudioFades>) | null
   onTime?: (time: number, exactTime: Rational) => void
-  onStillPhotos?: (value: { tenantId: string; projectId: string; revisionId: string; clips: readonly string[] }) => void
+  onStillPhotos?: (value: { tenantId: string; projectId: string; revisionId: string; clips: readonly string[]; audioStreamCounts: Readonly<Record<string, number>> }) => void
   transportRef?: Ref<PreviewTransport>
   comparison?: ComparisonPreview
   suspended?: boolean
@@ -534,7 +552,11 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
       if (media && !captured) {
         const offset = Math.max(0, toSeconds(sourceTimeAt(clip, time)))
         const rate = toSeconds(clip.rate)
-        if (Math.abs(media.currentTime - offset) > (forceSeek || !session.playing ? 0.001 : 0.12)) {
+        const retimedForward = clip.direction === 'FORWARD' && rate !== 1
+        // Keep the silent visual follower close to the authoritative audio/timeline
+        // clock. Express the live tolerance in timeline seconds at any rate.
+        const tolerance = forceSeek || !session.playing ? 0.001 : retimedForward ? rate * 0.03 : 0.12
+        if (Math.abs(media.currentTime - offset) > tolerance && (!retimedForward || forceSeek || !media.seeking)) {
           media.currentTime = offset
         }
         if (session.playing && clip.direction === 'FORWARD' && media.paused && !media.seeking) {
@@ -766,7 +788,8 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
         const routedVideoClips = videoClips.filter(clip => audioRouteFor(projection, clip.trackId, clip.clipId) !== null)
         // Embedded video audio is opt-in through an explicit canonical AudioRoute.
         // No video-track-count heuristic silently adds or drops audio.
-        const audioClips = [...audioTracks.flatMap(track => track.clips), ...routedVideoClips]
+        const independentAudio = audioTracks.flatMap(track => track.clips)
+        const audioClips = [...independentAudio, ...routedVideoClips]
         const scopedSources = projection.clips.length ? await assetGateway.listSourcePins(tenant, validateProjectId(projectId), signal) : null
         if (signal.aborted) return
         if (scopedSources && !scopedSources.ok) throw new Error(scopedSources.message)
@@ -784,7 +807,7 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
         for (const clip of audioClips) {
           const streams = verifiedSources.get(clip.artifactId)?.streams.filter(stream => stream.kind === 'AUDIO')
           if (streams?.length !== 1 || clip.direction !== 'FORWARD'
-              || clip.rate.numerator !== clip.rate.denominator) {
+              || (independentAudio.includes(clip) && clip.rate.numerator !== clip.rate.denominator)) {
             throw new Error('Preview does not support the selected audio stream or mapping for ' + clip.clipId)
           }
         }
@@ -835,7 +858,14 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
             media.addEventListener('seeked', () => { if (!session.playing) draw(session) }, { signal })
             media.addEventListener('error', () => fail(session, new Error('A video source became unavailable.')), { signal })
             session.videos.set(clip.clipId, media)
-            ready = loadVideo(media, url, signal).then(() => signal.aborted ? null : media)
+            ready = loadVideo(media, url, signal).then(async () => {
+              if (clip.direction === 'FORWARD' && clip.rate.numerator !== clip.rate.denominator) {
+                // Do not spend the first active frames seeking from source zero.
+                // The first decoded picture and the scheduled sound share the trim in-point.
+                await cueRetimedPicture(media, toSeconds(clip.sourceStart), signal)
+              }
+              return signal.aborted ? null : media
+            })
             identicalPictures[key] = ready
           }
           const media = await ready
@@ -848,7 +878,10 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
         })
         await Promise.all(videosReady)
         if (signal.aborted) return
-        stillCallback.current?.({ tenantId: tenant, projectId, revisionId: revision, clips: Array.from(session.photos.keys()) })
+        stillCallback.current?.({ tenantId: tenant, projectId, revisionId: revision, clips: Array.from(session.photos.keys()),
+          audioStreamCounts: Object.fromEntries(videoClips.map(clip => [
+            clip.clipId, verifiedSources.get(clip.artifactId)?.streams.filter(stream => stream.kind === 'AUDIO').length ?? 0,
+          ])) })
         if (audioClips.length) {
           const context = sharedAudio ? sharedAudio() : new AudioContext({ sampleRate: 48_000 })
           session.audio = context
@@ -866,9 +899,6 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
           session.output = analyser
           const buffers = new Map<string, AudioBuffer>()
           for (const clip of audioClips) {
-            if (clip.direction !== 'FORWARD' || toSeconds(clip.rate) !== 1) {
-              throw new Error('Audio track preview requires forward playback at normal speed.')
-            }
             let buffer = buffers['get'](clip.artifactId)
             if (!buffer) {
               buffer = await context.decodeAudioData(await blobs['get'](clip.artifactId)!.arrayBuffer())
@@ -929,6 +959,8 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
         if (duration <= 0) continue
         const source = audio.createBufferSource()
         source.buffer = buffer
+        const speed = toSeconds(clip.rate)
+        source.playbackRate.value = speed
         const level = audio.createGain()
         level.gain.value = gain
         const authoredFade = audio.createGain()
@@ -949,7 +981,8 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
         left.connect(merger, 0, 0)
         right.connect(merger, 0, 1)
         merger.connect(session.mixer)
-        source.start(session.origin + start, toSeconds(clip.sourceStart) + start - clipStart, duration)
+        // Web Audio takes offset and duration in source-buffer seconds, not timeline seconds.
+        source.start(session.origin + start, toSeconds(clip.sourceStart) + (start - clipStart) * speed, duration * speed)
         session.scheduled.push(scheduled)
       }
     }

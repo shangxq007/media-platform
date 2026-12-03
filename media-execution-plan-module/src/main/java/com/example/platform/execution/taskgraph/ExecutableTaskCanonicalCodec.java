@@ -412,12 +412,15 @@ final class ExecutableTaskCanonicalCodec {
         if (window == null) {
             return optional("RenderSampleWindow", null);
         }
-        String canonical = new CanonicalWriter().tag("RenderSampleWindow")
+        var writer = new CanonicalWriter().tag("RenderSampleWindow")
                 .field("start", mediaTime(window.start()))
                 .field("end", mediaTime(window.end()))
-                .field("frameRate", frameRate(window.frameRate()))
-                .build();
-        return optional("RenderSampleWindow", canonical);
+                .field("frameRate", frameRate(window.frameRate()));
+        if (window.retimed()) {
+            writer.field("sourceRateNumerator", Long.toString(window.sourcePerTimeline().numerator()))
+                  .field("sourceRateDenominator", Long.toString(window.sourcePerTimeline().denominator()));
+        }
+        return optional("RenderSampleWindow", writer.build());
     }
 
     private static String coverage(RenderExecutionCoverage coverage) {

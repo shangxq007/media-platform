@@ -44,6 +44,7 @@ public enum MediaLoweringEnvelope {
         if (unit.temporalWindow() != null && !List.of("decode", "audio-decode", "frame-extract").contains(operation)) {
             return false;
         }
+        if (!tracks && unit.temporalWindow() != null && unit.temporalWindow().retimed()) return false;
         return switch (operation) {
             case "decode" -> decode(unit, "video.decode");
             case "audio-decode" -> tracks && decode(unit, "audio.decode");

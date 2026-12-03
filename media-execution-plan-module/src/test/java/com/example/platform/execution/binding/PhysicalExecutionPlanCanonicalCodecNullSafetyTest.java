@@ -227,6 +227,21 @@ class PhysicalExecutionPlanCanonicalCodecNullSafetyTest {
         assertThat(PhysicalExecutionPlanCanonicalCodec.encode(plan)).isEqualTo(encoded);
     }
 
+    @Test
+    void exactSourceRateSurvivesWireRoundTripAndChangesCanonicalBytes() {
+        var rational = new com.example.platform.timeline.semantics.clip.MediaClip.Rational(3, 2);
+        var retimed = new RenderSampleWindow(ZERO, TWO, FPS, rational);
+        var identity = new RenderSampleWindow(ZERO, TWO, FPS);
+        var inputs = List.of(sourceInput("input-a", "ln-a"));
+        var fast = plan(List.of(unit("decode", "ln-a", retimed, null, null,
+                inputs, List.of(outputDeclaration("ln-a")))), null);
+        var normal = plan(List.of(unit("decode", "ln-a", identity, null, null,
+                inputs, List.of(outputDeclaration("ln-a")))), null);
+        byte[] bytes = PhysicalExecutionPlanCanonicalCodec.encode(fast);
+        assertThat(bytes).isNotEqualTo(PhysicalExecutionPlanCanonicalCodec.encode(normal));
+        assertThat(PhysicalExecutionPlanCanonicalCodec.decode(bytes)).isEqualTo(fast);
+    }
+
     private static byte[] assertDoesNotThrowEncoding(PhysicalExecutionPlan plan) {
         assertThatCode(() -> PhysicalExecutionPlanCanonicalCodec.encode(plan)).doesNotThrowAnyException();
         return PhysicalExecutionPlanCanonicalCodec.encode(plan);

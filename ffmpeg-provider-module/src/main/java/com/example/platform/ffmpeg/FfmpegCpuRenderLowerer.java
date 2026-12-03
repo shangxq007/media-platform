@@ -324,6 +324,10 @@ public final class FfmpegCpuRenderLowerer implements PlanLowerer<FfmpegCpuRender
             throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
                     "only the decode operation carries an authored source sample window");
         }
+        if (window.retimed()) {
+            throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
+                    "This decoder does not support a retimed source window");
+        }
         if (window.isFreezePoint()) {
             throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
                     "bounded V1 decode does not serve zero-length freeze windows");

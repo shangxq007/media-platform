@@ -76,7 +76,7 @@ export type SubtitleDecorationCatalog = z.infer<typeof subtitleDecorationCatalog
 
 const planSchema = z.object({ batchDigest: z.string().regex(/^[0-9a-f]{64}$/),
   batchId: id.optional(), baseRevisionId: id.optional(), baseContentHash: id.optional(), finalCandidateHash: id.optional(), noOp: z.boolean().optional(),
-  resolvedSubtitleFont: resolvedFont.optional(),
+  resolvedSubtitleFont: resolvedFont.optional(), canonicalTimelineJson: z.string().optional(),
   steps: z.array(z.object({ index: z.number().int().nonnegative().optional(), definitionId: id.optional(),
     changes: z.array(z.object({ identity: z.string(), primary: z.boolean() })) })),
   outcomes: z.array(z.object({ index: z.number().int().nonnegative(), status: z.enum(['APPLIED', 'NO_OP']) })).optional() })

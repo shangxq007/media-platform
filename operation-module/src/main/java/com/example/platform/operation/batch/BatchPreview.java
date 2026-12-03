@@ -18,7 +18,9 @@ public record BatchPreview(
         List<BatchStepDescriptor> steps,
         List<BatchStepOutcome> outcomes,
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        ResolvedSubtitleFont resolvedSubtitleFont) {
+        ResolvedSubtitleFont resolvedSubtitleFont,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        String canonicalTimelineJson) {
 
     public record ResolvedSubtitleFont(String id, String label) {}
 
@@ -37,8 +39,12 @@ public record BatchPreview(
     }
 
     public static BatchPreview of(OperationBatchPlan<?> plan, ResolvedSubtitleFont font) {
+        return of(plan, font, null);
+    }
+
+    public static BatchPreview of(OperationBatchPlan<?> plan, ResolvedSubtitleFont font, String candidate) {
         return new BatchPreview(PLANNED, plan.batchId(), plan.batchDigest(),
                 plan.baseRevisionId(), plan.baseContentHash(), plan.finalCandidateHash(),
-                plan.noOp(), plan.steps(), plan.outcomes(), font);
+                plan.noOp(), plan.steps(), plan.outcomes(), font, candidate);
     }
 }

@@ -204,6 +204,39 @@ class BmfCpuTranscodeSeamsTest {
     }
 
     @Test
+    void retimed_decode_passes_only_bounded_rate_and_exact_window_to_the_pinned_program() {
+        var python = Path.of("/usr/bin/python3.9");
+        var adapter = new BmfCpuRuntimeAdapter(python);
+        var resolver = new BmfSandboxExecutionPolicyResolver(python, Path.of("/runtime"),
+                BmfSandboxWorkspace.under(Path.of("/workspace")), Duration.ofSeconds(1), 1024,
+                SandboxRuntimeCapabilities.unavailable("test"));
+        var context = runtimeContext(TASK_ID);
+        var speed = new com.example.platform.timeline.semantics.clip.MediaClip.Rational(3, 2);
+        var start = MediaTime.ofRational(17, 4);
+        var sourceDuration = MediaTime.ofRational(27, 8);
+        for (var operation : List.of(BmfOperation.DECODE, BmfOperation.AUDIO_DECODE)) {
+            boolean picture = operation == BmfOperation.DECODE;
+            var window = new BmfCpuTranscodePlan.SourceWindow(start, sourceDuration,
+                    picture ? Optional.of(com.example.platform.shared.time.FrameRate.of(24, 1)) : Optional.empty(), speed);
+            var plan = new BmfCpuTranscodePlan(TASK_ID, BmfCpuProvider.BINDING, operation,
+                    INPUT_ID, OUTPUT_ID, Optional.of(window));
+            var command = adapter.adapt(plan, context).commands().getFirst();
+            var invocation = (ProcessInvocationSpec) command.invocationSpec();
+            if (picture) assertThat(invocation.arguments()).endsWith("24/1", "17/4", "3/2");
+            else assertThat(invocation.arguments()).endsWith("3/2", "17/4", "9/4");
+            assertThat(resolver.resolve(command, List.of())).isInstanceOfSatisfying(SandboxResolution.Rejected.class,
+                    rejection -> assertThat(rejection.failure().message()).contains("input count"));
+            var modified = new java.util.ArrayList<>(invocation.arguments());
+            modified.set(picture ? 11 : 9, "5/1");
+            var outOfRange = new ExecutionCommand(TASK_ID, context.providerBindingPin(),
+                    context.platformExecutionAttemptId(), context.platformOwnershipGeneration(), 0,
+                    ProcessInvocationSpec.of(python.toString(), modified));
+            assertThat(resolver.resolve(outOfRange, List.of())).isInstanceOfSatisfying(SandboxResolution.Rejected.class,
+                    rejection -> assertThat(rejection.failure().message()).contains("bounded forward rate"));
+        }
+    }
+
+    @Test
     void sandbox_accepts_only_bounded_raster_arguments_and_intermediate_planes() {
         var python = Path.of("/usr/bin/python3.9");
         var resolver = new BmfSandboxExecutionPolicyResolver(python, Path.of("/runtime"),

@@ -51,6 +51,29 @@ class ExactTimeTest {
     }
 
     @Test
+    void forwardRetimeProjectsNonzeroTrimAndCroppedExtent() {
+        var existing = TestPlans.reverseTimelineClip();
+        var clip = new com.example.platform.timeline.canonical.TimelineClip(
+                existing.getClipId().value(), existing.getMediaAssetId(), existing.getMediaStreamId(),
+                existing.getArtifactId(), existing.getContentDigest(),
+                MediaTime.ofRational(1, 1), MediaTime.ofRational(5, 1),
+                MediaTime.ofRational(2, 1), MediaTime.ofRational(8, 1), "MEDIA_STREAM",
+                ConstantRateTemporalMapping.of(3, 2, PlaybackDirection.FORWARD));
+        var original = TestPlans.renderRequest();
+        var range = new RenderRequest(original.id(),
+                new RenderExtent(MediaTime.ofRational(5, 2), MediaTime.ofRational(19, 4), FrameRate.of(24, 1)),
+                original.outputs());
+        var result = new DefaultRenderPlanner().plan(new RenderPlanningInput(
+                TestPlans.verifiedAuthoredSnapshotWithClip(clip), range,
+                new SourceResolutionInput(Map.of(TestPlans.artifactId(), RenderSourceResolutionState.RESOLVED)),
+                TestPlans.fullCapabilityContext()));
+        var window = firstDecode(result).requiredSampleWindow().orElseThrow();
+        assertEquals(MediaTime.ofRational(17, 4), window.start());
+        assertEquals(MediaTime.ofRational(61, 8), window.end());
+        assertEquals(new MediaClip.Rational(3, 2), window.sourcePerTimeline());
+    }
+
+    @Test
     void reverseMappingYieldsSameWindow() {
         // ConstantRate REVERSE -> same exact window (direction only changes sample order)
         RenderPlanner planner = new DefaultRenderPlanner();

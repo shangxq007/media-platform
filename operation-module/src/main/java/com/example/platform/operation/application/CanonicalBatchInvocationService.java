@@ -80,11 +80,15 @@ public final class CanonicalBatchInvocationService implements BatchInvocationPor
         requirePreviewAccess(request, context);
         var resolved = resolveSubtitleFont(request, null);
         OperationBatchPlan<TimelineDocument> plan = planner.plan(resolved, domain);
+        String candidate = resolved.operations().stream().anyMatch(operation ->
+                operation.parameters() instanceof com.example.platform.operation.operation.OperationParameters.SetTemporalRateParameters)
+                ? com.example.platform.timeline.app.TimelineDocumentJsonSerializer.serialize(plan.finalCandidate())
+                : null;
         if (resolved.operations().getFirst().parameters() instanceof SubtitleCueParameters cue) {
             var font = SubtitleBlockLayout.profile(cue.motion().effectiveFontProfile());
-            return BatchPreview.of(plan, new BatchPreview.ResolvedSubtitleFont(font.id(), font.label()));
+            return BatchPreview.of(plan, new BatchPreview.ResolvedSubtitleFont(font.id(), font.label()), candidate);
         }
-        return BatchPreview.of(plan);
+        return BatchPreview.of(plan, null, candidate);
     }
 
     @Override

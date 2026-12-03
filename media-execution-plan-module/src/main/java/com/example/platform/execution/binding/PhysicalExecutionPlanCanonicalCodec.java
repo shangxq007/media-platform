@@ -792,14 +792,26 @@ public final class PhysicalExecutionPlanCanonicalCodec {
     }
 
     private static String window(RenderSampleWindow window) {
-        return time("RenderSampleWindow", window.start(), window.end(), window.frameRate());
+        if (!window.retimed()) {
+            return time("RenderSampleWindow", window.start(), window.end(), window.frameRate());
+        }
+        return new CanonicalWriter().tag("RenderSampleWindow")
+                .exactLong(window.start().ticks()).exactLong(window.start().timeScale())
+                .exactLong(window.end().ticks()).exactLong(window.end().timeScale())
+                .exactLong(exact(window.frameRate().numerator())).exactLong(window.frameRate().denominator())
+                .exactLong(window.sourcePerTimeline().numerator())
+                .exactLong(window.sourcePerTimeline().denominator()).build();
     }
 
     private static RenderSampleWindow window(FrameReader reader) {
         reader.requireTag("RenderSampleWindow");
         MediaTime start = time(reader);
         MediaTime end = time(reader);
-        return new RenderSampleWindow(start, end, frameRate(reader));
+        FrameRate rate = frameRate(reader);
+        return reader.hasRemaining()
+                ? new RenderSampleWindow(start, end, rate,
+                        new com.example.platform.timeline.semantics.clip.MediaClip.Rational(reader.exactLong(), reader.exactLong()))
+                : new RenderSampleWindow(start, end, rate);
     }
 
     private static String coverage(RenderExecutionCoverage coverage) {
