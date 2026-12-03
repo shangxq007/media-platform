@@ -700,7 +700,21 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             # Bound the native filters' private per-input caches as well as
             # scheduler edge queues. On unequal branches the early source must
             # wait for the filter's hunger signal rather than filling its cache.
-            graph = bmf.graph({'hungry_check': 1})
+            def scale_points(placement):
+                return ([p.split(';') for p in placement[18].split('~')[4].split('|')]
+                        if len(placement) == 19 else [])
+
+            def uses_scaled_viewport(points):
+                return any(int(p[1]) != 1000000 for p in points)
+
+            pictures = [p for p in placements if p[0] == 'V']
+            options = {'hungry_check': 1}
+            if any(';mask=' in p[16] for p in pictures) and not any(uses_scaled_viewport(scale_points(p)) for p in pictures):
+                # In a static masked range the native source clock can start after the
+                # output clock. Separate the source-mask filters from the overlay so
+                # each can request its first frame. The same bounded queues still apply.
+                options['optimize_graph'] = False
+            graph = bmf.graph(options)
 
             def decode_picture(path):
                 return graph.decode({'input_path': path, 'dec_params': {'threads': '2'}})['video']
@@ -1102,9 +1116,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             video_params = {'codec': 'libx264', 'pix_fmt': 'yuv420p', 'threads': 4}
             for path, placement in video_inputs:
                 start, end = placement[1], placement[2]
-                scales = ([p.split(';') for p in placement[18].split('~')[4].split('|')]
-                          if len(placement) == 19 else [])
-                animated_scale = any(int(p[1]) != 1000000 for p in scales)
+                scales = scale_points(placement)
+                animated_scale = uses_scaled_viewport(scales)
                 if animated_scale:
                     exact_start, exact_end, elapsed, _, _ = placement[18].split('~')
                     first_frame = math.ceil(Fraction(exact_start) * output_rate)
