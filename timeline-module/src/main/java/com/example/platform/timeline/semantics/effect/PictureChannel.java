@@ -19,10 +19,17 @@ public record PictureChannel(Property property, List<Key> keys) {
         SCALE_X("transform.scaleXMicros", 1, 10_000_000),
         SCALE_Y("transform.scaleYMicros", 1, 10_000_000),
         ROTATION("transform.rotationMicroDegrees", -3_600_000_000L, 3_600_000_000L),
-        OPACITY("opacity", 0, 1);
+        OPACITY("opacity", 0, 1),
+        MASK_CENTER_X("mask.v1.centerXMicros", -16_000_000, 16_000_000),
+        MASK_CENTER_Y("mask.v1.centerYMicros", -16_000_000, 16_000_000),
+        MASK_WIDTH("mask.v1.widthMicros", 1, 16_000_000),
+        MASK_HEIGHT("mask.v1.heightMicros", 1, 16_000_000),
+        MASK_ANGLE("mask.v1.angleMicroDegrees", -3_600_000_000L, 3_600_000_000L),
+        MASK_FEATHER("mask.v1.featherMicros", 0, 500_000);
         private final String path;
         private final long min, max;
         Property(String path, long min, long max) { this.path = path; this.min = min; this.max = max; }
+        public boolean isMask() { return path.startsWith("mask.v1."); }
         public String path() { return path; }
         public static Property fromPath(String path) {
             for (var p : values()) if (p.path.equals(path)) return p;

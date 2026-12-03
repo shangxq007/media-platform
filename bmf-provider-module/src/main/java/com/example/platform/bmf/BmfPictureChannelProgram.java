@@ -47,6 +47,19 @@ final class BmfPictureChannelProgram {
                 return keys[-1][1]
 
 
+            def read_channels(text):
+                curves = {}
+                for channel in filter(None, text.split('~')):
+                    name, samples = channel.split('=')
+                    keys = []
+                    for key in samples.split('|'):
+                        time, value, easing = key.split('@')
+                        mode, *points = easing.split(':')
+                        keys.append((Fraction(time), float(value), (mode, *(int(p) / 1e6 for p in points))))
+                    curves[name] = keys
+                return curves
+
+
             class PictureChannels(bmf.Module):
                 def __init__(self, node, options):
                     self.clock = Fraction(options['first_local'])
@@ -54,15 +67,7 @@ final class BmfPictureChannelProgram {
                     self.width, self.height = options['raster']
                     self.transform = options['base']
                     self.pivot = options['pivot']
-                    self.curves = {}
-                    for channel in options['curves'].split('~'):
-                        name, samples = channel.split('=')
-                        keys = []
-                        for key in samples.split('|'):
-                            time, value, easing = key.split('@')
-                            mode, *points = easing.split(':')
-                            keys.append((Fraction(time), float(value), (mode, *(int(p) / 1e6 for p in points))))
-                        self.curves[name] = keys
+                    self.curves = read_channels(options['curves'])
 
                 def draw(self, source):
                     import numpy as np
@@ -85,6 +90,12 @@ final class BmfPictureChannelProgram {
                     if mirror_y:
                         dh = -dh
                     height, width = source.shape[:2]
+                    if (angle == 0 and dw == width == self.width and dh == height == self.height
+                            and px == pivot_x * width and py == pivot_y * height):
+                        output = source.copy()
+                        if alpha != 1:
+                            output[:, :, 3] = np.rint(output[:, :, 3] * alpha)
+                        return output
                     output = np.zeros((self.height, self.width, 4), dtype=np.uint8)
                     x = np.arange(self.width, dtype=np.float64) + .5 - px
                     for start in range(0, self.height, 32):
@@ -122,12 +133,73 @@ final class BmfPictureChannelProgram {
                             break
                         source = packet.get(bmf.VideoFrame)
                         image = self.draw(source.frame().plane(0).numpy())
-                        frame = bmf.VideoFrame(hmp.Frame([hmp.from_numpy(image)], self.width, self.height, source.frame().pix_info()))
+                        frame = bmf.VideoFrame(hmp.Frame([hmp.from_numpy(image)], image.shape[1], image.shape[0], source.frame().pix_info()))
                         frame.copy_props(source)
                         result = bmf.Packet(frame)
                         result.timestamp = packet.timestamp
                         outgoing.put(result)
                         self.clock += self.interval
                     return bmf.ProcessResult.OK
+
+            class ShapeMask(PictureChannels):
+                def __init__(self, node, options):
+                    self.shape, *geometry, invert = options['shape']
+                    self.base = list(map(int, geometry))
+                    self.invert = invert == '1'
+                    self.curves = read_channels(options['curves'])
+                    self.clock = Fraction(options['first_local'])
+                    self.interval = 1 / Fraction(options['rate'])
+
+                def draw(self, source):
+                    import numpy as np
+                    keys = ('MASK_CENTER_X', 'MASK_CENTER_Y', 'MASK_WIDTH', 'MASK_HEIGHT', 'MASK_ANGLE', 'MASK_FEATHER')
+                    cx, cy, w, h, angle, feather = [
+                        channel_sample(self.curves[key], self.clock) if key in self.curves else value
+                        for key, value in zip(keys, self.base)]
+                    height, width = source.shape[:2]
+                    rx, ry = w * width / 2e6, h * height / 2e6
+                    theta = math.radians(angle / 1e6)
+                    c, s = math.cos(theta), math.sin(theta)
+                    if angle % 90e6 == 0:
+                        c, s = round(c), round(s)
+                    band = feather * min(width, height) / 1e6
+                    dx = np.arange(width) + .5 - cx * width / 1e6
+                    out = source.copy()
+                    for row in range(0, height, 64):
+                        end = min(row + 64, height)
+                        dy = (np.arange(row, end) + .5 - cy * height / 1e6)[:, None]
+                        u, v = c * dx + s * dy, c * dy - s * dx
+                        dist = (np.minimum(rx - np.abs(u), ry - np.abs(v)) if self.shape == 'RECTANGLE'
+                                else (1 - np.sqrt((u / rx)**2 + (v / ry)**2)) * min(rx, ry))
+                        coverage = np.clip(.5 + dist / band, 0, 1) if band else (dist > 0)
+                        if self.invert:
+                            coverage = 1. - coverage
+                        out[row:end, :, 3] = np.floor(source[row:end, :, 3] * coverage + .5)
+                    return out
+
+
+            class LayerBlend(PictureChannels):
+                def __init__(self, node, options):
+                    self.mode = options['mode']
+                    self.clock = self.interval = 0
+
+                def draw(self, pair):
+                    import numpy as np
+                    backdrop, source = np.split(pair, 2, axis=1)
+                    out = backdrop.copy()
+                    for row in range(0, len(out), 64):
+                        upper = source[row:row+64]
+                        if not upper[:, :, 3].any():
+                            continue
+                        b = backdrop[row:row+64].astype(np.float32) / 255
+                        s = upper.astype(np.float32) / 255
+                        a, d = s[:, :, 3:], b[:, :, 3:]
+                        bs, ss = b[:, :, :3], s[:, :, :3]
+                        color = bs * ss if self.mode == 'MULTIPLY' else 1 - (1 - bs) * (1 - ss)
+                        alpha = a + d * (1 - a)
+                        premul = a * (1 - d) * ss + a * d * color + (1 - a) * d * bs
+                        out[row:row+64, :, :3] = np.rint(255 * np.clip(premul / np.maximum(alpha, 1e-12), 0, 1))
+                        out[row:row+64, :, 3:] = np.rint(255 * alpha)
+                    return out
             """;
 }

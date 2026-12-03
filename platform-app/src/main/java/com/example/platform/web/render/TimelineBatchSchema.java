@@ -158,6 +158,17 @@ public final class TimelineBatchSchema {
 
     private static Map<String, Object> parameterType(String type) {
         return switch (type) {
+            case "source-shape-mask" -> {
+                var center = Map.of("type", "integer", "minimum", -16_000_000, "maximum", 16_000_000);
+                var size = Map.of("type", "integer", "minimum", 1, "maximum", 16_000_000);
+                var full = object(Map.of("shape", Map.of("type", "string", "enum", List.of("RECTANGLE", "ELLIPSE")),
+                        "centerXMicros", center, "centerYMicros", center, "widthMicros", size, "heightMicros", size,
+                        "angleMicroDegrees", Map.of("type", "integer", "minimum", -3_600_000_000L, "maximum", 3_600_000_000L),
+                        "featherMicros", Map.of("type", "integer", "minimum", 0, "maximum", 500_000), "inverted", Map.of("type", "boolean")),
+                        List.of("shape", "centerXMicros", "centerYMicros", "widthMicros", "heightMicros", "angleMicroDegrees", "featherMicros", "inverted"));
+                yield Map.of("oneOf", List.of(object(Map.of("shape", Map.of("type", "string", "enum", List.of("NONE"))),
+                        List.of("shape")), full));
+            }
             case "spatial-pivot" -> object(Map.of("xMicros", Map.of("type", "integer", "minimum", 0, "maximum", VideoTransform.UNIT),
                     "yMicros", Map.of("type", "integer", "minimum", 0, "maximum", VideoTransform.UNIT),
                     "mirrorX", Map.of("type", "boolean"), "mirrorY", Map.of("type", "boolean")),

@@ -1,5 +1,6 @@
 package com.example.platform.operation.application;
 
+import com.example.platform.timeline.semantics.effect.PictureLayer;
 import com.example.platform.timeline.semantics.effect.PictureAnimation;
 import com.example.platform.timeline.semantics.effect.PictureChannel;
 import com.example.platform.timeline.semantics.effect.IntervalEasing;
@@ -265,6 +266,17 @@ public final class TimelineBatchCommandMapper {
             case "timeline.clip.opacity.keyframes.set" -> opacityKeys(parameters);
             case "timeline.clip.transform.set" -> new OperationParameters.VideoTransformParameters(
                     VideoTransform.fromParameters(parameters));
+            case "timeline.clip.picture-layer.set" -> {
+                PictureLayer.Mask mask = null;
+                if (parameters.containsKey("mask")) {
+                    if (!(parameters.get("mask") instanceof Map<?,?> fields)) throw new IllegalArgumentException("Supply a source shape");
+                    if (!fields.equals(Map.of("shape", "NONE"))) mask = PictureLayer.Mask.read(fields);
+                }
+                var accept = parameters.getOrDefault("acceptMaskRemoval", false);
+                if (!(accept instanceof Boolean accepted)) throw new IllegalArgumentException("acceptMaskRemoval must be boolean");
+                yield new OperationParameters.PictureLayerParameters(parameters.containsKey("mask"), mask,
+                        parameters.containsKey("blend") ? PictureLayer.Blend.valueOf(String.valueOf(parameters.get("blend"))) : null, accepted);
+            }
             case "timeline.clip.mask.set" -> new OperationParameters.SourceMaskParameters(SourceEdgeMask.fromParameters(parameters));
             case "timeline.clip.effect.set" -> new OperationParameters.VideoEffectParameters(
                     new BasicVideoEffect(requiredDouble(parameters, "brightness"),

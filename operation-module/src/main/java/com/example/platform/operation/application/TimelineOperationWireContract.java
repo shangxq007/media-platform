@@ -110,6 +110,11 @@ public final class TimelineOperationWireContract {
                         "rotationMicroDegrees", "cropLeftMicros", "cropRightMicros", "cropTopMicros",
                         "cropBottomMicros", "opacityMicros");
             }
+            case "timeline.clip.picture-layer.set" -> {
+                fields.put("mask", new Field("source-shape-mask", false));
+                fields.put("blend", new Field("string", false, List.of("NORMAL", "MULTIPLY", "SCREEN")));
+                fields.put("acceptMaskRemoval", new Field("boolean", false));
+            }
             case "timeline.clip.mask.set" -> {
                 fields(fields, "string", "firstTime", "lastTime");
                 fields(fields, "integer", "firstEdgeMicros", "lastEdgeMicros");

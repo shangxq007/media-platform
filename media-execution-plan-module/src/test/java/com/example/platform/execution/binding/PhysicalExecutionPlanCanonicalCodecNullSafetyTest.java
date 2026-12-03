@@ -83,6 +83,29 @@ class PhysicalExecutionPlanCanonicalCodecNullSafetyTest {
     }
 
     @Test
+    void persistsStaticShapeAndItsOffGridChannelOnTheSameTimedInput() {
+        var layer = com.example.platform.timeline.semantics.effect.PictureLayer.parseSamples(
+                "SCREEN:ELLIPSE:500000:500000:600000:800000:0:50000:0");
+        var animation = com.example.platform.timeline.semantics.effect.PictureAnimation.parseSamples(
+                "MASK_FEATHER=7/90@45000.0@SMOOTHSTEP|17/9@150000.0@LINEAR");
+        var effect = com.example.platform.render.domain.renderplan.VideoEffectSpec.from(
+                com.example.platform.timeline.semantics.effect.BasicVideoEffect.IDENTITY,
+                java.util.Optional.empty(), java.util.Optional.of(animation), layer);
+        var dependency = RenderDependency.TimedTrackInput.video(ZERO, TWO, 1,
+                com.example.platform.timeline.semantics.effect.VideoTransform.IDENTITY, effect,
+                ZERO, TWO, java.util.Optional.empty());
+        var input = new InputBinding(new ExecutionInputId("visible"), "composite",
+                new ExecutionStepId("composite"), new RenderNodeId("render-composite"),
+                "clip", new ExecutionStepId("clip"), new RenderNodeId("render-clip"), dependency, null, null);
+        var plan = plan(List.of(unit("multitrack-composite", "composite", null, null, null, List.of(input),
+                List.of(outputDeclaration("composite")))), null);
+        var bytes = PhysicalExecutionPlanCanonicalCodec.encode(plan);
+        var restored = PhysicalExecutionPlanCanonicalCodec.decode(bytes);
+        assertThat(restored).isEqualTo(plan);
+        assertThat(PhysicalExecutionPlanCanonicalCodec.encode(restored)).isEqualTo(bytes);
+    }
+
+    @Test
     void clippedDissolveRetainsItsAuthoredTimeAndBothEndpointIdentities() {
         var start = MediaTime.ofMillis(2500);
         var end = MediaTime.ofMillis(3500);

@@ -1,5 +1,6 @@
 package com.example.platform.execution.binding;
 
+import com.example.platform.timeline.semantics.effect.PictureLayer;
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
 import com.example.platform.timeline.semantics.effect.VideoTransform;
 
@@ -593,6 +594,7 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                 writer.field("sourceBoxBlurRadius", Integer.toString(timed.effect().blurRadiusPixels()));
             }
             timed.effect().animation().ifPresent(a -> writer.field("pictureChannels", a.samples()));
+            if (!timed.effect().layer().equals(PictureLayer.NORMAL)) writer.field("pictureLayer", timed.effect().layer().samples());
             writer.field("authoredStart", timed.authoredStart().toString())
                     .field("authoredEnd", timed.authoredEnd().toString())
                     .optional(timed.dissolve().isPresent(), timed.dissolve().map(dissolve -> {
@@ -695,7 +697,8 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                 Double.parseDouble(reader.field("fadeIn")), Double.parseDouble(reader.field("fadeOut")),
                 reader.fieldBoolean("effectEnabled"), reader.optionalField("sourceMask").map(SourceEdgeMask::parseSamples),
                 reader.optionalField("sourceBoxBlurRadius").map(Integer::parseInt).orElse(0),
-                reader.optionalField("pictureChannels").map(com.example.platform.timeline.semantics.effect.PictureAnimation::parseSamples));
+                reader.optionalField("pictureChannels").map(com.example.platform.timeline.semantics.effect.PictureAnimation::parseSamples),
+                reader.optionalField("pictureLayer").map(PictureLayer::parseSamples).orElse(PictureLayer.NORMAL));
         var authoredStart = MediaTime.parse(reader.field("authoredStart"));
         var authoredEnd = MediaTime.parse(reader.field("authoredEnd"));
         var dissolve = dissolve(reader.optionalNested());

@@ -1,3 +1,4 @@
+import { type Layer } from './picture-layer'
 import { projectPictureChannels, type PictureChannels } from './picture-channels'
 import type { SpatialPivot } from './spatial-geometry'
 import { sourceMask, sourceMaskEffect, type SourceMask } from './source-mask'
@@ -200,7 +201,7 @@ function projectEffect(value: unknown): ProjectedVideoEffect {
   if (value == null) return IDENTITY_VIDEO_EFFECT
   const effects = entries(value, 'Timeline effects').filter(raw => {
     const key = object(raw, 'Timeline effect').effectKey
-    return key !== 'audio.fade_in' && key !== 'audio.fade_out' && key !== sourceMaskEffect
+    return key !== 'audio.fade_in' && key !== 'audio.fade_out' && key !== sourceMaskEffect && key !== 'video.picture-layer.v1'
   })
   if (!effects.length) return IDENTITY_VIDEO_EFFECT
   if (effects.length !== 1) throw new Error('Unsupported Timeline effect stack')
@@ -271,6 +272,7 @@ export interface ProjectedAudioFades {
 export interface ProjectedClip {
   readonly pictureChannels?: PictureChannels
   readonly opacityKeys?: OpacityKeys
+  readonly layer?: Layer
   readonly mask?: SourceMask
   readonly positionKeys?: readonly PositionKey[]
   readonly scaleKeys?: readonly ScaleKey[]
@@ -330,6 +332,10 @@ function projectClip(value: unknown, trackId: string): ProjectedClip {
   const end = exactTime(clip.endTime, 'clip end')
   const masks = entries(clip.effects ?? [], 'effects').map(raw => object(raw, 'effect')).filter(e => e.effectKey === sourceMaskEffect)
   if (masks.length > 1) throw new Error('Duplicate source mask.')
+  const layers = entries(clip.effects ?? [], 'effects').map(raw => object(raw, 'effect')).filter(e => e.effectKey === 'video.picture-layer.v1')
+  const layer = layers.length ? object(layers[0].parameters, 'picture layer') as unknown as Layer : undefined
+  if (layers.length > 1 || layer && (!['NORMAL','MULTIPLY','SCREEN'].includes(layer.blend)
+    || layers[0].id !== 'picture-layer-' + clip.clipId || layer.mask && !['ELLIPSE','RECTANGLE'].includes(layer.mask.shape))) throw new Error('Invalid picture layer.')
   const mask = masks.length ? sourceMask(object(masks[0].parameters, 'source mask parameters')) : undefined
   const sourceStart = exactTime(clip.trimStart, 'source start')
   const sourceEnd = exactTime(clip.trimEnd, 'source end')
@@ -355,7 +361,7 @@ function projectClip(value: unknown, trackId: string): ProjectedClip {
     mediaStreamId: text(clip.mediaStreamId, 'clip media stream'),
     rate: { numerator: BigInt(numerator), denominator: BigInt(denominator) },
     direction: mapping.direction === 'REVERSE' ? 'REVERSE' : 'FORWARD',
-    ...(freezePosition ? { freezePosition } : {}), mask, transform: projectTransform(clip.transform), effect: projectEffect(clip.effects),
+    ...(freezePosition ? { freezePosition } : {}), mask, layer, transform: projectTransform(clip.transform), effect: projectEffect(clip.effects),
   }
 }
 

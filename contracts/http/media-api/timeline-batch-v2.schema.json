@@ -2913,14 +2913,14 @@
                         "type" : "array"
                       },
                       "property" : {
-                        "enum" : [ "POSITION_X", "POSITION_Y", "ZOOM", "SCALE_X", "SCALE_Y", "ROTATION", "OPACITY" ],
+                        "enum" : [ "POSITION_X", "POSITION_Y", "ZOOM", "SCALE_X", "SCALE_Y", "ROTATION", "OPACITY", "MASK_CENTER_X", "MASK_CENTER_Y", "MASK_WIDTH", "MASK_HEIGHT", "MASK_ANGLE", "MASK_FEATHER" ],
                         "type" : "string"
                       }
                     },
                     "required" : [ "keys", "property" ],
                     "type" : "object"
                   },
-                  "maxItems" : 7,
+                  "maxItems" : 13,
                   "minItems" : 1,
                   "type" : "array"
                 }
@@ -3567,6 +3567,118 @@
             }
           },
           "required" : [ "definitionId", "parameters", "target" ],
+          "type" : "object"
+        }, {
+          "additionalProperties" : false,
+          "properties" : {
+            "definitionId" : {
+              "enum" : [ "timeline.clip.picture-layer.set" ],
+              "type" : "string"
+            },
+            "parameters" : {
+              "additionalProperties" : false,
+              "properties" : {
+                "acceptMaskRemoval" : {
+                  "type" : "boolean"
+                },
+                "blend" : {
+                  "enum" : [ "NORMAL", "MULTIPLY", "SCREEN" ],
+                  "type" : "string"
+                },
+                "mask" : {
+                  "oneOf" : [ {
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "shape" : {
+                        "enum" : [ "NONE" ],
+                        "type" : "string"
+                      }
+                    },
+                    "required" : [ "shape" ],
+                    "type" : "object"
+                  }, {
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "angleMicroDegrees" : {
+                        "maximum" : 3600000000,
+                        "minimum" : -3600000000,
+                        "type" : "integer"
+                      },
+                      "centerXMicros" : {
+                        "maximum" : 16000000,
+                        "minimum" : -16000000,
+                        "type" : "integer"
+                      },
+                      "centerYMicros" : {
+                        "maximum" : 16000000,
+                        "minimum" : -16000000,
+                        "type" : "integer"
+                      },
+                      "featherMicros" : {
+                        "maximum" : 500000,
+                        "minimum" : 0,
+                        "type" : "integer"
+                      },
+                      "heightMicros" : {
+                        "maximum" : 16000000,
+                        "minimum" : 1,
+                        "type" : "integer"
+                      },
+                      "inverted" : {
+                        "type" : "boolean"
+                      },
+                      "shape" : {
+                        "enum" : [ "RECTANGLE", "ELLIPSE" ],
+                        "type" : "string"
+                      },
+                      "widthMicros" : {
+                        "maximum" : 16000000,
+                        "minimum" : 1,
+                        "type" : "integer"
+                      }
+                    },
+                    "required" : [ "angleMicroDegrees", "centerXMicros", "centerYMicros", "featherMicros", "heightMicros", "inverted", "shape", "widthMicros" ],
+                    "type" : "object"
+                  } ]
+                }
+              },
+              "type" : "object"
+            },
+            "target" : {
+              "oneOf" : [ {
+                "additionalProperties" : false,
+                "properties" : {
+                  "clipId" : {
+                    "minLength" : 1,
+                    "type" : "string"
+                  }
+                },
+                "required" : [ "clipId" ],
+                "type" : "object"
+              }, {
+                "additionalProperties" : false,
+                "properties" : {
+                  "clipIds" : {
+                    "items" : {
+                      "minLength" : 1,
+                      "type" : "string"
+                    },
+                    "maxItems" : 1,
+                    "minItems" : 1,
+                    "type" : "array",
+                    "uniqueItems" : true
+                  }
+                },
+                "required" : [ "clipIds" ],
+                "type" : "object"
+              } ]
+            },
+            "version" : {
+              "enum" : [ "1.0" ],
+              "type" : "string"
+            }
+          },
+          "required" : [ "definitionId", "target" ],
           "type" : "object"
         }, {
           "additionalProperties" : false,

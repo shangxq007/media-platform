@@ -1,5 +1,6 @@
 package com.example.platform.bmf;
 
+import com.example.platform.timeline.semantics.effect.PictureLayer;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
 
@@ -372,6 +373,17 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             var top = new java.math.BigDecimal(parts[13]);
             var bottom = new java.math.BigDecimal(parts[14]);
             String[] fx = parts[16].split(";", -1);
+            if (fx[fx.length - 1].startsWith("layer=")) {
+                if (!parts[0].equals("V") || fx.length < 11 || (long)raster.width() * raster.height() > 2_073_600L) return false;
+                String[] fields = fx[fx.length - 1].substring(6).split("!", -1);
+                if (fields.length != 7 || !matchesClock(fields[1], parts[1]) || !matchesClock(fields[2], parts[2])
+                        || !matchesClock(fields[3], fx[7]) || !matchesClock(fields[4], fx[8])
+                        || !fields[5].matches("0|[1-9][0-9]{0,6}") || !fields[6].matches("0|[1-9][0-9]{0,6}")
+                        || Integer.parseInt(fields[5]) > 1_000_000 || Integer.parseInt(fields[6]) > 1_000_000) return false;
+                var layer = PictureLayer.parseSamples(fields[0]);
+                if (layer.equals(PictureLayer.NORMAL)) return false;
+                fx = java.util.Arrays.copyOf(fx, fx.length - 1);
+            }
             if (fx[fx.length - 1].startsWith("spatial=")) {
                 for (var edge : java.util.List.of(left, right, top, bottom)) {
                     if (edge.stripTrailingZeros().scale() > 6) return false;

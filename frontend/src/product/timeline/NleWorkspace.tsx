@@ -1,6 +1,7 @@
 import type { PictureDraft } from './picture-channels'
 import { SpatialTransformEdit, type SpatialDraft } from './SpatialTransformEdit'
 import { pushOffsetsAt } from './timeline-preview'
+import { PictureLayerEdit, type LayerDraft } from './PictureLayerEdit'
 import { SourceMaskEdit } from './SourceMaskEdit'
 import { useQuery } from '@tanstack/react-query'
 import { loadVideoTransitionCatalog } from '../../api/app/transition-catalog'
@@ -367,7 +368,7 @@ export function NleWorkspace({
   const [revealPreview, setRevealPreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "reveal" } | null>(null)
   const [holdPreview, setHoldPreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "hold" } | null>(null)
   const [ratePreview, setRatePreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "rate" } | null>(null)
-  type EditorCommand = 'spatial transform' | 'freeze frame' | 'constant rate' | 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
+  type EditorCommand = 'spatial transform' | 'freeze frame' | 'constant rate' | 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'picture layer' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
   const issuedCommand = useRef<EditorCommand | null>(null)
   const [commandOwner, setCommandOwner] = useState<EditorCommand | null>(null)
   const [selectionPending, setSelectionPending] = useState(false)
@@ -423,11 +424,12 @@ export function NleWorkspace({
   const [audioCrossfadePlan, setAudioCrossfadePlan] = useState<SemanticBatch | null>(null)
   const [dissolvePlan, setDissolvePlan] = useState<SemanticBatch | null>(null)
   const [transitions, setTransitions] = useState<readonly import('./timeline-projection').ProjectedTransition[]>([])
+  const [layerDraft,setLayerDraft] = useState<LayerDraft|null>(null)
   const [pictureDraft,setPictureDraft] = useState<PictureDraft | null>(null)
   const [keyframePlan, setKeyframePlan] = useState<SemanticBatch | null>(null)
   const [photoPlan, setPhotoPlan] = useState<SemanticBatch | null>(null)
   const [photoDraft, setPhotoDraft] = useState<FramingMotion | null>(null)
-  const [stillSources, setStillSources] = useState<{ tenantId: string; projectId: string; revisionId: string; clips: readonly string[]; audioStreamCounts: Readonly<Record<string, number>> } | null>(null)
+  const [stillSources, setStillSources] = useState<{ tenantId: string; projectId: string; revisionId: string; clips: readonly string[]; pictureSizes?: Readonly<Record<string, [number, number]>>; audioStreamCounts: Readonly<Record<string, number>> } | null>(null)
   const spatialHost = useRef<HTMLDivElement>(null)
   const [spatialDraft, setSpatialDraft] = useState<SpatialDraft | null>(null)
   const framingCanvas = useRef<PreviewTransport>(null)
@@ -537,7 +539,7 @@ export function NleWorkspace({
       || (issuedCommand.current === 'suggestion batch' && reason === 'SUGGESTION_BATCH_READBACK')
       || (issuedCommand.current === 'editorial template' && reason === 'EDITORIAL_TEMPLATE_READBACK')
       || (issuedCommand.current === 'trim-history' && reason === 'TRIM_HISTORY_READBACK')
-      || ((issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'photo placement' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover' || issuedCommand.current === 'shot rendition' || issuedCommand.current === 'portrait composition' || issuedCommand.current === 'source mask' || issuedCommand.current === 'animated reveal' || issuedCommand.current === 'constant rate' || issuedCommand.current === 'freeze frame' || issuedCommand.current === 'spatial transform') && reason === 'RANGE_READBACK')
+      || ((issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'photo placement' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover' || issuedCommand.current === 'shot rendition' || issuedCommand.current === 'portrait composition' || issuedCommand.current === 'picture layer' || issuedCommand.current === 'source mask' || issuedCommand.current === 'animated reveal' || issuedCommand.current === 'constant rate' || issuedCommand.current === 'freeze frame' || issuedCommand.current === 'spatial transform') && reason === 'RANGE_READBACK')
       || (issuedCommand.current === 'paste' && reason === 'PASTE_READBACK')
       || (issuedCommand.current === 'multi-move' && reason === 'MULTI_MOVE_READBACK')
     const authoritativeTransitionOwned = (issuedCommand.current !== null && !ownReadback) || applyInFlight.current
@@ -951,7 +953,7 @@ export function NleWorkspace({
         </Panel>
         <Panel title="Timeline media preview" className="ff-operation-panel">
           <p>Previewing version <strong>{editingBranch}</strong>{historyRevision ? ' (historical revision)' : ''}.</p>
-          <TimelineMediaPreview pictureDraft={pictureDraft} spatialHost={spatialHost} spatialDraft={spatialDraft} portraitPreview={holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={maskPlan} matchPlan={matchPlan} suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
+          <TimelineMediaPreview layerDraft={layerDraft} pictureDraft={pictureDraft} spatialHost={spatialHost} spatialDraft={spatialDraft} portraitPreview={holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={maskPlan} matchPlan={matchPlan} suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
         </Panel>
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
           {(videoCutSelection || historyRevision) && <CutSuggestionReview key={'suggestions:' + cutScope + ':' + (historyRevision ?? '')}
@@ -1157,7 +1159,16 @@ export function NleWorkspace({
                     disabled={disabled || !!picturePlan || !!photoDraft || !!keyframePlan} access={commandAccess('portrait composition')}
                     drawCandidate={setPortraitPreview} readback={() => loadHead('RANGE_READBACK')}
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'portrait composition')} />}
-                  {clip && editingHead && <SourceMaskEdit key={JSON.stringify([cutScope, editingHead.revisionId, clip.clipId])}
+                  {clip && editingHead && <PictureLayerEdit key={JSON.stringify(['layer',cutScope,editingHead.revisionId,clip.clipId])}
+                    clip={clip} canvas={spatialHost} cursor={keyframePlayhead} aspect={aspectRatio.numerator/aspectRatio.denominator}
+                    source={scopedMedia?.pictureSizes?.[clip.clipId]} show={setLayerDraft}
+                    push={savedProjection && pushOffsetsAt(savedProjection.timeline,keyframePlayhead,aspectRatio.numerator/aspectRatio.denominator,1)[clip.clipId] || undefined}
+                    inspect={()=>{framingCanvas.current?.pause()
+                      if (compare(keyframePlayhead,clip.start)<0 || compare(keyframePlayhead,clip.end)>=0) framingCanvas.current?.seek(clip.start)}}
+                    head={editingHead} tenant={project.tenantId} disabled={disabled || !!photoDraft || !!matchPlan || !!photoPlan || !!keyframePlan}
+                    access={commandAccess('picture layer')} readback={() => loadHead('RANGE_READBACK')} onPreview={setMaskPlan}
+                    onAccepted={(base,hash,receipt)=>trimHistory.recordEdit(base,hash,receipt,'picture layer')} />}
+                  {clip && !clip.layer?.mask && editingHead && <SourceMaskEdit key={JSON.stringify([cutScope, editingHead.revisionId, clip.clipId])}
                     clip={clip} head={editingHead} tenant={project.tenantId} disabled={disabled || !!photoDraft || !!matchPlan || !!photoPlan || !!keyframePlan}
                     access={commandAccess('source mask')} readback={() => loadHead('RANGE_READBACK')} onPreview={setMaskPlan}
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'source mask')} />}

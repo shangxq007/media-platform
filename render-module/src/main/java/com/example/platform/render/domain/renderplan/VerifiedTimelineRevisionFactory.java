@@ -1,5 +1,6 @@
 package com.example.platform.render.domain.renderplan;
 
+import com.example.platform.timeline.semantics.effect.PictureLayer;
 import com.example.platform.timeline.semantics.effect.PictureAnimation;
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
 
@@ -125,7 +126,8 @@ public final class VerifiedTimelineRevisionFactory {
             String id = clip.getClipId().value();
             var target = clip.getEffects().stream().filter(e -> BasicVideoEffect.EFFECT_KEY.equals(e.effectKey()))
                     .map(e -> e.id()).filter(Objects::nonNull).findFirst().orElse(null);
-            PictureAnimation.localProjection(document.getAutomations(), id, target, clip.getStartTime()).ifPresent(a -> {
+            PictureAnimation.localProjection(document.getAutomations(), id, target, clip.getStartTime(),
+                    PictureLayer.forEffects(clip.getEffects()).mask() != null).ifPresent(a -> {
                 a.requireFits(clip.getEndTime().subtract(clip.getStartTime()), clip.getTransform());
                 animation.put(id, a);
                 document.getAutomations().stream().filter(c -> PictureAnimation.belongs(c, id, target)).forEach(projected::add);
@@ -250,7 +252,7 @@ public final class VerifiedTimelineRevisionFactory {
                 mediaBinding,
                 clip.getTransform(),
                 effectOf(clip), clip.getEffects().stream().filter(e -> SourceEdgeMask.EFFECT_KEY.equals(e.effectKey()))
-                        .map(e -> SourceEdgeMask.fromParameters(e.parameters())).findFirst());
+                        .map(e -> SourceEdgeMask.fromParameters(e.parameters())).findFirst(), PictureLayer.forEffects(clip.getEffects()));
     }
 
     private static BasicVideoEffect effectOf(TimelineClip clip) {

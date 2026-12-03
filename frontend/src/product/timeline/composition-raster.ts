@@ -14,7 +14,7 @@ export function customCompositionAspect(width: string, height: string): Composit
 }
 
 interface Raster { readonly width: number; readonly height: number }
-function suggestRaster(aspect: CompositionAspectRatio, limits: RasterProfile): Raster | null {
+function suggestRaster(aspect: CompositionAspectRatio, limits: RasterProfile, preferredWidth = 320): Raster | null {
   const { numerator, denominator } = aspect
   // A reduced aspect has coprime axes. Both dimensions align iff the scale aligns.
   const a = limits.alignment
@@ -22,12 +22,14 @@ function suggestRaster(aspect: CompositionAspectRatio, limits: RasterProfile): R
   const max = Math.floor(Math.min(limits.maxWidth / numerator, limits.maxHeight / denominator,
     Math.sqrt(limits.maxPixels / numerator / denominator)) / a) * a
   if (min > max) return null
-  const preferred = Math.floor(320 / Math.max(numerator, denominator) / a) * a
+  const preferred = Math.floor(preferredWidth / Math.max(numerator, denominator) / a) * a
   const scale = Math.max(min, Math.min(max, preferred))
   return { width: numerator * scale, height: denominator * scale }
 }
 
-export function previewRaster(aspect: CompositionAspectRatio): Raster | null {
+export function previewRaster(aspect: CompositionAspectRatio, hd = false): Raster | null {
+  if (hd) return suggestRaster(aspect, { minWidth: 1, minHeight: 1, maxWidth: 1920, maxHeight: 1920,
+    maxPixels: 1920 * 1080, alignment: 1 }, 1920)
   return suggestRaster(aspect, { minWidth: 1, minHeight: 1, maxWidth: 1280, maxHeight: 1280,
     maxPixels: 1280 * 1280, alignment: 1 })
 }

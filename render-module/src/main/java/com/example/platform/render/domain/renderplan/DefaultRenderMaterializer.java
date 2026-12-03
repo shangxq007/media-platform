@@ -1,5 +1,6 @@
 package com.example.platform.render.domain.renderplan;
 
+import com.example.platform.timeline.semantics.effect.PictureLayer;
 import com.example.platform.timeline.canonicalmodel.CanonicalTransition;
 import com.example.platform.audio.domain.mix.AudioMix;
 import com.example.platform.audio.domain.mix.AudioMixInput;
@@ -100,7 +101,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
             var pin = clip.sourceBinding();
             var extended = new MediaStreamSourceBinding(pin.mediaAssetId(), pin.mediaStreamId(), pin.artifactId(), pin.contentDigest(), source);
             return new MediaClip(clip.clipId(), clip.trackId(), new MediaClip.TimeRange(clip.timelineRange().start(),
-                    clip.timelineRange().end().add(handle)), source, clip.temporalMapping(), extended, clip.transform(), clip.effect(), clip.mask());
+                    clip.timelineRange().end().add(handle)), source, clip.temporalMapping(), extended, clip.transform(), clip.effect(), clip.mask(), clip.layer());
         }).toList();
         // Keep video ordering independent of audio source-handle extensions.
         var handleLayers = new java.util.HashMap<String, Integer>();
@@ -164,7 +165,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                                 t.incomingClipId(), t.duration(), renderPictureDirection(t), renderWipeCurve(t))));
         var outgoingWipes = revision.transitions().stream().filter(CanonicalTransition::isPairedPictureTransition).collect(
                 java.util.stream.Collectors.toMap(t -> t.outgoingClipId(), java.util.function.Function.identity()));
-        boolean hasBasicEffects = clips.stream().anyMatch(clip -> clip.mask().isPresent() || clip.effect().enabled() && !clip.effect().identity());
+        boolean hasBasicEffects = clips.stream().anyMatch(clip -> !clip.layer().equals(PictureLayer.NORMAL) || clip.mask().isPresent() || clip.effect().enabled() && !clip.effect().identity());
         boolean hasTransform = clips.stream().anyMatch(clip -> !clip.transform().equals(
                 com.example.platform.timeline.semantics.effect.VideoTransform.IDENTITY));
         boolean animated = clips.stream().anyMatch(clip -> revision.animation(clip.clipId()).isPresent() || revision.opacity(clip.clipId()).isPresent() || revision.position(clip.clipId()).isPresent() || revision.scale(clip.clipId()).isPresent());
@@ -175,7 +176,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
             var end = minMediaTime(clip.timelineRange().end(), request.extent().end());
             if (start.isLessThan(end)) {
                 var duration = end.subtract(start);
-                if (revision.animation(clip.clipId()).isPresent() && (long)raster.width() * raster.height() > 2_073_600L) {
+                if ((!clip.layer().equals(PictureLayer.NORMAL) || revision.animation(clip.clipId()).isPresent()) && (long)raster.width() * raster.height() > 2_073_600L) {
                     diagnostics.add(RenderPlanningDiagnostic.diagnostic(RenderPlanningDiagnosticCode.PLANNING_UNSUPPORTED,
                             RenderDiagnosticSeverity.ERROR, "Picture animation supports up to 2073600 output pixels per frame"));
                     return new RenderMaterializationResult(nodes, edges, diagnostics);
@@ -532,7 +533,7 @@ public final class DefaultRenderMaterializer implements RenderMaterializer {
                                         RenderDependency.TimedTrackInput.video(start, end,
                                                 handleLayers.getOrDefault(clip.clipId(), revision.layer(clip.trackId())),
                                                 clip.transform(),
-                                                VideoEffectSpec.from(clip.effect(), clip.mask(), revision.animation(clip.clipId())),
+                                                VideoEffectSpec.from(clip.effect(), clip.mask(), revision.animation(clip.clipId()), clip.layer()),
                                                 clip.timelineRange().start(), clip.timelineRange().end(),
                                                 Optional.ofNullable(dissolvesByIncoming.get(clip.clipId())), revision.opacity(clip.clipId()).map(RenderDependency.OpacityRamp::new),
                                                 revision.position(clip.clipId()).map(RenderDependency.PositionRamp::new), revision.scale(clip.clipId()).map(RenderDependency.ScaleRamp::new),

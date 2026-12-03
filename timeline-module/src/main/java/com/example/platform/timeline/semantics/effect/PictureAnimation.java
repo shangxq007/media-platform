@@ -30,6 +30,8 @@ public record PictureAnimation(List<PictureChannel> channels) {
     }
 
     public static boolean belongs(CanonicalAutomationCurve c, String clipId, String opacityTarget) {
+        if (c.parameterPath().startsWith("mask.v1.")) return c.targetEntityId().equals(PictureLayer.owner(clipId))
+                && c.valueType().equals(PictureChannel.VALUE_TYPE);
         if (c.parameterPath().equals(Property.OPACITY.path())) return c.targetEntityId().equals(opacityTarget);
         return c.targetEntityId().equals(clipId) && (c.valueType().equals(PictureChannel.VALUE_TYPE)
                 || PositionKeys.isPosition(c) || ScaleKeys.isScale(c));
@@ -71,11 +73,16 @@ public record PictureAnimation(List<PictureChannel> channels) {
     /** Old documents retain their original physical projection and render fingerprints. */
     public static Optional<PictureAnimation> localProjection(List<CanonicalAutomationCurve> curves,
             String clipId, String opacityTarget, MediaTime start) {
+        return localProjection(curves, clipId, opacityTarget, start, false);
+    }
+
+    public static Optional<PictureAnimation> localProjection(List<CanonicalAutomationCurve> curves,
+            String clipId, String opacityTarget, MediaTime start, boolean sourceShape) {
         var bound = curves.stream().filter(c -> belongs(c, clipId, opacityTarget)).toList();
         // Clearing one axis of a historical pair leaves its sibling on the original absolute clock.
         boolean independent = bound.stream().anyMatch(c -> c.valueType().equals(PictureChannel.VALUE_TYPE))
                 || bound.stream().filter(PositionKeys::isPosition).count() == 1;
-        if (!independent) return Optional.empty();
+        if (!independent && (!sourceShape || bound.isEmpty())) return Optional.empty();
         return Optional.of(new PictureAnimation(bound.stream().map(c -> PictureChannel.read(c, start)).toList()));
     }
 

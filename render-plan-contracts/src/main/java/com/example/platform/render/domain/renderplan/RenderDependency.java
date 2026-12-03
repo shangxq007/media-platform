@@ -1,5 +1,6 @@
 package com.example.platform.render.domain.renderplan;
 
+import com.example.platform.timeline.semantics.effect.PictureLayer;
 import com.example.platform.timeline.semantics.effect.OpacityKeys;
 import com.example.platform.audio.domain.mix.AudioMixInput;
 import com.example.platform.shared.time.MediaTime;
@@ -521,6 +522,7 @@ public sealed interface RenderDependency permits
                     + ":" + effect.brightness() + ":" + effect.contrast() + ":" + effect.saturation()
                     + ":" + effect.grayscale() + ":" + effect.fadeInSeconds() + ":"
                     + effect.fadeOutSeconds() + ":" + effect.enabled()
+                    + (effect.layer().equals(PictureLayer.NORMAL) ? "" : ":picture-layer-v1:" + effect.layer().samples())
                     + effect.animation().map(a -> ":picture-channels-v1:" + a.samples()).orElse("")
                     + effect.mask().map(m -> ":source-mask:" + m.samples()).orElse("")
                     + ":" + authoredStart + ":" + authoredEnd

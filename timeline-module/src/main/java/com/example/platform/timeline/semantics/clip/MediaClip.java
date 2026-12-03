@@ -1,5 +1,6 @@
 package com.example.platform.timeline.semantics.clip;
 
+import com.example.platform.timeline.semantics.effect.PictureLayer;
 import java.util.Optional;
 
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
@@ -35,6 +36,7 @@ public final class MediaClip {
     private final VideoTransform transform;
     private final BasicVideoEffect effect;
     private final Optional<SourceEdgeMask> mask;
+    private final PictureLayer layer;
 
     public MediaClip(
             String clipId,
@@ -74,6 +76,13 @@ public final class MediaClip {
     public MediaClip(String clipId, String trackId, TimeRange timelineRange, TimeRange sourceRange,
                      TemporalMapping temporalMapping, MediaStreamSourceBinding sourceBinding, VideoTransform transform,
                      BasicVideoEffect effect, Optional<SourceEdgeMask> mask) {
+        this(clipId, trackId, timelineRange, sourceRange, temporalMapping, sourceBinding, transform, effect, mask, PictureLayer.NORMAL);
+    }
+
+    public MediaClip(String clipId, String trackId, TimeRange timelineRange, TimeRange sourceRange,
+                     TemporalMapping temporalMapping, MediaStreamSourceBinding sourceBinding, VideoTransform transform,
+                     BasicVideoEffect effect, Optional<SourceEdgeMask> mask, PictureLayer layer) {
+        this.layer = Objects.requireNonNull(layer);
         this.mask = Objects.requireNonNull(mask);
         this.clipId = Objects.requireNonNull(clipId, "clipId");
         this.trackId = Objects.requireNonNull(trackId, "trackId");
@@ -127,6 +136,7 @@ public final class MediaClip {
     public MediaStreamSourceBinding sourceBinding() { return sourceBinding; }
     public VideoTransform transform() { return transform; }
     public Optional<SourceEdgeMask> mask() { return mask; }
+    public PictureLayer layer() { return layer; }
     public BasicVideoEffect effect() { return effect; }
 
     /**

@@ -177,6 +177,9 @@ public record OperationDefinition(
         public static final OperationDefinition SET_VIDEO_TRANSFORM = new OperationDefinition(
                 OperationDefinitionId.of("timeline.clip.transform.set"), OperationDefinitionVersion.of(2, 0),
                 Lifecycle.ACTIVE, TargetKind.CLIP_SCOPE, 1, 1, OperationParameters.VideoTransformParameters.class);
+        public static final OperationDefinition SET_PICTURE_LAYER = new OperationDefinition(
+                OperationDefinitionId.of("timeline.clip.picture-layer.set"), OperationDefinitionVersion.of(1, 0),
+                Lifecycle.ACTIVE, TargetKind.CLIP_SCOPE, 1, 1, OperationParameters.PictureLayerParameters.class);
         public static final OperationDefinition SET_SOURCE_MASK = new OperationDefinition(
                 OperationDefinitionId.of("timeline.clip.mask.set"), OperationDefinitionVersion.of(1, 0),
                 Lifecycle.ACTIVE, TargetKind.CLIP_SCOPE, 1, 1, OperationParameters.SourceMaskParameters.class);
@@ -299,7 +302,7 @@ public record OperationDefinition(
                 java.util.stream.Stream.concat(V2.ALL.stream(),
                         java.util.stream.Stream.of(INITIALIZE_TIMELINE, IMPORT_TIMELINE, RESTORE_REVISION,
                                 SPLIT_CLIP, PASTE_CLIPS, SLIDE_CLIP, SLIP_CLIP, REPLACE_VOICEOVER, REPLACE_SHOT_RENDITION, ROLL_CUT, RIPPLE_INSERT, RIPPLE_DELETE, ADD_TRACK, RELOCATE_CLIP, SET_COMPOSITION_ASPECT, SET_OPACITY_KEYS, SET_POSITION_KEYS, SET_SCALE_KEYS, SET_PICTURE_CHANNELS, SET_GAIN_KEYS, SET_AUDIO_FADES, SET_SUBTITLE_CUE, REMOVE_SUBTITLE_CUE, SET_VIDEO_TRANSFORM,
-                                SET_SOURCE_MASK, SET_VIDEO_EFFECT, REMOVE_VIDEO_EFFECT, CREATE_CROSS_DISSOLVE,
+                                SET_SOURCE_MASK, SET_PICTURE_LAYER, SET_VIDEO_EFFECT, REMOVE_VIDEO_EFFECT, CREATE_CROSS_DISSOLVE,
                                 UPDATE_CROSS_DISSOLVE, DELETE_CROSS_DISSOLVE, CREATE_WIPE, UPDATE_WIPE, DELETE_WIPE,
                                 CREATE_HORIZONTAL_WIPE, UPDATE_HORIZONTAL_WIPE, DELETE_HORIZONTAL_WIPE,
                                 CREATE_VERTICAL_WIPE, UPDATE_VERTICAL_WIPE, DELETE_VERTICAL_WIPE,

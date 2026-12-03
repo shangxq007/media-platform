@@ -1,6 +1,10 @@
 package com.example.platform.render.domain.renderplan;
 
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
+import com.example.platform.timeline.semantics.effect.PictureLayer;
+import com.example.platform.timeline.semantics.effect.PictureChannel;
+import com.example.platform.timeline.semantics.effect.PictureAnimation;
+import com.example.platform.timeline.semantics.effect.IntervalEasing;
 
 import com.example.platform.timeline.canonicalmodel.HorizontalPushDirection;
 import com.example.platform.timeline.canonicalmodel.VerticalPushDirection;
@@ -43,6 +47,35 @@ import org.junit.jupiter.api.Test;
 class TransitionEffectOperationPlanningTest {
     private static final String REV = "rev-transition-effect";
     private static final TimelineContentDigester DIGESTER = new TimelineContentDigester();
+
+    @Test
+    void replacingOrClearingAKeyedShapeRequiresConsentAndPreservesOtherOwners() {
+        var base = timeline();
+        var mask = new PictureLayer.Mask(PictureLayer.Shape.ELLIPSE, -50, 500000, 650000, 800000, 195000000L, 15000, true);
+        var authored = plan(base, OperationDefinition.V3.SET_PICTURE_LAYER, "clip-a",
+                new OperationParameters.PictureLayerParameters(true, mask, PictureLayer.Blend.SCREEN, false)).candidateTimeline();
+        var key = new PictureChannel.Key(MediaTime.parse("7/90"), 85000, IntervalEasing.LINEAR);
+        var curves = new PictureAnimation(List.of(new PictureChannel(PictureChannel.Property.MASK_FEATHER,List.of(key)),
+                new PictureChannel(PictureChannel.Property.POSITION_X,List.of(key))));
+        var keyed = plan(authored, OperationDefinition.V3.SET_PICTURE_CHANNELS, "clip-a",
+                new OperationParameters.PictureChannelsParameters(curves)).candidateTimeline();
+        assertThat(validate(keyed)).isEmpty();
+        var blended = plan(keyed, OperationDefinition.V3.SET_PICTURE_LAYER, "clip-a",
+                new OperationParameters.PictureLayerParameters(false, null, PictureLayer.Blend.MULTIPLY, false)).candidateTimeline();
+        assertThat(blended.getAutomations()).isEqualTo(keyed.getAutomations());
+        var saved = PictureLayer.forEffects(blended.getTracks().getFirst().clips().getFirst().getEffects());
+        assertThat(PictureLayer.parseSamples(saved.samples())).isEqualTo(new PictureLayer(mask, PictureLayer.Blend.MULTIPLY));
+        assertThatThrownBy(() -> plan(blended,OperationDefinition.V3.SET_PICTURE_LAYER,"clip-a",
+                new OperationParameters.PictureLayerParameters(true, null, null, false))).isInstanceOf(PlanException.class);
+        var cleared = plan(blended,OperationDefinition.V3.SET_PICTURE_LAYER,"clip-a",
+                new OperationParameters.PictureLayerParameters(true, null, null, true)).candidateTimeline();
+        assertThat(cleared.getAutomations()).containsExactly(keyed.getAutomations().stream()
+                .filter(c -> c.parameterPath().equals(PictureChannel.Property.POSITION_X.path())).findFirst().orElseThrow());
+        assertThat(cleared.getTracks().get(1)).isEqualTo(base.getTracks().get(1));
+        assertThat(validate(cleared)).isEmpty();
+        assertThatThrownBy(() -> plan(cleared, OperationDefinition.V3.SET_PICTURE_CHANNELS, "clip-a",
+                new OperationParameters.PictureChannelsParameters(curves))).isInstanceOf(PlanException.class);
+    }
 
     @Test
     void replacingOneMaskEdgePreservesTheOtherEffectsAndBindsBothKeys() {

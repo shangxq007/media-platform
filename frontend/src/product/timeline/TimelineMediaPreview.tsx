@@ -1,6 +1,8 @@
+import type { LayerDraft } from './PictureLayerEdit'
 import { poseAtLocal, type PictureDraft } from './picture-channels'
 import { drawSpatialPicture } from './spatial-geometry'
 import type { SpatialDraft } from './SpatialTransformEdit'
+import { applyLayer, applyShape, maskAt, normalLayer, type Layer } from './picture-layer'
 import { sourceMask, retainedSourceColumns, sourceFeatherColumns } from './source-mask'
 import { decorationVisible, savedSubtitleFont, selectedTextAlpha, subtitleAnimationActive, subtitlePose, type SubtitleCue } from './subtitle-cues'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
@@ -196,7 +198,7 @@ export interface ComparisonPreview {
   onEnd(): void
 }
 
-export function TimelineMediaPreview({ pictureDraft, spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
+export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
   revisionId: string | undefined
   portraitPreview?: { revisionId: string; canonicalTimelineJson: string; kind?: "reveal" | "rate" | "hold" } | null
   tenantId: string | null
@@ -210,13 +212,14 @@ export function TimelineMediaPreview({ pictureDraft, spatialHost, spatialDraft, 
   opacityPreview?: { revisionId: string; clipId: string; keys: import('./timeline-projection').OpacityKeys } | null
   positionPreview?: { revisionId: string; clipId: string; keys: readonly import('./timeline-projection').PositionKey[] } | null
   spatialHost?: React.RefObject<HTMLDivElement | null>
+  layerDraft?: LayerDraft | null
   pictureDraft?: PictureDraft | null
   spatialDraft?: SpatialDraft | null
   scalePreview?: { revisionId: string; clipId: string; keys: readonly import('./timeline-projection').ScaleKey[] } | null
   gainPreview?: { revisionId: string; clipId: string; keys: readonly ScaleKey[] } | null
   fadePreview?: ({ revisionId: string; clipId: string } & Partial<ProjectedAudioFades>) | null
   onTime?: (time: number, exactTime: Rational) => void
-  onStillPhotos?: (value: { tenantId: string; projectId: string; revisionId: string; clips: readonly string[]; audioStreamCounts: Readonly<Record<string, number>> }) => void
+  onStillPhotos?: (value: { tenantId: string; projectId: string; revisionId: string; clips: readonly string[]; pictureSizes?: Readonly<Record<string, [number, number]>>; audioStreamCounts: Readonly<Record<string, number>> }) => void
   transportRef?: Ref<PreviewTransport>
   comparison?: ComparisonPreview
   suspended?: boolean
@@ -236,13 +239,15 @@ export function TimelineMediaPreview({ pictureDraft, spatialHost, spatialDraft, 
   transient.current = opacityPreview
   const positionDraft = useRef(positionPreview)
   positionDraft.current = positionPreview
+  const pendingLayer = useRef(layerDraft)
+  pendingLayer.current = layerDraft
   const motionDraft = useRef(pictureDraft)
   motionDraft.current = pictureDraft
   const spatial = useRef(spatialDraft)
   spatial.current = spatialDraft
   const scaleDraft = useRef(scalePreview)
   scaleDraft.current = scalePreview
-  useEffect(() => { if (current.current?.projection) draw(current.current) }, [matchPlan, maskPlan, opacityPreview, dissolvePlan, positionPreview, scalePreview, spatialDraft, pictureDraft])
+  useEffect(() => { if (current.current?.projection) draw(current.current) }, [matchPlan, maskPlan, opacityPreview, dissolvePlan, positionPreview, scalePreview, spatialDraft, pictureDraft, layerDraft])
   useEffect(() => { if (current.current?.playing) pause() }, [matchPlan])
   const gainDraft = useRef(gainPreview)
   gainDraft.current = gainPreview
@@ -427,6 +432,7 @@ export function TimelineMediaPreview({ pictureDraft, spatialHost, spatialDraft, 
   const [exactSeek, setExactSeek] = useState('')
   const exactTarget = exactSeek.length <= 64 ? parseRational(exactSeek) ?? decimalCursor(exactSeek) : null
   const [message, setMessage] = useState('')
+  const [hdPreview, setHdPreview] = useState(false)
   const [retry, setRetry] = useState(0)
 
   function publishTime(seconds: number, exactTime: Rational = ZERO) {
@@ -498,7 +504,7 @@ export function TimelineMediaPreview({ pictureDraft, spatialHost, spatialDraft, 
   function draw(session: PreviewSession, forceSeek = false) {
     const target = canvas.current
     if (!target) return
-    const raster = previewRaster(session.projection?.compositionAspectRatio ?? DEFAULT_COMPOSITION_ASPECT)
+    const raster = previewRaster(session.projection?.compositionAspectRatio ?? DEFAULT_COMPOSITION_ASPECT, hdPreview)
     if (!raster) return
     const { width, height } = raster
     if (target.width !== width || target.height !== height) {
@@ -576,8 +582,13 @@ export function TimelineMediaPreview({ pictureDraft, spatialHost, spatialDraft, 
     for (const media of new Set(session.videos.values())) {
       if (!activeMedia.has(media) && !media.paused) media.pause()
     }
+    const layerPlan = reviewedMask.current
+    const layerStep = layerPlan?.baseRevisionId === session.revisionId ? layerPlan?.operations[0] : undefined
+    const reviewedLayer = layerStep?.definitionId === 'timeline.clip.picture-layer.set' ? layerStep : null
+    const layered = !!pendingLayer.current || !!reviewedLayer || clips.some(c => c.layer)
     context.fillStyle = '#000'
-    context.fillRect(0, 0, target.width, target.height)
+    if (layered) context.clearRect(0, 0, target.width, target.height)
+    else context.fillRect(0, 0, target.width, target.height)
     const sampled = new Set<HTMLCanvasElement>()
     for (const clip of clips) {
       const media = session.videos['get'](clip.clipId)
@@ -640,7 +651,11 @@ export function TimelineMediaPreview({ pictureDraft, spatialHost, spatialDraft, 
       const scale = channels ? 1 : scaleAt(zoom && zoom.revisionId === revisionId && zoom.clipId === clip.clipId ? zoom.keys : clip.scaleKeys, time)
       const maskBatch = reviewedMask.current
       const step = maskBatch?.baseRevisionId === session.revisionId ? maskBatch?.operations[0] : undefined
-      const mask = step?.definitionId === 'timeline.clip.mask.set' && 'clipId' in step.target && step.target.clipId === clip.clipId
+      const editLayer = reviewedLayer && 'clipId' in reviewedLayer.target && reviewedLayer.target.clipId === clip.clipId
+        ? reviewedLayer.parameters : pendingLayer.current?.revision === session.revisionId && pendingLayer.current?.clipId === clip.clipId
+          ? pendingLayer.current.edit : undefined
+      const layer: Layer = editLayer ? applyLayer(clip.layer ?? normalLayer, editLayer) : clip.layer ?? normalLayer
+      const mask = editLayer?.mask ? undefined : step?.definitionId === 'timeline.clip.mask.set' && 'clipId' in step.target && step.target.clipId === clip.clipId
         ? sourceMask(step.parameters) : clip.mask
       const adjustColor = effect && (effect.brightness !== 0 || effect.contrast !== 1
         || effect.saturation !== 1 || effect.grayscale)
@@ -659,7 +674,7 @@ export function TimelineMediaPreview({ pictureDraft, spatialHost, spatialDraft, 
       }
       let sample: CanvasImageSource = photo ?? shared ?? media!
       const blur = effect?.blurRadiusPixels ?? 0
-      if (mask || adjustColor || blur) {
+      if (mask || layer.mask || adjustColor || blur) {
         const surface = session.sourceSurface ??= document.createElement('canvas')
         if (surface.width !== sourceWidth || surface.height !== sourceHeight) {
           surface.width = sourceWidth
@@ -671,10 +686,12 @@ export function TimelineMediaPreview({ pictureDraft, spatialHost, spatialDraft, 
         sourceContext.drawImage(sample, 0, 0)
         const clipTime = subtract(time, clip.start)
         const feather = mask && sourceFeatherColumns(mask, clipTime, sourceWidth)
-        if (adjustColor || blur || feather) {
+        if (adjustColor || blur || feather || layer.mask) {
           const frame = sourceContext.getImageData(0, 0, sourceWidth, sourceHeight)
           if (adjustColor) applyBasicVideoColor(frame.data, effect)
           if (blur) applySourceBoxBlur(frame.data, sourceWidth, sourceHeight, blur)
+          if (layer.mask) applyShape(frame.data, sourceWidth, sourceHeight, maskAt(layer.mask,
+            editLayer?.mask && editLayer.mask.shape !== clip.layer?.mask?.shape ? {} : channels ?? {}, clipTime))
           if (feather) {
             for (let offset = 3; offset < frame.data.length;) {
               for (const coverage of feather) {
@@ -709,6 +726,7 @@ export function TimelineMediaPreview({ pictureDraft, spatialHost, spatialDraft, 
         opacity = left === right ? right.value : left.value + (right.value - left.value)
           * toSeconds(subtract(time, left.time)) / toSeconds(subtract(right.time, left.time))
       }
+      if (layer.blend !== 'NORMAL') context.globalCompositeOperation = layer.blend === 'SCREEN' ? 'screen' : 'multiply'
       context.globalAlpha = opacity * fadeIn * fadeOut * transitionAlpha
       const preview = positionDraft.current
       const positions = preview && preview.revisionId === revisionId && preview.clipId === clip.clipId ? preview.keys : draft?.positions ?? clip.positionKeys
@@ -716,6 +734,13 @@ export function TimelineMediaPreview({ pictureDraft, spatialHost, spatialDraft, 
       const pushOffset = pushOffsets?.[clip.clipId]
       drawSpatialPicture(context, sample, sourceWidth, sourceHeight, { ...t, positionX, positionY },
         target.width, target.height, scale, pushOffset)
+      context.restore()
+    }
+    if (layered) {
+      context.save()
+      context.globalCompositeOperation = 'destination-over'
+      context.fillStyle = '#000'
+      context.fillRect(0, 0, target.width, target.height)
       context.restore()
     }
     const cuePlan = currentSubtitlePlan.current
@@ -800,7 +825,7 @@ export function TimelineMediaPreview({ pictureDraft, spatialHost, spatialDraft, 
         const sourceJson = draftSnapshot ?? (await FormalRenderAPI.snapshot(projectId, revision, signal)).canonicalTimelineJson
         if (signal.aborted) return
         const projection = projectSnapshotJson(sourceJson)
-        const raster = previewRaster(projection.compositionAspectRatio)
+        const raster = previewRaster(projection.compositionAspectRatio, hdPreview)
         if (!raster) {
           throw new Error('No supported preview raster exactly matches the authored composition aspect ratio.')
         }
@@ -927,7 +952,10 @@ export function TimelineMediaPreview({ pictureDraft, spatialHost, spatialDraft, 
         if (signal.aborted) return
         stillCallback.current?.({ tenantId: tenant, projectId, revisionId: revision,
           clips: videoClips.filter(clip => !clip.freezePosition && session.photos.has(clip.clipId)).map(clip => clip.clipId),
-          audioStreamCounts })
+          pictureSizes: Object.fromEntries(videoClips.map(c => {
+            const still = session.photos.get(c.clipId), video = session.videos.get(c.clipId)
+            return [c.clipId, [still?.width ?? video?.videoWidth ?? 0, still?.height ?? video?.videoHeight ?? 0]]
+          })), audioStreamCounts })
         if (audioClips.length) {
           const context = sharedAudio ? sharedAudio() : new AudioContext({ sampleRate: 48_000 })
           session.audio = context
@@ -992,7 +1020,7 @@ export function TimelineMediaPreview({ pictureDraft, spatialHost, spatialDraft, 
       else if (session.audio) void session.audio.close()
       current.current = null
     }
-  }, [projectId, retry, revisionId, tenantId, draftSnapshot])
+  }, [projectId, retry, revisionId, tenantId, draftSnapshot, hdPreview])
 
   function start(session: PreviewSession) {
     const now = clock(session)
@@ -1147,6 +1175,8 @@ export function TimelineMediaPreview({ pictureDraft, spatialHost, spatialDraft, 
     {audition !== 'idle' && <p role="status">{audition === 'loading' ? 'Loading replacement audio…'
       : audition === 'ready' ? 'Auditioning replacement voiceover. Saved revision is unchanged.'
         : 'Replacement audio cannot be auditioned. The preview is playing saved media.'}</p>}
+    {!comparison && <label>Preview detail <select aria-label="Preview detail" value={hdPreview ? 'hd' : 'standard'} onChange={e=>setHdPreview(e.target.value === 'hd')}>
+      <option value="standard">Standard</option><option value="hd">Up to 1080p</option></select></label>}
     <div ref={spatialHost} style={{ position: 'relative', width: '100%', maxWidth: 480 }}>
     <canvas ref={canvas} width={320} height={240} hidden={status === 'FAILED'} aria-label="Timeline preview canvas"
       style={{ display: status === 'FAILED' ? 'none' : 'block', width: '100%', maxWidth: 480, background: '#000', borderRadius: 4 }} />

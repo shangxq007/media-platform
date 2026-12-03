@@ -1,5 +1,6 @@
 package com.example.platform.operation.plan;
 
+import com.example.platform.timeline.semantics.effect.PictureLayer;
 import com.example.platform.timeline.semantics.effect.PictureAnimation;
 import com.example.platform.timeline.semantics.effect.PictureChannel;
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
@@ -99,6 +100,7 @@ public final class OperationPlanner {
             case "timeline.subtitle.cue.set", "timeline.subtitle.cue.remove" -> SubtitleCuePlanner.plan(instance, base, changes);
             case "timeline.clip.audio-fades.set" -> planAudioFades(instance, base, changes);
             case "timeline.clip.gain.keyframes.set" -> planGain(instance, base, changes);
+            case "timeline.clip.picture-layer.set" -> planPictureLayer(instance, base, changes);
             case "timeline.clip.picture-channels.set" -> planPictureChannels(instance, base, changes);
             case "timeline.clip.scale.keyframes.set" -> planScale(instance, base, changes);
             case "timeline.clip.position.keyframes.set" -> planPosition(instance, base, changes);
@@ -536,7 +538,8 @@ public final class OperationPlanner {
         var result = new ArrayList<TimelineClipEffect>();
         for (TimelineClipEffect effect : source.getEffects()) {
             String id = effect.id();
-            if (id != null && !id.isBlank()) {
+            if (PictureLayer.EFFECT_KEY.equals(effect.effectKey())) id = PictureLayer.owner(newId.value());
+            else if (id != null && !id.isBlank()) {
                 String key = "timeline-paste-effect-v1/" + newId.value() + "/" + result.size();
                 id = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
             }
@@ -1392,7 +1395,9 @@ public final class OperationPlanner {
             var patch = ((OperationParameters.PictureChannelsParameters)instance.parameters()).changes();
             for (var channel : patch.channels()) {
                 boolean opacity = channel.property() == PictureChannel.Property.OPACITY;
-                var target = opacity ? opacityId : id.value();
+                if (channel.property().isMask() && PictureLayer.forEffects(clip.getEffects()).mask() == null)
+                    throw new IllegalArgumentException("Set a source shape before editing its channels");
+                var target = channel.property().isMask() ? PictureLayer.owner(id.value()) : opacity ? opacityId : id.value();
                 var existing = curves.stream().filter(c -> c.targetEntityId().equals(target)
                         && c.parameterPath().equals(channel.property().path())).toList();
                 if (existing.size() > 1) throw new IllegalArgumentException("Ambiguous " + channel.property() + " binding");
@@ -1564,6 +1569,43 @@ public final class OperationPlanner {
         return replaceClip(base, scope.get(0), updated);
     }
 
+    private TimelineDocument planPictureLayer(OperationInstance instance, TimelineDocument base, List<PlannedChange> changes) {
+        var id = scopeOf(instance).getFirst();
+        var clip = clipOf(base, id);
+        if (!"MEDIA_STREAM".equals(clip.getSourceKind()) || base.getTracks().stream().noneMatch(track ->
+                track.type() == com.example.platform.timeline.canonical.TrackType.VIDEO && track.clips().contains(clip)))
+            throw new PlanException(PlanErrorCode.INVALID_PLAN, "Select a video or photograph placement");
+        var edit = (OperationParameters.PictureLayerParameters) instance.parameters();
+        var before = PictureLayer.forEffects(clip.getEffects());
+        var after = new PictureLayer(edit.editMask() ? edit.mask() : before.mask(), edit.blend() == null ? before.blend() : edit.blend());
+        boolean edge = clip.getEffects().stream().anyMatch(e -> SourceEdgeMask.EFFECT_KEY.equals(e.effectKey()));
+        boolean remove = edit.editMask() && (edge || before.mask() != null
+                && (after.mask() == null || before.mask().shape() != after.mask().shape()));
+        if (remove && !edit.acceptMaskRemoval()) throw new PlanException(PlanErrorCode.INVALID_PLAN,
+                "Review and accept removal of the existing mask and its shape keys");
+        if (!remove && before.equals(after)) return base;
+        var effects = new ArrayList<>(clip.getEffects());
+        var previous = effects.stream().filter(e -> PictureLayer.EFFECT_KEY.equals(e.effectKey())).findFirst();
+        var owner = PictureLayer.owner(id.value());
+        if (after.equals(PictureLayer.NORMAL)) previous.ifPresent(effects::remove);
+        else {
+            var effect = new TimelineClipEffect(owner, PictureLayer.EFFECT_KEY, after.parameters());
+            if (previous.isPresent()) effects.set(effects.indexOf(previous.get()), effect);
+            else effects.add(effect);
+        }
+        if (remove && edge) effects.removeIf(e -> SourceEdgeMask.EFFECT_KEY.equals(e.effectKey()));
+        var updated = new TimelineClip(id.value(), clip.getMediaAssetId(), clip.getMediaStreamId(), clip.getArtifactId(),
+                clip.getContentDigest(), clip.getStartTime(), clip.getEndTime(), clip.getTrimStart(), clip.getTrimEnd(),
+                clip.getSourceKind(), clip.getTemporalMapping(), effects, clip.getTransform());
+        changes.add(new PlannedChange.ClipReplaced(id, updated));
+        var doc = replaceClip(base, id, updated);
+        if (!remove) return doc;
+        var kept = doc.getAutomations().stream().filter(c ->
+                !(owner.equals(c.targetEntityId()) && c.parameterPath().startsWith("mask.v1."))).toList();
+        return new TimelineDocument(doc.getSchemaVersion(), doc.getTracks(), doc.getMetadata(), doc.getAudioMix(),
+                doc.getSemanticRelationships(), doc.getTextElements(), doc.getTransitions(), kept);
+    }
+
     private TimelineDocument planVideoEffectSet(OperationInstance inst, TimelineDocument base,
             List<PlannedChange> changes) {
         List<TimelineClipId> scope = scopeOf(inst);
@@ -1572,6 +1614,8 @@ public final class OperationPlanner {
         }
         TimelineClip clip = clipOf(base, scope.get(0));
         var id = clip.getClipId().value();
+        if (inst.parameters() instanceof OperationParameters.SourceMaskParameters && PictureLayer.forEffects(clip.getEffects()).mask() != null)
+            throw new PlanException(PlanErrorCode.INVALID_PLAN, "Review and clear the current shape before selecting a straight edge");
         var replacement = switch (inst.parameters()) {
             case OperationParameters.VideoEffectParameters p -> new TimelineClipEffect("video-basic-" + id,
                     BasicVideoEffect.EFFECT_KEY, p.effect().toParameters());

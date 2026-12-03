@@ -135,6 +135,9 @@ public final class ParameterDigest {
         if (p instanceof OperationParameters.FreezeParameters f) {
             return "freeze(" + f.sourcePosition() + ")";
         }
+        if (p instanceof OperationParameters.PictureLayerParameters layer)
+            return "picture-layer(" + (!layer.editMask() ? "keep" : layer.mask() == null ? "clear" : layer.mask().samples())
+                    + "," + layer.blend() + "," + layer.acceptMaskRemoval() + ")";
         if (p instanceof OperationParameters.SourceMaskParameters m) return "source-mask(" + m.mask().samples() + ")";
         if (p instanceof OperationParameters.VideoEffectParameters ve) {
             var e = ve.effect();

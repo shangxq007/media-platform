@@ -9,6 +9,7 @@ import com.example.platform.timeline.canonicalmodel.VerticalWipeDirection;
 import com.example.platform.timeline.canonicalmodel.WipeCurve;
 import com.example.platform.timeline.canonicalmodel.WipeRevealDirection;
 import com.example.platform.timeline.semantics.effect.BasicVideoEffect;
+import com.example.platform.timeline.semantics.effect.PictureLayer;
 import static com.example.platform.operation.operation.OperationDefinition.V3.*;
 import com.example.platform.operation.application.TimelineOperationWireContract;
 import com.example.platform.operation.application.TimelineOperationWireContract.Description;
@@ -52,6 +53,7 @@ public final class SemanticDefinitionController {
             "Preview checks source coverage and compatibility with neighboring edits");
 
     private static final List<CreativeDefinition> CREATIVE_DEFINITIONS = List.of(
+            creative("EFFECT", PictureLayer.EFFECT_KEY, "1.0", SET_PICTURE_LAYER, null),
             creative("EFFECT", BasicVideoEffect.EFFECT_KEY, BasicVideoEffect.FORMAT, SET_VIDEO_EFFECT, null),
             transition(CanonicalTransition.CROSS_DISSOLVE, CanonicalTransition.CROSS_DISSOLVE_VERSION,
                     "Cross-dissolve", Map.of(), Map.of("curve", WipeCurve.LINEAR.name()),

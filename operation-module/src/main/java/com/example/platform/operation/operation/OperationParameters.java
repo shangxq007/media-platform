@@ -1,5 +1,6 @@
 package com.example.platform.operation.operation;
 
+import com.example.platform.timeline.semantics.effect.PictureLayer;
 import com.example.platform.timeline.semantics.effect.PictureAnimation;
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
 
@@ -65,6 +66,7 @@ public sealed interface OperationParameters permits
         OperationParameters.CompositionAspectParameters,
         OperationParameters.VideoEffectParameters,
         OperationParameters.SourceMaskParameters,
+        OperationParameters.PictureLayerParameters,
         OperationParameters.TransitionCreateParameters,
         OperationParameters.TransitionUpdateParameters,
         OperationParameters.TransitionDeleteParameters,
@@ -492,6 +494,14 @@ public sealed interface OperationParameters permits
     }
 
     @org.springframework.modulith.NamedInterface("invocation")
+    record PictureLayerParameters(boolean editMask, PictureLayer.Mask mask, PictureLayer.Blend blend,
+                                  boolean acceptMaskRemoval) implements OperationParameters {
+        public PictureLayerParameters {
+            if (!editMask && (mask != null || acceptMaskRemoval || blend == null))
+                throw new IllegalArgumentException("Select a source mask or blend setting");
+        }
+    }
+
     record SourceMaskParameters(SourceEdgeMask mask) implements OperationParameters {
         public SourceMaskParameters { java.util.Objects.requireNonNull(mask); }
     }

@@ -1,5 +1,6 @@
 package com.example.platform.bmf;
 
+import com.example.platform.timeline.semantics.effect.PictureLayer;
 import com.example.platform.render.domain.renderplan.RenderDependency.WipeDirection;
 import com.example.platform.render.domain.renderplan.RenderDependency.WipeCurve;
 import com.example.platform.render.domain.renderplan.RenderDependency;
@@ -808,7 +809,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         outgoing.put(result)
                     return bmf.ProcessResult.OK
 
-            def transformed(video, placement, fx, animated_scale, mask, blur, spatial, motion=False):
+            def transformed(video, placement, fx, animated_scale, mask, blur, spatial, motion, shape):
                 # kind,start,end,gain,mute,pan,posx,posy,scalex,scaley,rot,cropl,cropr,cropt,cropb,opacity,fx
                 px = round(float(placement[6]) * canvas_width)
                 py = round(float(placement[7]) * canvas_height)
@@ -847,6 +848,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     video = bmf.py_module(ff.ff_filter(video, 'format', 'rgba'), 'source_mask',
                                           {'keys': keys, 'first_local': str(first_local), 'rate': rate},
                                           entry='__main__:SourceMask')
+                if shape:
+                    video = bmf.py_module(ff.ff_filter(video, 'format', 'rgba'), 'source_shape', shape, entry='__main__:ShapeMask')
                 if spatial:
                     # Source dimensions become known to FFmpeg here. Its signed int dimensions
                     # keep 2*N*m + U-1 below 2**53. The quotient is at least 1/2_000_000
@@ -1112,7 +1115,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
 
             video_inputs = [(path, placement) for path, placement in zip(paths, placements)
                             if placement[0] == 'V']
-            animated_composition = any(';motion=' in placement[16] for _, placement in video_inputs)
+            layered = any(';layer=' in p[16] for _, p in video_inputs)
+            animated_composition = layered or any(';motion=' in placement[16] for _, placement in video_inputs)
             if video_inputs:
                 base = decode_picture(video_inputs[0][0])
                 canvas = ff.ff_filter(ff.scale(base, raster), 'fps', rate)
@@ -1122,6 +1126,17 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             canvas = ff.ff_filter(canvas, 'drawbox', color='black', t='fill')
             canvas = ff.ff_filter(canvas, 'tpad', stop_duration=duration, stop_mode='clone')
             canvas = ff.trim(canvas, duration=duration)
+            def blank_backdrop():
+                frame = ff.trim(decode_picture(video_inputs[0][0]), end_frame=1)
+                frame = ff.scale(frame, raster)
+                frame = ff.ff_filter(frame, 'format', 'rgba')
+                frame = ff.ff_filter(frame, 'colorchannelmixer', 'aa=0')
+                frame = ff.ff_filter(frame, 'tpad', stop_duration=duration, stop_mode='clone')
+                frame = ff.ff_filter(frame, 'fps', rate)
+                return ff.trim(frame, end_frame=math.ceil(Fraction(duration) * output_rate))
+
+            if layered:
+                canvas = ff.ff_filter(ff.ff_filter(canvas, 'format', 'rgba'), 'colorchannelmixer', 'aa=0')
             video_params = {'codec': 'libx264', 'pix_fmt': 'yuv420p', 'threads': 4}
             for path, placement in video_inputs:
                 start, end = placement[1], placement[2]
@@ -1137,11 +1152,13 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 clip = ff.ff_filter(clip, 'fps', rate)
                 clip = ff.ff_filter(clip, 'tpad', stop='1', stop_mode='clone')
                 fx = placement[16].split(';')
+                layer = fx.pop()[6:].split('!') if fx[-1].startswith('layer=') else None
+                blend, *geometry = layer[0].split(':') if layer else ['NORMAL']
                 spatial = fx.pop()[8:].split('|') if fx[-1].startswith('spatial=') else None
                 motion = fx.pop()[7:].split('!') if fx[-1].startswith('motion=') else None
                 blur = int(fx.pop()[5:]) if fx[-1].startswith('blur=') else 0
                 mask = fx.pop()[5:].split('|') if fx[-1].startswith('mask=') else None
-                if mask or spatial or motion:
+                if mask or spatial or motion or layer:
                     # Preserve fine transformed color and alpha edges through the final delivery encode.
                     video_params['crf'] = '16'
                 wipe = fx.pop()[5:].split('|') if fx[-1].startswith('wipe=') else None
@@ -1151,7 +1168,14 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     fx[9] = '0'  # Paired picture transitions preserve authored alpha.
                 # Evaluate using timestamps relative to the authored clip, then place on output.
                 clip = ff.setpts(clip, 'PTS-STARTPTS+' + fx[7] + '/TB')
-                clip, px, py = transformed(clip, placement, fx, animated_scale or motion, mask, blur, spatial, bool(motion))
+                shape = None
+                if geometry:
+                    exact_start, exact_end, elapsed, authored_duration, pivot_x, pivot_y = layer[1:]
+                    local = Fraction(elapsed) + math.ceil(Fraction(exact_start) * output_rate) / output_rate - Fraction(exact_start)
+                    shape = {'shape': geometry, 'curves': motion[0] if motion else '', 'first_local': str(local), 'rate': rate}
+                    if not motion and len(placement) == 17 and len(fx) == 10:
+                        motion = ['', *layer[1:]]
+                clip, px, py = transformed(clip, placement, fx, animated_scale or motion, mask, blur, spatial, bool(motion), shape)
                 if motion:
                     curves, exact_start, exact_end, elapsed, authored_duration, pivot_x, pivot_y = motion
                     first_frame = math.ceil(Fraction(exact_start) * output_rate)
@@ -1246,7 +1270,16 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     # The outgoing layer must also release its last frame at the exact cut.
                     canvas = ff.ff_filter(canvas, 'settb', 'expr=' + str(1 / output_rate))
                     canvas = ff.setpts(canvas, 'N')
-                canvas = ff.overlay(canvas, clip, x=str(px), y=str(py), enable=visible, format='rgb')
+                if blend == 'NORMAL':
+                    canvas = ff.overlay(canvas, clip, x=str(px), y=str(py), enable=visible, format='rgb')
+                else:
+                    placed = ff.overlay(blank_backdrop(), clip, x=str(px), y=str(py), enable=visible, format='rgb')
+                    pair = ff.ff_filter([ff.ff_filter(canvas, 'format', 'rgba'), ff.ff_filter(placed, 'format', 'rgba')],
+                                        'hstack', inputs=2, shortest=1)
+                    canvas = bmf.py_module(pair, 'picture_blend', {'mode': blend}, entry='__main__:LayerBlend')
+            if layered:
+                canvas = ff.ff_filter(ff.ff_filter(canvas, 'format', 'gbrap'), 'premultiply', inplace=1)
+                canvas = ff.ff_filter(canvas, 'format', 'gbrp')
 
             def still_at_output_rate(path):
                 block = decode_picture(path)
@@ -1395,7 +1428,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                          if len(audio_inputs) > 1 else audio_inputs[0])
                 mixed = ff.ff_filter(mixed, 'volume', str(len(audio_inputs) / 2))
                 mixed = ff.ff_filter(mixed, 'aformat', sample_fmts='s16')
-            if separate_filters:
+            if separate_filters or layered:
                 # The overlay can repeat the terminal picture while its inputs flush.
                 canvas = ff.trim(canvas, end_frame=math.ceil(Fraction(duration) * output_rate))
             canvas.encode(mixed, {'output_path': output, 'format': 'mp4',
@@ -1539,6 +1572,9 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         + t.x() + "," + t.y() + "," + t.scaleX() + ","
                         + t.scaleY() + "," + t.degrees() + "," + t.cropToken() + ","
                         + t.opacity() + "," + fxToken(input) + t.spatialToken()
+                        + (input.effect().layer().equals(PictureLayer.NORMAL) ? "" : ";layer=" + input.effect().layer().samples()
+                                + "!" + input.start() + "!" + input.end() + "!" + input.elapsed() + "!" + input.authoredDuration()
+                                + "!" + (long)input.transform().pivotXMicros() + "!" + (long)input.transform().pivotYMicros())
                         + input.positionKeys().map(p -> "," + p.canonicalSamples())
                                 .orElse(input.scaleKeys().isPresent() ? "," : "")
                         + input.scaleKeys().map(k -> "," + input.start() + "~" + input.end() + "~" + input.elapsed()

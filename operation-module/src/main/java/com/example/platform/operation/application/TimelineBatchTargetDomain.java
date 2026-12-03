@@ -172,7 +172,8 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                     invalid.getMessage(), invalid);
         }
         if (instance.parameters() instanceof OperationParameters.VideoTransformParameters transform
-                && transform.transform().pivot() != null || instance.parameters() instanceof OperationParameters.PictureChannelsParameters) {
+                && transform.transform().pivot() != null || instance.parameters() instanceof OperationParameters.PictureChannelsParameters
+                || instance.parameters() instanceof OperationParameters.PictureLayerParameters) {
             var id = explicitClip(operation);
             boolean supported = currentCandidate.getTracks().stream()
                     .filter(track -> track.type() == com.example.platform.timeline.canonical.TrackType.VIDEO)
@@ -187,7 +188,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             if (!supported) throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
                     "Select a picture placement with verified upright square pixels. Normalize video display rotation and sample aspect before import.");
         }
-        if (instance.parameters() instanceof OperationParameters.PictureChannelsParameters
+        if ((instance.parameters() instanceof OperationParameters.PictureChannelsParameters || instance.parameters() instanceof OperationParameters.PictureLayerParameters)
                 && (!RevisionRef.MAIN_REF.equals(batch.target().refId()) || batch.operations().size() != 1)) {
             throw new BatchException(BatchErrorCode.UNSUPPORTED_BATCH_OPERATION, null,
                     "Review the selected placement's picture channels together in one operation on the editing branch");
@@ -797,6 +798,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 || operations.getFirst().parameters() instanceof OperationParameters.PositionParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.GainParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.AudioFadeParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.PictureLayerParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.PictureChannelsParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.ScaleParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.ReplaceShotRenditionParameters

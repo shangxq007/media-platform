@@ -1,5 +1,6 @@
 package com.example.platform.timeline.canonicalmodel;
 
+import com.example.platform.timeline.semantics.effect.PictureLayer;
 import com.example.platform.timeline.semantics.effect.PictureAnimation;
 import com.example.platform.timeline.semantics.effect.PictureChannel;
 import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
@@ -372,8 +373,22 @@ public final class TimelineCanonicalValidator {
 
     private static void validateBasicVideoEffect(TimelineCandidate.Track track, TimelineCandidate.Clip clip,
             TimelineModelPath path, List<TimelineDiagnostic> diagnostics) {
-        boolean found = false, foundMask = false;
+        boolean found = false, foundMask = false, foundLayer = false;
         for (var effect : clip.effects()) {
+            if (PictureLayer.EFFECT_KEY.equals(effect.effectKey())) {
+                try {
+                    var layer = PictureLayer.read(effect.parameters());
+                    if (foundLayer || track.type() != TimelineCandidate.TrackType.VIDEO ||
+                            !PictureLayer.owner(clip.clipId()).equals(effect.id()) || layer.equals(PictureLayer.NORMAL))
+                        throw new IllegalArgumentException("Picture layer requires a unique, nondefault picture placement owner");
+                    if (layer.mask() != null && clip.effects().stream().anyMatch(e -> SourceEdgeMask.EFFECT_KEY.equals(e.effectKey())))
+                        throw new IllegalArgumentException("Clear the existing source mask before adding another shape");
+                } catch (IllegalArgumentException | ArithmeticException invalid) {
+                    diagnostics.add(error(TimelineDiagnosticCode.TIMELINE_EFFECT_PARAMETERS_INVALID,
+                            path.field("effects"), clip.clipId(), invalid.getMessage()));
+                }
+                foundLayer = true;
+            }
             if (SourceEdgeMask.EFFECT_KEY.equals(effect.effectKey())) {
                 try {
                     var mask = SourceEdgeMask.fromParameters(effect.parameters());
@@ -469,6 +484,8 @@ public final class TimelineCanonicalValidator {
                 if (animation.isEmpty()) continue;
                 candidate.automations().stream().filter(c -> PictureAnimation.belongs(c, id, opacityTarget)).forEach(localBindings::add);
                 for (var channel : animation.get().channels()) {
+                    if (channel.property().isMask() && PictureLayer.forEffects(clip.effects()).mask() == null)
+                        throw new IllegalArgumentException("Mask keys require an active source shape on the same placement");
                     if (channel.keys().getLast().time().compareTo(clip.duration()) >= 0) {
                         throw new IllegalArgumentException(channel.property() + " keys exceed the half-open placement");
                     }
@@ -477,6 +494,11 @@ public final class TimelineCanonicalValidator {
                 diagnostics.add(error(TimelineDiagnosticCode.TIMELINE_AUTOMATION_TARGET_MISSING,
                         TimelineModelPath.root().field("automations"), id, invalid.getMessage()));
             }
+        }
+        for (var curve : candidate.automations()) {
+            if (curve.parameterPath().startsWith("mask.v1.") && !localBindings.contains(curve))
+                diagnostics.add(error(TimelineDiagnosticCode.TIMELINE_AUTOMATION_TARGET_MISSING,
+                        TimelineModelPath.root().field("automations"), curve.targetEntityId(), "Mask channels require an active picture layer owner"));
         }
         var position = candidate.automations().stream().filter(c -> !localBindings.contains(c)).filter(
                 com.example.platform.timeline.semantics.effect.PositionKeys::isPosition).toList();

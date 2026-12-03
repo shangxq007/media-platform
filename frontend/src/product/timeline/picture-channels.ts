@@ -14,6 +14,8 @@ export type PictureDraft = { revisionId: string; clipId: string; channels: Pictu
 export const paths: Record<Property, string> = {
   POSITION_X: 'transform.positionXMicros', POSITION_Y: 'transform.positionYMicros', ZOOM: 'transform.scaleMultiplierMicros',
   SCALE_X: 'transform.scaleXMicros', SCALE_Y: 'transform.scaleYMicros', ROTATION: 'transform.rotationMicroDegrees', OPACITY: 'opacity',
+  MASK_CENTER_X: 'mask.v1.centerXMicros', MASK_CENTER_Y: 'mask.v1.centerYMicros', MASK_WIDTH: 'mask.v1.widthMicros',
+  MASK_HEIGHT: 'mask.v1.heightMicros', MASK_ANGLE: 'mask.v1.angleMicroDegrees', MASK_FEATHER: 'mask.v1.featherMicros',
 }
 export const defaultControls: Controls = { x1: 250000, y1: 100000, x2: 250000, y2: 1000000 }
 export const properties = Object.keys(paths) as Property[]
@@ -77,6 +79,10 @@ export function readChannels(clip: ProjectedClip): PictureChannels {
 
 export function bounds(property: Property, t: ProjectedVideoTransform): [number, number] {
   switch (property) {
+    case 'MASK_WIDTH': case 'MASK_HEIGHT': return [1, 16e6]
+    case 'MASK_FEATHER': return [0, 500000]
+    case 'MASK_ANGLE': return [-3600e6, 3600e6]
+    case 'MASK_CENTER_X': case 'MASK_CENTER_Y':
     case 'POSITION_X': case 'POSITION_Y': return [-16e6, 16e6]
     case 'SCALE_X': case 'SCALE_Y': return [1, 10e6]
     case 'ROTATION': return [-3600e6, 3600e6]
@@ -93,6 +99,7 @@ export function validateChannels(channels: PictureChannels, clip: ProjectedClip)
   for (const property of properties) {
     const keys = channels[property] ?? []
     const [min, max] = bounds(property, clip.transform)
+    if (property.startsWith('MASK_') && keys.length && !clip.layer?.mask) throw new Error('Set a shape before editing mask keys.')
     if (keys.length > 16) throw new Error(property + ' exceeds sixteen keys.')
     keys.forEach((k, i) => {
       if (k.time.numerator < 0n || k.time.numerator > 9223372036854775807n || k.time.denominator > 9223372036854775807n
@@ -111,7 +118,7 @@ export function validateChannels(channels: PictureChannels, clip: ProjectedClip)
 type Saved = Record<string, unknown>
 export function projectPictureChannels(clip: ProjectedClip, curves: Saved[], opacityId?: unknown) {
   const bound = curves.filter(c => properties.some(p => paths[p] === c.parameterPath
-    && c.targetEntityId === (p === 'OPACITY' ? opacityId : clip.clipId)))
+    && c.targetEntityId === (p.startsWith('MASK_') ? 'picture-layer-' + clip.clipId : p === 'OPACITY' ? opacityId : clip.clipId)))
   const independent = bound.some(c => c.valueType === 'picture-scalar-local-v1')
     || bound.filter(c => c.parameterPath === paths.POSITION_X || c.parameterPath === paths.POSITION_Y).length === 1
   if (!independent) return null

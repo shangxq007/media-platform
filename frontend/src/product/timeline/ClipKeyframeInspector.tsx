@@ -11,7 +11,9 @@ import type { ScalePair } from './spatial-geometry'
 import type { ProjectedClip } from './timeline-projection'
 import { add, compare, formatRational, parseRational, subtract, toSeconds, type Rational } from './trim'
 
-const names: Record<View,string> = { position:'Key X (%)',x:'Key X (%)',y:'Key Y (%)',scale:'Key scale multiplier',
+const names: Record<View,string> = { mx:'Key mask center X (% source width)', my:'Key mask center Y (% source height)',
+  mw:'Key mask width (% source width)', mh:'Key mask height (% source height)', ma:'Key mask angle (° clockwise)',
+  mf:'Key feather (% short source side)', position:'Key X (%)',x:'Key X (%)',y:'Key Y (%)',scale:'Key scale multiplier',
   sx:'Horizontal scale (×)',sy:'Vertical scale (×)',rotation:'Unwrapped rotation (° clockwise)',opacity:'Key opacity (0–1)' }
 const maxLong = 9223372036854775807n
 const representable = (t: Rational) => t.numerator <= maxLong && t.denominator <= maxLong
@@ -48,7 +50,9 @@ export function ClipKeyframeInspector({ clip, stillPhoto=false, playhead, editin
     if (onDraft && stage.channels && revision && clipId && !props.disabled) onDraft({ revisionId:revision,clipId,channels:stage.channels })
     return ()=>onDraft?.(null)
   },[onDraft,revision,clipId,stage,props.disabled])
-  useLayoutEffect(()=>{ setPending(null); setSelected(null); setSelectedInterval(''); setTimeInput(null); setHandleInput(null); setReference(null); setLockedText(null); setIssue(''); setNotice('') },[scope])
+  useLayoutEffect(()=>{ setPending(null); setSelected(null); setSelectedInterval(''); setTimeInput(null); setHandleInput(null); setReference(null); setLockedText(null); setIssue(''); setNotice('')
+    if (!clip?.layer?.mask) setView(v=>v.startsWith('m') ? 'position' : v)
+  },[scope,!!clip?.layer?.mask])
   const reset = () => { setPending(null); setSelectedInterval(''); setSelected(null); setHandleInput(null); setTimeInput(null); setIssue(''); setNotice(''); setReference(null); setLockedText(null) }
   function change(next: Row[]) {
     setPending({ scope,drafts:setRows(drafts,view,next) }); setIssue(''); setNotice('')
@@ -105,7 +109,7 @@ export function ClipKeyframeInspector({ clip, stillPhoto=false, playhead, editin
       draft={eligible && stage.ranges && stage.step ? ()=>({step:stage.step!,ranges:stage.ranges!}) : null}>
       <label>Keyframe property <select aria-label="Keyframe property" value={view} disabled={handleInput!==null || timeInput!==null}
         onChange={e=>{ setView(e.target.value as View);setLockedText(null);setSelected(null);setSelectedInterval('');setReference(null);setIssue('');setNotice('') }}>
-        {(Object.keys(views) as View[]).map(v=><option key={v} value={v}>{views[v][0]}</option>)}
+        {(Object.keys(views) as View[]).filter(v => !v.startsWith('m') || clip?.layer?.mask).map(v=><option key={v} value={v}>{views[v][0]}</option>)}
       </select></label>
       {Object.keys(drafts).length>0 && <p>Pending channels · {(Object.keys(drafts) as View[]).map(v=>views[v][0]).join(', ')}</p>}
       {!clip ? <p>Select a video clip to edit keyframes.</p> : <>

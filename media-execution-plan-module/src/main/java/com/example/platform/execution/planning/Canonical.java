@@ -1,5 +1,6 @@
 package com.example.platform.execution.planning;
 
+import com.example.platform.timeline.semantics.effect.PictureLayer;
 import com.example.platform.render.domain.renderplan.RenderDependency.WipeDirection;
 import com.example.platform.render.domain.renderplan.RenderDependency.WipeCurve;
 import com.example.platform.colorimage.ColorDescription;
@@ -269,6 +270,7 @@ public final class Canonical {
                     + "|" + timed.effect().saturation() + "|" + timed.effect().grayscale()
                     + "|" + timed.effect().fadeInSeconds() + "|" + timed.effect().fadeOutSeconds()
                     + "|" + timed.effect().enabled() + timed.effect().mask().map(m -> "|source-mask|" + framed(m.samples())).orElse("")
+                    + (timed.effect().layer().equals(PictureLayer.NORMAL) ? "" : "|picture-layer-v1|" + timed.effect().layer().samples())
                     + timed.effect().animation().map(a -> "|picture-channels-v1|" + a.samples()).orElse("")
                     + (timed.effect().blurRadiusPixels() == 0 ? "" : "|source-box-blur|" + timed.effect().blurRadiusPixels())
                     + "|" + framed(timed.authoredStart().toString())

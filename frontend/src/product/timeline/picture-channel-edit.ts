@@ -9,13 +9,16 @@ import type { SemanticStep } from '../../contracts/semantic-batch.generated'
 export const views = {
   position: ['Position', 'POSITION_X'], x: ['Position X', 'POSITION_X'], y: ['Position Y', 'POSITION_Y'],
   scale: ['Scale', 'ZOOM'], sx: ['Horizontal scale', 'SCALE_X'], sy: ['Vertical scale', 'SCALE_Y'],
+  mx: ['Mask center X', 'MASK_CENTER_X'], my: ['Mask center Y', 'MASK_CENTER_Y'],
+  mw: ['Mask width', 'MASK_WIDTH'], mh: ['Mask height', 'MASK_HEIGHT'],
+  ma: ['Mask angle', 'MASK_ANGLE'], mf: ['Mask feather', 'MASK_FEATHER'],
   rotation: ['Rotation', 'ROTATION'], opacity: ['Opacity', 'OPACITY'],
 } as const
 export type View = keyof typeof views
 export type Row = Omit<KeyRow, 'easing'> & { easing?: Mode; controls?: Controls }
 export type Drafts = Partial<Record<View, Row[]>>
 export const labels: Record<Mode,string> = { LINEAR: 'Linear', HOLD: 'Hold', SMOOTHSTEP: 'Smoothstep', CUBIC_BEZIER: 'Cubic Bézier' }
-const factor = (p: Property) => p.startsWith('POSITION') ? 10000 : p === 'OPACITY' ? 1 : 1e6
+const factor = (p: Property) => (p.startsWith('POSITION') || p.startsWith('MASK_') && p !== 'MASK_ANGLE') ? 10000 : p === 'OPACITY' ? 1 : 1e6
 export const keyTime = (k: Row) => formatRational(k.time)
 export const pairId = (a: Row,b: Row) => keyTime(a) + ' → ' + keyTime(b)
 const scalar = (rows: Row[], axis: 'value' | 'y') => rows.map(k => ({ ...k, value: k[axis] ?? '', y: undefined }))
@@ -68,7 +71,7 @@ function convert(clip: ProjectedClip, p: Property, rows: Row[], axis: 'y'|'value
 
 export function displayKey(view: View, k: Row) {
   if (view === 'position') return 'X ' + k.value + '% · Y ' + k.y + '%'
-  return k.value + (view === 'x' || view === 'y' ? '%' : view === 'rotation' ? '°' : view === 'opacity' ? '' : '×')
+  return k.value + (view === 'x' || view === 'y' || view.startsWith('m') && view !== 'ma' ? '%' : view === 'rotation' || view === 'ma' ? '°' : view === 'opacity' ? '' : '×')
 }
 
 export function linkedScaleDraft(clip: ProjectedClip, drafts: Drafts, view: 'sx'|'sy', row: Row, raw: string, reference: ScalePair) {
@@ -165,7 +168,11 @@ export function stageChannels(clip: ProjectedClip, drafts: Drafts, still: boolea
 
 export function sampleRow(clip: ProjectedClip, view: View, rows: Row[], time: Rational): Row {
   const p = views[view][1], t = clip.transform
-  const defaults: Record<Property, number> = { POSITION_X: t.positionX * 1e6, POSITION_Y: t.positionY * 1e6,
+  const mask = clip.layer?.mask
+  const defaults: Record<Property, number> = {
+    MASK_CENTER_X: mask?.centerXMicros ?? 0, MASK_CENTER_Y: mask?.centerYMicros ?? 0,
+    MASK_WIDTH: mask?.widthMicros ?? 1, MASK_HEIGHT: mask?.heightMicros ?? 1,
+    MASK_ANGLE: mask?.angleMicroDegrees ?? 0, MASK_FEATHER: mask?.featherMicros ?? 0, POSITION_X: t.positionX * 1e6, POSITION_Y: t.positionY * 1e6,
     SCALE_X: t.scaleX * 1e6, SCALE_Y: t.scaleY * 1e6, ZOOM: 1e6, ROTATION: t.rotationDegrees * 1e6, OPACITY: t.opacity }
   const sample = (prop: Property, axis: 'value'|'y') => {
     const v = sampleChannel(convert(clip,prop,rows,axis),subtract(time, clip.start),defaults[prop])
