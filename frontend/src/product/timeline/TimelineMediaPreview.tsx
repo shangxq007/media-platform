@@ -553,14 +553,21 @@ export function TimelineMediaPreview({ matchPlan, maskPlan, revisionId, tenantId
         const offset = Math.max(0, toSeconds(sourceTimeAt(clip, time)))
         const rate = toSeconds(clip.rate)
         const retimedForward = clip.direction === 'FORWARD' && rate !== 1
-        // Keep the silent visual follower close to the authoritative audio/timeline
-        // clock. Express the live tolerance in timeline seconds at any rate.
-        const tolerance = forceSeek || !session.playing ? 0.001 : retimedForward ? rate * 0.03 : 0.12
-        if (Math.abs(media.currentTime - offset) > tolerance && (!retimedForward || forceSeek || !media.seeking)) {
+        const liveRetime = retimedForward && session.playing && !forceSeek
+        const drift = (offset - media.currentTime) / rate
+        const tolerance = forceSeek || !session.playing ? 0.001 : liveRetime ? rate * 0.24 : 0.12
+        if (Math.abs(media.currentTime - offset) > tolerance && (!liveRetime || !media.seeking)) {
           media.currentTime = offset
         }
+        if (liveRetime && !media.seeking) {
+          // The sound is scheduled from the authored clock. Steer its silent
+          // picture follower gently for clock skew instead of seeking every
+          // frame and dropping the picture during a decoder round trip.
+          const targetSpeed = rate * (1 + Math.max(-0.18, Math.min(0.18, drift * 4)))
+          if (Math.abs(media.playbackRate - targetSpeed) > 0.01) media.playbackRate = targetSpeed
+        }
         if (session.playing && clip.direction === 'FORWARD' && media.paused && !media.seeking) {
-          media.playbackRate = rate
+          if (!liveRetime) media.playbackRate = rate
           void media.play().catch(error => {
             if (session.playing && error.name !== 'AbortError') fail(session, error)
           })
