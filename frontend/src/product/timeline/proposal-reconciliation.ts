@@ -1,0 +1,79 @@
+import type { ProposalChange, ProposalDraft } from '../../api/creative-proposals'
+import type { ProjectedClip } from './timeline-projection'
+import { compare, formatRational, parseRational } from './trim'
+
+type Binding = NonNullable<ProposalDraft['split']>['placement']
+type Choice = 'local' | 'latest'
+export type ConflictChoices = Readonly<Record<string, Choice>>
+export interface ProposalConflict { key: string; label: string; local: string; latest: string }
+
+function matchesSource(binding: Binding, clip?: ProjectedClip) {
+  return !!clip && binding.clipId === clip.clipId && binding.artifactId === clip.artifactId
+    && binding.contentDigest === clip.contentDigest && binding.streamId === clip.mediaStreamId
+}
+
+export function splitTimeError(clip: ProjectedClip | undefined, text: string) {
+  if (!clip) return 'Choose the picture to split.'
+  if (!text.trim()) return 'Enter the split time in ticks/scale.'
+  const point = parseRational(text)
+  if (!point || point.denominator > 9223372036854775807n || point.numerator > 9223372036854775807n)
+    return 'Enter an exact timeline time in ticks/scale.'
+  if (compare(point,clip.start) <= 0 || compare(point,clip.end) >= 0)
+    return 'Choose a time inside ' + clip.clipId + ' (' + formatRational(clip.start) + ' to ' + formatRational(clip.end) + ').'
+  return ''
+}
+
+function adjustmentKey(a: ProposalChange) {
+  const time = a.keyTime && parseRational(a.keyTime)
+  return JSON.stringify([a.clipId,a.field,time ? formatRational(time) : a.keyTime ?? null])
+}
+
+function describe(value: unknown) {
+  return value === undefined ? 'No override' : typeof value === 'string' ? value : JSON.stringify(value)
+}
+
+// Apply only the differences from the original immutable version. A split's placement and
+// exact time form one edit. An animation field is addressed by placement, channel and key time.
+export function reconcileProposal(base: ProposalDraft, local: ProposalDraft, latest: ProposalDraft,
+    head: { revisionId: string; contentHash: string }, clips: readonly ProjectedClip[], choices: ConflictChoices) {
+  const conflicts: ProposalConflict[] = []
+  const invalid = (reason: string) => ({ reason, conflicts, draft: undefined })
+  for (const d of [base,local,latest]) {
+    if (d.refId !== base.refId || d.baseRevisionId !== head.revisionId || d.baseContentHash !== head.contentHash)
+      return invalid('The timeline basis changed. Keep the local details and select the intended edit on the current revision.')
+    if (JSON.stringify(d.recipe ?? null) !== JSON.stringify(base.recipe ?? null) || !!d.split !== !!base.split)
+      return invalid('The recipe version, slot bindings or edit type changed. Inspect the local edit and select its source again.')
+    const pins = d.recipe?.bindings ?? (d.split ? [d.split.placement] : [])
+    if (!pins.length || pins.some(pin => !matchesSource(pin,clips.find(clip => clip.clipId === pin.clipId))))
+      return invalid('A source binding changed. Select the intended picture and stream again.')
+    if (d.adjustments.some(a => !pins.some(pin => pin.clipId === a.clipId)
+        || (a.field === 'MASK_FEATHER_KEY_MICROS' ? !a.keyTime || !parseRational(a.keyTime) : a.keyTime != null)))
+      return invalid('An adjustment has an incompatible picture or key time. Inspect its original value and select the intended key again.')
+    if (d.split) {
+      const err = splitTimeError(clips.find(c => c.clipId === d.split?.placement.clipId),d.split.timelineTime)
+      if (err) return invalid(err)
+    }
+  }
+  function pick<T>(key: string, label: string, before: T, mine: T, theirs: T): T {
+    const same = (a: T,b: T) => JSON.stringify(a) === JSON.stringify(b)
+    if (same(mine,before)) return theirs
+    if (same(theirs,before) || same(theirs,mine)) return mine
+    conflicts.push({ key,label,local:describe(mine),latest:describe(theirs) })
+    return choices[key] === 'local' ? mine : theirs
+  }
+  const merged = { ...latest, title: pick('title','Title',base.title,local.title,latest.title) }
+  if (base.split) merged.split = pick('split','Split picture and time',base.split,local.split!,latest.split!)
+  else {
+    const changes = (d: ProposalDraft) => new Map(d.adjustments.map(a => [adjustmentKey(a),a]))
+    const before = changes(base), mine = changes(local), theirs = changes(latest)
+    merged.adjustments = []
+    for (const key of new Set([...theirs.keys(), ...mine.keys(), ...before.keys()])) {
+      const original = before.get(key), pending = mine.get(key), winner = theirs.get(key)
+      const field = winner ?? pending ?? original!
+      const value = pick(key,[field.clipId,field.field,field.keyTime].filter(Boolean).join(' · '),
+        original?.value,pending?.value,winner?.value)
+      if (value !== undefined) merged.adjustments.push(value === winner?.value ? winner : { ...field, value })
+    }
+  }
+  return { conflicts, reason:'', draft: conflicts.every(c => choices[c.key]) ? merged : undefined }
+}
