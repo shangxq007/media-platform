@@ -62,7 +62,7 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
             } catch (java.io.IOException unknownClock) {
                 // Upload can retain the other verified facts. No audio coverage is promised.
             }
-            var frames = origin != null && hasTimedVideo(rawStreams)
+            var frames = origin != null && !jpeg
                     ? decodedFrames(workspace, source) : null;
             var streams = new java.util.ArrayList<ArtifactSourceFacts.Stream>();
             for (var stream : normalized.streams()) {
@@ -89,7 +89,7 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                         stream.kind() == StreamKind.VIDEO && raw.path("width").asInt() > 0 && raw.path("height").asInt() > 0
                                 ? new ArtifactSourceFacts.NativePictureRaster(raw.path("width").asInt(), raw.path("height").asInt(),
                                         SourceDisplayAspect.uprightSquarePixels(raw))
-                                : null));
+                                : null, evidence(raw, origin, frames)));
             }
             int video = 0;
             int audio = 0;
@@ -117,11 +117,45 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
         }
     }
 
-    private static boolean hasTimedVideo(JsonNode streams) {
-        for (var stream : streams) {
-            if (SourcePlaybackClock.timedMedia(stream) && "video".equals(stream.path("codec_type").asText())) return true;
+    private static com.example.platform.artifact.contract.SourceStreamEvidence evidence(JsonNode stream, Fraction origin, JsonNode frames) {
+        boolean audio = "audio".equals(stream.path("codec_type").asText());
+        int index = stream.path("index").asInt();
+        var samples = new java.util.ArrayList<com.example.platform.artifact.contract.SourceStreamEvidence.Sample>();
+        if (frames != null) for (var frame : frames) {
+            if (frame.path("stream_index").asInt(-1) != index) continue;
+            var pts = frame.path("pts");
+            var units = audio ? frame.path("nb_samples") : frame.has("duration") ? frame.get("duration") : frame.path("pkt_duration");
+            if (!pts.isIntegralNumber() || !pts.canConvertToLong() || !units.isIntegralNumber()
+                    || !units.canConvertToLong() || units.longValue() < 1 || samples.size() == 65536) {
+                samples.clear(); break;
+            }
+            samples.add(new com.example.platform.artifact.contract.SourceStreamEvidence.Sample(pts.longValue(),units.longValue()));
         }
-        return false;
+        Integer angle = audio ? null : SourceDisplayAspect.quarterTurn(stream).orElse(null);
+        Integer width = null, height = null;
+        if (angle != null && SourceDisplayAspect.fromProbe(stream).isPresent()) {
+            String[] sar = stream.path("sample_aspect_ratio").asText().split(":");
+            var numerator = java.math.BigInteger.valueOf(stream.path("width").asLong()).multiply(new java.math.BigInteger(sar[0]));
+            var denominator = new java.math.BigInteger(sar[1]);
+            var rounded = numerator.add(denominator.shiftRight(1)).divide(denominator);
+            if (rounded.signum() > 0 && rounded.bitLength() < 31) {
+                int h = stream.path("height").asInt();
+                width = angle % 180 == 0 ? rounded.intValue() : h;
+                height = angle % 180 == 0 ? h : rounded.intValue();
+            }
+        }
+        String matrix = null;
+        for (var side : stream.path("side_data_list")) if (side.has("displaymatrix")) matrix = side.path("displaymatrix").asText();
+        return new com.example.platform.artifact.contract.SourceStreamEvidence("source-observation-v2",index,
+                text(stream,"time_base"),stream.path("start_pts").isIntegralNumber() ? stream.get("start_pts").longValue() : null,
+                origin == null ? null : origin.toString(),text(stream,"sample_aspect_ratio"),angle,matrix,width,height,
+                text(stream,"color_range"),text(stream,"color_space"),text(stream,"color_primaries"),text(stream,"color_transfer"),
+                text(stream,"channel_layout"),samples.isEmpty() ? null : samples);
+    }
+
+    private static String text(JsonNode stream, String name) {
+        var field = stream.path(name);
+        return field.isTextual() && !field.asText().equals("unknown") && !field.asText().equals("N/A") ? field.asText() : null;
     }
 
     private static JsonNode decodedFrames(Path workspace, Path source) {

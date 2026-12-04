@@ -69,6 +69,7 @@ final class BmfPictureChannelProgram {
 
 
             def load_sampler():
+                import os
                 import ctypes
                 location = os.environ.get('BMF_PICTURE_SAMPLER')
                 if not location:

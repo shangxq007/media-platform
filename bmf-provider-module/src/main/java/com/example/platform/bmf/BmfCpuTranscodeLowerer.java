@@ -48,6 +48,15 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
             throw failure(ProviderNativeFailureCode.UNSUPPORTED_AUTHORITATIVE_OUTPUT_CARDINALITY,
                     "BMF requires one authoritative output");
         }
+        if (operation == BmfOperation.SOURCE_REPRESENTATION) {
+            if (!com.example.platform.execution.compatibility.MediaLoweringEnvelope.TIMED_TRACKS_H264_V1.supports(unit)
+                    || task.requiredRuntimeInputs().size() != 1)
+                throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,"Invalid source representation binding");
+            var profile = unit.artifactCapabilityRequest().representation();
+            return new BmfCpuTranscodePlan(task.id(),task.providerBindingPin(),operation,task.requiredRuntimeInputs().getFirst().inputId(),
+                    task.authoritativeOutputIds().getFirst(),Optional.empty(),List.of(),Optional.empty(),Optional.empty(),
+                    profile.raster(),List.of(),profile);
+        }
         if (!unit.executionIntentRefs().isEmpty() || unit.artifactCapabilityRequest() != null) {
             throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
                     "BMF does not accept authored execution intents or artifact capability parameters");

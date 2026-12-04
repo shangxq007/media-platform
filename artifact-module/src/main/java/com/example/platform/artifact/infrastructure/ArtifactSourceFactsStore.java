@@ -33,7 +33,7 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
 
     public void record(ArtifactScope scope, ArtifactId id, ContentDigest digest, ArtifactSourceFacts facts) {
         TenantGuard.assertSameTenant(scope.tenantId());
-        String value = encode(facts, true, true, true, true, true, true);
+        String value = encode(facts, true, true, true, true, true, true, true);
         int changed = dsl.execute("""
                 update artifacts.artifact set audit_provenance=jsonb_set(audit_provenance,'{sourceProbeV1}',
                     coalesce(audit_provenance->'sourceProbeV1',cast(? as jsonb)),true)
@@ -44,9 +44,10 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
+                       or audit_provenance->'sourceProbeV1'=cast(? as jsonb)
                        or audit_provenance->'sourceProbeV1'=cast(? as jsonb))
                 """, value, scope.tenantId(), scope.projectId(), scope.workspaceId(), id.value(),
-                digest.canonicalValue(), value, encode(facts, true, true, true, true, true), encode(facts, false, false, false, false, false),
+                digest.canonicalValue(), value, encode(facts, true, true, true, true, true, true), encode(facts, true, true, true, true, true), encode(facts, false, false, false, false, false),
                 encode(facts, true, false, false, false, false), encode(facts, true, true, false, false, false),
                 encode(facts, true, true, true, false, false), encode(facts, true, true, true, true, false));
         if (changed != 1) throw new IllegalStateException("source facts conflict or scoped Artifact unavailable");
@@ -88,7 +89,12 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
         return verified(tenant, project, id, digest, PlaybackFacts.SPATIAL);
     }
 
-    private enum PlaybackFacts { EXECUTION, PICTURE, ROUTED, RASTER, SPATIAL }
+    @Override
+    public Optional<ArtifactSourceFacts> findForRepresentation(String tenant,String project,ArtifactId id,ContentDigest digest) {
+        return verified(tenant,project,id,digest,PlaybackFacts.REPRESENTATION);
+    }
+
+    private enum PlaybackFacts { EXECUTION, PICTURE, ROUTED, RASTER, SPATIAL, REPRESENTATION }
 
 
     // Older immutable observations may lack a stream count or decoded coverage.
@@ -108,7 +114,9 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                 && saved.counts().video() == 1 && (use != PlaybackFacts.ROUTED || saved.counts().audio() == 1)
                 && saved.streams().stream().anyMatch(stream -> !stream.stillImage() && stream.decodedCoverage() == null
                         && (stream.kind() == ArtifactSourceFacts.Kind.VIDEO || use == PlaybackFacts.ROUTED));
-        if (saved.counts() != null && !needsTiming && !needsRaster) return existing;
+        boolean needsObservation = use == PlaybackFacts.REPRESENTATION && saved.streams().stream()
+                .anyMatch(stream -> !stream.stillImage() && stream.evidence() == null);
+        if (saved.counts() != null && !needsTiming && !needsRaster && !needsObservation) return existing;
         if (probe == null) throw new IllegalArgumentException("Source stream verification unavailable");
         var source = content.readProjectSourceArtifact(new com.example.platform.artifact.app.ArtifactProjectScope(tenant, project), id);
         if (!source.digest().equals(digest)) throw new IllegalArgumentException("Source digest changed");
@@ -135,7 +143,7 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                     if (playback && coverage == null) coverage = actual.decodedCoverage();
                     verifiedStreams.add(new ArtifactSourceFacts.Stream(stream.streamId(), stream.kind(), stream.duration(),
                             stream.displayAspectRatio(), stream.stillImage(), interval, coverage, actual.nativeSampleRate(),
-                            actual.nativePictureRaster()));
+                            actual.nativePictureRaster(),actual.evidence()));
                 }
                 return Optional.of(new ArtifactSourceFacts(saved.duration(), verifiedStreams, counts));
             } finally {
@@ -219,6 +227,11 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
 
     private static String encode(ArtifactSourceFacts facts, boolean includeDisplayAspect, boolean includeCounts,
             boolean includePlayback, boolean includeDecodedCoverage, boolean includeRaster, boolean includeSpatial) {
+        return encode(facts, includeDisplayAspect, includeCounts, includePlayback, includeDecodedCoverage, includeRaster, includeSpatial, false);
+    }
+
+    private static String encode(ArtifactSourceFacts facts, boolean includeDisplayAspect, boolean includeCounts,
+            boolean includePlayback, boolean includeDecodedCoverage, boolean includeRaster, boolean includeSpatial, boolean includeEvidence) {
         try {
             var root = JSON.createObjectNode();
             root.put("version", 1); root.put("durationTicks", facts.duration().ticks());
@@ -235,6 +248,8 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                         node.put("durationScale", stream.duration().timeScale());
                         if (stream.stillImage()) node.put("stillImageV1", true);
                         if (stream.nativeSampleRate() != null) node.put("nativeSampleRate", stream.nativeSampleRate());
+                        if (includeEvidence && stream.evidence() != null)
+                            node.set("streamEvidenceV2", JSON.valueToTree(stream.evidence()));
                         if (includeRaster && stream.nativePictureRaster() != null) {
                             var raster = node.putObject("nativePictureRasterV1");
                             raster.put("width", stream.nativePictureRaster().width());
@@ -325,7 +340,9 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                         display == null ? null : display.textValue(), still != null && still.booleanValue(),
                         decodePlayback(node.get("playbackIntervalV1")), decodeCoverage(node.get("decodedCoverageV2")),
                         node.has("nativeSampleRate") ? node.path("nativeSampleRate").asInt() : null,
-                        decodeRaster(node.get("nativePictureRasterV1"))));
+                        decodeRaster(node.get("nativePictureRasterV1")),
+                        node.has("streamEvidenceV2") ? JSON.treeToValue(node.get("streamEvidenceV2"),
+                                com.example.platform.artifact.contract.SourceStreamEvidence.class) : null));
             }
             ArtifactSourceFacts.StreamCounts counts = null;
             if (root.has("streamCountsV1")) {

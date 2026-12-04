@@ -22,6 +22,11 @@ public interface PlatformExecutionAdmissionPort {
         CapabilityExecution cancel(String tenantId, String projectId, String executionId, long generation);
         CapabilityExecution retry(String tenantId, String projectId, String executionId, long generation);
     }
+    /** Scoped discovery of the latest numbered generation in one immutable source/profile family. */
+    interface SourceRepresentationHistory {
+        Optional<String> latest(String tenant, String project, String source, String family);
+    }
+
     record CapabilityExecution(String executionId, String tenantId, String projectId,
             long generation, PlatformExecutionState state, String artifactId, String failureCode,
             boolean retryBlocked, boolean newlyAdmitted, ArtifactCapabilityExecutionPlan plan) {

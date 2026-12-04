@@ -217,11 +217,12 @@ public final class PhysicalExecutionPlanCanonicalCodec {
 
     private static String artifactCapability(ArtifactCapabilityRequest request) {
         var parameters = request.parameters();
-        return new CanonicalWriter().tag("ArtifactCapabilityRequest")
+        var writer = new CanonicalWriter().tag("ArtifactCapabilityRequest")
                 .field("requestIdentity", request.requestIdentity()).field("capabilityId", request.capabilityId())
                 .field("artifactId", request.source().artifactId().value())
-                .field("contentDigest", request.source().contentDigest().canonicalValue())
-                .exactTime(parameters.position().ticks(), parameters.position().timeScale())
+                .field("contentDigest", request.source().contentDigest().canonicalValue());
+        if (request.representation() != null) return writer.field("profile",request.representation().canonical()).build();
+        return writer.exactTime(parameters.position().ticks(), parameters.position().timeScale())
                 .field("encoding", parameters.encoding() instanceof RasterImageEncoding.Png ? "png" : "jpeg")
                 .field("quality", parameters.encoding() instanceof RasterImageEncoding.Jpeg jpeg
                         ? Integer.toString(jpeg.quality().orElseThrow().value()) : "")
@@ -233,6 +234,11 @@ public final class PhysicalExecutionPlanCanonicalCodec {
         String identity = reader.field("requestIdentity"), capability = reader.field("capabilityId");
         var source = new com.example.platform.artifact.app.ArtifactPinService.ArtifactPin(new ArtifactId(reader.field("artifactId")),
                 ContentDigest.sha256(reader.field("contentDigest")));
+        if ("media.transcode".equals(capability)) {
+            var profile = com.example.platform.execution.planning.SourceRepresentationProfile.parse(reader.field("profile"));
+            if (reader.hasRemaining()) throw new UnsupportedPersistedConstructException("trailing representation data");
+            return new ArtifactCapabilityRequest(identity,capability,source,null,profile);
+        }
         var position = time(reader);
         String encoding = reader.field("encoding"), quality = reader.field("quality"), width = reader.field("width");
         RasterImageEncoding format;

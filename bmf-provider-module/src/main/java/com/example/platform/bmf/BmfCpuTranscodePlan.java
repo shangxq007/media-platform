@@ -34,8 +34,18 @@ public record BmfCpuTranscodePlan(
         Optional<MediaTime> compositeDuration,
         Optional<com.example.platform.shared.time.FrameRate> compositeFrameRate,
         com.example.platform.render.domain.renderplan.RenderRaster raster,
-        java.util.List<com.example.platform.render.domain.renderplan.TimedTextMaterializationRequirement.CueRaster> subtitles)
+        java.util.List<com.example.platform.render.domain.renderplan.TimedTextMaterializationRequirement.CueRaster> subtitles,
+        com.example.platform.execution.planning.SourceRepresentationProfile representation)
         implements ProviderNativeExecutionPlan {
+
+    public BmfCpuTranscodePlan(ExecutableTaskId executableTaskId, ProviderBindingPin providerBindingPin,
+            BmfOperation operation, ExecutionInputId inputId, ExecutionOutputId outputId,
+            Optional<SourceWindow> sourceWindow, java.util.List<TimedInput> compositeInputs,
+            Optional<MediaTime> compositeDuration, Optional<com.example.platform.shared.time.FrameRate> compositeFrameRate,
+            RenderRaster raster, java.util.List<com.example.platform.render.domain.renderplan.TimedTextMaterializationRequirement.CueRaster> subtitles) {
+        this(executableTaskId,providerBindingPin,operation,inputId,outputId,sourceWindow,compositeInputs,
+                compositeDuration,compositeFrameRate,raster,subtitles,null);
+    }
 
     public BmfCpuTranscodePlan(ExecutableTaskId executableTaskId, ProviderBindingPin providerBindingPin,
             BmfOperation operation, ExecutionInputId inputId, ExecutionOutputId outputId,
@@ -322,6 +332,9 @@ public record BmfCpuTranscodePlan(
         Objects.requireNonNull(outputId, "outputId");
         Objects.requireNonNull(sourceWindow, "sourceWindow");
         Objects.requireNonNull(raster, "raster");
+        if ((operation == BmfOperation.SOURCE_REPRESENTATION) != (representation != null)
+                || representation != null && !raster.equals(representation.raster()))
+            throw new IllegalArgumentException("Source representation requires its bound profile");
         if (!BmfCpuProvider.recognizes(providerBindingPin)) {
             throw new IllegalArgumentException("BMF render unit requires the exact provider binding");
         }

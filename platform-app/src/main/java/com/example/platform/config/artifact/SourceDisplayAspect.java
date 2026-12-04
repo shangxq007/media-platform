@@ -31,7 +31,7 @@ final class SourceDisplayAspect {
             if (!dar.matches() || !numerator.multiply(new BigInteger(dar.group(2)))
                     .equals(denominator.multiply(new BigInteger(dar.group(1))))) return Optional.empty();
         }
-        var swapsAxes = orientationSwapsAxes(stream);
+        var swapsAxes = quarterTurn(stream);
         if (swapsAxes.isEmpty()) return Optional.empty();
         var divisor = numerator.gcd(denominator);
         numerator = numerator.divide(divisor);
@@ -39,7 +39,7 @@ final class SourceDisplayAspect {
         if (numerator.compareTo(MAX_COMPONENT) > 0 || denominator.compareTo(MAX_COMPONENT) > 0) {
             return Optional.empty();
         }
-        return Optional.of(swapsAxes.get() ? denominator + ":" + numerator : numerator + ":" + denominator);
+        return Optional.of(swapsAxes.get() % 180 != 0 ? denominator + ":" + numerator : numerator + ":" + denominator);
     }
 
     /** Spatial R1 admits video only when decoded and displayed axes agree. */
@@ -53,38 +53,38 @@ final class SourceDisplayAspect {
         return true;
     }
 
-    private static Optional<Boolean> orientationSwapsAxes(JsonNode stream) {
+    static Optional<Integer> quarterTurn(JsonNode stream) {
         var tag = stream.path("tags").path("rotate");
-        Optional<Boolean> tagged = rotationSwapsAxes(tag);
+        Optional<Integer> tagged = degrees(tag);
         if (!tag.isMissingNode() && tagged.isEmpty()) return Optional.empty();
 
         var side = stream.path("side_data_list");
         if (!side.isMissingNode() && !side.isArray()) return Optional.empty();
-        Optional<Boolean> matrix = Optional.empty();
+        Optional<Integer> matrix = Optional.empty();
         for (var entry : side) {
             if ("Display Matrix".equals(entry.path("side_data_type").asText())) {
                 if (matrix.isPresent()) return Optional.empty();
-                matrix = matrixSwapsAxes(entry.path("displaymatrix").asText(""));
+                matrix = matrixRotation(entry.path("displaymatrix").asText(""));
                 if (matrix.isEmpty()) return Optional.empty();
                 var rotation = entry.path("rotation");
-                if (!rotation.isMissingNode() && !matrix.equals(rotationSwapsAxes(rotation))) return Optional.empty();
+                if (!rotation.isMissingNode() && !matrix.equals(degrees(rotation))) return Optional.empty();
             } else if (entry.has("rotation") || entry.has("displaymatrix")) {
                 return Optional.empty();
             }
         }
         if (tagged.isPresent() && matrix.isPresent() && !tagged.equals(matrix)) return Optional.empty();
-        return matrix.or(() -> tagged).or(() -> Optional.of(false));
+        return matrix.or(() -> tagged).or(() -> Optional.of(0));
     }
 
-    private static Optional<Boolean> rotationSwapsAxes(JsonNode rotation) {
+    private static Optional<Integer> degrees(JsonNode rotation) {
         if (!(rotation.isTextual() || rotation.isIntegralNumber())) return Optional.empty();
         String raw = rotation.asText();
         if (!raw.matches("-?[0-9]{1,4}")) return Optional.empty();
         int degrees = Integer.parseInt(raw);
-        return degrees % 90 == 0 ? Optional.of(degrees % 180 != 0) : Optional.empty();
+        return degrees % 90 == 0 ? Optional.of(Math.floorMod(degrees, 360)) : Optional.empty();
     }
 
-    private static Optional<Boolean> matrixSwapsAxes(String matrix) {
+    private static Optional<Integer> matrixRotation(String matrix) {
         var lines = matrix.strip().split("\\R");
         if (lines.length != 3) return Optional.empty();
         long[] cells = new long[9];
@@ -98,12 +98,12 @@ final class SourceDisplayAspect {
                 cells[3 * row + col] = Long.parseLong(entries[col]);
             }
         }
-        if (cells[2] != 0 || cells[5] != 0 || cells[8] != HOMOGENEOUS_ONE) return Optional.empty();
+        if (cells[2] != 0 || cells[5] != 0 || cells[6] != 0 || cells[7] != 0 || cells[8] != HOMOGENEOUS_ONE) return Optional.empty();
         if (Math.abs(cells[0]) == ONE && cells[1] == 0 && cells[3] == 0 && Math.abs(cells[4]) == ONE) {
-            return Optional.of(false);
+            return cells[0] == cells[4] ? Optional.of(cells[0] == ONE ? 0 : 180) : Optional.empty();
         }
         if (cells[0] == 0 && Math.abs(cells[1]) == ONE && Math.abs(cells[3]) == ONE && cells[4] == 0) {
-            return Optional.of(true);
+            return cells[1] == -cells[3] ? Optional.of(cells[3] == ONE ? 90 : 270) : Optional.empty();
         }
         return Optional.empty();
     }

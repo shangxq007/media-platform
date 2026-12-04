@@ -21,6 +21,11 @@ public interface ArtifactSourceFactsQuery {
             ArtifactId artifactId, ContentDigest digest) {
         return findForExecution(tenantId, projectId, artifactId, digest);
     }
+    /** Reinspect older pins when decoded evidence predates version two. */
+    default Optional<ArtifactSourceFacts> findForRepresentation(String tenantId,String projectId,
+            ArtifactId artifactId, ContentDigest digest) {
+        return findForSpatialEditing(tenantId,projectId,artifactId,digest);
+    }
     /** Verified source display basis for source-relative spatial editing. */
     default Optional<ArtifactSourceFacts> findForSpatialEditing(String tenantId, String projectId,
             ArtifactId artifactId, ContentDigest digest) {

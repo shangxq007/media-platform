@@ -24,7 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Execution-owner adapter over the existing platform admission/result lifecycle and native completion. */
 @Service
-public class PlatformCapabilityExecutionService implements PlatformExecutionAdmissionPort.ArtifactCapabilities, com.example.platform.workerfabric.domain.CapabilityExecutionCompletionPort {
+public class PlatformCapabilityExecutionService implements PlatformExecutionAdmissionPort.ArtifactCapabilities, PlatformExecutionAdmissionPort.SourceRepresentationHistory, com.example.platform.workerfabric.domain.CapabilityExecutionCompletionPort {
     private static final String SOURCE = "artifact-capability";
     private final DSLContext db;
     private final ObjectMapper json = new ObjectMapper();
@@ -65,6 +65,16 @@ public class PlatformCapabilityExecutionService implements PlatformExecutionAdmi
         TenantGuard.assertSameTenant(tenant);
         return db.fetchOptional("select * from execution.platform_execution_admission where tenant_id=? and project_id=? and execution_id=? and source_domain=?",
                 tenant,project,execution,SOURCE).map(row->view(row,false));
+    }
+    @Override
+    public Optional<String> latest(String tenant,String project,String source,String family) {
+        TenantGuard.assertSameTenant(tenant);
+        return db.fetchOptional("""
+                select execution_id from execution.platform_execution_admission
+                where tenant_id=? and project_id=? and source_id=? and source_domain=?
+                  and starts_with(plan_facts->>'userKey', ?)
+                order by plan_facts->>'userKey' desc limit 1
+                """,tenant,project,source,SOURCE,family).map(row->row.get("execution_id",String.class));
     }
     @Override @Transactional
     public CapabilityExecution begin(String tenant,String project,String execution,long generation) {
@@ -123,7 +133,7 @@ public class PlatformCapabilityExecutionService implements PlatformExecutionAdmi
         if(!proof.artifactId().equals(artifact.artifactId().value())
                 || !proof.attemptId().equals(nativeExecution.runtimeContext().platformExecutionAttemptId().value())
                 || proof.generation()!=nativeExecution.runtimeContext().platformOwnershipGeneration().value()
-                || artifact.state()!=ArtifactState.AVAILABLE || artifact.mediaType()!=ArtifactMediaType.IMAGE
+                || artifact.state()!=ArtifactState.AVAILABLE || artifact.mediaType()!=(accepted.plan().request().representation() == null ? ArtifactMediaType.IMAGE : ArtifactMediaType.VIDEO)
                 || artifact.artifactKind()!=ArtifactKind.DERIVED_MEDIA
                 || artifacts.findProjectArtifact(new ArtifactProjectScope(tenant,project),artifact.artifactId()).isEmpty()) {
             throw new IllegalStateException("committed Artifact differs from current native execution evidence");

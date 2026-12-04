@@ -172,9 +172,8 @@ final class SourceFrameDecoder {
         }
         if (chosen < 0) throw new IOException("No frame covers the requested sample");
         Fraction pts = clock.presentation(previous);
-        if (chosen == frames.size() - 1) {
-            // The last frame has no successor. Require its actual duration and
-            // do not hold end-of-stream pixels past that exclusive boundary.
+        if (chosen == frames.size() - 1 || frames.path(chosen).has("duration") || frames.path(chosen).has("pkt_duration")) {
+            // A later frame does not extend the observed duration across a genuine gap.
             var last = frames.path(chosen);
             long duration = last.path("duration").asLong(last.path("pkt_duration").asLong(0));
             int order = instant.compareTo(pts.add(clock.presentation(duration)));

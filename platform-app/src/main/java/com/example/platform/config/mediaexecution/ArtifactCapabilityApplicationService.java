@@ -44,14 +44,21 @@ public class ArtifactCapabilityApplicationService {
         this.binding=binding;this.catalog=catalog;this.interoperability=interoperability;this.executions=executions;this.clients=clients;
     }
     public CapabilityExecution submit(String tenant,String project,String capability,String source,MediaFrameExtractParametersV1 parameters,String key) {
+        return submit(tenant,project,capability,source,parameters,null,key);
+    }
+    public CapabilityExecution submitRepresentation(String tenant,String project,String source,SourceRepresentationProfile profile,String key) {
+        return submit(tenant,project,"media.transcode",source,null,profile,key);
+    }
+    private CapabilityExecution submit(String tenant,String project,String capability,String source,
+            MediaFrameExtractParametersV1 parameters,SourceRepresentationProfile profile,String key) {
         requireExecutionWrite(tenant,project);TenantGuard.assertSameTenant(tenant);
         String identity=ArtifactCapabilityExecutionPlan.requestIdentity(tenant,project,capability,key);
         var previous=executions.find(tenant,project,"exe_"+identity);
         if(previous.isPresent()) {
             var accepted=previous.orElseThrow();
-            var equivalent=new ArtifactCapabilityRequest(identity,capability,accepted.plan().request().source(),parameters);
+            var equivalent=new ArtifactCapabilityRequest(identity,capability,accepted.plan().request().source(),parameters,profile);
             if(!source.equals(accepted.plan().request().source().artifactId().value())
-                    || !equivalent.parameters().equals(accepted.plan().request().parameters())) {
+                    || !equivalent.equals(accepted.plan().request())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,"idempotency key conflicts with accepted parameters");
             }
             return accepted;
@@ -63,7 +70,7 @@ public class ArtifactCapabilityApplicationService {
         var artifact=artifacts.findProjectArtifact(new ArtifactProjectScope(tenant,project),new ArtifactId(source))
                 .filter(a->a.state()==ArtifactState.AVAILABLE && a.mediaType()==ArtifactMediaType.VIDEO)
                 .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"source Artifact unavailable"));
-        var request=new ArtifactCapabilityRequest(identity,capability,new ArtifactPinService.ArtifactPin(artifact.artifactId(),artifact.contentDigest()),parameters);
+        var request=new ArtifactCapabilityRequest(identity,capability,new ArtifactPinService.ArtifactPin(artifact.artifactId(),artifact.contentDigest()),parameters,profile);
         var physical=planning.planArtifactCapability(request,new ExecutionPlanId(UUID.randomUUID().toString()));
         var candidates=ProviderCandidateProjection.project(catalog);
         var declarations=interoperability.declarations();

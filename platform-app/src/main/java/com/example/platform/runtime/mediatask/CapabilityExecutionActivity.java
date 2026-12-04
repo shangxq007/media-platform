@@ -60,15 +60,16 @@ public class CapabilityExecutionActivity implements CapabilityExecutionActivitie
             return grants.findCurrentGrant(task.id()).orElseThrow(()->new IllegalStateException("native admission did not grant execution"));
         });
         minter.requireLocalGrant(grant);
+        var representation=accepted.plan().request().representation();
         var context=TaskOutputPublicationContext.forExecution(tenant,project,execution,
-                new StorageProviderId(publication.storageProvider()),publication.region(),ArtifactMediaType.IMAGE,
+                new StorageProviderId(publication.storageProvider()),publication.region(),representation == null ? ArtifactMediaType.IMAGE : ArtifactMediaType.VIDEO,
                 ArtifactKind.DERIVED_MEDIA,publication.clock().instant());
         var target=TaskOutputPublicationPlanner.plan(task,context,grant.attempt().id().value(),grant.attempt().ownershipGeneration().value());
         var base=TaskRuntimeExecutionFactory.build(task,grant,target.durableOutputTarget(),target.artifactCommitMetadata());
         boolean cover="media.cover-image".equals(accepted.plan().request().capabilityId());
         var intent=new ArtifactDerivation(accepted.plan().request().source().artifactId(),
-                cover?ProvenanceRelationType.COVER_OF:ProvenanceRelationType.THUMBNAIL_OF,
-                cover?com.example.platform.contract.media.CoverImageContracts.OPERATION_ID:com.example.platform.contract.media.ThumbnailContracts.OPERATION_ID,1,ContentDigest.sha256(accepted.plan().requestHash()));
+                representation != null ? ProvenanceRelationType.TRANSCODED_FROM : cover?ProvenanceRelationType.COVER_OF:ProvenanceRelationType.THUMBNAIL_OF,
+                representation != null ? representation.purpose().name() : cover?com.example.platform.contract.media.CoverImageContracts.OPERATION_ID:com.example.platform.contract.media.ThumbnailContracts.OPERATION_ID,1,ContentDigest.sha256(accepted.plan().requestHash()));
         var nativeExecution=new TaskRuntimeExecution(base.runtimeContext(),base.completionEvidence(),base.durableOutputTarget(),base.artifactCommitMetadata(),List.of(intent));
         var physicallyFinished=new java.util.concurrent.atomic.AtomicBoolean();
         var cancellation=new com.example.platform.sandbox.SandboxCancellation() {

@@ -80,17 +80,18 @@ public final class PhysicalPlanningEntryService {
         var node = new com.example.platform.render.domain.renderplan.RenderNodeId("artifact-capability-" + semantic);
         var step = new com.example.platform.execution.domain.ExecutionStepId("artifact-capability-" + semantic);
         String logical = "artifact-capability-" + semantic;
-        var position = request.parameters().position();
+        var profile = request.representation();
+        var position = profile == null ? request.parameters().position() : com.example.platform.shared.time.MediaTime.ZERO;
         var rate = com.example.platform.shared.time.FrameRate.of(1, 1);
-        var extent = new com.example.platform.render.domain.renderplan.RenderExtent(
+        var extent = profile != null ? new com.example.platform.render.domain.renderplan.RenderExtent(position,profile.sourceDuration(),rate,profile.raster()) : new com.example.platform.render.domain.renderplan.RenderExtent(
                 position, position.add(com.example.platform.shared.time.MediaTime.ofTicks(1, 1)), rate);
-        var window = new com.example.platform.render.domain.renderplan.RenderSampleWindow(position, position, rate);
+        var window = profile == null ? new com.example.platform.render.domain.renderplan.RenderSampleWindow(position, position, rate) : null;
         var input = new ExecutionIoProjection.InputBinding(
                 new com.example.platform.execution.domain.ExecutionInputId("source-" + semantic),
                 logical, step, node, null, null, null, null, new com.example.platform.render.domain.renderplan.RenderArtifactReference.SourceArtifact(
                         request.source().artifactId(),request.source().contentDigest()), window);
         var output = new ExecutionIoProjection.OutputDeclaration(
-                new com.example.platform.execution.domain.ExecutionOutputId("image-" + semantic), logical, node,
+                new com.example.platform.execution.domain.ExecutionOutputId((profile == null ? "image-" : "video-") + semantic), logical, node,
                 java.util.List.of(), java.util.List.of(), java.util.List.of(),
                 java.util.List.of(new com.example.platform.render.domain.renderplan.RenderArtifactReference.FinalArtifactExpectation(
                         com.example.platform.render.domain.renderplan.RenderOutputRole.DERIVED_MEDIA)));
@@ -101,7 +102,7 @@ public final class PhysicalPlanningEntryService {
         // This intent supplies no resource/runtime preferences. #21 must not manufacture GPU,
         // memory or CPU constraints; #22/provider registration and the sandbox enforce execution.
         var unit = new PhysicalExecutionPlan.PhysicalPlanUnit(step, logical, node,
-                new com.example.platform.render.domain.renderplan.RenderNodeKind.Transform(), "frame-extract",
+                new com.example.platform.render.domain.renderplan.RenderNodeKind.Transform(), profile == null ? "frame-extract" : "source-representation",
                 java.util.List.of(input), java.util.List.of(output), java.util.List.of(), window, null,
                 java.util.List.of(new ExecutionIoProjection.CapabilityRequirementRef(capability)),
                 java.util.List.of(), extent, true, request);

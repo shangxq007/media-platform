@@ -40,7 +40,18 @@ public enum MediaLoweringEnvelope {
         boolean tracks = this == TIMED_TRACKS_H264_V1;
         if (tracks && !unit.executionIntentRefs().isEmpty()) return false;
         String operation = unit.operationKey();
-        if (unit.artifactCapabilityRequest() != null && !operation.equals("frame-extract")) return false;
+        var request = unit.artifactCapabilityRequest();
+        if (operation.equals("source-representation")) {
+            if (!tracks || request == null || request.representation() == null || !single(unit,"media.transcode")
+                    || extent == null || !request.representation().raster().equals(extent.raster())
+                    || unit.temporalWindow() != null || unit.capabilityRequirementRefs().size() != 1) return false;
+            var source = unit.typedInputs().getFirst().sourceArtifact();
+            var finals = output.finalArtifactExpectations();
+            return source != null && request.source().artifactId().equals(source.artifactId())
+                    && request.source().contentDigest().matches(source.contentDigest())
+                    && finals.size() == 1 && finals.getFirst().role() == RenderOutputRole.DERIVED_MEDIA;
+        }
+        if (request != null && (!operation.equals("frame-extract") || request.parameters() == null)) return false;
         if (unit.temporalWindow() != null && !List.of("decode", "audio-decode", "frame-extract").contains(operation)) {
             return false;
         }

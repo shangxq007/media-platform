@@ -30,6 +30,30 @@ import java.util.Objects;
 public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscodePlan> {
     private static final String INPUT_PREFIX = "@platform-materialized-input:";
 
+    static final String REPRESENTATION_PROGRAM = """
+            import importlib
+            import sys
+            import bmf
+            ff = importlib.import_module('bmf.builder.ff_filter')
+            source, output, operation, _, _, raster, turn, role = sys.argv[1:]
+            w, h = raster.split('x')
+            graph = bmf.graph({'hungry_check': 1})
+            picture = graph.decode({'input_path': source, 'dec_params': {'threads': '2'}})['video']
+            if turn == '90':
+                picture = ff.ff_filter(picture, 'transpose', 'cclock')
+            elif turn == '270':
+                picture = ff.ff_filter(picture, 'transpose', 'clock')
+            elif turn == '180':
+                picture = ff.ff_filter(ff.ff_filter(picture, 'hflip'), 'vflip')
+            picture = ff.ff_filter(picture, 'scale', w + ':' + h + ':flags=lanczos')
+            picture = ff.ff_filter(picture, 'setsar', '1')
+            picture = ff.ff_filter(picture, 'setpts', 'PTS-STARTPTS')
+            params = {'codec':'libx264','pix_fmt':'yuv420p','threads':2,'preset':'veryfast',
+                      'crf': '27' if role == 'EDIT_PROXY_V1' else '0', 'bf':0}
+            bmf.encode(picture,None,{'output_path':output,'format':'mp4','video_params':params,
+                                     'vsync':'vfr'}).run()
+            """;
+
     static final String GRAPH_PROGRAM = """
             from fractions import Fraction
             import importlib
@@ -1529,6 +1553,13 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
     }
 
     private ProcessInvocationSpec singleInvocation(BmfCpuTranscodePlan plan, java.util.Optional<BmfCpuTranscodePlan.SourceWindow> window) {
+        if (plan.representation() != null) {
+            var profile = plan.representation();
+            return ProcessInvocationSpec.of(python.toString(),List.of("-s","-c",REPRESENTATION_PROGRAM,
+                    materializedInputToken(plan.inputId()),ProviderNativeOutputFiles.RENDER_OUTPUT,
+                    plan.operation().operationKey(),"0","0",rasterToken(plan),Integer.toString(profile.rotation()),
+                    profile.purpose().name()));
+        }
         var arguments = new java.util.ArrayList<>(List.of("-s", "-c", GRAPH_PROGRAM,
                 materializedInputToken(plan.inputId()), ProviderNativeOutputFiles.RENDER_OUTPUT,
                 plan.operation().operationKey(), window.map(value -> seconds(value.start())).orElse("0"),

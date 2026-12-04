@@ -1,0 +1,22 @@
+package com.example.platform.artifact.contract;
+
+import java.util.List;
+
+/** Versioned observation of one pinned original stream. Missing container declarations stay null.
+ * Native video durations use the stream time base. Audio lengths are decoded sample counts. */
+public record SourceStreamEvidence(
+        String probeVersion, int streamIndex, String nativeTimeBase, Long startPts, String commonOrigin,
+        String sampleAspectRatio, Integer displayRotationDegrees, String displayMatrix, Integer displayWidth,
+        Integer displayHeight, String colorRange, String matrix, String primaries, String transfer,
+        String channelLayout, List<Sample> samples) {
+    public record Sample(long pts, long units) {
+        public Sample {
+            if (units < 1) throw new IllegalArgumentException("Positive decoded duration required");
+        }
+    }
+    public SourceStreamEvidence {
+        if (!"source-observation-v2".equals(probeVersion) || streamIndex < 0)
+            throw new IllegalArgumentException("Invalid source observation identity");
+        samples = samples == null ? null : List.copyOf(samples);
+    }
+}

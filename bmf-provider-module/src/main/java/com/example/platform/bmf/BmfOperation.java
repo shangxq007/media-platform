@@ -15,6 +15,7 @@ public enum BmfOperation {
     MULTITRACK_ENCODE("encode-multitrack", "render.output"),
     COMPOSITE("composite", "render.composite"),
     ENCODE("encode", "render.output"),
+    SOURCE_REPRESENTATION("source-representation", "media.transcode"),
     TRANSCODE("transcode", "media.transcode");
 
     private final String operationKey;

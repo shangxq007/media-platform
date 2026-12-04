@@ -204,7 +204,14 @@ public record ArtifactSourceFacts(MediaTime duration, List<Stream> streams, Stre
 
     public record Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio, boolean stillImage,
                          PlaybackInterval playbackInterval, DecodedCoverage decodedCoverage, Integer nativeSampleRate,
-                         NativePictureRaster nativePictureRaster) {
+                         NativePictureRaster nativePictureRaster, SourceStreamEvidence evidence) {
+        public Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio, boolean stillImage,
+                      PlaybackInterval playbackInterval, DecodedCoverage decodedCoverage, Integer nativeSampleRate,
+                      NativePictureRaster nativePictureRaster) {
+            this(streamId,kind,duration,displayAspectRatio,stillImage,playbackInterval,decodedCoverage,
+                    nativeSampleRate,nativePictureRaster,null);
+        }
+
         public Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio, boolean stillImage,
                       PlaybackInterval playbackInterval, DecodedCoverage decodedCoverage, Integer nativeSampleRate) {
             this(streamId, kind, duration, displayAspectRatio, stillImage, playbackInterval, decodedCoverage,
