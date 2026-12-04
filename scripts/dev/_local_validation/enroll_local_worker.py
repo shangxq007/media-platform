@@ -18,7 +18,7 @@ login = "mp_worker" if mode == "WORKER" else "mp_combined"
 contracts = {
     "b9ae99568571af99467953232a9f32bfbbcfe0f19012f487bcf0f5a5342b986f":
         ["media.cover-image", "media.thumbnail", "media.transcode", "render.composite", "render.output", "video.decode"],
-    "dc33c6872970f99332b6fe63135f058c8cdb01d537659f5dbc6034f966fb6fd8":
+    "f2e0e96327ee605d1c144ddf2ad0f795c6017fd75eb27d1b84c1a41477a360e6":
         ["audio.decode", "media.transcode", "render.composite", "render.multitrack-composite", "render.output", "video.decode"],
 }
 policy = {"enabled": sorted(cap + "@" + pin for pin, caps in contracts.items() for cap in caps),
@@ -30,7 +30,7 @@ values ('workspace-fr-e2e','tenant-fr-e2e','First render',now(),now());
 insert into worker_fabric.wf_native_host values ('local',1);
 insert into worker_fabric.wf_native_enrollment
 (node_id,login_name,host_id,tenant_id,workspace_id,label,preset_version,policy_version,desired)
-values ('local-ffmpeg','{login}','local','tenant-fr-e2e','workspace-fr-e2e','First render','reviewed-test-cpu-2',1,'{json.dumps(policy)}');
+values ('local-ffmpeg','{login}','local','tenant-fr-e2e','workspace-fr-e2e','First render','reviewed-test-cpu-3',1,'{json.dumps(policy)}');
 commit;"""
 command = json.loads((root / "07-runtime/podman-base.json").read_text())
 environment = json.loads((root / "03-build/podman/environment.json").read_text())
