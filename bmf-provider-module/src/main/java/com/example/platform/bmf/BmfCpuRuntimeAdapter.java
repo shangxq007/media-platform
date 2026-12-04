@@ -77,7 +77,9 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 if logical_grid:
                     # Sample clocks operate on the native picture. Resolve the square-pixel
                     # editing lattice once, before the compositor evaluates crop or masks.
-                    options['video_params']['pix_fmt'] = 'yuv444p'
+                    # A narrow crop can enlarge one column by dozens of delivery pixels.
+                    # Preserve its samples across the internal codec boundary.
+                    options['video_params'].update(pix_fmt='yuv444p', crf='0')
                     video = ff.ff_filter(video, 'format', 'yuv444p')
                     return displayed_picture(video, processing[0], *logical_grid)
                 return video
@@ -531,7 +533,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     # lookahead and reordering so its decoded queue cannot grow
                     # by dozens of full native-raster pictures.
                     options['video_params'].update(threads=2, tune='zerolatency')
-                    editing_intermediate(video, options).encode(None, options).run()
+                    video = editing_intermediate(video, options)
+                    video.encode(None, options).run()
                     print('BMF_REVERSE_PICTURE distinct=%d decoded=%d windows=%d spool_bytes=%d read_window_bytes=%d' %
                           (reverse_backing.count, reverse_backing.decoded, reverse_backing.reads,
                            reverse_backing.count * reverse_backing.frame_bytes,
@@ -704,7 +707,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     options['video_params']['x264-params'] = 'range=tv:colorprim=bt709:transfer=bt709:colormatrix=bt470bg'
                     options['mux_params'] = {'movflags': '+write_colr'}
                 audio = streams['audio'] if operation == 'encode-multitrack' else None
-                editing_intermediate(video, options).encode(audio, options).run()
+                video = editing_intermediate(video, options)
+                video.encode(audio, options).run()
             if not os.path.isfile(output) or os.path.getsize(output) == 0:
                 raise RuntimeError('BMF graph produced no media output')
             print('BMF_GRAPH_DONE ' + operation + ' size=' + str(os.path.getsize(output)), flush=True)

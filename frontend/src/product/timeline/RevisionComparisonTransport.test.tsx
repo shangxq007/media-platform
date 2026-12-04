@@ -70,7 +70,7 @@ beforeEach(() => {
   vi.spyOn(assetGateway, 'listSourcePins').mockResolvedValue({ ok: true, value: ['zero', 'three'].map(id => ({
     name: id, artifactId: artifactId(id), mediaAssetId: mediaAssetId(id), mediaStreamId: mediaStreamId('stream'),
     contentDigest: sourceContentDigest(digest), duration: exactMediaTime('8/1'), byteLength: 1,
-    streams: [{ streamId: mediaStreamId('stream'), kind: 'VIDEO', duration: exactMediaTime('8/1') }],
+    streams: [{ streamId: mediaStreamId('stream'), kind: 'VIDEO', duration: exactMediaTime('8/1'), displayGrid: { width: 320, height: 180 } }],
   })) })
   vi.spyOn(assetGateway, 'readSourceContent').mockResolvedValue({ ok: true, value: new Blob(['video']) })
   vi.stubGlobal('URL', class extends URL {

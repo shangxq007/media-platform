@@ -887,12 +887,21 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
           const source = verifiedSources.get(id)!
           const stream = source.streams.find(s => s.kind === 'VIDEO')
           if (!stream || stream.stillImageAspect || session.displaySizes.has(id)) continue
-          const inspected = await inspectSource({ tenant, project: projectId, artifactId: id,
-            streamId: stream.streamId, contentDigest: source.contentDigest }, signal)
-          if (signal.aborted) return
-          const observed = inspected.observation
-          if (inspected.spatialEditing && observed?.displayWidth && observed.displayHeight)
-            session.displaySizes.set(id, [observed.displayWidth, observed.displayHeight])
+          try {
+            const inspected = await inspectSource({ tenant, project: projectId, artifactId: id,
+              streamId: stream.streamId, contentDigest: source.contentDigest }, signal)
+            if (signal.aborted) return
+            const observed = inspected.observation
+            if (inspected.spatialEditing && observed?.displayWidth && observed.displayHeight)
+              session.displaySizes.set(id, [observed.displayWidth, observed.displayHeight])
+          } catch (error) {
+            if (signal.aborted) return
+            // Older flat playback can still read its original while inspection is
+            // unavailable. A source-space edit requires the pinned grid.
+            if (videoClips.some(clip => clip.artifactId === id && (clip.mask || clip.layer?.mask
+                || clip.transform.cropLeft !== 0 || clip.transform.cropRight !== 1
+                || clip.transform.cropTop !== 0 || clip.transform.cropBottom !== 1))) throw error
+          }
         }
         const playback = new Map<string, Blob>()
         const descriptions = new Map<string, string>()
