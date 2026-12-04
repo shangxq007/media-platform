@@ -176,8 +176,8 @@ class JooqArtifactCommitServiceProvenanceValidationTest extends PostgresTestCont
 
         assertThat(constraintDefinitions).contains(
                 "PRIMARY KEY (id)",
-                "FOREIGN KEY (source_artifact_id) REFERENCES artifacts.artifact(id)",
-                "FOREIGN KEY (target_artifact_id) REFERENCES artifacts.artifact(id)");
+                "FOREIGN KEY (source_artifact_id) REFERENCES artifacts.artifact(id) ON DELETE RESTRICT",
+                "FOREIGN KEY (target_artifact_id) REFERENCES artifacts.artifact(id) ON DELETE RESTRICT");
 
         commitService.commit(request("bounded-existing-child", TENANT, List.of()));
         commitService.commit(request("bounded-parent", TENANT, List.of()));

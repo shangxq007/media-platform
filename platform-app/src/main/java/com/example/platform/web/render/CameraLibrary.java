@@ -104,10 +104,10 @@ public class CameraLibrary {
         JSONB body;
         try { body=JSONB.valueOf(json.writeValueAsString(definition)); }
         catch(JsonProcessingException invalid) { throw new IllegalStateException("Cannot encode camera asset",invalid); }
-        int count=db.insertInto(t).set(t.TENANT_ID,tenant).set(t.PROJECT_ID,project).set(t.ASSET_ID,id)
-                .set(t.VERSION,next).set(t.PRIOR_VERSION,expected==0?null:Integer.valueOf(expected))
-                .set(t.KIND,definition.kind().name()).set(t.TITLE,definition.title).set(t.ARCHIVED,archived)
-                .set(t.AUTHOR_ID,author).set(t.CONTENT_DIGEST,digest).set(t.DEFINITION,body)
+        int count=db.insertInto(t,t.TENANT_ID,t.PROJECT_ID,t.ASSET_ID,t.VERSION,t.PRIOR_VERSION,t.KIND,t.TITLE,
+                        t.ARCHIVED,t.AUTHOR_ID,t.CONTENT_DIGEST,t.DEFINITION)
+                .values(tenant,project,id,next,expected==0?null:Integer.valueOf(expected),definition.kind().name(),
+                        definition.title,archived,author,digest,body)
                 .onConflictDoNothing().execute();
         if(count!=1) throw conflict("Camera asset advanced. Keep your edits and reopen the saved version.");
         return new Asset(new CameraPin(id,next,digest),definition.kind(),archived,author,definition);

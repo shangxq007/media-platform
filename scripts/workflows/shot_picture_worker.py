@@ -118,7 +118,7 @@ async def main():
     parser.add_argument("--token-file", type=Path, required=True)
     parser.add_argument("--producer", type=Path, required=True)
     parser.add_argument("--super-resolution", type=Path)
-    parser.add_argument("--camera-preview", type=Path)
+    parser.add_argument("--camera-preview", type=Path, default=Path(__file__).with_name("camera_preview.py"))
     args = parser.parse_args()
     endpoint = urlsplit(args.api)
     if endpoint.scheme != "https" and not (endpoint.scheme == "http" and endpoint.hostname in {"localhost","127.0.0.1","::1"}):
@@ -128,8 +128,7 @@ async def main():
                                 args.camera_preview.resolve(strict=True) if args.camera_preview else None)
     client = await Client.connect(args.temporal, namespace=args.namespace)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        queue = "shot-camera-preview-v1" if args.camera_preview else "shot-picture-production-v1"
-        await Worker(client, task_queue=queue, activities=[adapter.produce],
+        await Worker(client, task_queue="shot-picture-production-v1", activities=[adapter.produce],
                      activity_executor=pool, max_concurrent_activities=2).run()
 
 

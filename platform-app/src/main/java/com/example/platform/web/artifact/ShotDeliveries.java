@@ -200,7 +200,7 @@ public class ShotDeliveries implements ShotDeliveryReview {
         var preview=new CameraPreview(source,manifest.evaluator(),manifest.convention(),setup.gateWidthMm(),setup.gateHeightMm(),
                 1920,1080,24,"depth-landmarks.v1",List.copyOf(samples));
         var input=new Input(null,null,null,manifest.manifestDigest(),null,null,"PREVIS",null,preview);
-        String run=runs.startShotProduction(tenant,project,key,RunJson.write(Map.of("shot",input,"perspectivePreview",1)));
+        String run=runs.startShotProduction(tenant,project,key,RunJson.write(Map.of("shot",input)));
         return new ShotProductionReceipt(run,Admission.ACCEPTED);
     }
     public List<Delivery> list(String tenant, String project, String runId) {

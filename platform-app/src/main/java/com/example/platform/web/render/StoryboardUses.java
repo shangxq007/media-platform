@@ -5,6 +5,10 @@ import com.example.platform.timeline.api.revision.TimelineRevisionQueries;
 import com.example.platform.timeline.canonical.TimelineClip;
 import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.semantics.temporal.TemporalMapping;
+import com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping;
+import com.example.platform.timeline.semantics.temporal.FreezeTemporalMapping;
+import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
+import com.example.platform.timeline.semantics.clip.MediaClip;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
@@ -30,10 +34,21 @@ public class StoryboardUses {
                          String currentIntentVersion,String latestAdoptedShotVersion,List<CurrentAlternative> availableCandidates,List<String> changes,
                          List<UUID> additionalCandidates,String currentCandidateVersion,StoryboardDraft.Source currentCandidateSource,String review,String mediaFeasibility) {}
     public record Association(UUID boardId,int boardVersion,String boardDigest,String shotId,String intentVersion,UUID candidateId,String candidateVersion) {}
+    /** Convert exact times once so the HTTP and MCP serializers receive the same scalar. */
+    public sealed interface TraceMapping permits RateMapping, HoldMapping {
+        static TraceMapping of(TemporalMapping mapping) {
+            return switch (mapping) {
+                case ConstantRateTemporalMapping rate -> new RateMapping("CONSTANT_RATE",rate.rate(),rate.direction());
+                case FreezeTemporalMapping hold -> new HoldMapping("FREEZE",hold.sourcePosition().toString());
+            };
+        }
+    }
+    public record RateMapping(String kind,MediaClip.Rational rate,PlaybackDirection direction) implements TraceMapping {}
+    public record HoldMapping(String kind,String sourcePosition) implements TraceMapping {}
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardPlacementTrace")
     public record PlacementTrace(String trackId,String clipId,String membership,String lineage,String artifactId,String sourceDigest,
                                  String streamId,StoryboardDraft.Window sourceRange,StoryboardDraft.Window placement,
-                                 TemporalMapping mapping,Use adoption,Impact impact,List<Association> laterAssociations) {}
+                                 @io.swagger.v3.oas.annotations.media.Schema(implementation=TemporalMapping.class) TraceMapping mapping,Use adoption,Impact impact,List<Association> laterAssociations) {}
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardTrace")
     public record Trace(String projectId,String revisionId,String revisionDigest,List<PlacementTrace> pictures) {}
     private final TimelineRevisionQueries revisions;
@@ -129,7 +144,7 @@ public class StoryboardUses {
             var c=l.clip();
             result.add(new PlacementTrace(l.track(),id,"PRESENT",use==null?"NO_PROVEN_ADOPTION":
                     use.status().equals("SOURCE_CORRESPONDENCE_UNCERTAIN")?"HISTORICAL_ADOPTION_ONLY":"CONFIRMED",c.getArtifactId(),c.getContentDigest(),c.getMediaStreamId(),
-                    range(c),new StoryboardDraft.Window(c.getStartTime().toString(),c.getEndTime().toString()),c.getTemporalMapping(),use,impact,List.copyOf(associationMap.getOrDefault(id,List.of()))));
+                    range(c),new StoryboardDraft.Window(c.getStartTime().toString(),c.getEndTime().toString()),TraceMapping.of(c.getTemporalMapping()),use,impact,List.copyOf(associationMap.getOrDefault(id,List.of()))));
         });
         return new Trace(project,revision,requested.contentHash(),List.copyOf(result));
     }
