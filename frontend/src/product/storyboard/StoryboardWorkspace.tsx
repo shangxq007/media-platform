@@ -86,7 +86,7 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
     if(!dirty)return
     return router.history.block({enableBeforeUnload:true,blockerFn:()=>{say('Save or discard local changes before leaving.');return true}})
   },[dirty,router])
-  async function perform(action:(visit:number)=>Promise<void>){
+  async function perform(action:(visit:number)=>Promise<unknown>){
     if(busy)return
     clearComparison();const visit=++epoch.current;working(true);say('')
     try{await action(visit)}catch(e){if(visit===epoch.current)say(message(e))}finally{if(visit===epoch.current)working(false)}
