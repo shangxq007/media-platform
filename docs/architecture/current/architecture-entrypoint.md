@@ -103,3 +103,5 @@ the accepted ADR or canonical contract wins. Resolve conflicts in the authority
 model and change ledger; do not edit a generated view to hide drift.
 
 Legacy implementation dispositions: [current bounded consolidation](../../development/legacy-work-consolidation.md) is **ARCHIVED/HISTORICAL**; current paths are in [current product execution paths](current-product-execution-paths.md). It is not a competing authority.
+
+共享模型冻结前按 [OD-032](../../governance/OWNER_DECISIONS.md#od-032-applicability-and-evidence) 记录比较适用性。创作项目的首个应用见[剧本和分镜互操作比较](storyboard-interchange.md)。

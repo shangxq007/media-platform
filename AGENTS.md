@@ -40,6 +40,8 @@ Before a governed or safety-sensitive task:
    exact conflict and follow the current decision; do not silently restore the older path.
 4. Do not infer broader authority from a failed Agent run or from an old task record.
 
+For a new core model or material shared-contract change, record the applicability and evidence required by [OD-032](docs/governance/OWNER_DECISIONS.md#od-032-applicability-and-evidence) before freeze. For cross-domain version dependencies and selective updates, apply [OD-033](docs/governance/OWNER_DECISIONS.md#od-033-dependencies-and-updates).
+
 Task records contain the frozen Git baseline, authorized scope, required real gates, independent
 review scope, and stop conditions. A task may not widen its own authorization.
 

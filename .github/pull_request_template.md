@@ -38,3 +38,7 @@
 ## Merge Recommendation
 
 <!-- MERGE / REQUEST_CHANGES / BLOCK -->
+
+**Shared-model applicability** under [OD-032](../docs/governance/OWNER_DECISIONS.md#od-032-applicability-and-evidence) — New comparison / Reuse / Outside scope. Give the evidence link or a one-sentence reason.
+
+[Version dependencies and selective updates](../docs/governance/OWNER_DECISIONS.md#od-033-dependencies-and-updates) · Identify the changed edge, current and historical uses, owning receipt, uncertainty, authorization and chosen update scope when applicable.

@@ -3,6 +3,10 @@
 **Task:** `<task id>`
 **Owner authorization:** `<bounded authorization statement>`
 **Applicable Owner decisions:** `<OD-xxx, ...>`
+**Shared-model comparison** ([OD-032](OWNER_DECISIONS.md#od-032-applicability-and-evidence)): New comparison / Reuse / Outside scope — link and scope or one-sentence reason.
+
+[Version dependencies and selective updates](OWNER_DECISIONS.md#od-033-dependencies-and-updates) · Identify the changed edge, current and historical uses, owning receipt, uncertainty, authorization and chosen update scope when applicable.
+
 **Frozen baseline:** `<commit>` / tree `<tree>`
 **Branch/worktree/evidence:** `<branch>` / `<path>` / `<evidence path>`
 **Writing Agent / independent reviewer:** `<agent>` / `<reviewer>`

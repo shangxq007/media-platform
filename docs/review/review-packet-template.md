@@ -11,6 +11,8 @@
 |-------|-------|
 | TASK_ID | [TASK_ID] |
 | Objective | [OBJECTIVE] |
+| [OD-032 applicability](../governance/OWNER_DECISIONS.md#od-032-applicability-and-evidence) | New comparison / Reuse / Outside scope. Verify the stated scope, mapping conditions and evidence, or record one sentence for Outside scope. |
+| Dependency review | [Version dependencies and selective updates](../governance/OWNER_DECISIONS.md#od-033-dependencies-and-updates) · Identify the changed edge, current and historical uses, owning receipt, uncertainty, authorization and chosen update scope when applicable. |
 | Agent | [AGENT] |
 | Model | [MODEL] |
 | Worktree | [WORKTREE] |

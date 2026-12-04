@@ -1,12 +1,11 @@
 creation_handoff:
   verified_at: "2026-12-04"
-  last_integrated_product: N89-F2
-  current_owner_task: G-BMF-R1-F2
-  review_decision: changes_required_on_reviewed_parent
-  reviewed_parent: 0ee8af81f9dc16a5d5ac9c3f0e372ed0fe23bd64
-  integrated_commit: 19ae48630fa17c03b8fe54a8fdc754d39089dd60
-  integrated_tree: f6a48ddaef52e2e90eed28a53677f7e679b59cbe
-  integration_evidence: G_BMF_R1_REVIEW.zip!/integration/receipt.json
+  last_integrated_product: G-BMF-R1-F2
+  current_owner_task: N90
+  review_decision: N90_candidate_in_development
+  integrated_commit: a36b19367799464a19f81d0e03981f80d0231253
+  integrated_tree: 736da30cfecbc5f9693d538bbec269aebf31dbe4
+  integration_evidence: G_BMF_R1_F2_MAIN_INTEGRATION_RECEIPT.json
   integrated_governance: G-CONTEXT-R1
   governance_integration_evidence: G_CONTEXT_R1_MAIN_INTEGRATION_RECEIPT.json
   roadmap: creation-roadmap.md
