@@ -145,7 +145,8 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
                 return rejected("BMF composite input count is out of range");
             }
             int expected = 8 + count + (multitrack ? count : 0);
-            if ((!multitrack && arguments.size() != expected)
+            boolean exactConcat = !multitrack && arguments.size() == expected + count;
+            if ((!multitrack && !exactConcat && arguments.size() != expected)
                     || (multitrack && (arguments.size() < expected || arguments.size() > expected + 16))
                     || !arguments.get(4 + count).equals(ProviderNativeOutputFiles.RENDER_OUTPUT)
                     || !isNonNegativeSeconds(arguments.get(5 + count))
@@ -159,6 +160,10 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             rate = arguments.get(6 + count);
             raster = parseRaster(arguments.get(7 + count));
             if (raster == null) return rejected("BMF output raster is outside the bounded invocation contract");
+            if (exactConcat) {
+                placements = List.copyOf(arguments.subList(expected, arguments.size()));
+                if (!validConcatEnds(placements, duration)) return rejected("BMF concat requires contiguous increasing cut boundaries");
+            }
             if (multitrack) {
                 placements = List.copyOf(arguments.subList(8 + count, expected));
                 if (prepared == null && arguments.size() > expected) {
@@ -385,6 +390,21 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             BmfOperation.ofOperationKey(operation);
             return !operation.equals(BmfOperation.MULTITRACK_COMPOSITE.operationKey()) && !operation.equals(BmfOperation.SOURCE_REPRESENTATION.operationKey());
         } catch (IllegalArgumentException unsupported) {
+            return false;
+        }
+    }
+
+    private static boolean validConcatEnds(List<String> ends, String duration) {
+        var previous = com.example.platform.shared.time.MediaTime.ZERO;
+        try {
+            for (String end : ends) {
+                if (!end.matches("[1-9][0-9]{0,18}/[1-9][0-9]{0,18}")) return false;
+                var time = com.example.platform.shared.time.MediaTime.parse(end);
+                if (!time.isGreaterThan(previous)) return false;
+                previous = time;
+            }
+            return BmfCpuRuntimeAdapter.seconds(previous).equals(duration);
+        } catch (IllegalArgumentException | ArithmeticException invalid) {
             return false;
         }
     }

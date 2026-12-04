@@ -456,7 +456,27 @@ class BmfCpuTranscodeSeamsTest {
                 BmfGraphEntry.CONCAT.module(), "2",
                 BmfCpuRuntimeAdapter.materializedInputToken(INPUT_ID),
                 BmfCpuRuntimeAdapter.materializedInputToken(second),
-                "platform-provider-output.bin", "3", "24/1", "320x240");
+                "platform-provider-output.bin", "3", "24/1", "320x240", "2/1", "3/1");
+    }
+
+    @Test
+    void concat_cut_boundaries_must_increase_and_cover_the_declared_extent() {
+        var python = Path.of("/usr/bin/python3.9");
+        var resolver = new BmfSandboxExecutionPolicyResolver(python, Path.of("/runtime"),
+                BmfSandboxWorkspace.under(Path.of("/workspace")), Duration.ofSeconds(1), 1024,
+                SandboxRuntimeCapabilities.unavailable("test"));
+        var context = runtimeContext(TASK_ID);
+        for (var ends : List.of(List.of("2/1", "2/1"), List.of("1/0", "3/1"),
+                List.of("1/1", "5/2"), List.of("1/1001", "3/1"))) {
+            var invocation = ProcessInvocationSpec.of(python.toString(), List.of("-s", "-m",
+                    BmfGraphEntry.CONCAT.module(), "2", "input-a", "input-b",
+                    "platform-provider-output.bin", "3", "24/1", "320x240", ends.getFirst(), ends.getLast()));
+            var command = new ExecutionCommand(TASK_ID, context.providerBindingPin(), context.platformExecutionAttemptId(),
+                    context.platformOwnershipGeneration(), 0, invocation);
+            assertThat(resolver.resolve(command, List.of())).isInstanceOfSatisfying(SandboxResolution.Rejected.class,
+                    rejection -> assertThat(rejection.failure().message()).contains(ends.getFirst().equals("1/1001")
+                            ? "input count does not match" : "cut boundaries"));
+        }
     }
 
     @Test

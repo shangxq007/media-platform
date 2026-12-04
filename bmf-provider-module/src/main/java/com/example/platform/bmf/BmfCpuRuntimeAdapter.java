@@ -181,6 +181,9 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         + audioEnvelopeToken(input));
             }
         }
+        if (!multitrack) {
+            for (var input : plan.compositeInputs()) arguments.add(input.end().toString());
+        }
         for (var cue : plan.subtitles()) {
             arguments.add(cue.firstFrame() + "," + cue.endFrame() + "," + cue.start() + "," + cue.elapsed() + ","
                     + cue.samples() + "," + cue.recipe().width() + "," + cue.recipe().fontSize() + ","

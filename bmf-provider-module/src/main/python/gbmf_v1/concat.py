@@ -1,3 +1,5 @@
+from fractions import Fraction
+import math
 import importlib
 import os
 import sys
@@ -15,14 +17,22 @@ def main():
     print('BMF_GRAPH_START composite inputs=' + str(count), flush=True)
     graph = bmf.graph()
     clips = []
-    for path in inputs:
+    # Current plans carry exact placement ends relative to the output extent.
+    # Retain the old argument layout for commands issued by earlier workers.
+    ends = [math.ceil(Fraction(end) * Fraction(rate)) for end in sys.argv[6 + count:]]
+    previous = 0
+    for index, path in enumerate(inputs):
+        if ends and ends[index] == previous:
+            continue
         video = graph.decode({'input_path': path})['video']
         video = ff.setpts(video, 'PTS-STARTPTS')
         video = ff.scale(video, raster)
         video = ff.fps(video, rate)
-        # BMF drops the final frame of every decoded/normalized segment; holding exactly one
-        # frame restores the authored frame count without duplicating visible content.
+        # The downstream cadence filter may consume one end-of-stream sample.
         video = ff.ff_filter([video], 'tpad', stop='1', stop_mode='clone')
+        if ends:
+            video = ff.trim(video, end_frame=ends[index] - previous)
+            previous = ends[index]
         clips.append(video)
     composed = clips[0] if len(clips) == 1 else ff.concat(*clips, n=len(clips), v=1, a=0)
     composed.encode(None, {'output_path': output, 'format': 'mp4',
