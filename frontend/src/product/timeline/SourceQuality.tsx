@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createProxy, discoverProxy, inspectSource, type Inspection, type Representation, type SourcePin } from '../../api/source-representations'
 
-export function SourceQuality({ pin }: { pin: SourcePin }) {
+export function SourceQuality({ pin: source }: { pin: SourcePin }) {
+  const { tenant, project, artifactId, contentDigest, streamId } = source
+  const pin = useMemo(() => ({ tenant, project, artifactId, contentDigest, streamId }),
+    [tenant, project, artifactId, contentDigest, streamId])
   const [inspection, setInspection] = useState<Inspection>()
   const [view, setView] = useState<Representation>()
   const [error, setError] = useState('')
@@ -15,7 +18,7 @@ export function SourceQuality({ pin }: { pin: SourcePin }) {
     discoverProxy(pin, c.signal).then(v => { if (!c.signal.aborted) setView(v) })
       .catch(() => { if (!c.signal.aborted) setError('Editing proxy discovery unavailable.') })
     return () => c.abort()
-  }, [pin.tenant, pin.project, pin.artifactId, pin.contentDigest, pin.streamId])
+  }, [pin])
   useEffect(() => {
     if (!view || !['ADMITTED', 'RUNNING', 'RETRYING'].includes(view.state)) return
     const c = active.current
@@ -25,7 +28,7 @@ export function SourceQuality({ pin }: { pin: SourcePin }) {
         .catch(() => { if (!c.signal.aborted) setError('Could not refresh editing proxy status.') })
     }, 800)
     return () => clearTimeout(timer)
-  }, [view])
+  }, [pin, view])
   async function generate() {
     const c = active.current
     if (!view || !c || busy) return

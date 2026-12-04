@@ -73,6 +73,14 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             if sys.argv[-1].startswith('picture-v1='):
                 processing = sys.argv.pop()[11:].split(':')
             def source_picture(video):
+                if processing and Fraction(processing[6]):
+                    # The demuxer may rebase against container start (including codec delay).
+                    # Anchor its first decoded picture to the Artifact's shared A/V clock.
+                    first = Fraction(processing[6]) * int(processing[7])
+                    if first.denominator != 1:
+                        raise ValueError('Unrepresentable native picture origin')
+                    video = ff.ff_filter(video,'settb','1/'+processing[7])
+                    video = ff.ff_filter(video,'setpts','PTS-STARTPTS+'+str(first.numerator))
                 if processing and processing[1] != '0':
                     video = displayed_picture(video,*processing[:3])
                 if processing and processing[5] == 'sdr1':

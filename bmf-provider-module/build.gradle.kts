@@ -54,6 +54,14 @@ if (System.getProperty("os.name") == "Linux") {
         commandLine("cc", "-std=c11", "-O3", "-ffp-contract=off", "-fPIC", "-shared",
             source.asFile, "-lm", "-o", kernel.get().asFile)
     }
+    tasks.named("indexProviderClasses") {
+        dependsOn(compileSampler)
+        inputs.file(kernel)
+        doLast {
+            val index = layout.buildDirectory.file("generated/provider-index/META-INF/provider-content/bmf-provider-module").get().asFile
+            index.appendText("bmf/${architecture}/picture-sampling.so\n")
+        }
+    }
     tasks.processResources {
         dependsOn(compileSampler)
         from(layout.buildDirectory.dir("native"))

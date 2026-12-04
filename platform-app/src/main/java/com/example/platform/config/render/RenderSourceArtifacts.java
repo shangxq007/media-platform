@@ -149,7 +149,26 @@ public final class RenderSourceArtifacts {
                     if (e!=null && (e.displayMatrix()!=null || transform) && !stream.editableDisplayGeometry())
                         throw new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_DISPLAY_UNSUPPORTED",
                                 "Clip "+path.get(1)+" needs a supported quarter turn and verified positive sample aspect.");
-                    if (transform || sdr) {
+                    var firstPicture = stream.decodedCoverage()==null || stream.decodedCoverage().intervals().isEmpty()
+                            ? com.example.platform.shared.time.MediaTime.ZERO : stream.decodedCoverage().intervals().getFirst().start();
+                    if (transform || sdr || firstPicture.isGreaterThan(com.example.platform.shared.time.MediaTime.ZERO)) {
+                        int clockScale = 1;
+                        if (firstPicture.isGreaterThan(com.example.platform.shared.time.MediaTime.ZERO)) {
+                            if (e==null) {
+                                var detail=sourceFacts.findForRepresentation(tenant,project,pin.artifactId(),pin.contentDigest());
+                                e=detail.flatMap(f->f.streams().stream().filter(s->s.streamId().equals(selectedId)).findFirst())
+                                        .map(ArtifactSourceFacts.Stream::evidence).orElse(null);
+                            }
+                            if (e==null || e.nativeTimeBase()==null)
+                                throw new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_CLOCK_UNVERIFIED",
+                                        "Clip "+path.get(1)+" requires a verified native video clock.");
+                            var tick=BigInteger.valueOf(com.example.platform.shared.time.MediaTime.parse(e.nativeTimeBase()).timeScale());
+                            var lead=BigInteger.valueOf(firstPicture.timeScale());
+                            var scale=tick.divide(tick.gcd(lead)).multiply(lead);
+                            if (scale.bitLength()>31) throw new RevisionRenderPlanningAndBindingService.SemanticRejection(
+                                    "SOURCE_CLOCK_UNREPRESENTABLE","Clip "+path.get(1)+" requires a finer exact media clock.");
+                            clockScale=scale.intValueExact();
+                        }
                         var display = transform ? new com.example.platform.render.domain.renderplan.RenderRaster(
                                 (e.displayWidth()+1)/2*2,(e.displayHeight()+1)/2*2) : null;
                         var matrix = e==null ? null : e.matrix();
@@ -161,7 +180,7 @@ public final class RenderSourceArtifacts {
                         String inputMatrix = matrix==null ? "unknown" : matrix.equals("bt709") ? "bt709" : "bt601";
                         String inputRange = range==null ? "unknown" : range.equals("pc") ? "full" : "limited";
                         result.put(node.id(),new com.example.platform.execution.planning.PictureProcessing(transform ? e.displayRotationDegrees() : 0,
-                                display,inputRange,inputMatrix,sdr));
+                                display,inputRange,inputMatrix,sdr,firstPicture,clockScale));
                     }
                 }
             }
