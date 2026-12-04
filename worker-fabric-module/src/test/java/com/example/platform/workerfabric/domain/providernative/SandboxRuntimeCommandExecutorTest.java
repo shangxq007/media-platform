@@ -226,6 +226,25 @@ class SandboxRuntimeCommandExecutorTest {
         assertThat(java.nio.file.Files.exists(outputFile)).isFalse();
     }
 
+    @Test
+    void cancelledAttemptRemovesOnlyItsUnpublishedOutput(@org.junit.jupiter.api.io.TempDir Path root) throws Exception {
+        var attempt = java.nio.file.Files.createDirectory(root.resolve("attempt"));
+        var other = java.nio.file.Files.writeString(root.resolve("other-job"), "preserved");
+        var output = attempt.resolve(ProviderNativeOutputFiles.RENDER_OUTPUT);
+        var resolution = resolved();
+        when(resolution.specification().filesystem().workingDirectory()).thenReturn(attempt);
+        BoundedProcessLauncher launcher = (specification, cancellation) -> {
+            java.nio.file.Files.writeString(output, "partial");
+            return result(OptionalInt.empty(), new byte[0], Optional.of(
+                    SandboxFailure.of(SandboxFailureCode.PROCESS_TERMINATED_BY_LIMIT, "cancelled", Set.of())));
+        };
+        var executor = new SandboxRuntimeCommandExecutor(launcher, (command, inputs) -> resolution, SandboxCancellation.never(), root);
+        assertThatThrownBy(() -> executor.execute(bundle(), List.of())).isInstanceOf(ProviderNativeExecutionFailure.class);
+        assertThat(output).doesNotExist();
+        assertThat(attempt).doesNotExist();
+        assertThat(other).hasContent("preserved");
+    }
+
     private static SandboxResolution.Resolved resolved() {
         ProcessRequirement process = mock(ProcessRequirement.class);
         when(process.executable()).thenReturn("/bin/true");

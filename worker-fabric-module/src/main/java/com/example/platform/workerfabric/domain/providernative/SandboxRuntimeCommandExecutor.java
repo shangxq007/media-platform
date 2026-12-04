@@ -104,7 +104,17 @@ public final class SandboxRuntimeCommandExecutor implements RuntimeCommandExecut
                                 "sandbox process cleanup is not proven complete");
                     }
                     if (result.failure().isPresent()) {
-                        throw mapped(result);
+                        var failure = mapped(result);
+                        if (candidateOutputFile != null) {
+                            // The launcher has proved termination. A cancelled encoder can still
+                            // leave an incomplete file that will never reach stream-close cleanup.
+                            try {
+                                discardOutput(candidateOutputFile);
+                            } catch (IOException cleanup) {
+                                failure.addSuppressed(cleanup);
+                            }
+                        }
+                        throw failure;
                     }
                     if (result.stdout().truncated() && providerOutputDirectory == null) {
                         throw new ProviderNativeExecutionFailure(
@@ -126,10 +136,7 @@ public final class SandboxRuntimeCommandExecutor implements RuntimeCommandExecut
                         @Override public void close() throws IOException {
                             try { super.close(); }
                             finally {
-                                Files.deleteIfExists(outputFile);
-                                if (!outputFile.getParent().equals(providerOutputDirectory)) {
-                                    Files.deleteIfExists(outputFile.getParent());
-                                }
+                                discardOutput(outputFile);
                             }
                         }
                     });
@@ -159,6 +166,18 @@ public final class SandboxRuntimeCommandExecutor implements RuntimeCommandExecut
             throw new IllegalStateException("SHA-256 unavailable", unavailable);
         }
     }
+    private void discardOutput(Path output) throws IOException {
+        Files.deleteIfExists(output);
+        Path parent = output.getParent();
+        if (!parent.equals(providerOutputDirectory)) {
+            try {
+                Files.deleteIfExists(parent);
+            } catch (java.nio.file.DirectoryNotEmptyException occupied) {
+                // Other attempt-owned entries retain their existing lifecycle.
+            }
+        }
+    }
+
     private static ProviderNativeExecutionFailure mapped(SandboxFailure failure) {
         return mapped(failure, java.util.Map.of(
                 "sandboxFailureCode", failure.code().name()));
