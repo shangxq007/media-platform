@@ -17,6 +17,7 @@ import com.example.platform.typedschema.jooq.generated.publication.tables.Social
 import com.example.platform.typedschema.jooq.generated.render.tables.RenderExecutionContext.RenderExecutionContextPath;
 import com.example.platform.typedschema.jooq.generated.render.tables.RenderJob.RenderJobPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ApplyCommand.ApplyCommandPath;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeProposal.CreativeProposalPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipe.CreativeRecipePath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipeGrant.CreativeRecipeGrantPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineRevision.TimelineRevisionPath;
@@ -295,6 +296,19 @@ public class Project extends TableImpl<ProjectRecord> {
             _renderExecutionContext = new RenderExecutionContextPath(this, null, com.example.platform.typedschema.jooq.generated.render.Keys.RENDER_EXECUTION_CONTEXT__RENDER_EXECUTION_CONTEXT_PROJECT_ID_TENANT_ID_WORKSPACE_ID_FKEY.getInverseKey());
 
         return _renderExecutionContext;
+    }
+
+    private transient CreativeProposalPath _creativeProposal;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>timeline.creative_proposal</code> table
+     */
+    public CreativeProposalPath creativeProposal() {
+        if (_creativeProposal == null)
+            _creativeProposal = new CreativeProposalPath(this, null, com.example.platform.typedschema.jooq.generated.timeline.Keys.CREATIVE_PROPOSAL__CREATIVE_PROPOSAL_TENANT_ID_PROJECT_ID_FKEY.getInverseKey());
+
+        return _creativeProposal;
     }
 
     private transient CreativeRecipeGrantPath _creativeRecipeGrant;

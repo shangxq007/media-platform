@@ -1,0 +1,112 @@
+package com.example.platform.web.render;
+
+import com.example.platform.operation.application.CreativeRecipeDefinition;
+import com.example.platform.shared.time.MediaTime;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.*;
+import java.util.*;
+import java.util.regex.Pattern;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+/** Inference proposes one field. Validation, target resolution and version transitions are owned by the editor. */
+@Service
+public class ProposalConversation {
+    public record Prompt(UUID proposalId,int expectedVersion,String baseRevisionId,String selectedClipId,String text) {}
+    public record Suggestion(String status,String message,UUID proposalId,int expectedVersion,CreativeProposalDraft draft,
+                             Usage inference) {}
+    public record Usage(long elapsedMillis,int inputTokens,int outputTokens) {}
+    private record Choice(String name,CreativeProposalDraft.Field field,String keyTime) {}
+    private final CreativeProposalService proposals;
+    private final LocalProposalInference model;
+    private final ObjectMapper json;
+    public ProposalConversation(CreativeProposalService proposals,LocalProposalInference model,ObjectMapper json) {
+        this.proposals=proposals; this.model=model; this.json=json;
+    }
+    public Suggestion suggest(String tenant,String project,Prompt input) {
+        if (input.text()==null || input.text().isBlank() || input.text().length()>1200) throw new IllegalArgumentException("Enter up to 1200 characters of editing intent");
+        var context=proposals.discover(tenant,project);
+        if (!context.revisionId().equals(input.baseRevisionId())) throw changed();
+        CreativeProposalDraft draft=null;
+        List<CreativeProposalService.Target> targets=context.targets();
+        if (input.proposalId()!=null) {
+            var latest=proposals.history(tenant,project,input.proposalId()).getFirst();
+            if (latest.version()!=input.expectedVersion() || !latest.draft().baseRevisionId().equals(context.revisionId())) throw changed();
+            draft=latest.draft();
+            List<String> ids=draft.recipe()!=null?draft.recipe().bindings().stream().map(CreativeRecipeDefinition.Binding::clipId).toList()
+                    :List.of(draft.split().placement().clipId());
+            targets=targets.stream().filter(t -> ids.contains(t.placement().clipId())).toList();
+        } else if (input.expectedVersion()!=0) throw changed();
+        if (input.selectedClipId()!=null) targets=targets.stream().filter(t -> input.selectedClipId().equals(t.placement().clipId())).toList();
+        var choices=new ArrayList<Choice>();
+        if (draft==null || draft.split()!=null) choices.add(new Choice("时间线切分",null,null));
+        else if (targets.size()==1) {
+            var use=proposals.resolveForSuggestion(tenant,project,input.proposalId(),input.expectedVersion());
+            var clipId=targets.getFirst().placement().clipId();
+            for (var op:use.operations()) {
+                if (!clipId.equals(op.target().clipId())) continue;
+                if (op.definitionId().equals(CreativeRecipeDefinition.Primitive.TRANSFORM.definition.definitionId().value()))
+                    choices.add(new Choice("水平位置",CreativeProposalDraft.Field.POSITION_X_MICROS,null));
+                if (op.definitionId().equals(CreativeRecipeDefinition.Primitive.CHANNELS.definition.definitionId().value())) {
+                    for (var channel:json.valueToTree(op.parameters()).path("channels")) if ("MASK_FEATHER".equals(channel.path("property").asText())) {
+                        var keys=channel.path("keys");
+                        for (int i=0;i<keys.size();i++) choices.add(new Choice(i==keys.size()-1?"最后羽化关键帧":i==0?"首个羽化关键帧":"第"+(i+1)+"个羽化关键帧",
+                                CreativeProposalDraft.Field.MASK_FEATHER_KEY_MICROS,keys.get(i).path("time").asText()));
+                    }
+                }
+            }
+        }
+        var response=model.infer(input.text(),choices.stream().map(Choice::name).toList());
+        if (!proposals.discover(tenant,project).revisionId().equals(context.revisionId())) throw changed();
+        if (input.proposalId()!=null) {
+            var state=proposals.outcome(tenant,project,input.proposalId());
+            if (state.closed() || state.acceptedVersion()!=null || state.currentVersion()!=input.expectedVersion()) throw changed();
+        }
+        var choice=choices.stream().filter(c -> c.name().equals(response.action())).findFirst();
+        if ("不支持".equals(response.action())) return result(input,"UNSUPPORTED","当前操作无法表达这项修改。",null,response);
+        if (targets.size()!=1 || choice.isEmpty() || response.value()==null || !statedQuantity(input.text(),response.value(),choice.get().field()==null))
+            return result(input,"CLARIFY","请选择一个画面，说明要修改的参数及百分数或切分秒数。",null,response);
+        var op=choice.get();
+        var target=targets.getFirst().placement();
+        CreativeProposalDraft candidate;
+        try {
+            if (op.field()==null) {
+                var seconds=response.value().stripTrailingZeros();
+                if (seconds.scale()>6 || seconds.signum()<0 || seconds.compareTo(BigDecimal.valueOf(86400))>0)
+                    throw new IllegalArgumentException("Unsupported split time");
+                String time=seconds.movePointRight(6).toBigIntegerExact()+"/1000000";
+                var point=MediaTime.parse(time);
+                if (point.compareTo(MediaTime.parse(targets.getFirst().start()))<=0 || point.compareTo(MediaTime.parse(targets.getFirst().end()))>=0)
+                    throw new IllegalArgumentException("Split time outside selected placement");
+                candidate=new CreativeProposalDraft(draft==null?"Split "+target.clipId():draft.title(),"main",context.revisionId(),context.contentHash(),
+                        null,new CreativeProposalDraft.Split(target,time),List.of());
+            } else {
+                int micros=response.value().movePointRight(4).intValueExact();
+                var replacement=new CreativeProposalDraft.Adjustment(target.clipId(),op.field(),op.keyTime(),micros);
+                var edits=new ArrayList<>(draft.adjustments());
+                edits.removeIf(a -> a.clipId().equals(target.clipId()) && a.field()==op.field() && Objects.equals(a.keyTime(),op.keyTime()));
+                edits.add(replacement);
+                candidate=new CreativeProposalDraft(draft.title(),draft.refId(),draft.baseRevisionId(),draft.baseContentHash(),draft.recipe(),null,edits);
+            }
+        } catch (ArithmeticException | IllegalArgumentException outside) {
+            return result(input,"CLARIFY","数值超出所选画面的可用范围，请修改。",null,response);
+        }
+        return result(input,"SUGGESTED",op.name()+" → "+response.value().toPlainString()+(op.field()==null?" 秒":"%"),candidate,response);
+    }
+    static boolean statedQuantity(String text,BigDecimal value,boolean seconds) {
+        String number="(-?[0-9]+(?:\\.[0-9]+)?)";
+        String units=seconds ? "(?:秒|seconds?\\b|s\\b)" : "(?:%|％|percent\\b)";
+        var suffix=Pattern.compile("(?<![0-9./a-zA-Z])"+number+"\\s*"+units,Pattern.CASE_INSENSITIVE).matcher(text);
+        while (suffix.find()) if (new BigDecimal(suffix.group(1)).compareTo(value)==0) return true;
+        if (!seconds) {
+            var prefix=Pattern.compile("百分之\\s*"+number+"(?![0-9.])").matcher(text);
+            while (prefix.find()) if (new BigDecimal(prefix.group(1)).compareTo(value)==0) return true;
+        }
+        return false;
+    }
+    private static Suggestion result(Prompt input,String status,String message,CreativeProposalDraft draft,LocalProposalInference.Answer answer) {
+        return new Suggestion(status,message,input.proposalId(),input.expectedVersion(),draft,new Usage(answer.elapsedMillis(),answer.inputTokens(),answer.outputTokens()));
+    }
+    private static ResponseStatusException changed() { return new ResponseStatusException(HttpStatus.CONFLICT,"Proposal or timeline changed; retain the draft and ask again"); }
+}

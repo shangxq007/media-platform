@@ -5,6 +5,9 @@ package com.example.platform.typedschema.jooq.generated.timeline;
 
 
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ApplyCommand;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeProposal;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeProposalReview;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeProposalVersion;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipe;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipeGrant;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipeVersion;
@@ -30,6 +33,21 @@ public class Tables {
      * The table <code>timeline.apply_command</code>.
      */
     public static final ApplyCommand APPLY_COMMAND = ApplyCommand.APPLY_COMMAND;
+
+    /**
+     * The table <code>timeline.creative_proposal</code>.
+     */
+    public static final CreativeProposal CREATIVE_PROPOSAL = CreativeProposal.CREATIVE_PROPOSAL;
+
+    /**
+     * The table <code>timeline.creative_proposal_review</code>.
+     */
+    public static final CreativeProposalReview CREATIVE_PROPOSAL_REVIEW = CreativeProposalReview.CREATIVE_PROPOSAL_REVIEW;
+
+    /**
+     * The table <code>timeline.creative_proposal_version</code>.
+     */
+    public static final CreativeProposalVersion CREATIVE_PROPOSAL_VERSION = CreativeProposalVersion.CREATIVE_PROPOSAL_VERSION;
 
     /**
      * The table <code>timeline.creative_recipe</code>.

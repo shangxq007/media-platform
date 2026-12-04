@@ -14,6 +14,7 @@ import com.example.platform.typedschema.jooq.generated.timeline.tables.records.C
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.UUID;
 
 import org.jooq.Condition;
 import org.jooq.Field;
@@ -75,6 +76,11 @@ public class CreativeRecipeGrant extends TableImpl<CreativeRecipeGrantRecord> {
      * <code>timeline.creative_recipe_grant.destination_project_id</code>.
      */
     public final TableField<CreativeRecipeGrantRecord, String> DESTINATION_PROJECT_ID = createField(DSL.name("destination_project_id"), SQLDataType.VARCHAR(64).nullable(false), this, "");
+
+    /**
+     * The column <code>timeline.creative_recipe_grant.grant_instance</code>.
+     */
+    public final TableField<CreativeRecipeGrantRecord, UUID> GRANT_INSTANCE = createField(DSL.name("grant_instance"), SQLDataType.UUID.nullable(false).defaultValue(DSL.field(DSL.raw("gen_random_uuid()"), SQLDataType.UUID)), this, "");
 
     private CreativeRecipeGrant(Name alias, Table<CreativeRecipeGrantRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);

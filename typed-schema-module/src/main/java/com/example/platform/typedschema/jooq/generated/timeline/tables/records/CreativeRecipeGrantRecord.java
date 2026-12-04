@@ -6,6 +6,8 @@ package com.example.platform.typedschema.jooq.generated.timeline.tables.records;
 
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipeGrant;
 
+import java.util.UUID;
+
 import org.jooq.Record3;
 import org.jooq.impl.UpdatableRecordImpl;
 
@@ -62,6 +64,20 @@ public class CreativeRecipeGrantRecord extends UpdatableRecordImpl<CreativeRecip
         return (String) get(2);
     }
 
+    /**
+     * Setter for <code>timeline.creative_recipe_grant.grant_instance</code>.
+     */
+    public void setGrantInstance(UUID value) {
+        set(3, value);
+    }
+
+    /**
+     * Getter for <code>timeline.creative_recipe_grant.grant_instance</code>.
+     */
+    public UUID getGrantInstance() {
+        return (UUID) get(3);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -85,12 +101,13 @@ public class CreativeRecipeGrantRecord extends UpdatableRecordImpl<CreativeRecip
     /**
      * Create a detached, initialised CreativeRecipeGrantRecord
      */
-    public CreativeRecipeGrantRecord(String tenantId, String recipeId, String destinationProjectId) {
+    public CreativeRecipeGrantRecord(String tenantId, String recipeId, String destinationProjectId, UUID grantInstance) {
         super(CreativeRecipeGrant.CREATIVE_RECIPE_GRANT);
 
         setTenantId(tenantId);
         setRecipeId(recipeId);
         setDestinationProjectId(destinationProjectId);
+        setGrantInstance(grantInstance);
         resetTouchedOnNotNull();
     }
 }

@@ -24,15 +24,15 @@ class McpMediaToolsControllerTest {
         mock(com.example.platform.timeline.api.revision.TimelineRevisionQueries.class),access,operations,
         mock(com.example.platform.render.app.RenderJobService.class),mock(com.example.platform.render.api.GraphRenderLifecycle.class),
         mock(com.example.platform.delivery.app.DeliveryService.class),mock(com.example.platform.artifact.app.ArtifactApplicationService.class),
-        mock(com.example.platform.artifact.app.ArtifactProjectAuthorizationPort.class),json,validators.getValidator(),shotReview);
+        mock(com.example.platform.artifact.app.ArtifactProjectAuthorizationPort.class),json,validators.getValidator(),shotReview,mock(McpCreativeProposals.class));
     @BeforeEach void context(){TenantContext.set("tenant");when(actors.resolveCurrentActor()).thenReturn(Optional.of(CanonicalActor.user("editor","tenant",Set.of(),"unit")));}
     @AfterEach void clear(){TenantContext.clear();validators.close();}
     JsonNode rpc(String method,Map<String,Object> params){var result=controller.rpc(new McpMediaToolsController.Rpc("2.0",1,method,params));assertEquals("private, no-store",result.getHeaders().getCacheControl());return json.valueToTree(result.getBody());}
     @Test void actualJsonRpcInitializeAndProductToolsHaveClosedSchemas() {
         assertEquals("2025-03-26",rpc("initialize",Map.of()).at("/result/protocolVersion").asText());
-        var tools=rpc("tools/list",Map.of()).at("/result/tools");assertEquals(11,tools.size());Set<String> names=new HashSet<>();
+        var tools=rpc("tools/list",Map.of()).at("/result/tools");assertEquals(22,tools.size());Set<String> names=new HashSet<>();
         tools.forEach(t->{assertTrue(names.add(t.get("name").asText()));assertFalse(t.at("/inputSchema/additionalProperties").asBoolean());});
-        assertTrue(names.containsAll(Set.of("timeline.revision","timeline.apply_operation","render.submit","render.submit_incremental","render.job","delivery.create","delivery.result","artifact.query","shot_delivery.list","shot_delivery.preview_replacement","timeline.export_otio")));
+        assertTrue(names.containsAll(Set.of("timeline.revision","timeline.apply_operation","render.submit","render.submit_incremental","render.job","delivery.create","delivery.result","artifact.query","shot_delivery.list","shot_delivery.preview_replacement","timeline.export_otio","proposal.create","proposal.confirm","proposal.undo_confirm")));
         assertFalse(names.contains("render_timeline"));verifyNoInteractions(submissions,operations,access);
     }
     @Test void shotPreviewOnlyAcceptsProjectAndDiscoveredRunIdentity() {
@@ -91,7 +91,7 @@ class McpMediaToolsControllerTest {
             .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
             .content("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}"))
             .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
-            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.result.tools.length()").value(11))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.result.tools.length()").value(22))
             .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.result.tools[0].inputSchema.type").value("object"));
     }
 }

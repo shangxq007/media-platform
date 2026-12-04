@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, Input } from '../../components/design-system'
+import { proposalLibrary } from '../../api/creative-proposals'
 import { primitives, recipeLibrary, type CaptureSlot, type RecipeRequest, type RecipeReview, type RecipeVersion } from '../../api/creative-recipes'
 import type { EditorCommandAccess, CanonicalHeadReference } from './gateways'
 import type { TimelineProjection } from './timeline-projection'
@@ -166,6 +167,13 @@ export function CreativeRecipePanel({ head, tenant, timeline, access, disabled, 
       {review && <><ol aria-label="Reviewed recipe operations">{review.result.expansion.operations.map((op,i) => <li key={i}>{op.target.clipId} · {op.definitionId} v{op.version}
         <details><summary>Reviewed parameters</summary><pre>{JSON.stringify(op.parameters,null,2)}</pre></details></li>)}</ol>
         <p>Candidate content <code>{review.result.preview.finalCandidateHash}</code></p>
+        <Button type="button" onClick={() => void manage(async () => {
+          const r = review.request
+          const saved = await proposalLibrary(tenant,head.projectId).save({ title:review.version.name,refId:'main',
+            baseRevisionId:r.baseRevisionId,baseContentHash:r.baseContentHash,recipe:{ recipeId:review.version.recipeId,
+              version:review.version.version,contentDigest:r.contentDigest,bindings:r.bindings },adjustments:[] },'MANUAL')
+          setMessage('Saved shared proposal ' + saved.proposalId + ' v' + saved.version)
+        })}>Save bound recipe as proposal</Button>
         <Button type="button" onClick={() => void confirm()}>Confirm recipe</Button></>}
       {message && <p role="status">{message}</p>}
     </fieldset>}

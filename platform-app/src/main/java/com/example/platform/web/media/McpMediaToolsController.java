@@ -40,16 +40,17 @@ public class McpMediaToolsController {
     private final ObjectMapper json;
     private final Validator validator;
     private final McpShotDeliveryReview shotReview;
+    private final McpCreativeProposals proposals;
     public McpMediaToolsController(CanonicalActorResolver actors,RevisionRenderSubmissionService submissions,
             TimelineRevisionQueries revisions,TimelineProjectAuthorizationService projectAccess,
             OperationInvocationPort operations,RenderJobService jobs,GraphRenderLifecycle lifecycle,
             DeliveryService deliveries,ArtifactApplicationService artifacts,
             ArtifactProjectAuthorizationPort artifactAccess,ObjectMapper json,Validator validator,
-            McpShotDeliveryReview shotReview) {
+            McpShotDeliveryReview shotReview,McpCreativeProposals proposals) {
         this.actors=actors;this.submissions=submissions;this.revisions=revisions;this.projectAccess=projectAccess;
         this.operations=operations;this.jobs=jobs;this.lifecycle=lifecycle;this.deliveries=deliveries;
         this.artifacts=artifacts;this.artifactAccess=artifactAccess;this.json=json;this.validator=validator;
-        this.shotReview=shotReview;
+        this.shotReview=shotReview; this.proposals=proposals;
     }
     public record Rpc(String jsonrpc,Object id,String method,Map<String,Object> params) {}
     public record ProjectArgs(@NotBlank String projectId) {}
@@ -87,9 +88,9 @@ public class McpMediaToolsController {
     private Object call(JsonNode params) {
         if(params==null || !params.hasNonNull("name") || !params.has("arguments"))throw new IllegalArgumentException();
         String name=params.get("name").asText();JsonNode args=params.get("arguments");
-        if(!TOOL_NAMES.contains(name))throw new IllegalArgumentException("Unknown tool");
+        if(!TOOL_NAMES.contains(name) && !McpCreativeProposals.supports(name))throw new IllegalArgumentException("Unknown tool");
         try {
-            Object value=switch(name) {
+            Object value=McpCreativeProposals.supports(name)?proposals.call(tenant(),name,args):switch(name) {
                 case "shot_delivery.list" -> shotReview.list(actor(), bind(args, ProjectArgs.class).projectId());
                 case "shot_delivery.preview_replacement" -> {
                     var a = bind(args, ShotPreviewArgs.class);
@@ -216,10 +217,11 @@ public class McpMediaToolsController {
         definitions.put("shot_delivery.preview_replacement", object(Map.of(
                 "projectId", Map.of("type","string","minLength",1),
                 "runId", Map.of("type","string","format","uuid")), "projectId","runId"));
-        return TOOL_NAMES.stream().map(name->Map.<String,Object>of("name",name,"description",switch(name) {
+        var existing=TOOL_NAMES.stream().map(name->Map.<String,Object>of("name",name,"description",switch(name) {
             case "shot_delivery.list" -> "List completed picture deliveries in this project with their run, requested revision, placement and reviewed picture pins.";
             case "shot_delivery.preview_replacement" -> "Preview a listed delivery's placement replacement at the current project HEAD. Returns the ordered operation and Batch v2 preview.";
             default -> "Authorized media product operation: "+name;
         },"inputSchema",definitions.get(name))).toList();
+        return java.util.stream.Stream.concat(existing.stream(),McpCreativeProposals.catalog().stream()).toList();
     }
 }

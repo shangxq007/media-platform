@@ -60,6 +60,7 @@ import { timelineCommentSource, type SavedFrameComment } from '../timeline-revie
 import { CutSuggestionReview } from './CutSuggestionReview'
 import { IntraClipCutReview } from './IntraClipCutReview'
 import { RoughCutSourcePreflight } from './RoughCutSourcePreflight'
+import { CreativeProposalPanel } from './CreativeProposalPanel'
 import { CreativeRecipePanel } from './CreativeRecipePanel'
 import { EditorialTemplatePanel } from './EditorialTemplatePanel'
 import { EditSuggestionBatch } from './EditSuggestionBatch'
@@ -370,7 +371,7 @@ export function NleWorkspace({
   const [revealPreview, setRevealPreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "reveal" } | null>(null)
   const [holdPreview, setHoldPreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "hold" } | null>(null)
   const [ratePreview, setRatePreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "rate" } | null>(null)
-  type EditorCommand = 'creative recipe' | 'spatial transform' | 'freeze frame' | 'constant rate' | 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'picture layer' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
+  type EditorCommand = 'shared proposal' | 'creative recipe' | 'spatial transform' | 'freeze frame' | 'constant rate' | 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'picture layer' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
   const issuedCommand = useRef<EditorCommand | null>(null)
   const [commandOwner, setCommandOwner] = useState<EditorCommand | null>(null)
   const [selectionPending, setSelectionPending] = useState(false)
@@ -539,7 +540,7 @@ export function NleWorkspace({
       || (issuedCommand.current === 'trim' && reason === 'CLIP_READBACK')
       || (issuedCommand.current === 'detected split' && reason === 'DETECTED_SPLIT_READBACK')
       || (issuedCommand.current === 'suggestion batch' && reason === 'SUGGESTION_BATCH_READBACK')
-      || (issuedCommand.current === 'creative recipe' && reason === 'CREATIVE_RECIPE_READBACK')
+      || ((issuedCommand.current === 'shared proposal' || issuedCommand.current === 'creative recipe') && reason === 'CREATIVE_RECIPE_READBACK')
       || (issuedCommand.current === 'editorial template' && reason === 'EDITORIAL_TEMPLATE_READBACK')
       || (issuedCommand.current === 'trim-history' && reason === 'TRIM_HISTORY_READBACK')
       || ((issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'photo placement' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover' || issuedCommand.current === 'shot rendition' || issuedCommand.current === 'portrait composition' || issuedCommand.current === 'picture layer' || issuedCommand.current === 'source mask' || issuedCommand.current === 'animated reveal' || issuedCommand.current === 'constant rate' || issuedCommand.current === 'freeze frame' || issuedCommand.current === 'spatial transform') && reason === 'RANGE_READBACK')
@@ -988,6 +989,11 @@ export function NleWorkspace({
               framingCanvas.current?.pause()
               framingCanvas.current?.seek(clip.time)
             }} />}
+          {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <CreativeProposalPanel
+            drawCandidate={setRecipePreview} key={'shared-proposals:' + project.projectId} head={editingHead} tenant={project.tenantId} timeline={verifiedSuggestionProjection.timeline}
+            disabled={clipWriteLocked || state.phase.kind === 'Unavailable'} access={commandAccess('shared proposal')}
+            readback={() => loadHead('CREATIVE_RECIPE_READBACK')}
+            accepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'shared proposal')} />}
           {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <CreativeRecipePanel
             drawCandidate={setRecipePreview} key={'creative-recipe:' + batchScope} head={editingHead} tenant={project.tenantId} timeline={verifiedSuggestionProjection.timeline}
             disabled={clipWriteLocked || state.phase.kind === 'Unavailable'} access={commandAccess('creative recipe')}

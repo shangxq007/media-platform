@@ -416,6 +416,8 @@ GRANT SELECT, INSERT, UPDATE ON TABLE
 GRANT USAGE ON SCHEMA timeline TO mp_readonly, mp_api;
 GRANT SELECT ON ALL TABLES IN SCHEMA timeline TO mp_readonly;
 GRANT SELECT, INSERT ON TABLE timeline.revision_shot_labels, timeline.creative_recipe_version TO mp_api;
+GRANT SELECT, INSERT ON TABLE timeline.creative_proposal_version TO mp_api;
+GRANT SELECT, INSERT, UPDATE ON TABLE timeline.creative_proposal, timeline.creative_proposal_review TO mp_api;
 GRANT SELECT, INSERT, UPDATE ON TABLE timeline.creative_recipe TO mp_api;
 GRANT SELECT, INSERT, DELETE ON TABLE timeline.creative_recipe_grant TO mp_api;
 GRANT SELECT ON ALL SEQUENCES IN SCHEMA timeline TO mp_readonly;

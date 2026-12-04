@@ -94,7 +94,7 @@ public final class CanonicalBatchInvocationService implements BatchInvocationPor
         requirePreviewAccess(request, context);
         var resolved = resolveSubtitleFont(request, null);
         OperationBatchPlan<TimelineDocument> plan = plan(resolved);
-        String candidate = resolved.recipeAdoption() != null || resolved.operations().stream().anyMatch(operation ->
+        String candidate = "creative-proposal".equals(context.correlationId()) || resolved.recipeAdoption() != null || resolved.operations().stream().anyMatch(operation ->
                 operation.parameters() instanceof com.example.platform.operation.operation.OperationParameters.SetTemporalRateParameters
                         || operation.parameters() instanceof com.example.platform.operation.operation.OperationParameters.VideoTransformParameters t
                                 && t.transform().pivot() != null)

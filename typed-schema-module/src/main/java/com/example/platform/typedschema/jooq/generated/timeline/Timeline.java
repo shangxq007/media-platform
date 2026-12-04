@@ -6,6 +6,9 @@ package com.example.platform.typedschema.jooq.generated.timeline;
 
 import com.example.platform.typedschema.jooq.generated.DefaultCatalog;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ApplyCommand;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeProposal;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeProposalReview;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeProposalVersion;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipe;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipeGrant;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipeVersion;
@@ -46,6 +49,21 @@ public class Timeline extends SchemaImpl {
      * The table <code>timeline.apply_command</code>.
      */
     public final ApplyCommand APPLY_COMMAND = ApplyCommand.APPLY_COMMAND;
+
+    /**
+     * The table <code>timeline.creative_proposal</code>.
+     */
+    public final CreativeProposal CREATIVE_PROPOSAL = CreativeProposal.CREATIVE_PROPOSAL;
+
+    /**
+     * The table <code>timeline.creative_proposal_review</code>.
+     */
+    public final CreativeProposalReview CREATIVE_PROPOSAL_REVIEW = CreativeProposalReview.CREATIVE_PROPOSAL_REVIEW;
+
+    /**
+     * The table <code>timeline.creative_proposal_version</code>.
+     */
+    public final CreativeProposalVersion CREATIVE_PROPOSAL_VERSION = CreativeProposalVersion.CREATIVE_PROPOSAL_VERSION;
 
     /**
      * The table <code>timeline.creative_recipe</code>.
@@ -129,6 +147,9 @@ public class Timeline extends SchemaImpl {
     public final List<Table<?>> getTables() {
         return Arrays.asList(
             ApplyCommand.APPLY_COMMAND,
+            CreativeProposal.CREATIVE_PROPOSAL,
+            CreativeProposalReview.CREATIVE_PROPOSAL_REVIEW,
+            CreativeProposalVersion.CREATIVE_PROPOSAL_VERSION,
             CreativeRecipe.CREATIVE_RECIPE,
             CreativeRecipeGrant.CREATIVE_RECIPE_GRANT,
             CreativeRecipeVersion.CREATIVE_RECIPE_VERSION,

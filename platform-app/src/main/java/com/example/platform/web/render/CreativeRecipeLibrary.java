@@ -29,7 +29,7 @@ public class CreativeRecipeLibrary {
     public record Adoption(String batchId, String refId, String baseRevisionId, String baseContentHash,
                            String contentDigest, List<Binding> bindings) {}
     public record Review(Version recipe, Expansion expansion, BatchPreview preview) {}
-    private record Prepared(Version recipe, Expansion expansion, OperationBatchRequest batch) {}
+    record Prepared(Version recipe, Expansion expansion, OperationBatchRequest batch, String grantBasis) {}
 
     private final DSLContext db;
     private final ObjectMapper json;
@@ -122,12 +122,15 @@ public class CreativeRecipeLibrary {
         return plan.recipe().archived() ? batches.replayCompleted(plan.batch(), context) : batches.commit(plan.batch(), context);
     }
 
-    private Prepared prepare(String tenant, String project, String id, int version, Adoption request, boolean confirming) {
+    Prepared prepare(String tenant, String project, String id, int version, Adoption request, boolean confirming) {
         if (!"main".equals(request.refId())) throw conflict("Select the main editing ref for a picture recipe");
         var lineage = lock(tenant,id);
         var g = CREATIVE_RECIPE_GRANT;
-        if (!project.equals(lineage.getOwnerProjectId()) && !db.fetchExists(g,g.TENANT_ID.eq(tenant).and(g.RECIPE_ID.eq(id)).and(g.DESTINATION_PROJECT_ID.eq(project))))
-            throw unavailable();
+        String grantBasis = "owner";
+        if (!project.equals(lineage.getOwnerProjectId())) {
+            grantBasis = db.select(g.GRANT_INSTANCE).from(g).where(g.TENANT_ID.eq(tenant).and(g.RECIPE_ID.eq(id)).and(g.DESTINATION_PROJECT_ID.eq(project)))
+                    .fetchOptional(g.GRANT_INSTANCE).orElseThrow(CreativeRecipeLibrary::unavailable).toString();
+        }
         if (lineage.getArchived() && !confirming) throw conflict("Recipe archived; select an active version");
         var v = CREATIVE_RECIPE_VERSION;
         var record = db.selectFrom(v).where(v.TENANT_ID.eq(tenant).and(v.RECIPE_ID.eq(id)).and(v.VERSION.eq(version))).fetchOptional().orElseThrow(CreativeRecipeLibrary::unavailable);
@@ -142,10 +145,10 @@ public class CreativeRecipeLibrary {
                 b.placement().streamId(), b.start(), b.duration())).toList();
         var batch = mapper.toBatchRequest(tenant,project,command).withRecipe(new RecipeAdoption(id,version,pinned.contentDigest(),
                 CreativeRecipeDefinition.digest(slots), slots));
-        return new Prepared(pinned,expansion,batch);
+        return new Prepared(pinned,expansion,batch,grantBasis);
     }
 
-    private TimelineDocument document(String tenant,String project,String revisionId,String hash) {
+    TimelineDocument document(String tenant,String project,String revisionId,String hash) {
         var revision = revisions.findById(tenant,revisionId);
         if (revision == null || !project.equals(revision.productId())) throw unavailable();
         if (!revision.semanticContext().timelineContentDigest().equals(hash)) throw conflict("Revision content pin changed");

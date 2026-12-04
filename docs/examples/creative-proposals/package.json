@@ -1,0 +1,6 @@
+{
+  "name": "creative-proposal-client-example",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@modelcontextprotocol/sdk": "1.26.0" }
+}
