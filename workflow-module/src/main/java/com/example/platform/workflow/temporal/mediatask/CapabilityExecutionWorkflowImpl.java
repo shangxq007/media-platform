@@ -19,7 +19,15 @@ public class CapabilityExecutionWorkflowImpl implements CapabilityExecutionWorkf
                     .setRetryOptions(RetryOptions.newBuilder().setMaximumInterval(Duration.ofSeconds(30)).build()).build());
     @Override public String run(String tenant,String project,String execution,long generation) {
         try {
-            activities.executeCapability(tenant,project,execution,generation);
+            int routing=Workflow.getVersion("native-capability-routing-v1",Workflow.DEFAULT_VERSION,1);
+            if(routing==Workflow.DEFAULT_VERSION)activities.executeCapability(tenant,project,execution,generation);
+            else NativeWorkerRouting.run(()->activities.locateCapability(tenant,project,execution,generation),queue->{
+                Workflow.newActivityStub(CapabilityExecutionActivities.class, NativeWorkerRouting.on(queue,
+                        ActivityOptions.newBuilder().setStartToCloseTimeout(Duration.ofMinutes(2))
+                        .setHeartbeatTimeout(Duration.ofSeconds(15)).setRetryOptions(RetryOptions.newBuilder().setMaximumAttempts(3)
+                        .setDoNotRetry(IllegalArgumentException.class.getName()).build()).build())).executeCapability(tenant,project,execution,generation);
+                return execution;
+            });
             return execution;
         } catch(io.temporal.failure.TemporalFailure failure) {
             boolean cancelled=CancellationScope.current().isCancelRequested();

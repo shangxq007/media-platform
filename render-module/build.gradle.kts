@@ -416,7 +416,7 @@ tasks.register("verifyC20RenderPlanBoundaryGuard") {
         // 22. Preserve the exact Owner-adopted migration inventory; no unclassified migrations.
         val migrationDir = file("../platform-app/src/main/resources/db/migration")
         require(migrationDir.listFiles().orEmpty().filter { it.name.endsWith(".sql") }.map { it.name }.toSet()
-                == setOf("V1__baseline.sql", "V2__domain_schemas.sql", "V3__revision_shot_labels.sql", "V4__versioned_revision_shot_labels.sql", "V5__creative_recipe_library.sql", "V6__creative_proposals.sql", "beforeMigrate.sql")) {
+                == setOf("V1__baseline.sql", "V2__domain_schemas.sql", "V3__revision_shot_labels.sql", "V4__versioned_revision_shot_labels.sql", "V5__creative_recipe_library.sql", "V6__creative_proposals.sql", "V7__native_worker_administration.sql", "beforeMigrate.sql")) {
             "FAIL: unexpected Flyway migration inventory"
         }
 

@@ -637,7 +637,7 @@ public class JooqWorkerFabricRegistrationBoundary
                     worker_runtime_incarnation_id, environment_readiness, sandbox_readiness,
                     snapshot_generation, captured_at, valid_until)
                 values (?, ?, ?, ?, ?, ?, ?, cast(? as timestamptz), cast(? as timestamptz))
-                on conflict (physical_host_id, physical_host_incarnation_id) do update
+                on conflict (physical_host_id, physical_host_incarnation_id, worker_runtime_id) do update
                    set worker_runtime_id = excluded.worker_runtime_id,
                        worker_runtime_incarnation_id = excluded.worker_runtime_incarnation_id,
                        environment_readiness = excluded.environment_readiness,
@@ -667,19 +667,32 @@ public class JooqWorkerFabricRegistrationBoundary
             PhysicalHostId physicalHostId, PhysicalHostIncarnationId physicalHostIncarnationId) {
         Objects.requireNonNull(physicalHostId, "physicalHostId");
         Objects.requireNonNull(physicalHostIncarnationId, "physicalHostIncarnationId");
-        Record row = dsl.fetchOne(
+        return readiness(physicalHostId, physicalHostIncarnationId, null);
+    }
+
+    @Override
+    public Optional<WorkerReadinessEvidence> findReadiness(PhysicalHostId physicalHostId,
+            PhysicalHostIncarnationId physicalHostIncarnationId, WorkerRuntimeId runtime) {
+        return readiness(physicalHostId, physicalHostIncarnationId, runtime.value());
+    }
+
+    private Optional<WorkerReadinessEvidence> readiness(PhysicalHostId physicalHostId,
+            PhysicalHostIncarnationId physicalHostIncarnationId, String runtime) {
+        var rows = dsl.fetch(
                 """
                 select worker_runtime_id, worker_runtime_incarnation_id, environment_readiness,
                        sandbox_readiness, snapshot_generation, captured_at, valid_until
                   from worker_fabric.wf_host_readiness
                  where physical_host_id = ? and physical_host_incarnation_id = ?
-                   and valid_until > now()
+                   and (cast(? as varchar) is null or worker_runtime_id = ?)
+                   and valid_until > now() limit 2
                 """,
                 physicalHostId.value(),
-                physicalHostIncarnationId.value());
-        if (row == null) {
+                physicalHostIncarnationId.value(), runtime, runtime);
+        if (rows.size() != 1) {
             return Optional.empty();
         }
+        var row = rows.getFirst();
         return Optional.of(new WorkerReadinessEvidence(
                 physicalHostId,
                 physicalHostIncarnationId,

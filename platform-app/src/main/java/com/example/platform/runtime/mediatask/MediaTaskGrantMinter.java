@@ -105,6 +105,8 @@ public final class MediaTaskGrantMinter {
     private final AdmissionEvidenceProducer evidenceProducer;
     private final ReservationFeasibilityQuery reservationFeasibilityQuery;
     private final Clock clock;
+    private final PhysicalHostId localHost;
+    private final WorkerRuntimeId localRuntime;
     private final WorkerRuntimeIncarnationId localIncarnation;
 
     public MediaTaskGrantMinter(
@@ -114,6 +116,17 @@ public final class MediaTaskGrantMinter {
             AdmissionEvidenceProducer evidenceProducer,
             ReservationFeasibilityQuery reservationFeasibilityQuery,
             Clock clock, WorkerRuntimeIncarnationId localIncarnation) {
+        this(registrationBoundary, grantBoundary, admissionPort, evidenceProducer, reservationFeasibilityQuery,
+                clock, localIncarnation, PhysicalHostId.of("local"), WorkerRuntimeId.of("local-ffmpeg"));
+    }
+
+    public MediaTaskGrantMinter(WorkerFabricRegistrationBoundary registrationBoundary,
+            AtomicAssignmentGrantBoundary grantBoundary, NativePullAdmissionPort admissionPort,
+            AdmissionEvidenceProducer evidenceProducer, ReservationFeasibilityQuery reservationFeasibilityQuery,
+            Clock clock, WorkerRuntimeIncarnationId localIncarnation, PhysicalHostId localHost,
+            WorkerRuntimeId localRuntime) {
+        this.localHost = Objects.requireNonNull(localHost);
+        this.localRuntime = Objects.requireNonNull(localRuntime);
         this.registrationBoundary = Objects.requireNonNull(
                 registrationBoundary, "registrationBoundary");
         this.grantBoundary = Objects.requireNonNull(grantBoundary, "grantBoundary");
@@ -127,7 +140,7 @@ public final class MediaTaskGrantMinter {
 
     /** Never consume another process's grant merely because it is current in the shared database. */
     public void requireLocalGrant(AssignmentGrant grant) {
-        var runtime=registrationBoundary.findActiveRuntimeRegistration()
+        var runtime=registrationBoundary.findActiveRuntimeRegistration(localRuntime)
                 .orElseThrow(()->new IllegalStateException("local runtime registration absent"));
         if(!localIncarnation.equals(grant.assignment().workerRuntimeIncarnationId())
                 || !localIncarnation.equals(runtime.workerRuntimeIncarnationId())
@@ -200,8 +213,8 @@ public final class MediaTaskGrantMinter {
         RequestWorkId requestWorkId = requestWorkId(renderJobId, taskId, admissionAttempt);
         Instant now = clock.instant();
 
-        var host = registrationBoundary.findActiveHostRegistration();
-        var runtime = registrationBoundary.findActiveRuntimeRegistration();
+        var host = registrationBoundary.findActiveHostRegistration(localHost);
+        var runtime = registrationBoundary.findActiveRuntimeRegistration(localRuntime);
         List<String> missingRegistration = new ArrayList<>();
         if (host.isEmpty()) {
             missingRegistration.add("active-host-registration");
@@ -265,7 +278,7 @@ public final class MediaTaskGrantMinter {
         // incarnation. Missing, expired, incarnation-mismatched or generation-mismatched evidence
         // fails closed; UNKNOWN is never promoted to AVAILABLE.
         var readiness = registrationBoundary.findReadiness(
-                physicalHostId, physicalHostIncarnationId);
+                physicalHostId, physicalHostIncarnationId, workerRuntimeId);
         if (readiness.isEmpty()) {
             return new Result.Unavailable(requestWorkId, List.of("worker-readiness-evidence"));
         }
@@ -278,7 +291,10 @@ public final class MediaTaskGrantMinter {
             return new Result.Rejected(
                     requestWorkId, "READINESS_RUNTIME_INCARNATION_MISMATCH");
         }
-        if (!snapshotGeneration.equals(evidence.snapshotGeneration())) {
+        if (!snapshotGeneration.equals(evidence.snapshotGeneration())
+                && !(evidence.snapshotGeneration().value()<snapshotGeneration.value()
+                && registrationBoundary.findHostSnapshot(physicalHostId,physicalHostIncarnationId,evidence.snapshotGeneration())
+                    .filter(snapshot->snapshot.capturedAt().equals(evidence.capturedAt())).isPresent())) {
             return new Result.Rejected(requestWorkId, "READINESS_GENERATION_MISMATCH");
         }
 

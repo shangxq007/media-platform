@@ -21,7 +21,7 @@ import java.util.*;
 /** Worker adapter to the existing #22/native runtime; all durable state writes use owner ports. */
 @Component
 @ConditionalOnExpression("'${platform.runtime.role:}' == 'WORKER' or '${platform.runtime.role:}' == 'COMBINED'")
-@ActivityImpl(taskQueues="media-platform-tasks")
+@ActivityImpl(taskQueues={"media-platform-tasks","${platform.worker.process-queue}"})
 public class CapabilityExecutionActivity implements CapabilityExecutionActivities {
     private final PlatformExecutionAdmissionPort.ArtifactCapabilities executions;
     private final CapabilityExecutionCompletionPort completion;
@@ -40,8 +40,24 @@ public class CapabilityExecutionActivity implements CapabilityExecutionActivitie
         this.executions=executions;this.completion=completion;this.grants=grants;this.minter=minter;this.catalog=catalog;
         this.runtime=runtime;this.publication=publication;this.lifecycle=lifecycle;
     }
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.example.platform.runtime.nodes.NativeWorkerDispatch routing;
+    private com.example.platform.runtime.nodes.NativeWorkerDispatch.Demand demand(String tenant,String project,String execution,long generation) {
+        var stored=executions.find(tenant,project,execution).orElseThrow(()->new IllegalArgumentException("Execution missing"));
+        if(stored.generation()!=generation)throw new IllegalArgumentException("Execution generation changed");
+        var inputs=stored.plan().inputs();
+        var graph=new ProviderBindingEntryService().bind(inputs.physicalPlan(),inputs.candidates(),inputs.transitionDeclarations()).executableTaskGraph();
+        if(!graph.digest().equals(inputs.expectedExecutableTaskGraphDigest()))throw new IllegalArgumentException("Binding changed");
+        var extent=inputs.physicalPlan().propagatedExtent().raster();
+        return com.example.platform.runtime.nodes.NativeWorkerDispatch.Demand.of(tenant,project,execution+":"+generation,
+                graph,extent.width(),extent.height());
+    }
+    @Override public com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute locateCapability(String tenant,String project,String execution,long generation) {
+        var route=new java.util.concurrent.atomic.AtomicReference<com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute>();
+        inTenant(tenant,()->route.set(routing.select(demand(tenant,project,execution,generation))));return route.get();
+    }
     @Override public void executeCapability(String tenant,String project,String execution,long generation) {
-        inTenant(tenant,()->execute(tenant,project,execution,generation));
+        inTenant(tenant,()->routing.admit(demand(tenant,project,execution,generation),()->{execute(tenant,project,execution,generation);return null;}));
     }
     private void execute(String tenant,String project,String execution,long generation) {
         var accepted=executions.begin(tenant,project,execution,generation);

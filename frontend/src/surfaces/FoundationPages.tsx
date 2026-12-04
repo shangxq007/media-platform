@@ -130,7 +130,7 @@ export function OperationsProjectionPage() {
   return <ProductAppShell surfaceId="operations"><div className="ff-page"><PageHeading eyebrow="Platform operations" title={area} description="Only a narrow, honest foundation route is exposed; unsupported detail tabs remain absent." /><div className="ff-table-toolbar"><Search label={`Search ${area}`} /><Button disabled>Filter</Button><Button disabled>Sort</Button></div><AsyncStatePanel state="UNAVAILABLE" title={`${area} projection requires explicit scope`}><p>{area === 'Renders' ? 'The accepted Render API is Project-scoped. Operations does not guess a Project or reconstruct a global list.' : 'The existing storage health diagnostic has not yet been migrated to a typed authorized operations projection.'}</p></AsyncStatePanel></div></ProductAppShell>
 }
 
-const adminAreas = ['organization', 'members', 'workspaces', 'roles', 'security', 'billing', 'entitlements', 'usage', 'quota', 'policies', 'audit'] as const
+const adminAreas = ['organization', 'members', 'workspaces', 'roles', 'security', 'billing', 'entitlements', 'usage', 'quota', 'policies', 'audit', 'workers'] as const
 const developerAreas = ['capabilities', 'plugins', 'providers', 'integrations', 'mcp', 'api-keys', 'webhooks', 'agents', 'recipes'] as const
 
 export function ManagementFoundationPage() {

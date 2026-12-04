@@ -14,6 +14,11 @@ import static org.junit.jupiter.api.Assertions.*;
 class MediaTaskTerminalProjectionTest {
     static final BoundGraphReference REF=new BoundGraphReference("tenant","job","ref","a".repeat(64),"b".repeat(64));
     static class Activities implements MediaTaskActivities {
+            @Override
+            public com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute locateRender(PreparedTaskRef prepared, String tenantId) {
+                return new com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute(RenderTaskQueue.NAME, "READY");
+            }
+
         final AtomicInteger execute=new AtomicInteger(),complete=new AtomicInteger(),failed=new AtomicInteger();
         boolean failExecution;
         public PreparedTaskRef prepareTask(BoundGraphReference ref,String tenant){return new PreparedTaskRef(tenant,ref.renderJobId(),ref.planRef(),ref.planDigest(),ref.expectedExecutableTaskGraphDigest(),List.of());}

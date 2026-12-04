@@ -62,7 +62,7 @@ public final class LocalHostRegistrationLoop {
     private final PhysicalHostId physicalHostId;
     private final HostLocation location = HostLocation.of(HOST_LOCATION);
     private final TrustZoneId trustZone = TrustZoneId.of(TRUST_ZONE);
-    private final WorkerRuntimeId workerRuntimeId = WorkerRuntimeId.of(WORKER_RUNTIME_ID);
+    private final WorkerRuntimeId workerRuntimeId;
     private final WorkerRuntimeIncarnationId workerRuntimeIncarnationId;
     private final HostResourceSnapshotFreshnessPolicy freshnessPolicy =
             new HostResourceSnapshotFreshnessPolicy(
@@ -89,6 +89,15 @@ public final class LocalHostRegistrationLoop {
             Clock clock,
             PhysicalHostId physicalHostId,
             WorkerRuntimeIncarnationId workerRuntimeIncarnationId) {
+        this(probe, readinessProbe, registrationBoundary, clock, physicalHostId,
+                WorkerRuntimeId.of(WORKER_RUNTIME_ID), workerRuntimeIncarnationId);
+    }
+
+    public LocalHostRegistrationLoop(
+            HostResourceAgent.ResourceProbe probe, WorkerReadinessProbe readinessProbe,
+            WorkerFabricRegistrationBoundary registrationBoundary, Clock clock, PhysicalHostId physicalHostId,
+            WorkerRuntimeId workerRuntimeId, WorkerRuntimeIncarnationId workerRuntimeIncarnationId) {
+        this.workerRuntimeId = Objects.requireNonNull(workerRuntimeId, "workerRuntimeId");
         this.workerRuntimeIncarnationId = Objects.requireNonNull(
                 workerRuntimeIncarnationId, "workerRuntimeIncarnationId");
         this.probe = Objects.requireNonNull(probe, "probe");
@@ -97,6 +106,9 @@ public final class LocalHostRegistrationLoop {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.physicalHostId = Objects.requireNonNull(physicalHostId, "physicalHostId");
     }
+
+    public WorkerRuntimeId workerRuntimeId() { return workerRuntimeId; }
+    public PhysicalHostId physicalHostId() { return physicalHostId; }
 
     public WorkerRuntimeIncarnationId workerRuntimeIncarnationId() {
         return workerRuntimeIncarnationId;

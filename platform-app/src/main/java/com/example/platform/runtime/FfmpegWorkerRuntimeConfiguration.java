@@ -214,7 +214,8 @@ public class FfmpegWorkerRuntimeConfiguration {
                 nativePullAdmissionPort,
                 mediaTaskAdmissionEvidenceFactory,
                 reservationFeasibilityQuery,
-                clock,localHostRegistrationLoop.workerRuntimeIncarnationId());
+                clock, localHostRegistrationLoop.workerRuntimeIncarnationId(),
+                localHostRegistrationLoop.physicalHostId(), localHostRegistrationLoop.workerRuntimeId());
     }
 
     @Bean

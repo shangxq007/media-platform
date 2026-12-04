@@ -99,6 +99,11 @@ public interface WorkerFabricRegistrationBoundary {
      * <p>Returns {@link Optional#empty()} when no record exists, when the record has expired, or when
      * the persisted identity does not match the requested incarnation — the caller must fail closed.
      */
+    default Optional<WorkerReadinessEvidence> findReadiness(PhysicalHostId host,
+            PhysicalHostIncarnationId incarnation, WorkerRuntimeId runtime) {
+        return findReadiness(host, incarnation).filter(row -> runtime.equals(row.workerRuntimeId()));
+    }
+
     default Optional<WorkerReadinessEvidence> findReadiness(
             PhysicalHostId physicalHostId, PhysicalHostIncarnationId physicalHostIncarnationId) {
         return Optional.empty();

@@ -50,7 +50,7 @@ export const implementedRouteInventory = [
   '/w/$workspaceId/composition',
   '/operations/storage', '/admin/organization', '/admin/members', '/admin/workspaces', '/admin/roles',
   '/admin/security', '/admin/billing', '/admin/entitlements', '/admin/usage', '/admin/quota',
-  '/admin/policies', '/admin/audit', '/developer/capabilities', '/developer/plugins',
+  '/admin/policies', '/admin/audit', '/admin/workers', '/developer/capabilities', '/developer/plugins',
   '/developer/providers', '/developer/integrations', '/developer/mcp', '/developer/api-keys',
   '/developer/webhooks', '/developer/agents', '/developer/recipes',
 ] as const
@@ -91,6 +91,7 @@ const foundationRoutes = [
   route('/operations/renders', lazyPage(RenderPage)),
   route('/operations/storage', lazyPage(OperationsProjectionPage)),
   route('/admin/organization', lazyPage(ManagementFoundationPage)),
+  route('/admin/workers', lazyPage(lazy(() => import('../pages/WorkerNodesPage')))),
   ...additionalAdminSegments.map(segment => route(`/admin/${segment}`, lazyPage(ManagementFoundationPage))),
   route('/developer/capabilities', lazyPage(ManagementFoundationPage)),
   route('/developer/composition', CompositionFoundationPage),

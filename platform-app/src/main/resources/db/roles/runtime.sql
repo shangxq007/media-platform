@@ -437,6 +437,12 @@ GRANT SELECT, INSERT, UPDATE ON TABLE
     timeline."timeline_revision",
     timeline."timeline_revision_ref" TO mp_api;
 
+GRANT SELECT ON worker_fabric.wf_native_host, worker_fabric.wf_native_enrollment,
+    worker_fabric.wf_native_observation, worker_fabric.wf_native_activity_slot TO mp_api, mp_worker;
+GRANT UPDATE (desired, policy_version) ON worker_fabric.wf_native_enrollment TO mp_api;
+GRANT SELECT, INSERT ON worker_fabric.wf_native_policy_audit TO mp_api;
+GRANT INSERT, UPDATE ON worker_fabric.wf_native_observation TO mp_worker;
+GRANT INSERT, UPDATE (released_at) ON worker_fabric.wf_native_activity_slot TO mp_worker;
 GRANT USAGE ON SCHEMA worker_fabric TO mp_readonly, mp_api, mp_worker;
 GRANT SELECT ON ALL TABLES IN SCHEMA worker_fabric TO mp_readonly;
 GRANT SELECT ON ALL SEQUENCES IN SCHEMA worker_fabric TO mp_readonly;

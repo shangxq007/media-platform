@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnExpression(
         "'${platform.runtime.role:}' == 'WORKER' or '${platform.runtime.role:}' == 'COMBINED'")
-@ActivityImpl(taskQueues = "media-platform-tasks")
+@ActivityImpl(taskQueues = {"media-platform-tasks","${platform.worker.process-queue}"})
 public class MediaTaskActivitiesAdapter implements MediaTaskActivities {
 
     private final org.springframework.transaction.support.TransactionTemplate transactions;
@@ -50,8 +50,24 @@ public class MediaTaskActivitiesAdapter implements MediaTaskActivities {
                         .toList(),execution);
     }
 
-    @Override
-    public MediaTaskWorkflowResult executeTask(PreparedTaskRef prepared, String tenantId) {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.example.platform.runtime.nodes.NativeWorkerDispatch routing;
+
+    private com.example.platform.runtime.nodes.NativeWorkerDispatch.Demand demand(PreparedTaskRef ref,String tenant) {
+        requirePrepared(ref,tenant);
+        var input=activity.prepareTask(new BoundGraphReference(tenant,ref.renderJobId(),ref.planRef(),ref.planDigest(),ref.expectedExecutableTaskGraphDigest()),tenant);
+        var raster=input.boundGraphInputs().physicalPlan().propagatedExtent().raster();
+        return com.example.platform.runtime.nodes.NativeWorkerDispatch.Demand.of(tenant,ref.execution().projectId(),"render:"+ref.renderJobId(),
+                input.executableTaskGraph(),raster.width(),raster.height());
+    }
+    @Override public com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute locateRender(PreparedTaskRef prepared,String tenant) {
+        return inTenant(tenant,()->routing.select(demand(prepared,tenant)));
+    }
+    @Override public MediaTaskWorkflowResult executeTask(PreparedTaskRef prepared,String tenant) {
+        requirePrepared(prepared,tenant);
+        return inTenant(tenant,()->routing.admit(demand(prepared,tenant),()->executeAdmitted(prepared,tenant)));
+    }
+    MediaTaskWorkflowResult executeAdmitted(PreparedTaskRef prepared, String tenantId) {
         requirePrepared(prepared,tenantId);
         return inTenant(tenantId,()-> {
             var e=prepared.execution();

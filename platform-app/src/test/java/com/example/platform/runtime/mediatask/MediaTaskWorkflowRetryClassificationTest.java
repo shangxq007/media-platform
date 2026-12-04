@@ -109,6 +109,11 @@ class MediaTaskWorkflowRetryClassificationTest {
     void nonReproducibleBoundGraphIsNotRetriedInPrepare() {
         AtomicInteger prepareAttempts = new AtomicInteger();
         MediaTaskActivities failingPrepare = new MediaTaskActivities() {
+            @Override
+            public com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute locateRender(PreparedTaskRef prepared, String tenantId) {
+                return new com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute(RenderTaskQueue.NAME, "READY");
+            }
+
             @Override public void completeTask(PreparedTaskRef prepared, MediaTaskWorkflowResult result,String tenantId) {}
             @Override public void failTask(BoundGraphReference reference,String tenantId,boolean cancelled) {}
 
@@ -161,6 +166,11 @@ class MediaTaskWorkflowRetryClassificationTest {
     private static MediaTaskActivities failingActivities(
             AtomicInteger executeAttempts, RuntimeException failure) {
         return new MediaTaskActivities() {
+            @Override
+            public com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute locateRender(PreparedTaskRef prepared, String tenantId) {
+                return new com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute(RenderTaskQueue.NAME, "READY");
+            }
+
             @Override public void completeTask(PreparedTaskRef prepared, MediaTaskWorkflowResult result,String tenantId) {}
             @Override public void failTask(BoundGraphReference reference,String tenantId,boolean cancelled) {}
 

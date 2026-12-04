@@ -7,6 +7,8 @@ import io.temporal.activity.ActivityMethod;
 /** Worker activity contract over stable graph references and Render-owned terminal projection. */
 @ActivityInterface
 public interface MediaTaskActivities {
+    NativeWorkerRoute locateRender(PreparedTaskRef prepared,String tenant);
+
 
     /**
      * Loads the bound inputs, re-derives the executable task graph and verifies the digest.

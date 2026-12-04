@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 @Controller
 public class SpaFallbackController {
 
-    @RequestMapping(value = {"/app/**", "/w/**"})
+    @RequestMapping(value = {"/app/**", "/w/**", "/admin/workers"})
     public String forwardToFrontend() {
         return "forward:/index.html";
     }
