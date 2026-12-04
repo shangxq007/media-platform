@@ -189,7 +189,13 @@ class JooqArtifactCommitServiceProvenanceValidationTest extends PostgresTestCont
                 () -> commitService.commit(attemptToAttachExistingChild),
                 ArtifactErrorCode.ArtifactDomainException.class);
 
-        assertThat(failure.code()).isEqualTo(ArtifactErrorCode.Code.ARTIFACT_ALREADY_EXISTS);
+        assertThat(failure.code()).isEqualTo(ArtifactErrorCode.Code.ARTIFACT_IDEMPOTENCY_CONFLICT);
+        // A fresh command key reaches the existing-child guard inside the transaction.
+        var freshCommand = request("bounded-existing-child", TENANT, attemptToAttachExistingChild.provenanceDeclarations(),
+                "new-command-for-existing-child");
+        var existingChild = catchThrowableOfType(() -> commitService.commit(freshCommand),
+                ArtifactErrorCode.ArtifactDomainException.class);
+        assertThat(existingChild.code()).isEqualTo(ArtifactErrorCode.Code.ARTIFACT_ALREADY_EXISTS);
         assertThat(dsl.fetchCount(ARTIFACT_RELATION,
                 ARTIFACT_RELATION.SOURCE_ARTIFACT_ID.eq("bounded-existing-child"))).isZero();
     }
@@ -219,13 +225,18 @@ class JooqArtifactCommitServiceProvenanceValidationTest extends PostgresTestCont
             String artifactId,
             String tenantId,
             List<ArtifactCommitRequest.ProvenanceEdgeDeclaration> declarations) {
+        return request(artifactId, tenantId, declarations, "commit-" + artifactId);
+    }
+
+    private static ArtifactCommitRequest request(String artifactId, String tenantId,
+            List<ArtifactCommitRequest.ProvenanceEdgeDeclaration> declarations, String idempotencyKey) {
         return new ArtifactCommitRequest(
                 new ArtifactId(artifactId), tenantId, DIGEST, 100L,
                 ArtifactMediaType.VIDEO, ArtifactKind.DERIVED_MEDIA, 1,
                 new StorageObjectId("object-" + artifactId),
                 new StorageReplicaId("replica-" + artifactId),
                 new StorageProviderId("provider-test"), ReplicaRole.PRIMARY,
-                "test-region", "commit-" + artifactId, declarations,
+                "test-region", idempotencyKey, declarations,
                 NOW, NOW, null, null);
     }
 
