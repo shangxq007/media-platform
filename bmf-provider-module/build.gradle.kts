@@ -40,3 +40,22 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
 }
+
+// The governed Linux CPU worker loads the sampler read-only from its provider JAR.
+// Other targets retain the portable reference implementation.
+if (System.getProperty("os.name") == "Linux") {
+    val architecture = System.getProperty("os.arch")
+    val kernel = layout.buildDirectory.file("native/bmf/${architecture}/picture-sampling.so")
+    val source = layout.projectDirectory.file("src/main/c/picture_sampling.c")
+    val compileSampler by tasks.registering(Exec::class) {
+        inputs.file(source)
+        outputs.file(kernel)
+        doFirst { kernel.get().asFile.parentFile.mkdirs() }
+        commandLine("cc", "-std=c11", "-O3", "-ffp-contract=off", "-fPIC", "-shared",
+            source.asFile, "-lm", "-o", kernel.get().asFile)
+    }
+    tasks.processResources {
+        dependsOn(compileSampler)
+        from(layout.buildDirectory.dir("native"))
+    }
+}

@@ -709,6 +709,9 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 return any(int(p[1]) != 1000000 for p in points)
 
             pictures = [p for p in placements if p[0] == 'V']
+            if any(';layer=' in p[16] for p in pictures):
+                # Each unfused filter owns a pool. Bound their combined concurrency on layered jobs.
+                os.environ['BMF_FILTERGRAPH_THREADS'] = '2'
             options = {'hungry_check': 1}
             partial_motion = any(';motion=' in p[16] and Fraction(p[16].split(';')[7]) > 0 for p in pictures)
             # A layer blend synchronizes two RGBA overlay branches. Keep their first-frame

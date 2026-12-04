@@ -239,6 +239,9 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
                 decorationPaths.add(decoration);
                 if (decoration != null) readOnlyInputs.add(decoration);
             }
+            Path sampler = multitrack && prepared != null && placements.stream().anyMatch(item -> item.contains(";motion=") || item.contains(";layer="))
+                    ? prepared.sampler() : null;
+            if (sampler != null) readOnlyInputs.add(sampler);
             var mounts = List.copyOf(readOnlyInputs);
             int runtimeIndex = mounts.indexOf(runtimeRoot);
             Path sandboxRuntime = Path.of("/sandbox-inputs/input-" + runtimeIndex);
@@ -304,7 +307,8 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
                             "LD_LIBRARY_PATH", sandboxRuntime.resolve("host-bundle/selected-lib") + ":"
                                     + sandboxRuntime.resolve("output/bmf/lib"),
                             "BMF_MODULE_PATH", sandboxRuntime.resolve("output/bmf").toString(),
-                            "PYTHONDONTWRITEBYTECODE", "1")),
+                            "PYTHONDONTWRITEBYTECODE", "1",
+                            "BMF_PICTURE_SAMPLER", sampler == null ? "" : "/sandbox-inputs/input-" + mounts.indexOf(sampler))),
                     SecretExposure.none(), PrivilegePolicy.unprivileged(),
                     ResourceEnforcementLimits.captureOnly(captureBytes), DeviceExposurePolicy.none());
             return SandboxExecutionResolver.resolve(requirement, capabilities);
@@ -576,6 +580,18 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
         private final Map<DecorationKey, Path> decorations = new LinkedHashMap<>();
         private final List<Path> allocated = new ArrayList<>();
         private Path directory;
+
+        Path sampler() throws IOException {
+            String resource = "/bmf/" + System.getProperty("os.arch") + "/picture-sampling.so";
+            try (var bytes = BmfSandboxExecutionPolicyResolver.class.getResourceAsStream(resource)) {
+                if (bytes == null) return null;
+                if (directory == null) directory = Files.createTempDirectory("bmf-composition-inputs-");
+                Path library = directory.resolve("picture-sampling.so");
+                allocated.add(library);
+                Files.copy(bytes, library);
+                return library;
+            }
+        }
 
         Path raster(BlockRasterRecipe recipe, int destinationWidth, RasterRange selection, boolean selected) throws IOException {
             var key = new RasterKey(recipe, destinationWidth, selection, selected);

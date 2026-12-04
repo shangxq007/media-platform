@@ -68,11 +68,23 @@ final class BmfPictureChannelProgram {
                 return curves
 
 
+            def load_sampler():
+                import ctypes
+                location = os.environ.get('BMF_PICTURE_SAMPLER')
+                if not location:
+                    return None
+                fn = ctypes.CDLL(location).bmf_sample_rgba
+                fn.argtypes = [ctypes.c_void_p, ctypes.c_ssize_t, ctypes.c_int, ctypes.c_int,
+                               ctypes.c_void_p, ctypes.c_int, ctypes.c_int] + [ctypes.c_double] * 9
+                fn.restype = None
+                return fn
+
             class PictureChannels(bmf.Module):
                 def __init__(self, node, options):
                     self.clock = Fraction(options['first_local'])
                     self.interval = 1 / Fraction(options['rate'])
                     self.width, self.height = options['raster']
+                    self.sample_rgba = load_sampler()
                     self.transform = options['base']
                     self.pivot = options['pivot']
                     self.curves = read_channels(options['curves'])
@@ -105,6 +117,11 @@ final class BmfPictureChannelProgram {
                             output[:, :, 3] = np.rint(output[:, :, 3] * alpha)
                         return output
                     output = np.zeros((self.height, self.width, 4), dtype=np.uint8)
+                    if self.sample_rgba and source.dtype == np.uint8 and source.strides[1:] == (4, 1):
+                        self.sample_rgba(source.ctypes.data, source.strides[0], width, height,
+                                         output.ctypes.data, self.width, self.height, px, py, dw, dh,
+                                         cs, sn, pivot_x, pivot_y, alpha)
+                        return output
                     x = np.arange(self.width, dtype=np.float64) + .5 - px
                     for start in range(0, self.height, 32):
                         end = min(start + 32, self.height)
