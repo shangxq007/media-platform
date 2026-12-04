@@ -70,7 +70,6 @@ public class NativeWorkerDispatch {
         String queue=process.workerRuntimeIncarnationId().value();
         var info=Activity.getExecutionContext().getInfo();
         if(!queue.equals(info.getActivityTaskQueue()))throw closed("WRONG_ACTIVITY_QUEUE");
-        var inventory=local.sample(own);
         String scope=workspace(demand);
         if(!own.tenant().equals(demand.tenant())||!own.workspace().equals(scope))throw closed("SCOPE_UNAVAILABLE");
         String attempt=info.getRunId()+"/"+info.getActivityId()+"/"+info.getAttempt();
@@ -80,6 +79,7 @@ public class NativeWorkerDispatch {
             tx.fetch("select pg_advisory_xact_lock(hashtextextended(?,23))",own.id());
             var current=store.find(tx,demand.tenant(),scope,own.id()).orElseThrow(()->closed("UNKNOWN_NODE"));
             if(!queue.equals(current.incarnation()))throw closed("SUPERSEDED_PROCESS");
+            var inventory=local.sample(own);
             var effective=new Node(own,current.version(),current.desired(),current.acknowledged(),current.generation(),queue,
                     current.observedAt(),current.online(),current.running(),current.hostRunning(),current.hostSlots(),current.reserved(),current.hostReserved(),inventory);
             String why=reason(effective,demand);if(why!=null)throw closed(why);

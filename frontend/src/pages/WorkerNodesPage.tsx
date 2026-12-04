@@ -4,7 +4,7 @@ import api from '../api'
 import { ProductAppShell } from '../components/app-shell/AppShell'
 
 type Policy = { enabled: string[]; devices: string[]; slots: number; drain: boolean; cpuMillicores: number | null; memoryBytes: number | null; scratchBytes: number | null }
-type Offer = { key: string; capability: string; version: string; implementation: string; verified: boolean; permitted: boolean; reason: string; cpu: number; memory: number; scratch: number; stageRestrictions: Record<string,string>; dependencies: string[] }
+type Offer = { binding: string; key: string; capability: string; version: string; implementation: string; verified: boolean; permitted: boolean; reason: string; cpu: number; memory: number; scratch: number; stageRestrictions: Record<string,string>; dependencies: string[] }
 type Facts = { offers: Offer[]; visibleDevices: string[]; cpu: number; memory: number; scratch: number; freeMemory: number; freeScratch: number; slots: number; drain: boolean; localMode: string; fallback: string; maxWidth: number | null; maxHeight: number | null }
 type Node = { status: string; offerStatus: Record<string,string>; hostReserved: {cpu:number; memory:number; scratch:number}; reserved: {cpu:number; memory:number; scratch:number}; enrollment: { id: string; label: string; host: string; preset: string | null }; version: number; desired: Policy; acknowledged: number; generation: number; observedAt: string | null; online: boolean; running: number; hostRunning: number; hostSlots: number; inventory: Facts | null }
 type Listing = { nodes: Node[]; canManage: boolean }
@@ -56,7 +56,7 @@ function NodeDetail({ node, canManage, path, refresh }: {node: Node; canManage: 
         {facts?.offers.map(o=><tr key={o.key}><td><input type="checkbox" aria-label={'Enable '+o.capability+' '+o.implementation} checked={policy.enabled.includes(o.key)}
           disabled={!policy.enabled.includes(o.key) && (!o.verified || !o.permitted)}
           onChange={ev=>change({enabled:ev.target.checked?[...policy.enabled,o.key]:policy.enabled.filter(k=>k!==o.key)})}/></td>
-          <td>{o.capability} · {o.version}</td><td>{o.implementation} · binding {o.key.split('@').at(-1)?.slice(0,12)}<br/>{o.dependencies.join(', ')}</td>
+          <td>{o.capability} · {o.version}</td><td>{o.implementation} · binding {o.binding.slice(0,12)}<br/>{o.dependencies.join(', ')}</td>
           <td>{labels[node.offerStatus[o.key]] ?? node.offerStatus[o.key]} · {o.reason}<br/>{o.cpu} mCPU · {gib(o.memory)} memory · {gib(o.scratch)} scratch{Object.entries(o.stageRestrictions ?? {}).map(([stage, reason])=><div key={stage}>{stage}: {reason}</div>)}</td></tr>)}
       </tbody></table></div>
       <button type="button" onClick={()=>change({enabled:[]})}>Disable all capabilities</button>
