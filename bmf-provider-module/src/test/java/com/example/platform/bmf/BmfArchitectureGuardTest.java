@@ -151,7 +151,11 @@ class BmfArchitectureGuardTest {
         assertThat(instanceFields).extracting(Field::getName)
                 .containsExactlyInAnyOrder("executableTaskId", "providerBindingPin", "operation",
                         "inputId", "outputId", "sourceWindow",
-                        "compositeInputs", "compositeDuration", "compositeFrameRate", "raster", "subtitles");
+                        "compositeInputs", "compositeDuration", "compositeFrameRate", "raster", "subtitles", "representation", "pictureProcessing");
+        assertThat(BmfCpuTranscodePlan.class.getRecordComponents()).filteredOn(c -> c.getName().equals("representation"))
+                .singleElement().satisfies(c -> assertThat(c.getType()).isEqualTo(com.example.platform.execution.planning.SourceRepresentationProfile.class));
+        assertThat(BmfCpuTranscodePlan.class.getRecordComponents()).filteredOn(c -> c.getName().equals("pictureProcessing"))
+                .singleElement().satisfies(c -> assertThat(c.getType()).isEqualTo(com.example.platform.execution.planning.PictureProcessing.class));
 
         // Only the bounded raster recipe and timing enter this provider-facing
         // plan. The canonical Timeline or text style model never crosses this seam.

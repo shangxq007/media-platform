@@ -44,8 +44,7 @@ tasks.test {
 // The governed Linux CPU worker loads the sampler read-only from its provider JAR.
 // Other targets retain the portable reference implementation.
 if (System.getProperty("os.name") == "Linux") {
-    val architecture = System.getProperty("os.arch")
-    val kernel = layout.buildDirectory.file("native/bmf/${architecture}/picture-sampling.so")
+    val kernel = layout.buildDirectory.file("native/bmf/picture-sampling.so")
     val source = layout.projectDirectory.file("src/main/c/picture_sampling.c")
     val compileSampler by tasks.registering(Exec::class) {
         inputs.file(source)
@@ -59,7 +58,7 @@ if (System.getProperty("os.name") == "Linux") {
         inputs.file(kernel)
         doLast {
             val index = layout.buildDirectory.file("generated/provider-index/META-INF/provider-content/bmf-provider-module").get().asFile
-            index.appendText("bmf/${architecture}/picture-sampling.so\n")
+            index.appendText("bmf/picture-sampling.so\n")
         }
     }
     tasks.processResources {

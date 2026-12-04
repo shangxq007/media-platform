@@ -610,7 +610,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
         private Path directory;
 
         Path sampler() throws IOException {
-            String resource = "/bmf/" + System.getProperty("os.arch") + "/picture-sampling.so";
+            String resource = "/bmf/picture-sampling.so";
             try (var bytes = BmfSandboxExecutionPolicyResolver.class.getResourceAsStream(resource)) {
                 if (bytes == null) return null;
                 if (directory == null) directory = Files.createTempDirectory("bmf-composition-inputs-");

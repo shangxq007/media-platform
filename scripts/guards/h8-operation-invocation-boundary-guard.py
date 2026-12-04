@@ -47,7 +47,7 @@ H8_AUTHORIZED_CHANGED_PATHS = frozenset({
 })
 
 REQUIRED_LAW_COUNT = 54
-REQUIRED_GOVERNED_RUNTIME_SOURCE_COUNT = 116
+REQUIRED_GOVERNED_RUNTIME_SOURCE_COUNT = 118
 
 # Exact SHA-256 attestation of the committed e570cf93 H8/H7 runtime authority
 # universe. These repository-relative paths cover the exposed Operation intent
@@ -62,6 +62,8 @@ REQUIRED_GOVERNED_RUNTIME_SOURCE_COUNT = 116
 # N67-F1: the same writer and command contract now pin and serialize first Apply
 # against the saved shot-label version. Exact hashes and boundary laws still apply.
 GOVERNED_RUNTIME_SOURCE_SHA256 = {
+    "artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactSourceFactsQuery.java": "57b8e873c6aa3793812769cfc32007795923b3f9979352f49934cdc46e56f63a",
+    "operation-module/src/main/java/com/example/platform/operation/application/SourcePlacementGeometry.java": "0066fa0fa8f779c838f41980318860a6b4a0843e84af6e7809d0f17cbbeeefc0",
     "artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactPinService.java": "34f5b57c43c1c8710adaf01c1166d491ec5b7e31172cda555cf4fde438e1d348",
     "identity-access-module/src/main/java/com/example/platform/identity/api/authorization/AuthorizationDecisionPort.java": "410bab27d6eada22316af5e9bf60b357db2f4adebb56c74c8687c995d822cc48",
     "media-module/src/main/java/com/example/platform/media/domain/identity/MediaAssetId.java": "f2f99b607a46508adc8a65954ff8e59038e643a81e072a075f8de3f45bf18329",
@@ -87,7 +89,7 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "operation-module/src/main/java/com/example/platform/operation/plan/OperationPlan.java": "0886dbdcb705e90b1f6dae782cc77c7397c19e3f5fc3a623f6f3b68afea8694f",
     "operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanDigest.java": "aeb75df76a5427977c0f6a3d8d14511da6c140771a2ce44615c80d18df59e9c0",
     "operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanPreview.java": "12475f907cd003853ca5cd054812c2f60a6702bcceb5b5968a68d18b79908b1d",
-    "operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java": "112c0b0dcdf519ea09a77bb3d15fbef8708dadd2a323004c8120bcaaadfea8a3",
+    "operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java": "87717cca11792a15a7bd2b2fe61553294486520d6ffbc203d8d0ba098df191a0",
     "operation-module/src/main/java/com/example/platform/operation/plan/PlanErrorCode.java": "65767188af0add681d1a7b1baf4a3fc36a60f6e943f18eeecfd3e72bdd9864fd",
     "operation-module/src/main/java/com/example/platform/operation/plan/PlanException.java": "7ac7420787a16623891f8cab2bbff2e269fc9f8ebbfc67e6696fa067286fe5af",
     "operation-module/src/main/java/com/example/platform/operation/plan/SubtitleCuePlanner.java": "ecc9a3b4026d51c3048ccd732bae69bcc67f7a9b041b5d45eba57a7e2f1648a6",
@@ -96,7 +98,7 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "operation-module/src/main/java/com/example/platform/operation/application/AddMediaClipPreview.java": "ea81c64c9c9409e56c851bc32a145451ee3ff05f6519e49a5b127811cab8487c",
     "operation-module/src/main/java/com/example/platform/operation/application/AddMediaClipResult.java": "1c95bc74d00783fdfbbb404b0229d6c77f61661379fe0a9aef9df8395304a730",
     "operation-module/src/main/java/com/example/platform/operation/application/CanonicalOperationInvocationService.java": "fbe974bc16eee3f4d80cd927e1474ec2144646124861b2ba7415704ba761e534",
-    "operation-module/src/main/java/com/example/platform/operation/application/TimelineMediaClipOperationService.java": "70af36e5bd2794be1c35ef6dcd702618dfeb0090a3b4ca6ead1d886f14434d4b",
+    "operation-module/src/main/java/com/example/platform/operation/application/TimelineMediaClipOperationService.java": "bf361752b1fa88488eb962de7dc1b8556406117f32f7a35eb73225de97aaf984",
     "operation-module/src/main/java/com/example/platform/operation/application/TimelineOperationException.java": "a95327f79b06256dbd5964d9a6288035b2f22f1e9e2a48d3f57ce3817ec3cf72",
     "operation-module/src/main/java/com/example/platform/operation/application/OperationPlanApplyService.java": "c801f35b1838c58895ac23977c26e9bd1bc397944f1886d02e9c35d299be18d2",
     "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizableResourceRef.java": "0d5480a73113dad46a460df734c8f78e2af85f0a29a105dc6bde729dc94a4dfd",
@@ -289,6 +291,8 @@ CLASSIFIED_RUNTIME_FQ_TYPES = {
     "com.example.platform.operation.operation.OperationTargetRequest": "public-contract",
     "com.example.platform.operation.operation.OperationParameters": "public-contract",
     "com.example.platform.operation.application.CanonicalOperationInvocationService": "canonical-adapter",
+    "com.example.platform.operation.application.SourcePlacementGeometry": "planning-value",
+    "com.example.platform.artifact.app.ArtifactSourceFactsQuery": "read-only-dependency",
     "com.example.platform.operation.application.TimelineMediaClipOperationService": "delegated-coordinator",
     "com.example.platform.operation.application.TimelineOperationException": "internal-delegated-failure",
     "com.example.platform.operation.application.TimelineBatchCommandMapper": "operation-mechanic",
@@ -400,6 +404,8 @@ KNOWN_RUNTIME_DIRECT_DEPENDENCY_FQ_TYPES = {
 }
 
 INTERNAL_RESULT_PROJECTIONS = {
+    "com.example.platform.operation.application.SourcePlacementGeometry": "planning-value",
+    "com.example.platform.artifact.app.ArtifactSourceFactsQuery": "read-only-dependency",
     "com.example.platform.operation.application.TimelineMediaClipOperationService": {
         "InvocationOutcome", "ExecutionOutcome",
     },
