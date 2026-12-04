@@ -41,6 +41,10 @@ class CreativeProposalDraftTest {
                 CreativeProposalDraft.Field.MASK_FEATHER_KEY_MICROS,"38/29",1)).resolve(steps,json));
         assertEquals(original,json.valueToTree(steps));
     }
+    @Test void localDecoderResolvesActionBeforeQuantityAcrossJvmRestarts() {
+        var schema=json.valueToTree(LocalProposalInference.outputFormat(List.of("最后羽化关键帧","需要澄清","不支持")));
+        assertEquals(List.of("操作","数值"),schema.path("properties").propertyStream().map(Map.Entry::getKey).toList());
+    }
     @Test void modelNumbersMustBeGroundedInTheRequestedUnit() {
         var value=new java.math.BigDecimal("21.0");
         assertTrue(ProposalConversation.statedQuantity("将末帧羽化调至21%",value,false));

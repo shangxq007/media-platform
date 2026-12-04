@@ -36,8 +36,7 @@ public class LocalProposalInference {
         if (!enabled) throw unavailable();
         var options=new ArrayList<>(operations);
         options.add("需要澄清"); options.add("不支持");
-        var format=Map.of("type","object","properties",Map.of("操作",Map.of("type","string","enum",options),
-                "数值",Map.of("type",List.of("number","null"))),"required",List.of("操作","数值"));
+        var format=outputFormat(options);
         var request=Map.of("model",model,"stream",false,"think",false,"options",Map.of("temperature",0,"num_predict",1500),
                 "format",format,"messages",List.of(Map.of("role","system","content",
                 "你负责提取一项编辑任务。输出 JSON。操作必须从此列表中选一个："+String.join("，",options)+"。最后一个羽化 / 末帧羽化 对应最后羽化关键帧。时间线切分指剪开镜头。没有明确对象或修改要求时选需要澄清。要求无法完成的效果时选不支持。用户说要保持的参数不是目标。数值复制用户要求的百分数或秒数。"),
@@ -57,6 +56,13 @@ public class LocalProposalInference {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt(); throw unavailable();
         } catch (java.io.IOException failure) { throw unavailable(); }
+    }
+    static Map<String,Object> outputFormat(List<String> choices) {
+        // The local decoder emits properties sequentially. Resolve the intended operation before its quantity.
+        var properties=new LinkedHashMap<String,Object>();
+        properties.put("操作",Map.of("type","string","enum",choices));
+        properties.put("数值",Map.of("type",List.of("number","null")));
+        return Map.of("type","object","properties",properties,"required",List.of("操作","数值"));
     }
     private static ResponseStatusException unavailable() {
         return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Local inference unavailable; the proposal draft is still available");
