@@ -42,3 +42,6 @@
 **Shared-model applicability** under [OD-032](../docs/governance/OWNER_DECISIONS.md#od-032-applicability-and-evidence) — New comparison / Reuse / Outside scope. Give the evidence link or a one-sentence reason.
 
 [Version dependencies and selective updates](../docs/governance/OWNER_DECISIONS.md#od-033-dependencies-and-updates) · Identify the changed edge, current and historical uses, owning receipt, uncertainty, authorization and chosen update scope when applicable.
+
+
+**Storage closeout** · Link the [retention checklist](../docs/governance/review-evidence-packaging.md#end-of-task-storage-checklist) receipt. Include the verified independent restore, remaining dependencies and holds. Report physical disk changes separately from estimates and transfer size.

@@ -41,3 +41,10 @@
 ## Evidence to return
 
 Follow the [packaging and retention policy](review-evidence-packaging.md). Identify the default review ZIP, required companions, complete retained set and custodian, frozen identities, regression scope, fresh and reused runs, restoration checks and external receipts. List what the Owner must upload, watch and retain.
+
+
+## Storage closeout
+
+- At kickoff record permanent evidence, pinned restore inputs, disposable scratch, peak bytes, reserve and cleanup scope.
+- At sealing and after approved integration record available bytes, measured net change, estimated savings and transfer bytes separately. List the largest retained consumers, holds and worktree retirement eligibility.
+- Identify the complete pinned restoration closure, proof of fresh restore, custodians, exact removal paths and restoration commands. Follow the [retention checklist](review-evidence-packaging.md#end-of-task-storage-checklist).

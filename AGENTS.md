@@ -145,7 +145,7 @@ missing owner decisions.
 
 ## Evidence and secrets
 
-Use the [review evidence packaging and retention policy](docs/governance/review-evidence-packaging.md) for portable review packages and verifiable restoration.
+Use the [review evidence packaging and retention policy](docs/governance/review-evidence-packaging.md) for portable review packages, verifiable restoration and end-of-task storage accounting. Record the applicable Owner decisions and authority for any retirement.
 
 Do not place credentials, secrets, private environment dumps or hidden reasoning in repository files
 or evidence. Evidence must be sufficient to verify scope, hashes, commands and outcomes without
