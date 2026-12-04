@@ -21,7 +21,7 @@ function fixture(){
   return {api,protect}
 }
 const field=(name:string)=>screen.getByLabelText(name) as HTMLInputElement
-const button=(name:string)=>screen.getByRole('button',{name,exact:true}) as HTMLButtonElement
+const button=(name:string)=>screen.getByRole('button',{name}) as HTMLButtonElement
 const change=(name:string,value:string)=>fireEvent.change(field(name),{target:{value}})
 afterEach(()=>{cleanup();vi.restoreAllMocks()})
 
