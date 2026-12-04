@@ -109,13 +109,13 @@ export function CreativeRecipePanel({ head, tenant, timeline, access, disabled, 
       if (receipt.batchId !== request.batchId || receipt.batchDigest !== result.preview.batchDigest
           || receipt.baseRevisionId !== request.baseRevisionId || receipt.newContentHash !== result.preview.finalCandidateHash)
         throw new Error('Could not verify the edit receipt. Retry the reviewed request.')
-      accepted(request.baseRevisionId, request.baseContentHash, { revisionId: receipt.newRevisionId, contentHash: receipt.newContentHash })
-      setReview(undefined); setMessage('Accepted revision ' + receipt.newRevisionId)
+      if (!receipt.replayed) accepted(request.baseRevisionId, request.baseContentHash, { revisionId: receipt.newRevisionId, contentHash: receipt.newContentHash })
+      setReview(undefined); setMessage((receipt.replayed ? 'Recovered revision ' : 'Accepted revision ') + receipt.newRevisionId)
       await readback()
     } catch (error) {
       const status = (error as { response?: { status?: number } }).response?.status
       if (status && status >= 400 && status < 500 && status !== 429) setReview(undefined)
-      setMessage(detail(error))
+      setMessage(status ? detail(error) : 'Confirmation response unavailable. Retry the same confirmation or reopen project history to check the outcome.')
     } finally { setBusy(false); access.release() }
   }
   const options = clips.map(c => <option key={c.clipId} value={c.clipId}>{c.trackId} / {c.clipId} · [{formatRational(c.start)}, {formatRational(c.end)}) s</option>)
@@ -156,6 +156,7 @@ export function CreativeRecipePanel({ head, tenant, timeline, access, disabled, 
         </div>)}
         <Button type="button" disabled={version.archived} onClick={() => void preview()}>Preview recipe</Button>
         {local && <details><summary>Manage recipe access</summary>
+          <p>Access applies to every version of this recipe, including future versions. Archiving closes all versions to new adoptions. Existing edits stay in their projects.</p>
           <label>Destination project ID <Input value={destination} onChange={e => { retire(); setDestination(e.target.value) }} /></label>
           <Button type="button" disabled={!destination} onClick={() => void manage(() => api.grant(version,destination,true))}>Grant recipe use</Button>
           <Button type="button" disabled={!destination} onClick={() => void manage(() => api.grant(version,destination,false))}>Revoke recipe use</Button>

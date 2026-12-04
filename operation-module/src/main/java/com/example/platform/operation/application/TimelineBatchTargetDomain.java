@@ -961,6 +961,22 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 && Objects.equals(previous.getTrimEnd(), current.getTrimEnd());
     }
 
+    BatchCommitResult replayCompleted(OperationBatchRequest batch, OperationBatchPlan<TimelineDocument> plan,
+                                      OperationBatchContext context) {
+        var target = batch.target();
+        var ref = new RevisionRef(target.tenantId(), target.projectId(), target.refId());
+        var completed = revisions.completedCommandRevision(ref, context.applyCommandId(), BATCH_COMMAND_DOMAIN,
+                plan.baseRevisionId(), plan.batchDigest()).orElseThrow(() ->
+                new BatchException(BatchErrorCode.COMMAND_ID_CONFLICT, null, "No completed command for this confirmation"));
+        // A completed command is immutable. The canonical writer's existing replay branch also
+        // checks the full actor-bound fingerprint before returning its stored result.
+        var result = commit(batch, plan, context);
+        if (!result.replayed() || !completed.equals(result.newRevisionId())) {
+            throw new BatchException(BatchErrorCode.PERSISTENCE_FAILURE, null, "Completed command receipt changed");
+        }
+        return result;
+    }
+
     @Override
     public BatchCommitResult commit(OperationBatchRequest batch, OperationBatchPlan<TimelineDocument> plan,
                                     OperationBatchContext context) {

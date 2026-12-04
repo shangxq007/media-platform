@@ -656,6 +656,12 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         assertEquals(revisions, count("timeline.timeline_revision"));
         assertEquals(commands, count("timeline.apply_command"));
         var request = mapper.toBatchRequest(TENANT,PROJECT,new TimelineBatchCommand("valid-pair",base.revisionId(),hash(base),null,List.of(transform,mask)));
+        var actor = mutation().actor();
+        var plan = batch.preview(request, OperationBatchContext.preview(actor, "test"));
+        var confirm = OperationBatchContext.apply(request.batchId(), actor, null, "test", plan.batchDigest());
+        var pending = assertThrows(BatchException.class, () -> batch.replayCompleted(request, confirm));
+        assertEquals(BatchErrorCode.COMMAND_ID_CONFLICT, pending.code());
+        assertEquals(commands, count("timeline.apply_command"));
         var result = applyPrepared(request);
         var after = saveService.findPayloadDocument(TENANT,result.newRevisionId()).orElseThrow();
         var edited = after.getTracks().getFirst().clips().getFirst();
@@ -664,6 +670,11 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
         assertEquals(json.valueToTree(before.getTracks().getFirst().clips().get(1)),json.valueToTree(after.getTracks().getFirst().clips().get(1)));
         assertEquals(revisions + 1,count("timeline.timeline_revision"));
+        var recovered = batch.replayCompleted(request, confirm);
+        assertTrue(recovered.replayed());
+        assertEquals(result.newRevisionId(), recovered.newRevisionId());
+        assertEquals(result.newContentHash(), recovered.newContentHash());
+        assertEquals(result.batchDigest(), recovered.batchDigest());
         assertTrue(applyPrepared(request).replayed());
         assertEquals(commands + 1,count("timeline.apply_command"));
     }

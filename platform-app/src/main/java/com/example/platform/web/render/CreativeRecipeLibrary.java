@@ -110,30 +110,31 @@ public class CreativeRecipeLibrary {
     @Transactional
     public Review preview(String tenant, String project, String id, int version, Adoption request) {
         var actor = auth.requireRead(tenant, project);
-        var plan = prepare(tenant, project, id, version, request);
+        var plan = prepare(tenant, project, id, version, request, false);
         return new Review(plan.recipe(), plan.expansion(), batches.preview(plan.batch(), OperationBatchContext.preview(actor,"creative-recipe")));
     }
 
     @Transactional
     public BatchCommitResult apply(String tenant, String project, String id, int version, Adoption request, String confirmation) {
         var actor = auth.requireWrite(tenant, project);
-        var plan = prepare(tenant, project, id, version, request);
-        return batches.commit(plan.batch(), OperationBatchContext.apply(request.batchId(),actor,null,"creative-recipe",confirmation));
+        var plan = prepare(tenant, project, id, version, request, true);
+        var context = OperationBatchContext.apply(request.batchId(), actor, null, "creative-recipe", confirmation);
+        return plan.recipe().archived() ? batches.replayCompleted(plan.batch(), context) : batches.commit(plan.batch(), context);
     }
 
-    private Prepared prepare(String tenant, String project, String id, int version, Adoption request) {
+    private Prepared prepare(String tenant, String project, String id, int version, Adoption request, boolean confirming) {
         if (!"main".equals(request.refId())) throw conflict("Select the main editing ref for a picture recipe");
         var lineage = lock(tenant,id);
         var g = CREATIVE_RECIPE_GRANT;
         if (!project.equals(lineage.getOwnerProjectId()) && !db.fetchExists(g,g.TENANT_ID.eq(tenant).and(g.RECIPE_ID.eq(id)).and(g.DESTINATION_PROJECT_ID.eq(project))))
             throw unavailable();
-        if (lineage.getArchived()) throw conflict("Recipe archived; select an active version");
+        if (lineage.getArchived() && !confirming) throw conflict("Recipe archived; select an active version");
         var v = CREATIVE_RECIPE_VERSION;
         var record = db.selectFrom(v).where(v.TENANT_ID.eq(tenant).and(v.RECIPE_ID.eq(id)).and(v.VERSION.eq(version))).fetchOptional().orElseThrow(CreativeRecipeLibrary::unavailable);
         if (!record.getContentDigest().equals(request.contentDigest())) throw conflict("Recipe content pin changed");
         var definition = decode(record.getDefinition());
         var expansion = definition.expand(document(tenant,project,request.baseRevisionId(),request.baseContentHash()),request.bindings());
-        var pinned = new Version(id,lineage.getOwnerProjectId(),version,record.getName(),record.getContentDigest(),definition,false);
+        var pinned = new Version(id,lineage.getOwnerProjectId(),version,record.getName(),record.getContentDigest(),definition,lineage.getArchived());
         var command = new TimelineBatchCommand(request.batchId(), request.baseRevisionId(),request.baseContentHash(),
                 "Apply " + pinned.name() + " v" + version, expansion.operations(), request.refId());
         var slots = expansion.bindings().stream().map(b -> new RecipeAdoption.Slot(b.placement().slot(),

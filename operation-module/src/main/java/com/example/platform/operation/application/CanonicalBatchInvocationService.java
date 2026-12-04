@@ -109,6 +109,15 @@ public final class CanonicalBatchInvocationService implements BatchInvocationPor
 
     @Override
     public BatchCommitResult commit(OperationBatchRequest request, OperationBatchContext context) {
+        return confirm(request, context, false);
+    }
+
+    @Override
+    public BatchCommitResult replayCompleted(OperationBatchRequest request, OperationBatchContext context) {
+        return confirm(request, context, true);
+    }
+
+    private BatchCommitResult confirm(OperationBatchRequest request, OperationBatchContext context, boolean replayOnly) {
         if (context.applyCommandId() == null || context.applyCommandId().isBlank()) {
             throw new BatchException(BatchErrorCode.AUTHORIZATION_CONTEXT_MISMATCH, null,
                     "applyCommandId required for batch commit");
@@ -153,7 +162,7 @@ public final class CanonicalBatchInvocationService implements BatchInvocationPor
         }
         OperationBatchContext authorized = OperationBatchContext.apply(
                 context.applyCommandId(), context.actor(), bound, context.correlationId(), context.expectedBatchDigest());
-        return domain.commit(resolved, plan, authorized);
+        return replayOnly ? domain.replayCompleted(resolved, plan, authorized) : domain.commit(resolved, plan, authorized);
     }
 
     private OperationBatchRequest resolveSubtitleFont(OperationBatchRequest request, OperationBatchContext applying) {

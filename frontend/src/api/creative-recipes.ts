@@ -22,7 +22,7 @@ const review = z.object({ recipe: version, expansion: z.object({ bindings: z.arr
   operations: z.array(z.object({ definitionId: id, version: id, target: z.object({ clipId: id }), parameters: z.record(z.string(), z.unknown()) })) }),
   preview: z.object({ batchId: id, baseRevisionId: id, baseContentHash: hash, batchDigest: digest, finalCandidateHash: hash, noOp: z.boolean(), canonicalTimelineJson: id }) })
 export type RecipeReview = z.infer<typeof review>
-const receipt = z.object({ batchId: id, batchDigest: digest, baseRevisionId: id, newRevisionId: id, newContentHash: hash })
+const receipt = z.object({ batchId: id, batchDigest: digest, baseRevisionId: id, newRevisionId: id, newContentHash: hash, replayed: z.boolean() })
 const path = (tenant: string, project: string) => '/tenants/' + encodeURIComponent(tenant) + '/projects/' + encodeURIComponent(project) + '/creative-recipes'
 const resource = (r: RecipeVersion) => '/' + encodeURIComponent(r.recipeId)
 const pin = (r: RecipeVersion) => resource(r) + '/versions/' + r.version
