@@ -31,10 +31,12 @@ public class CapabilityExecutionActivity implements CapabilityExecutionActivitie
     private final RuntimeClosedLoopOrchestrator runtime;
     private final MediaTaskPublicationSettings publication;
     private final ExecutionLifecycleBoundary lifecycle;
+    private final com.example.platform.config.mediaexecution.SourceRepresentationVerifier representations;
     public CapabilityExecutionActivity(PlatformExecutionAdmissionPort.ArtifactCapabilities executions,
             CapabilityExecutionCompletionPort completion,AtomicAssignmentGrantBoundary grants,MediaTaskGrantMinter minter,
             ProviderPluginCatalog catalog,RuntimeClosedLoopOrchestrator runtime,MediaTaskPublicationSettings publication,
-            ExecutionLifecycleBoundary lifecycle) {
+            ExecutionLifecycleBoundary lifecycle,com.example.platform.config.mediaexecution.SourceRepresentationVerifier representations) {
+        this.representations=representations;
         this.executions=executions;this.completion=completion;this.grants=grants;this.minter=minter;this.catalog=catalog;
         this.runtime=runtime;this.publication=publication;this.lifecycle=lifecycle;
     }
@@ -91,7 +93,12 @@ public class CapabilityExecutionActivity implements CapabilityExecutionActivitie
                     Map.of(task.id(),com.example.platform.execution.taskgraph.Cacheability.NOT_CACHEABLE),Map.of(task.id(),nativeExecution)),
                     (id,details,action)-> {
                         physicallyFinished.set(true);
-                        return completion.publish(tenant,project,execution,generation,id,details,action);
+                        return completion.publish(tenant,project,execution,generation,id,details,()->{
+                            var result=action.commit();
+                            if (representation!=null) representations.verify(tenant,project,accepted.plan().request(),
+                                    result.durableArtifactCommit().artifactCommitResult().artifact());
+                            return result;
+                        });
                     },cancellation);
             physicallyFinished.set(true);
             release(grant,true);

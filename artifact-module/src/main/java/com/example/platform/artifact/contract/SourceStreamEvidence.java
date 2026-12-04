@@ -5,11 +5,12 @@ import java.util.List;
 /** Versioned observation of one pinned original stream. Missing container declarations stay null.
  * Native video durations use the stream time base. Audio lengths are decoded sample counts. */
 public record SourceStreamEvidence(
-        String probeVersion, int streamIndex, String nativeTimeBase, Long startPts, String commonOrigin,
+        String probeVersion, int streamIndex, String nativeTimeBase, @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) Long startPts, String commonOrigin,
         String sampleAspectRatio, Integer displayRotationDegrees, String displayMatrix, Integer displayWidth,
         Integer displayHeight, String colorRange, String matrix, String primaries, String transfer,
         String channelLayout, List<Sample> samples) {
-    public record Sample(long pts, long units) {
+    public record Sample(@com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) long pts,
+                         @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) long units) {
         public Sample {
             if (units < 1) throw new IllegalArgumentException("Positive decoded duration required");
         }

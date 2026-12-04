@@ -33,10 +33,12 @@ public class SourceRepresentations {
     private final SourceRepresentationHistory history;
     private final ArtifactApplicationQuery artifacts;
     private final ArtifactContentRead contents;
+    private final ArtifactRepresentationEvidence proofs;
 
     public SourceRepresentations(TimelineProjectAuthorizationService access,ArtifactSourceFactsQuery sources,
             ArtifactCapabilityApplicationService executions,SourceRepresentationHistory history,
-            ArtifactApplicationQuery artifacts,ArtifactContentRead contents) {
+            ArtifactApplicationQuery artifacts,ArtifactContentRead contents,ArtifactRepresentationEvidence proofs) {
+        this.proofs=proofs;
         this.access=access;
         this.sources=sources;
         this.executions=executions;
@@ -53,7 +55,7 @@ public class SourceRepresentations {
     public record Create(String contentDigest,String streamId,Purpose purpose,int generation) {}
     public record View(String state,String reason,String sourceArtifactId,String sourceDigest,String streamId,
             String purpose,int generation,String executionId,String artifactId,String outputDigest,Long byteLength,
-            Integer width,Integer height,Integer displayWidth,Integer displayHeight,String sourcePlaybackStart,String observationHash) {}
+            Integer width,Integer height,Integer displayWidth,Integer displayHeight,String sourcePlaybackStart,String observationHash,ArtifactRepresentationEvidence.Proof verification) {}
 
     @GetMapping("/inspection")
     public Inspection inspect(@PathVariable String tenantId,@PathVariable String projectId,@PathVariable String artifactId,
@@ -92,7 +94,7 @@ public class SourceRepresentations {
                 .flatMap(id->executions.find(tenantId,projectId,id,"media.transcode"));
         if (latest.isPresent()) return view(tenantId,projectId,latest.get(),stream);
         return new View(issue == null ? "ABSENT" : "UNAVAILABLE",issue,artifactId,contentDigest,streamId,purpose.name(),
-                0,null,null,null,null,null,null,null,null,playbackStart(stream),null);
+                0,null,null,null,null,null,null,null,null,playbackStart(stream),null,null);
     }
 
     @PostMapping("/representations")
@@ -135,6 +137,8 @@ public class SourceRepresentations {
                 .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Representation unavailable"));
         if (job.artifactId()==null) throw new ResponseStatusException(HttpStatus.CONFLICT,"Representation has no committed output");
         var media=contents.readProjectArtifact(new ArtifactProjectScope(tenantId,projectId),new ArtifactId(job.artifactId()));
+        if (proofs.proof(new ArtifactProjectScope(tenantId,projectId),new ArtifactId(job.artifactId()),media.digest()).isEmpty())
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Representation clock verification unavailable");
         var bytes=media.bytes();
         return ResponseEntity.ok().contentType(MediaType.valueOf("video/mp4")).contentLength(bytes.length)
                 .cacheControl(CacheControl.noStore()).header("X-Artifact-Id",job.artifactId())
@@ -173,7 +177,15 @@ public class SourceRepresentations {
         } catch (java.io.IOException | java.security.NoSuchAlgorithmException failure) {throw new IllegalStateException(failure);}
     }
     private static String playbackStart(ArtifactSourceFacts.Stream stream) {
-        return stream.playbackInterval()==null ? null : stream.playbackInterval().start().toString();
+        var e=stream.evidence();
+        if (e==null || e.samples()==null || e.commonOrigin()==null || e.nativeTimeBase()==null) return null;
+        var tick=e.nativeTimeBase().split("/");
+        var zero=e.commonOrigin().split("/");
+        var start=new com.example.platform.config.media.SourcePlaybackClock.Fraction(
+                java.math.BigInteger.valueOf(e.samples().getFirst().pts()).multiply(new java.math.BigInteger(tick[0])),
+                new java.math.BigInteger(tick[1]));
+        return start.subtract(new com.example.platform.config.media.SourcePlaybackClock.Fraction(
+                new java.math.BigInteger(zero[0]),new java.math.BigInteger(zero[1]))).toString();
     }
     private View view(String tenant,String project,CapabilityExecution job,ArtifactSourceFacts.Stream stream) {
         var request=job.plan().request();
@@ -181,10 +193,11 @@ public class SourceRepresentations {
         var output=job.artifactId()==null ? Optional.<com.example.platform.artifact.domain.Artifact>empty()
                 : artifacts.findProjectArtifact(new ArtifactProjectScope(tenant,project),new ArtifactId(job.artifactId()))
                         .filter(a->a.state()==ArtifactState.AVAILABLE);
-        boolean missing=job.artifactId()!=null && output.isEmpty();
+        var verification=output.flatMap(a->proofs.proof(new ArtifactProjectScope(tenant,project),a.artifactId(),a.contentDigest()));
+        boolean missing=job.artifactId()!=null && verification.isEmpty();
         return new View(missing ? "UNAVAILABLE" : job.state().name(),missing ? "Committed representation is unavailable." : job.failureCode(),
                 request.source().artifactId().value(),request.source().contentDigest().canonicalValue(),profile.streamId(),profile.purpose().name(),
                 profile.generation(),job.executionId(),job.artifactId(),output.map(a->a.contentDigest().canonicalValue()).orElse(null),
-                output.map(a->a.byteLength()).orElse(null),profile.raster().width(),profile.raster().height(),profile.displayWidth(),profile.displayHeight(),playbackStart(stream),profile.originFactsHash());
+                output.map(a->a.byteLength()).orElse(null),profile.raster().width(),profile.raster().height(),profile.displayWidth(),profile.displayHeight(),playbackStart(stream),profile.originFactsHash(),verification.orElse(null));
     }
 }

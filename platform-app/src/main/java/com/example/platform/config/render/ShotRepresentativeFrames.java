@@ -38,10 +38,19 @@ public class ShotRepresentativeFrames {
     public record Evidence(String projectId, String revisionId, String contentHash, String trackId, String clipId,
                            String mediaAssetId, String artifactId, String sourceDigest, String streamId,
                            String sourceStart, String sourceEnd, String requestedSampleTime,
-                           String presentationTimestamp, String nativePts, String timeBase, String pngSha256) {}
+                           String presentationTimestamp, String nativePts, String timeBase, String pngSha256, AnalysisMapping mapping) {
+        public Evidence(String projectId,String revisionId,String contentHash,String trackId,String clipId,String mediaAssetId,
+                String artifactId,String sourceDigest,String streamId,String sourceStart,String sourceEnd,String requestedSampleTime,
+                String presentationTimestamp,String nativePts,String timeBase,String pngSha256) {
+            this(projectId,revisionId,contentHash,trackId,clipId,mediaAssetId,artifactId,sourceDigest,streamId,sourceStart,
+                    sourceEnd,requestedSampleTime,presentationTimestamp,nativePts,timeBase,pngSha256,null);
+        }
+    }
+    public record AnalysisMapping(String profile,String inputRole,int codedWidth,int codedHeight,Integer rotationDegrees,
+            String sampleAspectRatio,Integer displayWidth,Integer displayHeight,int observedWidth,int observedHeight) {}
     public record Pin(String projectId, String revisionId, String contentHash, String trackId, String clipId) {}
 
-    record Source(Pin pin, TimelineClip clip, ArtifactId artifact, ContentDigest digest, String streamId, int streamIndex) {}
+    record Source(Pin pin, TimelineClip clip, ArtifactId artifact, ContentDigest digest, String streamId, int streamIndex, com.example.platform.artifact.contract.ArtifactSourceFacts.Stream facts) {}
 
     @FunctionalInterface
     interface Inspection<T> {
@@ -68,10 +77,16 @@ public class ShotRepresentativeFrames {
             var frame = SourceFrameDecoder.decode(bytes, source.streamIndex(), sourceTime == null
                     ? SourceFrameDecoder.midpoint(clip.getTrimStart(), clip.getTrimEnd())
                     : com.example.platform.config.media.SourcePlaybackClock.Fraction.of(sourceTime.ticks(), sourceTime.timeScale()));
+            var observed=source.facts().evidence();
+            var raster=source.facts().nativePictureRaster();
+            var png=java.nio.ByteBuffer.wrap(frame.png());
+            var mapping=raster==null ? null : new AnalysisMapping("representative-frame-display-v1","PINNED_ORIGINAL",raster.width(),
+                    raster.height(),observed==null ? null : observed.displayRotationDegrees(),observed==null ? null : observed.sampleAspectRatio(),
+                    observed==null ? null : observed.displayWidth(),observed==null ? null : observed.displayHeight(),png.getInt(16),png.getInt(20));
             var evidence = new Evidence(project, revision, hash, trackId, clipId, clip.getMediaAssetId(),
                     source.artifact().value(), source.digest().canonicalValue(), source.streamId(),
                     exact(clip.getTrimStart()), exact(clip.getTrimEnd()), frame.sample(), frame.presentationTimestamp(),
-                    Long.toString(frame.nativePts()), frame.timeBase(), HexFormat.of().formatHex(sha256(frame.png())));
+                    Long.toString(frame.nativePts()), frame.timeBase(), HexFormat.of().formatHex(sha256(frame.png())),mapping);
             return new Frame(frame.sample(), frame.presentationTimestamp(), frame.png(), evidence);
         });
     }
@@ -151,7 +166,7 @@ public class ShotRepresentativeFrames {
             throw new Unavailable(Failure.SOURCE_UNAVAILABLE);
         }
         return new Source(pin, clip, artifact, digest, streamId,
-                Integer.parseInt(streamId.substring(prefix.length())));
+                Integer.parseInt(streamId.substring(prefix.length())),stream);
     }
 
     private static String exact(com.example.platform.shared.time.MediaTime time) {

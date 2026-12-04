@@ -113,6 +113,17 @@ public final class RenderSourceArtifacts {
                             .orElseThrow(() -> missingRaster(path.get(1)));
                     requireReverseWorkspace(path.get(1), raster, reverse.orElseThrow(), reverseWorkspaceBytes);
                 }
+                if (!embedded && selectedId!=null && node.requiredSampleWindow().isPresent()) {
+                    var span = node.requiredSampleWindow().orElseThrow();
+                    var observed = facts.streams().stream().filter(s->s.streamId().equals(selectedId)).findFirst().orElseThrow();
+                    var coverage = observed.decodedCoverage();
+                    if (!observed.stillImage() && coverage!=null) {
+                        boolean gap=span.isFreezePoint() ? coverage.intervals().stream().noneMatch(i->i.start().compareTo(span.start())<=0 && i.end().compareTo(span.start())>0)
+                                : coverage.firstMissing(span.start(),span.end()).isPresent();
+                        if (gap) throw new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_COVERAGE_UNAVAILABLE",
+                                "Source "+pin.artifactId().value()+" stream "+selectedId+" does not cover ["+span.start()+", "+span.end()+"). Select a covered interval.");
+                    }
+                }
                 if (kind==ArtifactSourceFacts.Kind.VIDEO) {
                     var stream = facts.streams().stream().filter(s->s.streamId().equals(selectedId)).findFirst().orElseThrow();
                     var e = stream.evidence();

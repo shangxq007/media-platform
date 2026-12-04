@@ -18,7 +18,8 @@ import org.springframework.stereotype.Repository;
 
 /** Source structure is written once alongside the Artifact commit and read only by exact pin. */
 @Repository
-public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, ArtifactSourceCatalog {
+public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, ArtifactSourceCatalog,
+        com.example.platform.artifact.app.ArtifactRepresentationEvidence {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final DSLContext dsl;
     private final com.example.platform.artifact.app.ArtifactContentRead content;
@@ -51,6 +52,31 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                 encode(facts, true, false, false, false, false), encode(facts, true, true, false, false, false),
                 encode(facts, true, true, true, false, false), encode(facts, true, true, true, true, false));
         if (changed != 1) throw new IllegalStateException("source facts conflict or scoped Artifact unavailable");
+    }
+
+    @Override
+    public void recordProof(com.example.platform.artifact.app.ArtifactProjectScope scope,ArtifactId output,ContentDigest digest,Proof proof) {
+        TenantGuard.assertSameTenant(scope.tenantId());
+        var encoded=JSON.valueToTree(proof).toString();
+        int changed=dsl.execute("""
+                update artifacts.artifact set audit_provenance=jsonb_set(coalesce(audit_provenance,'{}'::jsonb),
+                    '{representationProofV1}',cast(? as jsonb),true)
+                where tenant_id=? and project_id=? and id=? and content_digest=? and artifact_kind='DERIVED_MEDIA'
+                  and (audit_provenance->'representationProofV1' is null or audit_provenance->'representationProofV1'=cast(? as jsonb))
+                """,encoded,scope.tenantId(),scope.projectId(),output.value(),digest.canonicalValue(),encoded);
+        if(changed!=1)throw new IllegalStateException("Conflicting representation proof or unavailable output");
+    }
+    @Override
+    public Optional<Proof> proof(com.example.platform.artifact.app.ArtifactProjectScope scope,ArtifactId output,ContentDigest digest) {
+        TenantGuard.assertSameTenant(scope.tenantId());
+        return dsl.fetchOptional("""
+                select (audit_provenance->'representationProofV1')::text from artifacts.artifact
+                where tenant_id=? and project_id=? and id=? and content_digest=? and state='AVAILABLE'
+                """,scope.tenantId(),scope.projectId(),output.value(),digest.canonicalValue()).map(row->{
+            String value=row.get(0,String.class);
+            try {return value==null ? null : JSON.readValue(value,Proof.class);}
+            catch(com.fasterxml.jackson.core.JsonProcessingException invalid){throw new IllegalStateException("Invalid representation proof",invalid);}
+        });
     }
 
     @Override

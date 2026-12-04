@@ -32,12 +32,8 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
 
     static final String DISPLAY_FILTER = """
             def displayed_picture(picture, turn, w, h):
-                if turn == '90':
-                    picture = ff.ff_filter(picture, 'transpose', 'cclock')
-                elif turn == '270':
-                    picture = ff.ff_filter(picture, 'transpose', 'clock')
-                elif turn == '180':
-                    picture = ff.ff_filter(ff.ff_filter(picture, 'hflip'), 'vflip')
+                # The pinned BMF decoder already applies the accepted container display matrix.
+                # Both representation and render paths receive displayed axes here.
                 picture = ff.ff_filter(picture, 'scale', w + ':' + h + ':flags=lanczos')
                 return ff.ff_filter(picture, 'setsar', '1')
             """;

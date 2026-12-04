@@ -86,6 +86,15 @@ class SourceFrameDecoderTest {
         assertThrows(IOException.class, () -> SourceFrameDecoder.select(probe, 1, Fraction.of(1, 8)));
     }
 
+    @Test
+    void declaredFrameEndPreventsHoldingAcrossAnInteriorGap() throws Exception {
+        var probe = probe(480,"{\"pts\":480,\"duration\":2},{\"pts\":488,\"duration\":4}");
+        assertEquals(480,SourceFrameDecoder.select(probe,2,Fraction.of(1,96)).pts());
+        assertThrows(IOException.class,()->SourceFrameDecoder.select(probe,2,Fraction.of(2,96)));
+        assertThrows(IOException.class,()->SourceFrameDecoder.select(probe,2,Fraction.of(7,96)));
+        assertEquals(488,SourceFrameDecoder.select(probe,2,Fraction.of(8,96)).pts());
+    }
+
     private com.fasterxml.jackson.databind.JsonNode probe(int startPts, String frames) throws Exception {
         return json.readTree("""
             {"streams":[{"index":2,"codec_type":"video","time_base":"1/96","start_pts":%d}],
