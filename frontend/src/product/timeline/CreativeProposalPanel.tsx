@@ -206,7 +206,7 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
     } catch (e) { if (visit === epoch.current) setMessage(failure(e)) }
   }
   const bound = draft?.recipe?.bindings.map(b => b.clipId)
-  return <section aria-label="Shared creative proposals">
+  return <section className="ff-creative-proposals" aria-label="Shared creative proposals">
     <Button type="button" aria-expanded={open} disabled={busy} onClick={() => { invalidate(); setOpen(!open) }}>Shared proposals</Button>
     {open && <fieldset disabled={busy || disabled || access.blocked}>
       <legend>Project proposals</legend>
