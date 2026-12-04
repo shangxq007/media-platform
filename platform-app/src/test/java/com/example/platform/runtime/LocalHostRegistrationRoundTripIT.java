@@ -39,7 +39,7 @@ class LocalHostRegistrationRoundTripIT {
 
     private static TestDatabaseSchema database;
 
-    private static final String HOST_ID = WorkerRegistrationConfiguration.LOCAL_HOST_ID;
+    private static final String HOST_ID = "local";
 
     private static DSLContext dsl;
     private static JooqWorkerFabricRegistrationBoundary boundary;
