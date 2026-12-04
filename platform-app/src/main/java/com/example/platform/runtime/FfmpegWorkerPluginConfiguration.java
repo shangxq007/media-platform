@@ -72,8 +72,10 @@ public class FfmpegWorkerPluginConfiguration {
             @Value("${platform.bmf-worker.runtime-root}") String runtimeRoot,
             @Value("${platform.bmf.bundle-sha256:}") String bundleDigest,
             @Value("${platform.bmf.reverse-workspace-bytes:3221225472}") long reverseWorkspaceBytes,
-            @Value("${platform.bmf.stage-policy:}") String stagePolicy) {
-        return new BmfProviderExtension(Path.of(runtimeRoot), bundleDigest, reverseWorkspaceBytes, stagePolicy);
+            @Value("${platform.bmf.stage-policy:}") String stagePolicy,
+            @Value("${platform.worker.local-policy:}") String localPolicy) {
+        return new BmfProviderExtension(Path.of(runtimeRoot), bundleDigest, reverseWorkspaceBytes, stagePolicy,
+                () -> com.example.platform.runtime.nodes.NativeWorkerInventory.permitsFallback(localPolicy.isBlank()?null:Path.of(localPolicy)));
     }
 
     /**

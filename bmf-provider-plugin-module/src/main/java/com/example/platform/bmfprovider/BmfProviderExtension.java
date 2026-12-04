@@ -99,7 +99,26 @@ public final class BmfProviderExtension implements ProviderPluginContribution {
     }
 
     public BmfProviderExtension(Path runtimeRoot, String bundleDigest, long reverseWorkspaceBytes, String stagePolicy) {
-        policy = BmfStagePlacement.parse(stagePolicy);
+        this(runtimeRoot, bundleDigest, reverseWorkspaceBytes, stagePolicy, () -> true);
+    }
+
+    public java.util.Map<String,String> stageRestrictions(boolean allowFallback) {
+        return policy.cpuRestrictions(allowFallback);
+    }
+
+    public String mandatoryRestriction(String capability, java.util.Map<String,String> restrictions) {
+        return policy.mandatoryRestriction(capability, restrictions);
+    }
+
+    public static java.util.Set<String> usedStages(ProviderBindingPin pin,
+            com.example.platform.execution.planning.PhysicalExecutionPlan.PhysicalPlanUnit unit) {
+        return pin.providerImplementationId().equals(BmfCpuProvider.IMPLEMENTATION_ID)
+                ? BmfStagePlacement.usedStages(unit) : java.util.Set.of();
+    }
+
+    public BmfProviderExtension(Path runtimeRoot, String bundleDigest, long reverseWorkspaceBytes,
+            String stagePolicy, java.util.function.BooleanSupplier allowLocalFallback) {
+        policy = BmfStagePlacement.parse(stagePolicy).withLocalFallback(allowLocalFallback);
         this.reverseWorkspaceBytes = com.example.platform.bmf.BmfReversePictureWorkspace.requireLimit(reverseWorkspaceBytes);
         this.runtimeRoot = runtimeRoot == null ? null : runtimeRoot.toAbsolutePath().normalize();
         this.bundleDigest = bundleDigest.isEmpty() ? BmfCpuProvider.RUNTIME_BUNDLE_WITH_SNDIO_SHA256 : bundleDigest;
@@ -197,7 +216,7 @@ public final class BmfProviderExtension implements ProviderPluginContribution {
 
     @Override
     public Optional<ProviderHardwareRequirement> providerHardwareRequirement() {
-        return Optional.of(policy.requirement(BmfCpuProvider.HARDWARE_REQUIREMENT));
+        return Optional.of(BmfCpuProvider.HARDWARE_REQUIREMENT);
     }
 
     @Override

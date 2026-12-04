@@ -25,7 +25,7 @@ public class WorkerNodeStore {
                    n.policy_version,n.desired::text,o.acknowledged,o.generation,o.incarnation,o.observed_at,
                    coalesce(o.valid_until>clock_timestamp() and r.active and r.valid_until>clock_timestamp(),false) as online,
                    o.inventory::text,h.concurrent_jobs,
-                   usage.running,usage.reserved_cpu,usage.reserved_memory,usage.reserved_scratch,
+                   usage.running,usage.host_cpu,usage.host_memory,usage.host_scratch,usage.reserved_cpu,usage.reserved_memory,usage.reserved_scratch,
                    (select count(*) from worker_fabric.wf_native_activity_slot s
                       join worker_fabric.wf_native_enrollment peer on peer.node_id=s.node_id
                      where peer.host_id=n.host_id and s.released_at is null) as host_running
@@ -33,9 +33,12 @@ public class WorkerNodeStore {
               join identity.workspace w on w.id=n.workspace_id and w.tenant_id=n.tenant_id
               join worker_fabric.wf_native_host h on h.host_id=n.host_id
               cross join lateral (
-                  select count(*) as running,coalesce(sum(s.cpu_millicores),0) as reserved_cpu,
-                         coalesce(sum(s.memory_bytes),0) as reserved_memory,coalesce(sum(s.scratch_bytes),0) as reserved_scratch
-                    from worker_fabric.wf_native_activity_slot s where s.node_id=n.node_id and s.released_at is null
+                  select count(*) filter (where s.node_id=n.node_id) as running,coalesce(sum(s.cpu_millicores),0) as host_cpu,
+                         coalesce(sum(s.cpu_millicores) filter (where s.node_id=n.node_id),0) as reserved_cpu,
+                         coalesce(sum(s.memory_bytes),0) as host_memory,
+                         coalesce(sum(s.memory_bytes) filter (where s.node_id=n.node_id),0) as reserved_memory,coalesce(sum(s.scratch_bytes),0) as host_scratch,
+                         coalesce(sum(s.scratch_bytes) filter (where s.node_id=n.node_id),0) as reserved_scratch
+                    from worker_fabric.wf_native_activity_slot s join worker_fabric.wf_native_enrollment peer on peer.node_id=s.node_id where peer.host_id=n.host_id and s.released_at is null
               ) usage
               left join worker_fabric.wf_native_observation o on o.node_id=n.node_id
               left join worker_fabric.wf_runtime_registration r
@@ -68,6 +71,7 @@ public class WorkerNodeStore {
                 r.get("incarnation",String.class),at==null?null:at.toInstant().toString(),r.get("online",Boolean.class),
                 r.get("running",Integer.class),r.get("host_running",Integer.class),r.get("concurrent_jobs",Integer.class),
                 new Reserved(r.get("reserved_cpu",Long.class),r.get("reserved_memory",Long.class),r.get("reserved_scratch",Long.class)),
+                new Reserved(r.get("host_cpu",Long.class),r.get("host_memory",Long.class),r.get("host_scratch",Long.class)),
                 read(r,"inventory",Inventory.class));
     }
     public List<Node> list(String tenant,String workspace) {
@@ -150,8 +154,7 @@ public class WorkerNodeStore {
                 if(inv==null||inv.offers().stream().noneMatch(o->o.key().equals(added)&&o.verified()&&o.permitted()))
                     throw new IllegalArgumentException("Capability has no verified local offer");
             }
-            for(String device:desired.devices())if(inv==null||!inv.visibleDevices().contains(device))
-                throw new IllegalArgumentException("Device outside the reported local inventory");
+            validateDevices(current, desired);
             long next=Math.addExact(expected,1);
             tx.execute("update worker_fabric.wf_native_enrollment set policy_version=?,desired=cast(? as jsonb) where node_id=?",next,encode(desired),id);
             tx.execute("""
@@ -162,5 +165,12 @@ public class WorkerNodeStore {
             return new Write(next,false);
         });
     }
+    static void validateDevices(Node current, WorkerNodePolicy desired) {
+        for (String device : desired.devices()) {
+            if (current.desired().devices().contains(device)) continue;
+            if (!current.online() || current.inventory()==null || !current.inventory().visibleDevices().contains(device)) {
+                throw new IllegalArgumentException("Device outside the reported local inventory");
+            }
+        }
+    }
 }
-

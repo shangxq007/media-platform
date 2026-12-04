@@ -1,5 +1,8 @@
 # 创作能力与证据边界
 
+G-BMF-R1-F2 沿用逐绑定审批。受管节点的单项资格、资源占用和阶段约束用于筛选整个已绑定图。G-BMF-R2 的设备支持须分别证明每阶段的资格、传输成本及可复现的输出。N90–N98 的编号与依赖保持原安排。能力选择前移、跨节点图切分和外部池接入须独立决策。参见 [Worker 管理与能力边界](../../current/native-worker-administration.md)。
+
+
 工作区 Worker 管理页、独立登记、确认版本、Temporal 进程队列与原子本地准入已进入纠正候选。CPU 媒体质量沿用经审查的 BMF 语义；逐项产品验收以最终冻结树的实测台账为准。 [操作说明](../../current/native-worker-administration.md)
 
 

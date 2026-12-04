@@ -14,13 +14,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class WorkerNodePolicyTest {
     private static final String KEY="media.thumbnail@reviewed-pin";
     private static final Enrollment ENROLLMENT=new Enrollment("a","studio","t","w","Worker",null);
-    private static final Offer VERIFIED=new Offer(KEY,"media.thumbnail","1.0","cpu","reviewed-pin",true,true,"VERIFIED",500,200,300,List.of());
+    private static final Offer VERIFIED=new Offer(KEY,"media.thumbnail","1.0","cpu","reviewed-pin",true,true,"VERIFIED",500,200,300,List.of(),java.util.Map.of());
     private static final WorkerNodePolicy ENABLED=new WorkerNodePolicy(Set.of(KEY),Set.of(),2,false,null,null,null);
     private static final Reserved IDLE=new Reserved(0,0,0);
     private static Node observed(WorkerNodePolicy desired, long version, long ack, boolean online,
                                  List<Offer> visible, int sharedOccupancy, Reserved reserved) {
-        var facts=new Inventory(visible,List.of(),2,false,1000,1024,2048,900,1400,"allowlist","CPU","test",640,480);
-        return new Node(ENROLLMENT,version,desired,ack,5,"incarnation","observed",online,0,sharedOccupancy,1,reserved,facts);
+        var facts=new Inventory(visible,List.of(),2,false,1000,1024,2048,900,1400,"allowlist","CPU","test",640,480,null);
+        return new Node(ENROLLMENT,version,desired,ack,5,"incarnation","observed",online,0,sharedOccupancy,1,reserved,reserved,facts);
     }
     @Test void admissionRequiresCurrentObservationApprovalAndExactQualifiedBinding() {
         assertThat(observed(ENABLED,1,1,true,List.of(VERIFIED),0,IDLE).unavailable(Set.of(KEY))).isNull();
@@ -39,6 +39,29 @@ class WorkerNodePolicyTest {
         assertThat(observed(limited,1,1,true,List.of(VERIFIED),0,IDLE).unavailable(Set.of(KEY))).isEqualTo("RESOURCE_LIMIT");
         var drain=new WorkerNodePolicy(Set.of(KEY),Set.of(),2,true,null,null,null);
         assertThat(observed(drain,2,1,true,List.of(VERIFIED),0,IDLE).unavailable(Set.of(KEY))).isEqualTo("DRAINING");
+    }
+    @Test void fullGraphPermanentlyMissingAnOfferDoesNotWaitForCapacity() {
+        var node=observed(ENABLED,1,1,true,List.of(VERIFIED),0,new Reserved(800,0,0));
+        assertThat(node.getStatus()).isEqualTo("BUSY");
+        assertThat(node.getOfferStatus()).containsEntry(KEY,"BUSY");
+        assertThat(node.unavailable(new java.util.LinkedHashSet<>(List.of(KEY,"unbound")))).isEqualTo("UNSUPPORTED");
+        for (var resources : List.of(new Reserved(0,900,0),new Reserved(0,0,1900))) {
+            assertThat(observed(ENABLED,1,1,true,List.of(VERIFIED),0,resources).getStatus()).isEqualTo("BUSY");
+        }
+        assertThat(observed(ENABLED,1,1,true,List.of(VERIFIED),0,IDLE).getStatus()).isEqualTo("AVAILABLE");
+    }
+    @Test void withdrawalPermitsRetainingOrRemovingSavedDeviceDuringRestriction() {
+        var selected=new WorkerNodePolicy(Set.of(KEY),Set.of("device-a"),2,false,null,null,null);
+        var paused=new WorkerNodePolicy(Set.of(KEY),Set.of("device-a"),2,true,null,null,null);
+        var disabled=new WorkerNodePolicy(Set.of(),Set.of("device-a"),2,false,null,null,null);
+        for(boolean online : List.of(true,false)) {
+            var withdrawn=observed(selected,2,2,online,List.of(VERIFIED),0,IDLE);
+            WorkerNodeStore.validateDevices(withdrawn,paused);
+            WorkerNodeStore.validateDevices(withdrawn,disabled);
+            WorkerNodeStore.validateDevices(withdrawn,ENABLED);
+            assertThatThrownBy(()->WorkerNodeStore.validateDevices(observed(ENABLED,3,3,online,List.of(VERIFIED),0,IDLE),selected))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
     }
     @Test void localExplicitEmptyAndInvalidSettingsHaveDistinctMeanings() throws Exception {
         var json=new com.fasterxml.jackson.databind.ObjectMapper();

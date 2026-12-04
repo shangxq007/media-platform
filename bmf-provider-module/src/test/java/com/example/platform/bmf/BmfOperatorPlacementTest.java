@@ -14,6 +14,20 @@ class BmfOperatorPlacementTest {
     private final List<BmfStagePlacement.Stage> stages = List.of(BmfStagePlacement.Stage.DECODE,
             BmfStagePlacement.Stage.PICTURE, BmfStagePlacement.Stage.AUDIO, BmfStagePlacement.Stage.ENCODE);
 
+    @Test void localFallbackIsEvaluatedOnlyForUsedStagesAndRefreshesBeforeNativeStart() {
+        var hardware=BmfStagePlacement.cpuEvidence(BmfCpuProvider.HARDWARE_REQUIREMENT.cpuArchitecture());
+        for (String setting : List.of("picture=PREFER","picture=Prefer","picture=prefer")) {
+            var permitted=new java.util.concurrent.atomic.AtomicBoolean(true);
+            var policy=BmfStagePlacement.parse(setting).withLocalFallback(permitted::get);
+            var picture=List.of(BmfStagePlacement.Stage.PICTURE);
+            assertThat(policy.select(picture,hardware,true).selections().getFirst().reason()).isEqualTo("accelerator-unavailable");
+            permitted.set(false);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->policy.select(picture,hardware,true))
+                    .hasMessageContaining("CPU fallback prohibited");
+            assertThat(policy.select(List.of(BmfStagePlacement.Stage.AUDIO),hardware,true).selections()).hasSize(1);
+            assertThat(policy.distributionIdentity("runtime")).isEqualTo("runtime/PICTURE=PREFER");
+        }
+    }
     @Test
     void realCpuBundleDeclaresNativeOrReferenceAndNeverNeedsDeviceTransfers() throws Exception {
         var bundle = BmfOperatorBundle.load();

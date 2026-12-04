@@ -71,10 +71,9 @@ public class WorkerRegistrationConfiguration {
             MediaTaskAdmissionEvidenceFactory evidence, Clock clock, DefaultHostResourceProbe hostProbe,
             @Value("${platform.worker.approved-implementations:bmf.cpu.v1,ffmpeg.cpu.native-pull.v1}") String approval,
             @Value("${platform.worker.local-policy:}") String localPolicy,
-            @Value("${platform.bmf.stage-policy:CPU}") String stages,
             @Value("${platform.ffmpeg-worker.work-root:/tmp/media-platform-ffmpeg-worker}") String workRoot) {
         Set<String> approved=Arrays.stream(approval.split(",")).map(String::trim).filter(s->!s.isEmpty()).collect(Collectors.toUnmodifiableSet());
-        return new NativeWorkerInventory(catalog,bindings.keySet(),evidence,approved,localPolicy.isBlank()?null:Path.of(localPolicy),Path.of(workRoot),clock,stages,hostProbe);
+        return new NativeWorkerInventory(catalog,bindings.keySet(),evidence,approved,localPolicy.isBlank()?null:Path.of(localPolicy),Path.of(workRoot),clock,hostProbe);
     }
 
     @Bean

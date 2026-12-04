@@ -1,7 +1,7 @@
 creation_handoff:
   verified_at: "2026-12-04"
   last_integrated_product: N89-F2
-  current_owner_task: G-BMF-R1-F1
+  current_owner_task: G-BMF-R1-F2
   review_decision: changes_required_on_reviewed_parent
   reviewed_parent: 0ee8af81f9dc16a5d5ac9c3f0e372ed0fe23bd64
   integrated_commit: 19ae48630fa17c03b8fe54a8fdc754d39089dd60

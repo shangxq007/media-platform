@@ -39,15 +39,19 @@ public final class NativeWorkerInventory {
     private final Path settings, work;
     private final DefaultHostResourceProbe hostProbe;
     private final Clock clock;
-    private final String stagePolicy;
-    private final ObjectMapper json=new ObjectMapper();
+
+    private static final ObjectMapper json=new ObjectMapper();
 
     public NativeWorkerInventory(ProviderPluginCatalog catalog,Set<ProviderBindingPin> bindings,AdmissionEvidenceProducer evidence,
-            Set<String> approved,Path settings,Path work,Clock clock,String stagePolicy,DefaultHostResourceProbe hostProbe) {
+            Set<String> approved,Path settings,Path work,Clock clock,DefaultHostResourceProbe hostProbe) {
         this.catalog=catalog; this.bindings=Set.copyOf(bindings);this.evidence=evidence;this.approved=Set.copyOf(approved);
-        this.hostProbe=hostProbe;this.settings=settings;this.work=work;this.clock=clock;this.stagePolicy=stagePolicy;
+        this.hostProbe=hostProbe;this.settings=settings;this.work=work;this.clock=clock;
     }
-    Local local() {
+    public static boolean permitsFallback(Path settings) {
+        return !Boolean.FALSE.equals(local(settings).allowCpuFallback());
+    }
+
+    static Local local(Path settings) {
         if(settings==null)return new Local(null,null,null,null,null,null,1,null,null,null,false,null,null,null);
         try{return json.readValue(Files.readAllBytes(settings),Local.class);}
         catch(IOException e){throw new IllegalStateException("Worker local policy unavailable");}
@@ -86,11 +90,11 @@ public final class NativeWorkerInventory {
             return measure(node);
         } catch (RuntimeException unavailable) {
             // Withdraw the complete offer, including previously disclosed facts, on an unreadable policy or probe.
-            return new Inventory(List.of(),List.of(),1,true,0,0,0,0,0,"PROBE_FAILED","UNVERIFIED","unknown",null,null);
+            return new Inventory(List.of(),List.of(),1,true,0,0,0,0,0,"PROBE_FAILED","UNVERIFIED","unknown",null,null,null);
         }
     }
     private Inventory measure(Enrollment node) {
-        Local local=local();
+        Local local=local(settings);
         var offers=new ArrayList<Offer>();
         var runtime=WorkerRuntimeId.of(node.id());var host=PhysicalHostId.of(node.host());
         for(var plugin:catalog.contributions()) {
@@ -114,16 +118,19 @@ public final class NativeWorkerInventory {
                 if(local.disclose()!=null&&!local.disclose().contains(cap))continue;
                 var range=support.contractVersionRange();
                 String version=range.min().major()+"."+range.min().minor()+"–"+range.max().major()+"."+range.max().minor();
-                boolean fallbackProhibited=Boolean.FALSE.equals(local.allowCpuFallback()) && stagePolicy.contains("PREFER")
-                        && impl.value().equals("bmf.cpu.v1");
-                boolean allowed=!fallbackProhibited && approved.contains(impl.value())&&!local.exclude().contains(cap)
+                var restrictions = plugin instanceof com.example.platform.bmfprovider.BmfProviderExtension bmf
+                        ? bmf.stageRestrictions(!Boolean.FALSE.equals(local.allowCpuFallback()))
+                        : Map.<String,String>of();
+                String mandatory = plugin instanceof com.example.platform.bmfprovider.BmfProviderExtension bmf
+                        ? bmf.mandatoryRestriction(cap, restrictions) : null;
+                boolean allowed=mandatory==null && approved.contains(impl.value())&&!local.exclude().contains(cap)
                         &&(local.hosts()==null||local.hosts().contains(node.host()))
                         &&(!local.mode().equals("allowlist")||local.allow().contains(cap));
                 boolean ready=verified&&profile.isPresent();
-                String reason=!ready?"RUNTIME_UNVERIFIED":fallbackProhibited?"CPU_FALLBACK_PROHIBITED":!allowed?"LOCALLY_PROHIBITED":"VERIFIED";
+                String reason=!ready?"RUNTIME_UNVERIFIED":mandatory!=null?mandatory:!allowed?"LOCALLY_PROHIBITED":"VERIFIED";
                 offers.add(new Offer(cap+"@"+digest,cap,version,impl.value(),digest,ready,allowed,reason,
                         profile.map(p->p.cpuMillicores()).orElse(0L),profile.map(p->p.memoryBytes()).orElse(0L),
-                        profile.map(p->p.temporaryStorageBytes()).orElse(0L),deps));
+                        profile.map(p->p.temporaryStorageBytes()).orElse(0L),deps,restrictions));
             }
         }
         offers.sort(Comparator.comparing(Offer::key));
@@ -135,9 +142,8 @@ public final class NativeWorkerInventory {
             long free=Math.min(hostProbe.availableMemoryBytes(),Math.max(0L,groupLimit-cgroup("memory.current",0)));
             return new Inventory(offers,devices(local),Objects.requireNonNullElse(local.slots(),1),Boolean.TRUE.equals(local.drain()),
                     WorkerNodePolicy.cap(cpu(),local.cpuMillicores()),WorkerNodePolicy.cap(memory,local.memoryBytes()),
-                    WorkerNodePolicy.cap(fs.getTotalSpace(),local.scratchBytes()),free,fs.getUsableSpace(),local.mode(),Boolean.FALSE.equals(local.allowCpuFallback())?"NO_CPU_FALLBACK":stagePolicy,os.getArch(),
-                    local.maxWidth(),local.maxHeight());
+                    WorkerNodePolicy.cap(fs.getTotalSpace(),local.scratchBytes()),free,fs.getUsableSpace(),local.mode(),Boolean.FALSE.equals(local.allowCpuFallback())?"NO_CPU_FALLBACK":"FALLBACK_PERMITTED",os.getArch(),
+                    local.maxWidth(),local.maxHeight(), new Reserved(cpu(),memory,fs.getTotalSpace()));
         }catch(IOException|ArithmeticException ex){throw new IllegalStateException("Worker resource observation failed");}
     }
 }
-

@@ -20,14 +20,21 @@ public class NativeWorkerDispatch {
     public NativeWorkerDispatch(DSLContext db,WorkerNodeStore store,NativeWorkerInventory local,LocalHostRegistrationLoop process) {
         this.db=db;this.store=store;this.local=local;this.process=process;
     }
-    public record Demand(String tenant,String project,String work,Set<String> keys,int width,int height) {
+    public record Demand(String tenant,String project,String work,Set<String> keys,Map<String,Set<String>> stages,int width,int height) {
         public static Demand of(String tenant,String project,String work,ProviderBoundExecutableTaskGraph graph,int width,int height) {
             var keys=new TreeSet<String>();
-            for(var task:graph.tasks())for(var member:task.memberships())
-                for(var ref:member.physicalPlanUnit().capabilityRequirementRefs())
-                    keys.add(ref.declaration().capabilityId().value()+"@"+NativeWorkerInventory.binding(task.providerBindingPin()));
+            var stages=new HashMap<String,Set<String>>();
+            for (var task : graph.tasks()) for (var member : task.memberships()) {
+                var unit=member.physicalPlanUnit();
+                for (var ref : unit.capabilityRequirementRefs()) {
+                    String key=ref.declaration().capabilityId().value()+"@"+NativeWorkerInventory.binding(task.providerBindingPin());
+                    keys.add(key);
+                    stages.computeIfAbsent(key, ignored -> new TreeSet<>()).addAll(
+                            com.example.platform.bmfprovider.BmfProviderExtension.usedStages(task.providerBindingPin(),unit));
+                }
+            }
             if(keys.isEmpty())throw new IllegalArgumentException("Bound graph has no capability requirements");
-            return new Demand(tenant,project,work,Set.copyOf(keys),width,height);
+            return new Demand(tenant,project,work,Set.copyOf(keys),Map.copyOf(stages),width,height);
         }
     }
     private String workspace(Demand demand) {
@@ -38,6 +45,12 @@ public class NativeWorkerDispatch {
     private static String reason(Node node,Demand demand) {
         if(node.inventory()!=null && ((node.inventory().maxWidth()!=null && demand.width()>node.inventory().maxWidth())
                 ||(node.inventory().maxHeight()!=null && demand.height()>node.inventory().maxHeight())))return "INPUT_LIMIT";
+        if (node.online() && node.inventory()!=null) for (Offer offer : node.inventory().offers()) {
+            for (String stage : demand.stages().getOrDefault(offer.key(),Set.of())) {
+                String restriction=offer.stageRestrictions().get(stage);
+                if (restriction!=null) return restriction;
+            }
+        }
         return node.unavailable(demand.keys());
     }
     public NativeWorkerRoute select(Demand demand) {
@@ -68,7 +81,7 @@ public class NativeWorkerDispatch {
             var current=store.find(tx,demand.tenant(),scope,own.id()).orElseThrow(()->closed("UNKNOWN_NODE"));
             if(!queue.equals(current.incarnation()))throw closed("SUPERSEDED_PROCESS");
             var effective=new Node(own,current.version(),current.desired(),current.acknowledged(),current.generation(),queue,
-                    current.observedAt(),current.online(),current.running(),current.hostRunning(),current.hostSlots(),current.reserved(),inventory);
+                    current.observedAt(),current.online(),current.running(),current.hostRunning(),current.hostSlots(),current.reserved(),current.hostReserved(),inventory);
             String why=reason(effective,demand);if(why!=null)throw closed(why);
             var required=inventory.offers().stream().filter(o->demand.keys().contains(o.key())).toList();
             long cpu=required.stream().mapToLong(Offer::cpu).max().orElseThrow();
@@ -91,4 +104,3 @@ public class NativeWorkerDispatch {
         return ApplicationFailure.newNonRetryableFailure(reason,"NATIVE_ROUTE_CHANGED");
     }
 }
-
