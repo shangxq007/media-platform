@@ -16,6 +16,23 @@ spec=request('/v3/api-docs')
 root='/api/tenants/{tenant}/projects/{project}/creative-proposals'
 paths={p:s for p,s in spec['paths'].items() if p.startswith(root)}
 if len(paths)<10: raise ValueError('Missing published proposal lifecycle')
+def resolve(schema):
+    if '$ref' in schema:
+        return spec['components']['schemas'][schema['$ref'].split('/')[-1]]
+    return schema
+
+def content_schema(content):
+    return resolve(next(iter(content.values()))['schema'])
+
+save=content_schema(paths[root]['post']['requestBody']['content'])
+discovery=content_schema(paths[root+'/context']['get']['responses']['200']['content'])
+target=resolve(discovery['properties']['targets']['items'])
+recipe=resolve(discovery['properties']['recipes']['items'])
+version=content_schema(paths[root]['post']['responses']['201']['content'])
+for schema, fields in [(save, {'draft','origin'}), (target, {'placement','start','end'}),
+                       (recipe, {'recipeId','definition'}), (version, {'proposalId','draft','predecessor'})]:
+    if not fields.issubset(schema.get('properties', {})):
+        raise ValueError('Published schema is missing proposal or recipe fields '+str(sorted(fields)))
 method=(sys.argv[1] if len(sys.argv)>1 else 'GET').upper()
 template=root+(sys.argv[2] if len(sys.argv)>2 else '')
 op=paths[template][method.lower()]

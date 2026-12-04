@@ -1,5 +1,7 @@
 package com.example.platform.web.render;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.example.platform.operation.batch.*;
 import java.util.List;
 import java.util.UUID;
@@ -14,6 +16,8 @@ public class CreativeProposalController {
     public CreativeProposalController(CreativeProposalService service,ProposalConversation conversation) {
         this.service=service; this.conversation=conversation;
     }
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(name="CreativeProposalSave", requiredProperties={"draft"})
     public record Save(CreativeProposalDraft.Origin origin,CreativeProposalDraft draft) {}
     @GetMapping("/context")
     public CreativeProposalService.Discovery discover(@PathVariable String tenant,@PathVariable String project) {
@@ -29,14 +33,14 @@ public class CreativeProposalController {
     }
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public CreativeProposalService.Version create(@PathVariable String tenant,@PathVariable String project,@io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,content=@io.swagger.v3.oas.annotations.media.Content(schema=@io.swagger.v3.oas.annotations.media.Schema(implementation=Save.class))) @RequestBody String body) {
+    public CreativeProposalService.Version create(@PathVariable String tenant,@PathVariable String project,@io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,content=@io.swagger.v3.oas.annotations.media.Content(schema=@Schema(implementation=Save.class))) @RequestBody String body) {
         var request=CreativeProposalDraft.decode(body,Save.class);
         return service.save(tenant,project,null,0,origin(request),request.draft());
     }
     @PostMapping("/{id}/versions")
     @ResponseStatus(HttpStatus.CREATED)
     public CreativeProposalService.Version revise(@PathVariable String tenant,@PathVariable String project,@PathVariable UUID id,
-            @RequestHeader("If-Match") String condition,@io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,content=@io.swagger.v3.oas.annotations.media.Content(schema=@io.swagger.v3.oas.annotations.media.Schema(implementation=Save.class))) @RequestBody String body) {
+            @RequestHeader("If-Match") String condition,@io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,content=@io.swagger.v3.oas.annotations.media.Content(schema=@Schema(implementation=Save.class))) @RequestBody String body) {
         var request=CreativeProposalDraft.decode(body,Save.class);
         return service.save(tenant,project,id,version(condition),origin(request),request.draft());
     }
@@ -46,7 +50,7 @@ public class CreativeProposalController {
     }
     @PostMapping("/{id}/versions/{number}/confirm")
     public BatchCommitResult confirm(@PathVariable String tenant,@PathVariable String project,@PathVariable UUID id,@PathVariable int number,
-            @RequestHeader("If-Match") String condition,@RequestBody(required=false) String body) {
+            @RequestHeader("If-Match") String condition,@io.swagger.v3.oas.annotations.Parameter(hidden=true) @RequestBody(required=false) String body) {
         if (body!=null && !body.isBlank() && !"null".equals(body.strip())) throw new IllegalArgumentException("Confirm the saved version with an empty body");
         return service.confirm(tenant,project,id,number,TimelineBatchOperationController.planDigest(condition));
     }

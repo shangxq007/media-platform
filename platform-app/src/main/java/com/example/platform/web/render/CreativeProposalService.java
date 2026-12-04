@@ -1,5 +1,7 @@
 package com.example.platform.web.render;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.example.platform.operation.application.*;
 import com.example.platform.operation.application.CreativeRecipeDefinition.Binding;
 import com.example.platform.operation.batch.*;
@@ -20,12 +22,24 @@ import static com.example.platform.typedschema.jooq.generated.timeline.Tables.*;
 @Service
 @Transactional
 public class CreativeProposalService {
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(name="CreativeProposalVersion", requiredProperties={"proposalId","version","authorId","origin","contentDigest","draft"})
     public record Version(UUID proposalId,int version,Integer predecessor,String authorId,CreativeProposalDraft.Origin origin,
                           String contentDigest,CreativeProposalDraft draft) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(name="CreativeProposalSummary", requiredProperties={"proposalId","currentVersion","title","closed"})
     public record Summary(UUID proposalId,int currentVersion,String title,boolean closed,Integer acceptedVersion) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(name="CreativeProposalOutcome", requiredProperties={"proposalId","currentVersion","closed"})
     public record Outcome(UUID proposalId,int currentVersion,boolean closed,Integer acceptedVersion,String acceptedBy,BatchCommitResult receipt) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(name="CreativeProposalTarget", requiredProperties={"placement","start","end"})
     public record Target(Binding placement,String start,String end) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(name="CreativeProposalDiscovery", requiredProperties={"projectId","revisionId","contentHash","targets","recipes"})
     public record Discovery(String projectId,String revisionId,String contentHash,List<Target> targets,List<CreativeRecipeLibrary.Version> recipes) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(name="CreativeProposalReview", requiredProperties={"version","approvingActor","reviewDigest","baseTimelineJson","defaults","effective","preview"})
     public record Review(Version version,String approvingActor,String reviewDigest,String baseTimelineJson,List<TimelineOperationStep> defaults,
                          CreativeProposalDraft.Resolved effective,BatchPreview preview) {}
     private record Plan(String grantBasis,OperationBatchRequest batch,List<TimelineOperationStep> defaults,CreativeProposalDraft.Resolved effective) {}

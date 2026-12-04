@@ -1,5 +1,7 @@
 package com.example.platform.web.render;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.example.platform.operation.application.CreativeRecipeDefinition;
 import com.example.platform.shared.time.MediaTime;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -13,9 +15,15 @@ import org.springframework.web.server.ResponseStatusException;
 /** Inference proposes one field. Validation, target resolution and version transitions are owned by the editor. */
 @Service
 public class ProposalConversation {
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(name="CreativeProposalPrompt", requiredProperties={"expectedVersion","baseRevisionId","text"})
     public record Prompt(UUID proposalId,int expectedVersion,String baseRevisionId,String selectedClipId,String text) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(name="CreativeProposalSuggestion", requiredProperties={"status","message","expectedVersion","inference"})
     public record Suggestion(String status,String message,UUID proposalId,int expectedVersion,CreativeProposalDraft draft,
                              Usage inference) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(name="CreativeProposalUsage", requiredProperties={"elapsedMillis","inputTokens","outputTokens"})
     public record Usage(long elapsedMillis,int inputTokens,int outputTokens) {}
     private record Choice(String name,CreativeProposalDraft.Field field,String keyTime) {}
     private final CreativeProposalService proposals;

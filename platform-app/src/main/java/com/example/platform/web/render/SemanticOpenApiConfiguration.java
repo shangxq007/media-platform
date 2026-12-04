@@ -3,6 +3,53 @@ package com.example.platform.web.render;
 @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
 class SemanticOpenApiConfiguration {
     @org.springframework.context.annotation.Bean
+    org.springdoc.core.customizers.GlobalOpenApiCustomizer proposalResponses() {
+        return api -> {
+            if (api.getPaths() == null) return;
+            var problem = new io.swagger.v3.oas.models.media.ObjectSchema()
+                    .addProperty("status", new io.swagger.v3.oas.models.media.IntegerSchema())
+                    .addProperty("detail", new io.swagger.v3.oas.models.media.StringSchema())
+                    .addProperty("errorCode", new io.swagger.v3.oas.models.media.StringSchema());
+            var content = new io.swagger.v3.oas.models.media.Content().addMediaType("application/problem+json",
+                    new io.swagger.v3.oas.models.media.MediaType().schema(problem));
+            for (var route : api.getPaths().entrySet()) {
+                if (!route.getKey().contains("/creative-proposals")) continue;
+                for (var op : route.getValue().readOperations()) {
+                    var errors = java.util.Map.of("401", "Authentication required", "403", "Project permission required",
+                            "404", "Project or proposal unavailable in this scope");
+                    errors.forEach((code, reason) -> op.getResponses().addApiResponse(code,
+                            new io.swagger.v3.oas.models.responses.ApiResponse().description(reason).content(content)));
+                }
+                var post = route.getValue().getPost();
+                if (post == null) continue;
+                var errors = java.util.Map.of("400", "Invalid proposal fields or conditional header",
+                        "409", "Version, timeline basis, recipe grant or review changed. Reload and preview again.",
+                        "422", "The operation is ineligible for the selected target");
+                errors.forEach((code, reason) -> post.getResponses().addApiResponse(code,
+                        new io.swagger.v3.oas.models.responses.ApiResponse().description(reason).content(content)));
+                if (route.getKey().endsWith("/conversation")) post.getResponses().addApiResponse("503",
+                        new io.swagger.v3.oas.models.responses.ApiResponse().description("Local inference unavailable").content(content));
+            }
+        };
+    }
+
+    // Canonical previews serialize an absent per-step asset input as JSON null.
+    @org.springframework.context.annotation.Bean
+    org.springdoc.core.customizers.GlobalOpenApiCustomizer nullableBatchStepInput() {
+        return api -> {
+            if (api.getComponents() == null || api.getComponents().getSchemas() == null) return;
+            var step = api.getComponents().getSchemas().get("BatchStepDescriptor");
+            if (step == null || step.getProperties() == null) return;
+            if (!(step.getProperties().get("input") instanceof io.swagger.v3.oas.models.media.Schema<?> input)
+                    || input.get$ref() == null) return;
+            var nullable = new io.swagger.v3.oas.models.media.ComposedSchema();
+            nullable.addOneOfItem(input);
+            nullable.addOneOfItem(new io.swagger.v3.oas.models.media.JsonSchema().types(java.util.Set.of("null")));
+            step.addProperty("input", nullable);
+        };
+    }
+
+    @org.springframework.context.annotation.Bean
     org.springdoc.core.customizers.GlobalOpenApiCustomizer semanticBatchRequestSchema() {
         return api -> {
             if (api.getPaths() == null) return;

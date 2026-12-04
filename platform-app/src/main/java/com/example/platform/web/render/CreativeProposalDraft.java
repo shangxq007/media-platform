@@ -1,5 +1,7 @@
 package com.example.platform.web.render;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.example.platform.operation.application.CreativeRecipeDefinition.Binding;
 import com.example.platform.operation.application.TimelineBatchCommand;
 import com.example.platform.operation.application.TimelineOperationStep;
@@ -10,6 +12,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 /** Portable editing intent. Patches address typed fields on explicit placements, never arbitrary JSON paths. */
+@JsonInclude(JsonInclude.Include.NON_NULL)
+@Schema(requiredProperties={"title","refId","baseRevisionId","baseContentHash"})
 public record CreativeProposalDraft(String title, String refId, String baseRevisionId, String baseContentHash,
         RecipeUse recipe, Split split, List<Adjustment> adjustments) {
     private static final ObjectMapper INPUT = com.fasterxml.jackson.databind.json.JsonMapper.builder()
@@ -32,6 +36,8 @@ public record CreativeProposalDraft(String title, String refId, String baseRevis
     }
     public enum Origin { MANUAL, PAGE_AI, MCP, HTTP }
     public enum Field { POSITION_X_MICROS, MASK_FEATHER_KEY_MICROS }
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(name="CreativeProposalRecipeUse", requiredProperties={"recipeId","version","contentDigest","bindings"})
     public record RecipeUse(String recipeId, int version, String contentDigest, List<Binding> bindings) {
         public RecipeUse {
             if (recipeId == null || recipeId.isBlank() || version < 1 || contentDigest == null || !contentDigest.matches("[0-9a-f]{64}")
@@ -39,12 +45,16 @@ public record CreativeProposalDraft(String title, String refId, String baseRevis
             bindings = List.copyOf(bindings);
         }
     }
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(name="CreativeProposalSplit", requiredProperties={"placement","timelineTime"})
     public record Split(Binding placement, String timelineTime) {
         public Split {
             if (placement == null || timelineTime == null) throw invalid("Select a picture and an exact timeline time");
             MediaTime.parse(timelineTime);
         }
     }
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(name="CreativeProposalAdjustment", requiredProperties={"clipId","field","value"})
     public record Adjustment(String clipId, Field field, String keyTime, @com.fasterxml.jackson.annotation.JsonProperty(required=true) int value) {
         public Adjustment {
             if (clipId == null || clipId.isBlank() || field == null) throw invalid("Select a placement and field");
@@ -65,7 +75,11 @@ public record CreativeProposalDraft(String title, String refId, String baseRevis
         if (adjustments.size() > 64 || (split != null && !adjustments.isEmpty())) throw invalid("Unsupported adjustments for this source");
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(name="CreativeProposalDelta", requiredProperties={"adjustment","defaultValue"})
     public record Delta(Adjustment adjustment, Number defaultValue) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(name="CreativeProposalResolved", requiredProperties={"operations","changes"})
     public record Resolved(List<TimelineOperationStep> operations, List<Delta> changes) {}
 
     Resolved resolve(List<TimelineOperationStep> defaults, ObjectMapper json) {
