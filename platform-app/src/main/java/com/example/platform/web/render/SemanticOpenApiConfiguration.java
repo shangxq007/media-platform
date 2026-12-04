@@ -1,5 +1,11 @@
 package com.example.platform.web.render;
 
+import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.media.ComposedSchema;
+import io.swagger.v3.oas.models.media.JsonSchema;
+import io.swagger.v3.oas.models.media.Schema;
+import java.util.Set;
+
 @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
 class SemanticOpenApiConfiguration {
     @org.springframework.context.annotation.Bean
@@ -33,20 +39,25 @@ class SemanticOpenApiConfiguration {
         };
     }
 
-    // Canonical previews serialize an absent per-step asset input as JSON null.
     @org.springframework.context.annotation.Bean
-    org.springdoc.core.customizers.GlobalOpenApiCustomizer nullableBatchStepInput() {
+    org.springdoc.core.customizers.GlobalOpenApiCustomizer nullableBatchResults() {
         return api -> {
-            if (api.getComponents() == null || api.getComponents().getSchemas() == null) return;
-            var step = api.getComponents().getSchemas().get("BatchStepDescriptor");
-            if (step == null || step.getProperties() == null) return;
-            if (!(step.getProperties().get("input") instanceof io.swagger.v3.oas.models.media.Schema<?> input)
-                    || input.get$ref() == null) return;
-            var nullable = new io.swagger.v3.oas.models.media.ComposedSchema();
-            nullable.addOneOfItem(input);
-            nullable.addOneOfItem(new io.swagger.v3.oas.models.media.JsonSchema().types(java.util.Set.of("null")));
-            step.addProperty("input", nullable);
+            allowNull(api, "BatchStepDescriptor", "input");
+            // A completed no-op has a receipt but creates no revision.
+            allowNull(api, "BatchCommitResult", "newRevisionId");
         };
+    }
+
+    private static void allowNull(OpenAPI api, String component, String field) {
+        if (api.getComponents() == null || api.getComponents().getSchemas() == null) return;
+        Schema<?> schema = api.getComponents().getSchemas().get(component);
+        if (schema == null || schema.getProperties() == null) return;
+        Schema<?> value = schema.getProperties().get(field);
+        if (value == null || value.getOneOf() != null) return;
+        var nullable = new ComposedSchema();
+        nullable.addOneOfItem(value);
+        nullable.addOneOfItem(new JsonSchema().types(Set.of("null")));
+        schema.addProperty(field, nullable);
     }
 
     @org.springframework.context.annotation.Bean

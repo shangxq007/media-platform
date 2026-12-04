@@ -10,6 +10,22 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CreativeProposalDraftTest {
+    @Test void noOpReceiptAndUnboundStepHaveNullableFieldsInPublishedSchema() {
+        io.swagger.v3.oas.models.media.Schema<?> commit = new io.swagger.v3.oas.models.media.ObjectSchema()
+                .addProperty("newRevisionId", new io.swagger.v3.oas.models.media.StringSchema());
+        io.swagger.v3.oas.models.media.Schema<?> step = new io.swagger.v3.oas.models.media.ObjectSchema()
+                .addProperty("input", new io.swagger.v3.oas.models.media.Schema<>().$ref("#/components/schemas/SourceStreamInput"));
+        var api = new io.swagger.v3.oas.models.OpenAPI().components(new io.swagger.v3.oas.models.Components()
+                .addSchemas("BatchCommitResult", commit).addSchemas("BatchStepDescriptor", step));
+        var customizer = new SemanticOpenApiConfiguration().nullableBatchResults();
+        customizer.customise(api);
+        customizer.customise(api);
+        for (var field : List.of(commit.getProperties().get("newRevisionId"), step.getProperties().get("input"))) {
+            assertEquals(2, field.getOneOf().size());
+            assertEquals(java.util.Set.of("null"), ((io.swagger.v3.oas.models.media.Schema<?>) field.getOneOf().get(1)).getTypes());
+        }
+    }
+
     final Target target=new Target("subject",null,null,null,null);
     final CreativeProposalDraft.RecipeUse recipe=new CreativeProposalDraft.RecipeUse("recipe",1,"a".repeat(64),
             List.of(new Binding("detail","subject","asset","digest","stream")));
