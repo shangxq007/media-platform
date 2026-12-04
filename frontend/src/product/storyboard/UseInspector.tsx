@@ -4,7 +4,7 @@ import { FormalRenderAPI } from '../../api/formal-render'
 import { proposalLibrary } from '../../api/creative-proposals'
 import { message } from './AssemblyPanel'
 
-export function UseInspector({tenant,project,revision,clipId,boardURL,onOrigin}:{tenant:string;project:string;revision?:string;clipId?:string;boardURL:string;onOrigin?:(u:BoardUse)=>void}) {
+export function UseInspector({tenant,project,revision,clipId,boardURL,onOrigin,onSelect}:{tenant:string;project:string;revision?:string;clipId?:string;boardURL:string;onOrigin?:(u:BoardUse)=>void;onSelect?:(u:BoardUse)=>void}) {
   const api=useMemo(()=>storyboardLibrary(tenant,project),[tenant,project])
   const [request,setRequest]=useState(revision??''),[revisionInput,setRevisionInput]=useState(revision??'')
   const [filter,setFilter]=useState(''),[generation,refresh]=useState(0)
@@ -32,6 +32,7 @@ export function UseInspector({tenant,project,revision,clipId,boardURL,onOrigin}:
       {u&&<><p>{u.status} · adopted board v{u.board.version} · intent {u.intentVersion} · current v{i?.currentBoardVersion}</p>
         <a href={boardURL+'#'+new URLSearchParams({board:u.board.boardId,version:String(u.board.version),shot:u.shotId})}>Open exact originating shot</a>
         {onOrigin&&<button onClick={()=>onOrigin(u)}>Compare adopted and current</button>}
+        {onSelect&&<button onClick={()=>onSelect(u)}>Review replacement for this placement</button>}
         <p>{i?.changes.join(' · ')||'No relevant planning change'} · {i?.additionalCandidates.length??0} additional candidates · {i?.review} · media {i?.mediaFeasibility}</p>
         <button onClick={()=>{const visit=serial.current,lookup=++receiptSerial.current;void proposalLibrary(tenant,project).outcome(u.proposalId).then(v=>{if(visit===serial.current&&lookup===receiptSerial.current)setReceipt(v)}).catch(e=>say(message(e)))}}>Original adoption receipt</button></>}
       <details><summary>Exact source, time mapping and dependencies</summary><pre>{JSON.stringify(p,null,2)}</pre></details>

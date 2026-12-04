@@ -7,8 +7,8 @@ import { formatRational, parseRational, add } from '../timeline/trim'
 import type { AssetSourcePin } from '../timeline/gateways'
 export function message(e:unknown) { const v=e as {response?:{data?:{detail?:string;message?:string}};message?:string};return v.response?.data?.detail||v.response?.data?.message||v.message||'Request failed' }
 type Selection={candidate:string;start:string;audio:string}
-export function AssemblyPanel({tenant,project,board,historical,shots,assets,editURL,onOrigin}:{tenant:string;project:string;board:BoardVersion;historical:boolean;
-  shots:ResolvedShot[];assets:readonly AssetSourcePin[];editURL:string;onOrigin:(use:BoardUse)=>void}) {
+export function AssemblyPanel({tenant,project,board,historical,shots,assets,editURL,onOrigin,fromImpact}:{tenant:string;project:string;board:BoardVersion;historical:boolean;
+  shots:ResolvedShot[];assets:readonly AssetSourcePin[];editURL:string;onOrigin:(use:BoardUse)=>void;fromImpact?:BoardUse}) {
   const boards=useMemo(()=>storyboardLibrary(tenant,project),[tenant,project])
   const proposals=useMemo(()=>proposalLibrary(tenant,project),[tenant,project])
   const [head,setHead]=useState<Awaited<ReturnType<typeof FormalRenderAPI.head>>>()
@@ -27,6 +27,12 @@ export function AssemblyPanel({tenant,project,board,historical,shots,assets,edit
     })().catch(e=>{if(live)say(message(e))})
     return ()=>{live=false;epoch.current++}
   },[boards,project,tick])
+  useEffect(()=>{
+    if(!fromImpact||!head)return
+    invalidate()
+    if(fromImpact.revisionId!==head.revisionId){say('The destination advanced. Inspect current HEAD again.');return}
+    setReplace('placements');setMany({[fromImpact.clipId]:{card:fromImpact.occurrenceId,candidate:'',start:fromImpact.currentSource.start}})
+  },[fromImpact,head])
   const picks=board.draft.cards.filter(c=>!!selected[c.id]?.candidate)
   const updating=replace==='placements'
   const replacements=(timeline?.tracks??[]).flatMap(t=>t.clips.filter(c=>!!many[c.clipId]?.candidate).map(c=>({track:t.trackId,clip:c,pick:many[c.clipId]})))
@@ -56,7 +62,7 @@ export function AssemblyPanel({tenant,project,board,historical,shots,assets,edit
       if(visit===epoch.current)setSaved(v)
     }catch(e){if(visit===epoch.current)say(message(e))}finally{setBusy(false)}
   }
-  return <section aria-label="Timeline adoption"><h2>Adopt into timeline</h2>
+  return <section id="board-adoption" aria-label="Timeline adoption"><h2>Adopt into timeline</h2>
     {!timeline?<><p>Open the destination timeline to inspect its current revision.</p><button onClick={()=>refresh(tick+1)}>Reload destination</button>
       <button onClick={()=>void FormalRenderAPI.initializeTimeline(tenant,project,initKey.current).then(()=>refresh(tick+1)).catch(e=>say(message(e)))}>Initialize empty timeline</button></>:
     <><p>{timeline.tracks.reduce((n,t)=>n+t.clips.length,0)} timeline placements · revision {head?.revisionId}</p>

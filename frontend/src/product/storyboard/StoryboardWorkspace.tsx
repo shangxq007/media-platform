@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useProjectContext } from '../../foundation/projectContext'
 import { ProjectFrame } from '../../surfaces/FoundationPages'
+import { FormalRenderAPI } from '../../api/formal-render'
 import { assetGateway } from '../../api/app/asset.gateway'
 import { storyboardLibrary, type BoardDraft, type BoardVersion, type BoardSummary, type ResolvedShot } from '../../api/storyboards'
 import { projectId } from '../timeline/types'
@@ -30,13 +31,14 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
   const [shots,setShots]=useState<ResolvedShot[]>([]),[winner,setWinner]=useState<BoardVersion>()
   const [choices,setChoices]=useState<Record<string,'local'|'latest'>>({})
   const [busy,working]=useState(true),[notice,say]=useState(''),[mediaNotice,sayMedia]=useState('')
+  const [target,setTarget]=useState<import('../../api/storyboards').BoardUse>()
   const [origin,showOrigin]=useState<{old:ResolvedShot;current?:ResolvedShot}>()
   const epoch=useRef(0);const router=useRouter()
   const dirty=JSON.stringify(draft)!==JSON.stringify(base?.draft??empty)
   const current=rows.find(r=>r.boardId===base?.boardId)
   const historical=!!base&&!!current&&current.currentVersion!==base.version
   const merging=winner&&base?reconcileBoard(base.draft,draft,winner.draft,choices):undefined
-  function adopt(v?:BoardVersion){setBase(v);setDraft(v?.draft??empty);setWinner(undefined);setChoices({});setShots([]);showOrigin(undefined)}
+  function adopt(v?:BoardVersion){setBase(v);setDraft(v?.draft??empty);setWinner(undefined);setChoices({});setShots([]);showOrigin(undefined);setTarget(undefined)}
   async function read(id:string,version:number,visit:number){
     const b=await boards.read(id,version)
     const s=await Promise.all(b.draft.shots.map(v=>boards.shot(id,version,v.shotId)))
@@ -113,9 +115,19 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
       <BoardAuthoring draft={draft} set={setDraft} assets={assets} resolved={shots} tenant={tenant} project={project}/>
     </fieldset>
     <BoardPreview draft={draft} tenant={tenant} project={project}/>
-    {base&&!dirty&&!current?.archived&&<AssemblyPanel key={base.boardId+'/'+base.version} board={base} historical={historical} shots={shots} assets={assets} tenant={tenant} project={project} editURL={editURL}
+    {base&&!dirty&&!current?.archived&&<AssemblyPanel key={base.boardId+'/'+base.version} board={base} fromImpact={target} historical={historical} shots={shots} assets={assets} tenant={tenant} project={project} editURL={editURL}
       onOrigin={u=>void perform(async visit=>{const list=await boards.list(),row=list.find(b=>b.boardId===u.board.boardId);if(row)await compare(row.boardId,u.board.version,u.shotId,row.currentVersion,visit)})}/>}
-    <UseInspector tenant={tenant} project={project} boardURL={editURL.replace(/edit$/,"storyboard")} onOrigin={u=>void perform(async v=>{const row=(await boards.list()).find(b=>b.boardId===u.board.boardId);if(row)await compare(row.boardId,u.board.version,u.shotId,row.currentVersion,v)})}/>
+    <UseInspector tenant={tenant} project={project} onSelect={u=>{
+      if(dirty){say('Save or discard local changes before reviewing another placement.');return}
+      void perform(async visit=>{
+        const h=await FormalRenderAPI.head(project)
+        if(h.revisionId!==u.revisionId)throw Error('This placement is historical. Inspect current HEAD before selecting it for replacement.')
+        const summary=(await boards.list()).find(b=>b.boardId===u.board.boardId)
+        if(!summary||summary.archived)throw Error('The planning source is unavailable for new adoption')
+        await read(summary.boardId,summary.currentVersion,visit)
+        if(visit===epoch.current){setTarget(u);document.getElementById('board-adoption')?.scrollIntoView()}
+      })
+    }} boardURL={editURL.replace(/edit$/,"storyboard")} onOrigin={u=>void perform(async v=>{const row=(await boards.list()).find(b=>b.boardId===u.board.boardId);if(row)await compare(row.boardId,u.board.version,u.shotId,row.currentVersion,v)})}/>
     {origin&&<section><h2>Placement origin and current intent</h2><p>Adopted v{origin.old.boardVersion} · {origin.old.intentVersion}</p>
       <p>{origin.current?'Current v'+origin.current.boardVersion+' · '+origin.current.intentVersion:'Shot removed from current draft'}</p>
       <details open><summary>Compare intent and panels</summary><pre>{JSON.stringify(origin,null,2)}</pre></details></section>}
