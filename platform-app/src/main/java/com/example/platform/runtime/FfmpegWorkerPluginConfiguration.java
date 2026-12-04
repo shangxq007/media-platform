@@ -71,8 +71,9 @@ public class FfmpegWorkerPluginConfiguration {
     BmfProviderExtension bmfProviderExtension(
             @Value("${platform.bmf-worker.runtime-root}") String runtimeRoot,
             @Value("${platform.bmf.bundle-sha256:}") String bundleDigest,
-            @Value("${platform.bmf.reverse-workspace-bytes:3221225472}") long reverseWorkspaceBytes) {
-        return new BmfProviderExtension(Path.of(runtimeRoot), bundleDigest, reverseWorkspaceBytes);
+            @Value("${platform.bmf.reverse-workspace-bytes:3221225472}") long reverseWorkspaceBytes,
+            @Value("${platform.bmf.stage-policy:}") String stagePolicy) {
+        return new BmfProviderExtension(Path.of(runtimeRoot), bundleDigest, reverseWorkspaceBytes, stagePolicy);
     }
 
     /**

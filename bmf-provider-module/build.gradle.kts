@@ -1,3 +1,6 @@
+import java.security.MessageDigest
+import java.util.HexFormat
+
 plugins {
     id("java-library")
 }
@@ -41,8 +44,23 @@ tasks.test {
     useJUnitPlatform()
 }
 
-// The governed Linux CPU worker loads the sampler read-only from its provider JAR.
-// Other targets retain the portable reference implementation.
+// Include Python and (on Linux) the native sampler in the same content-addressed provider profile.
+val operatorResources = layout.buildDirectory.dir("generated/bmf-operators")
+val packageOperators by tasks.registering(Sync::class) {
+    from("src/main/python") { include("gbmf_v1/*.py") }
+    into(operatorResources.map { it.dir("bmf/operators-v1") })
+    doLast {
+        val root = destinationDir
+        val entries = root.walkTopDown().filter { it.isFile && it.name != "manifest.sha256" }
+            .sortedBy { it.relativeTo(root).invariantSeparatorsPath }
+            .map { file ->
+                val hash = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                HexFormat.of().formatHex(hash) + "  " + file.relativeTo(root).invariantSeparatorsPath
+            }.toList()
+        root.resolve("manifest.sha256").writeText(entries.joinToString("\n", postfix = "\n"))
+    }
+}
+
 if (System.getProperty("os.name") == "Linux") {
     val kernel = layout.buildDirectory.file("native/bmf/picture-sampling.so")
     val source = layout.projectDirectory.file("src/main/c/picture_sampling.c")
@@ -53,16 +71,20 @@ if (System.getProperty("os.name") == "Linux") {
         commandLine("cc", "-std=c11", "-O3", "-ffp-contract=off", "-fPIC", "-shared",
             source.asFile, "-lm", "-o", kernel.get().asFile)
     }
-    tasks.named("indexProviderClasses") {
+    packageOperators {
         dependsOn(compileSampler)
-        inputs.file(kernel)
-        doLast {
-            val index = layout.buildDirectory.file("generated/provider-index/META-INF/provider-content/bmf-provider-module").get().asFile
-            index.appendText("bmf/picture-sampling.so\n")
-        }
-    }
-    tasks.processResources {
-        dependsOn(compileSampler)
-        from(layout.buildDirectory.dir("native"))
+        from(kernel)
     }
 }
+
+tasks.named("indexProviderClasses") {
+    dependsOn(packageOperators)
+    inputs.dir(operatorResources)
+    doLast {
+        val root = operatorResources.get().asFile
+        val index = layout.buildDirectory.file("generated/provider-index/META-INF/provider-content/bmf-provider-module").get().asFile
+        val names = root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath }.sorted()
+        index.appendText(names.joinToString("\n", postfix = "\n"))
+    }
+}
+tasks.processResources { from(operatorResources) }

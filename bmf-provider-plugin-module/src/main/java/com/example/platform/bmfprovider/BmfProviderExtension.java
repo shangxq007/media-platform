@@ -19,7 +19,6 @@ import com.example.platform.extension.domain.ResourceRequirement;
 import com.example.platform.providerplugin.ProviderPluginContribution;
 import com.example.platform.providerplugin.ProviderPluginRuntimeContext;
 import com.example.platform.shared.capability.CapabilityId;
-import com.example.platform.shared.capability.ContractVersionRange;
 import com.example.platform.workerfabric.domain.ExecutionBackend;
 import com.example.platform.workerfabric.domain.ProviderBackendExecutionSupport;
 import com.example.platform.workerfabric.domain.ProviderHardwareRequirement;
@@ -31,7 +30,6 @@ import com.example.platform.workerfabric.domain.SandboxRuntimeRequirement;
 import com.example.platform.workerfabric.domain.WorkerRuntimeSupportRequirement;
 import com.example.platform.workerfabric.domain.CpuArchitecture;
 import com.example.platform.workerfabric.domain.PhysicalHostId;
-import com.example.platform.workerfabric.domain.ProviderHardwareAvailableEvidence;
 import com.example.platform.workerfabric.domain.ProviderHardwareObservation;
 import com.example.platform.workerfabric.domain.RuntimeDependencyAbi;
 import com.example.platform.workerfabric.domain.RuntimeDependencyCoordinate;
@@ -49,6 +47,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.nio.file.Path;
 import java.time.Instant;
+import com.example.platform.bmf.BmfStagePlacement;
 
 /**
  * BMF-PROVIDER-INTEGRATION-001 (Sprint 047, `docs/architecture/bmf-integration.md:100`): BMF
@@ -71,9 +70,8 @@ public final class BmfProviderExtension implements ProviderPluginContribution {
     public static final CapabilityId AUDIO_DECODE_CAPABILITY = CapabilityId.of("audio.decode");
     public static final CapabilityId MULTITRACK_CAPABILITY = CapabilityId.of("render.multitrack-composite");
     public static final CapabilityId OUTPUT_CAPABILITY = CapabilityId.of("render.output");
-    public static final ContractVersionRange CAPABILITY_CONTRACT_RANGE =
-            BmfCpuProvider.CAPABILITY_CONTRACT_RANGE;
 
+    private final BmfStagePlacement policy;
     private final Path runtimeRoot;
     private final String bundleDigest;
     private final long reverseWorkspaceBytes;
@@ -93,10 +91,19 @@ public final class BmfProviderExtension implements ProviderPluginContribution {
     }
 
     public BmfProviderExtension(Path runtimeRoot, String bundleDigest, long reverseWorkspaceBytes) {
+        this(runtimeRoot, bundleDigest, reverseWorkspaceBytes, "");
+    }
+
+    public BmfProviderExtension(Path runtimeRoot, String bundleDigest, String stagePolicy) {
+        this(runtimeRoot, bundleDigest, com.example.platform.bmf.BmfReversePictureWorkspace.DEFAULT_BYTES, stagePolicy);
+    }
+
+    public BmfProviderExtension(Path runtimeRoot, String bundleDigest, long reverseWorkspaceBytes, String stagePolicy) {
+        policy = BmfStagePlacement.parse(stagePolicy);
         this.reverseWorkspaceBytes = com.example.platform.bmf.BmfReversePictureWorkspace.requireLimit(reverseWorkspaceBytes);
         this.runtimeRoot = runtimeRoot == null ? null : runtimeRoot.toAbsolutePath().normalize();
         this.bundleDigest = bundleDigest.isEmpty() ? BmfCpuProvider.RUNTIME_BUNDLE_WITH_SNDIO_SHA256 : bundleDigest;
-        this.binding = BmfCpuProvider.bindingFor(this.bundleDigest);
+        this.binding = BmfCpuProvider.bindingFor(this.bundleDigest, policy);
     }
 
     /** Exact executable inside the distribution supplied to this Worker. */
@@ -162,7 +169,7 @@ public final class BmfProviderExtension implements ProviderPluginContribution {
 
     @Override
     public Optional<ProviderImplementationContent> implementationContent() {
-        return Optional.of(BmfCpuProvider.implementationContent(bundleDigest));
+        return Optional.of(BmfCpuProvider.implementationContent(bundleDigest, policy));
     }
 
     @Override
@@ -190,7 +197,7 @@ public final class BmfProviderExtension implements ProviderPluginContribution {
 
     @Override
     public Optional<ProviderHardwareRequirement> providerHardwareRequirement() {
-        return Optional.of(BmfCpuProvider.HARDWARE_REQUIREMENT);
+        return Optional.of(policy.requirement(BmfCpuProvider.HARDWARE_REQUIREMENT));
     }
 
     @Override
@@ -238,9 +245,7 @@ public final class BmfProviderExtension implements ProviderPluginContribution {
         }
         var hardware = new ProviderHardwareObservation(BmfCpuProvider.IMPLEMENTATION_ID,
                 runtimeId, hostId, Optional.empty(), observedAt, expiresAt,
-                new ProviderHardwareAvailableEvidence(architecture,
-                        List.of("bmf.cpu.enabled", "bmf.ffmpeg.enabled", "bmf.python.enabled"),
-                        List.of(), List.of("ambient-module-authority.disabled"), Optional.empty()));
+                com.example.platform.bmf.BmfStagePlacement.cpuEvidence(architecture));
         var dependencies = new RuntimeDependencyObservation(BmfCpuProvider.IMPLEMENTATION_ID,
                 runtimeId, Optional.empty(), RuntimeDependencyProbeSchemaVersion.CURRENT,
                 observedAt, expiresAt, List.of(
@@ -283,7 +288,7 @@ public final class BmfProviderExtension implements ProviderPluginContribution {
         }
         return BmfCpuRuntimeBindingFactory.create(context.executable(), runtimeRoot,
                 context.workspaceRoot(), context.timeout(), context.captureBytes(),
-                context.cancellation(), reverseWorkspaceBytes);
+                context.cancellation(), reverseWorkspaceBytes, policy);
     }
 
     private static ResourceRequirement bmfResourceRequirements() {

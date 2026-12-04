@@ -24,6 +24,7 @@ import com.example.platform.timeline.semantics.effect.SourceEdgeMask;
 import com.example.platform.timeline.semantics.effect.PictureLayer;
 import com.example.platform.sandbox.BubblewrapSandboxCapabilityDetector;
 import com.example.platform.sandbox.SandboxCancellation;
+import com.example.platform.sandbox.SandboxResolution;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.capability.CapabilityId;
 import com.example.platform.shared.capability.ContractVersion;
@@ -57,6 +58,43 @@ class BmfCpuWorkerRuntimeIntegrationTest {
     private static final ExecutionOutputId OUTPUT_ID = new ExecutionOutputId("rendered");
 
     @TempDir Path temp;
+
+    @Test
+    void packagedWorkerRunsPermittedFallbackAndRejectsRequiredDecodeBeforeLaunching() throws Exception {
+        var runtime = configuredRuntime();
+        var source = Path.of(System.getenv("BMF_TEST_SOURCE"));
+        var python = runtime.resolve("host-bundle/usr/bin/python3.9");
+        var launcher = BubblewrapSandboxCapabilityDetector.detect().launcher().orElseThrow();
+        var workspace = BmfSandboxWorkspace.under(temp.resolve("placement"));
+        byte[] cpuOutput = null;
+        for (String preference : List.of("CPU", "PREFER", "REQUIRE")) {
+            var policy = BmfStagePlacement.parse("decode=" + preference);
+            var binding = BmfCpuProvider.bindingFor(BmfCpuProvider.RUNTIME_BUNDLE_WITH_SNDIO_SHA256, policy);
+            var plan = new BmfCpuTranscodePlan(TASK_ID, binding, BmfOperation.DECODE, INPUT_ID, OUTPUT_ID,
+                    Optional.of(new BmfCpuTranscodePlan.SourceWindow(MediaTime.ZERO, MediaTime.ofMillis(250))),
+                    List.of(), Optional.empty(), Optional.empty(), com.example.platform.render.domain.renderplan.RenderRaster.DEFAULT,
+                    List.of(), null, null, policy);
+            var context = new RuntimeExecutionContext(TASK_ID, binding, ExecutionAttemptId.of("placement-" + preference),
+                    ExecutionOwnershipGeneration.first());
+            var command = new BmfCpuRuntimeAdapter(python).adapt(plan, context);
+            var resolver = new BmfSandboxExecutionPolicyResolver(python, runtime, workspace,
+                    Duration.ofSeconds(30), 2_000_000, launcher.capabilities(), policy);
+            if (preference.equals("REQUIRE")) {
+                try (var prepared = resolver.prepare(command.commands().getFirst(), List.of(materialized(source)))) {
+                    assertThat(prepared.resolution()).isInstanceOfSatisfying(SandboxResolution.Rejected.class,
+                            rejected -> assertThat(rejected.failure().message()).contains("DECODE requires"));
+                }
+            } else {
+                var executor = new SandboxRuntimeCommandExecutor(launcher, resolver, SandboxCancellation.never(),
+                        workspace.outputStagingRoot());
+                try (var output = executor.execute(command, List.of(materialized(source)))) {
+                    byte[] bytes = output.content().readAllBytes();
+                    if (cpuOutput == null) cpuOutput = bytes;
+                    else assertThat(bytes).isEqualTo(cpuOutput);
+                }
+            }
+        }
+    }
 
     @Test
     void reverse_hd_crosses_storage_windows_and_retries_after_a_failed_attempt() throws Exception {

@@ -168,8 +168,8 @@ class BmfCpuTranscodeSeamsTest {
         assertThat(bundle.commands()).hasSize(1);
         var invocation = (ProcessInvocationSpec) bundle.commands().getFirst().invocationSpec();
         assertThat(invocation.executable()).isEqualTo("/usr/bin/python3.9");
-        assertThat(invocation.arguments()).containsExactly("-s", "-c",
-                BmfCpuRuntimeAdapter.GRAPH_PROGRAM,
+        assertThat(invocation.arguments()).containsExactly("-s", "-m",
+                BmfGraphEntry.SINGLE.module(),
                 BmfCpuRuntimeAdapter.materializedInputToken(INPUT_ID),
                 "platform-provider-output.bin", "decode", "1.5", "2.5", "320x240");
         assertFailure(() -> adapter.adapt(plan,
@@ -180,8 +180,8 @@ class BmfCpuTranscodeSeamsTest {
     }
 
     @Test
-    void h264_video_graph_converts_samples_and_sets_the_matching_range_before_encoding() {
-        var program = BmfCpuRuntimeAdapter.GRAPH_PROGRAM;
+    void h264_video_graph_converts_samples_and_sets_the_matching_range_before_encoding() throws Exception {
+        var program = new String(getClass().getResourceAsStream("/bmf/operators-v1/gbmf_v1/single.py").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         var steps = List.of(
                 "def normalize_pixels(video):",
                 "ff.ff_filter(video, 'scale', 'iw:ih:out_color_matrix=bt601:out_range=tv')",
@@ -220,8 +220,8 @@ class BmfCpuTranscodeSeamsTest {
                         MediaTime.ofRational(1, 2), MediaTime.ofRational(128_003, 32_000))));
         var invocation = (ProcessInvocationSpec) adapter.adapt(plan, runtimeContext(TASK_ID))
                 .commands().getFirst().invocationSpec();
-        assertThat(invocation.arguments()).containsExactly("-s", "-c",
-                BmfCpuRuntimeAdapter.GRAPH_PROGRAM,
+        assertThat(invocation.arguments()).containsExactly("-s", "-m",
+                BmfGraphEntry.SINGLE.module(),
                 BmfCpuRuntimeAdapter.materializedInputToken(INPUT_ID),
                 "platform-provider-output.bin", "audio-decode", "0.5", "4.000104167", "320x240");
     }
@@ -285,7 +285,7 @@ class BmfCpuTranscodeSeamsTest {
         var context = runtimeContext(TASK_ID);
         for (String raster : List.of("321x240", "1920x1920", "320x240:flags=neighbor")) {
             var invocation = ProcessInvocationSpec.of(python.toString(),
-                    List.of("-s", "-c", BmfCpuRuntimeAdapter.GRAPH_PROGRAM,
+                    List.of("-s", "-m", BmfGraphEntry.SINGLE.module(),
                             BmfCpuRuntimeAdapter.materializedInputToken(INPUT_ID),
                             "platform-provider-output.bin", "decode", "0", "2", raster));
             var command = new ExecutionCommand(TASK_ID, context.providerBindingPin(),
@@ -295,7 +295,7 @@ class BmfCpuTranscodeSeamsTest {
         }
         for (String rate : List.of("12/1", "12/0", "12/1:flags=neighbor")) {
             var invocation = ProcessInvocationSpec.of(python.toString(),
-                    List.of("-s", "-c", BmfCpuRuntimeAdapter.GRAPH_PROGRAM,
+                    List.of("-s", "-m", BmfGraphEntry.SINGLE.module(),
                             BmfCpuRuntimeAdapter.materializedInputToken(INPUT_ID),
                             "platform-provider-output.bin", "encode", "0", "0", "320x240", rate, "2"));
             var command = new ExecutionCommand(TASK_ID, context.providerBindingPin(),
@@ -321,7 +321,7 @@ class BmfCpuTranscodeSeamsTest {
                 "1/2;-1;0|3/1;0;0", "1/2;floor(0);0|1/1;0;0")) {
             for (String kind : List.of("V", "A")) {
                 var invocation = ProcessInvocationSpec.of(python.toString(),
-                        List.of("-s", "-c", BmfCpuRuntimeAdapter.MULTITRACK_GRAPH_PROGRAM, "1",
+                        List.of("-s", "-m", BmfGraphEntry.MULTITRACK.module(), "1",
                                 BmfCpuRuntimeAdapter.materializedInputToken(INPUT_ID), "platform-provider-output.bin",
                                 "2", "24/1", "320x240", kind + placement + token));
                 var command = new ExecutionCommand(TASK_ID, context.providerBindingPin(), context.platformExecutionAttemptId(),
@@ -346,7 +346,7 @@ class BmfCpuTranscodeSeamsTest {
         for (String token : List.of("blur=1", "blur=32", "blur=33", "blur=0", "blur=08", "blur=1.5", "blur=8;blur=8")) {
             for (String kind : List.of("V", "A")) {
                 var invocation = ProcessInvocationSpec.of(python.toString(),
-                        List.of("-s", "-c", BmfCpuRuntimeAdapter.MULTITRACK_GRAPH_PROGRAM, "1",
+                        List.of("-s", "-m", BmfGraphEntry.MULTITRACK.module(), "1",
                                 BmfCpuRuntimeAdapter.materializedInputToken(INPUT_ID), "platform-provider-output.bin",
                                 "2", "24/1", "320x240", kind + placement + token));
                 var command = new ExecutionCommand(TASK_ID, context.providerBindingPin(), context.platformExecutionAttemptId(),
@@ -375,7 +375,7 @@ class BmfCpuTranscodeSeamsTest {
         for (String token : tokens) {
             for (String kind : List.of("V", "A")) {
                 var invocation = ProcessInvocationSpec.of(python.toString(),
-                        List.of("-s", "-c", BmfCpuRuntimeAdapter.MULTITRACK_GRAPH_PROGRAM, "1",
+                        List.of("-s", "-m", BmfGraphEntry.MULTITRACK.module(), "1",
                                 BmfCpuRuntimeAdapter.materializedInputToken(INPUT_ID), "platform-provider-output.bin",
                                 "2", "24/1", "320x240", kind + placement + token));
                 var command = new ExecutionCommand(TASK_ID, context.providerBindingPin(),
@@ -452,8 +452,8 @@ class BmfCpuTranscodeSeamsTest {
                 com.example.platform.render.domain.renderplan.RenderRaster.DEFAULT);
         var bundle = adapter.adapt(plan, runtimeContext(TASK_ID));
         var invocation = (ProcessInvocationSpec) bundle.commands().getFirst().invocationSpec();
-        assertThat(invocation.arguments()).containsExactly("-s", "-c",
-                BmfCpuRuntimeAdapter.COMPOSITE_GRAPH_PROGRAM, "2",
+        assertThat(invocation.arguments()).containsExactly("-s", "-m",
+                BmfGraphEntry.CONCAT.module(), "2",
                 BmfCpuRuntimeAdapter.materializedInputToken(INPUT_ID),
                 BmfCpuRuntimeAdapter.materializedInputToken(second),
                 "platform-provider-output.bin", "3", "24/1", "320x240");
@@ -486,7 +486,7 @@ class BmfCpuTranscodeSeamsTest {
         var adapter = new BmfCpuRuntimeAdapter(Path.of("/usr/bin/python3.9"));
         var invocation = (ProcessInvocationSpec) adapter.adapt(plan, runtimeContext(TASK_ID))
                 .commands().getFirst().invocationSpec();
-        assertThat(invocation.arguments()).containsExactly("-s", "-c", BmfCpuRuntimeAdapter.MULTITRACK_GRAPH_PROGRAM,
+        assertThat(invocation.arguments()).containsExactly("-s", "-m", BmfGraphEntry.MULTITRACK.module(),
                 "4", "@platform-materialized-input:in-1", "@platform-materialized-input:in-0",
                 "@platform-materialized-input:in-2", "@platform-materialized-input:in-3",
                 "platform-provider-output.bin", "3", "24/1", "320x240",

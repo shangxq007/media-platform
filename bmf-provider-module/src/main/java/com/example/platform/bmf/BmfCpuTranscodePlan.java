@@ -36,8 +36,27 @@ public record BmfCpuTranscodePlan(
         com.example.platform.render.domain.renderplan.RenderRaster raster,
         java.util.List<com.example.platform.render.domain.renderplan.TimedTextMaterializationRequirement.CueRaster> subtitles,
         com.example.platform.execution.planning.SourceRepresentationProfile representation,
-        com.example.platform.execution.planning.PictureProcessing pictureProcessing)
+        com.example.platform.execution.planning.PictureProcessing pictureProcessing,
+        BmfStagePlacement stagePolicy)
         implements ProviderNativeExecutionPlan {
+
+    public BmfCpuTranscodePlan(
+        ExecutableTaskId executableTaskId,
+        ProviderBindingPin providerBindingPin,
+        BmfOperation operation,
+        ExecutionInputId inputId,
+        ExecutionOutputId outputId,
+        Optional<SourceWindow> sourceWindow,
+        java.util.List<TimedInput> compositeInputs,
+        Optional<MediaTime> compositeDuration,
+        Optional<com.example.platform.shared.time.FrameRate> compositeFrameRate,
+        com.example.platform.render.domain.renderplan.RenderRaster raster,
+        java.util.List<com.example.platform.render.domain.renderplan.TimedTextMaterializationRequirement.CueRaster> subtitles,
+        com.example.platform.execution.planning.SourceRepresentationProfile representation,
+        com.example.platform.execution.planning.PictureProcessing pictureProcessing) {
+        this(executableTaskId, providerBindingPin, operation, inputId, outputId, sourceWindow,
+                compositeInputs, compositeDuration, compositeFrameRate, raster, subtitles, representation, pictureProcessing, BmfStagePlacement.CPU);
+    }
 
     public BmfCpuTranscodePlan(ExecutableTaskId executableTaskId, ProviderBindingPin providerBindingPin,
             BmfOperation operation, ExecutionInputId inputId, ExecutionOutputId outputId,
@@ -336,7 +355,7 @@ public record BmfCpuTranscodePlan(
         if ((operation == BmfOperation.SOURCE_REPRESENTATION) != (representation != null)
                 || representation != null && !raster.equals(representation.raster()))
             throw new IllegalArgumentException("Source representation requires its bound profile");
-        if (!BmfCpuProvider.recognizes(providerBindingPin)) {
+        if (!BmfCpuProvider.recognizes(providerBindingPin, stagePolicy)) {
             throw new IllegalArgumentException("BMF render unit requires the exact provider binding");
         }
         if (sourceWindow.isPresent() && operation != BmfOperation.DECODE && operation != BmfOperation.AUDIO_DECODE) {

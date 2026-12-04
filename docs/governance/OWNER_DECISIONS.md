@@ -34,6 +34,7 @@
 | OD-026 | Creative Packs distribute declarative presets, resources and typed compositions, with separately admitted executable implementations where required. | ACTIVE | Creative distribution | A pack update preserves references and meaning in existing revisions. |
 | OD-027 | Creative semantic conformance requires that each implementation reproduce platform-defined parameter, geometry, timing and interpolation semantics. | ACTIVE | Provider admission | OD-021 governs feasibility and selection. Unsupported semantics require explicit rejection. |
 | OD-028 | Use the [review evidence packaging and retention policy](review-evidence-packaging.md). | ACTIVE | Task evidence, corrections, independent review and Owner handoff | Retain verified originals and supply every decisive input on first delivery. |
+| OD-029 | Keep creative semantics platform-owned. Bind operator contents and stage-specific placement to physical execution. Select CPU, compute, hardware decode and hardware encode independently. | ACTIVE | BMF planning, Worker admission, reproducibility and operator verification | GPU execution requires a measured implementation and explicit transfer and loss handling. [Execution guide](../architecture/current/bmf-operator-execution.md) |
 
 ## Creative project direction and older decisions
 

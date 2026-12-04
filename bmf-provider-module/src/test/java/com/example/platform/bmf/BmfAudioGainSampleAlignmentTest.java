@@ -221,6 +221,7 @@ class BmfAudioGainSampleAlignmentTest {
         Assumptions.assumeTrue(Files.isExecutable(python) && Files.isExecutable(Path.of("/usr/bin/ffmpeg")),
                 "Python and host libavfilter fixture runner are required");
         var probe = temp.resolve("probe.py");
+        BmfOperatorBundle.load().materialize(temp, new java.util.ArrayList<>());
         try (var source = getClass().getResourceAsStream("/bmf-gain-pcm-probe.py")) {
             Files.copy(java.util.Objects.requireNonNull(source), probe);
         }

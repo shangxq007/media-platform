@@ -14,7 +14,7 @@ arguments, output = map(pathlib.Path, sys.argv[1:3])
 expected_envelopes = int(sys.argv[3])
 precision = len(sys.argv) > 4 and sys.argv[4] == 'precision'
 args = arguments.read_bytes().decode().split('\0')
-assert args[:2] == ['-s', '-c']
+assert args[:2] == ['-s', '-m']
 program, graph_args = args[2], args[3:]
 assert graph_args[0] == '1' and graph_args[-1].startswith('A,')
 final_audio = None
@@ -53,7 +53,9 @@ bmf.graph = make_graph
 sys.modules.update({'bmf': bmf, 'bmf.builder': builder, 'bmf.builder.ff_filter': filters})
 graph_args[2] = str(output / 'graph-marker.bin')
 sys.argv = ['bmf-production-graph', *graph_args]
-exec(compile(program, 'production-multitrack-graph', 'exec'), {'__name__':'__main__'})
+assert program == 'gbmf_v1.multitrack'
+import runpy
+runpy.run_module(program, run_name='__main__')
 assert final_audio is not None
 assert [n for n, _, _ in final_audio].count('aeval') == expected_envelopes
 assert [n for n, _, _ in final_audio].count('adelay') == 1

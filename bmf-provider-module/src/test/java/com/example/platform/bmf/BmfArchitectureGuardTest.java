@@ -151,7 +151,7 @@ class BmfArchitectureGuardTest {
         assertThat(instanceFields).extracting(Field::getName)
                 .containsExactlyInAnyOrder("executableTaskId", "providerBindingPin", "operation",
                         "inputId", "outputId", "sourceWindow",
-                        "compositeInputs", "compositeDuration", "compositeFrameRate", "raster", "subtitles", "representation", "pictureProcessing");
+                        "compositeInputs", "compositeDuration", "compositeFrameRate", "raster", "subtitles", "representation", "pictureProcessing", "stagePolicy");
         assertThat(BmfCpuTranscodePlan.class.getRecordComponents()).filteredOn(c -> c.getName().equals("representation"))
                 .singleElement().satisfies(c -> assertThat(c.getType()).isEqualTo(com.example.platform.execution.planning.SourceRepresentationProfile.class));
         assertThat(BmfCpuTranscodePlan.class.getRecordComponents()).filteredOn(c -> c.getName().equals("pictureProcessing"))
@@ -286,7 +286,9 @@ class BmfArchitectureGuardTest {
                         "src/main/java/com/example/platform/bmf/BmfCpuTranscodeLowerer.java",
                         "src/main/java/com/example/platform/bmf/BmfCpuRuntimeAdapter.java",
                         "src/main/java/com/example/platform/bmf/BmfReversePictureWorkspace.java",
-                        "src/main/java/com/example/platform/bmf/BmfPictureChannelProgram.java",
+                        "src/main/java/com/example/platform/bmf/BmfStagePlacement.java",
+                        "src/main/java/com/example/platform/bmf/BmfGraphEntry.java",
+                        "src/main/java/com/example/platform/bmf/BmfOperatorBundle.java",
                         "src/main/java/com/example/platform/bmf/BmfSandboxWorkspace.java",
                         "src/main/java/com/example/platform/bmf/BmfSandboxExecutionPolicyResolver.java",
                         "src/main/java/com/example/platform/bmf/BmfCpuRuntimeBindingFactory.java",
@@ -300,6 +302,7 @@ class BmfArchitectureGuardTest {
                         root.resolve("bmf-provider-module")))
                 .containsExactlyInAnyOrder(
                         "src/test/java/com/example/platform/bmf/BmfAudioGainSampleAlignmentTest.java",
+                        "src/test/java/com/example/platform/bmf/BmfOperatorPlacementTest.java",
                         "src/test/java/com/example/platform/bmf/BmfCpuProviderContractTest.java",
                         "src/test/java/com/example/platform/bmf/BmfCpuRuntimeEvidenceAssessmentTest.java",
                         "src/test/java/com/example/platform/bmf/BmfCpuTranscodeSeamsTest.java",

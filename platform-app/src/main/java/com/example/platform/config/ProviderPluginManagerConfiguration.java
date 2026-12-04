@@ -49,10 +49,11 @@ public class ProviderPluginManagerConfiguration {
     @ConditionalOnProperty(name = "platform.runtime.role", havingValue = "API", matchIfMissing = true)
     ProviderPluginCatalog providerPluginCatalog(ProviderPluginHost providerPluginHost,
             @Value("${platform.bmf-provider.enabled:false}") boolean bmfEnabled,
-            @Value("${platform.bmf.bundle-sha256:}") String bundleDigest) {
+            @Value("${platform.bmf.bundle-sha256:}") String bundleDigest,
+            @Value("${platform.bmf.stage-policy:}") String stagePolicy) {
         return InProcessProviderPlugins.catalogWith(
                 providerPluginHost.catalog(), bmfEnabled
-                        ? List.of(new BmfProviderExtension(null, bundleDigest)) : List.of());
+                        ? List.of(new BmfProviderExtension(null, bundleDigest, stagePolicy)) : List.of());
     }
 }
 

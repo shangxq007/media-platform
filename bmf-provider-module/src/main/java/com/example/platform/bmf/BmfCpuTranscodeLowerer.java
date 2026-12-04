@@ -21,11 +21,21 @@ import java.util.Optional;
  * authored execution intents before runtime.
  */
 public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscodePlan> {
+    private final BmfStagePlacement stagePolicy;
+
+    public BmfCpuTranscodeLowerer() {
+        this(BmfStagePlacement.CPU);
+    }
+
+    BmfCpuTranscodeLowerer(BmfStagePlacement stagePolicy) {
+        this.stagePolicy = Objects.requireNonNull(stagePolicy);
+    }
+
     @Override
     public BmfCpuTranscodePlan lower(ExecutableTask task, StaticProviderExecutionContext context) {
         Objects.requireNonNull(task, "task");
         Objects.requireNonNull(context, "context");
-        if (!BmfCpuProvider.recognizes(task.providerBindingPin())
+        if (!BmfCpuProvider.recognizes(task.providerBindingPin(), stagePolicy)
                 || !task.providerBindingPin().equals(context.providerBindingPin())) {
             throw failure(ProviderNativeFailureCode.PROVIDER_BINDING_MISMATCH,
                     "BMF lowering requires its exact provider binding");
@@ -55,7 +65,7 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
             var profile = unit.artifactCapabilityRequest().representation();
             return new BmfCpuTranscodePlan(task.id(),task.providerBindingPin(),operation,task.requiredRuntimeInputs().getFirst().inputId(),
                     task.authoritativeOutputIds().getFirst(),Optional.empty(),List.of(),Optional.empty(),Optional.empty(),
-                    profile.raster(),List.of(),profile,null);
+                    profile.raster(),List.of(),profile,null,stagePolicy);
         }
         if (!unit.executionIntentRefs().isEmpty() || unit.artifactCapabilityRequest() != null) {
             throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
@@ -94,10 +104,10 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
                 task.authoritativeOutputIds().getFirst(), window, List.of(),
                 output.map(extent -> extent.end().subtract(extent.start())), output.map(extent -> extent.frameRate()),
                 unit.propagatedExtent() == null ? com.example.platform.render.domain.renderplan.RenderRaster.DEFAULT
-                        : unit.propagatedExtent().raster(),List.of(),null,unit.pictureProcessing());
+                        : unit.propagatedExtent().raster(),List.of(),null,unit.pictureProcessing(),stagePolicy);
     }
 
-    private static BmfCpuTranscodePlan multitrackPlan(ExecutableTask task, ExecutableTaskMembership membership,
+    private BmfCpuTranscodePlan multitrackPlan(ExecutableTask task, ExecutableTaskMembership membership,
             com.example.platform.execution.planning.PhysicalExecutionPlan.PhysicalPlanUnit unit) {
         var extent = unit.propagatedExtent();
         var runtimeIds = task.requiredRuntimeInputs().stream().map(input -> input.inputId())
@@ -159,7 +169,7 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
         }
         return new BmfCpuTranscodePlan(task.id(), task.providerBindingPin(), BmfOperation.MULTITRACK_COMPOSITE,
                 inputs.getFirst().inputId(), task.authoritativeOutputIds().getFirst(), Optional.empty(),
-                List.copyOf(inputs), Optional.of(extent.end().subtract(extent.start())), Optional.of(extent.frameRate()), extent.raster(), cues);
+                List.copyOf(inputs), Optional.of(extent.end().subtract(extent.start())), Optional.of(extent.frameRate()), extent.raster(), cues, null, null, stagePolicy);
     }
 
     private static BmfCpuTranscodePlan.VideoPlacement placement(
@@ -189,7 +199,7 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
      * and cover the whole propagated extent. BMF V1 concatenates them, so a gap must fail closed
      * rather than being silently compressed.
      */
-    private static BmfCpuTranscodePlan compositePlan(
+    private BmfCpuTranscodePlan compositePlan(
             ExecutableTask task,
             com.example.platform.execution.planning.PhysicalExecutionPlan.PhysicalPlanUnit unit) {
         var extent = unit.propagatedExtent();
@@ -247,7 +257,7 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
         return new BmfCpuTranscodePlan(task.id(), task.providerBindingPin(), BmfOperation.COMPOSITE,
                 timed.getFirst().inputId(), task.authoritativeOutputIds().getFirst(),
                 Optional.empty(), java.util.List.copyOf(timed), Optional.of(duration),
-                Optional.of(extent.frameRate()), extent.raster());
+                Optional.of(extent.frameRate()), extent.raster(), List.of(), null, null, stagePolicy);
     }
 
     private static Optional<BmfCpuTranscodePlan.SourceWindow> sourceWindow(

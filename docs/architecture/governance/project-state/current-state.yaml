@@ -1,11 +1,11 @@
 creation_handoff:
   verified_at: "2026-12-04"
-  last_integrated_product: N88-F1
-  current_owner_task: N89_source_normalization_proxies_hd_render
+  last_integrated_product: N89-F2
+  current_owner_task: G-BMF-R1
   review_decision: pending_independent_review
-  integrated_commit: c84c38d6f41a927d6a9eb6134e5f640045b0caac
-  integrated_tree: e747ffff237f0a633a30226da8ecc3d2956183b9
-  integration_evidence: N88_F1_MAIN_INTEGRATION_RECEIPT.json
+  integrated_commit: 19ae48630fa17c03b8fe54a8fdc754d39089dd60
+  integrated_tree: f6a48ddaef52e2e90eed28a53677f7e679b59cbe
+  integration_evidence: G_BMF_R1_REVIEW.zip!/integration/receipt.json
   integrated_governance: G-CONTEXT-R1
   governance_integration_evidence: G_CONTEXT_R1_MAIN_INTEGRATION_RECEIPT.json
   roadmap: creation-roadmap.md

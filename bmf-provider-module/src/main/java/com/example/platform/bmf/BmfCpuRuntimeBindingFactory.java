@@ -34,6 +34,13 @@ public final class BmfCpuRuntimeBindingFactory {
     public static ProviderNativeRuntimeBinding<BmfCpuTranscodePlan> create(
             Path python, Path runtimeRoot, Path workspaceRoot, Duration timeout,
             long captureBytes, SandboxCancellation cancellation, long reverseWorkspaceBytes) {
+        return create(python, runtimeRoot, workspaceRoot, timeout, captureBytes, cancellation,
+                reverseWorkspaceBytes, BmfStagePlacement.CPU);
+    }
+
+    public static ProviderNativeRuntimeBinding<BmfCpuTranscodePlan> create(
+            Path python, Path runtimeRoot, Path workspaceRoot, Duration timeout,
+            long captureBytes, SandboxCancellation cancellation, long reverseWorkspaceBytes, BmfStagePlacement policy) {
         var workspace = BmfSandboxWorkspace.under(workspaceRoot);
         var detection = BubblewrapSandboxCapabilityDetector.detect();
         SandboxRuntimeCapabilities capabilities = detection.launcher()
@@ -43,11 +50,11 @@ public final class BmfCpuRuntimeBindingFactory {
                 .<com.example.platform.sandbox.BoundedProcessLauncher>map(value -> value)
                 .orElse((specification, ignored) -> unavailable(
                         specification.filesystem().workingDirectory(), detection.diagnostic()));
-        return new ProviderNativeRuntimeBinding<>(new BmfCpuTranscodeLowerer(),
+        return new ProviderNativeRuntimeBinding<>(new BmfCpuTranscodeLowerer(policy),
                 new BmfCpuRuntimeAdapter(python, reverseWorkspaceBytes),
                 new SandboxRuntimeCommandExecutor(launcher,
                         new BmfSandboxExecutionPolicyResolver(python, runtimeRoot, workspace,
-                                timeout, captureBytes, capabilities),
+                                timeout, captureBytes, capabilities, policy),
                         cancellation, workspace.outputStagingRoot()));
     }
 

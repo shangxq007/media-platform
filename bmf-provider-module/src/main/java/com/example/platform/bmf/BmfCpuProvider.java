@@ -88,7 +88,11 @@ public final class BmfCpuProvider {
             BmfCpuProvider.class, "bmf-provider-module");
 
     public static ProviderImplementationContent implementationContent(String bundleDigest) {
-        return new ProviderImplementationContent(IMPLEMENTATION, bundleDigest);
+        return implementationContent(bundleDigest, BmfStagePlacement.CPU);
+    }
+
+    public static ProviderImplementationContent implementationContent(String bundleDigest, BmfStagePlacement policy) {
+        return new ProviderImplementationContent(IMPLEMENTATION, policy.distributionIdentity(bundleDigest));
     }
 
     private static final ProviderCapabilityProfileVersionOrDigest ORIGINAL_PROFILE =
@@ -122,8 +126,22 @@ public final class BmfCpuProvider {
         };
     }
 
-    static boolean recognizes(ProviderBindingPin pin) {
-        return BINDING.equals(pin) || ORIGINAL_BINDING.equals(pin);
+    public static ProviderBindingPin bindingFor(String bundleDigest, BmfStagePlacement policy) {
+        var base = bindingFor(bundleDigest);
+        if (policy.distributionIdentity(bundleDigest).equals(bundleDigest)) return base;
+        return new ProviderBindingPin(PROVIDER_ID, IMPLEMENTATION_ID, VERSION, EXECUTION_CONTRACT_VERSION,
+                implementationContent(bundleDigest, policy).profile(DECLARATION), List.of());
+    }
+
+    static String runtimeDigest(ProviderBindingPin pin, BmfStagePlacement policy) {
+        if (bindingFor(RUNTIME_BUNDLE_WITH_SNDIO_SHA256, policy).equals(pin)) return RUNTIME_BUNDLE_WITH_SNDIO_SHA256;
+        if (bindingFor(RUNTIME_BUNDLE_SHA256, policy).equals(pin)) return RUNTIME_BUNDLE_SHA256;
+        throw new IllegalArgumentException("BMF stage policy does not match bound distribution");
+    }
+
+    static boolean recognizes(ProviderBindingPin pin, BmfStagePlacement policy) {
+        return bindingFor(RUNTIME_BUNDLE_WITH_SNDIO_SHA256, policy).equals(pin)
+                || bindingFor(RUNTIME_BUNDLE_SHA256, policy).equals(pin);
     }
 
     /** Exact top-level B0 closure inputs; H1 remains the dependency authority. */

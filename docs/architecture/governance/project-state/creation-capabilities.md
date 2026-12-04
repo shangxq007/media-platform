@@ -21,9 +21,15 @@ N88 将手动编辑、页面 AI、个人 MCP Agent 和 HTTP/OpenAPI 接入同一
 
 原始定位为 N75 评审包 `runtime/shot/result.json` 的 `http.accepted-apply/retry/undo-confirm/before-submit/after-submit`、`db`、`runtime/shot/measurements.json`，以及 N76 包 `runtime/handoff/result.json`、`SOURCE-TRACE.md`。N76 报告沿用 N75 的成片。上述为历史运行及本轮记录读回。MCP 另有单 Operation、render 和 delivery 工具。通用跨端 Batch 提案存储、聊天修改后再次确认、用户自定义流程恢复属于后续验收。
 
-## N89 素材与质量候选
+## N89-F2 已集成的素材与质量能力
 
 平台按项目展示原件流、显示矩阵和实测时钟。编辑器在原件与有摘要的代理之间切换。正式交付回执列出固定原件和输出。复杂 HD 容量和适用边界由冻结候选的正式全片、区间与进程采样确定。N58-F1 的历史严格色彩结果仍为 419/420。[素材与输出契约](../../current/source-normalization-and-delivery.md)
+
+N89-F2 验证了方形像素、无旋转的原生奇宽和奇高。High 4:4:4 源的代表帧观察曾返回 422 DECODE_UNAVAILABLE；源观察、预览和正式导出各自记录覆盖。原交付与回执保留。
+
+## G-BMF-R1 待复核
+
+版本化图和算子由打包 Worker 载入。CPU 为实际执行路径，显式回退和必需资源拒绝在物理层处理。GPU 混合计划只在受控能力样本中演练。逐算子的输入输出、资源支持与增加算子的方法见[执行说明](../../current/bmf-operator-execution.md)。
 
 ## 对象、写入与失效
 
@@ -34,7 +40,7 @@ N88 将手动编辑、页面 AI、个人 MCP Agent 和 HTTP/OpenAPI 接入同一
 | 脚本、分镜与镜头意图 | N74 现有镜头描述固定毫米起终点、视角和时长。拟议的脚本/场景/分镜作者在 N90 为意图建立独立版本，N91 明确姿态、轨迹与坐标系。 | 修改脚本或路径产生新版本。制作可复用已采用版本；后续逐放置确认换版。当前还不能据此宣称有完整摄影机或剧本编辑。 |
 | 候选产物与采用 | Workflow 管请求与 run；Artifact 管预演/成品与输入依赖；Timeline placement 固定所选 rendition、source trim、轨道和动效。 | 同一 shot 可有多个候选、多次放置。新产物不会自动替换。正式生成的随机结果保留实际字节，重新生成计新 run。 |
 | 合成、声音与修订 | Operation 唯一写 Timeline。时间线时刻 T、放置起点 S、局部键时钟 T−S 与源采样位置各有含义。位置/尺寸依定义使用合成或源空间。音频由显式 route 和采样域决定。 | 预览固定基线和内容摘要；提交以 CAS 处理并发、命令身份保证精确重试。恢复创建新修订；旧修订维持原始表示。 |
-| 代理与导出 | 已有源帧与正式 revision-pinned Render。拟议的 N89 代理记录原件版本、流、空间及时间映射；选择输出源在绑定时记录。 | 代理失效可重建。原件缺失或覆盖不足应有诊断。发布、计费、媒体使用权、执行配额和允许外发的范围须分别核对。 |
+| 代理与导出 | 已有源帧与正式 revision-pinned Render。N89 的代理记录原件版本、流、空间及时间映射；选择输出源在绑定时记录。 | 代理失效可重建。原件缺失或覆盖不足应有诊断。发布、计费、媒体使用权、执行配额和允许外发的范围须分别核对。 |
 
 ## 能力矩阵
 

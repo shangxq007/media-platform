@@ -58,9 +58,18 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
     private final long captureBytes;
     private final SandboxRuntimeCapabilities capabilities;
 
+    private final BmfStagePlacement policy;
+
     public BmfSandboxExecutionPolicyResolver(Path python, Path runtimeRoot,
             BmfSandboxWorkspace workspace, Duration timeout, long captureBytes,
             SandboxRuntimeCapabilities capabilities) {
+        this(python, runtimeRoot, workspace, timeout, captureBytes, capabilities, BmfStagePlacement.CPU);
+    }
+
+    BmfSandboxExecutionPolicyResolver(Path python, Path runtimeRoot,
+            BmfSandboxWorkspace workspace, Duration timeout, long captureBytes,
+            SandboxRuntimeCapabilities capabilities, BmfStagePlacement policy) {
+        this.policy = java.util.Objects.requireNonNull(policy);
         this.python = exact(python, "python");
         this.runtimeRoot = exact(runtimeRoot, "runtimeRoot");
         this.workspace = java.util.Objects.requireNonNull(workspace, "workspace");
@@ -80,7 +89,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
 
     @Override
     public PreparedResolution prepare(ExecutionCommand command, List<MaterializedExecutionInput> inputs) {
-        var prepared = new SubtitleInputs();
+        var prepared = new PreparedInputs();
         try {
             return new PreparedResolution(resolve(command, inputs, prepared), prepared);
         } catch (RuntimeException | Error failure) {
@@ -91,12 +100,12 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
     }
 
     private SandboxResolution resolve(ExecutionCommand command,
-            List<MaterializedExecutionInput> runtimeLocalInputs, SubtitleInputs prepared) {
+            List<MaterializedExecutionInput> runtimeLocalInputs, PreparedInputs prepared) {
         if (!(command.invocationSpec() instanceof ProcessInvocationSpec invocation)
                 || !invocation.executable().equals(python.toString())
                 || invocation.arguments().size() < 4
                 || !invocation.arguments().get(0).equals("-s")
-                || !invocation.arguments().get(1).equals("-c")) {
+                || !invocation.arguments().get(1).equals("-m")) {
             return rejected("BMF requires the exact graph program, materialized inputs and bounded timing");
         }
         var arguments = invocation.arguments();
@@ -104,7 +113,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
         String picture = null;
         if (arguments.getLast().startsWith("picture-v1=")) {
             picture=arguments.getLast();
-            if (!BmfCpuRuntimeAdapter.GRAPH_PROGRAM.equals(program) || arguments.size()<10
+            if (!BmfGraphEntry.SINGLE.module().equals(program) || arguments.size()<10
                     || !List.of("decode","encode","encode-multitrack").contains(arguments.get(5)))
                 return rejected("Picture processing requires a bounded decode or final encoder");
             try {
@@ -114,8 +123,8 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             } catch (IllegalArgumentException invalid) { return rejected("Unsupported picture processing"); }
             arguments=arguments.subList(0,arguments.size()-1);
         }
-        boolean multitrack = BmfCpuRuntimeAdapter.MULTITRACK_GRAPH_PROGRAM.equals(program);
-        boolean multiInput = multitrack || BmfCpuRuntimeAdapter.COMPOSITE_GRAPH_PROGRAM.equals(program);
+        boolean multitrack = BmfGraphEntry.MULTITRACK.module().equals(program);
+        boolean multiInput = multitrack || BmfGraphEntry.CONCAT.module().equals(program);
         List<String> placements = List.of();
         List<SubtitleInput> subtitles = new ArrayList<>();
         List<String> inputTokens;
@@ -164,7 +173,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
                     return rejected("BMF multitrack placement is invalid");
                 }
             }
-        } else if (BmfCpuRuntimeAdapter.REPRESENTATION_PROGRAM.equals(program)) {
+        } else if (BmfGraphEntry.REPRESENTATION.module().equals(program)) {
             if (arguments.size() != 13 || !arguments.get(4).equals(ProviderNativeOutputFiles.RENDER_OUTPUT)
                     || !"source-representation".equals(arguments.get(5)) || !"0".equals(arguments.get(6))
                     || !"0".equals(arguments.get(7)) || !List.of("0","90","180","270").contains(arguments.get(9))
@@ -178,7 +187,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             operation = arguments.get(5);
             start = duration = "0";
             singleTiming = List.copyOf(arguments.subList(9,13));
-        } else if (BmfCpuRuntimeAdapter.GRAPH_PROGRAM.equals(program)) {
+        } else if (BmfGraphEntry.SINGLE.module().equals(program)) {
             boolean mapped = arguments.size() > 9 && (arguments.get(9).equals("reverse") || arguments.get(9).equals("hold"));
             if ((!mapped && arguments.size() != 9 && arguments.size() != 11
                     && arguments.size() != 12 && arguments.size() != 14)
@@ -251,6 +260,23 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             return rejected("BMF Python or pinned runtime distribution is unavailable");
         }
         try {
+            if (prepared == null) return rejected("BMF graph modules require scoped input preparation");
+            if (!BmfCpuProvider.recognizes(command.providerBindingPin(), policy))
+                return rejected("BMF stage policy does not match the bound provider profile");
+            BmfOperatorBundle bundle = BmfOperatorBundle.load();
+            var op = multitrack ? BmfOperation.MULTITRACK_COMPOSITE : BmfOperation.ofOperationKey(operation);
+            boolean samplesPicture = multitrack && placements.stream()
+                    .anyMatch(item -> item.contains(";motion=") || item.contains(";layer="));
+            boolean processesAudio = op == BmfOperation.MULTITRACK_ENCODE
+                    || placements.stream().anyMatch(item -> item.startsWith("A,"));
+            var device = BmfStagePlacement.cpuEvidence(BmfCpuProvider.HARDWARE_REQUIREMENT.cpuArchitecture());
+            var placement = policy.select(
+                    BmfStagePlacement.stages(op, samplesPicture, processesAudio), device, bundle.hasNativeSampler());
+            System.getLogger(BmfSandboxExecutionPolicyResolver.class.getName()).log(System.Logger.Level.INFO,
+                    "BMF_STAGE_PLAN task={0} attempt={1} binding={2} bundle={3} runtime={4} architecture={5} plan={6}",
+                    command.executableTaskId(), command.platformExecutionAttemptId(), command.providerBindingPin(),
+                    bundle.identity(), BmfCpuProvider.runtimeDigest(command.providerBindingPin(), policy),
+                    device.cpuArchitecture(), placement);
             List<Path> subtitlePaths = new ArrayList<>(subtitles.size());
             List<Path> selectionPaths = new ArrayList<>(subtitles.size());
             List<Path> decorationPaths = new ArrayList<>(subtitles.size());
@@ -266,16 +292,16 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
                 decorationPaths.add(decoration);
                 if (decoration != null) readOnlyInputs.add(decoration);
             }
-            Path sampler = multitrack && prepared != null && placements.stream().anyMatch(item -> item.contains(";motion=") || item.contains(";layer="))
-                    ? prepared.sampler() : null;
-            if (sampler != null) readOnlyInputs.add(sampler);
+            Path operators = prepared.operators(bundle);
+            readOnlyInputs.add(operators);
             var mounts = List.copyOf(readOnlyInputs);
             int runtimeIndex = mounts.indexOf(runtimeRoot);
+            String sandboxOperators = "/sandbox-inputs/input-" + mounts.indexOf(operators);
             Path sandboxRuntime = Path.of("/sandbox-inputs/input-" + runtimeIndex);
             Path working = workspace.outputStagingRoot().resolve("attempt-"
                     + UUID.nameUUIDFromBytes(command.platformExecutionAttemptId().value()
                             .getBytes(StandardCharsets.UTF_8)));
-            List<String> args = new ArrayList<>(List.of("-s", "-c", program));
+            List<String> args = new ArrayList<>(List.of("-s", sandboxOperators + "/" + program.replace('.', '/') + ".py"));
             if (multiInput) {
                 args.add(Integer.toString(inputTokens.size()));
                 for (var token : inputTokens) {
@@ -329,19 +355,20 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
                     EnvironmentPolicy.exact(Map.of(
                             "PATH", "/usr/bin:/bin", "LANG", "C", "LC_ALL", "C",
                             "PYTHONHOME", sandboxRuntime.resolve("host-bundle/usr").toString(),
-                            "PYTHONPATH", sandboxRuntime.resolve("output/bmf/lib") + ":"
+                            "PYTHONPATH", sandboxOperators + ":" + sandboxRuntime.resolve("output/bmf/lib") + ":"
                                     + sandboxRuntime.resolve("output") + ":"
                                     + sandboxRuntime.resolve("host-bundle/usr/lib/python3/dist-packages"),
                             "LD_LIBRARY_PATH", sandboxRuntime.resolve("host-bundle/selected-lib") + ":"
                                     + sandboxRuntime.resolve("output/bmf/lib"),
                             "BMF_MODULE_PATH", sandboxRuntime.resolve("output/bmf").toString(),
                             "PYTHONDONTWRITEBYTECODE", "1",
-                            "BMF_PICTURE_SAMPLER", sampler == null ? "" : "/sandbox-inputs/input-" + mounts.indexOf(sampler))),
+                            "BMF_PICTURE_SAMPLER", bundle.hasNativeSampler() ? sandboxOperators + "/picture-sampling.so" : "")),
                     SecretExposure.none(), PrivilegePolicy.unprivileged(),
                     ResourceEnforcementLimits.captureOnly(captureBytes), DeviceExposurePolicy.none());
             return SandboxExecutionResolver.resolve(requirement, capabilities);
         } catch (IOException | IllegalArgumentException failure) {
-            return rejected("BMF sandbox input preparation or policy is invalid");
+            return rejected("BMF sandbox input preparation failed: " + failure.getClass().getSimpleName()
+                    + (failure.getMessage() != null && failure.getMessage().startsWith("BMF ") ? " " + failure.getMessage() : ""));
         }
     }
 
@@ -601,7 +628,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
     }
 
     /** One private input set per launch. Names are generated here, never supplied by a cue. */
-    private static final class SubtitleInputs implements Closeable {
+    private static final class PreparedInputs implements Closeable {
         private record RasterKey(BlockRasterRecipe recipe, int width, RasterRange selection, boolean selected) {}
         private final Map<RasterKey, Path> files = new LinkedHashMap<>();
         private record DecorationKey(String id, int width) {}
@@ -609,16 +636,12 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
         private final List<Path> allocated = new ArrayList<>();
         private Path directory;
 
-        Path sampler() throws IOException {
-            String resource = "/bmf/picture-sampling.so";
-            try (var bytes = BmfSandboxExecutionPolicyResolver.class.getResourceAsStream(resource)) {
-                if (bytes == null) return null;
-                if (directory == null) directory = Files.createTempDirectory("bmf-composition-inputs-");
-                Path library = directory.resolve("picture-sampling.so");
-                allocated.add(library);
-                Files.copy(bytes, library);
-                return library;
-            }
+        Path operators(BmfOperatorBundle bundle) throws IOException {
+            if (directory == null) directory = Files.createTempDirectory("bmf-graph-inputs-");
+            Path root = Files.createDirectory(directory.resolve("operators"));
+            allocated.add(root);
+            bundle.materialize(root, allocated);
+            return root;
         }
 
         Path raster(BlockRasterRecipe recipe, int destinationWidth, RasterRange selection, boolean selected) throws IOException {
@@ -649,7 +672,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
 
         @Override public void close() throws IOException {
             IOException failure = null;
-            for (Path file : allocated) {
+            for (Path file : allocated.reversed()) {
                 try { Files.deleteIfExists(file); }
                 catch (IOException cleanup) {
                     if (failure == null) failure = cleanup;
