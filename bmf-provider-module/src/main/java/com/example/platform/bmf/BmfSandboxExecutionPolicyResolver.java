@@ -165,10 +165,11 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
                 }
             }
         } else if (BmfCpuRuntimeAdapter.REPRESENTATION_PROGRAM.equals(program)) {
-            if (arguments.size() != 11 || !arguments.get(4).equals(ProviderNativeOutputFiles.RENDER_OUTPUT)
+            if (arguments.size() != 13 || !arguments.get(4).equals(ProviderNativeOutputFiles.RENDER_OUTPUT)
                     || !"source-representation".equals(arguments.get(5)) || !"0".equals(arguments.get(6))
                     || !"0".equals(arguments.get(7)) || !List.of("0","90","180","270").contains(arguments.get(9))
-                    || !List.of("EDIT_PROXY_V1","NORMALIZED_MASTER_V1").contains(arguments.get(10)))
+                    || !List.of("EDIT_PROXY_V1","NORMALIZED_MASTER_V1").contains(arguments.get(10))
+                    || !List.of("bt601","bt709").contains(arguments.get(11)) || !List.of("tv","pc").contains(arguments.get(12)))
                 return rejected("Invalid pinned source representation");
             raster = parseRaster(arguments.get(8));
             if (raster == null || "EDIT_PROXY_V1".equals(arguments.get(10)) && Math.max(raster.width(),raster.height()) > 480)
@@ -176,7 +177,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             inputTokens = List.of(arguments.get(3));
             operation = arguments.get(5);
             start = duration = "0";
-            singleTiming = List.copyOf(arguments.subList(9,11));
+            singleTiming = List.copyOf(arguments.subList(9,13));
         } else if (BmfCpuRuntimeAdapter.GRAPH_PROGRAM.equals(program)) {
             boolean mapped = arguments.size() > 9 && (arguments.get(9).equals("reverse") || arguments.get(9).equals("hold"));
             if ((!mapped && arguments.size() != 9 && arguments.size() != 11

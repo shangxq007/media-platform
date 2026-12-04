@@ -103,7 +103,7 @@ export function NleRenderPanel({ head, version, fps, setFps, timelineEndMillis =
     const intent = { revisionId: head.revisionId, extent: { startMillis, endMillis,
       frameRateNumerator: fps, frameRateDenominator: 1, width, height }, outputFormat: 'MP4' as const, profile: outputProfile }
     void run(async () => {
-      const admission = await FormalRenderAPI.feasibility(project.projectId, intent.revisionId, head.contentHash, intent.extent)
+      const admission = await FormalRenderAPI.feasibility(project.projectId, intent.revisionId, head.contentHash, intent.extent, intent.profile)
       if (!admission.feasible) throw new Error(admission.detail ?? admission.reason)
       const accepted = await FormalRenderAPI.submit(intent, key([project.projectId, intent]))
       const current = await FormalRenderAPI.lifecycle(project.tenantId!, project.projectId, accepted.renderJobId)

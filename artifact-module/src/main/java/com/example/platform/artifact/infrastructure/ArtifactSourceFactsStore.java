@@ -91,6 +91,11 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
     }
 
     @Override
+    public void requireOriginal(String tenant,String project,ArtifactId id,ContentDigest digest) {
+        var original=content.readProjectSourceArtifact(new com.example.platform.artifact.app.ArtifactProjectScope(tenant,project),id);
+        if (!digest.matches(original.digest())) throw new IllegalArgumentException("Required original digest differs");
+    }
+    @Override
     public Optional<ArtifactSourceFacts> findForExecution(String tenant, String project, ArtifactId id, ContentDigest digest) {
         return verified(tenant, project, id, digest, PlaybackFacts.EXECUTION);
     }

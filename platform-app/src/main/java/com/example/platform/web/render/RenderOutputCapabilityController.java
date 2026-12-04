@@ -22,7 +22,11 @@ public final class RenderOutputCapabilityController {
     public record FeasibilityRequest(
             @jakarta.validation.constraints.NotBlank String contentHash,
             @jakarta.validation.Valid @jakarta.validation.constraints.NotNull
-            com.example.platform.config.render.RenderJobExtentHttpRequest extent) {}
+            com.example.platform.config.render.RenderJobExtentHttpRequest extent,String profile) {
+        public FeasibilityRequest(String contentHash,com.example.platform.config.render.RenderJobExtentHttpRequest extent) {
+            this(contentHash,extent,null);
+        }
+    }
 
     @org.springframework.web.bind.annotation.PostMapping("/api/render/projects/{projectId}/revisions/{revisionId}/feasibility")
     public RevisionRenderPlanningAndBindingService.StaticFeasibility feasibility(@PathVariable String projectId,
@@ -30,7 +34,7 @@ public final class RenderOutputCapabilityController {
             @org.springframework.web.bind.annotation.RequestBody FeasibilityRequest request) {
         String tenant = TenantContext.get();
         authorization.requireRead(tenant, projectId);
-        return planning.feasibility(tenant, projectId, revisionId, request.contentHash(), request.extent().toExtent());
+        return planning.feasibility(tenant, projectId, revisionId, request.contentHash(), request.extent().toExtent(),request.profile()==null ? "default" : request.profile());
     }
 
     @GetMapping("/api/render/projects/{projectId}/output-rasters")

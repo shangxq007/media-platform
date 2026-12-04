@@ -124,7 +124,8 @@ public class SourceRepresentations {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"Displayed aspect exceeds the supported aligned picture envelope");
         }
         var profile=new SourceRepresentationProfile(body.purpose(),body.generation(),body.streamId(),e.streamIndex(),
-                hash(e),w,h,e.displayRotationDegrees(),raster,stream.duration());
+                hash(e),w,h,e.displayRotationDegrees(),raster,stream.duration(),
+                "bt709".equals(e.matrix()) ? "bt709" : "bt601","pc".equals(e.colorRange()) ? "pc" : "tv");
         var key=family+String.format(Locale.ROOT,"%07d",body.generation());
         var job=executions.submitRepresentation(tenantId,projectId,artifactId,profile,key);
         return view(tenantId,projectId,job,stream);
@@ -162,6 +163,9 @@ public class SourceRepresentations {
         var e=s.evidence();
         if (e==null || e.displayWidth()==null || e.displayHeight()==null || e.displayRotationDegrees()==null)
             return "Display metadata is unsupported or contradictory. Supply a verified upright master.";
+        if (e.primaries()!=null && !"bt709".equals(e.primaries()) || e.transfer()!=null && !"bt709".equals(e.transfer())
+                || e.matrix()!=null && !java.util.Set.of("bt709","bt470bg","smpte170m").contains(e.matrix()))
+            return "This SDR representation profile does not support the declared color space. Use the original.";
         if (e.conflictingColorSignals()) return "Container and elementary color declarations disagree.";
         if (e.samples()==null || e.startPts()==null || e.commonOrigin()==null || s.playbackInterval()==null)
             return "The native presentation clock could not be verified. Use the original for inspection.";

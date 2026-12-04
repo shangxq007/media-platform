@@ -9,6 +9,10 @@ import java.util.Optional;
 /** Artifact-owned source structure, bound to tenant, project, identity, and exact digest. */
 public interface ArtifactSourceFactsQuery {
     Optional<ArtifactSourceFacts> find(String tenantId, String projectId, ArtifactId artifactId, ContentDigest digest);
+    /** Formal delivery must be able to read the exact revision-pinned source bytes. */
+    default void requireOriginal(String tenant,String project,ArtifactId id,ContentDigest digest) {
+        if (find(tenant,project,id,digest).isEmpty()) throw new IllegalArgumentException("Required original is unavailable");
+    }
     default Optional<ShotRendition> shotRendition(String tenantId, String projectId, ArtifactId id, ContentDigest digest) {
         return Optional.empty();
     }

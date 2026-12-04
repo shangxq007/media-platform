@@ -69,6 +69,7 @@ public final class RenderSourceArtifacts {
         var cache = new HashMap<SourceArtifact, ArtifactSourceFacts>();
         var audioCache = new HashMap<SourceArtifact, ArtifactSourceFacts>();
         var rasterCache = new HashMap<SourceArtifact, ArtifactSourceFacts>();
+        var readable = new java.util.HashSet<SourceArtifact>();
         var result = new HashMap<com.example.platform.render.domain.renderplan.RenderNodeId,com.example.platform.execution.planning.PictureProcessing>();
         for (var node : graph.nodes()) {
             if (sdr && ("encode-multitrack".equals(node.operationKey()) || "encode".equals(node.operationKey())))
@@ -84,6 +85,14 @@ public final class RenderSourceArtifacts {
                 if (authored == null || !pin.artifactId().value().equals(authored.clip().getArtifactId())
                         || !pin.contentDigest().matches(ContentDigest.sha256(authored.clip().getContentDigest()))) {
                     throw new IllegalArgumentException("Compiled source differs from revision clip pin");
+                }
+                if (readable.add(pin)) {
+                    try { sourceFacts.requireOriginal(tenant,project,pin.artifactId(),pin.contentDigest()); }
+                    catch (ArtifactAccessException | IllegalArgumentException | IllegalStateException missing) {
+                        throw new RevisionRenderPlanningAndBindingService.SemanticRejection("REQUIRED_MASTER_UNAVAILABLE",
+                                "Clip "+path.get(1)+" requires original "+pin.artifactId().value()+" with digest "+pin.contentDigest().canonicalValue()
+                                        +". Restore those exact bytes to export this revision.");
+                    }
                 }
                 var kind = switch (authored.type()) {
                     case VIDEO -> embedded ? ArtifactSourceFacts.Kind.AUDIO : ArtifactSourceFacts.Kind.VIDEO;

@@ -204,6 +204,9 @@ public class RevisionRenderPlanningAndBindingService {
 
     public StaticFeasibility feasibility(String tenantId, String projectId, String revisionId,
             String contentHash, RenderExtent extent) {
+        return feasibility(tenantId,projectId,revisionId,contentHash,extent,"default");
+    }
+    public StaticFeasibility feasibility(String tenantId,String projectId,String revisionId,String contentHash,RenderExtent extent,String profile) {
         var revision = timelineRevisionCommands.findById(tenantId, revisionId);
         if (revision == null || !projectId.equals(revision.productId())) {
             throw new org.springframework.web.server.ResponseStatusException(
@@ -218,7 +221,7 @@ public class RevisionRenderPlanningAndBindingService {
         var document = TimelineDocumentJsonSerializer.deserialize(payload.canonicalTimelineJson());
         var inputs = planningApplicationService.planningInputs(tenantId, payload, extent);
         try {
-            var bound = bind(tenantId, projectId, revision.hydrate(document), document, inputs,"default", ignored -> {});
+            var bound = bind(tenantId, projectId, revision.hydrate(document), document, inputs,profile, ignored -> {});
             return new StaticFeasibility(revisionId, contentHash, true, "STATICALLY_FEASIBLE",
                     bound.physicalPlan().planFingerprint().sha256Hex(), bound.physicalPlan().units().stream()
                             .flatMap(unit -> unit.capabilityRequirementRefs().stream())
