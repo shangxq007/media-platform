@@ -65,8 +65,9 @@ def main():
                'audio_params': audio_params}
     if operation == 'decode' and len(sys.argv) > 7 and sys.argv[7] == 'reverse':
         mode, rate, position, speed, exact_duration = sys.argv[7:12]
-        reverse_picture(source, output, duration, {'mode': mode, 'fps': rate, 'position': position,
-            'speed': speed, 'duration': exact_duration}, sys.argv[12:16], options, normalize_pixels, source_picture, editing_intermediate)
+        selection = {'mode': mode, 'fps': rate, 'position': position, 'speed': speed, 'duration': exact_duration}
+        reverse_picture(source, output, duration, selection, sys.argv[12:16], options,
+                        normalize_pixels, source_picture, editing_intermediate, logical_grid is not None)
     elif operation == 'audio-decode':
         streams = bmf.graph().decode({'input_path': source})
         reverse = len(sys.argv) == 13 and sys.argv[7] == 'reverse'

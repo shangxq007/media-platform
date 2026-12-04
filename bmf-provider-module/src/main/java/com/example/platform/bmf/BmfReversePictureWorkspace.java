@@ -31,14 +31,18 @@ public final class BmfReversePictureWorkspace {
         }
     }
 
-    /** Reserve worst case one packed YUV420 picture per output tick, including odd source rasters. */
+    /** Reserve the actual packed sampling format for each distinct decoded picture, bounded by output ticks. */
     public static Optional<String> rejection(int width, int height, BigInteger pictures, long bytes) {
+        return rejection(width, height, pictures, bytes, false);
+    }
+
+    public static Optional<String> rejection(int width, int height, BigInteger pictures, long bytes, boolean fullChroma) {
         requireLimit(bytes);
         if (Math.max(width, height) > MAX_DIMENSION || (long) width * height > MAX_PIXELS) {
             return Optional.of("the source raster " + width + "×" + height
                     + " exceeds the reverse picture limit. Use a smaller source.");
         }
-        long packed = (long) width * height + 2L * ((width + 1) / 2) * ((height + 1) / 2);
+        long packed = fullChroma ? 3L * width * height : (long) width * height + 2L * ((width + 1) / 2) * ((height + 1) / 2);
         var required = pictures.multiply(BigInteger.valueOf(packed));
         if (required.compareTo(BigInteger.valueOf(bytes)) > 0) {
             return Optional.of("the reverse picture workspace requires up to " + required + " bytes, above the "

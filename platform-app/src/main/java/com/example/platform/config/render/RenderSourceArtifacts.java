@@ -117,11 +117,6 @@ public final class RenderSourceArtifacts {
                 } else if (selectedId == null || facts.executableStreamIssue(kind, Optional.of(selectedId)).isPresent()) {
                     throw new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_STREAM_AMBIGUOUS",
                             "Render requires one unambiguous selected source stream of the requested kind");
-                } else if (reverse.isPresent()) {
-                    var raster = facts.streams().stream().filter(stream -> stream.streamId().equals(selectedId))
-                            .findFirst().map(ArtifactSourceFacts.Stream::nativePictureRaster)
-                            .orElseThrow(() -> missingRaster(path.get(1)));
-                    requireReverseWorkspace(path.get(1), raster, reverse.orElseThrow(), reverseWorkspaceBytes);
                 }
                 if (!embedded && selectedId!=null && node.requiredSampleWindow().isPresent()) {
                     var span = node.requiredSampleWindow().orElseThrow();
@@ -149,6 +144,12 @@ public final class RenderSourceArtifacts {
                     boolean transform = e!=null && (e.displayRotationDegrees()!=null && e.displayRotationDegrees()!=0
                             || e.sampleAspectRatio()!=null && !"1:1".equals(e.sampleAspectRatio()));
                     var display = intermediateGrid(stream, transform, path.get(1));
+                    if (reverse.isPresent()) {
+                        var raster = stream.nativePictureRaster();
+                        if (raster == null) throw missingRaster(path.get(1));
+                        requireReverseWorkspace(path.get(1), raster, reverse.orElseThrow(), reverseWorkspaceBytes,
+                                display != null && display.needsFullChromaIntermediate());
+                    }
                     var firstPicture = stream.decodedCoverage()==null || stream.decodedCoverage().intervals().isEmpty()
                             ? com.example.platform.shared.time.MediaTime.ZERO : stream.decodedCoverage().intervals().getFirst().start();
                     if (display != null || sdr || firstPicture.isGreaterThan(com.example.platform.shared.time.MediaTime.ZERO)) {
@@ -222,7 +223,7 @@ public final class RenderSourceArtifacts {
     }
 
     private static void requireReverseWorkspace(String clip, ArtifactSourceFacts.NativePictureRaster raster,
-            RenderSampleWindow sample, long byteLimit) {
+            RenderSampleWindow sample, long byteLimit, boolean fullChroma) {
         var rate = sample.frameRate();
         var duration = sample.end().subtract(sample.start())
                 .multiplyRational(sample.sourceRate().denominator(), sample.sourceRate().numerator());
@@ -233,7 +234,7 @@ public final class RenderSourceArtifacts {
         var numerator = BigInteger.valueOf(duration.ticks()).multiply(rate.numerator());
         var denominator = BigInteger.valueOf(duration.timeScale()).multiply(BigInteger.valueOf(rate.denominator()));
         var pictures = numerator.add(denominator).subtract(BigInteger.ONE).divide(denominator);
-        BmfProviderPlugin.reverseWorkspaceIssue(raster.width(), raster.height(), pictures, byteLimit).ifPresent(reason -> {
+        BmfProviderPlugin.reverseWorkspaceIssue(raster.width(), raster.height(), pictures, byteLimit, fullChroma).ifPresent(reason -> {
             throw new RevisionRenderPlanningAndBindingService.SemanticRejection("REVERSE_PICTURE_RESOURCE_LIMIT",
                     "Clip " + clip + ": " + reason);
         });

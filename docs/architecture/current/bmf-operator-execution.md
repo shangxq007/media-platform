@@ -13,6 +13,8 @@ Gradle 从 `src/main/python/gbmf_v1` 收集模块，Linux 构建同时编译 `pi
 | 音频与时间映射 | audio 中的 AuthoredAudioTrim、SourceClockAudio、ReverseSourceClockAudio 处理两声道；图执行原有 gain、pan、fade、mix 与 AAC 编码 | 固定 48 kHz 样本、本地相位和有理取整。PCM 位于主存。reverse 与 freeze 的画面选择在 temporal，反向缓存使用独立的任务级界限 |
 | 硬件解码、计算、编码 | 三种独立的可选物理阶段。此版本的实际固定分发只提供软件实现 | 受控混合用例记录 host/device 边界，仅验证选择与拷贝计划。产品设备清单和公开时间线均不发布模拟结果 |
 
+原生奇数栅格的倒放在写临时文件前将图的已规范画面转为完整 4:4:4 平面。这样末行和末列的色度也有确定样本。按每个选中源像素三个字节进行准入与写入限额检查；相同的临时磁盘限额可容纳的全色度画面数相应减少。未绑定全色度中间面的历史映射继续使用原有 4:2:0 计算。
+
 ## 绑定、证据与取消
 
 API 和 Worker 从同一宿主配置 `platform.bmf.stage-policy` 读取按阶段指定的 CPU、PREFER 或 REQUIRE，例如 `picture=PREFER,encode=CPU`。空配置选择 CPU。固定分发、已打包代码和资源以及部署阶段策略共同生成物理 profile。REQUIRE 把对应能力放进现有 Worker 硬件要求，在该部署声明的资源约束下筛选 Worker。命令准备还逐阶段验证。PREFER 遇上不可用实现时留下原因，执行同一质量规则的 CPU 版本。图内阶段可以独立选择；生产执行允许的加速实现集合目前为空。

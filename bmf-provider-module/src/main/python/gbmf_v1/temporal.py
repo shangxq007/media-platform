@@ -274,7 +274,7 @@ def mapped_cadence(video, rate, duration):
     return ff.ff_filter(video, 'tpad', stop='1', stop_mode='clone')
 
 
-def reverse_picture(source, output, duration, specification, limits, options, normalize_pixels, source_picture, editing_intermediate):
+def reverse_picture(source, output, duration, specification, limits, options, normalize_pixels, source_picture, editing_intermediate, logical_grid):
     global reverse_backing
     import tempfile
     # Use the attempt's existing disk-backed output mount. Linux makes this
@@ -289,13 +289,21 @@ def reverse_picture(source, output, duration, specification, limits, options, no
         scan_end = float(Fraction(specification['position']) + Fraction(2, 1000000))
         picture = graph.decode({'input_path': source, 'end_time': scan_end,
                                 'dec_params': {'threads': '2'}})['video']
-        bmf.py_module(normalize_pixels(source_picture(picture)), 'reverse_capture', specification, entry='__main__:ReverseCapture')
+        capture = normalize_pixels(source_picture(picture))
+        if logical_grid:
+            # Subsampled HMP tensor views can omit the terminal chroma row/column
+            # of an odd raster. Retain the existing 4:4:4 editing format before
+            # crossing the spool boundary, while FFmpeg still owns the full planes.
+            capture = ff.ff_filter(capture, 'format', 'yuv444p')
+        bmf.py_module(capture, 'reverse_capture', specification, entry='__main__:ReverseCapture')
         graph.run()
         if len(reverse_backing.order) != math.ceil(Fraction(specification['duration']) * Fraction(specification['fps'])):
             raise RuntimeError('Incomplete reverse picture selection')
         reverse_backing.flush()
         video = bmf.graph().py_module('reverse_read', {'fps': specification['fps']}, entry='__main__:ReverseRead')
-        video = normalize_pixels(mapped_cadence(video, specification['fps'], duration))
+        video = mapped_cadence(video, specification['fps'], duration)
+        if not logical_grid:
+            video = normalize_pixels(video)
         video = ff.ff_filter(video, 'setparams', 'range=limited:colorspace=bt470bg')
         # This is an internal intermediate. Disable x264's temporal
         # lookahead and reordering so its decoded queue cannot grow

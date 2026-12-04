@@ -23,7 +23,12 @@ public final class BmfProviderPlugin {
     /** Internal admission check; the public render contract carries no provider or workspace identity. */
     public static java.util.Optional<String> reverseWorkspaceIssue(int width, int height,
             java.math.BigInteger pictures, long byteLimit) {
-        return com.example.platform.bmf.BmfReversePictureWorkspace.rejection(width, height, pictures, byteLimit);
+        return reverseWorkspaceIssue(width, height, pictures, byteLimit, false);
+    }
+
+    public static java.util.Optional<String> reverseWorkspaceIssue(int width, int height,
+            java.math.BigInteger pictures, long byteLimit, boolean fullChroma) {
+        return com.example.platform.bmf.BmfReversePictureWorkspace.rejection(width, height, pictures, byteLimit, fullChroma);
     }
 
     public static final long DEFAULT_REVERSE_WORKSPACE_BYTES =

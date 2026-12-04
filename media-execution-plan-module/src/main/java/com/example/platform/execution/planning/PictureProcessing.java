@@ -17,7 +17,7 @@ public record PictureProcessing(int rotation, DisplayGrid display, String range,
                 throw new IllegalArgumentException("Editing grid exceeds the supported source dimensions");
         }
 
-        boolean needsFullChromaIntermediate() {
+        public boolean needsFullChromaIntermediate() {
             return ((width | height) & 1) != 0;
         }
     }

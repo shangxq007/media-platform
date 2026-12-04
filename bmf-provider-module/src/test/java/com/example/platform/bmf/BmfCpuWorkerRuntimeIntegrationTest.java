@@ -60,6 +60,47 @@ class BmfCpuWorkerRuntimeIntegrationTest {
     @TempDir Path temp;
 
     @Test
+    void reverseSpoolPreservesLastChromaRowAndColumnOfOddLogicalGrids() throws Exception {
+        var runtime = configuredRuntime();
+        var python = runtime.resolve("host-bundle/usr/bin/python3.9");
+        var launcher = BubblewrapSandboxCapabilityDetector.detect().launcher().orElseThrow();
+        var workspace = BmfSandboxWorkspace.under(temp.resolve("odd-reverse"));
+        var resolver = new BmfSandboxExecutionPolicyResolver(python, runtime, workspace,
+                Duration.ofSeconds(40), 2_000_000, launcher.capabilities());
+        var executor = new SandboxRuntimeCommandExecutor(launcher, resolver, SandboxCancellation.never(),
+                workspace.outputStagingRoot());
+        var window = new BmfCpuTranscodePlan.SourceWindow(MediaTime.ZERO, MediaTime.ofRational(1, 2),
+                Optional.of(FrameRate.of(24, 1)), 1, 1, Optional.empty(),
+                com.example.platform.timeline.semantics.temporal.PlaybackDirection.REVERSE, Optional.empty());
+        for (String size : List.of("427x180", "180x427")) {
+            var source = temp.resolve(size + ".mkv");
+            runFfmpeg(List.of("-f", "lavfi", "-i", "nullsrc=s=" + size + ":r=24,format=yuv444p,geq=lum=170:cb=128:cr=128",
+                    "-frames:v", "16", "-c:v", "ffv1", source.toString()), temp.resolve(size + "-source.log"));
+            var processing = com.example.platform.execution.planning.PictureProcessing.parse(
+                    "0:" + size.replace('x', ':') + ":limited:unknown:source:0:1:grid2");
+            var plan = new BmfCpuTranscodePlan(TASK_ID, BmfCpuProvider.BINDING, BmfOperation.DECODE, INPUT_ID, OUTPUT_ID,
+                    Optional.of(window), List.of(), Optional.empty(), Optional.empty(), RenderRaster.DEFAULT,
+                    List.of(), null, processing);
+            var encoded = temp.resolve(size + ".mp4");
+            try (var output = executor.execute(new BmfCpuRuntimeAdapter(python).adapt(plan, context(size)),
+                    List.of(materialized(source)))) {
+                Files.copy(output.content(), encoded);
+            }
+            var pixels = temp.resolve(size + ".yuv");
+            runFfmpeg(List.of("-i", encoded.toString(), "-an", "-pix_fmt", "yuv444p", "-fps_mode", "passthrough",
+                    "-f", "rawvideo", pixels.toString()), temp.resolve(size + "-decode.log"), Path.of(System.getProperty("bmf.test.scoringRuntime")).resolve("ffmpeg"));
+            byte[] data = Files.readAllBytes(pixels);
+            int planeSize = 427 * 180;
+            assertThat(data.length).isGreaterThanOrEqualTo(12 * 3 * planeSize);
+            for (int offset = 0; offset < data.length; offset++) {
+                int expected = (offset / planeSize) % 3 == 0 ? 170 : 128;
+                if (Byte.toUnsignedInt(data[offset]) != expected)
+                    throw new AssertionError("Incorrect reverse sample in " + size + " at byte " + offset);
+            }
+        }
+    }
+
+    @Test
     void packagedWorkerRunsPermittedFallbackAndRejectsRequiredDecodeBeforeLaunching() throws Exception {
         var runtime = configuredRuntime();
         var source = Path.of(System.getenv("BMF_TEST_SOURCE"));
@@ -163,6 +204,8 @@ class BmfCpuWorkerRuntimeIntegrationTest {
         assertThat(BmfReversePictureWorkspace.rejection(4097, 480, java.math.BigInteger.ONE, budget)).isPresent();
         assertThat(BmfReversePictureWorkspace.rejection(3, 3, java.math.BigInteger.ONE, 17)).isEmpty();
         assertThat(BmfReversePictureWorkspace.rejection(3, 3, java.math.BigInteger.ONE, 16)).isPresent();
+        assertThat(BmfReversePictureWorkspace.rejection(3, 3, java.math.BigInteger.ONE, 26, true)).isPresent();
+        assertThat(BmfReversePictureWorkspace.rejection(3, 3, java.math.BigInteger.ONE, 27, true)).isEmpty();
     }
 
     @Test
@@ -539,11 +582,16 @@ class BmfCpuWorkerRuntimeIntegrationTest {
     }
 
     private static void runFfmpeg(List<String> args, Path log) throws Exception {
-        Path ffmpeg = Path.of("/usr/bin/ffmpeg");
+        runFfmpeg(args, log, Path.of("/usr/bin/ffmpeg"));
+    }
+
+    private static void runFfmpeg(List<String> args, Path log, Path ffmpeg) throws Exception {
         Assumptions.assumeTrue(Files.isExecutable(ffmpeg), "host FFmpeg is required to generate/score pixel fixtures");
         var command = new java.util.ArrayList<>(List.of(ffmpeg.toString(), "-v", "error", "-nostdin"));
         command.addAll(args);
-        var child = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        var process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
+        if (!ffmpeg.equals(Path.of("/usr/bin/ffmpeg"))) process.environment().put("LD_LIBRARY_PATH", ffmpeg.getParent().toString());
+        var child = process.start();
         if (!child.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) {
             child.destroyForcibly();
             throw new AssertionError("fixture FFmpeg timed out");
