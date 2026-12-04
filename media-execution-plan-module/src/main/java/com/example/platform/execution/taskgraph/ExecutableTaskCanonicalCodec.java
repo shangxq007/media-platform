@@ -281,7 +281,7 @@ final class ExecutableTaskCanonicalCodec {
                 .map(reference -> Canonical.capability(reference.declaration())).sorted().toList();
         List<String> intents = unit.executionIntentRefs().stream()
                 .map(reference -> Canonical.executionIntent(reference.declaration())).sorted().toList();
-        return new CanonicalWriter()
+        var writer = new CanonicalWriter()
                 .tag("roadmap22.physical-plan-unit-reference.v1")
                 .field("stepId", unit.stepId().value())
                 .field("logicalNodeId", unit.logicalNodeId())
@@ -297,8 +297,13 @@ final class ExecutableTaskCanonicalCodec {
                 .field("executionIntentRefs", list(intents))
                 .field("propagatedExtent", extent(unit.propagatedExtent()))
                 .field("deterministicallyCacheable",
-                        Boolean.toString(unit.deterministicallyCacheable()))
-                .build();
+                        Boolean.toString(unit.deterministicallyCacheable()));
+        // Historical memberships retain their identity. The new editing raster changes
+        // the decoded intermediate and, through its predecessor key, every consumer.
+        var picture = unit.pictureProcessing();
+        if (picture != null && picture.usesLogicalGridIntermediate())
+            writer.field("logicalGridMappingV2", picture.canonical());
+        return writer.build();
     }
 
     private static String input(InputBinding input) {

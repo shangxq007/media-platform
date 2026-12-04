@@ -33,6 +33,7 @@ import com.example.platform.execution.domain.provider.ProviderExecutionContractV
 import com.example.platform.execution.domain.provider.ProviderId;
 import com.example.platform.execution.domain.provider.ProviderImplementationId;
 import com.example.platform.execution.domain.provider.ProviderVersion;
+import com.example.platform.execution.planning.PictureProcessing;
 import com.example.platform.execution.planning.ExecutionIoProjection.InputBinding;
 import com.example.platform.execution.planning.ExecutionIoProjection.OutputDeclaration;
 import com.example.platform.execution.planning.LogicalExecutionGraph.LogicalDependencyEdge;
@@ -70,6 +71,20 @@ class ProviderBoundExecutableTaskGraphTest {
 
     private static final BoundaryContractId DIRECT_CONTRACT =
             BoundaryContractId.of("taskgraph-test-direct.v1");
+
+    @Test
+    void logicalGridChangesBoundComputationIdentityWhileHistoricalMappingRoundTrips() {
+        var unit = sourcePinnedUnitWithDigest("grid", "a".repeat(64));
+        var old = PictureProcessing.parse("0:428:180:unknown:unknown:source:0:1");
+        var grid = PictureProcessing.parse("0:427:180:unknown:unknown:source:0:1:grid2");
+        assertEquals("0:428:180:unknown:unknown:source:0:1", old.canonical());
+        assertEquals(grid, PictureProcessing.parse(grid.canonical()));
+        assertThrows(IllegalArgumentException.class, () -> PictureProcessing.parse("0:427:180:unknown:unknown:source:0:1"));
+        assertThrows(IllegalArgumentException.class, () -> PictureProcessing.parse(old.canonical() + ":grid2"));
+        var historic = ExecutableTaskMembership.canonicalForUnits(List.of(unit.withPicture(old))).getFirst();
+        var corrected = ExecutableTaskMembership.canonicalForUnits(List.of(unit.withPicture(grid))).getFirst();
+        assertNotEquals(ExecutableTaskCanonicalCodec.membership(historic), ExecutableTaskCanonicalCodec.membership(corrected));
+    }
 
     @Test
     void runtimeProofBoundaryResolvesTypedIdentityAndEnforcesCanonicalStageOneSemantics() {

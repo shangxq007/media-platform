@@ -186,10 +186,7 @@ public class SourceMediaUploadController {
         return new UploadResult(result.artifactId().value(), result.artifactId().value(), displayName,
                 placement.committedDigest().canonicalValue(), placement.committedLength(),
                 acceptedFacts.duration().toString(), acceptedFacts.streams().stream()
-                        .map(stream -> new SourceStream(stream.streamId(), stream.kind().name(),
-                                stream.duration().toString(), stream.stillImage(),
-                                stream.stillImage() ? stream.displayAspectRatio() : null,
-                                stream.nativeSampleRate(), audioPlaybackStart(stream))).toList(), rendition);
+                        .map(SourceMediaUploadController::sourceStream).toList(), rendition);
     }
 
     @GetMapping
@@ -212,10 +209,7 @@ public class SourceMediaUploadController {
     private static UploadResult sourceResult(ArtifactSourceCatalog.SourceEntry item) {
         return new UploadResult(item.artifactId().value(), item.artifactId().value(), item.name(),
                         item.digest().canonicalValue(), item.byteLength(), item.facts().duration().toString(),
-                        item.facts().streams().stream().map(stream -> new SourceStream(stream.streamId(),
-                                stream.kind().name(), stream.duration().toString(), stream.stillImage(),
-                                stream.stillImage() ? stream.displayAspectRatio() : null,
-                                stream.nativeSampleRate(), audioPlaybackStart(stream))).toList(), item.shotRendition());
+                        item.facts().streams().stream().map(SourceMediaUploadController::sourceStream).toList(), item.shotRendition());
     }
 
     @GetMapping("/{artifactId}/display-aspect")
@@ -252,6 +246,21 @@ public class SourceMediaUploadController {
                 ? null : stream.playbackInterval().start().toString();
     }
 
+    public record DisplayGrid(int width, int height) {}
+
+    private static SourceStream sourceStream(ArtifactSourceFacts.Stream stream) {
+        var facts = stream.evidence();
+        var grid = stream.kind() == ArtifactSourceFacts.Kind.VIDEO && !stream.stillImage()
+                && stream.editableDisplayGeometry() && facts != null
+                && facts.displayWidth() != null && facts.displayHeight() != null
+                ? new DisplayGrid(facts.displayWidth(), facts.displayHeight()) : null;
+        var nativeRaster = stream.nativePictureRaster();
+        if (grid == null && !stream.stillImage() && nativeRaster != null && Boolean.TRUE.equals(nativeRaster.uprightSquarePixels()))
+            grid = new DisplayGrid(nativeRaster.width(), nativeRaster.height());
+        return new SourceStream(stream.streamId(), stream.kind().name(), stream.duration().toString(), stream.stillImage(),
+                stream.stillImage() ? stream.displayAspectRatio() : null, stream.nativeSampleRate(), audioPlaybackStart(stream), grid);
+    }
+
     public record SourceStream(String streamId, String kind, String duration,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
             boolean stillImage,
@@ -260,5 +269,7 @@ public class SourceMediaUploadController {
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
             Integer nativeSampleRate,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-            String playbackStart) {}
+            String playbackStart,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            DisplayGrid displayGrid) {}
 }

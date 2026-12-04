@@ -19,6 +19,7 @@ const Source = z.object({
   duration: z.string().regex(/^[0-9]+(?:\/[1-9][0-9]*)?$/),
   streams: z.array(z.object({ streamId: z.string().min(1).max(64), kind: z.enum(['VIDEO', 'AUDIO']),
     duration: z.string().regex(/^[0-9]+(?:\/[1-9][0-9]*)?$/), stillImage: z.boolean().optional(), nativeSampleRate: z.number().int().positive().optional(),
+    displayGrid: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).optional(),
     playbackStart: z.string().regex(/^\d+(?:\/[1-9]\d*)?$/).optional(), stillImageAspect: z.string().regex(/^[1-9][0-9]{0,3}:[1-9][0-9]{0,3}$/).optional() })).min(1),
 })
 
@@ -31,6 +32,7 @@ function pin(value: z.infer<typeof Source>): AssetSourcePin {
     byteLength: value.byteLength, duration: exactMediaTime(value.duration),
     streams: value.streams.map(stream => ({ streamId: mediaStreamId(stream.streamId), kind: stream.kind,
       duration: exactMediaTime(stream.duration),
+      ...(stream.displayGrid ? { displayGrid: stream.displayGrid } : {}),
       ...(stream.nativeSampleRate !== undefined ? { nativeSampleRate: stream.nativeSampleRate } : {}),
       ...(stream.playbackStart !== undefined ? { playbackStart: stream.playbackStart } : {}),
       ...(stream.stillImage && stream.stillImageAspect ? { stillImageAspect: stream.stillImageAspect } : {}) })),

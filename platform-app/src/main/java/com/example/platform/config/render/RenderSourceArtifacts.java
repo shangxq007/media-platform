@@ -136,7 +136,8 @@ public final class RenderSourceArtifacts {
                 if (kind==ArtifactSourceFacts.Kind.VIDEO) {
                     var stream = facts.streams().stream().filter(s->s.streamId().equals(selectedId)).findFirst().orElseThrow();
                     var e = stream.evidence();
-                    if (sdr && !stream.stillImage() && e==null) {
+                    if (e == null && !stream.stillImage() && (sdr || stream.nativePictureRaster() == null
+                            || !Boolean.TRUE.equals(stream.nativePictureRaster().uprightSquarePixels()))) {
                         var detailed = sourceFacts.findForRepresentation(tenant,project,pin.artifactId(),pin.contentDigest());
                         e = detailed.flatMap(f->f.streams().stream().filter(s->s.streamId().equals(selectedId)).findFirst())
                                 .map(ArtifactSourceFacts.Stream::evidence).orElse(null);
@@ -169,8 +170,8 @@ public final class RenderSourceArtifacts {
                                     "SOURCE_CLOCK_UNREPRESENTABLE","Clip "+path.get(1)+" requires a finer exact media clock.");
                             clockScale=scale.intValueExact();
                         }
-                        var display = transform ? new com.example.platform.render.domain.renderplan.RenderRaster(
-                                (e.displayWidth()+1)/2*2,(e.displayHeight()+1)/2*2) : null;
+                        var display = transform ? new com.example.platform.execution.planning.PictureProcessing.DisplayGrid(
+                                e.displayWidth(), e.displayHeight()) : null;
                         var matrix = e==null ? null : e.matrix();
                         var range = e==null ? null : e.colorRange();
                         if (sdr && e!=null && (!supported(e.primaries(),"bt709") || !supported(e.transfer(),"bt709")

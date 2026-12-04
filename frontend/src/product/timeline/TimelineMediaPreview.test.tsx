@@ -51,7 +51,7 @@ describe('N15 F2 effective Timeline media preview extent', () => {
     vi.spyOn(assetGateway, 'listSourcePins').mockResolvedValue({ ok: true, value: [{
       name: 'media', artifactId: artifactId('artifact'), mediaAssetId: mediaAssetId('asset'),
       mediaStreamId: mediaStreamId('stream'), contentDigest: sourceContentDigest(digest), duration: sourceDuration,
-      byteLength: 1, streams: [{ streamId: mediaStreamId('stream'), kind: 'VIDEO', duration: sourceDuration }],
+      byteLength: 1, streams: [{ streamId: mediaStreamId('stream'), kind: 'VIDEO', duration: sourceDuration, displayGrid: { width: 320, height: 180 } }],
     }] })
     vi.spyOn(assetGateway, 'readSourceContent').mockResolvedValue({ ok: true, value: new Blob(['clip']) })
     vi.stubGlobal('createImageBitmap', async () => ({ width: 200, height: 38, close() {} }))

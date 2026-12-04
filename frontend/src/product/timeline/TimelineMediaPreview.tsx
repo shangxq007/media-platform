@@ -11,7 +11,7 @@ import { previewRaster } from './composition-raster'
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { Button } from '../../components/design-system'
 import { FormalRenderAPI } from '../../api/formal-render'
-import { discoverProxy, proxyBytes } from '../../api/source-representations'
+import { discoverProxy, inspectSource, proxyBytes } from '../../api/source-representations'
 import { assetGateway } from '../../api/app/asset.gateway'
 import { parseRational, add, compare, subtract, toSeconds, formatRational, ZERO, type Rational } from './trim'
 import { avcPreviewBlob } from './avc-preview-color'
@@ -679,7 +679,7 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
       }
       let sample: CanvasImageSource = photo ?? shared ?? media!
       const blur = effect?.blurRadiusPixels ?? 0
-      if (mask || layer.mask || adjustColor || blur || session.displaySizes.has(clip.artifactId) && !shared) {
+      if (mask || layer.mask || adjustColor || blur || media && !shared && (media.videoWidth !== sourceWidth || media.videoHeight !== sourceHeight)) {
         const surface = session.sourceSurface ??= document.createElement('canvas')
         if (surface.width !== sourceWidth || surface.height !== sourceHeight) {
           surface.width = sourceWidth
@@ -867,7 +867,11 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
                 || selected[0].streamId !== clip.mediaStreamId) {
               throw new Error('Preview does not support the selected source stream for ' + clip.clipId)
             }
-            if (track.type === 'VIDEO') audioStreamCounts[clip.clipId] = source.streams.filter(stream => stream.kind === 'AUDIO').length
+            if (track.type === 'VIDEO') {
+              audioStreamCounts[clip.clipId] = source.streams.filter(stream => stream.kind === 'AUDIO').length
+              const grid = selected[0].displayGrid
+              if (grid) session.displaySizes.set(clip.artifactId, [grid.width, grid.height])
+            }
           }
         }
         for (const clip of audioClips) {
@@ -876,6 +880,19 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
               || clip.freezePosition || clip.rate.numerator !== clip.rate.denominator))) {
             throw new Error('Preview does not support the selected audio stream or mapping for ' + clip.clipId)
           }
+        }
+        // Older source records can predate the display observation. Resolve only
+        // selected video streams, once per artifact, through the pinned inspection.
+        for (const id of new Set(videoClips.map(c => c.artifactId))) {
+          const source = verifiedSources.get(id)!
+          const stream = source.streams.find(s => s.kind === 'VIDEO')
+          if (!stream || stream.stillImageAspect || session.displaySizes.has(id)) continue
+          const inspected = await inspectSource({ tenant, project: projectId, artifactId: id,
+            streamId: stream.streamId, contentDigest: source.contentDigest }, signal)
+          if (signal.aborted) return
+          const observed = inspected.observation
+          if (inspected.spatialEditing && observed?.displayWidth && observed.displayHeight)
+            session.displaySizes.set(id, [observed.displayWidth, observed.displayHeight])
         }
         const playback = new Map<string, Blob>()
         const descriptions = new Map<string, string>()
@@ -891,6 +908,9 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
               if (view.state !== 'COMPLETED') throw new Error(view.reason ?? view.state.toLowerCase())
               const origin = parseRational(view.sourcePlaybackStart)
               if (!origin || !view.displayWidth || !view.displayHeight) throw new Error('source mapping unavailable')
+              const grid = session.displaySizes.get(id)
+              if (grid && (view.displayWidth !== grid[0] || view.displayHeight !== grid[1]))
+                throw new Error('proxy geometry differs from the pinned source')
               const bytes = await proxyBytes(pin, view, signal)
               if (signal.aborted) return
               playback.set(id, bytes)

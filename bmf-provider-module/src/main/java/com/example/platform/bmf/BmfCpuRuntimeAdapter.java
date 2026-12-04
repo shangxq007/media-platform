@@ -72,6 +72,16 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             processing = None
             if sys.argv[-1].startswith('picture-v1='):
                 processing = sys.argv.pop()[11:].split(':')
+            logical_grid = processing[1:3] if processing and processing[-1] == 'grid2' else None
+            def editing_intermediate(video, options):
+                if logical_grid:
+                    # Sample clocks operate on the native picture. Resolve the square-pixel
+                    # editing lattice once, before the compositor evaluates crop or masks.
+                    options['video_params']['pix_fmt'] = 'yuv444p'
+                    video = ff.ff_filter(video, 'format', 'yuv444p')
+                    return displayed_picture(video, processing[0], *logical_grid)
+                return video
+
             def source_picture(video):
                 if processing and Fraction(processing[6]):
                     # The demuxer may rebase against container start (including codec delay).
@@ -81,7 +91,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                         raise ValueError('Unrepresentable native picture origin')
                     video = ff.ff_filter(video,'settb','1/'+processing[7])
                     video = ff.ff_filter(video,'setpts','PTS-STARTPTS+'+str(first.numerator))
-                if processing and processing[1] != '0':
+                if processing and processing[1] != '0' and not logical_grid:
                     video = displayed_picture(video,*processing[:3])
                 if processing and processing[5] == 'sdr1':
                     # Untagged SDR uses the platform's declared BT.601 limited assumption.
@@ -521,7 +531,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     # lookahead and reordering so its decoded queue cannot grow
                     # by dozens of full native-raster pictures.
                     options['video_params'].update(threads=2, tune='zerolatency')
-                    video.encode(None, options).run()
+                    editing_intermediate(video, options).encode(None, options).run()
                     print('BMF_REVERSE_PICTURE distinct=%d decoded=%d windows=%d spool_bytes=%d read_window_bytes=%d' %
                           (reverse_backing.count, reverse_backing.decoded, reverse_backing.reads,
                            reverse_backing.count * reverse_backing.frame_bytes,
@@ -694,7 +704,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     options['video_params']['x264-params'] = 'range=tv:colorprim=bt709:transfer=bt709:colormatrix=bt470bg'
                     options['mux_params'] = {'movflags': '+write_colr'}
                 audio = streams['audio'] if operation == 'encode-multitrack' else None
-                video.encode(audio, options).run()
+                editing_intermediate(video, options).encode(audio, options).run()
             if not os.path.isfile(output) or os.path.getsize(output) == 0:
                 raise RuntimeError('BMF graph produced no media output')
             print('BMF_GRAPH_DONE ' + operation + ' size=' + str(os.path.getsize(output)), flush=True)

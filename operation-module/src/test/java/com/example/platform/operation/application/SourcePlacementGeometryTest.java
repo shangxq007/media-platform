@@ -16,4 +16,3 @@ class SourcePlacementGeometryTest {
         assertEquals(125000, wide.positionYMicros());
     }
 }
-
