@@ -17,7 +17,7 @@ describe('presentation-only surface registry', () => {
   })
 
   it('keeps placeholders honestly hidden or preview', () => {
-    expect(getSurface('storyboard').maturity).toBe('HIDDEN')
+    expect(getSurface('storyboard').maturity).toBe('PREVIEW')
     expect(getSurface('production').maturity).toBe('PREVIEW')
     expect(getSurface('nle').requiredBackendCapabilityIds).toContain('operation.apply')
   })

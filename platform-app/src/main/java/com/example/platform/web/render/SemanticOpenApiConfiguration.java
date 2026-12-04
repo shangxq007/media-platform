@@ -45,6 +45,22 @@ class SemanticOpenApiConfiguration {
             allowNull(api, "BatchStepDescriptor", "input");
             // A completed no-op has a receipt but creates no revision.
             allowNull(api, "BatchCommitResult", "newRevisionId");
+            var boardFields = java.util.Map.ofEntries(
+                    java.util.Map.entry("StoryboardIntent", "duration camera"),
+                    java.util.Map.entry("StoryboardPanel", "reference localTime"),
+                    java.util.Map.entry("StoryboardCard", "sceneId shotId plannedDuration reference environmentId"),
+                    java.util.Map.entry("StoryboardCandidate", "production observedPlacement"),
+                    java.util.Map.entry("StoryboardProduction", "deliveryRunId renditionPass cameraVersion"),
+                    java.util.Map.entry("StoryboardCandidateEvidence", "renditionPass cameraVersion observedPlacement"),
+                    java.util.Map.entry("StoryboardResolvedShot", "cameraVersion"),
+                    java.util.Map.entry("StoryboardAdoption", "audioTrackId"),
+                    java.util.Map.entry("StoryboardChoice", "audioStreamId replace"),
+                    java.util.Map.entry("StoryboardImpact", "currentIntentVersion currentCandidateVersion currentCandidateSource"),
+                    java.util.Map.entry("StoryboardPlacementTrace", "adoption impact artifactId sourceDigest streamId"));
+            boardFields.forEach((component,fields) -> {
+                for (String field : fields.split(" ")) allowNull(api,component,field);
+            });
+            allowNull(api,"CreativeProposalDraft","storyboard");
         };
     }
 

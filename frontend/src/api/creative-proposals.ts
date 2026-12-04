@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { boardAdoption } from './storyboards'
 import { sessionBoundRequest } from './oidc-transport'
 import { versionlessApi } from './app/versionless-api'
 
@@ -8,10 +9,10 @@ const binding = z.object({ slot: z.string(), clipId: id, artifactId: id, content
 const change = z.object({ clipId: id, field: z.enum(['POSITION_X_MICROS','MASK_FEATHER_KEY_MICROS']), keyTime: nullable, value: z.number().int() })
 const draft = z.object({ title: id, refId: z.literal('main'), baseRevisionId: id, baseContentHash: id,
   recipe: z.object({ recipeId: id, version: z.number().int(), contentDigest: id, bindings: binding.array() }).nullish(),
-  split: z.object({ placement: binding, timelineTime: id }).nullish(), adjustments: change.array() })
+  storyboard: boardAdoption.nullish(), split: z.object({ placement: binding, timelineTime: id }).nullish(), adjustments: change.array() })
 const version = z.object({ proposalId: id, version: z.number().int(), predecessor: z.number().nullish(), authorId: id, origin: id, contentDigest: id, draft })
 const summary = z.object({ proposalId: id, currentVersion: z.number().int(), title: id, closed: z.boolean(), acceptedVersion: z.number().nullish() })
-const step = z.object({ definitionId: id, version: id, target: z.object({ clipId: id }), parameters: z.record(z.string(),z.unknown()) })
+const step = z.object({ definitionId: id, version: id, target: z.object({ clipId: id }).nullish(), parameters: z.record(z.string(),z.unknown()) })
 const plan = z.object({ batchId: id, batchDigest: id, baseRevisionId: id, baseContentHash: id, finalCandidateHash: id, noOp: z.boolean(), canonicalTimelineJson: id })
 const review = z.object({ version, approvingActor: id, reviewDigest: id, baseTimelineJson: id, defaults: step.array(), effective: z.object({ operations: step.array(),
   changes: z.array(z.object({ adjustment: change, defaultValue: z.number() })) }), preview: plan })

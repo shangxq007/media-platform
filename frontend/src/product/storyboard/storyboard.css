@@ -1,0 +1,7 @@
+.storyboard-workspace { max-width: 80rem; margin-inline: auto; width: 100%; }
+.storyboard-workspace section, .storyboard-workspace header { padding: 1rem 0; border-bottom: 1px solid currentColor; }
+.storyboard-workspace label { display: inline-grid; gap: .25rem; margin: .4rem .8rem .4rem 0; vertical-align: top; }
+.storyboard-workspace fieldset { min-width: 0; padding: .8rem; margin: .5rem 0; }
+.storyboard-workspace textarea { min-width: min(20rem, 90%); min-height: 4rem; }
+.storyboard-workspace button { margin: .25rem; }
+.storyboard-workspace pre { white-space: pre-wrap; overflow-wrap: anywhere; }

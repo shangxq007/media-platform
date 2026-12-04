@@ -102,6 +102,15 @@ public final class BatchCommitProvenance {
                 field(json, "streamId", aspect.input().streamId()).append(',');
                 field(json, "displayAspect", aspect.aspectRatio().toString()).append("},");
             }
+            if (index < operations.size() && operations.get(index).parameters() instanceof
+                    com.example.platform.operation.operation.OperationParameters.SplitParameters split) {
+                var target = (ClipSelectionTargetRequest) operations.get(index).target();
+                var parent = ((ExplicitObjectSelection) target.selectionSpec()).clipIds().getFirst().value();
+                json.append("\"splitLineage\":{");
+                field(json, "parentClipId",parent).append(',');
+                field(json, "rightClipId",split.rightClipId().value()).append(',');
+                field(json, "timelineTime",split.splitTimelineTime().toString()).append("},");
+            }
             if (replacesShot && operations.get(index).parameters() instanceof ReplaceShotRenditionParameters pins) {
                 var target = (ClipSelectionTargetRequest) operations.get(index).target();
                 var placement = ((ExplicitObjectSelection) target.selectionSpec()).clipIds().getFirst();

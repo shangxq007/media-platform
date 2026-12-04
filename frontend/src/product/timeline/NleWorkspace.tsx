@@ -60,6 +60,7 @@ import { timelineCommentSource, type SavedFrameComment } from '../timeline-revie
 import { CutSuggestionReview } from './CutSuggestionReview'
 import { IntraClipCutReview } from './IntraClipCutReview'
 import { RoughCutSourcePreflight } from './RoughCutSourcePreflight'
+import { UseInspector } from '../storyboard/UseInspector'
 import { CreativeProposalPanel } from './CreativeProposalPanel'
 import { CreativeRecipePanel } from './CreativeRecipePanel'
 import { EditorialTemplatePanel } from './EditorialTemplatePanel'
@@ -817,6 +818,20 @@ export function NleWorkspace({
   const batchScope = JSON.stringify([cutScope, historyRevision, editingHead?.revisionId, editingHead?.contentHash])
   const suggestionBatch = useEditSuggestionDraft(batchScope)
   const viewedRevision = historyRevision ?? editingHead?.revisionId
+  const locatedBoardClip=useRef('')
+  useEffect(()=>{
+    const args=new URLSearchParams(window.location.hash.slice(1))
+    const revision=args.get('revision'),clipId=args.get('clip')
+    if(!revision||!clipId||!editingHead||!state.server.revisions.some(r=>r.id===revision)||!loadedProjection||loadedProjection!==requestedProjection)return
+    const key=JSON.stringify([project.projectId,revision,clipId])
+    if(locatedBoardClip.current===key)return
+    if(viewedRevision!==revision){if(!selectionPending)void selectRevision(revision);return}
+    const v=tracks.flatMap(track=>track.clips.map(clip=>({track,clip}))).find(v=>v.clip.clipId===clipId)
+    if(!v)return
+    locatedBoardClip.current=key;setFocusClipId(clipId);setFocusClipVisit(visit=>visit+1)
+    dispatch({type:'TRACK_SELECTED',trackId:v.track.trackId})
+    framingCanvas.current?.pause();framingCanvas.current?.seek(v.clip.start)
+  },[viewedRevision,editingHead,project.projectId,loadedProjection,requestedProjection,state.server.revisions,selectionPending,tracks])
   const historicalLabelScope = historyRevision
     ? JSON.stringify([project.workspaceId, project.tenantId, project.projectId, historyRevision, projectionReload]) : null
   const [historicalLabels, setHistoricalLabels] = useState<{
@@ -1129,6 +1144,10 @@ export function NleWorkspace({
                   || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked
                   || !loadedProjection || loadedProjection !== requestedProjection
                 return <>
+                  {clip && editingHead && project.tenantId && <details><summary>Inspect planning origin</summary>
+                    <UseInspector tenant={project.tenantId} project={project.projectId} revision={editingHead.revisionId} clipId={clip.clipId}
+                      boardURL={'/w/'+encodeURIComponent(project.workspaceId)+'/projects/'+encodeURIComponent(project.projectId)+'/storyboard'}/>
+                  </details>}
                   {clip?.pictureChannels && <p>Use the keyframe inspector to edit this placement’s animated pose. Static framing and cut-alignment tools require a placement without these channels.</p>}
                   {clip && !clip.pictureChannels && editingHead && <SpatialTransformEdit key={JSON.stringify(['spatial', cutScope, editingHead.revisionId, clip.clipId])}
                     clip={clip} aspect={aspectRatio.numerator / aspectRatio.denominator} canvas={spatialHost} cursor={keyframePlayhead}

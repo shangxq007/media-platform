@@ -1,5 +1,8 @@
 # 项目架构、运维、开发与智能渲染路线图
 
+N90 分支的剧本、分镜、逐放置复核和 Agent 操作请使用[创作操作指南](architecture/current/storyboard-interchange.md#操作指南)。项目共享模型和跨域依赖的长期规则见 [OD-032、OD-033](governance/OWNER_DECISIONS.md#od-033-dependencies-and-updates)。
+
+
 > **版本**：基于代码 0.2.0-SNAPSHOT + 已有文档综合生成
 > **生成日期**：2026-05-28
 > **状态标记说明**：

@@ -38,6 +38,8 @@ public final class TimelineOperationWireContract {
                 fields(fields, "revision-id", "trackId", "leftClipId", "middleClipId", "rightClipId");
                 fields(fields, "string", "offset");
             }
+            case "timeline.clip.picture-source.replace" -> fields(fields, "string", "fromArtifactId", "fromContentDigest",
+                    "fromStreamId", "artifactId", "contentDigest", "mediaStreamId", "sourceStart");
             case "timeline.clip.shot-rendition.replace" -> {
                 fields(fields, "string", "shotVersion", "fromArtifactId",
                     "fromContentDigest", "fromStreamId", "artifactId", "contentDigest", "mediaStreamId");

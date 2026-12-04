@@ -15,7 +15,10 @@ import java.util.*;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @Schema(requiredProperties={"title","refId","baseRevisionId","baseContentHash"})
 public record CreativeProposalDraft(String title, String refId, String baseRevisionId, String baseContentHash,
-        RecipeUse recipe, Split split, List<Adjustment> adjustments) {
+        RecipeUse recipe, Split split, List<Adjustment> adjustments, StoryboardAdoption storyboard) {
+    public CreativeProposalDraft(String title,String refId,String baseRevisionId,String baseContentHash,RecipeUse recipe,Split split,List<Adjustment> adjustments) {
+        this(title,refId,baseRevisionId,baseContentHash,recipe,split,adjustments,null);
+    }
     private static final ObjectMapper INPUT = com.fasterxml.jackson.databind.json.JsonMapper.builder()
             .enable(com.fasterxml.jackson.core.StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
@@ -70,9 +73,9 @@ public record CreativeProposalDraft(String title, String refId, String baseRevis
         if (title == null || title.isBlank() || title.length() > 120 || !"main".equals(refId)
                 || baseRevisionId == null || baseRevisionId.isBlank() || baseContentHash == null
                 || !baseContentHash.matches(TimelineBatchCommand.TIMELINE_DIGEST)) throw invalid("Supply title, main ref and exact timeline basis");
-        if ((recipe == null) == (split == null)) throw invalid("Choose one edit source");
+        if (java.util.stream.Stream.of(recipe,split,storyboard).filter(Objects::nonNull).count()!=1) throw invalid("Choose one edit source");
         adjustments = adjustments == null ? List.of() : List.copyOf(adjustments);
-        if (adjustments.size() > 64 || (split != null && !adjustments.isEmpty())) throw invalid("Unsupported adjustments for this source");
+        if (adjustments.size() > 64 || (recipe == null && !adjustments.isEmpty())) throw invalid("Unsupported adjustments for this source");
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)

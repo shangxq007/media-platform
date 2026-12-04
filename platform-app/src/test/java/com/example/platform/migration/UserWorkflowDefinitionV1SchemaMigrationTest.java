@@ -75,6 +75,9 @@ class UserWorkflowDefinitionV1SchemaMigrationTest extends PostgresTestContainerS
                 assertTrue(rs.next());
                 assertEquals("7", rs.getString("version"));
                 assertEquals("V7__native_worker_administration.sql", rs.getString("script"));
+                assertTrue(rs.next());
+                assertEquals("8", rs.getString("version"));
+                assertEquals("V8__storyboard_versions.sql", rs.getString("script"));
                 assertFalse(rs.next(), "unexpected migration");
             }
         }

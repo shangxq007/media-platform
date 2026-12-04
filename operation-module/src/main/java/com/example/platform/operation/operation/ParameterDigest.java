@@ -81,6 +81,12 @@ public final class ParameterDigest {
             return framed("slide-v1", slide.trackId(), slide.leftClipId().value(), slide.middleClipId().value(),
                     slide.rightClipId().value(), slide.offset().backward() ? "-" : "+", slide.offset().magnitude().toString());
         }
+        if (p instanceof OperationParameters.ReplacePictureSourceParameters edit) {
+            var old = edit.previous();
+            var source = edit.picture();
+            return framed("picture-source-replace-v1", old.artifactId(), old.contentDigest(), old.mediaStreamId(),
+                    source.artifactId(), source.contentDigest(), source.mediaStreamId(), edit.sourceStart().toString());
+        }
         if (p instanceof OperationParameters.ReplaceShotRenditionParameters shot) {
             String pins = framed("shot-rendition-v1", shot.shotVersion(), shot.fromArtifactId(), shot.fromContentDigest(),
                     shot.fromStreamId(), shot.artifactId(), shot.contentDigest(), shot.mediaStreamId());

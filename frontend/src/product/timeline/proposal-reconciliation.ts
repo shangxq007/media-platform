@@ -41,8 +41,13 @@ export function reconcileProposal(base: ProposalDraft, local: ProposalDraft, lat
   for (const d of [base,local,latest]) {
     if (d.refId !== base.refId || d.baseRevisionId !== head.revisionId || d.baseContentHash !== head.contentHash)
       return invalid('The timeline basis changed. Keep the local details and select the intended edit on the current revision.')
-    if (JSON.stringify(d.recipe ?? null) !== JSON.stringify(base.recipe ?? null) || !!d.split !== !!base.split)
+    if (JSON.stringify(d.recipe ?? null) !== JSON.stringify(base.recipe ?? null) || !!d.split !== !!base.split || !!d.storyboard !== !!base.storyboard)
       return invalid('The recipe version, slot bindings or edit type changed. Inspect the local edit and select its source again.')
+    if (d.storyboard) {
+      if (JSON.stringify(d.storyboard.board)!==JSON.stringify(base.storyboard?.board)) return invalid('Pinned storyboard version changed. Select the intended version again.')
+      if (d.storyboard.selections.some(s=>s.replace && !matchesSource(s.replace,clips.find(c=>c.clipId===s.replace?.clipId)))) return invalid('A replacement target changed. Locate the current placement.')
+      continue
+    }
     const pins = d.recipe?.bindings ?? (d.split ? [d.split.placement] : [])
     if (!pins.length || pins.some(pin => !matchesSource(pin,clips.find(clip => clip.clipId === pin.clipId))))
       return invalid('A source binding changed. Select the intended picture and stream again.')
@@ -60,6 +65,10 @@ export function reconcileProposal(base: ProposalDraft, local: ProposalDraft, lat
     if (same(theirs,before) || same(theirs,mine)) return mine
     conflicts.push({ key,label,local:describe(mine),latest:describe(theirs) })
     return choices[key] === 'local' ? mine : theirs
+  }
+  if (base.storyboard && local.storyboard && latest.storyboard) {
+    const storyboard=pick('storyboard','Ordered storyboard selection',base.storyboard,local.storyboard,latest.storyboard)
+    return {reason:undefined,conflicts,draft:conflicts.some(c=>!choices[c.key])?undefined:{...latest,storyboard}}
   }
   const merged = { ...latest, title: pick('title','Title',base.title,local.title,latest.title) }
   if (base.split) merged.split = pick('split','Split picture and time',base.split,local.split!,latest.split!)

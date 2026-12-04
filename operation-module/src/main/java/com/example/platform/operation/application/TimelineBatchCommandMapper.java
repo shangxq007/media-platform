@@ -208,6 +208,10 @@ public final class TimelineBatchCommandMapper {
                     TimelineClipId.of(requiredText(parameters, "leftClipId")), TimelineClipId.of(requiredText(parameters, "middleClipId")),
                     TimelineClipId.of(requiredText(parameters, "rightClipId")),
                     OperationParameters.SignedTimeOffset.parse(requiredText(parameters, "offset").strip()));
+            case "timeline.clip.picture-source.replace" -> new OperationParameters.ReplacePictureSourceParameters(
+                    new OperationParameters.PicturePin(requiredText(parameters,"fromArtifactId"),requiredText(parameters,"fromContentDigest"),requiredText(parameters,"fromStreamId")),
+                    new OperationParameters.PicturePin(requiredText(parameters,"artifactId"),requiredText(parameters,"contentDigest"),requiredText(parameters,"mediaStreamId")),
+                    time(parameters,"sourceStart"));
             case "timeline.clip.shot-rendition.replace" -> new OperationParameters.ReplaceShotRenditionParameters(
                     requiredText(parameters, "shotVersion"), requiredText(parameters, "fromArtifactId"),
                     requiredText(parameters, "fromContentDigest"), requiredText(parameters, "fromStreamId"),

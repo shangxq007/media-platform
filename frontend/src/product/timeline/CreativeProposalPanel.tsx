@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
+import { ProposalSelection } from '../storyboard/ProposalSelection'
 import { Button, Input } from '../../components/design-system'
 import { proposalLibrary, type ProposalDraft, type ProposalReview, type ProposalOutcome, type ProposalVersion, type ProposalSummary } from '../../api/creative-proposals'
 import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
@@ -54,7 +55,7 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
   const historyBehind = !!saved && (current?.currentVersion ?? 0) > (latest?.version ?? 0)
   const active = !current?.closed && !current?.acceptedVersion && !outcome?.closed && !outcome?.acceptedVersion
   const editable = active && (!selectedId || !!saved) && (!competing || pending)
-  const splitError = draft?.recipe ? '' : splitTimeError(selectedClip,time)
+  const splitError = draft?.recipe || draft?.storyboard ? '' : splitTimeError(selectedClip,time)
   const splitMatches = !split || (!splitError && split.placement.clipId === target && split.timelineTime === time
     && split.placement.artifactId === selectedClip?.artifactId && split.placement.streamId === selectedClip?.mediaStreamId
     && split.placement.contentDigest === selectedClip?.contentDigest)
@@ -109,6 +110,10 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
       setVersions(all); setOutcome(result); adoptVersion(all[0])
     } catch (e) { if (visit === epoch.current) setMessage(failure(e)) }
   }
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.hash.slice(1)).get('proposal')
+    if (id && /^[a-f0-9-]{36}$/.test(id)) { setOpen(true); void openId(id) }
+  },[api])
   async function refresh() {
     invalidate(); const visit = epoch.current; const request = ++listRequest.current
     try {
@@ -164,7 +169,7 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
           || !await verifySavedSnapshotContent(result.preview.canonicalTimelineJson,result.preview.finalCandidateHash)) throw Error('Proposal preview pin mismatch')
       if (split) {
         const [op] = result.effective.operations
-        if (result.effective.operations.length !== 1 || op.definitionId !== 'timeline.clip.split' || op.target.clipId !== target
+        if (result.effective.operations.length !== 1 || op.definitionId !== 'timeline.clip.split' || op.target?.clipId !== target
             || op.parameters.splitTimelineTime !== time) throw Error('Review differs from the selected split.')
       }
       if (visit === epoch.current) setReview(result)
@@ -213,12 +218,12 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
         {versions.map(v => <option key={v.version} value={v.version}>v{v.version} · {v.origin} · {v.authorId}</option>)}</select></label>}
       {saved && <p>Saved basis <code>{saved.draft.baseRevisionId}</code> · <code>{saved.contentDigest}</code></p>}
       {editable && <>
-        <label>Picture <select aria-label="Proposal picture" value={target} disabled={!!suggestion?.draft} onChange={e => {
+        {!draft?.storyboard && <label>Picture <select aria-label="Proposal picture" value={target} disabled={!!suggestion?.draft} onChange={e => {
           if (position !== '') { setMessage('Stage or restore the horizontal position before switching pictures.'); return }
           invalidate(); setTarget(e.target.value)
         }}>
           <option value="">Choose a placement</option>{clips.filter(c => !bound || bound.includes(c.clipId)).map(c => <option key={c.clipId} value={c.clipId}>{c.clipId}</option>)}
-        </select></label>
+        </select></label>}
         {draft?.recipe ? <>
           <label>Horizontal position (composition micros) <Input disabled={!!suggestion?.draft} type="text" inputMode="numeric" value={position} onChange={e => { invalidate(); setPosition(e.target.value) }} /></label>
           <Button type="button" disabled={!!suggestion?.draft || !target || !/^[+-]?\d+$/.test(position) || Math.abs(Number(position)) > 16000000} onClick={() => {
@@ -227,7 +232,7 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
           }}>Stage position</Button>
           {draft.adjustments.map((a,i) => <p key={a.clipId + a.field + a.keyTime}>{a.clipId} · {a.field} {a.keyTime} → {a.value}
             <Button type="button" disabled={!!suggestion?.draft || fieldsChanged} onClick={() => edit({ ...draft,adjustments:draft.adjustments.filter((_,n) => n !== i) })}>Remove adjustment</Button></p>)}
-        </> : <>
+        </> : draft?.storyboard ? <ProposalSelection tenant={tenant} project={head.projectId} value={draft.storyboard} change={storyboard=>edit({...draft,storyboard})}/> : <>
           <label>Split at timeline seconds (ticks/scale) <Input disabled={!!suggestion?.draft} value={time} onChange={e => { invalidate(); setTime(e.target.value) }} /></label>
           <Button type="button" disabled={!!suggestion?.draft || !!splitError} onClick={() => { const next = plainDraft(); if (next?.split) { edit(next); setTime(next.split.timelineTime) } }}>Stage split</Button>
         </>}
@@ -238,7 +243,7 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
         {draft && !competing && !suggestion?.draft && !fieldsChanged && draft.baseRevisionId !== head.revisionId && <Button type="button" onClick={() => edit({ ...draft,baseRevisionId:head.revisionId,baseContentHash:head.contentHash })}>Rebind draft to current timeline</Button>}
         <Button type="button" disabled={!draft || !staged || fieldsChanged || !!suggestion?.draft || !!competing || refreshRequired || historyBehind} onClick={() => { if (draft) void save(draft,'MANUAL') }}>Save proposal version</Button>
         <label>Ask page AI <textarea aria-label="Proposal conversation" disabled={!!suggestion?.draft} value={prompt} onChange={e => { invalidate(); setPrompt(e.target.value) }} /></label>
-        <Button type="button" disabled={!prompt.trim() || pending || !!competing || refreshRequired || historyBehind} onClick={() => void ask()}>Suggest adjustment</Button>
+        <Button type="button" disabled={!!draft?.storyboard || !prompt.trim() || pending || !!competing || refreshRequired || historyBehind} onClick={() => void ask()}>Suggest adjustment</Button>
         {suggestion && <div role="status">{suggestion.message}
           {suggestion.draft && <Button type="button" disabled={!!competing || fieldsChanged || refreshRequired || historyBehind} onClick={() => { if (suggestion.draft) void save(suggestion.draft,'PAGE_AI') }}>Save AI suggestion as version</Button>}
           <Button type="button" onClick={() => { invalidate(); setSuggestion(undefined); setChoices({}) }}>Decline suggestion</Button></div>}
@@ -260,8 +265,8 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
           onClick={() => { if (reconciliation.draft) void save(reconciliation.draft,suggestion?.draft ? 'PAGE_AI' : 'MANUAL',latest) }}>Save reconciled version</Button>
       </section>}
       {saved && <details><summary>Version changes and source pins</summary><pre>{JSON.stringify({ previous: versions.find(v => v.version === saved.predecessor)?.draft, current: draft },null,2)}</pre></details>}
-      {review && canReview && <>{split && <p>Reviewed split · {split.placement.clipId} at {split.timelineTime} s</p>}<ol aria-label="Reviewed proposal operations">{review.effective.operations.map((op,i) => <li key={i}>{op.target.clipId} · {op.definitionId}
-        <details><summary>Saved placement, recipe defaults and proposed values</summary><pre>{JSON.stringify({ saved:JSON.parse(review.baseTimelineJson).tracks.flatMap((t: { clips: { clipId: string }[] }) => t.clips).find((c: { clipId: string }) => c.clipId === op.target.clipId),
+      {review && canReview && <>{split && <p>Reviewed split · {split.placement.clipId} at {split.timelineTime} s</p>}<ol aria-label="Reviewed proposal operations">{review.effective.operations.map((op,i) => <li key={i}>{op.target?.clipId} · {op.definitionId}
+        <details><summary>Saved placement, recipe defaults and proposed values</summary><pre>{JSON.stringify({ saved:JSON.parse(review.baseTimelineJson).tracks.flatMap((t: { clips: { clipId: string }[] }) => t.clips).find((c: { clipId: string }) => c.clipId === op.target?.clipId),
           from:review.defaults[i].parameters,to:op.parameters },null,2)}</pre></details></li>)}</ol>
         <p>{review.approvingActor} · <code>{review.preview.finalCandidateHash}</code></p>
         <Button type="button" onClick={() => void confirm('adopt')}>Confirm shared proposal</Button></>}

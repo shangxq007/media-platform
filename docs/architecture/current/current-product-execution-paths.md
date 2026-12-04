@@ -31,6 +31,10 @@ contracts. Source code, controller/DTO definitions, migration bytes and guards r
 for implemented behaviour; this page only names the current paths so agents stop rediscovering or
 re-implementing them. Historical reports and dated reviews are not evidence for these statements.
 
+## Storyboard planning and adoption
+
+Project planning versions preserve narrative scenes, spatial setting references, shot intents and candidate pins. The mounted workspace, authenticated project HTTP and MCP use the same planning and N88 proposal services. Explicit confirmation invokes the existing Operation batch transaction. Updated inputs are reviewable per placement. Formal output is a separate request for an exact revision. [Authoring, provenance and time conventions](storyboard-interchange.md)
+
 ## Formal render paths
 
 1. **Ordinary (full) render** is `POST /api/render-jobs`

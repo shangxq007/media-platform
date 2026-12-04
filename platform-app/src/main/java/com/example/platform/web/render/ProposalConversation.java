@@ -42,6 +42,7 @@ public class ProposalConversation {
             var latest=proposals.history(tenant,project,input.proposalId()).getFirst();
             if (latest.version()!=input.expectedVersion() || !latest.draft().baseRevisionId().equals(context.revisionId())) throw changed();
             draft=latest.draft();
+            if (draft.storyboard()!=null) throw new IllegalArgumentException("Open the storyboard to review its occurrence selections");
             List<String> ids=draft.recipe()!=null?draft.recipe().bindings().stream().map(CreativeRecipeDefinition.Binding::clipId).toList()
                     :List.of(draft.split().placement().clipId());
             targets=targets.stream().filter(t -> ids.contains(t.placement().clipId())).toList();

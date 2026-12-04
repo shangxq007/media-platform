@@ -15,6 +15,8 @@ import com.example.platform.typedschema.jooq.generated.timeline.tables.ProjectRe
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ReviewDecision;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ReviewThread;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.RevisionShotLabels;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.Storyboard;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.StoryboardVersion;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineComment;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineReview;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineRevision;
@@ -83,6 +85,16 @@ public class Tables {
      * The table <code>timeline.revision_shot_labels</code>.
      */
     public static final RevisionShotLabels REVISION_SHOT_LABELS = RevisionShotLabels.REVISION_SHOT_LABELS;
+
+    /**
+     * The table <code>timeline.storyboard</code>.
+     */
+    public static final Storyboard STORYBOARD = Storyboard.STORYBOARD;
+
+    /**
+     * The table <code>timeline.storyboard_version</code>.
+     */
+    public static final StoryboardVersion STORYBOARD_VERSION = StoryboardVersion.STORYBOARD_VERSION;
 
     /**
      * The table <code>timeline.timeline_comment</code>.

@@ -20,6 +20,7 @@ import com.example.platform.typedschema.jooq.generated.timeline.tables.ApplyComm
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeProposal.CreativeProposalPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipe.CreativeRecipePath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipeGrant.CreativeRecipeGrantPath;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.Storyboard.StoryboardPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineRevision.TimelineRevisionPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineSnapshot.TimelineSnapshotPath;
 import com.example.platform.typedschema.jooq.generated.workflow.tables.WorkflowRun.WorkflowRunPath;
@@ -374,6 +375,19 @@ public class Project extends TableImpl<ProjectRecord> {
             _timelineSnapshot = new TimelineSnapshotPath(this, null, com.example.platform.typedschema.jooq.generated.timeline.Keys.TIMELINE_SNAPSHOT__FK_TIMELINE_SNAPSHOT_PROJECT.getInverseKey());
 
         return _timelineSnapshot;
+    }
+
+    private transient StoryboardPath _storyboard;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>timeline.storyboard</code> table
+     */
+    public StoryboardPath storyboard() {
+        if (_storyboard == null)
+            _storyboard = new StoryboardPath(this, null, com.example.platform.typedschema.jooq.generated.timeline.Keys.STORYBOARD__STORYBOARD_TENANT_ID_PROJECT_ID_FKEY.getInverseKey());
+
+        return _storyboard;
     }
 
     private transient WorkflowRunPath _workflowRun;

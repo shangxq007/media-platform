@@ -2,6 +2,8 @@ package com.example.platform.web.media;
 
 import com.example.platform.web.render.CreativeProposalDraft;
 import com.example.platform.web.render.CreativeProposalService;
+import com.example.platform.web.render.StoryboardDraft;
+import com.example.platform.web.render.StoryboardLibrary;
 import com.fasterxml.jackson.databind.*;
 import java.util.*;
 import org.springframework.stereotype.Component;
@@ -10,17 +12,25 @@ import org.springframework.stereotype.Component;
 @Component
 public class McpCreativeProposals {
     private final CreativeProposalService proposals;
-    public McpCreativeProposals(CreativeProposalService proposals) { this.proposals=proposals; }
+    private final StoryboardLibrary boards;
+    private final com.example.platform.web.render.StoryboardUses uses;
+    public McpCreativeProposals(CreativeProposalService proposals,StoryboardLibrary boards,com.example.platform.web.render.StoryboardUses uses) { this.proposals=proposals; this.boards=boards; this.uses=uses; }
     private record Tool(String action,String description,List<String> fields) {}
     private static Tool tool(String name,String description,String... fields) {
         var all=new ArrayList<>(List.of("projectId")); all.addAll(List.of(fields));
         return new Tool("proposal."+name,description,List.copyOf(all));
     }
     private static final List<Tool> TOOLS=List.of(
+        new Tool("storyboard.trace","Trace actual pictures, source pins, exact adoption and planning impact in one authorized revision.",List.of("projectId","revisionId")),
+        new Tool("storyboard.list","Discover project boards, archive state and current version.",List.of("projectId")),
+        new Tool("storyboard.read","Read an exact script and ordered board snapshot.",List.of("projectId","boardId","expectedVersion")),
+        new Tool("storyboard.shot","Read the resolved intent, creative and camera identities, candidates and source dependencies.",List.of("projectId","boardId","expectedVersion","shotId")),
+        new Tool("storyboard.create","Create a planning draft before or after acquiring media.",List.of("projectId","boardDraft")),
+        new Tool("storyboard.revise","Save a successor to an exact expected board version.",List.of("projectId","boardId","expectedVersion","boardDraft")),
         tool("context","Discover permitted recipes with immutable versions and destination placements with source, stream and timeline pins."),
         tool("list","Find project proposals, their current version, status and title."),
         tool("history","Read all immutable versions, authors, origins and editable drafts.","proposalId"),
-        tool("create","Save a proposed recipe use or picture split. Does not edit the timeline.","draft"),
+        tool("create","Save a storyboard selection, recipe use or picture split. Does not edit the timeline.","draft"),
         tool("revise","Save a successor on the expected version. Retain your draft on conflict.","proposalId","expectedVersion","draft"),
         tool("preview","Review a complete version, candidate picture and actor-bound approval digest.","proposalId","expectedVersion"),
         tool("confirm","Explicitly approve the exact reviewed edit for the current principal. Requires project write.","proposalId","expectedVersion","digest"),
@@ -38,10 +48,35 @@ public class McpCreativeProposals {
         var split=object(Map.of("placement",binding,"timelineTime",text),"placement","timelineTime");
         var edit=object(Map.of("clipId",text,"field",Map.of("enum",List.of("POSITION_X_MICROS","MASK_FEATHER_KEY_MICROS")),
                 "keyTime",Map.of("type",List.of("string","null")),"value",Map.of("type","integer")),"clipId","field","value");
+        var uuid=Map.of("type","string","format","uuid");
+        var hash=Map.of("type","string","pattern","^[0-9a-f]{64}$");
+        var stringValue=Map.of("type","string");
+        var pos=object(Map.of("x",Map.of("type","integer"),"y",Map.of("type","integer"),"z",Map.of("type","integer")),"x","y","z");
+        var camera=object(Map.of("format",Map.of("const","camera-shot.v1"),"shotId",text,"startMm",pos,"endMm",pos,
+                "horizontalFovMillidegrees",Map.of("type","integer"),"duration",text),"format","shotId","startMm","endMm","horizontalFovMillidegrees","duration");
+        var source=object(Map.of("artifactId",text,"contentDigest",hash,"streamId",text),"artifactId","contentDigest","streamId");
+        var window=object(Map.of("start",text,"end",text),"start","end");
+        var constraint=object(Map.of("key",text,"priority",Map.of("enum",List.of("REQUIRED","PREFERRED")),"value",text),"key","priority","value");
+        var intent=object(Map.of("shotId",text,"subject",stringValue,"action",stringValue,"framing",stringValue,"motion",stringValue,"duration",nullable(text),
+                "references",array(source),"keywords",array(stringValue),"constraints",array(constraint),"camera",nullable(camera)),"shotId");
+        var panel=object(Map.of("id",uuid,"notes",stringValue,"reference",nullable(source),"localTime",nullable(text)),"id");
+        var environment=object(Map.of("id",uuid,"name",stringValue,"description",stringValue),"id");
+        var card=object(Map.of("id",uuid,"sceneId",nullable(uuid),"shotId",nullable(text),"notes",stringValue,"plannedDuration",nullable(text),"reference",nullable(source),"environmentId",nullable(uuid),"panels",array(panel)),"id");
+        var scene=object(Map.of("id",uuid,"title",stringValue,"text",stringValue),"id");
+        var observed=object(Map.of("revisionId",text,"revisionDigest",text,"clipId",text),"revisionId","revisionDigest","clipId");
+        var production=object(Map.of("deliveryRunId",nullable(text),"renditionPass",nullable(text),"cameraVersion",nullable(hash)));
+        var candidate=object(Map.of("id",uuid,"shotId",text,"intentVersion",hash,"source",source,"usable",window,"label",stringValue,"production",nullable(production),"observedPlacement",nullable(observed)),"id","shotId","intentVersion","source","usable");
+        var boardDraft=object(Map.of("title",stringValue,"script",stringValue,"scenes",array(scene),"shots",array(intent),"environments",array(environment),"cards",array(card),"candidates",array(candidate)));
+        var version=Map.of("type","integer","minimum",1);
+        var pin=object(Map.of("boardId",uuid,"version",version,"contentDigest",hash,"mode",Map.of("enum",List.of("CURRENT","PINNED_HISTORY"))),"boardId","version","contentDigest","mode");
+        var choice=object(Map.of("occurrenceId",uuid,"candidateId",uuid,"candidateVersion",hash,"trim",window,"audioStreamId",nullable(text),"replace",nullable(binding)),
+                "occurrenceId","candidateId","candidateVersion","trim");
+        var adoption=object(Map.of("board",pin,"trackId",text,"timelineStart",text,"audioTrackId",nullable(text),"selections",array(choice),"omitted",array(uuid)),
+                "board","trackId","timelineStart","selections","omitted");
         var draft=object(Map.of("title",text,"refId",Map.of("const","main"),"baseRevisionId",text,"baseContentHash",text,
-                "recipe",nullable(recipe),"split",nullable(split),"adjustments",array(edit)),"title","refId","baseRevisionId","baseContentHash");
-        var types=Map.of("projectId",text,"proposalId",Map.of("type","string","format","uuid"),"expectedVersion",Map.of("type","integer","minimum",1),
-                "draft",draft,"digest",Map.of("type","string","pattern","^[0-9a-f]{64}$"));
+                "recipe",nullable(recipe),"split",nullable(split),"adjustments",array(edit),"storyboard",nullable(adoption)),"title","refId","baseRevisionId","baseContentHash");
+        var types=Map.of("revisionId",text,"projectId",text,"proposalId",Map.of("type","string","format","uuid"),"expectedVersion",Map.of("type","integer","minimum",1),
+                "draft",draft,"boardDraft",boardDraft,"boardId",uuid,"shotId",text,"digest",Map.of("type","string","pattern","^[0-9a-f]{64}$"));
         return TOOLS.stream().map(t -> {
             var properties=new LinkedHashMap<String,Object>(); t.fields().forEach(f -> properties.put(f,types.get(f)));
             return Map.<String,Object>of("name",t.action(),"description",t.description(),"inputSchema",object(properties,t.fields().toArray(String[]::new)));
@@ -65,6 +100,13 @@ public class McpCreativeProposals {
         var digest=args.path("digest").asText();
         if (args.has("digest") && !digest.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Review digest required");
         return switch(name) {
+            case "storyboard.trace" -> uses.trace(tenant,project,args.path("revisionId").asText());
+            case "storyboard.list" -> Map.of("items",boards.list(tenant,project));
+            case "storyboard.read" -> boards.read(tenant,project,UUID.fromString(args.path("boardId").asText()),version.intValue());
+            case "storyboard.shot" -> boards.describe(tenant,project,UUID.fromString(args.path("boardId").asText()),version.intValue(),args.path("shotId").asText());
+            case "storyboard.create","storyboard.revise" -> boards.save(tenant,project,
+                    args.has("boardId")?UUID.fromString(args.path("boardId").asText()):null,version.asInt(),
+                    CreativeProposalDraft.decode(args.get("boardDraft").toString(),StoryboardDraft.class));
             case "proposal.context" -> proposals.discover(tenant,project);
             case "proposal.list" -> Map.of("items",proposals.list(tenant,project));
             case "proposal.history" -> Map.of("items",proposals.history(tenant,project,id));

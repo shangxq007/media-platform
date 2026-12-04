@@ -16,6 +16,7 @@ class SemanticWireContractTest {
 
     public static void main(String[] args) throws Exception {
         Path directory = Path.of(args[0]);
+        write(directory.resolve("resolved-shot-v1.schema.json"), ResolvedShotSchemaTest.schema());
         write(directory.resolve("timeline-batch-v2.schema.json"), TimelineBatchSchema.batch());
         write(directory.resolve("timeline-composition-aspect-v2.schema.json"), TimelineBatchSchema.step(OperationDefinition.V3.SET_COMPOSITION_ASPECT));
     }

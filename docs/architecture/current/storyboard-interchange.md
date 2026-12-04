@@ -60,3 +60,28 @@ N91 可给同一意图附加独立版本的轨迹、标定及时间映射，需�
 - **OpenCV** (44d43ef1f137) [calib.hpp](https://github.com/opencv/opencv/blob/44d43ef1f13720e987e328bec2886b4e1182c7ad/modules/calib/include/opencv2/calib.hpp), [out_camera_data.yml](https://github.com/opencv/opencv/blob/44d43ef1f13720e987e328bec2886b4e1182c7ad/samples/cpp/tutorial_code/calib3d/camera_calibration/out_camera_data.yml).
 
 - **COLMAP** (950bddb2a43a) [models.h](https://github.com/colmap/colmap/blob/950bddb2a43a62f0c20c2c6cf1f83fa1614950ab/src/colmap/sensor/models.h), [format.rst](https://github.com/colmap/colmap/blob/950bddb2a43a62f0c20c2c6cf1f83fa1614950ab/doc/format.rst).
+
+## N90 版本、依赖和采用
+
+| 关系 | 事实及所有者 | 查询、变更与边界 |
+|---|---|---|
+| script → scene → occurrence → panel | 同一项目的 storyboard_version 按版本和内容摘要保存完整快照。场景、空间、镜头、画格及候选均有单独逻辑 ID。 | 草稿可以无素材或未知时长。移动画格只改变规划。shot 的独立摘要覆盖 subject、action、framing、motion、duration、keywords、参考图、约束和可选 N74 描述；改脚本文字不重算其他镜头的身份。 |
+| candidate → intent / media / observed production | 候选固定创作版本、artifactId、内容、流及半开可用窗口。N89 的源事实支持媒体可行性。N74 既有 rendition 与选择的 N75 delivery 用精确输出 pin 验证，并作为采用时可重读的依赖保存。 | 同版本可有多候选，一个源可有多个用途。创作参考与已记录的生产输入分开。没有制作证明时，manifest 返回空工作流列表。后来发现一个相同内容的工作流不改变旧 manifest。 |
+| candidate → observed placement | 作者可把当前选中放置的修订 ID、内容哈希和 clip ID 记在候选上，服务端核对该放置实际的源、流和摘要。 | 后补关联只说明作者查看过哪个放置。trace 将其单列。旧工程和只有原件的分镜都可以编辑。 |
+| adoption → ordered operations → revision | N88 proposal version 固定 board ID、版本、摘要、CURRENT 或 PINNED_HISTORY、选择、遗漏和目标。N87 普通批次核对 HEAD、actor、输入、目标及操作版本，原提交回执记录新的修订。 | 空图片轨可进行多卡组装。替换命令保留正向单位速率剪辑的时长、效果与空间变换，要求独立音频。多个明确目标可一次确认。两种失败均由同一事务回滚。缺少源、覆盖不足、当前规划变化或归档时需重新查看。 |
+| revision → actual placement → adoption | 权威成员与范围来自所查修订的 canonical snapshot。沿 parent 或恢复源读取带 digest 的批次回执，核验对应 proposal 已采用的版本与实际结果修订。明确的 splitLineage 连接新分支。 | 查询按当前租户、项目和资产读取授权。trace 返回所有画面放置与当前规划比较，按 clip、intent、candidate 或 asset 过滤。无证据显示 NO_PROVEN_ADOPTION；手工换源后只保留历史采用事实。旧 split 缺乏足够证据时不按相同像素猜测。计划引用与回执留在规划、编辑域。 |
+| formal output → pinned revision | 通过 RenderJob、result、delivery 和提交请求中的 revisionId 追踪 Revision；再查 trace 与源依赖。 | 一个修订中含有该放置，仅证明提交输入。画面范围、遮挡、变换与裁切是否真的进入特定样本需解码测量。 |
+
+追溯接口读取单个已授权项目的指定 revision。在同一数据库读快照中查版本、放置和回执，未建立异步索引或项目间遍历。比较采用时与当前相关子项，分别列出原选择、源或窗口变化、可选新候选、叙事/空间关联、画格与排序变化。可用的新选择只提供复核机会。未重新测量媒体时报告 NOT_REMEASURED。父版本变化且相关子项一致时报告 OTHER_BOARD_CONTENT_CHANGED。单次查询、草稿保存、候选变化和预览不会发起时间线写入、渲染或制作。
+
+历史查询在保有读取权限时可访问归档版本。首次采用归档规划会失败。已确认后精确重试须满足现有授权和审批摘要，返回原回执。Undo 和 Redo 由时间线的恢复操作办理，规划版本计数保持独立。针对模型的建议只能作为新草案。跨域关系遵循已经采纳的 PROVENANCE_LINEAGE_V1、既有版本治理、artifact pin、N71/N73 回执、N74–76 镜头交付及 N87–89 的接口。[架构登记册](../governance/project-state/architecture-registry.yaml)
+
+机器可读的解析结果保留 occurrence 顺序、相关环境、候选依赖、约束的重要性与保真度，关联 boardDigest、独立 intentVersion、旧 cameraVersion 和 manifestDigest。无交付回执时不提供推断的制作来源。同一创作版本可在不同剧本上下文下得到不同的 manifest。N91–93 消费固定版本，新的轨迹、生产、渲染和生成分别需要单独的范围及授权。[解析镜头 JSON Schema](../../../contracts/http/media-api/resolved-shot-v1.schema.json)
+
+## 操作指南
+
+1. 在已授权项目中打开 **Script** 或 **Storyboard**。填写剧本，添加叙事场景、可选环境和镜头。为每次镜头使用创建 occurrence，在里面添加连续画格。镜头局部时间以秒为单位，例如 5/2。保存后按 v1、v2 等版本重开，检查时间累计、未知时长和源绑定。
+2. 上传获准的参考图、视频，或选择已有源、已登记相机镜头及现有放置。保存镜头后为该创作版本添加候选，明确选择可用窗口。用 Board preview 步进检查或按规划节奏预览。历史版本仍可读取，冲突保存保留本地草案，可显式重载或逐项合并。
+3. 选择目标画面轨、候选和起点，核对遗漏卡及独立音频。打开 shared proposal，在同一个项目下保存调整、Preview，再 Confirm。编辑器展示操作、基线与结果摘要。查询已采用放置可打开原镜头、回执和当前版本对照。后续仅勾选需要替换的放置，其他放置继续使用其原素材。
+4. 从空白时间线开始剪普通素材时，保留原 editing 工作流。需要补充规划时才新建板，在“Inspect existing placements and deliveries”中选用现有版本，之后可只替换目标放置。未知相机保持未知。
+5. 个人 Agent 从认证后的 MCP tools/list 开始，使用 storyboard.list/read/shot/create/revise/trace。proposal.context 提供目标的当前修订与源 pin，通过 proposal.create/revise/preview 保存供其他客户端复核的版本。具备权限的主体通过已有确认、结果、Undo 流程继续。HTTP 的 storyboards、creative-proposals 和 OpenAPI 提供相同记录。浏览器中的修改可由独立会话继续，批准绑定实际 actor。

@@ -203,10 +203,11 @@ class H7V2CanonicalOwnershipInvariantTest extends PostgresTestContainerSupport {
         var applied = Arrays.stream(flyway.info().applied())
                 .filter(info -> info.getVersion() != null)
                 .toList();
-        assertEquals(7, applied.size(), "canonical migration inventory");
+        assertEquals(8, applied.size(), "canonical migration inventory");
         assertEquals("V5__creative_recipe_library.sql", applied.get(4).getScript());
         assertEquals("V6__creative_proposals.sql", applied.get(5).getScript());
         assertEquals("V7__native_worker_administration.sql", applied.get(6).getScript());
+        assertEquals("V8__storyboard_versions.sql", applied.get(7).getScript());
         assertEquals("V4__versioned_revision_shot_labels.sql", applied.get(3).getScript());
         assertEquals("V3__revision_shot_labels.sql", applied.get(2).getScript());
         assertEquals("V2__domain_schemas.sql", applied.get(1).getScript());

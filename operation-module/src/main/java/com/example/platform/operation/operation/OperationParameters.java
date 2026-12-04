@@ -44,6 +44,7 @@ public sealed interface OperationParameters permits
         OperationParameters.SlideParameters,
         OperationParameters.SlipParameters,
         OperationParameters.ReplaceVoiceoverParameters,
+        OperationParameters.ReplacePictureSourceParameters,
         OperationParameters.ReplaceShotRenditionParameters,
         OperationParameters.RollCutParameters,
         OperationParameters.SplitParameters,
@@ -234,6 +235,22 @@ public sealed interface OperationParameters permits
                     || List.of(leftClipId, middleClipId, rightClipId).stream().anyMatch(id -> !id.value().matches("[A-Za-z0-9._:-]{1,64}"))) {
                 throw new IllegalArgumentException("Slide requires a track, three distinct clip identities and an exact offset");
             }
+        }
+    }
+
+    record PicturePin(String artifactId, String contentDigest, String mediaStreamId) {
+        public PicturePin {
+            if (artifactId==null || artifactId.isBlank() || artifactId.length()>256 || mediaStreamId==null
+                    || mediaStreamId.isBlank() || mediaStreamId.length()>256 || contentDigest==null
+                    || !contentDigest.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid picture pin");
+        }
+    }
+    @org.springframework.modulith.NamedInterface("invocation")
+    record ReplacePictureSourceParameters(PicturePin previous, PicturePin picture, MediaTime sourceStart) implements OperationParameters {
+        public ReplacePictureSourceParameters {
+            java.util.Objects.requireNonNull(previous);
+            java.util.Objects.requireNonNull(picture);
+            java.util.Objects.requireNonNull(sourceStart);
         }
     }
 

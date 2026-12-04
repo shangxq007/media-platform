@@ -28,6 +28,7 @@ const OperationsOverviewPage = lazy(() => import('../surfaces/FoundationPages.js
 const RenderPage = lazy(() => import('../pages/RenderJobDashboard.js').then(module => ({ default: module.RenderPage })))
 const OperationsProjectionPage = lazy(() => import('../surfaces/FoundationPages.js').then(module => ({ default: module.OperationsProjectionPage })))
 const ManagementFoundationPage = lazy(() => import('../surfaces/FoundationPages.js').then(module => ({ default: module.ManagementFoundationPage })))
+const StoryboardPage = lazy(() => import('../product/storyboard/StoryboardWorkspace.js').then(module => ({ default: module.StoryboardPage })))
 const HiddenCreativeFoundationPage = lazy(() => import('../surfaces/FoundationPages.js').then(module => ({ default: module.HiddenCreativeFoundationPage })))
 const ThumbnailPage = lazy(() => import('../product/thumbnail/ThumbnailWorkspace.js').then(module => ({ default: module.ThumbnailWorkspace })))
 
@@ -77,8 +78,8 @@ const foundationRoutes = [
   route('/w/$workspaceId/projects/$projectId/overview', lazyPage(ProjectOverviewPage)),
   route('/w/$workspaceId/projects/$projectId/edit', lazyPage(NlePage)),
   route('/w/$workspaceId/projects/$projectId/canvas', lazyPage(CanvasPage)),
-  route('/w/$workspaceId/projects/$projectId/storyboard', lazyPage(HiddenCreativeFoundationPage)),
-  route('/w/$workspaceId/projects/$projectId/script', lazyPage(HiddenCreativeFoundationPage)),
+  route('/w/$workspaceId/projects/$projectId/storyboard', lazyPage(StoryboardPage)),
+  route('/w/$workspaceId/projects/$projectId/script', lazyPage(StoryboardPage)),
   route('/w/$workspaceId/projects/$projectId/workflow', lazyPage(WorkflowPage)),
   route('/w/$workspaceId/projects/$projectId/recipe', lazyPage(HiddenCreativeFoundationPage)),
   route('/w/$workspaceId/projects/$projectId/agent', lazyPage(AgentPage)),

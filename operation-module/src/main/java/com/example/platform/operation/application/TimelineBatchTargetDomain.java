@@ -390,6 +390,24 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             throw new BatchException(BatchErrorCode.STEP_PLAN_FAILED, null,
                     failure.getMessage(), failure);
         }
+        if (instance.parameters() instanceof OperationParameters.ReplacePictureSourceParameters edit) {
+            var id = explicitClip(operation);
+            var doc = plan.candidateTimeline();
+            var clip = doc.getTracks().stream().flatMap(t -> t.clips().stream()).filter(c -> c.getClipId().equals(id)).findFirst().orElseThrow();
+            var pin = edit.picture();
+            var artifact = new com.example.platform.shared.identity.ArtifactId(pin.artifactId());
+            var digest = com.example.platform.shared.digest.ContentDigest.sha256(pin.contentDigest());
+            var facts = sourceFacts.findForVideoPlayback(batch.target().tenantId(),projectId,artifact,digest)
+                    .orElseThrow(() -> new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED,null,"Pinned source unavailable"));
+            var picture = facts.streams().stream().filter(s -> s.streamId().equals(pin.mediaStreamId()) && !s.stillImage()).findFirst()
+                    .orElseThrow(() -> new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED,null,"Choose timed footage"));
+            if ((clip.getTransform().pivot()!=null || com.example.platform.timeline.semantics.effect.PictureAnimation.forClip(doc.getAutomations(),clip).isPresent())
+                    && !picture.editableDisplayGeometry()) throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED,null,"Replacement lacks verified display geometry");
+            var range = PictureSourceRequirement.resolve(doc,clip).required();
+            facts.videoIssue(picture.streamId(),range.start(),range.end(),false).ifPresent(issue -> {
+                throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED,null,issue.message());
+            });
+        }
         validateReviewedSplit(batch, operation, currentCandidate, plan);
         if (namedCue != null) {
             var edited = findSubtitle(plan.candidateTimeline(), namedCue.id().value());
@@ -802,6 +820,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 || operations.getFirst().parameters() instanceof OperationParameters.PictureLayerParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.PictureChannelsParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.ScaleParameters
+                || operations.getFirst().parameters() instanceof OperationParameters.ReplacePictureSourceParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.ReplaceShotRenditionParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.ReplaceVoiceoverParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.SlipParameters

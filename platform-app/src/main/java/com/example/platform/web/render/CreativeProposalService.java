@@ -44,6 +44,7 @@ public class CreativeProposalService {
                          CreativeProposalDraft.Resolved effective,BatchPreview preview) {}
     private record Plan(String grantBasis,OperationBatchRequest batch,List<TimelineOperationStep> defaults,CreativeProposalDraft.Resolved effective) {}
 
+    private final StoryboardLibrary boards;
     private final DSLContext db;
     private final ObjectMapper json;
     private final TimelineProjectAuthorizationService auth;
@@ -53,7 +54,8 @@ public class CreativeProposalService {
     private final BatchInvocationPort batches;
 
     public CreativeProposalService(DSLContext db,ObjectMapper json,TimelineProjectAuthorizationService auth,CreativeRecipeLibrary recipes,
-            TimelineRevisionQueries revisions,TimelineBatchCommandMapper mapper,BatchInvocationPort batches) {
+            TimelineRevisionQueries revisions,TimelineBatchCommandMapper mapper,BatchInvocationPort batches,StoryboardLibrary boards) {
+        this.boards=boards;
         this.db=db; this.json=json; this.auth=auth; this.recipes=recipes; this.revisions=revisions; this.mapper=mapper; this.batches=batches;
     }
 
@@ -165,6 +167,14 @@ public class CreativeProposalService {
         return receipt;
     }
 
+    Optional<Version> acceptedAt(String tenant,String project,UUID id,int number,String revision) {
+        auth.requireRead(tenant,project);
+        var p=CREATIVE_PROPOSAL;
+        var receipt=db.select(p.RECEIPT).from(p).where(key(tenant,project,id).and(p.ACCEPTED_VERSION.eq(number))).fetchOne(p.RECEIPT);
+        if (receipt==null || !revision.equals(decode(receipt,BatchCommitResult.class).newRevisionId())) return Optional.empty();
+        return Optional.of(load(tenant,project,id,number));
+    }
+
     public Outcome close(String tenant,String project,UUID id,int expected) {
         auth.requireWrite(tenant,project);
         var row=lineage(tenant,project,id,true);
@@ -210,6 +220,12 @@ public class CreativeProposalService {
             defaults=prepared.expansion().operations();
             guard=prepared.batch().recipeAdoption();
             grantBasis=prepared.grantBasis();
+        } else if (draft.storyboard()!=null) {
+            var adoption=draft.storyboard();
+            var board=boards.forAdoption(tenant,project,adoption.board(),completed);
+            var timeline=recipes.document(tenant,project,draft.baseRevisionId(),draft.baseContentHash());
+            defaults=adoption.resolve(tenant,project,boards,board.draft(),timeline,version.proposalId()).steps();
+            grantBasis=board.contentDigest();
         } else {
             var split=draft.split();
             var binding=split.placement();

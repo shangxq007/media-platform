@@ -1,0 +1,349 @@
+{
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "$id" : "urn:media-platform:resolved-shot:v1",
+  "$ref" : "#/$defs/StoryboardResolvedShot",
+  "$defs" : {
+    "Intent" : {
+      "type" : "object",
+      "properties" : {
+        "format" : {
+          "type" : "string"
+        },
+        "shotId" : {
+          "type" : "string"
+        },
+        "startMm" : {
+          "$ref" : "#/$defs/Position"
+        },
+        "endMm" : {
+          "$ref" : "#/$defs/Position"
+        },
+        "horizontalFovMillidegrees" : {
+          "type" : "integer",
+          "format" : "int32"
+        },
+        "duration" : {
+          "type" : "string"
+        }
+      }
+    },
+    "ObservedPlacement" : {
+      "type" : "object",
+      "properties" : {
+        "revisionId" : {
+          "type" : "string"
+        },
+        "revisionDigest" : {
+          "type" : "string"
+        },
+        "clipId" : {
+          "type" : "string"
+        }
+      }
+    },
+    "Position" : {
+      "type" : "object",
+      "properties" : {
+        "x" : {
+          "type" : "integer",
+          "format" : "int32"
+        },
+        "y" : {
+          "type" : "integer",
+          "format" : "int32"
+        },
+        "z" : {
+          "type" : "integer",
+          "format" : "int32"
+        }
+      },
+      "required" : [ "x", "y", "z" ]
+    },
+    "StoryboardCandidateEvidence" : {
+      "type" : "object",
+      "properties" : {
+        "id" : {
+          "type" : "string",
+          "format" : "uuid"
+        },
+        "version" : {
+          "type" : "string"
+        },
+        "source" : {
+          "$ref" : "#/$defs/StoryboardSource"
+        },
+        "usable" : {
+          "$ref" : "#/$defs/StoryboardWindow"
+        },
+        "renditionPass" : {
+          "type" : "string"
+        },
+        "cameraVersion" : {
+          "type" : "string"
+        },
+        "workflowRuns" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "observedPlacement" : {
+          "$ref" : "#/$defs/ObservedPlacement"
+        }
+      }
+    },
+    "StoryboardCard" : {
+      "type" : "object",
+      "properties" : {
+        "id" : {
+          "type" : "string",
+          "format" : "uuid"
+        },
+        "sceneId" : {
+          "type" : "string",
+          "format" : "uuid"
+        },
+        "shotId" : {
+          "type" : "string"
+        },
+        "notes" : {
+          "type" : "string"
+        },
+        "plannedDuration" : {
+          "type" : "string"
+        },
+        "reference" : {
+          "$ref" : "#/$defs/StoryboardSource"
+        },
+        "environmentId" : {
+          "type" : "string",
+          "format" : "uuid"
+        },
+        "panels" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/StoryboardPanel"
+          }
+        }
+      }
+    },
+    "StoryboardConstraint" : {
+      "type" : "object",
+      "properties" : {
+        "key" : {
+          "type" : "string"
+        },
+        "priority" : {
+          "type" : "string",
+          "enum" : [ "REQUIRED", "PREFERRED" ]
+        },
+        "value" : {
+          "type" : "string"
+        }
+      }
+    },
+    "StoryboardEnvironment" : {
+      "type" : "object",
+      "properties" : {
+        "id" : {
+          "type" : "string",
+          "format" : "uuid"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "description" : {
+          "type" : "string"
+        }
+      }
+    },
+    "StoryboardIntent" : {
+      "type" : "object",
+      "properties" : {
+        "shotId" : {
+          "type" : "string"
+        },
+        "subject" : {
+          "type" : "string"
+        },
+        "action" : {
+          "type" : "string"
+        },
+        "framing" : {
+          "type" : "string"
+        },
+        "motion" : {
+          "type" : "string"
+        },
+        "duration" : {
+          "type" : "string"
+        },
+        "keywords" : {
+          "type" : "array",
+          "items" : {
+            "type" : "string"
+          }
+        },
+        "references" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/StoryboardSource"
+          }
+        },
+        "constraints" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/StoryboardConstraint"
+          }
+        },
+        "camera" : {
+          "$ref" : "#/$defs/Intent"
+        }
+      }
+    },
+    "StoryboardPanel" : {
+      "type" : "object",
+      "properties" : {
+        "id" : {
+          "type" : "string",
+          "format" : "uuid"
+        },
+        "notes" : {
+          "type" : "string"
+        },
+        "reference" : {
+          "$ref" : "#/$defs/StoryboardSource"
+        },
+        "localTime" : {
+          "type" : "string"
+        }
+      }
+    },
+    "StoryboardRequirement" : {
+      "type" : "object",
+      "properties" : {
+        "key" : {
+          "type" : "string"
+        },
+        "value" : {
+          "type" : "string"
+        },
+        "priority" : {
+          "type" : "string",
+          "enum" : [ "REQUIRED", "PREFERRED" ]
+        },
+        "fidelity" : {
+          "type" : "string",
+          "enum" : [ "EXACT", "APPROXIMATE", "UNSUPPORTED", "UNKNOWN" ]
+        }
+      }
+    },
+    "StoryboardResolvedShot" : {
+      "type" : "object",
+      "properties" : {
+        "format" : {
+          "type" : "string",
+          "enum" : [ "resolved-shot.v1" ]
+        },
+        "boardId" : {
+          "type" : "string",
+          "format" : "uuid"
+        },
+        "boardVersion" : {
+          "type" : "integer",
+          "format" : "int32"
+        },
+        "boardDigest" : {
+          "type" : "string"
+        },
+        "shotId" : {
+          "type" : "string"
+        },
+        "intentVersion" : {
+          "type" : "string"
+        },
+        "cameraVersion" : {
+          "type" : "string"
+        },
+        "intent" : {
+          "$ref" : "#/$defs/StoryboardIntent"
+        },
+        "requirements" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/StoryboardRequirement"
+          }
+        },
+        "candidates" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/StoryboardCandidateEvidence"
+          }
+        },
+        "occurrences" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/StoryboardCard"
+          }
+        },
+        "environments" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/StoryboardEnvironment"
+          }
+        },
+        "narrativeScenes" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/StoryboardScene"
+          }
+        },
+        "manifestDigest" : {
+          "type" : "string",
+          "readOnly" : true
+        }
+      },
+      "required" : [ "boardDigest", "boardId", "boardVersion", "candidates", "environments", "format", "intent", "intentVersion", "manifestDigest", "narrativeScenes", "occurrences", "requirements", "shotId" ]
+    },
+    "StoryboardScene" : {
+      "type" : "object",
+      "properties" : {
+        "id" : {
+          "type" : "string",
+          "format" : "uuid"
+        },
+        "title" : {
+          "type" : "string"
+        },
+        "text" : {
+          "type" : "string"
+        }
+      }
+    },
+    "StoryboardSource" : {
+      "type" : "object",
+      "properties" : {
+        "artifactId" : {
+          "type" : "string"
+        },
+        "contentDigest" : {
+          "type" : "string"
+        },
+        "streamId" : {
+          "type" : "string"
+        }
+      }
+    },
+    "StoryboardWindow" : {
+      "type" : "object",
+      "properties" : {
+        "start" : {
+          "type" : "string"
+        },
+        "end" : {
+          "type" : "string"
+        }
+      }
+    }
+  }
+}

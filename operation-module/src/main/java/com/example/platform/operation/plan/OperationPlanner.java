@@ -92,6 +92,7 @@ public final class OperationPlanner {
         TimelineDocument candidate = switch (instance.definitionId().value()) {
             case "timeline.track.add" -> planAddTrack(instance, base, changes);
             case "timeline.clip.slide" -> planSlide(instance, base, changes);
+            case "timeline.clip.picture-source.replace" -> planPictureSource(instance, base, changes);
             case "timeline.clip.shot-rendition.replace" -> planShotReplacement(instance, base, changes);
             case "timeline.clip.voiceover.replace" -> planVoiceoverReplacement(instance, base, changes);
             case "timeline.clip.slip" -> planSlip(instance, base, changes);
@@ -1019,6 +1020,27 @@ public final class OperationPlanner {
                     "Slide requires exactly one matching touching " + (left ? "left" : "right") + " neighbor on this track");
         }
         return neighbors.getFirst();
+    }
+
+    private TimelineDocument planPictureSource(OperationInstance instance, TimelineDocument base, List<PlannedChange> changes) {
+        var id = scopeOf(instance).getFirst();
+        var clip = clipOf(base,id);
+        var p = (OperationParameters.ReplacePictureSourceParameters) instance.parameters();
+        var previous = p.previous();
+        if (base.getTracks().stream().noneMatch(t -> t.type()==com.example.platform.timeline.canonical.TrackType.VIDEO && t.clips().contains(clip))
+                || !"MEDIA_STREAM".equals(clip.getSourceKind()) || !previous.artifactId().equals(clip.getArtifactId())
+                || !previous.contentDigest().equals(clip.getContentDigest()) || !previous.mediaStreamId().equals(clip.getMediaStreamId()))
+            throw new PlanException(PlanErrorCode.INVALID_PLAN,"Select the reviewed picture placement and source");
+        if (base.getAudioMix().routes().stream().anyMatch(r -> r.input().clipId().equals(id.value())))
+            throw new PlanException(PlanErrorCode.INVALID_PLAN,"Picture replacement requires independently routed sound");
+        requireForwardUnitMedia(clip,"Replace picture source");
+        if (previous.equals(p.picture()) && p.sourceStart().equals(clip.getTrimStart())) return base;
+        var end = p.sourceStart().add(clip.getTrimEnd().subtract(clip.getTrimStart()));
+        var pin = p.picture();
+        var updated = new TimelineClip(id.value(),pin.artifactId(),pin.mediaStreamId(),pin.artifactId(),pin.contentDigest(),
+                clip.getStartTime(),clip.getEndTime(),p.sourceStart(),end,clip.getSourceKind(),clip.getTemporalMapping(),clip.getEffects(),clip.getTransform());
+        changes.add(new PlannedChange.ClipReplaced(id,updated));
+        return replaceClip(base,id,updated);
     }
 
     private TimelineDocument planShotReplacement(OperationInstance instance, TimelineDocument base, List<PlannedChange> changes) {
