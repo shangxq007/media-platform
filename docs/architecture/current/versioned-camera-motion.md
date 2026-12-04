@@ -70,3 +70,9 @@ OD-032 classification is **New comparison** for versioned curves and the executa
 ## N92 and later consumers
 
 N92 can pin a scene and dependency closure alongside the camera manifest, register the scene frame and units, then project the same depth controls at the same times. The resulting shaded rendition goes through the same candidate and single-placement confirm flow. N93 can consume a motion manifest plus text while reporting each camera requirement as exact, approximate, unsupported or unknown. A later splat renderer additionally needs reconstruction scale, view coverage and occlusion validity. A missing scene binding, calibration or unsupported lens effect must stay visible in the resulting fidelity report. The current review covers procedural perspective previsualization.
+
+## Editing and save recovery
+
+The camera panel keeps separate drafts for the reusable setup and shot motion. Save or discard each independently. Revising a setup leaves the motion on its original setup revision. The sampled pose and through-camera view use that pinned setup. Set a typed key at its shot-local time or discard the input before moving the playhead. An outstanding asset or binding read locks both editors. Cancel the read to keep editing the previous selection. Save or discard outstanding work before switching shots, boards, revisions or closing the panel.
+
+A successful save returns the authoritative asset ID, version and digest immediately. If the library list then fails to refresh, **Retry camera list** repeats the read and keeps any subsequent edits. A competing revision retains the losing local draft. A lost save response leaves the outcome unknown. Inspect the saved revisions before resuming editing. Title matches alone cannot establish which request created an asset.

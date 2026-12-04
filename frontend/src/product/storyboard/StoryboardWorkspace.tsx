@@ -34,6 +34,7 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
   const [target,setTarget]=useState<import('../../api/storyboards').BoardUse>()
   const [origin,showOrigin]=useState<{old:ResolvedShot;current?:ResolvedShot;placement?:PlacementOrigin}>()
   const selecting=useRef(false);const comparison=useRef(0);const epoch=useRef(0);const router=useRouter()
+  const [cameraProtected,protectCamera]=useState(false)
   const dirty=JSON.stringify(draft)!==JSON.stringify(base?.draft??empty)
   const current=rows.find(r=>r.boardId===base?.boardId)
   const historical=!!base&&!!current&&current.currentVersion!==base.version
@@ -83,9 +84,9 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
     return ()=>{epoch.current++;controller.abort()}
   },[boards,project,tenant])
   useEffect(()=>{
-    if(!dirty)return
+    if(!dirty&&!cameraProtected)return
     return router.history.block({enableBeforeUnload:true,blockerFn:()=>{say('Save or discard local changes before leaving.');return true}})
-  },[dirty,router])
+  },[dirty,cameraProtected,router])
   async function perform(action:(visit:number)=>Promise<unknown>){
     if(busy)return
     clearComparison();const visit=++epoch.current;working(true);say('')
@@ -120,14 +121,14 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
     }
   }
   return <main className="storyboard-workspace"><header><h1>Script &amp; storyboard</h1>
-    <label>Project boards <select disabled={busy||dirty} value={base?.boardId??''} onChange={e=>{const r=rows.find(v=>v.boardId===e.target.value);if(r)void perform(v=>read(r.boardId,r.currentVersion,v))}}>
+    <label>Project boards <select disabled={busy||dirty||cameraProtected} value={base?.boardId??''} onChange={e=>{const r=rows.find(v=>v.boardId===e.target.value);if(r)void perform(v=>read(r.boardId,r.currentVersion,v))}}>
       <option value="">New board</option>{rows.map(r=><option key={r.boardId} value={r.boardId}>{r.title||'Untitled'} · v{r.currentVersion}{r.archived?' · archived':''}</option>)}</select></label>
-    <button disabled={dirty||busy} onClick={()=>{adopt();say('')}}>New board</button>
-    {base&&current&&<label>Saved version <select value={base.version} disabled={busy||dirty} onChange={e=>void perform(v=>read(base.boardId,Number(e.target.value),v))}>
+    <button disabled={dirty||busy||cameraProtected} onClick={()=>{adopt();say('')}}>New board</button>
+    {base&&current&&<label>Saved version <select value={base.version} disabled={busy||dirty||cameraProtected} onChange={e=>void perform(v=>read(base.boardId,Number(e.target.value),v))}>
       {Array.from({length:current.currentVersion},(_,i)=>current.currentVersion-i).map(n=><option value={n} key={n}>v{n}</option>)}</select></label>}
-    <button disabled={busy||historical||current?.archived||!!winner||!!base&&!dirty} onClick={()=>void perform(save)}>Save board</button>
-    {dirty&&<button disabled={busy} onClick={()=>{setDraft(base?.draft??empty);setWinner(undefined);say('Local changes discarded')}}>Discard local changes</button>}
-    {base&&!current?.archived&&!historical&&<details><summary>Archive board</summary><button disabled={busy||dirty} onClick={()=>void perform(async()=>{
+    <button disabled={busy||cameraProtected||historical||current?.archived||!!winner||!!base&&!dirty} onClick={()=>void perform(save)}>Save board</button>
+    {dirty&&<button disabled={busy||cameraProtected} onClick={()=>{setDraft(base?.draft??empty);setWinner(undefined);say('Local changes discarded')}}>Discard local changes</button>}
+    {base&&!current?.archived&&!historical&&<details><summary>Archive board</summary><button disabled={busy||dirty||cameraProtected} onClick={()=>void perform(async()=>{
       await boards.archive(base);setRows(await boards.list());say('Archived. Earlier versions remain readable.')})}>Confirm archive</button></details>}
     </header>
     {notice&&<p role="status">{notice}</p>}
@@ -141,12 +142,13 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
         void perform(async()=>{const r=await assetGateway.uploadSource(tenant,projectId(project),file,crypto.randomUUID());if(!r.ok)throw Error(r.message)
           setAssets(a=>[...a.filter(v=>v.artifactId!==r.value.artifactId),r.value]);sayMedia('Uploaded '+r.value.name)})}}/></label>
       {mediaNotice&&<p role="status">{mediaNotice}</p>}
-      <BoardAuthoring draft={draft} set={setDraft} assets={assets} resolved={shots} tenant={tenant} project={project}/>
+      <BoardAuthoring key={base?.boardId} cameraProtected={cameraProtected} protectCamera={protectCamera} draft={draft} set={setDraft} assets={assets} resolved={shots} tenant={tenant} project={project}/>
     </fieldset>
     <BoardPreview draft={draft} tenant={tenant} project={project}/>
     {base&&!dirty&&!busy&&!current?.archived&&<AssemblyPanel key={base.boardId+'/'+base.version} board={base} fromImpact={target} historical={historical} shots={shots} assets={assets} tenant={tenant} project={project} editURL={editURL}
       onOrigin={p=>void comparePlacement(p)}/>}
     <UseInspector tenant={tenant} project={project} onChange={cancelSelection} onSelect={({adoption:u,impact:i})=>{
+      if(cameraProtected){say('Save or discard camera edits before switching boards.');return}
       if(dirty){say('Save or discard local changes before reviewing another placement.');return}
       if(busy&&!selecting.current)return
       cancelSelection()

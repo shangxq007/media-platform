@@ -24,8 +24,8 @@ function Reference({value,options,change}:{value?:Source|null;options:MediaOptio
   return <label>Reference image <select value={value?options.findIndex(o=>o.pin.artifactId===value.artifactId&&o.pin.streamId===value.streamId):-1} onChange={e=>change(options[Number(e.target.value)]?.pin)}>
     <option value={-1}>No image</option>{options.map((o,i)=><option key={i} value={i}>{o.name}</option>)}</select></label>
 }
-export function BoardAuthoring({draft,set,assets,resolved,tenant,project}:{draft:BoardDraft;set:(d:BoardDraft)=>void;assets:readonly AssetSourcePin[];
-  resolved:ResolvedShot[];tenant:string;project:string}) {
+export function BoardAuthoring({draft,set,assets,resolved,tenant,project,cameraProtected,protectCamera}:{draft:BoardDraft;set:(d:BoardDraft)=>void;assets:readonly AssetSourcePin[];
+  cameraProtected:boolean;protectCamera:(locked:boolean)=>void;resolved:ResolvedShot[];tenant:string;project:string}) {
   const [cameraOpen,openCamera]=useState(false)
   const [shotId,focus]=useState(''); const [source,choose]=useState('');const [inPoint,setIn]=useState('');const [outPoint,setOut]=useState('')
   const [observed,setObserved]=useState<Trace>();const [clip,chooseClip]=useState('');const [run,chooseRun]=useState('')
@@ -64,8 +64,8 @@ export function BoardAuthoring({draft,set,assets,resolved,tenant,project}:{draft
       <label>Spatial description <textarea value={env.description} onChange={e=>set({...draft,environments:draft.environments.map(v=>v===env?{...v,description:e.target.value}:v)})}/></label>
       <button onClick={()=>set({...draft,environments:draft.environments.filter(v=>v!==env),cards:draft.cards.map(c=>c.environmentId===env.id?{...c,environmentId:null}:c)})}>Remove environment</button></fieldset>)}
       <button onClick={()=>set({...draft,environments:[...draft.environments,{id:uid(),name:'',description:''}]})}>Add environment</button></details></section>
-    <section aria-label="Shot intent"><h2>Shot intent</h2><select aria-label="Select shot" value={shot?.shotId??''} onChange={e=>focus(e.target.value)}>
-      {draft.shots.map(s=><option key={s.shotId} value={s.shotId}>{s.subject||s.shotId}</option>)}</select> <button onClick={()=>newShot()}>New shot intent</button>
+    <section aria-label="Shot intent"><h2>Shot intent</h2><select disabled={cameraProtected} aria-label="Select shot" value={shot?.shotId??''} onChange={e=>focus(e.target.value)}>
+      {draft.shots.map(s=><option key={s.shotId} value={s.shotId}>{s.subject||s.shotId}</option>)}</select> <button disabled={cameraProtected} onClick={()=>newShot()}>New shot intent</button>
     {shot&&<fieldset><legend>{shot.subject||'Untitled shot'}</legend>
       {(['subject','action','framing','motion'] as const).map(key=><label key={key}>{key} <textarea value={shot[key]} onChange={e=>updateShot({[key]:e.target.value})}/></label>)}
       <label>Intent duration (s) <input value={shot.duration??''} onChange={e=>updateShot({duration:e.target.value||null})}/></label>
@@ -77,7 +77,7 @@ export function BoardAuthoring({draft,set,assets,resolved,tenant,project}:{draft
       <button onClick={()=>updateShot({constraints:[...shot.constraints,{key:'',priority:'PREFERRED',value:''}]})}>Add constraint</button>
       {shot.references.map((r,i)=><div key={i}>{images.find(o=>o.pin.artifactId===r.artifactId)?.name??r.artifactId} <button onClick={()=>updateShot({references:shot.references.filter((_,j)=>j!==i)})}>Remove shot reference</button></div>)}
       <Reference options={images} change={s=>{if(s)updateShot({references:[...shot.references,s]})}}/>
-      <button onClick={()=>set({...draft,shots:draft.shots.filter(s=>s!==shot),candidates:draft.candidates.filter(c=>c.shotId!==shot.shotId),cards:draft.cards.map(c=>c.shotId===shot.shotId?{...c,shotId:null}:c)})}>Remove shot from draft</button></fieldset>}
+      <button disabled={cameraProtected} onClick={()=>set({...draft,shots:draft.shots.filter(s=>s!==shot),candidates:draft.candidates.filter(c=>c.shotId!==shot.shotId),cards:draft.cards.map(c=>c.shotId===shot.shotId?{...c,shotId:null}:c)})}>Remove shot from draft</button></fieldset>}
     <h3>Candidate footage</h3><label>Authorized source <select value={source} onChange={e=>{chooseClip('');chooseRun('');choose(e.target.value);const o=pictures.find(v=>v.pin.artifactId+'/'+v.pin.streamId===e.target.value);setIn(o?.start??'');setOut(o?.end??'')}}>
       <option value="">Choose an existing source</option>{pictures.map(o=><option key={o.pin.artifactId+'/'+o.pin.streamId} value={o.pin.artifactId+'/'+o.pin.streamId}>{o.name}</option>)}</select></label>
     <button onClick={()=>{const api=storyboardLibrary(tenant,project);void api.deliveries().then(setRuns).catch(e=>say(e.message))
@@ -89,13 +89,13 @@ export function BoardAuthoring({draft,set,assets,resolved,tenant,project}:{draft
       <option value="">Unspecified</option>{runs.filter(r=>r.proposed?.artifactId===media.pin.artifactId&&r.proposed?.contentDigest===media.pin.contentDigest&&r.proposed?.streamId===media.pin.streamId)
       .map(r=><option key={r.runId}>{r.runId}</option>)}</select></label>}
     {notice&&<p role="status">{notice}</p>}
-    {media?.asset.shotRendition?.intent&&<button onClick={()=>newShot(media.asset.shotRendition!.intent)}>Use existing camera shot</button>}
+    {media?.asset.shotRendition?.intent&&<button disabled={cameraProtected} onClick={()=>newShot(media.asset.shotRendition!.intent)}>Use existing camera shot</button>}
     <label>Usable start <input value={inPoint} onChange={e=>setIn(e.target.value)}/></label><label>Exclusive end <input value={outPoint} onChange={e=>setOut(e.target.value)}/></label>
     <button disabled={!pinValid||!media||!inPoint||!outPoint} onClick={()=>{if(pinned&&media&&shot)set({...draft,candidates:[...draft.candidates,{id:uid(),label:media.asset.name,source:media.pin,...(clip&&observed?{observedPlacement:{revisionId:observed.revisionId,revisionDigest:observed.revisionDigest,clipId:clip}}:{}),...(run?{production:{deliveryRunId:run}}:{}),usable:{start:inPoint,end:outPoint},shotId:shot.shotId,intentVersion:pinned.intentVersion}]})}}>Attach to saved intent</button>
     {shot&&!pinValid&&<p>Save this shot version before attaching footage.</p>}
     <ul>{draft.candidates.filter(c=>c.shotId===shot?.shotId).map(c=><li key={c.id}>{c.label} [{c.usable.start}, {c.usable.end}) · {c.intentVersion===pinned?.intentVersion?'current intent':'earlier intent'} <button onClick={()=>set({...draft,candidates:draft.candidates.filter(v=>v!==c)})}>Remove candidate</button></li>)}</ul></section>
-    {shot&&<><button onClick={()=>openCamera(!cameraOpen)} aria-expanded={cameraOpen}>Camera and lens editor</button>
-      {cameraOpen&&<CameraWorkbench key={shot.shotId} tenant={tenant} project={project} shotId={shot.shotId} duration={shot.duration} binding={shot.motionVersion}
+    {shot&&<><button disabled={cameraProtected} onClick={()=>openCamera(!cameraOpen)} aria-expanded={cameraOpen}>Camera and lens editor</button>
+      {cameraOpen&&<CameraWorkbench protect={protectCamera} key={JSON.stringify([shot.shotId,shot.motionVersion])} tenant={tenant} project={project} shotId={shot.shotId} duration={shot.duration} binding={shot.motionVersion}
         bind={(pin,duration)=>set({...draft,shots:draft.shots.map(s=>s===shot?{...s,camera:undefined,motionVersion:pin,duration}:s)})}
         attach={pinned&&shot.motionVersion&&JSON.stringify(shot)===JSON.stringify(pinned.intent)?(delivery,duration)=>set({...draft,candidates:[...draft.candidates,{
           id:uid(),shotId:shot.shotId,intentVersion:pinned.intentVersion,source:delivery.source,label:'Camera preview',usable:{start:'0',end:duration},
