@@ -75,6 +75,8 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                     }
                     if (raw == null) continue;
                 }
+                if (stream.kind()==StreamKind.AUDIO && frames!=null)
+                    DecodedAudioClock.attach(workspace,source,raw,frames);
                 var span = playbackInterval(raw, origin);
                 if (span==null && origin!=null && frames!=null) {
                     // Containers such as WebM may omit the stream-duration field. Use decoded samples only.
@@ -137,7 +139,8 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                     || !units.canConvertToLong() || units.longValue() < 1 || samples.size() == 65536) {
                 samples.clear(); break;
             }
-            samples.add(new com.example.platform.artifact.contract.SourceStreamEvidence.Sample(pts.longValue(),units.longValue()));
+            samples.add(new com.example.platform.artifact.contract.SourceStreamEvidence.Sample(pts.longValue(),units.longValue(),
+                    audio && frame.path("sample_pts").isIntegralNumber() ? frame.get("sample_pts").longValue() : null));
         }
         Integer angle = audio ? null : SourceDisplayAspect.quarterTurn(stream).orElse(null);
         Integer width = null, height = null;

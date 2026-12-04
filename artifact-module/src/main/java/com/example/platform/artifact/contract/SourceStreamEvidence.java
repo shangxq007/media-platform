@@ -10,7 +10,10 @@ public record SourceStreamEvidence(
         Integer displayHeight, String colorRange, String matrix, String primaries, String transfer,
         String channelLayout, List<Sample> samples, SourceColorSignal containerColor, SourceColorSignal elementaryColor) {
     public record Sample(@com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) long pts,
-                         @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) long units) {
+                         @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) long units,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) Long samplePts) {
+        public Sample(long pts,long units) { this(pts,units,null); }
         public Sample {
             if (units < 1) throw new IllegalArgumentException("Positive decoded duration required");
         }

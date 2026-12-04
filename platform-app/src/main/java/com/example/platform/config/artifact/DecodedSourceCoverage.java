@@ -15,6 +15,7 @@ final class DecodedSourceCoverage {
 
     static DecodedCoverage read(JsonNode frames, JsonNode stream, Fraction origin, PlaybackInterval bounds) {
         if (origin == null || bounds == null || !SourcePlaybackClock.timedMedia(stream) || !frames.isArray()) return null;
+        if (stream.path("unverifiedSampleClock").asBoolean(false)) return null;
         int index = stream.path("index").asInt(-1);
         if (index < 0) return null;
         boolean audio = "audio".equals(stream.path("codec_type").asText());
@@ -28,7 +29,9 @@ final class DecodedSourceCoverage {
                 if (frame.path("stream_index").asInt(-1) != index) continue;
                 JsonNode pts = frame.path("pts");
                 if (!pts.isIntegralNumber() || !pts.canConvertToLong()) return null;
-                Fraction start = tick.multiply(Fraction.of(pts.longValue(), 1)).subtract(origin);
+                Fraction start = (audio && frame.path("sample_pts").isIntegralNumber()
+                        ? Fraction.of(frame.get("sample_pts").longValue(),rate)
+                        : tick.multiply(Fraction.of(pts.longValue(), 1))).subtract(origin);
                 // A decoder may emit priming/tail padding. The declared presentation hull
                 // is only a clipping fence. It cannot add samples or bridge a hole.
                 if (start.compareTo(upper) >= 0) continue;
