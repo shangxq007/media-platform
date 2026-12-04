@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FormalRenderAPI } from '../../api/formal-render'
 import { proposalLibrary, type ProposalVersion } from '../../api/creative-proposals'
-import { storyboardLibrary, type BoardVersion, type BoardAdoption, type BoardUse, type ResolvedShot } from '../../api/storyboards'
+import { storyboardLibrary, type BoardVersion, type BoardAdoption, type PlacementOrigin, type BoardUse, type ResolvedShot } from '../../api/storyboards'
 import { projectSnapshotJson, type TimelineProjection } from '../timeline/timeline-projection'
 import { formatRational, parseRational, add } from '../timeline/trim'
 import type { AssetSourcePin } from '../timeline/gateways'
 export function message(e:unknown) { const v=e as {response?:{data?:{detail?:string;message?:string}};message?:string};return v.response?.data?.detail||v.response?.data?.message||v.message||'Request failed' }
 type Selection={candidate:string;start:string;audio:string}
 export function AssemblyPanel({tenant,project,board,historical,shots,assets,editURL,onOrigin,fromImpact}:{tenant:string;project:string;board:BoardVersion;historical:boolean;
-  shots:ResolvedShot[];assets:readonly AssetSourcePin[];editURL:string;onOrigin:(use:BoardUse)=>void;fromImpact?:BoardUse}) {
+  shots:ResolvedShot[];assets:readonly AssetSourcePin[];editURL:string;onOrigin:(use:PlacementOrigin)=>void;fromImpact?:BoardUse}) {
   const boards=useMemo(()=>storyboardLibrary(tenant,project),[tenant,project])
   const proposals=useMemo(()=>proposalLibrary(tenant,project),[tenant,project])
   const [head,setHead]=useState<Awaited<ReturnType<typeof FormalRenderAPI.head>>>()
-  const [timeline,setTimeline]=useState<TimelineProjection>();const [uses,setUses]=useState<BoardUse[]>([])
+  const [timeline,setTimeline]=useState<TimelineProjection>();const [uses,setUses]=useState<PlacementOrigin[]>([])
   const [many,setMany]=useState<Record<string,{card:string;candidate:string;start:string}>>({})
   const [track,setTrack]=useState('');const [audioTrack,setAudioTrack]=useState('');const [replace,setReplace]=useState('')
   const [start,setStart]=useState('0');const [history,setHistory]=useState(false);const [omissions,ack]=useState(false)
@@ -22,8 +22,8 @@ export function AssemblyPanel({tenant,project,board,historical,shots,assets,edit
   function invalidate(){epoch.current++;setSaved(undefined);ack(false);say('')}
   useEffect(()=>{let live=true;invalidate();setTimeline(undefined);setHead(undefined);setUses([])
     void (async()=>{const h=await FormalRenderAPI.head(project)
-      const [s,u]=await Promise.all([FormalRenderAPI.snapshot(project,h.revisionId),boards.uses(h.revisionId)])
-      if(live){setHead(h);setTimeline(projectSnapshotJson(s.canonicalTimelineJson));setUses(u)}
+      const [s,u]=await Promise.all([FormalRenderAPI.snapshot(project,h.revisionId),boards.trace(h.revisionId)])
+      if(live){setHead(h);setTimeline(projectSnapshotJson(s.canonicalTimelineJson));setUses(u.pictures.flatMap(p=>p.adoption&&p.impact?[{adoption:p.adoption,impact:p.impact}]:[]))}
     })().catch(e=>{if(live)say(message(e))})
     return ()=>{live=false;epoch.current++}
   },[boards,project,tick])
@@ -83,7 +83,7 @@ export function AssemblyPanel({tenant,project,board,historical,shots,assets,edit
         {audioTrack&&<label>Audio stream <select value={sel.audio} onChange={e=>pick(card.id,{audio:e.target.value})}><option value="">Picture only</option>{assets.find(a=>a.artifactId===candidate.source.artifactId)?.streams.filter(s=>s.kind==='AUDIO').map(s=><option key={s.streamId}>{s.streamId}</option>)}</select></label>}</>}
       </li>})}</ol></>}
     {updating&&<ol aria-label="Select actual placements">{timeline.tracks.filter(t=>t.type==='VIDEO').flatMap(t=>t.clips.map(c=>{
-      const choice=many[c.clipId],use=uses.find(u=>u.clipId===c.clipId),card=board.draft.cards.find(v=>v.id===choice?.card)
+      const choice=many[c.clipId],use=uses.find(u=>u.adoption.clipId===c.clipId)?.adoption,card=board.draft.cards.find(v=>v.id===choice?.card)
       const candidates=shots.find(s=>s.shotId===card?.shotId)?.candidates??[]
       return <li key={c.clipId}><strong>{t.trackId} / {c.clipId}</strong> · {c.artifactId} · {formatRational(c.start)} s
         <p>{use?'Adopted '+use.intentVersion+' · occurrence '+use.occurrenceId:'No proven planning origin'}</p>
@@ -98,7 +98,7 @@ export function AssemblyPanel({tenant,project,board,historical,shots,assets,edit
     <button disabled={busy||(updating?!replacements.length:!track||!picks.length)||(historical&&!history)||!!omitted.length&&!omissions||!!placement&&picks.length!==1} onClick={()=>void prepare()}>Prepare shared proposal</button>
     {saved&&<a href={editURL+'#proposal='+saved.proposalId}>Review and confirm in editor</a>}
     <h3>Uses in this revision</h3>{!uses.length&&<p>No adopted board placement in this revision.</p>}
-    {uses.map(u=><div key={u.clipId}>{u.trackId} / {u.clipId} · {u.status} <button onClick={()=>onOrigin(u)}>Originating shot v{u.board.version}</button></div>)}
+    {uses.map(({adoption:u,impact})=><div key={u.clipId}>{u.trackId} / {u.clipId} · {u.status} <button onClick={()=>onOrigin({adoption:u,impact})}>Originating shot v{u.board.version}</button></div>)}
     <a href={editURL}>Open editable timeline</a></>}
     {notice&&<p role="status">{notice}</p>}
   </section>

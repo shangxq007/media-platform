@@ -26,11 +26,14 @@ export const boardAdoption=z.object({board:boardPin,trackId:id,timelineStart:id,
   selections:z.object({occurrenceId:id,candidateId:id,candidateVersion:hash,trim:window,audioStreamId:id.nullish(),replace:binding.nullish()}).array()})
 const use=z.object({revisionId:id,trackId:id,clipId:id,status:id,proposalId:id,proposalVersion:z.number(),board:boardPin,occurrenceId:id,shotId:id,
   intentVersion:hash,candidateId:id,candidateVersion:hash,originalSource:window,currentSource:window,adoptionRevision:id,batchDigest:id,adoptedSource:source,adoptedClipId:id})
-const impact=z.object({currentBoardVersion:z.number(),currentBoardDigest:hash,currentIntentVersion:hash.nullish(),changes:id.array(),additionalCandidates:id.array(),currentCandidateVersion:hash.nullish(),currentCandidateSource:source.nullish(),review:id,mediaFeasibility:id})
+const impact=z.object({currentBoardVersion:z.number(),currentBoardDigest:hash,
+  currentBinding:z.enum(['BOUND','UNASSIGNED','REMOVED']),currentShotId:id.nullish(),currentIntentVersion:hash.nullish(),latestAdoptedShotVersion:hash.nullish(),
+  availableCandidates:z.object({id,version:hash,change:z.enum(['ARRIVED','REVISED','NEWLY_RELEVANT','RETAINED'])}).array(),changes:id.array(),additionalCandidates:id.array(),currentCandidateVersion:hash.nullish(),currentCandidateSource:source.nullish(),review:id,mediaFeasibility:id})
 const placementTrace=z.object({trackId:id,clipId:id,membership:id,lineage:id,artifactId:z.string().nullish(),sourceDigest:z.string().nullish(),streamId:z.string().nullish(),
   sourceRange:window,placement:window,laterAssociations:z.object({boardId:id,boardVersion:z.number(),boardDigest:hash,shotId:id,intentVersion:hash,candidateId:id,candidateVersion:hash}).array(),mapping:z.unknown(),adoption:use.nullish(),impact:impact.nullish()})
 const trace=z.object({projectId:id,revisionId:id,revisionDigest:id,pictures:placementTrace.array()})
 export type Trace=z.infer<typeof trace>
+export type PlacementOrigin={adoption:BoardUse;impact:z.infer<typeof impact>}
 export type BoardDraft=z.infer<typeof draft>
 export type BoardVersion=z.infer<typeof version>
 export type BoardSummary=z.infer<typeof summary>

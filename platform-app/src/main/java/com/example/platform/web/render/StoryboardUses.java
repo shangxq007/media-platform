@@ -22,8 +22,12 @@ public class StoryboardUses {
                       StoryboardLibrary.Pin board,UUID occurrenceId,String shotId,String intentVersion,UUID candidateId,
                       String candidateVersion,StoryboardDraft.Window originalSource,StoryboardDraft.Window currentSource,
                       String adoptionRevision,String batchDigest,StoryboardDraft.Source adoptedSource,String adoptedClipId) {}
+    public enum OccurrenceBinding { BOUND, UNASSIGNED, REMOVED }
+    public enum CandidateChange { ARRIVED, REVISED, NEWLY_RELEVANT, RETAINED }
+    public record CurrentAlternative(UUID id,String version,CandidateChange change) {}
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardImpact")
-    public record Impact(int currentBoardVersion,String currentBoardDigest,String currentIntentVersion,List<String> changes,
+    public record Impact(int currentBoardVersion,String currentBoardDigest,OccurrenceBinding currentBinding,String currentShotId,
+                         String currentIntentVersion,String latestAdoptedShotVersion,List<CurrentAlternative> availableCandidates,List<String> changes,
                          List<UUID> additionalCandidates,String currentCandidateVersion,StoryboardDraft.Source currentCandidateSource,String review,String mediaFeasibility) {}
     public record Association(UUID boardId,int boardVersion,String boardDigest,String shotId,String intentVersion,UUID candidateId,String candidateVersion) {}
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardPlacementTrace")
@@ -131,21 +135,22 @@ public class StoryboardUses {
     }
     static Impact compare(Use use,StoryboardLibrary.Version before,StoryboardLibrary.Version now) {
         var a=before.draft();var b=now.draft();
-        var old=a.shots().stream().filter(s->s.shotId().equals(use.shotId())).findFirst().orElseThrow();
-        var shot=b.shots().stream().filter(s->s.shotId().equals(use.shotId())).findFirst().orElse(null);
         var previous=a.cards().stream().filter(c->c.id().equals(use.occurrenceId())).findFirst().orElseThrow();
         var next=b.cards().stream().filter(c->c.id().equals(use.occurrenceId())).findFirst().orElse(null);
+        var currentShots=StoryboardDraft.index(b.shots(),StoryboardDraft.Intent::shotId);
+        var adoptedShot=currentShots.get(use.shotId());
+        var shot=next==null?null:currentShots.get(next.shotId());
+        var binding=next==null?OccurrenceBinding.REMOVED:shot==null?OccurrenceBinding.UNASSIGNED:OccurrenceBinding.BOUND;
         var changes=new ArrayList<String>();
-        if(shot==null)changes.add("SHOT_REMOVED");
-        else if(!old.version().equals(shot.version())) {
-            if(!old.constraints().equals(shot.constraints()))changes.add("CREATIVE_REQUIREMENTS_CHANGED");
-            if(!old.references().equals(shot.references()))changes.add("CREATIVE_REFERENCE_CHANGED");
-            if(!Objects.equals(old.cameraVersion(),shot.cameraVersion()))changes.add("CAMERA_DESCRIPTION_CHANGED");
-            if(changes.isEmpty())changes.add("CREATIVE_DESCRIPTION_CHANGED");
+        if(adoptedShot==null) changes.add("SHOT_REMOVED");
+        if(shot!=null) {
+            var prior=a.shots().stream().filter(s->s.shotId().equals(shot.shotId())).findFirst();
+            prior.ifPresent(intent->compareIntent(intent,shot,changes));
         }
         if(next==null)changes.add("OCCURRENCE_REMOVED");
         else {
             if(!Objects.equals(previous.shotId(),next.shotId())) changes.add("OCCURRENCE_INTENT_CHANGED");
+            if(!previous.notes().equals(next.notes()))changes.add("OCCURRENCE_NOTES_CHANGED");
             if(!Objects.equals(previous.plannedDuration(),next.plannedDuration()))changes.add("PLANNED_DURATION_CHANGED");
             if(!Objects.equals(previous.reference(),next.reference()) || !previous.panels().equals(next.panels()))changes.add("PLANNING_PANELS_OR_REFERENCE_CHANGED");
             if(!Objects.equals(previous.sceneId(),next.sceneId()) || !Objects.equals(previous.environmentId(),next.environmentId())
@@ -154,7 +159,16 @@ public class StoryboardUses {
             if(a.cards().indexOf(previous)!=b.cards().indexOf(next))changes.add("BOARD_POSITION_CHANGED");
         }
         var known=StoryboardDraft.index(a.candidates(),StoryboardDraft.Candidate::id);
-        var added=shot==null?List.<UUID>of():b.alternatives(shot).stream().filter(c->!c.equals(known.get(c.id()))).map(StoryboardDraft.Candidate::id).toList();
+        var alternatives=new ArrayList<CurrentAlternative>();
+        if(shot!=null) for(var candidate:b.alternatives(shot)) {
+            var prior=known.get(candidate.id());
+            var change=prior==null?CandidateChange.ARRIVED:
+                    !prior.equals(candidate)?CandidateChange.REVISED:
+                    !shot.shotId().equals(use.shotId())||!shot.version().equals(use.intentVersion())?
+                            CandidateChange.NEWLY_RELEVANT:CandidateChange.RETAINED;
+            alternatives.add(new CurrentAlternative(candidate.id(),candidate.version(),change));
+        }
+        var added=alternatives.stream().filter(c->c.change()==CandidateChange.ARRIVED).map(CurrentAlternative::id).toList();
         var currentCandidate=b.candidates().stream().filter(c->c.id().equals(use.candidateId())).findFirst().orElse(null);
         if(currentCandidate==null) changes.add("CANDIDATE_REMOVED_FROM_PLAN");
         else if(!use.candidateVersion().equals(currentCandidate.version())) {
@@ -165,10 +179,19 @@ public class StoryboardUses {
             if(!Objects.equals(prior.observedPlacement(),currentCandidate.observedPlacement())) changes.add("LATER_ASSOCIATION_CHANGED");
             if(!prior.label().equals(currentCandidate.label())) changes.add("CANDIDATE_LABEL_CHANGED");
         }
-        if(changes.isEmpty() && added.isEmpty() && !before.contentDigest().equals(now.contentDigest()))changes.add("OTHER_BOARD_CONTENT_CHANGED");
-        boolean review=changes.stream().anyMatch(c->!c.equals("OTHER_BOARD_CONTENT_CHANGED")&&!c.equals("BOARD_POSITION_CHANGED")&&!c.equals("CANDIDATE_LABEL_CHANGED"));
-        return new Impact(now.version(),now.contentDigest(),shot==null?null:shot.version(),List.copyOf(changes),added,currentCandidate==null?null:currentCandidate.version(),currentCandidate==null?null:currentCandidate.source(),
+        if(changes.isEmpty() && alternatives.stream().allMatch(c->c.change()==CandidateChange.RETAINED) && !before.contentDigest().equals(now.contentDigest()))changes.add("OTHER_BOARD_CONTENT_CHANGED");
+        boolean review=changes.stream().anyMatch(c->!c.equals("OTHER_BOARD_CONTENT_CHANGED")&&!c.equals("BOARD_POSITION_CHANGED")&&!c.equals("CANDIDATE_LABEL_CHANGED")&&!c.equals("OCCURRENCE_NOTES_CHANGED"));
+        return new Impact(now.version(),now.contentDigest(),binding,shot==null?null:shot.shotId(),shot==null?null:shot.version(),
+                adoptedShot==null?null:adoptedShot.version(),List.copyOf(alternatives),List.copyOf(changes),added,currentCandidate==null?null:currentCandidate.version(),currentCandidate==null?null:currentCandidate.source(),
                 review?"REVIEW_CHANGED_PLAN":"KEEP_ADOPTED_VERSION","NOT_REMEASURED");
+    }
+    private static void compareIntent(StoryboardDraft.Intent before,StoryboardDraft.Intent current,List<String> changes) {
+        if(before.version().equals(current.version()))return;
+        int count=changes.size();
+        if(!before.constraints().equals(current.constraints()))changes.add("CREATIVE_REQUIREMENTS_CHANGED");
+        if(!before.references().equals(current.references()))changes.add("CREATIVE_REFERENCE_CHANGED");
+        if(!Objects.equals(before.cameraVersion(),current.cameraVersion()))changes.add("CAMERA_DESCRIPTION_CHANGED");
+        if(changes.size()==count)changes.add("CREATIVE_DESCRIPTION_CHANGED");
     }
     private static boolean sameSource(TimelineClip a,TimelineClip b) {
         return Objects.equals(a.getArtifactId(),b.getArtifactId()) && Objects.equals(a.getContentDigest(),b.getContentDigest()) && Objects.equals(a.getMediaStreamId(),b.getMediaStreamId());

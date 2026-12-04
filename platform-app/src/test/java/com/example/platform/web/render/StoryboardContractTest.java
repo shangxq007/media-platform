@@ -46,4 +46,40 @@ class StoryboardContractTest {
         assertEquals(first.shots().getFirst().version(),second.shots().getFirst().version());
         assertThrows(IllegalArgumentException.class,()->new StoryboardDraft("","",null,List.of(s,s),null,null,null));
     }
+
+    @Test void placementImpactFollowsTheOccurrenceAndKeepsTheOriginalPins() {
+        var a=intent("Traverse"); var b=new Intent("lamp","Lamp","Sweep","","",null,null,null,null,null);
+        var source=new Source("artifact","1".repeat(64),"picture");var window=new Window("0","3");
+        var ca=new Candidate(new UUID(0,3),a.shotId(),a.version(),source,window,"First",null,null);
+        var cb=new Candidate(new UUID(0,4),b.shotId(),b.version(),source,window,"Second",null,null);
+        var card=new Card(ID,null,a.shotId(),"","2",null,null,null);
+        var original=new StoryboardDraft("","",null,List.of(a,b),List.of(ca,cb),List.of(card),null);
+        var old=new StoryboardLibrary.Version(ID,1,"2".repeat(64),"author",original);
+        var pin=new StoryboardLibrary.Pin(ID,1,old.contentDigest(),StoryboardLibrary.SelectionMode.CURRENT);
+        var use=new StoryboardUses.Use("revision","track","clip","PINNED_SOURCE",ID,1,pin,ID,a.shotId(),a.version(),
+                ca.id(),ca.version(),window,window,"revision","batch",source,"clip");
+        var later=new Candidate(new UUID(0,5),a.shotId(),a.version(),source,window,"Later",null,null);
+        java.util.function.Function<List<Card>,StoryboardUses.Impact> compare=cards->{
+            var draft=new StoryboardDraft("","",null,List.of(a,b),List.of(ca,cb,later),cards,null);
+            return StoryboardUses.compare(use,old,new StoryboardLibrary.Version(ID,2,"3".repeat(64),"author",draft));
+        };
+        var rebound=compare.apply(List.of(new Card(ID,null,b.shotId(),"","2",null,null,null)));
+        assertEquals(StoryboardUses.OccurrenceBinding.BOUND,rebound.currentBinding());
+        assertEquals(b.shotId(),rebound.currentShotId());
+        assertEquals(b.version(),rebound.currentIntentVersion());
+        assertEquals(a.version(),rebound.latestAdoptedShotVersion());
+        assertEquals(List.of(),rebound.additionalCandidates());
+        assertEquals(List.of(new StoryboardUses.CurrentAlternative(cb.id(),cb.version(),StoryboardUses.CandidateChange.NEWLY_RELEVANT)),rebound.availableCandidates());
+        var unassigned=compare.apply(List.of(new Card(ID,null,null,"","2",null,null,null)));
+        assertEquals(StoryboardUses.OccurrenceBinding.UNASSIGNED,unassigned.currentBinding());
+        assertNull(unassigned.currentShotId());
+        var removed=compare.apply(List.of());
+        assertEquals(StoryboardUses.OccurrenceBinding.REMOVED,removed.currentBinding());
+        assertNull(removed.currentIntentVersion());
+        assertTrue(removed.availableCandidates().isEmpty());
+        var annotated=compare.apply(List.of(new Card(ID,null,a.shotId(),"new note","2",null,null,null)));
+        assertEquals(List.of("OCCURRENCE_NOTES_CHANGED"),annotated.changes());
+        assertEquals("KEEP_ADOPTED_VERSION",annotated.review());
+        assertEquals(List.of(later.id()),annotated.additionalCandidates());
+    }
 }

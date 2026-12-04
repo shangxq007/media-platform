@@ -55,7 +55,7 @@ class SemanticOpenApiConfiguration {
                     java.util.Map.entry("StoryboardResolvedShot", "cameraVersion"),
                     java.util.Map.entry("StoryboardAdoption", "audioTrackId"),
                     java.util.Map.entry("StoryboardChoice", "audioStreamId replace"),
-                    java.util.Map.entry("StoryboardImpact", "currentIntentVersion currentCandidateVersion currentCandidateSource"),
+                    java.util.Map.entry("StoryboardImpact", "currentShotId currentIntentVersion latestAdoptedShotVersion currentCandidateVersion currentCandidateSource"),
                     java.util.Map.entry("StoryboardPlacementTrace", "adoption impact artifactId sourceDigest streamId"));
             boardFields.forEach((component,fields) -> {
                 for (String field : fields.split(" ")) allowNull(api,component,field);

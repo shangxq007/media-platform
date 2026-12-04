@@ -78,6 +78,14 @@ N91 可给同一意图附加独立版本的轨迹、标定及时间映射，需�
 
 机器可读的解析结果保留 occurrence 顺序、相关环境、候选依赖、约束的重要性与保真度，关联 boardDigest、独立 intentVersion、旧 cameraVersion 和 manifestDigest。无交付回执时不提供推断的制作来源。同一创作版本可在不同剧本上下文下得到不同的 manifest。N91–93 消费固定版本，新的轨迹、生产、渲染和生成分别需要单独的范围及授权。[真实序列化样例](../../../contracts/http/media-api/resolved-shot-v1.example.json) · [解析镜头 JSON Schema](../../../contracts/http/media-api/resolved-shot-v1.schema.json)
 
+### 放置在当前分镜中的对应关系
+
+`storyboard.trace` 从指定时间线修订读取实际放置和采用回执，保留原始板、occurrence、shot、意图、候选版本、素材和范围。对同一板，在同一读事务取得当前版本及摘要，再以稳定的 occurrence ID 查找卡片。`currentBinding` 为 BOUND、UNASSIGNED 或 REMOVED。仅 BOUND 提供当前 shot 和创作版本。独立字段 `latestAdoptedShotVersion` 描述历史采用镜头在所查板版本中的创作版本。比较链接同时固定原始修订和 clip，使同一镜头的多次放置可以分别重开。
+
+当前候选沿当前绑定和精确意图版本解析。`availableCandidates` 给出 ID、版本和相对采用板的变化。ARRIVED 表示原板没有该 ID，REVISED 表示该记录的版本改变，NEWLY_RELEVANT 表示原有记录因绑定或意图版本改变而进入这次出现的候选集，RETAINED 表示原有可选记录继续适用。`additionalCandidates` 列出 ARRIVED 的 ID。素材可用窗口、覆盖、授权和批准仍在显式提案流程校验。单改 occurrence 的备注记录为 OCCURRENCE_NOTES_CHANGED，媒体可行性保持 NOT_REMEASURED。
+
+浏览器按追溯中指明的板版本和摘要读取比较与选择。遇到更新的板，操作者重新检查当前 HEAD，再选择放置与候选。切换比较时仅最后一次选择可显示。外部客户端可以用相同的版本与身份重建此过程。
+
 ## 操作指南
 
 1. 在已授权项目中打开 **Script** 或 **Storyboard**。填写剧本，添加叙事场景、可选环境和镜头。为每次镜头使用创建 occurrence，在里面添加连续画格。镜头局部时间以秒为单位，例如 5/2。保存后按 v1、v2 等版本重开，检查时间累计、未知时长和源绑定。

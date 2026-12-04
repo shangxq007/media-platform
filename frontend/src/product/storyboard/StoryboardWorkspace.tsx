@@ -4,7 +4,7 @@ import { useProjectContext } from '../../foundation/projectContext'
 import { ProjectFrame } from '../../surfaces/FoundationPages'
 import { FormalRenderAPI } from '../../api/formal-render'
 import { assetGateway } from '../../api/app/asset.gateway'
-import { storyboardLibrary, type BoardDraft, type BoardVersion, type BoardSummary, type ResolvedShot } from '../../api/storyboards'
+import { storyboardLibrary, type BoardDraft, type BoardVersion, type BoardSummary, type ResolvedShot, type PlacementOrigin } from '../../api/storyboards'
 import { projectId } from '../timeline/types'
 import type { AssetSourcePin } from '../timeline/gateways'
 import { BoardPreview } from './BoardPreview'
@@ -32,17 +32,23 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
   const [choices,setChoices]=useState<Record<string,'local'|'latest'>>({})
   const [busy,working]=useState(true),[notice,say]=useState(''),[mediaNotice,sayMedia]=useState('')
   const [target,setTarget]=useState<import('../../api/storyboards').BoardUse>()
-  const [origin,showOrigin]=useState<{old:ResolvedShot;current?:ResolvedShot}>()
-  const epoch=useRef(0);const router=useRouter()
+  const [origin,showOrigin]=useState<{old:ResolvedShot;current?:ResolvedShot;placement?:PlacementOrigin}>()
+  const selecting=useRef(false);const comparison=useRef(0);const epoch=useRef(0);const router=useRouter()
   const dirty=JSON.stringify(draft)!==JSON.stringify(base?.draft??empty)
   const current=rows.find(r=>r.boardId===base?.boardId)
   const historical=!!base&&!!current&&current.currentVersion!==base.version
   const merging=winner&&base?reconcileBoard(base.draft,draft,winner.draft,choices):undefined
-  function adopt(v?:BoardVersion){setBase(v);setDraft(v?.draft??empty);setWinner(undefined);setChoices({});setShots([]);showOrigin(undefined);setTarget(undefined)}
+  function clearComparison(){comparison.current++;showOrigin(undefined)}
+  function cancelSelection(){
+    clearComparison()
+    if(selecting.current){selecting.current=false;epoch.current++;working(false)}
+  }
+  function adopt(v?:BoardVersion){clearComparison();setBase(v);setDraft(v?.draft??empty);setWinner(undefined);setChoices({});setShots([]);setTarget(undefined)}
   async function read(id:string,version:number,visit:number){
     const b=await boards.read(id,version)
     const s=await Promise.all(b.draft.shots.map(v=>boards.shot(id,version,v.shotId)))
     if(visit===epoch.current){adopt(b);setShots(s)}
+    return b
   }
   useEffect(()=>{
     const visit=++epoch.current;const controller=new AbortController()
@@ -53,8 +59,22 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
       if(selected){
         const version=link.get('board')===selected.boardId&&link.has('version')?Number(link.get('version')):selected.currentVersion
         await read(selected.boardId,version,visit)
-        if(visit===epoch.current && link.get('shot') && link.get('board')===selected.boardId)
-          await compare(selected.boardId,version,link.get('shot')!,selected.currentVersion,visit)
+        const shotId=link.get('shot')
+        if(visit===epoch.current && shotId && link.get('board')===selected.boardId){
+          const revision=link.get('revision'),clip=link.get('clip')
+          if(revision&&clip){
+            const trace=await boards.trace(revision)
+            const row=trace.pictures.find(p=>p.clipId===clip),u=row?.adoption
+            if(!u||!row?.impact||u.board.boardId!==selected.boardId||u.board.version!==version||u.shotId!==shotId)
+              throw Error('This placement does not match the originating shot link.')
+            if(visit===epoch.current)await comparePlacement({adoption:u,impact:row.impact})
+          }else{
+            const old=await boards.shot(selected.boardId,version,shotId)
+            const head=await boards.read(selected.boardId,selected.currentVersion)
+            const current=head.draft.shots.some(s=>s.shotId===shotId)?await boards.shot(head.boardId,head.version,shotId):undefined
+            if(visit===epoch.current)showOrigin({old,current})
+          }
+        }
       }
     }).catch(e=>{if(visit===epoch.current)say(message(e))}).finally(()=>{if(visit===epoch.current)working(false)})
     void assetGateway.listSourcePins(tenant,projectId(project),controller.signal).then(r=>{
@@ -68,14 +88,23 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
   },[dirty,router])
   async function perform(action:(visit:number)=>Promise<void>){
     if(busy)return
-    const visit=++epoch.current;working(true);say('')
+    clearComparison();const visit=++epoch.current;working(true);say('')
     try{await action(visit)}catch(e){if(visit===epoch.current)say(message(e))}finally{if(visit===epoch.current)working(false)}
   }
-  async function compare(id:string,version:number,shot:string,latest:number,visit:number){
-    const old=await boards.shot(id,version,shot)
-    const now=await boards.read(id,latest)
-    const current=now.draft.shots.some(s=>s.shotId===shot)?await boards.shot(id,latest,shot):undefined
-    if(visit===epoch.current)showOrigin({old,current})
+  async function comparePlacement(placement:PlacementOrigin){
+    cancelSelection()
+    const request=comparison.current,visit=epoch.current
+    const {adoption:u,impact:i}=placement
+    try{
+      const [old,current]=await Promise.all([
+        boards.shot(u.board.boardId,u.board.version,u.shotId),
+        i.currentShotId?boards.shot(u.board.boardId,i.currentBoardVersion,i.currentShotId):undefined
+      ])
+      if(old.boardDigest!==u.board.contentDigest||old.intentVersion!==u.intentVersion||
+         (current&&(current.boardDigest!==i.currentBoardDigest||current.intentVersion!==i.currentIntentVersion)))
+        throw Error('The shot versions do not match the inspected placement. Inspect the revision again.')
+      if(request===comparison.current&&visit===epoch.current)showOrigin({placement,old,current})
+    }catch(e){if(request===comparison.current&&visit===epoch.current)say(message(e))}
   }
   async function save(visit:number){
     try {
@@ -115,21 +144,36 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
       <BoardAuthoring draft={draft} set={setDraft} assets={assets} resolved={shots} tenant={tenant} project={project}/>
     </fieldset>
     <BoardPreview draft={draft} tenant={tenant} project={project}/>
-    {base&&!dirty&&!current?.archived&&<AssemblyPanel key={base.boardId+'/'+base.version} board={base} fromImpact={target} historical={historical} shots={shots} assets={assets} tenant={tenant} project={project} editURL={editURL}
-      onOrigin={u=>void perform(async visit=>{const list=await boards.list(),row=list.find(b=>b.boardId===u.board.boardId);if(row)await compare(row.boardId,u.board.version,u.shotId,row.currentVersion,visit)})}/>}
-    <UseInspector tenant={tenant} project={project} onSelect={u=>{
+    {base&&!dirty&&!busy&&!current?.archived&&<AssemblyPanel key={base.boardId+'/'+base.version} board={base} fromImpact={target} historical={historical} shots={shots} assets={assets} tenant={tenant} project={project} editURL={editURL}
+      onOrigin={p=>void comparePlacement(p)}/>}
+    <UseInspector tenant={tenant} project={project} onChange={cancelSelection} onSelect={({adoption:u,impact:i})=>{
       if(dirty){say('Save or discard local changes before reviewing another placement.');return}
-      void perform(async visit=>{
-        const h=await FormalRenderAPI.head(project)
+      if(busy&&!selecting.current)return
+      cancelSelection()
+      selecting.current=true
+      const visit=++epoch.current
+      working(true);say('')
+      void (async()=>{
+        setTarget(undefined)
+        const [h,list]=await Promise.all([FormalRenderAPI.head(project),boards.list()])
         if(h.revisionId!==u.revisionId)throw Error('This placement is historical. Inspect current HEAD before selecting it for replacement.')
-        const summary=(await boards.list()).find(b=>b.boardId===u.board.boardId)
+        const summary=list.find(b=>b.boardId===u.board.boardId)
         if(!summary||summary.archived)throw Error('The planning source is unavailable for new adoption')
-        await read(summary.boardId,summary.currentVersion,visit)
-        if(visit===epoch.current){setTarget(u);document.getElementById('board-adoption')?.scrollIntoView()}
+        if(summary.currentVersion!==i.currentBoardVersion)throw Error('The board advanced. Inspect current HEAD again to review its candidates.')
+        const version=await read(summary.boardId,i.currentBoardVersion,visit)
+        if(visit!==epoch.current)return
+        if(version.contentDigest!==i.currentBoardDigest)throw Error('The inspected board digest differs. Inspect current HEAD again.')
+        setTarget(u)
+      })().catch(e=>{if(visit===epoch.current)say(message(e))}).finally(()=>{
+        if(visit===epoch.current){selecting.current=false;working(false)}
       })
-    }} boardURL={editURL.replace(/edit$/,"storyboard")} onOrigin={u=>void perform(async v=>{const row=(await boards.list()).find(b=>b.boardId===u.board.boardId);if(row)await compare(row.boardId,u.board.version,u.shotId,row.currentVersion,v)})}/>
-    {origin&&<section><h2>Placement origin and current intent</h2><p>Adopted v{origin.old.boardVersion} · {origin.old.intentVersion}</p>
-      <p>{origin.current?'Current v'+origin.current.boardVersion+' · '+origin.current.intentVersion:'Shot removed from current draft'}</p>
+    }} boardURL={editURL.replace(/edit$/,"storyboard")} onOrigin={p=>void comparePlacement(p)}/>
+    {origin&&<section><h2>{origin.placement?'Placement origin and current intent':'Historical shot intent'}</h2>
+      {!origin.placement&&<p>Same shot in the current board · {origin.current?.intentVersion??'removed'}</p>}
+      <p>Saved board v{origin.old.boardVersion} · {origin.old.shotId} · {origin.old.intentVersion}</p>
+      {origin.placement&&<><p>Occurrence {origin.placement.adoption.occurrenceId} at board v{origin.placement.impact.currentBoardVersion} · {origin.placement.impact.currentBinding}
+        {origin.current&&' · '+origin.current.shotId+' · '+origin.current.intentVersion}</p>
+        <p>Historically adopted shot {origin.old.shotId} at that board version · {origin.placement.impact.latestAdoptedShotVersion??'removed'}</p></>}
       <details open><summary>Compare intent and panels</summary><pre>{JSON.stringify(origin,null,2)}</pre></details></section>}
   </main>
 }
