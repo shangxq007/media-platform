@@ -55,7 +55,7 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
             var profile = unit.artifactCapabilityRequest().representation();
             return new BmfCpuTranscodePlan(task.id(),task.providerBindingPin(),operation,task.requiredRuntimeInputs().getFirst().inputId(),
                     task.authoritativeOutputIds().getFirst(),Optional.empty(),List.of(),Optional.empty(),Optional.empty(),
-                    profile.raster(),List.of(),profile);
+                    profile.raster(),List.of(),profile,null);
         }
         if (!unit.executionIntentRefs().isEmpty() || unit.artifactCapabilityRequest() != null) {
             throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
@@ -94,7 +94,7 @@ public final class BmfCpuTranscodeLowerer implements PlanLowerer<BmfCpuTranscode
                 task.authoritativeOutputIds().getFirst(), window, List.of(),
                 output.map(extent -> extent.end().subtract(extent.start())), output.map(extent -> extent.frameRate()),
                 unit.propagatedExtent() == null ? com.example.platform.render.domain.renderplan.RenderRaster.DEFAULT
-                        : unit.propagatedExtent().raster());
+                        : unit.propagatedExtent().raster(),List.of(),null,unit.pictureProcessing());
     }
 
     private static BmfCpuTranscodePlan multitrackPlan(ExecutableTask task, ExecutableTaskMembership membership,

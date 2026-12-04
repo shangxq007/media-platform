@@ -30,6 +30,18 @@ import java.util.Objects;
 public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscodePlan> {
     private static final String INPUT_PREFIX = "@platform-materialized-input:";
 
+    static final String DISPLAY_FILTER = """
+            def displayed_picture(picture, turn, w, h):
+                if turn == '90':
+                    picture = ff.ff_filter(picture, 'transpose', 'cclock')
+                elif turn == '270':
+                    picture = ff.ff_filter(picture, 'transpose', 'clock')
+                elif turn == '180':
+                    picture = ff.ff_filter(ff.ff_filter(picture, 'hflip'), 'vflip')
+                picture = ff.ff_filter(picture, 'scale', w + ':' + h + ':flags=lanczos')
+                return ff.ff_filter(picture, 'setsar', '1')
+            """;
+
     static final String REPRESENTATION_PROGRAM = """
             import importlib
             import sys
@@ -39,20 +51,14 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             w, h = raster.split('x')
             graph = bmf.graph({'hungry_check': 1})
             picture = graph.decode({'input_path': source, 'dec_params': {'threads': '2'}})['video']
-            if turn == '90':
-                picture = ff.ff_filter(picture, 'transpose', 'cclock')
-            elif turn == '270':
-                picture = ff.ff_filter(picture, 'transpose', 'clock')
-            elif turn == '180':
-                picture = ff.ff_filter(ff.ff_filter(picture, 'hflip'), 'vflip')
-            picture = ff.ff_filter(picture, 'scale', w + ':' + h + ':flags=lanczos')
-            picture = ff.ff_filter(picture, 'setsar', '1')
+            # DISPLAY_FILTER
+            picture = displayed_picture(picture,turn,w,h)
             picture = ff.ff_filter(picture, 'setpts', 'PTS-STARTPTS')
             params = {'codec':'libx264','pix_fmt':'yuv420p','threads':2,'preset':'veryfast',
                       'crf': '27' if role == 'EDIT_PROXY_V1' else '0', 'bf':0}
             bmf.encode(picture,None,{'output_path':output,'format':'mp4','video_params':params,
                                      'vsync':'vfr'}).run()
-            """;
+            """.replace("# DISPLAY_FILTER", DISPLAY_FILTER);
 
     static final String GRAPH_PROGRAM = """
             from fractions import Fraction
@@ -63,6 +69,21 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             import bmf
             from bmf.lib._bmf.sdk import Rational
             ff = importlib.import_module('bmf.builder.ff_filter')
+            # DISPLAY_FILTER
+            processing = None
+            if sys.argv[-1].startswith('picture-v1='):
+                processing = sys.argv.pop()[11:].split(':')
+            def source_picture(video):
+                if processing and processing[1] != '0':
+                    video = displayed_picture(video,*processing[:3])
+                if processing and processing[5] == 'sdr1':
+                    # Untagged SDR uses the platform's declared BT.601 limited assumption.
+                    matrix = 'bt709' if processing[4] == 'bt709' else 'bt601'
+                    level = 'pc' if processing[3] == 'full' else 'tv'
+                    video = ff.ff_filter(video,'scale','iw:ih:in_color_matrix='+matrix+':in_range='+level+
+                                         ':out_color_matrix=bt601:out_range=tv')
+                    video = ff.ff_filter(video,'setparams','range=limited:colorspace=bt470bg:color_primaries=bt709:color_trc=bt709')
+                return video
             def normalize_pixels(video):
                 # Convert with the native frame's color description before rewrapping the planes.
                 video = ff.ff_filter(video, 'scale', 'iw:ih:out_color_matrix=bt601:out_range=tv')
@@ -481,7 +502,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                     scan_end = float(Fraction(specification['position']) + Fraction(2, 1000000))
                     picture = graph.decode({'input_path': source, 'end_time': scan_end,
                                             'dec_params': {'threads': '2'}})['video']
-                    bmf.py_module(normalize_pixels(picture), 'reverse_capture', specification, entry='__main__:ReverseCapture')
+                    bmf.py_module(normalize_pixels(source_picture(picture)), 'reverse_capture', specification, entry='__main__:ReverseCapture')
                     graph.run()
                     if len(reverse_backing.order) != math.ceil(Fraction(specification['duration']) * Fraction(specification['fps'])):
                         raise RuntimeError('Incomplete reverse picture selection')
@@ -611,7 +632,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 ff.encode(None, audio, options).run()
             else:
                 streams = bmf.graph().decode({'input_path': source})
-                video = streams['video']
+                video = source_picture(streams['video']) if operation == 'decode' else streams['video']
                 # Verified original JPEGs are the only untimed pictures admitted by the source path.
                 # Still samples are identical throughout the bounded source window, including a crop.
                 with open(source, 'rb') as ingress:
@@ -661,12 +682,16 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
                 if still or operation != 'decode' or len(sys.argv) not in (9, 10):
                     video = normalize_pixels(video)
                 video = ff.ff_filter(video, 'setparams', 'range=limited:colorspace=bt470bg')
+                if processing and processing[5] == 'sdr1':
+                    video = ff.ff_filter(video,'setparams','range=limited:colorspace=bt470bg:color_primaries=bt709:color_trc=bt709')
+                    options['video_params']['x264-params'] = 'range=tv:colorprim=bt709:transfer=bt709:colormatrix=bt470bg'
+                    options['mux_params'] = {'movflags': '+write_colr'}
                 audio = streams['audio'] if operation == 'encode-multitrack' else None
                 video.encode(audio, options).run()
             if not os.path.isfile(output) or os.path.getsize(output) == 0:
                 raise RuntimeError('BMF graph produced no media output')
             print('BMF_GRAPH_DONE ' + operation + ' size=' + str(os.path.getsize(output)), flush=True)
-            """;
+            """.replace("# DISPLAY_FILTER", DISPLAY_FILTER);
 
     /**
      * Multi-input composite program: every input is decoded, reset to PTS 0, normalized to the
@@ -1602,6 +1627,7 @@ public final class BmfCpuRuntimeAdapter implements RuntimeAdapter<BmfCpuTranscod
             arguments.add(rate.numerator() + "/" + rate.denominator());
             arguments.add(seconds(plan.compositeDuration().orElseThrow()));
         }
+        if (plan.pictureProcessing()!=null) arguments.add("picture-v1="+plan.pictureProcessing().canonical());
         return ProcessInvocationSpec.of(python.toString(), arguments);
     }
 

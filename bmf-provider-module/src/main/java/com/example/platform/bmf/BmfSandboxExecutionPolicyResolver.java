@@ -101,6 +101,19 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
         }
         var arguments = invocation.arguments();
         String program = arguments.get(2);
+        String picture = null;
+        if (arguments.getLast().startsWith("picture-v1=")) {
+            picture=arguments.getLast();
+            if (!BmfCpuRuntimeAdapter.GRAPH_PROGRAM.equals(program) || arguments.size()<10
+                    || !List.of("decode","encode","encode-multitrack").contains(arguments.get(5)))
+                return rejected("Picture processing requires a bounded decode or final encoder");
+            try {
+                var mapping=com.example.platform.execution.planning.PictureProcessing.parse(picture.substring(11));
+                if (!picture.equals("picture-v1="+mapping.canonical()) || !"decode".equals(arguments.get(5)) && mapping.display()!=null)
+                    return rejected("Invalid normalized picture binding");
+            } catch (IllegalArgumentException invalid) { return rejected("Unsupported picture processing"); }
+            arguments=arguments.subList(0,arguments.size()-1);
+        }
         boolean multitrack = BmfCpuRuntimeAdapter.MULTITRACK_GRAPH_PROGRAM.equals(program);
         boolean multiInput = multitrack || BmfCpuRuntimeAdapter.COMPOSITE_GRAPH_PROGRAM.equals(program);
         List<String> placements = List.of();
@@ -305,6 +318,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
                 args.add(duration);
                 args.add(raster.width() + "x" + raster.height());
                 args.addAll(singleTiming);
+                if (picture!=null) args.add(picture);
             }
             var requirement = new SandboxExecutionRequirement(
                     ProcessRequirement.of(Set.of(python.toString()), python.toString(), args, timeout),

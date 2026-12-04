@@ -183,10 +183,9 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                             new com.example.platform.shared.identity.ArtifactId(clip.getArtifactId()),
                             com.example.platform.shared.digest.ContentDigest.sha256(clip.getContentDigest())).stream()
                             .flatMap(facts -> facts.streams().stream()).filter(stream -> stream.streamId().equals(clip.getMediaStreamId())))
-                    .anyMatch(stream -> stream.stillImage() || stream.nativePictureRaster() != null
-                            && Boolean.TRUE.equals(stream.nativePictureRaster().uprightSquarePixels()));
+                    .anyMatch(com.example.platform.artifact.contract.ArtifactSourceFacts.Stream::editableDisplayGeometry);
             if (!supported) throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null,
-                    "Select a picture placement with verified upright square pixels. Normalize video display rotation and sample aspect before import.");
+                    "Select a picture placement with verified display rotation and sample aspect. Import an upright master if the metadata is unsupported.");
         }
         if ((instance.parameters() instanceof OperationParameters.PictureChannelsParameters || instance.parameters() instanceof OperationParameters.PictureLayerParameters)
                 && (!RevisionRef.MAIN_REF.equals(batch.target().refId()) || batch.operations().size() != 1 && !orderedPictureEdits(batch.operations()))) {
@@ -305,8 +304,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             if ((clip.getTransform().pivot() != null || com.example.platform.timeline.semantics.effect.PictureAnimation
                     .forClip(currentCandidate.getAutomations(), clip).isPresent())
                     && sourceFacts.findForSpatialEditing(tenant, projectId, to, toDigest).stream().flatMap(f -> f.streams().stream())
-                    .filter(stream -> stream.streamId().equals(shot.mediaStreamId())).noneMatch(stream -> stream.stillImage()
-                        || stream.nativePictureRaster() != null && Boolean.TRUE.equals(stream.nativePictureRaster().uprightSquarePixels()))) {
+                    .filter(stream -> stream.streamId().equals(shot.mediaStreamId())).noneMatch(com.example.platform.artifact.contract.ArtifactSourceFacts.Stream::editableDisplayGeometry)) {
                 throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Animated picture replacement requires a verified upright square-pixel source");
             }
             var origin = shot.sourceOrigin() == null ? com.example.platform.shared.time.MediaTime.ZERO

@@ -47,6 +47,16 @@ public record PhysicalExecutionPlan(
         units = PlanningCanonicalOrder.physicalUnits(units);
     }
 
+    public PhysicalExecutionPlan bindPictures(java.util.Map<RenderNodeId,PictureProcessing> pictures) {
+        if (pictures.isEmpty()) return this;
+        var bound = units.stream().map(unit -> {
+            var picture = pictures.get(unit.sourceRenderNodeId());
+            return picture == null ? unit : unit.withPicture(picture);
+        }).toList();
+        return new PhysicalExecutionPlan(formatVersion,planId,schemaVersion,planFingerprint,bound,propagatedExtent,
+                PhysicalExecutionPlanDigest.compute(formatVersion,schemaVersion,bound,planFingerprint,propagatedExtent));
+    }
+
     /**
      * One physical plan unit = exactly one logical execution node (V1).
      * Typed semantics throughout.
@@ -66,7 +76,25 @@ public record PhysicalExecutionPlan(
             List<ExecutionIoProjection.ExecutionIntentRef> executionIntentRefs,
             RenderExtent propagatedExtent,
             boolean deterministicallyCacheable,
-            ArtifactCapabilityRequest artifactCapabilityRequest) {
+            ArtifactCapabilityRequest artifactCapabilityRequest, PictureProcessing pictureProcessing) {
+
+        public PhysicalPlanUnit(
+                com.example.platform.execution.domain.ExecutionStepId stepId,String logicalNodeId,RenderNodeId sourceRenderNodeId,
+                RenderNodeKind sourceRenderNodeKind,String operationKey,List<InputBinding> typedInputs,List<OutputDeclaration> typedOutputs,
+                List<LogicalExecutionGraph.LogicalDependencyEdge> typedDependencies,RenderSampleWindow temporalWindow,
+                com.example.platform.render.domain.renderplan.RenderExecutionCoverage executionCoverage,
+                List<ExecutionIoProjection.CapabilityRequirementRef> capabilityRequirementRefs,
+                List<ExecutionIoProjection.ExecutionIntentRef> executionIntentRefs,RenderExtent propagatedExtent,
+                boolean deterministicallyCacheable,ArtifactCapabilityRequest artifactCapabilityRequest) {
+            this(stepId,logicalNodeId,sourceRenderNodeId,sourceRenderNodeKind,operationKey,typedInputs,typedOutputs,
+                    typedDependencies,temporalWindow,executionCoverage,capabilityRequirementRefs,executionIntentRefs,
+                    propagatedExtent,deterministicallyCacheable,artifactCapabilityRequest,null);
+        }
+        public PhysicalPlanUnit withPicture(PictureProcessing processing) {
+            return new PhysicalPlanUnit(stepId,logicalNodeId,sourceRenderNodeId,sourceRenderNodeKind,operationKey,typedInputs,
+                    typedOutputs,typedDependencies,temporalWindow,executionCoverage,capabilityRequirementRefs,executionIntentRefs,
+                    propagatedExtent,deterministicallyCacheable,artifactCapabilityRequest,processing);
+        }
 
         /** Render-derived units carry no Artifact-sourced capability request. */
         public PhysicalPlanUnit(
@@ -86,6 +114,9 @@ public record PhysicalExecutionPlan(
         }
 
         public PhysicalPlanUnit {
+            if (pictureProcessing != null && (!java.util.Set.of("decode","encode","encode-multitrack").contains(operationKey)
+                    || artifactCapabilityRequest != null || !"decode".equals(operationKey) && pictureProcessing.display()!=null))
+                throw new IllegalArgumentException("Invalid processing stage for a source or output picture");
             Objects.requireNonNull(stepId, "stepId");
             Objects.requireNonNull(logicalNodeId, "logicalNodeId");
             Objects.requireNonNull(sourceRenderNodeId, "sourceRenderNodeId");

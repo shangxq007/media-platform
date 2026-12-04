@@ -121,6 +121,7 @@ public record PhysicalExecutionPlanDigest(String sha256Hex) {
             uw.field("cacheable", Boolean.toString(u.deterministicallyCacheable()));
             uw.optional(u.artifactCapabilityRequest() != null,
                     u.artifactCapabilityRequest() == null ? null : u.artifactCapabilityRequest().canonical());
+            if (u.pictureProcessing()!=null) uw.field("pictureProcessingV1",u.pictureProcessing().canonical());
             unitCanonicals.add(uw.build());
         }
         w.list(unitCanonicals);

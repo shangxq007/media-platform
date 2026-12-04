@@ -35,7 +35,8 @@ public record BmfCpuTranscodePlan(
         Optional<com.example.platform.shared.time.FrameRate> compositeFrameRate,
         com.example.platform.render.domain.renderplan.RenderRaster raster,
         java.util.List<com.example.platform.render.domain.renderplan.TimedTextMaterializationRequirement.CueRaster> subtitles,
-        com.example.platform.execution.planning.SourceRepresentationProfile representation)
+        com.example.platform.execution.planning.SourceRepresentationProfile representation,
+        com.example.platform.execution.planning.PictureProcessing pictureProcessing)
         implements ProviderNativeExecutionPlan {
 
     public BmfCpuTranscodePlan(ExecutableTaskId executableTaskId, ProviderBindingPin providerBindingPin,
@@ -44,7 +45,7 @@ public record BmfCpuTranscodePlan(
             Optional<MediaTime> compositeDuration, Optional<com.example.platform.shared.time.FrameRate> compositeFrameRate,
             RenderRaster raster, java.util.List<com.example.platform.render.domain.renderplan.TimedTextMaterializationRequirement.CueRaster> subtitles) {
         this(executableTaskId,providerBindingPin,operation,inputId,outputId,sourceWindow,compositeInputs,
-                compositeDuration,compositeFrameRate,raster,subtitles,null);
+                compositeDuration,compositeFrameRate,raster,subtitles,null,null);
     }
 
     public BmfCpuTranscodePlan(ExecutableTaskId executableTaskId, ProviderBindingPin providerBindingPin,

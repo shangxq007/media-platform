@@ -51,8 +51,13 @@ public final class RenderSourceArtifacts {
     }
 
     /** Check the exact clip and kind of each compiled source edge, including routed embedded audio. */
-    static void requireExecutableStreams(TimelineDocument document, RenderGraph graph, String tenant,
-            String project, ArtifactSourceFactsQuery sourceFacts, long reverseWorkspaceBytes) {
+    static void requireExecutableStreams(TimelineDocument document, RenderGraph graph,String tenant,String project,
+            ArtifactSourceFactsQuery sourceFacts,long reverseWorkspaceBytes) {
+        pictureBindings(document,graph,tenant,project,sourceFacts,reverseWorkspaceBytes,false);
+    }
+
+    static java.util.Map<com.example.platform.render.domain.renderplan.RenderNodeId,com.example.platform.execution.planning.PictureProcessing> pictureBindings(TimelineDocument document, RenderGraph graph, String tenant,
+            String project, ArtifactSourceFactsQuery sourceFacts, long reverseWorkspaceBytes, boolean sdr) {
         record ClipKey(String track, String clip) {}
         record AuthoredSource(TrackType type, TimelineClip clip) {}
         var clips = new HashMap<ClipKey, AuthoredSource>();
@@ -64,7 +69,10 @@ public final class RenderSourceArtifacts {
         var cache = new HashMap<SourceArtifact, ArtifactSourceFacts>();
         var audioCache = new HashMap<SourceArtifact, ArtifactSourceFacts>();
         var rasterCache = new HashMap<SourceArtifact, ArtifactSourceFacts>();
+        var result = new HashMap<com.example.platform.render.domain.renderplan.RenderNodeId,com.example.platform.execution.planning.PictureProcessing>();
         for (var node : graph.nodes()) {
+            if (sdr && ("encode-multitrack".equals(node.operationKey()) || "encode".equals(node.operationKey())))
+                result.put(node.id(),new com.example.platform.execution.planning.PictureProcessing(0,null,"limited","bt601",true));
             for (var reference : node.artifactReferences()) {
                 if (!(reference instanceof SourceArtifact pin)) continue;
                 var path = node.componentPath().segments();
@@ -105,8 +113,41 @@ public final class RenderSourceArtifacts {
                             .orElseThrow(() -> missingRaster(path.get(1)));
                     requireReverseWorkspace(path.get(1), raster, reverse.orElseThrow(), reverseWorkspaceBytes);
                 }
+                if (kind==ArtifactSourceFacts.Kind.VIDEO) {
+                    var stream = facts.streams().stream().filter(s->s.streamId().equals(selectedId)).findFirst().orElseThrow();
+                    var e = stream.evidence();
+                    if (sdr && !stream.stillImage() && e==null) {
+                        var detailed = sourceFacts.findForRepresentation(tenant,project,pin.artifactId(),pin.contentDigest());
+                        e = detailed.flatMap(f->f.streams().stream().filter(s->s.streamId().equals(selectedId)).findFirst())
+                                .map(ArtifactSourceFacts.Stream::evidence).orElse(null);
+                    }
+                    boolean transform = e!=null && (e.displayRotationDegrees()!=null && e.displayRotationDegrees()!=0
+                            || e.sampleAspectRatio()!=null && !"1:1".equals(e.sampleAspectRatio()));
+                    if (e!=null && (e.displayMatrix()!=null || transform) && !stream.editableDisplayGeometry())
+                        throw new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_DISPLAY_UNSUPPORTED",
+                                "Clip "+path.get(1)+" needs a supported quarter turn and verified positive sample aspect.");
+                    if (transform || sdr) {
+                        var display = transform ? new com.example.platform.render.domain.renderplan.RenderRaster(
+                                (e.displayWidth()+1)/2*2,(e.displayHeight()+1)/2*2) : null;
+                        var matrix = e==null ? null : e.matrix();
+                        var range = e==null ? null : e.colorRange();
+                        if (sdr && e!=null && (!supported(e.primaries(),"bt709") || !supported(e.transfer(),"bt709")
+                                || !supported(matrix,"bt709","bt470bg","smpte170m") || !supported(range,"tv","pc")))
+                            throw new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_SDR_CONVERSION_UNAVAILABLE",
+                                    "Clip "+path.get(1)+" has a color description outside the SDR profile.");
+                        String inputMatrix = matrix==null ? "unknown" : matrix.equals("bt709") ? "bt709" : "bt601";
+                        String inputRange = range==null ? "unknown" : range.equals("pc") ? "full" : "limited";
+                        result.put(node.id(),new com.example.platform.execution.planning.PictureProcessing(transform ? e.displayRotationDegrees() : 0,
+                                display,inputRange,inputMatrix,sdr));
+                    }
+                }
             }
         }
+        return java.util.Map.copyOf(result);
+    }
+
+    private static boolean supported(String value,String... values) {
+        return value==null || java.util.Arrays.asList(values).contains(value);
     }
 
     private static void requireReverseWorkspace(String clip, ArtifactSourceFacts.NativePictureRaster raster,

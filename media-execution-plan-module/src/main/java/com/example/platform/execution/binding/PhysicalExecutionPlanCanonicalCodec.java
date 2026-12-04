@@ -141,7 +141,7 @@ public final class PhysicalExecutionPlanCanonicalCodec {
     // ---------- unit ----------
 
     private static String unit(PhysicalPlanUnit unit) {
-        return new CanonicalWriter()
+        var writer = new CanonicalWriter()
                 .tag("PhysicalPlanUnit")
                 .field("stepId", unit.stepId().value())
                 .field("logicalNodeId", unit.logicalNodeId())
@@ -163,8 +163,9 @@ public final class PhysicalExecutionPlanCanonicalCodec {
                         unit.propagatedExtent() == null ? null : extent(unit.propagatedExtent()))
                 .field("deterministicallyCacheable", Boolean.toString(unit.deterministicallyCacheable()))
                 .optional(unit.artifactCapabilityRequest() != null,
-                        unit.artifactCapabilityRequest() == null ? null : artifactCapability(unit.artifactCapabilityRequest()))
-                .build();
+                        unit.artifactCapabilityRequest() == null ? null : artifactCapability(unit.artifactCapabilityRequest()));
+        if (unit.pictureProcessing()!=null) writer.field("pictureProcessingV1",unit.pictureProcessing().canonical());
+        return writer.build();
     }
 
     private static PhysicalPlanUnit unit(FrameReader reader) {
@@ -208,11 +209,12 @@ public final class PhysicalExecutionPlanCanonicalCodec {
         boolean cacheable = reader.fieldBoolean("deterministicallyCacheable");
         var capabilityReader = reader.optionalNested();
         var artifactCapability = capabilityReader == null ? null : artifactCapability(capabilityReader);
+        var processing = reader.hasRemaining() ? com.example.platform.execution.planning.PictureProcessing.parse(reader.field("pictureProcessingV1")) : null;
         if (reader.hasRemaining()) throw new UnsupportedPersistedConstructException("trailing physical unit data");
         return new PhysicalPlanUnit(
                 stepId, logicalNodeId, renderNodeId, kind, operationKey,
                 inputs, outputs, dependencies, temporalWindow, coverage,
-                capabilityRefs, intentRefs, unitExtent, cacheable, artifactCapability);
+                capabilityRefs, intentRefs, unitExtent, cacheable, artifactCapability, processing);
     }
 
     private static String artifactCapability(ArtifactCapabilityRequest request) {

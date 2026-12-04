@@ -205,6 +205,13 @@ public record ArtifactSourceFacts(MediaTime duration, List<Stream> streams, Stre
     public record Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio, boolean stillImage,
                          PlaybackInterval playbackInterval, DecodedCoverage decodedCoverage, Integer nativeSampleRate,
                          NativePictureRaster nativePictureRaster, SourceStreamEvidence evidence) {
+        public boolean editableDisplayGeometry() {
+            return stillImage || nativePictureRaster != null && Boolean.TRUE.equals(nativePictureRaster.uprightSquarePixels())
+                    || evidence != null && evidence.displayWidth()!=null && evidence.displayHeight()!=null
+                    && evidence.displayWidth()>=16 && evidence.displayHeight()>=16
+                    && evidence.displayWidth()<=1920 && evidence.displayHeight()<=1920
+                    && (long)evidence.displayWidth()*evidence.displayHeight()<=2073600;
+        }
         public Stream(String streamId, Kind kind, MediaTime duration, String displayAspectRatio, boolean stillImage,
                       PlaybackInterval playbackInterval, DecodedCoverage decodedCoverage, Integer nativeSampleRate,
                       NativePictureRaster nativePictureRaster) {

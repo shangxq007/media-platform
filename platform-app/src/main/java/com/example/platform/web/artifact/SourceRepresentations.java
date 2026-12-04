@@ -66,9 +66,7 @@ public class SourceRepresentations {
         var spans = stream.decodedCoverage() == null ? List.<ArtifactSourceFacts.PlaybackInterval>of() : stream.decodedCoverage().intervals();
         var e = stream.evidence();
         boolean video = stream.kind() == ArtifactSourceFacts.Kind.VIDEO;
-        boolean geometry = video && (stream.stillImage() || stream.nativePictureRaster() != null
-                && Boolean.TRUE.equals(stream.nativePictureRaster().uprightSquarePixels())
-                || e != null && e.displayWidth() != null && e.displayHeight() != null);
+        boolean geometry = video && stream.editableDisplayGeometry();
         String issue;
         if (video) {
             issue = facts.videoIssue(streamId,start,end,requireAudio).map(ArtifactSourceFacts.RoutedVideoIssue::message).orElse(null);

@@ -38,6 +38,7 @@ public enum MediaLoweringEnvelope {
                         .anyMatch(requirement -> requirement.colorDescription().isPresent()
                                 || requirement.rasterSample().isPresent())) return false;
         boolean tracks = this == TIMED_TRACKS_H264_V1;
+        if (unit.pictureProcessing()!=null && !tracks) return false;
         if (tracks && !unit.executionIntentRefs().isEmpty()) return false;
         String operation = unit.operationKey();
         var request = unit.artifactCapabilityRequest();

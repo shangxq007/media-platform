@@ -133,7 +133,7 @@ public class RevisionRenderPlanningAndBindingService {
 
         var inputs = new RevisionRenderPlanningApplicationService.PlanningInputs(planning.renderRequest(),
                 planning.executionPlanId(), planning.sourceResolution(), planning.capabilityContext(), planning.declarations());
-        BoundGraphInputs boundGraphInputs = bind(tenantId, projectId, hydratedRevision, document, inputs,
+        BoundGraphInputs boundGraphInputs = bind(tenantId, projectId, hydratedRevision, document, inputs,request.profile(),
                 next -> {
                     stage.set(next);
                     lifecycle.preparationStage(tenantId, planning.renderJobId(), next);
@@ -151,7 +151,7 @@ public class RevisionRenderPlanningAndBindingService {
         }
     }
     private BoundGraphInputs bind(String tenantId, String projectId, TimelineRevision hydratedRevision,
-            TimelineDocument document, RevisionRenderPlanningApplicationService.PlanningInputs planning,
+            TimelineDocument document, RevisionRenderPlanningApplicationService.PlanningInputs planning,String profile,
             java.util.function.Consumer<PreparationStage> onStage) {
         // The pinned Effect semantic snapshot (loaded by the revision's own exact pin).
         EffectSemanticSnapshotReference pin = hydratedRevision.effectSemanticSnapshotReference();
@@ -183,8 +183,9 @@ public class RevisionRenderPlanningAndBindingService {
         PhysicalExecutionPlan physicalPlan = planningResult.physicalExecutionPlan();
 
         onStage.accept(PreparationStage.BINDING);
-        RenderSourceArtifacts.requireExecutableStreams(document, renderPlanningResult.graph(), tenantId, projectId, sourceFacts,
-                reverseWorkspaceBytes);
+        var pictureBindings=RenderSourceArtifacts.pictureBindings(document,renderPlanningResult.graph(),tenantId,projectId,sourceFacts,
+                reverseWorkspaceBytes,com.example.platform.execution.planning.PictureProcessing.SDR_PROFILE.equals(profile));
+        physicalPlan=physicalPlan.bindPictures(pictureBindings);
         // Declared provider candidates from the catalog projection.
         List<ProviderCandidate> candidates = ProviderCandidateProjection.project(providerPluginCatalog);
         ProviderSelectionPolicy policy = selectionPolicy();
@@ -217,7 +218,7 @@ public class RevisionRenderPlanningAndBindingService {
         var document = TimelineDocumentJsonSerializer.deserialize(payload.canonicalTimelineJson());
         var inputs = planningApplicationService.planningInputs(tenantId, payload, extent);
         try {
-            var bound = bind(tenantId, projectId, revision.hydrate(document), document, inputs, ignored -> {});
+            var bound = bind(tenantId, projectId, revision.hydrate(document), document, inputs,"default", ignored -> {});
             return new StaticFeasibility(revisionId, contentHash, true, "STATICALLY_FEASIBLE",
                     bound.physicalPlan().planFingerprint().sha256Hex(), bound.physicalPlan().units().stream()
                             .flatMap(unit -> unit.capabilityRequirementRefs().stream())

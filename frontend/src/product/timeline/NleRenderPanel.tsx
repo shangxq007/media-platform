@@ -25,6 +25,7 @@ export function NleRenderPanel({ head, version, fps, setFps, timelineEndMillis =
   aspectRatio?: CompositionAspectRatio
 }) {
   const project = useProjectContext()
+  const [outputProfile, setOutputProfile] = useState('default')
   const [startMillis, setStartMillis] = useState(0)
   const [requestedEnd, setEndMillis] = useState<number | null>(null)
   const endMillis = requestedEnd ?? timelineEndMillis
@@ -100,7 +101,7 @@ export function NleRenderPanel({ head, version, fps, setFps, timelineEndMillis =
   function submit() {
     if (!head || !project.tenantId || rasterError) return
     const intent = { revisionId: head.revisionId, extent: { startMillis, endMillis,
-      frameRateNumerator: fps, frameRateDenominator: 1, width, height }, outputFormat: 'MP4' as const, profile: 'default' }
+      frameRateNumerator: fps, frameRateDenominator: 1, width, height }, outputFormat: 'MP4' as const, profile: outputProfile }
     void run(async () => {
       const admission = await FormalRenderAPI.feasibility(project.projectId, intent.revisionId, head.contentHash, intent.extent)
       if (!admission.feasible) throw new Error(admission.detail ?? admission.reason)
@@ -121,6 +122,7 @@ export function NleRenderPanel({ head, version, fps, setFps, timelineEndMillis =
     <div className="ff-nle-render-controls">
     <label>Output start (ms) <Input type="number" min={0} value={startMillis} onChange={event => setStartMillis(Number(event.target.value))} /></label>
     <label>Output end (ms) <Input type="number" min={1} value={endMillis} onChange={event => setEndMillis(Number(event.target.value))} /></label>
+    <label>SDR output profile <select value={outputProfile} onChange={e => setOutputProfile(e.target.value)}><option value="default">Original delivery profile</option><option value="sdr-601-limited-v1">Limited SDR · BT.601 matrix / BT.709 primaries</option></select></label>
     <label>Export frame rate (fps) <Input type="number" min={1} step={1} value={fps} onChange={event => setFps(Number(event.target.value))} /></label>
     <label>Output width <Input type="number" min={16} max={1920} step={2} value={width || ''}
       onChange={event => setRaster({ aspect, width: Number(event.target.value), height })} /></label>
