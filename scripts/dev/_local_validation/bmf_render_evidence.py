@@ -133,16 +133,24 @@ assert specs, 'the Worker log contains no provider process specification'
 spec_by_attempt = {spec[1]: spec for spec in specs}
 output_by_attempt = {item[1]: item for item in outputs}
 file_by_attempt = {item[1]: item for item in files}
+inputs = re.findall(
+    r'BYTE_INPUT job=(\S+) task=(\w+) attempt=(\S+) input=\S+ artifact=(\S+) '
+    r'pinDigest=([0-9a-f]{64}) bytes=(\d+) fileDigest=([0-9a-f]{64})', worker_log)
 executions = []
 for attempt, spec in spec_by_attempt.items():
     task, _, executable, arguments, _ = spec
-    match = re.search(r', (decode|composite|encode), ([0-9.]+), ([0-9.]+), [0-9]+x[0-9]+(?:, [0-9]+/[0-9]+, [0-9.]+)?$', arguments)
+    match = re.search(r', (decode|composite|encode), ([0-9.]+), ([0-9.]+), [0-9]+x[0-9]+(?:, [1-9][0-9]*/[1-9][0-9]*, (?:[0-9.]+|[0-9]+/[1-9][0-9]*))?$', arguments)
     assert match, ('unexpected provider argv shape', attempt)
     operation, start, duration = match.groups()
     assert operation in ('decode', 'composite', 'encode'), ('unexpected BMF operation', operation)
     assert executable.endswith('/host-bundle/usr/bin/python3.9'), ('process is not the BMF runtime Python', executable)
-    input_digest = re.search(r'/materialized/sha_256/([0-9a-f]{2})/([0-9a-f]{64})', arguments)
-    assert input_digest and input_digest.group(2).startswith(input_digest.group(1)), ('materialized input identity missing', attempt)
+    # The sandbox argv identifies a read-only mount, while the worker records the
+    # exact validated bytes before admitting that same task and attempt.
+    matches = [row for row in inputs if row[:3] == (job, task, attempt)]
+    assert len(matches) == 1, ('expected one materialized input for the physical unit', attempt)
+    _, _, _, artifact_id, pin_digest, byte_count, file_digest = matches[0]
+    assert pin_digest == file_digest and int(byte_count) > 0, ('unverified materialized input', attempt)
+    assert re.search(r', /sandbox-inputs/input-\d+, platform-provider-output\.bin, ', arguments), attempt
     out = output_by_attempt.get(attempt)
     produced = file_by_attempt.get(attempt)
     assert out is not None and produced is not None, ('worker attempt lacks process output evidence', attempt)
@@ -153,7 +161,7 @@ for attempt, spec in spec_by_attempt.items():
     executions.append({'taskId': task, 'attemptId': attempt, 'executable': executable, 'operation': operation,
                        'graphProgram': 'bmf.graph().decode -> optional authored trim -> encode mp4/h264',
                        'sourceWindow': {'start': start, 'duration': duration},
-                       'inputContentDigest': input_digest.group(2),
+                       'inputContentDigest': file_digest, 'inputArtifactId': artifact_id, 'inputBytes': int(byte_count),
                        'exitCode': out[2], 'capturedStdoutBytes': int(out[3]), 'capturedStdoutSha256': out[4],
                        'capturedStdoutTruncated': out[5] == 'true', 'capturedStderrBytes': int(out[6]),
                        'producedBytes': int(produced[2])})
@@ -183,6 +191,11 @@ def committed_bytes(digest, kind):
     return rows[0]['bytes']
 
 assert by_operation['decode']['producedBytes'] == committed_bytes(composite_input, 'DERIVED_MEDIA')
+for operation in ('composite', 'encode'):
+    actual = by_operation[operation]
+    assert any(v['id'] == actual['inputArtifactId'] and v['bytes'] == actual['inputBytes']
+               for v in artifacts_by_digest[actual['inputContentDigest']]), actual
+assert by_operation['decode']['inputArtifactId'] == evidence['scenario_source_artifact']
 assert by_operation['composite']['producedBytes'] == committed_bytes(encode_input, 'DERIVED_MEDIA')
 assert by_operation['encode']['producedBytes'] == masters[0]['bytes'], 'the final unit did not produce the committed render master'
 (app / 'bmf-graph-executions.json').write_text(json.dumps(executions, indent=2) + '\n')

@@ -61,6 +61,19 @@ insert into identity.role_permission(id,role_id,permission_id,created_at) select
 insert into identity.user_role_assignment(id,tenant_id,workspace_id,user_id,role_id,created_at) values ('assignment-fr-e2e','tenant-fr-e2e','workspace-fr-e2e','actor-fr-e2e','role-fr-e2e',now());
 commit;'''
 psql = base+['exec','-i','--user','postgres',ctx['container_id'],'psql','-X','-v','ON_ERROR_STOP=1','-U','mp_owner','-d',ctx['database']]
+# The API registers its built-in permission catalog during application startup.
+# Seed this isolated test role only after every permission it names exists.
+permissions = ('READ', 'WRITE', 'render.submit', 'artifact.read', 'delivery.read', 'delivery.manage')
+keys = ','.join("'" + key + "'" for key in permissions)
+for _ in range(120):
+    count = subprocess.check_output(psql + ['-Atq', '-c',
+        f"select count(*) from identity.permission where permission_key in ({keys})"],
+        env=podenv, text=True, timeout=15)
+    if int(count.strip()) == len(permissions):
+        break
+    time.sleep(.5)
+else:
+    raise AssertionError('Owned fixture permission catalog did not become ready')
 process = subprocess.run(psql,env=podenv,input=sql,capture_output=True,text=True)
 (app/'scenario-seed.sql').write_text(sql)
 (app/'scenario-seed.stderr').write_text(process.stderr)
