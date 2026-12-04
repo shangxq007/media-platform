@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { CameraWorkbench } from './CameraWorkbench'
 import { storyboardLibrary, type BoardDraft, type ResolvedShot, type Source, type Trace } from '../../api/storyboards'
 import type { AssetSourcePin } from '../timeline/gateways'
 import { FormalRenderAPI } from '../../api/formal-render'
@@ -25,6 +26,7 @@ function Reference({value,options,change}:{value?:Source|null;options:MediaOptio
 }
 export function BoardAuthoring({draft,set,assets,resolved,tenant,project}:{draft:BoardDraft;set:(d:BoardDraft)=>void;assets:readonly AssetSourcePin[];
   resolved:ResolvedShot[];tenant:string;project:string}) {
+  const [cameraOpen,openCamera]=useState(false)
   const [shotId,focus]=useState(''); const [source,choose]=useState('');const [inPoint,setIn]=useState('');const [outPoint,setOut]=useState('')
   const [observed,setObserved]=useState<Trace>();const [clip,chooseClip]=useState('');const [run,chooseRun]=useState('')
   const [runs,setRuns]=useState<{runId:string;proposed?:Source|null}[]>([]);const [notice,say]=useState('')
@@ -87,11 +89,17 @@ export function BoardAuthoring({draft,set,assets,resolved,tenant,project}:{draft
       <option value="">Unspecified</option>{runs.filter(r=>r.proposed?.artifactId===media.pin.artifactId&&r.proposed?.contentDigest===media.pin.contentDigest&&r.proposed?.streamId===media.pin.streamId)
       .map(r=><option key={r.runId}>{r.runId}</option>)}</select></label>}
     {notice&&<p role="status">{notice}</p>}
-    {media?.asset.shotRendition&&<button onClick={()=>newShot(media.asset.shotRendition!.intent)}>Use existing camera shot</button>}
+    {media?.asset.shotRendition?.intent&&<button onClick={()=>newShot(media.asset.shotRendition!.intent)}>Use existing camera shot</button>}
     <label>Usable start <input value={inPoint} onChange={e=>setIn(e.target.value)}/></label><label>Exclusive end <input value={outPoint} onChange={e=>setOut(e.target.value)}/></label>
     <button disabled={!pinValid||!media||!inPoint||!outPoint} onClick={()=>{if(pinned&&media&&shot)set({...draft,candidates:[...draft.candidates,{id:uid(),label:media.asset.name,source:media.pin,...(clip&&observed?{observedPlacement:{revisionId:observed.revisionId,revisionDigest:observed.revisionDigest,clipId:clip}}:{}),...(run?{production:{deliveryRunId:run}}:{}),usable:{start:inPoint,end:outPoint},shotId:shot.shotId,intentVersion:pinned.intentVersion}]})}}>Attach to saved intent</button>
     {shot&&!pinValid&&<p>Save this shot version before attaching footage.</p>}
     <ul>{draft.candidates.filter(c=>c.shotId===shot?.shotId).map(c=><li key={c.id}>{c.label} [{c.usable.start}, {c.usable.end}) · {c.intentVersion===pinned?.intentVersion?'current intent':'earlier intent'} <button onClick={()=>set({...draft,candidates:draft.candidates.filter(v=>v!==c)})}>Remove candidate</button></li>)}</ul></section>
+    {shot&&<><button onClick={()=>openCamera(!cameraOpen)} aria-expanded={cameraOpen}>Camera and lens editor</button>
+      {cameraOpen&&<CameraWorkbench key={shot.shotId} tenant={tenant} project={project} shotId={shot.shotId} duration={shot.duration} binding={shot.motionVersion}
+        bind={(pin,duration)=>set({...draft,shots:draft.shots.map(s=>s===shot?{...s,camera:undefined,motionVersion:pin,duration}:s)})}
+        attach={pinned&&shot.motionVersion&&JSON.stringify(shot)===JSON.stringify(pinned.intent)?(delivery,duration)=>set({...draft,candidates:[...draft.candidates,{
+          id:uid(),shotId:shot.shotId,intentVersion:pinned.intentVersion,source:delivery.source,label:'Camera preview',usable:{start:'0',end:duration},
+          production:{deliveryRunId:delivery.runId}}]}):undefined}/>}</>}
     <section aria-label="Storyboard order"><h2>Storyboard</h2><ol>{draft.cards.map((c,i)=><li key={c.id}><fieldset><legend>Occurrence {i+1} · {times[i].start??'?'}–{times[i].end??'?'} s</legend>
       <label>Narrative scene <select value={c.sceneId??''} onChange={e=>updateCard(c.id,{sceneId:e.target.value||null})}><option value="">Unassigned</option>{draft.scenes.map(s=><option key={s.id} value={s.id}>{s.title||s.id}</option>)}</select></label>
       <label>Environment <select value={c.environmentId??''} onChange={e=>updateCard(c.id,{environmentId:e.target.value||null})}><option value="">Unknown</option>{draft.environments.map(v=><option key={v.id} value={v.id}>{v.name||v.id}</option>)}</select></label>

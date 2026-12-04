@@ -1,13 +1,15 @@
 creation_handoff:
-  verified_at: "2026-12-04"
-  last_integrated_product: G-BMF-R1-F2
-  current_owner_task: N90
-  review_decision: N90_candidate_in_development
-  integrated_commit: a36b19367799464a19f81d0e03981f80d0231253
-  integrated_tree: 736da30cfecbc5f9693d538bbec269aebf31dbe4
-  integration_evidence: G_BMF_R1_F2_MAIN_INTEGRATION_RECEIPT.json
-  integrated_governance: G-CONTEXT-R1
-  governance_integration_evidence: G_CONTEXT_R1_MAIN_INTEGRATION_RECEIPT.json
+  verified_at: "2026-12-05"
+  last_integrated_product: N90-F1
+  current_owner_task: N91
+  review_decision: N91_task_branch_pending_owner_review
+  integrated_commit: 19f589fdb239ba5458c9b23f6c88c81af72196a7
+  integrated_tree: 85e3e41214bfba1355df481a709cfa66efdb993a
+  integration_evidence: phase-a-before.json
+  integrated_governance: G-AUDIT-STORAGE-R1
+  integrated_main_commit: 84205e79d37def74f93ae229e2eeb13bf4c03e17
+  integrated_main_tree: c7ee72ea9c27defedbce997f6505729efa9fc9ce
+  governance_integration_evidence: phase-a-after.json
   roadmap: creation-roadmap.md
   capabilities: creation-capabilities.md
   pending_candidates: resolve_from_current_owner_task_and_fresh_remote_refs

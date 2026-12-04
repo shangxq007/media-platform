@@ -1,5 +1,7 @@
 package com.example.platform.web.render;
 
+import com.example.platform.artifact.contract.ShotRendition;
+
 import com.example.platform.artifact.app.ArtifactProjectAuthorizationPort;
 import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import com.example.platform.artifact.contract.ArtifactSourceFacts;
@@ -56,11 +58,12 @@ public class StoryboardLibrary {
     private final TimelineProjectAuthorizationService access;
     private final ArtifactProjectAuthorizationPort assetAccess;
     private final ArtifactSourceFactsQuery facts;
+    private final CameraLibrary cameras;
     private final ShotDeliveries deliveries;
     private final ObjectMapper json;
     public StoryboardLibrary(DSLContext db,TimelineProjectAuthorizationService access,ArtifactProjectAuthorizationPort assetAccess,
-                             ArtifactSourceFactsQuery facts,ShotDeliveries deliveries,ObjectMapper json,CreativeRecipeLibrary documents) {
-        this.documents=documents;this.db=db; this.access=access; this.assetAccess=assetAccess; this.facts=facts; this.deliveries=deliveries; this.json=json;
+                             ArtifactSourceFactsQuery facts,ShotDeliveries deliveries,ObjectMapper json,CreativeRecipeLibrary documents,CameraLibrary cameras) {
+        this.cameras=cameras;this.documents=documents;this.db=db; this.access=access; this.assetAccess=assetAccess; this.facts=facts; this.deliveries=deliveries; this.json=json;
     }
 
     public List<Summary> list(String tenant,String project) {
@@ -93,6 +96,13 @@ public class StoryboardLibrary {
             if (db.update(b).set(b.CURRENT_VERSION,next).where(key(tenant,project,id).and(b.CURRENT_VERSION.eq(expected)).and(b.ARCHIVED.isFalse())).execute()!=1)
                 throw conflict("Board advanced or archived. Keep your edits and review the current version.");
         }
+        for(var shot:draft.shots()) {
+            if(shot.motionVersion()==null) continue;
+            var manifest=cameras.manifest(tenant,project,shot.motionVersion());
+            if(!manifest.motion().shotId().equals(shot.shotId()) ||
+                    (shot.duration()!=null && !shot.duration().equals(manifest.motion().duration())))
+                throw new IllegalArgumentException("motionVersion must match the shot identity and known duration");
+        }
         draft=validateMedia(tenant,project,draft,expected==0?null:read(tenant,project,id,expected).draft());
         var hash=CreativeRecipeDefinition.digest(List.of("storyboard.v1",draft));
         db.insertInto(v,v.TENANT_ID,v.PROJECT_ID,v.BOARD_ID,v.VERSION,v.CONTENT_DIGEST,v.AUTHOR_ID,v.DRAFT)
@@ -124,10 +134,24 @@ public class StoryboardLibrary {
                     p==null || p.deliveryRunId()==null?List.of():List.of(p.deliveryRunId()),c.observedPlacement());
         }).toList();
         var occurrences=v.draft().cards().stream().filter(c -> shotId.equals(c.shotId())).toList();
-        return new ResolvedShot("resolved-shot.v1",board,number,v.contentDigest(),shotId,intent.version(),intent.cameraVersion(),intent,
+        String cameraVersion=intent.motionVersion()==null?intent.cameraVersion():cameras.manifest(tenant,project,intent.motionVersion()).manifestDigest();
+        return new ResolvedShot("resolved-shot.v1",board,number,v.contentDigest(),shotId,intent.version(),cameraVersion,intent,
                 intent.constraints().stream().map(c -> new Requirement(c.key(),c.value(),c.priority(),Fidelity.UNKNOWN)).toList(),evidence,occurrences,
                 v.draft().environments().stream().filter(e -> occurrences.stream().anyMatch(c -> e.id().equals(c.environmentId()))).toList(),
                 v.draft().scenes().stream().filter(scene->occurrences.stream().anyMatch(c->scene.id().equals(c.sceneId()))).toList());
+    }
+    @Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public CameraLibrary.Impact cameraImpact(String tenant,String project,com.example.platform.artifact.contract.CameraMotion.CameraPin pin) {
+        var motions=cameras.motionsUsing(tenant,project,pin);
+        var dependencies=new ArrayList<CameraLibrary.Dependency>();
+        for(var row:list(tenant,project)) {
+            if(row.archived()) continue;
+            var board=read(tenant,project,row.boardId(),row.currentVersion());
+            for(var shot:board.draft().shots()) if(shot.motionVersion()!=null && motions.contains(shot.motionVersion())) {
+                dependencies.add(new CameraLibrary.Dependency(board.boardId(),board.version(),board.contentDigest(),shot.shotId(),shot.version(),shot.motionVersion()));
+            }
+        }
+        return new CameraLibrary.Impact(pin,motions,dependencies);
     }
     void validateReference(String tenant,String project,Source source) {
         var info=source(tenant,project,source);
@@ -174,6 +198,10 @@ public class StoryboardLibrary {
                 if(!found) throw new IllegalArgumentException("Observed placement does not use this exact source in the selected revision");
             }
             var rendition=facts.shotRendition(tenant,project,new ArtifactId(source.artifactId()),ContentDigest.sha256(source.contentDigest()));
+            var motion=shots.get(c.shotId()).motionVersion();
+            var cameraSource=rendition.map(ShotRendition::cameraSource);
+            if(motion!=null && cameraSource.isPresent() && !motion.equals(cameraSource.get().motionVersion()))
+                throw new IllegalArgumentException("Produced camera revision differs from the saved shot motion");
             var supplied=c.production();
             String runId=supplied==null?null:supplied.deliveryRunId();
             if (runId!=null) {

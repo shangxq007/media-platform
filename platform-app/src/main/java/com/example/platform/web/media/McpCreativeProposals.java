@@ -1,5 +1,7 @@
 package com.example.platform.web.media;
 
+import com.example.platform.artifact.contract.CameraMotion;
+import com.example.platform.web.render.CameraLibrary;
 import com.example.platform.web.render.CreativeProposalDraft;
 import com.example.platform.web.render.CreativeProposalService;
 import com.example.platform.web.render.StoryboardDraft;
@@ -14,13 +16,21 @@ public class McpCreativeProposals {
     private final CreativeProposalService proposals;
     private final StoryboardLibrary boards;
     private final com.example.platform.web.render.StoryboardUses uses;
-    public McpCreativeProposals(CreativeProposalService proposals,StoryboardLibrary boards,com.example.platform.web.render.StoryboardUses uses) { this.proposals=proposals; this.boards=boards; this.uses=uses; }
+    private final CameraLibrary cameras;
+    public McpCreativeProposals(CreativeProposalService proposals,StoryboardLibrary boards,com.example.platform.web.render.StoryboardUses uses,CameraLibrary cameras) { this.cameras=cameras; this.proposals=proposals; this.boards=boards; this.uses=uses; }
     private record Tool(String action,String description,List<String> fields) {}
     private static Tool tool(String name,String description,String... fields) {
         var all=new ArrayList<>(List.of("projectId")); all.addAll(List.of(fields));
         return new Tool("proposal."+name,description,List.copyOf(all));
     }
     private static final List<Tool> TOOLS=List.of(
+        new Tool("camera.list","List camera setup and motion heads in this project.",List.of("projectId")),
+        new Tool("camera.create","Save a new camera setup or shot motion.",List.of("projectId","definition")),
+        new Tool("camera.revise","Append a revision to the expected camera asset version.",List.of("projectId","assetId","expectedVersion","definition")),
+        new Tool("camera.read","Read an immutable camera asset revision.",List.of("projectId","assetId","expectedVersion")),
+        new Tool("camera.manifest","Resolve a pinned motion and its optical setup.",List.of("projectId","assetId","expectedVersion","digest")),
+        new Tool("camera.sample","Evaluate a pinned motion at exact shot-local seconds.",List.of("projectId","assetId","expectedVersion","digest","time")),
+        new Tool("camera.impact","Find exact dependent motions and current storyboard plans.",List.of("projectId","assetId","expectedVersion","digest")),
         new Tool("storyboard.trace","Trace actual pictures, source pins, exact adoption and planning impact in one authorized revision.",List.of("projectId","revisionId")),
         new Tool("storyboard.list","Discover project boards, archive state and current version.",List.of("projectId")),
         new Tool("storyboard.read","Read an exact script and ordered board snapshot.",List.of("projectId","boardId","expectedVersion")),
@@ -57,8 +67,11 @@ public class McpCreativeProposals {
         var source=object(Map.of("artifactId",text,"contentDigest",hash,"streamId",text),"artifactId","contentDigest","streamId");
         var window=object(Map.of("start",text,"end",text),"start","end");
         var constraint=object(Map.of("key",text,"priority",Map.of("enum",List.of("REQUIRED","PREFERRED")),"value",text),"key","priority","value");
-        var intent=object(Map.of("shotId",text,"subject",stringValue,"action",stringValue,"framing",stringValue,"motion",stringValue,"duration",nullable(text),
-                "references",array(source),"keywords",array(stringValue),"constraints",array(constraint),"camera",nullable(camera)),"shotId");
+        var pinFields=object(Map.of("assetId",uuid,"version",Map.of("type","integer","minimum",1),"contentDigest",hash),"assetId","version","contentDigest");
+        var intentFields=new LinkedHashMap<String,Object>(Map.of("shotId",text,"subject",stringValue,"action",stringValue,"framing",stringValue,"motion",stringValue,"duration",nullable(text),
+                "references",array(source),"keywords",array(stringValue),"constraints",array(constraint),"camera",nullable(camera)));
+        intentFields.put("motionVersion",nullable(pinFields));
+        var intent=object(intentFields,"shotId");
         var panel=object(Map.of("id",uuid,"notes",stringValue,"reference",nullable(source),"localTime",nullable(text)),"id");
         var environment=object(Map.of("id",uuid,"name",stringValue,"description",stringValue),"id");
         var card=object(Map.of("id",uuid,"sceneId",nullable(uuid),"shotId",nullable(text),"notes",stringValue,"plannedDuration",nullable(text),"reference",nullable(source),"environmentId",nullable(uuid),"panels",array(panel)),"id");
@@ -75,8 +88,26 @@ public class McpCreativeProposals {
                 "board","trackId","timelineStart","selections","omitted");
         var draft=object(Map.of("title",text,"refId",Map.of("const","main"),"baseRevisionId",text,"baseContentHash",text,
                 "recipe",nullable(recipe),"split",nullable(split),"adjustments",array(edit),"storyboard",nullable(adoption)),"title","refId","baseRevisionId","baseContentHash");
-        var types=Map.of("revisionId",text,"projectId",text,"proposalId",Map.of("type","string","format","uuid"),"expectedVersion",Map.of("type","integer","minimum",1),
-                "draft",draft,"boardDraft",boardDraft,"boardId",uuid,"shotId",text,"digest",Map.of("type","string","pattern","^[0-9a-f]{64}$"));
+        var types=new LinkedHashMap<String,Object>(Map.of("revisionId",text,"projectId",text,"proposalId",Map.of("type","string","format","uuid"),"expectedVersion",Map.of("type","integer","minimum",1),
+                "draft",draft,"boardDraft",boardDraft,"boardId",uuid,"shotId",text,"digest",Map.of("type","string","pattern","^[0-9a-f]{64}$")));
+        types.put("assetId",uuid);
+        var optical=Map.of("type","number","minimum",0.001,"maximum",10000);
+        var coord=Map.of("type","number");
+        var vector=object(Map.of("x",coord,"y",coord,"z",coord),"x","y","z");
+        var quat=object(Map.of("x",coord,"y",coord,"z",coord,"w",coord),"x","y","z","w");
+        var time=Map.of("type","string","pattern","^(0|[0-9]{1,18}/[1-9][0-9]{0,17})$");
+        types.put("time",time);
+        var setup=object(Map.of("frameId",text,"scale",Map.of("enum",List.of("AUTHORED_METRIC","UNKNOWN_PHYSICAL_SCALE")),
+                "positionM",vector,"orientation",quat,"gateWidthMm",optical,"gateHeightMm",optical,"focalMm",optical),
+                "frameId","scale","positionM","orientation","gateWidthMm","gateHeightMm","focalMm");
+        var motion=object(Map.of("shotId",text,"duration",time,"setup",pinFields,
+                "translation",array(object(Map.of("time",time,"value",vector),"time","value")),
+                "orientation",array(object(Map.of("time",time,"value",quat),"time","value")),
+                "focal",array(object(Map.of("time",time,"value",optical),"time","value"))),
+                "shotId","duration","setup","translation","orientation","focal");
+        var nil=Map.of("type","null");
+        types.put("definition",Map.of("oneOf",List.of(object(Map.of("title",text,"cameraSetup",setup,"shotMotion",nil),"title","cameraSetup"),
+                object(Map.of("title",text,"cameraSetup",nil,"shotMotion",motion),"title","shotMotion"))));
         return TOOLS.stream().map(t -> {
             var properties=new LinkedHashMap<String,Object>(); t.fields().forEach(f -> properties.put(f,types.get(f)));
             return Map.<String,Object>of("name",t.action(),"description",t.description(),"inputSchema",object(properties,t.fields().toArray(String[]::new)));
@@ -99,7 +130,15 @@ public class McpCreativeProposals {
             throw new IllegalArgumentException("Positive proposal version required");
         var digest=args.path("digest").asText();
         if (args.has("digest") && !digest.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Review digest required");
+        UUID cameraId=args.has("assetId")?UUID.fromString(args.path("assetId").asText()):null;
+        var cameraPin=cameraId!=null && args.has("digest")?new CameraMotion.CameraPin(cameraId,version.intValue(),digest):null;
         return switch(name) {
+            case "camera.list" -> Map.of("items",cameras.list(tenant,project));
+            case "camera.read" -> cameras.read(tenant,project,cameraId,version.intValue());
+            case "camera.create","camera.revise" -> cameras.save(tenant,project,cameraId,version.asInt(),CreativeProposalDraft.decodeCamera(args.required("definition").toString()));
+            case "camera.manifest" -> cameras.manifest(tenant,project,cameraPin);
+            case "camera.sample" -> cameras.sample(tenant,project,cameraPin,args.path("time").textValue());
+            case "camera.impact" -> boards.cameraImpact(tenant,project,cameraPin);
             case "storyboard.trace" -> uses.trace(tenant,project,args.path("revisionId").asText());
             case "storyboard.list" -> Map.of("items",boards.list(tenant,project));
             case "storyboard.read" -> boards.read(tenant,project,UUID.fromString(args.path("boardId").asText()),version.intValue());

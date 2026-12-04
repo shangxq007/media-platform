@@ -21,11 +21,12 @@ from temporalio.worker import Worker
 
 
 class PictureProduction:
-    def __init__(self, api, token_file, executable, enhancer=None):
+    def __init__(self, api, token_file, executable, enhancer=None, camera_preview=None):
         self.api = api.rstrip("/")
         self.token_file = token_file
         self.executable = executable
         self.enhancer = enhancer
+        self.camera_preview = camera_preview
 
     @activity.defn(name="ProduceShotPictureV1")
     def produce(self, run_id: str, tenant: str, project: str, input_json: str) -> str:
@@ -43,7 +44,19 @@ class PictureProduction:
             project_api = self.api + "/api/tenants/" + quote(tenant, safe="") + "/projects/" + quote(project, safe="")
             local_env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
             metadata = []
-            if enhancement:
+            camera = shot.get("cameraPreview")
+            if camera:
+                if not self.camera_preview:
+                    raise ApplicationError("Camera preview is unavailable on this picture worker", non_retryable=True)
+                produced = subprocess.run([self.camera_preview, request, output], cwd=work, timeout=100,
+                                          env=local_env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True)
+                receipt, = [json.loads(line.removeprefix("CAMERA_PRODUCTION ")) for line in produced.stdout.splitlines()
+                            if line.startswith("CAMERA_PRODUCTION ")]
+                if receipt["manifestDigest"] != shot["shotVersion"] or receipt["outputDigest"] != hashlib.sha256(output.read_bytes()).hexdigest():
+                    raise ValueError("Camera preview receipt differs from the pinned production")
+                (work / "rendition.json").write_text(json.dumps({"cameraSource":camera["source"],"pass":shot["pass"]}))
+                metadata = ["--form","shotRendition=@rendition.json;type=application/json"]
+            elif enhancement:
                 if not self.enhancer:
                     raise ApplicationError("2× super-resolution is not configured on the picture worker", non_retryable=True)
                 original = work / "original.mp4"
@@ -86,6 +99,8 @@ class PictureProduction:
                                              or accepted["shotRendition"]["pass"] != shot["pass"]))
                     or (enhancement and (len(accepted["streams"]) != 1 or accepted["duration"] != receipt["duration"]))):
                 raise ValueError("Registered output does not match produced picture")
+            if camera:
+                print("CAMERA_DELIVERY " + json.dumps({**receipt, "runId":run_id, "artifactId":accepted["artifactId"]}), flush=True)
             if enhancement:
                 # Worker-only receipt. Implementation details are not placed in the project API or workflow output.
                 print("ENHANCEMENT_PRODUCTION " + json.dumps({
@@ -103,15 +118,18 @@ async def main():
     parser.add_argument("--token-file", type=Path, required=True)
     parser.add_argument("--producer", type=Path, required=True)
     parser.add_argument("--super-resolution", type=Path)
+    parser.add_argument("--camera-preview", type=Path)
     args = parser.parse_args()
     endpoint = urlsplit(args.api)
     if endpoint.scheme != "https" and not (endpoint.scheme == "http" and endpoint.hostname in {"localhost","127.0.0.1","::1"}):
         parser.error("Use HTTPS for a remote project API")
     adapter = PictureProduction(args.api, args.token_file, args.producer.resolve(strict=True),
-                                args.super_resolution.resolve(strict=True) if args.super_resolution else None)
+                                args.super_resolution.resolve(strict=True) if args.super_resolution else None,
+                                args.camera_preview.resolve(strict=True) if args.camera_preview else None)
     client = await Client.connect(args.temporal, namespace=args.namespace)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        await Worker(client, task_queue="shot-picture-production-v1", activities=[adapter.produce],
+        queue = "shot-camera-preview-v1" if args.camera_preview else "shot-picture-production-v1"
+        await Worker(client, task_queue=queue, activities=[adapter.produce],
                      activity_executor=pool, max_concurrent_activities=2).run()
 
 

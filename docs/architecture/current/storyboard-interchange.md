@@ -23,7 +23,7 @@ N74 的 camera-shot.v1 对镜头 ID、毫米起终点、水平视场毫度及持
 |---|---|---|
 | UsdGeomCamera 的 schema 和 USDA 样例 | 摄影机局部 +Y 向上、看向 −Z。focalLength 和 aperture 按场景单位的十分之一表达，世界尺度依赖 stage。 | 必须确定 stage 尺度、变换组合、时码率、孔径偏置和目标轴。中心投影时水平视角为 2 atan(水平孔径 / (2 焦距))。只知道视角不能反推任一实际焦距或传感器尺寸。 |
 | OpenTrackIO classic schema、静态/动态样例及变换类型 | 变换列表有序，右手、米、Z 向上、零旋转时朝 +Y，内禀 ZXY 欧拉角以度计。样例区分设备时间戳、同步源、序列号和有理采样率。 | 先定义 stage→camera 或逆向的约定、轴转换、时钟原点和采样质量，再计算姿态。欧拉绕转次数可能在四元数投影中丢失。时间戳不等于剪辑局部时间。 |
-| OpenLensIO 1.0.1 §§2–4、附录 B | 屏幕原点居中，物理平面以 mm 表示，区分投影与畸变中心，定义 Brown–Conrady 从畸变到去畸变的映射及 overscan。 | 记录映射方向、标定域、物理尺寸与有效区。仅凭相同的 k1 名字直接复制到按归一化坐标拟合的模型不成立。非对称或变形镜头仍需实测。 |
+| OpenLensIO（文件名 1.0.1，标题页 1.0.0）§§2–4、附录 B | 屏幕原点居中，物理平面以 mm 表示，区分投影与畸变中心，定义 Brown–Conrady 从畸变到去畸变的映射及 overscan。 | 记录映射方向、标定域、物理尺寸与有效区。仅凭相同的 k1 名字直接复制到按归一化坐标拟合的模型不成立。非对称或变形镜头仍需实测。 |
 | Alembic CameraSample、XformSample、TimeSampling 及 CameraTest | 镜头焦距 mm，孔径 cm；变换有操作序列，时间采样可均匀、循环或非均匀。 | 只有已知采样时刻和变换栈才可转换同一时刻的姿态；从离散样本推原曲线及关键帧切线缺乏唯一解。需明确插值、快门与缺样策略。 |
 | Blender DNA_camera、DNA_anim、DNA_action | 摄影机有 lens、sensor 尺寸和 sensor fit、shift 及多种投影；动画通道、曲线和驱动关联到属性，摄像机物体姿态在对象层。 | sensor fit、分辨率和像素宽高比影响水平视角。需采样求值后的依赖和对象世界矩阵；单看两个位置无法重建约束、驱动器或曲线。 |
 | glTF 2.0 摄影机、channel target、sampler 及 Cameras、InterpolationTest | 透视 yfov 是弧度的垂直视角。局部相机看向 −Z，右手系；节点 TRS/矩阵与动画分开，采样输入以秒计，插值有 STEP、LINEAR 和 CUBICSPLINE。 | 已知显示宽高比且对称透视时可以转换水平/垂直视角。水平 90°、宽高比 2:1 对应垂直约 53.130102°。偏心镜头、畸变与物理孔径不能用一个 yfov 表达。 |
@@ -93,3 +93,5 @@ N91 可给同一意图附加独立版本的轨迹、标定及时间映射，需�
 3. 选择目标画面轨、候选和起点，核对遗漏卡及独立音频。打开 shared proposal，在同一个项目下保存调整、Preview，再 Confirm。编辑器展示操作、基线与结果摘要。查询已采用放置可打开原镜头、回执和当前版本对照。后续仅勾选需要替换的放置，其他放置继续使用其原素材。
 4. 从空白时间线开始剪普通素材时，保留原 editing 工作流。需要补充规划时才新建板，在“Inspect existing placements and deliveries”中选用现有版本，之后可只替换目标放置。未知相机保持未知。
 5. 个人 Agent 从认证后的 MCP tools/list 开始，使用 storyboard.list/read/shot/create/revise/trace。proposal.context 提供目标的当前修订与源 pin，通过 proposal.create/revise/preview 保存供其他客户端复核的版本。具备权限的主体通过已有确认、结果、Undo 流程继续。HTTP 的 storyboards、creative-proposals 和 OpenAPI 提供相同记录。浏览器中的修改可由独立会话继续，批准绑定实际 actor。
+
+N91 候选给出上述问题的具体取舍、可执行交换及面向 N92 的接续条件。[机位、镜头与运镜](versioned-camera-motion.md)

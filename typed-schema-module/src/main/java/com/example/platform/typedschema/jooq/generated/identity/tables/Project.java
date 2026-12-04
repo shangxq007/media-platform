@@ -17,6 +17,7 @@ import com.example.platform.typedschema.jooq.generated.publication.tables.Social
 import com.example.platform.typedschema.jooq.generated.render.tables.RenderExecutionContext.RenderExecutionContextPath;
 import com.example.platform.typedschema.jooq.generated.render.tables.RenderJob.RenderJobPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ApplyCommand.ApplyCommandPath;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeAssetVersion.CreativeAssetVersionPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeProposal.CreativeProposalPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipe.CreativeRecipePath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeRecipeGrant.CreativeRecipeGrantPath;
@@ -297,6 +298,19 @@ public class Project extends TableImpl<ProjectRecord> {
             _renderExecutionContext = new RenderExecutionContextPath(this, null, com.example.platform.typedschema.jooq.generated.render.Keys.RENDER_EXECUTION_CONTEXT__RENDER_EXECUTION_CONTEXT_PROJECT_ID_TENANT_ID_WORKSPACE_ID_FKEY.getInverseKey());
 
         return _renderExecutionContext;
+    }
+
+    private transient CreativeAssetVersionPath _creativeAssetVersion;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>timeline.creative_asset_version</code> table
+     */
+    public CreativeAssetVersionPath creativeAssetVersion() {
+        if (_creativeAssetVersion == null)
+            _creativeAssetVersion = new CreativeAssetVersionPath(this, null, com.example.platform.typedschema.jooq.generated.timeline.Keys.CREATIVE_ASSET_VERSION__CREATIVE_ASSET_VERSION_TENANT_ID_PROJECT_ID_FKEY.getInverseKey());
+
+        return _creativeAssetVersion;
     }
 
     private transient CreativeProposalPath _creativeProposal;

@@ -9,8 +9,10 @@ const CameraPosition = z.object({ x: z.number().int(), y: z.number().int(), z: z
 const Source = z.object({
   shotRendition: z.object({ shotVersion: z.string().regex(/^[0-9a-f]{64}$/), pass: shotRenditionPass,
     intent: z.object({ format: z.literal('camera-shot.v1'), shotId: z.string().min(1), duration: z.string().min(1),
-      startMm: CameraPosition, endMm: CameraPosition, horizontalFovMillidegrees: z.number().int().positive() }),
-  }).optional(),
+      startMm: CameraPosition, endMm: CameraPosition, horizontalFovMillidegrees: z.number().int().positive() }).optional(),
+    cameraSource:z.object({shotId:z.string(),duration:z.string(),manifestDigest:z.string().regex(/^[0-9a-f]{64}$/),
+      motionVersion:z.object({assetId:z.string().uuid(),version:z.number().int().positive(),contentDigest:z.string().regex(/^[0-9a-f]{64}$/)})}).optional(),
+  }).refine(r=>!!r.intent!==!!r.cameraSource).optional(),
   artifactId: z.string().min(1).max(64),
   mediaAssetId: z.string().min(1).max(64),
   name: z.string().min(1).max(256),

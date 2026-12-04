@@ -5,3 +5,8 @@
 .storyboard-workspace textarea { min-width: min(20rem, 90%); min-height: 4rem; }
 .storyboard-workspace button { margin: .25rem; }
 .storyboard-workspace pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.camera-views{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr));gap:1rem}
+.camera-views figure{margin:0}
+.camera-views canvas,section[aria-label="Camera and lens"] video{width:100%;max-width:60rem;display:block}
+.camera-views figcaption{margin:0.35rem 0}

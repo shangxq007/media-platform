@@ -57,6 +57,7 @@ final class McpShotDeliveryReview {
         if (picture == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "DELIVERY_NOT_READY");
 
         var request = delivery.request();
+        if(request.cameraPreview()!=null) throw new IllegalArgumentException("Choose the camera rendition through the shared storyboard proposal");
         var previous = request.previous();
         var target = new TimelineBatchCommand.Target(request.placementId(), null, null, null, null);
         var parameters = new HashMap<String, Object>(Map.of("shotVersion", request.shotVersion(),

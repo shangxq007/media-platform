@@ -319,7 +319,7 @@ public final class PlanWalkWorkflowImpl implements PlanWalkWorkflow {
             }
             case PRODUCE_SHOT_PICTURE -> {
                 var producer = Workflow.newUntypedActivityStub(ActivityOptions.newBuilder()
-                        .setTaskQueue("shot-picture-production-v1")
+                        .setTaskQueue(inputs.containsKey("perspectivePreview") ? "shot-camera-preview-v1" : "shot-picture-production-v1")
                         .setScheduleToCloseTimeout(Duration.ofMinutes(15))
                         .setStartToCloseTimeout(Duration.ofMinutes(3))
                         .setRetryOptions(RetryOptions.newBuilder().setMaximumAttempts(3)

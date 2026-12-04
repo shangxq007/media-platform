@@ -38,12 +38,19 @@ public record StoryboardDraft(String title, String script, List<Scene> scenes, L
     }
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardIntent")
     public record Intent(String shotId,String subject,String action,String framing,String motion,String duration,
-                         List<String> keywords,List<Source> references,List<Constraint> constraints,ShotRendition.Intent camera) {
+                         List<String> keywords,List<Source> references,List<Constraint> constraints,ShotRendition.Intent camera,
+                         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                         com.example.platform.artifact.contract.CameraMotion.CameraPin motionVersion) {
+        public Intent(String shotId,String subject,String action,String framing,String motion,String duration,
+                      List<String> keywords,List<Source> references,List<Constraint> constraints,ShotRendition.Intent camera) {
+            this(shotId,subject,action,framing,motion,duration,keywords,references,constraints,camera,null);
+        }
         public Intent {
             if (shotId==null || !shotId.matches("[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}")) throw invalid("Invalid shot identity");
             subject=text(subject,4000); action=text(action,4000); framing=text(framing,4000); motion=text(motion,4000);
             duration=duration==null?null:positive(duration); keywords=list(keywords,128); keywords.forEach(k -> text(k,100));
             references=list(references,128); constraints=list(constraints,128); index(constraints,Constraint::key);
+            if (camera!=null && motionVersion!=null) throw invalid("Select one authored camera version");
             if (camera!=null && !shotId.equals(camera.shotId())) throw invalid("Camera and creative shot identities differ");
         }
         public String version() { return CreativeRecipeDefinition.digest(List.of("creative-shot-intent.v1",this)); }

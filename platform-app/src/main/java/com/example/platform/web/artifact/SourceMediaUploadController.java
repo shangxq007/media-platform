@@ -47,13 +47,15 @@ public class SourceMediaUploadController {
     private final ArtifactSourceFactsQuery sourceFacts;
     private final ArtifactSourceCatalog sourceCatalog;
     private final TransactionTemplate transaction;
+    private final com.example.platform.web.render.CameraLibrary cameras;
 
     public SourceMediaUploadController(TimelineProjectAuthorizationService authorization,
             ProjectReadQuery projects, CanonicalActorResolver actors,
             CommercialAdmissionPort commercial, QuotaUsageAuthority quota,
             QuotaPolicyService quotaPolicies, StorageSourceUploadPort storage,
             ArtifactUploadAdmissionPort artifacts, ArtifactSourceFactsQuery sourceFacts,
-            ArtifactSourceCatalog sourceCatalog, PlatformTransactionManager transactionManager) {
+            ArtifactSourceCatalog sourceCatalog, PlatformTransactionManager transactionManager, com.example.platform.web.render.CameraLibrary cameras) {
+        this.cameras=cameras;
         this.authorization = authorization;
         this.projects = projects;
         this.actors = actors;
@@ -103,6 +105,13 @@ public class SourceMediaUploadController {
         }
         if (rendition != null && format.mediaType() != ArtifactMediaType.VIDEO) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Shot renditions require timed video");
+        }
+        if(rendition!=null && rendition.cameraSource()!=null) {
+            var ref=rendition.cameraSource();
+            var manifest=cameras.manifest(tenantId,projectId,ref.motionVersion());
+            if(!manifest.manifestDigest().equals(ref.manifestDigest()) || !manifest.motion().shotId().equals(ref.shotId())
+                    || !manifest.motion().duration().equals(ref.duration()))
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"Rendition camera manifest does not match its pinned motion");
         }
         try (var signature = file.getInputStream()) {
             format.validate(signature, file.getSize());

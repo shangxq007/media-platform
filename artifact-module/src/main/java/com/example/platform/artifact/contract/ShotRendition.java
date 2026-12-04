@@ -9,7 +9,20 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 /** camera-shot.v1: a rectilinear pinhole camera looks along -Z with +Y up and +X right.
  * Its centre moves linearly between the two world-space millimetre positions, without rotation.
  * Source playback seconds equal shot-local seconds on [0, duration). */
-public record ShotRendition(Intent intent, Pass pass) {
+public record ShotRendition(@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Intent intent, Pass pass,
+                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) CameraSource cameraSource) {
+    public record CameraSource(String shotId, String duration, CameraMotion.CameraPin motionVersion, String manifestDigest) {
+        public CameraSource {
+            if(shotId==null || !shotId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,79}") || motionVersion==null ||
+                    manifestDigest==null || !manifestDigest.matches("[0-9a-f]{64}"))
+                throw new IllegalArgumentException("Invalid camera production reference");
+            var end=CameraMotion.clock(duration,"duration");
+            if(!end.isGreaterThan(MediaTime.ZERO)) throw new IllegalArgumentException("duration must be positive");
+            duration=end.toString();
+        }
+    }
+    public ShotRendition(Intent intent,Pass pass) { this(intent,pass,null); }
+    public String duration() { return intent==null?cameraSource.duration():intent.duration(); }
     public enum Pass { PREVIS, FINAL }
     public record Position(@JsonProperty(required = true) int x, @JsonProperty(required = true) int y,
                            @JsonProperty(required = true) int z) {
@@ -29,7 +42,7 @@ public record ShotRendition(Intent intent, Pass pass) {
         }
     }
     public ShotRendition {
-        Objects.requireNonNull(intent, "shot intent");
+        if ((intent==null)==(cameraSource==null)) throw new IllegalArgumentException("Specify exactly one camera source");
         Objects.requireNonNull(pass, "rendition pass");
     }
 
@@ -43,7 +56,7 @@ public record ShotRendition(Intent intent, Pass pass) {
         if (picture.stillImage() || picture.decodedCoverage() == null) {
             return Optional.of("Shot registration requires verified timed picture coverage on the source playback clock.");
         }
-        var shotEnd = MediaTime.parse(intent.duration());
+        var shotEnd = MediaTime.parse(duration());
         for (var span : picture.decodedCoverage().intervals()) {
             if (span.end().isGreaterThan(shotEnd)) {
                 return Optional.of("Picture interval [" + span.start() + ", " + span.end() + ") s extends outside shot [0, "
@@ -55,6 +68,7 @@ public record ShotRendition(Intent intent, Pass pass) {
 
     @JsonProperty(value = "shotVersion", access = JsonProperty.Access.READ_ONLY)
     public String shotVersion() {
+        if(cameraSource!=null) return cameraSource.manifestDigest();
         return CanonicalCommandFingerprint.builder(intent.format()).required("shotId", intent.shotId())
                 .required("startMm", intent.startMm().coordinates()).required("endMm", intent.endMm().coordinates())
                 .required("horizontalFovMillidegrees", Integer.toString(intent.horizontalFovMillidegrees()))

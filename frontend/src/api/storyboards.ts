@@ -7,8 +7,9 @@ const source=z.object({artifactId:id,contentDigest:hash,streamId:id})
 const window=z.object({start:id,end:id})
 const cameraPoint=z.object({x:z.number().int(),y:z.number().int(),z:z.number().int()})
 const camera=z.object({format:z.literal('camera-shot.v1'),shotId:id,startMm:cameraPoint,endMm:cameraPoint,horizontalFovMillidegrees:z.number().int(),duration:id})
+export const cameraPin=z.object({assetId:z.string().uuid(),version:z.number().int().positive(),contentDigest:hash})
 const shot=z.object({shotId:id,subject:z.string(),action:z.string(),framing:z.string(),motion:z.string(),duration:id.nullish(),
-  keywords:z.string().array(),references:source.array(),constraints:z.object({key:id,priority:z.enum(['REQUIRED','PREFERRED']),value:id}).array(),camera:camera.nullish()})
+  keywords:z.string().array(),references:source.array(),constraints:z.object({key:id,priority:z.enum(['REQUIRED','PREFERRED']),value:id}).array(),camera:camera.nullish(),motionVersion:cameraPin.optional()})
 const observed=z.object({revisionId:id,revisionDigest:id,clipId:id})
 const candidate=z.object({id,shotId:id,intentVersion:hash,source,usable:window,label:z.string(),observedPlacement:observed.nullish(),production:z.object({deliveryRunId:id.nullish(),renditionPass:id.nullish(),cameraVersion:hash.nullish()}).nullish()})
 const environment=z.object({id,name:z.string(),description:z.string()})
@@ -29,8 +30,14 @@ const use=z.object({revisionId:id,trackId:id,clipId:id,status:id,proposalId:id,p
 const impact=z.object({currentBoardVersion:z.number(),currentBoardDigest:hash,
   currentBinding:z.enum(['BOUND','UNASSIGNED','REMOVED']),currentShotId:id.nullish(),currentIntentVersion:hash.nullish(),latestAdoptedShotVersion:hash.nullish(),
   availableCandidates:z.object({id,version:hash,change:z.enum(['ARRIVED','REVISED','NEWLY_RELEVANT','RETAINED'])}).array(),changes:id.array(),additionalCandidates:id.array(),currentCandidateVersion:hash.nullish(),currentCandidateSource:source.nullish(),review:id,mediaFeasibility:id})
+const positiveInteger=z.number().int().positive()
+const traversal=z.discriminatedUnion('kind',[
+  z.object({kind:z.literal('CONSTANT_RATE'),rate:z.object({numerator:positiveInteger,denominator:positiveInteger}).strict(),
+    direction:z.enum(['FORWARD','REVERSE'])}).strict(),
+  z.object({kind:z.literal('FREEZE'),sourcePosition:z.string().regex(/^(0|[1-9][0-9]*\/[1-9][0-9]*)$/)}).strict(),
+])
 const placementTrace=z.object({trackId:id,clipId:id,membership:id,lineage:id,artifactId:z.string().nullish(),sourceDigest:z.string().nullish(),streamId:z.string().nullish(),
-  sourceRange:window,placement:window,laterAssociations:z.object({boardId:id,boardVersion:z.number(),boardDigest:hash,shotId:id,intentVersion:hash,candidateId:id,candidateVersion:hash}).array(),mapping:z.unknown(),adoption:use.nullish(),impact:impact.nullish()})
+  sourceRange:window,placement:window,laterAssociations:z.object({boardId:id,boardVersion:z.number(),boardDigest:hash,shotId:id,intentVersion:hash,candidateId:id,candidateVersion:hash}).array(),mapping:traversal,adoption:use.nullish(),impact:impact.nullish()})
 const trace=z.object({projectId:id,revisionId:id,revisionDigest:id,pictures:placementTrace.array()})
 export type Trace=z.infer<typeof trace>
 export type PlacementOrigin={adoption:BoardUse;impact:z.infer<typeof impact>}
@@ -48,7 +55,7 @@ export function storyboardLibrary(tenant:string,project:string) {
   const path=(board:string,v:number)=>'/'+encodeURIComponent(board)+'/versions/'+v
   return {
     deliveries:()=>sessionBoundRequest(c=>versionlessApi.get('/tenants/'+encodeURIComponent(tenant)+'/projects/'+encodeURIComponent(project)+'/shot-deliveries',c))
-      .then(v=>z.object({deliveries:z.object({runId:id,proposed:source.nullish()}).array()}).parse(v).deliveries),
+      .then(v=>z.object({deliveries:z.object({runId:id,proposed:z.object({artifactId:id,contentDigest:hash,mediaStreamId:id}).transform(p=>({artifactId:p.artifactId,contentDigest:p.contentDigest,streamId:p.mediaStreamId})).nullish()}).array()}).parse(v).deliveries),
     list:()=>get('').then(v=>summary.array().parse(v)),
     read:(id:string,v:number)=>get(path(id,v)).then(v=>version.parse(v)),
     shot:(board:string,v:number,shot:string)=>get(path(board,v)+'/shots/'+encodeURIComponent(shot)).then(v=>resolved.parse(v)),

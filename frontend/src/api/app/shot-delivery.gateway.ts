@@ -17,7 +17,8 @@ function path(tenant: string, project: string) {
   return `/tenants/${encodeURIComponent(tenant)}/projects/${encodeURIComponent(project)}/shot-deliveries`
 }
 export async function listDeliveries(tenant: string, project: string, signal: AbortSignal) {
-  return z.object({ passes: z.string().min(1).array(), deliveries: delivery.array() }).parse((await versionlessApi.get(path(tenant, project), { signal })).data)
+  return z.object({ passes: z.string().min(1).array(), deliveries: z.union([delivery,z.object({runId:z.string().uuid(),request:z.object({placementId:z.null(),cameraPreview:z.object({})})})]).array()
+    .transform(items=>items.filter((item):item is ShotDelivery=>'deliveryId' in item)) }).parse((await versionlessApi.get(path(tenant, project), { signal })).data)
 }
 const pictureRequirement = z.object({
   placement: sourceInterval,

@@ -46,6 +46,9 @@ class SemanticOpenApiConfiguration {
             // A completed no-op has a receipt but creates no revision.
             allowNull(api, "BatchCommitResult", "newRevisionId");
             var boardFields = java.util.Map.ofEntries(
+                    java.util.Map.entry("CameraDefinition", "cameraSetup shotMotion"),
+                    java.util.Map.entry("ClockSample", "shotTime shotVersion"),
+                    java.util.Map.entry("ShotProductionInput", "baseRevisionId baseContentHash placementId previous"),
                     java.util.Map.entry("StoryboardIntent", "duration camera"),
                     java.util.Map.entry("StoryboardPanel", "reference localTime"),
                     java.util.Map.entry("StoryboardCard", "sceneId shotId plannedDuration reference environmentId"),
@@ -61,6 +64,35 @@ class SemanticOpenApiConfiguration {
                 for (String field : fields.split(" ")) allowNull(api,component,field);
             });
             allowNull(api,"CreativeProposalDraft","storyboard");
+        };
+    }
+
+    @org.springframework.context.annotation.Bean
+    org.springdoc.core.customizers.GlobalOpenApiCustomizer temporalMappings() {
+        return api -> {
+            if (api.getComponents() == null || api.getComponents().getSchemas() == null
+                    || !api.getComponents().getSchemas().containsKey("TemporalMapping")) return;
+            var schemas = api.getComponents();
+            var positive = new io.swagger.v3.oas.models.media.IntegerSchema()
+                    .format("int64").minimum(java.math.BigDecimal.ONE);
+            var rate = new io.swagger.v3.oas.models.media.ObjectSchema()
+                    .addProperty("numerator", positive).addProperty("denominator", positive)
+                    .required(java.util.List.of("numerator", "denominator")).additionalProperties(false);
+            var constant = new io.swagger.v3.oas.models.media.ObjectSchema()
+                    .addProperty("kind", new io.swagger.v3.oas.models.media.StringSchema()._enum(java.util.List.of("CONSTANT_RATE")))
+                    .addProperty("rate", rate)
+                    .addProperty("direction", new io.swagger.v3.oas.models.media.StringSchema()._enum(java.util.List.of("FORWARD", "REVERSE")))
+                    .required(java.util.List.of("kind", "rate", "direction")).additionalProperties(false);
+            var freeze = new io.swagger.v3.oas.models.media.ObjectSchema()
+                    .addProperty("kind", new io.swagger.v3.oas.models.media.StringSchema()._enum(java.util.List.of("FREEZE")))
+                    .addProperty("sourcePosition", new io.swagger.v3.oas.models.media.StringSchema().pattern("^(0|[1-9][0-9]*/[1-9][0-9]*)$"))
+                    .required(java.util.List.of("kind", "sourcePosition")).additionalProperties(false);
+            // Replace the generated allOf inheritance as well: referring back to this union would recurse.
+            schemas.addSchemas("ConstantRateTemporalMapping", constant);
+            schemas.addSchemas("FreezeTemporalMapping", freeze);
+            schemas.addSchemas("TemporalMapping", new ComposedSchema()
+                    .addOneOfItem(new Schema<>().$ref("#/components/schemas/ConstantRateTemporalMapping"))
+                    .addOneOfItem(new Schema<>().$ref("#/components/schemas/FreezeTemporalMapping")));
         };
     }
 

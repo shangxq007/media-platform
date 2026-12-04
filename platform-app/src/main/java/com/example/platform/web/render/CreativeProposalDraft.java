@@ -28,6 +28,18 @@ public record CreativeProposalDraft(String title, String refId, String baseRevis
                     com.fasterxml.jackson.databind.DeserializationFeature.ACCEPT_EMPTY_ARRAY_AS_NULL_OBJECT)
             .disable(com.fasterxml.jackson.databind.MapperFeature.ALLOW_COERCION_OF_SCALARS).build();
 
+    public static CameraLibrary.Definition decodeCamera(String body) {
+        try {
+            return INPUT.readValue(body,CameraLibrary.Definition.class);
+        } catch (com.fasterxml.jackson.databind.JsonMappingException invalid) {
+            String field=invalid.getPath().stream().map(ref -> ref.getFieldName()!=null ? ref.getFieldName() : "["+ref.getIndex()+"]")
+                    .collect(java.util.stream.Collectors.joining("."));
+            String detail=invalid.getCause() instanceof IllegalArgumentException cause ? cause.getMessage() : "Missing, unknown or invalid field";
+            throw new IllegalArgumentException((field.isEmpty()?"definition":field)+": "+detail);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
+            throw new IllegalArgumentException("definition must be one JSON object");
+        }
+    }
     public static <T> T decode(String body,Class<T> type) {
         try {
             T parsed=INPUT.readValue(body,type);

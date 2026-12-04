@@ -64,7 +64,7 @@ class SourceMediaUploadControllerTest {
                 "artifact.source.upload", false, CommercialDecisionReason.NOT_ENTITLED,
                 java.util.List.of(), "v1", "decision-1", Instant.now()));
         var controller = new SourceMediaUploadController(authorization, projects, actors,
-                commercial, quota, new QuotaPolicyService(), storage, artifacts, sourceFacts, sourceCatalog, transactions());
+                commercial, quota, new QuotaPolicyService(), storage, artifacts, sourceFacts, sourceCatalog, transactions(), mock(com.example.platform.web.render.CameraLibrary.class));
         byte[] media = new byte[]{0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0};
         assertThrows(ResponseStatusException.class, () -> controller.upload(
                 "tenant-a", "project-a", "upload-1",
@@ -120,7 +120,7 @@ class SourceMediaUploadControllerTest {
                 java.util.List.of(new ArtifactSourceFacts.Stream("artifact-1:s0", ArtifactSourceFacts.Kind.VIDEO,
                         com.example.platform.shared.time.MediaTime.ofMillis(1000))))));
         var controller = new SourceMediaUploadController(authorization, projects, actors,
-                commercial, quota, new QuotaPolicyService(), storage, artifacts, sourceFacts, sourceCatalog, transactions());
+                commercial, quota, new QuotaPolicyService(), storage, artifacts, sourceFacts, sourceCatalog, transactions(), mock(com.example.platform.web.render.CameraLibrary.class));
         byte[] media = new byte[]{0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0};
         var result = controller.upload("tenant-a", "project-a", "upload-1",
                 new MockMultipartFile("file", "source.mp4", "video/mp4", media), null);
@@ -144,7 +144,7 @@ class SourceMediaUploadControllerTest {
         var controller = new SourceMediaUploadController(authorization, mock(ProjectReadQuery.class),
                 mock(CanonicalActorResolver.class), mock(CommercialAdmissionPort.class),
                 mock(QuotaUsageAuthority.class), new QuotaPolicyService(),
-                mock(StorageSourceUploadPort.class), mock(ArtifactUploadAdmissionPort.class), sourceFacts, sourceCatalog, transactions());
+                mock(StorageSourceUploadPort.class), mock(ArtifactUploadAdmissionPort.class), sourceFacts, sourceCatalog, transactions(), mock(com.example.platform.web.render.CameraLibrary.class));
         var facts = new ArtifactSourceFacts(com.example.platform.shared.time.MediaTime.ofMillis(1000),
                 java.util.List.of(new ArtifactSourceFacts.Stream("stream-1", ArtifactSourceFacts.Kind.VIDEO,
                         com.example.platform.shared.time.MediaTime.ofMillis(1000))));
@@ -173,7 +173,7 @@ class SourceMediaUploadControllerTest {
                 CanonicalActor.user("actor-a", "tenant-a", Set.of(), "test")));
         var controller = new SourceMediaUploadController(authorization, projects, actors,
                 mock(CommercialAdmissionPort.class), quota, new QuotaPolicyService(), storage,
-                artifacts, mock(ArtifactSourceFactsQuery.class), mock(ArtifactSourceCatalog.class), transactions());
+                artifacts, mock(ArtifactSourceFactsQuery.class), mock(ArtifactSourceCatalog.class), transactions(), mock(com.example.platform.web.render.CameraLibrary.class));
         var invalid = new MockMultipartFile("file", "invalid\nname.mp4", "video/mp4", new byte[]{1});
 
         assertThrows(ResponseStatusException.class,

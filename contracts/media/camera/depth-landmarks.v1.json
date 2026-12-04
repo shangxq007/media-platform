@@ -1,0 +1,10 @@
+{
+  "id": "depth-landmarks.v1",
+  "background": "#172531",
+  "landmarks": [
+    {"name": "Far blue", "positionM": [-1.8, 1.6, -12], "radiusM": 0.31, "color": "#5799f4"},
+    {"name": "Far gold", "positionM": [2.3, -0.8, -10], "radiusM": 0.22, "color": "#ffc857"},
+    {"name": "Middle rose", "positionM": [0.9, 0.7, -7], "radiusM": 0.14, "color": "#ee6794"},
+    {"name": "Near teal", "positionM": [-0.6, -0.38, -4], "radiusM": 0.09, "color": "#52dcc0"}
+  ]
+}

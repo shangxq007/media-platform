@@ -54,8 +54,8 @@ public class StoryboardController {
                                              @RequestHeader("If-Match") String condition) {
         return boards.archive(tenant,project,board,version(condition));
     }
-    private static int version(String condition) {
-        if (condition==null || !condition.matches("\"[1-9][0-9]{0,8}\"")) throw new IllegalArgumentException("If-Match requires a quoted board version");
+    static int version(String condition) {
+        if (condition==null || !condition.matches("\"[1-9][0-9]{0,8}\"")) throw new IllegalArgumentException("If-Match requires a quoted version");
         return Integer.parseInt(condition.substring(1,condition.length()-1));
     }
     @ExceptionHandler(IllegalArgumentException.class)

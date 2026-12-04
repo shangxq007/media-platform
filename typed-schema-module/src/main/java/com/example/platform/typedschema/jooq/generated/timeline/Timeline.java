@@ -6,6 +6,7 @@ package com.example.platform.typedschema.jooq.generated.timeline;
 
 import com.example.platform.typedschema.jooq.generated.DefaultCatalog;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ApplyCommand;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeAssetVersion;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeProposal;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeProposalReview;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeProposalVersion;
@@ -51,6 +52,11 @@ public class Timeline extends SchemaImpl {
      * The table <code>timeline.apply_command</code>.
      */
     public final ApplyCommand APPLY_COMMAND = ApplyCommand.APPLY_COMMAND;
+
+    /**
+     * The table <code>timeline.creative_asset_version</code>.
+     */
+    public final CreativeAssetVersion CREATIVE_ASSET_VERSION = CreativeAssetVersion.CREATIVE_ASSET_VERSION;
 
     /**
      * The table <code>timeline.creative_proposal</code>.
@@ -159,6 +165,7 @@ public class Timeline extends SchemaImpl {
     public final List<Table<?>> getTables() {
         return Arrays.asList(
             ApplyCommand.APPLY_COMMAND,
+            CreativeAssetVersion.CREATIVE_ASSET_VERSION,
             CreativeProposal.CREATIVE_PROPOSAL,
             CreativeProposalReview.CREATIVE_PROPOSAL_REVIEW,
             CreativeProposalVersion.CREATIVE_PROPOSAL_VERSION,

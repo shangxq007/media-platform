@@ -322,7 +322,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                                 .filter(r -> r.shotVersion().equals(shot.shotVersion())).isEmpty()) {
                     throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Both artifacts must belong to the pinned shot version");
                 }
-                if (end.compareTo(com.example.platform.shared.time.MediaTime.parse(rendition.get().intent().duration())) > 0) {
+                if (end.compareTo(com.example.platform.shared.time.MediaTime.parse(rendition.get().duration())) > 0) {
                     throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Placement exceeds the shot-local interval");
                 }
             }

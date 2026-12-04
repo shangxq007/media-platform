@@ -1,6 +1,6 @@
 # 创作框架路线与待办
 
-G-BMF-R1-F2 已集成。N90 任务分支在已验证的 CPU Worker 基础上增加剧本、叙事场景、同镜头多画格、候选、逐放置采用及影响查询；集成状态由独立回执记录。N91–N98 及 G-BMF-R2 维持原依赖与范围。[N90 语义、操作及互操作比较](../../current/storyboard-interchange.md)
+N90-F1 已集成，G-AUDIT-STORAGE-R1 已快进至 main。N91 候选提供可复用机位、镜头运镜版本、预演制作与选择一个放置采用的流程。N92 的下一项设计输入是带单位与依赖版本的场景，将同一镜头与同一时刻的投影和本次地标比较。启动和集成分别由 Owner 裁定。[N91 版本与时钟](../../current/versioned-camera-motion.md)
 
 
 上次评审门为 G-BMF-R1-F1。先交付可信登记到正式媒体输出、双实例授权、撤权、排空和恢复的证据，再由 Owner 裁决后续里程碑。未来外部农场通过池级适配器提供资格并自行放置，GPU 和更长片段容量需要独立实测。 [操作说明](../../current/native-worker-administration.md)

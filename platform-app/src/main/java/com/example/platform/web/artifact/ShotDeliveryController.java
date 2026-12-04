@@ -13,7 +13,12 @@ public class ShotDeliveryController {
     private final ShotDeliveries deliveries;
     private final TimelineProjectAuthorizationService access;
 
-    public ShotDeliveryController(ShotDeliveries deliveries, TimelineProjectAuthorizationService access) {
+    private final com.example.platform.artifact.app.ArtifactProjectAuthorizationPort assets;
+    private final com.example.platform.web.render.CameraLibrary cameras;
+    public ShotDeliveryController(ShotDeliveries deliveries, TimelineProjectAuthorizationService access, com.example.platform.web.render.CameraLibrary cameras,
+            com.example.platform.artifact.app.ArtifactProjectAuthorizationPort assets) {
+        this.assets=assets;
+        this.cameras=cameras;
         this.deliveries = deliveries;
         this.access = access;
     }
@@ -36,6 +41,26 @@ public class ShotDeliveryController {
         return deliveries.pictureRequirement(tenantId, projectId, baseRevisionId, baseContentHash, placementId);
     }
 
+    @GetMapping("/placement-clock")
+    public ShotDeliveries.ClockSample clock(@PathVariable String tenantId,@PathVariable String projectId,
+            @RequestParam String baseRevisionId,@RequestParam String baseContentHash,@RequestParam String placementId,
+            @RequestParam String rangeStart,@RequestParam String outputTime) {
+        access.requireRead(tenantId,projectId);
+        assets.requireRead(tenantId,projectId);
+        try {
+            return deliveries.clock(tenantId,projectId,baseRevisionId,baseContentHash,placementId,rangeStart,outputTime);
+        } catch (IllegalArgumentException | ArithmeticException invalid) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,invalid.getMessage(),invalid);
+        }
+    }
+
+    @PostMapping("/camera-preview")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public ShotDeliveries.ShotProductionReceipt previewCamera(@PathVariable String tenantId,@PathVariable String projectId,
+            @RequestHeader("Idempotency-Key") String key,@RequestBody com.example.platform.artifact.contract.CameraMotion.CameraPin motion) {
+        access.requireWrite(tenantId,projectId);
+        return deliveries.previewCamera(tenantId,projectId,key,cameras.manifest(tenantId,projectId,motion));
+    }
     @Operation(operationId = "startShotProduction", summary = "Acknowledge a shot production request")
     @PostMapping(produces = org.springframework.http.MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.ACCEPTED)

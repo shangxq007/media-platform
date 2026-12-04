@@ -5,6 +5,7 @@ package com.example.platform.typedschema.jooq.generated.timeline;
 
 
 import com.example.platform.typedschema.jooq.generated.timeline.tables.ApplyCommand;
+import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeAssetVersion;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeProposal;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeProposalReview;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeProposalVersion;
@@ -35,6 +36,11 @@ public class Tables {
      * The table <code>timeline.apply_command</code>.
      */
     public static final ApplyCommand APPLY_COMMAND = ApplyCommand.APPLY_COMMAND;
+
+    /**
+     * The table <code>timeline.creative_asset_version</code>.
+     */
+    public static final CreativeAssetVersion CREATIVE_ASSET_VERSION = CreativeAssetVersion.CREATIVE_ASSET_VERSION;
 
     /**
      * The table <code>timeline.creative_proposal</code>.

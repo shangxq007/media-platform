@@ -50,9 +50,14 @@ public class ShotDeliveries implements ShotDeliveryReview {
         }
     }
     public record Pin(String artifactId, String contentDigest, String mediaStreamId) {}
+    public record CameraPreview(ShotRendition.CameraSource source,String evaluator,String convention,
+                                double gateWidthMm,double gateHeightMm,int width,int height,int fps,
+                                String scene,List<com.example.platform.artifact.contract.CameraMotion.CameraSample> samples) {}
+    @Schema(name="ShotProductionInput")
     public record Input(String baseRevisionId, String baseContentHash, String placementId, String shotVersion,
                         Pin previous, @JsonInclude(JsonInclude.Include.NON_NULL) ShotRendition.Intent intent,
-                        String pass, @JsonInclude(JsonInclude.Include.NON_NULL) SourceInterval enhancement) {}
+                        String pass, @JsonInclude(JsonInclude.Include.NON_NULL) SourceInterval enhancement,
+                        @JsonInclude(JsonInclude.Include.NON_NULL) CameraPreview cameraPreview) {}
     public enum Admission { ACCEPTED }
     public record ShotProductionReceipt(
             @JsonProperty(required = true) @Schema(format = "uuid") String runId,
@@ -69,7 +74,7 @@ public class ShotDeliveries implements ShotDeliveryReview {
         this.runs = runs;
     }
 
-    private record SelectedPicture(TimelineDocument document, TimelineClip clip) {}
+    private record SelectedPicture(TimelineDocument document, String track, TimelineClip clip) {}
     public record PictureWindow(String start, String end) {
         static PictureWindow of(PictureSourceRequirement.Window window) {
             return window == null ? null : new PictureWindow(window.start().toString(), window.end().toString());
@@ -96,10 +101,28 @@ public class ShotDeliveries implements ShotDeliveryReview {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Revision content hash mismatch");
         var document = revisions.findPayloadDocument(tenant, baseRevisionId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project revision unavailable"));
-        var clip = document.getTracks().stream().filter(t -> t.type() == TrackType.VIDEO)
-                .flatMap(t -> t.clips().stream()).filter(c -> placementId.equals(c.getClipId().value()))
+        return document.getTracks().stream().filter(t -> t.type() == TrackType.VIDEO)
+                .flatMap(t -> t.clips().stream().filter(c -> placementId.equals(c.getClipId().value()))
+                        .map(c -> new SelectedPicture(document,t.trackId(),c)))
                 .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Picture placement unavailable"));
-        return new SelectedPicture(document, clip);
+    }
+
+    public record ClockSample(String revisionId,String placementId,String rangeStart,String outputTime,String timelineTime,
+                              String sourceCursor,String shotTime,String alignment,String shotVersion) {}
+
+    public ClockSample clock(String tenant,String project,String revision,String hash,String placement,String rangeStart,String outputTime) {
+        var selected=selectedPicture(tenant,project,revision,hash,placement);
+        var clip=selected.clip();
+        var start=com.example.platform.artifact.contract.CameraMotion.clock(rangeStart,"rangeStart");
+        var output=com.example.platform.artifact.contract.CameraMotion.clock(outputTime,"outputTime");
+        var at=start.add(output);
+        if(!"MEDIA_STREAM".equals(clip.getSourceKind()) || at.isLessThan(clip.getStartTime()) || !at.isLessThan(clip.getEndTime()))
+            throw new IllegalArgumentException("Select a media placement covering the output instant");
+        var source=com.example.platform.timeline.semantics.clip.TimelineSourcePlayback.cursor(selected.track(),clip,at);
+        var rendition=facts.shotRendition(tenant,project,new ArtifactId(clip.getArtifactId()),ContentDigest.sha256(clip.getContentDigest()));
+        return new ClockSample(revision,placement,start.toString(),output.toString(),at.toString(),source.toString(),
+                rendition.isPresent()?source.toString():null,rendition.isPresent()?"SHOT_ZERO_AT_SOURCE_ZERO":"UNKNOWN",
+                rendition.map(ShotRendition::shotVersion).orElse(null));
     }
 
     private static PictureSourceRequirement enhancementRequirement(SelectedPicture selected) {
@@ -145,19 +168,41 @@ public class ShotDeliveries implements ShotDeliveryReview {
                     .required("stream", previous.mediaStreamId()).required("start", interval.start())
                     .required("end", interval.end()).sha256Hex();
             input = new Input(request.baseRevisionId(), request.baseContentHash(), request.placementId(),
-                    version, previous, null, request.pass(), interval);
+                    version, previous, null, request.pass(), interval,null);
         } else {
             if (request.enhancement() != null) throw new IllegalArgumentException("Unexpected enhancement interval for camera shot");
             var pass = ShotRendition.Pass.valueOf(request.pass());
             var rendition = facts.shotRendition(tenant, project, source, digest).orElseThrow(() ->
                     new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Placement has no registered shot"));
+            if(rendition.cameraSource()!=null) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Use the pinned camera preview command for this motion");
             input = new Input(request.baseRevisionId(), request.baseContentHash(), request.placementId(),
-                    rendition.shotVersion(), previous, rendition.intent(), pass.name(), null);
+                    rendition.shotVersion(), previous, rendition.intent(), pass.name(), null,null);
         }
         String runId = runs.startShotProduction(tenant, project, key, RunJson.write(Map.of("shot", input)));
         return new ShotProductionReceipt(runId, Admission.ACCEPTED);
     }
 
+    public ShotProductionReceipt previewCamera(String tenant,String project,String key,com.example.platform.web.render.CameraLibrary.Manifest manifest) {
+        var motion=manifest.motion();
+        var setup=manifest.setup();
+        if(Math.abs(setup.gateWidthMm()/setup.gateHeightMm()-16.0/9)>1e-9)
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"The available preview supports a 16:9 active gate");
+        var end=MediaTime.parse(motion.duration());
+        var frames=java.math.BigInteger.valueOf(end.ticks()).multiply(java.math.BigInteger.valueOf(24))
+                .divideAndRemainder(java.math.BigInteger.valueOf(end.timeScale()));
+        if(frames[1].signum()!=0 || frames[0].signum()<=0 || frames[0].compareTo(java.math.BigInteger.valueOf(240))>0)
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"Preview requires 1–240 whole frames at 24 fps");
+        var samples=new java.util.ArrayList<com.example.platform.artifact.contract.CameraMotion.CameraSample>();
+        for(int i=0;i<frames[0].intValueExact();i++)
+            samples.add(com.example.platform.artifact.contract.CameraMotion.sample(setup,motion,MediaTime.ofFrames(i,24,1).toString()));
+        var source=new ShotRendition.CameraSource(motion.shotId(),motion.duration(),manifest.motionVersion(),manifest.manifestDigest());
+        var preview=new CameraPreview(source,manifest.evaluator(),manifest.convention(),setup.gateWidthMm(),setup.gateHeightMm(),
+                1920,1080,24,"depth-landmarks.v1",List.copyOf(samples));
+        var input=new Input(null,null,null,manifest.manifestDigest(),null,null,"PREVIS",null,preview);
+        String run=runs.startShotProduction(tenant,project,key,RunJson.write(Map.of("shot",input,"perspectivePreview",1)));
+        return new ShotProductionReceipt(run,Admission.ACCEPTED);
+    }
     public List<Delivery> list(String tenant, String project, String runId) {
         return runs.shotDeliveries(tenant, project, runId).stream().map(ShotDeliveries::view).toList();
     }
@@ -171,7 +216,7 @@ public class ShotDeliveries implements ShotDeliveryReview {
     @Override
     public boolean matches(String tenant, String project, String placement, ReplaceShotRenditionParameters pins) {
         return list(tenant, project, pins.deliveryRunId()).stream().anyMatch(d -> d.proposed() != null
-                && d.request().placementId().equals(placement) && d.request().shotVersion().equals(pins.shotVersion())
+                && placement.equals(d.request().placementId()) && d.request().shotVersion().equals(pins.shotVersion())
                 && Objects.equals(d.request().enhancement() == null ? null : d.request().enhancement().start(), pins.sourceOrigin())
                 && d.request().previous().equals(new Pin(pins.fromArtifactId(), pins.fromContentDigest(), pins.fromStreamId()))
                 && d.proposed().equals(new Pin(pins.artifactId(), pins.contentDigest(), pins.mediaStreamId())));

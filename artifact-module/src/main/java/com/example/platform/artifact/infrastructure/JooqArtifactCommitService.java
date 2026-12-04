@@ -55,6 +55,9 @@ public class JooqArtifactCommitService implements ArtifactCommitService {
     @Override
     @Transactional
     public ArtifactCommitResult commit(ArtifactCommitRequest request) {
+        // Invalid declarations need no connection, lock, or idempotency lookup.
+        requireValid(request, null, ProvenanceValidator.validateDeclarations(
+                request.artifactId(), request.provenanceDeclarations()));
         return dsl.transactionResult(configuration -> {
             var tx=DSL.using(configuration);
             return new JooqArtifactCommitService(new ArtifactRepository(tx),
@@ -73,12 +76,6 @@ public class JooqArtifactCommitService implements ArtifactCommitService {
                 ArtifactState.AVAILABLE,
                 request.schemaVersion(),
                 request.createdAt().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
-
-        // Request-local semantic rejection is deliberately before even the first
-        // repository call, so duplicate/self/operation failures cannot degrade to
-        // persistence errors or leave partial canonical rows.
-        requireValid(request, null, ProvenanceValidator.validateDeclarations(
-                artifact.artifactId(), request.provenanceDeclarations()));
 
         dsl.fetch("select pg_advisory_xact_lock(hashtextextended(?,0))",
                 "artifact-commit:"+request.tenantId()+":"+request.idempotencyKey());

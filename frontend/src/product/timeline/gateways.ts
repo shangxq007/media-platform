@@ -178,7 +178,7 @@ export interface OperationGateway {
 }
 
 export interface AssetSourcePin {
-  readonly shotRendition?: { readonly shotVersion: string; readonly pass: 'PREVIS' | 'FINAL'; readonly intent: {
+  readonly shotRendition?: { readonly shotVersion: string; readonly pass: 'PREVIS' | 'FINAL'; readonly cameraSource?: { shotId:string; duration:string; motionVersion:{assetId:string;version:number;contentDigest:string}; manifestDigest:string }; readonly intent?: {
     readonly format: 'camera-shot.v1'; readonly shotId: string; readonly duration: string
     readonly startMm: { x: number; y: number; z: number }; readonly endMm: { x: number; y: number; z: number }
     readonly horizontalFovMillidegrees: number

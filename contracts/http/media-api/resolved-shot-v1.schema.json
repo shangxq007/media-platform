@@ -3,6 +3,22 @@
   "$id" : "urn:media-platform:resolved-shot:v1",
   "$ref" : "#/$defs/StoryboardResolvedShot",
   "$defs" : {
+    "CameraPin" : {
+      "type" : "object",
+      "properties" : {
+        "assetId" : {
+          "type" : "string",
+          "format" : "uuid"
+        },
+        "version" : {
+          "type" : "integer",
+          "format" : "int32"
+        },
+        "contentDigest" : {
+          "type" : "string"
+        }
+      }
+    },
     "Intent" : {
       "type" : "object",
       "properties" : {
@@ -238,6 +254,9 @@
           }, {
             "type" : "null"
           } ]
+        },
+        "motionVersion" : {
+          "$ref" : "#/$defs/CameraPin"
         }
       }
     },

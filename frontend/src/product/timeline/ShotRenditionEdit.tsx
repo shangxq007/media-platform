@@ -45,7 +45,7 @@ export function ShotRenditionEdit({ project, tracks, ...props }: ConfirmedEditPr
       {clips.map(row => <option key={row.clipId} value={row.clipId}>{row.clipId} · {row.trackId} · {time(row.start)} s</option>)}
     </select></label>
     {clip && catalog?.scope === scope && (shot ? <>
-      <p>{shot.intent.shotId} · {shot.pass} · shot version <code>{shot.shotVersion}</code></p>
+      <p>{shot.intent?.shotId ?? shot.cameraSource?.shotId} · {shot.pass} · shot version <code>{shot.shotVersion}</code></p>
       <label>Picture rendition <select value={next?.artifactId ?? ''} onChange={e => chooseReplacement(e.target.value)}>
         <option value="">Choose a replacement picture</option>
         {alternatives.map(row => <option key={row.artifactId} value={row.artifactId}>{row.name} · {row.shotRendition?.pass}</option>)}
