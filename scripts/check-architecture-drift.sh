@@ -469,8 +469,8 @@ else
 fi
 
 # Verify SPA fallback serves the canonical document routes only
-if grep -qF '@RequestMapping(value = {"/app/**", "/w/**"})' platform-app/src/main/java/com/example/platform/web/SpaFallbackController.java 2>/dev/null; then
-    pass "SPA fallback serves /app/** and /w/** document routes"
+if grep -qF '@RequestMapping(value = {"/app/**", "/w/**", "/admin/workers"})' platform-app/src/main/java/com/example/platform/web/SpaFallbackController.java 2>/dev/null; then
+    pass "SPA fallback serves the application, workspace and explicit Worker document routes"
 else
     fail "SPA fallback scope drifted from the canonical document routes"
 fi
