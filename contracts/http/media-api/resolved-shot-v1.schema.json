@@ -76,10 +76,18 @@
           "$ref" : "#/$defs/StoryboardWindow"
         },
         "renditionPass" : {
-          "type" : "string"
+          "oneOf" : [ {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ]
         },
         "cameraVersion" : {
-          "type" : "string"
+          "oneOf" : [ {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ]
         },
         "workflowRuns" : {
           "type" : "array",
@@ -88,7 +96,11 @@
           }
         },
         "observedPlacement" : {
-          "$ref" : "#/$defs/ObservedPlacement"
+          "oneOf" : [ {
+            "$ref" : "#/$defs/ObservedPlacement"
+          }, {
+            "type" : "null"
+          } ]
         }
       }
     },
@@ -100,24 +112,44 @@
           "format" : "uuid"
         },
         "sceneId" : {
-          "type" : "string",
-          "format" : "uuid"
+          "oneOf" : [ {
+            "type" : "string",
+            "format" : "uuid"
+          }, {
+            "type" : "null"
+          } ]
         },
         "shotId" : {
-          "type" : "string"
+          "oneOf" : [ {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ]
         },
         "notes" : {
           "type" : "string"
         },
         "plannedDuration" : {
-          "type" : "string"
+          "oneOf" : [ {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ]
         },
         "reference" : {
-          "$ref" : "#/$defs/StoryboardSource"
+          "oneOf" : [ {
+            "$ref" : "#/$defs/StoryboardSource"
+          }, {
+            "type" : "null"
+          } ]
         },
         "environmentId" : {
-          "type" : "string",
-          "format" : "uuid"
+          "oneOf" : [ {
+            "type" : "string",
+            "format" : "uuid"
+          }, {
+            "type" : "null"
+          } ]
         },
         "panels" : {
           "type" : "array",
@@ -176,7 +208,11 @@
           "type" : "string"
         },
         "duration" : {
-          "type" : "string"
+          "oneOf" : [ {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ]
         },
         "keywords" : {
           "type" : "array",
@@ -197,7 +233,11 @@
           }
         },
         "camera" : {
-          "$ref" : "#/$defs/Intent"
+          "oneOf" : [ {
+            "$ref" : "#/$defs/Intent"
+          }, {
+            "type" : "null"
+          } ]
         }
       }
     },
@@ -212,10 +252,18 @@
           "type" : "string"
         },
         "reference" : {
-          "$ref" : "#/$defs/StoryboardSource"
+          "oneOf" : [ {
+            "$ref" : "#/$defs/StoryboardSource"
+          }, {
+            "type" : "null"
+          } ]
         },
         "localTime" : {
-          "type" : "string"
+          "oneOf" : [ {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ]
         }
       }
     },
@@ -263,7 +311,11 @@
           "type" : "string"
         },
         "cameraVersion" : {
-          "type" : "string"
+          "oneOf" : [ {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ]
         },
         "intent" : {
           "$ref" : "#/$defs/StoryboardIntent"

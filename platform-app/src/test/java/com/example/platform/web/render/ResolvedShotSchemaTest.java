@@ -17,7 +17,7 @@ class ResolvedShotSchemaTest {
         var json=Json31.mapper();
         var api=new OpenAPI().components(new Components()).paths(new Paths());
         ModelConverters.getInstance(true).readAll(StoryboardLibrary.ResolvedShot.class).forEach(api.getComponents()::addSchemas);
-        new SemanticOpenApiConfiguration().proposalResponses().customise(api);
+        new SemanticOpenApiConfiguration().nullableBatchResults().customise(api);
         var result=json.createObjectNode().put("$schema","https://json-schema.org/draft/2020-12/schema")
                 .put("$id","urn:media-platform:resolved-shot:v1").put("$ref","#/$defs/StoryboardResolvedShot");
         var defs=result.putObject("$defs");
@@ -32,9 +32,18 @@ class ResolvedShotSchemaTest {
             obj.put("$ref",obj.get("$ref").asText().replace("#/components/schemas/","#/$defs/"));
         node.forEach(ResolvedShotSchemaTest::localize);
     }
+    @Test void actualSerializedManifestHasTheIndependentlyComputedFingerprint() throws Exception {
+        var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
+        var file=Path.of("../contracts/http/media-api/resolved-shot-v1.example.json");
+        var example=mapper.readValue(file.toFile(),StoryboardLibrary.ResolvedShot.class);
+        assertEquals("72b7b605ad957f31e38307d41e4691942e0aaea6c0ebcd0a8f32f36bbdb319ec",example.manifestDigest());
+        assertEquals(mapper.readTree(file.toFile()).get("manifestDigest").asText(),example.manifestDigest());
+        assertEquals(3,example.occurrences().getFirst().panels().size());
+    }
     @Test void resolvedShotExportMatchesPublishedTypes() throws Exception {
         var actual=Json31.mapper().readTree(Path.of("../contracts/http/media-api/resolved-shot-v1.schema.json").toFile());
         assertEquals(schema(),actual);
         assertTrue(actual.at("/$defs/StoryboardResolvedShot/properties/manifestDigest").isObject());
+        assertEquals("null",actual.at("/$defs/StoryboardIntent/properties/duration/oneOf/1/type").asText());
     }
 }

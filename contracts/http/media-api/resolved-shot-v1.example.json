@@ -1,0 +1,167 @@
+{
+  "format": "resolved-shot.v1",
+  "boardId": "e3a3a306-992e-4d38-9644-d9d8b4448253",
+  "boardVersion": 5,
+  "boardDigest": "94aae25e8d86b7065e31a04149955486dde130b6ce4d6db82c23abc90250e24f",
+  "shotId": "passage",
+  "intentVersion": "c916bed88350f4b798f0b758b30b486a46071ed7101e083a7d337a4fcef269a7",
+  "cameraVersion": "12cfa6da17dde95f0501071deaff866935ec09059d008d6e928db00f37aa24be",
+  "intent": {
+    "shotId": "passage",
+    "subject": "Sail",
+    "action": "Traverse the inlet",
+    "framing": "Wide horizon",
+    "motion": "Observe the crossing",
+    "duration": null,
+    "keywords": [],
+    "references": [],
+    "constraints": [
+      {
+        "key": "subject.action",
+        "priority": "REQUIRED",
+        "value": "Traverse the inlet"
+      }
+    ],
+    "camera": {
+      "format": "camera-shot.v1",
+      "shotId": "passage",
+      "startMm": {
+        "x": -600,
+        "y": 0,
+        "z": 0
+      },
+      "endMm": {
+        "x": 600,
+        "y": 0,
+        "z": 0
+      },
+      "horizontalFovMillidegrees": 60000,
+      "duration": "3/1"
+    }
+  },
+  "requirements": [
+    {
+      "key": "subject.action",
+      "value": "Traverse the inlet",
+      "priority": "REQUIRED",
+      "fidelity": "UNKNOWN"
+    }
+  ],
+  "candidates": [
+    {
+      "id": "59af36d1-af96-4276-91bd-000000000011",
+      "version": "ba2201edb9eee6bc02c5e408423b582d31070d78e09d360a32d5784371ca68d1",
+      "source": {
+        "artifactId": "art-5ac115e8-3081-3a6b-b4bd-f79b3221d6fc",
+        "contentDigest": "3350de664c5522bc94b76b0ee97d1dc7273fd8c802d7992d562b5493144041a3",
+        "streamId": "art-5ac115e8-3081-3a6b-b4bd-f79b3221d6fc:s0"
+      },
+      "usable": {
+        "start": "0",
+        "end": "5/1"
+      },
+      "renditionPass": null,
+      "cameraVersion": null,
+      "workflowRuns": [],
+      "observedPlacement": null
+    },
+    {
+      "id": "59af36d1-af96-4276-91bd-000000000014",
+      "version": "ee321b7f95798ac80019f2f2e226109d10a081aea6f7d096dbca26df5d30f52e",
+      "source": {
+        "artifactId": "art-5ac115e8-3081-3a6b-b4bd-f79b3221d6fc",
+        "contentDigest": "3350de664c5522bc94b76b0ee97d1dc7273fd8c802d7992d562b5493144041a3",
+        "streamId": "art-5ac115e8-3081-3a6b-b4bd-f79b3221d6fc:s0"
+      },
+      "usable": {
+        "start": "0",
+        "end": "1/2"
+      },
+      "renditionPass": null,
+      "cameraVersion": null,
+      "workflowRuns": [],
+      "observedPlacement": null
+    },
+    {
+      "id": "59af36d1-af96-4276-91bd-000000000013",
+      "version": "efa6b7942d1962403c7b72c016a2f10e694b89fcbe59012bbf8389078fb0fcdc",
+      "source": {
+        "artifactId": "art-80d47bec-b742-321f-8302-100aa99316e3",
+        "contentDigest": "b80c2e8d6a9d6cb00bd9cd412a61aab9c0f594f00081af4fa2be62399feeb2f2",
+        "streamId": "art-80d47bec-b742-321f-8302-100aa99316e3:s0"
+      },
+      "usable": {
+        "start": "0",
+        "end": "5/1"
+      },
+      "renditionPass": null,
+      "cameraVersion": null,
+      "workflowRuns": [],
+      "observedPlacement": null
+    }
+  ],
+  "occurrences": [
+    {
+      "id": "59af36d1-af96-4276-91bd-000000000004",
+      "sceneId": "59af36d1-af96-4276-91bd-000000000002",
+      "shotId": "passage",
+      "notes": "Eastbound sail",
+      "plannedDuration": "5/2",
+      "reference": {
+        "artifactId": "art-ecd1f8c4-fbe5-3625-a527-e33b319ce75e",
+        "contentDigest": "433b1c52089288b2dc7e0cde0b89a842e4c2b4a7f468088e1bf508f67f269bc5",
+        "streamId": "art-ecd1f8c4-fbe5-3625-a527-e33b319ce75e:s0"
+      },
+      "environmentId": "59af36d1-af96-4276-91bd-000000000003",
+      "panels": [
+        {
+          "id": "59af36d1-af96-4276-91bd-000000000008",
+          "notes": "Enter",
+          "reference": null,
+          "localTime": "0"
+        },
+        {
+          "id": "59af36d1-af96-4276-91bd-000000000009",
+          "notes": "Cross the last reflection",
+          "reference": {
+            "artifactId": "art-ecd1f8c4-fbe5-3625-a527-e33b319ce75e",
+            "contentDigest": "433b1c52089288b2dc7e0cde0b89a842e4c2b4a7f468088e1bf508f67f269bc5",
+            "streamId": "art-ecd1f8c4-fbe5-3625-a527-e33b319ce75e:s0"
+          },
+          "localTime": "1/1"
+        },
+        {
+          "id": "59af36d1-af96-4276-91bd-000000000010",
+          "notes": "Leave right",
+          "reference": null,
+          "localTime": "5/2"
+        }
+      ]
+    },
+    {
+      "id": "59af36d1-af96-4276-91bd-000000000006",
+      "sceneId": "59af36d1-af96-4276-91bd-000000000002",
+      "shotId": "passage",
+      "notes": "Second crossing",
+      "plannedDuration": "5/2",
+      "reference": null,
+      "environmentId": "59af36d1-af96-4276-91bd-000000000003",
+      "panels": []
+    }
+  ],
+  "environments": [
+    {
+      "id": "59af36d1-af96-4276-91bd-000000000003",
+      "name": "Inlet",
+      "description": "Water below the headland"
+    }
+  ],
+  "narrativeScenes": [
+    {
+      "id": "59af36d1-af96-4276-91bd-000000000002",
+      "title": "Water",
+      "text": "The boat crosses the inlet."
+    }
+  ],
+  "manifestDigest": "72b7b605ad957f31e38307d41e4691942e0aaea6c0ebcd0a8f32f36bbdb319ec"
+}

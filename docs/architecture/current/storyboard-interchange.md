@@ -76,7 +76,7 @@ N91 可给同一意图附加独立版本的轨迹、标定及时间映射，需�
 
 历史查询在保有读取权限时可访问归档版本。首次采用归档规划会失败。已确认后精确重试须满足现有授权和审批摘要，返回原回执。Undo 和 Redo 由时间线的恢复操作办理，规划版本计数保持独立。针对模型的建议只能作为新草案。跨域关系遵循已经采纳的 PROVENANCE_LINEAGE_V1、既有版本治理、artifact pin、N71/N73 回执、N74–76 镜头交付及 N87–89 的接口。[架构登记册](../governance/project-state/architecture-registry.yaml)
 
-机器可读的解析结果保留 occurrence 顺序、相关环境、候选依赖、约束的重要性与保真度，关联 boardDigest、独立 intentVersion、旧 cameraVersion 和 manifestDigest。无交付回执时不提供推断的制作来源。同一创作版本可在不同剧本上下文下得到不同的 manifest。N91–93 消费固定版本，新的轨迹、生产、渲染和生成分别需要单独的范围及授权。[解析镜头 JSON Schema](../../../contracts/http/media-api/resolved-shot-v1.schema.json)
+机器可读的解析结果保留 occurrence 顺序、相关环境、候选依赖、约束的重要性与保真度，关联 boardDigest、独立 intentVersion、旧 cameraVersion 和 manifestDigest。无交付回执时不提供推断的制作来源。同一创作版本可在不同剧本上下文下得到不同的 manifest。N91–93 消费固定版本，新的轨迹、生产、渲染和生成分别需要单独的范围及授权。[真实序列化样例](../../../contracts/http/media-api/resolved-shot-v1.example.json) · [解析镜头 JSON Schema](../../../contracts/http/media-api/resolved-shot-v1.schema.json)
 
 ## 操作指南
 
