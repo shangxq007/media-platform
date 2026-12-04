@@ -164,6 +164,7 @@ frontend/src/pages/H4BoundedCorrection.test.tsx	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/pages/ObservabilityDashboard.tsx	MIGRATE	OPERATIONS_INFORMATION_ARCHITECTURE
 frontend/src/pages/RenderJobDashboard.tsx	MIGRATE	REHOME_CANONICAL_RENDER_PROJECTION
 frontend/src/pages/SmokeEditorPage.tsx	DEFER	MISSING_CANONICAL_APPLICATION_PROJECTION
+frontend/src/pages/WorkerNodesPage.tsx	REUSE	AUTHENTICATED_NATIVE_WORKER_ADMINISTRATION
 frontend/src/pages/compositionEditors.tsx	REUSE	EXISTING_COMPOSITION_EDITOR
 frontend/src/product/canvas/WorkspaceCanvas.test.tsx	REUSE	CANVAS_GEOMETRY_SELECTION_LIFETIME_AND_LOCAL_HISTORY_VERIFICATION
 frontend/src/product/canvas/WorkspaceCanvas.tsx	REUSE	ACCESSIBLE_PRESENTATION_ONLY_INFINITE_CANVAS
