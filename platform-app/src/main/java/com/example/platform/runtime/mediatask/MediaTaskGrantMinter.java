@@ -149,6 +149,11 @@ public final class MediaTaskGrantMinter {
         }
     }
 
+    /** A newly scheduled activity starts at attempt one again, including after a capacity wait. */
+    static String scheduledAdmissionOwner(String owner, String runId, String activityId) {
+        return owner.length() + ":" + owner + runId.length() + ":" + runId + activityId;
+    }
+
     /** Bind the logical owner and exact task without exceeding the persisted 128-character limit. */
     public static RequestWorkId requestWorkId(String ownerIdentity, ExecutableTaskId taskId) {
         return requestWorkId(ownerIdentity, taskId, 1L);

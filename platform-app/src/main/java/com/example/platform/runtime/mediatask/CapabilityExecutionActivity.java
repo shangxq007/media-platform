@@ -73,8 +73,10 @@ public class CapabilityExecutionActivity implements CapabilityExecutionActivitie
         ProviderCandidateProjection.requireMatching(contribution, pinned);
         var grant=grants.findCurrentGrant(task.id()).orElseGet(()-> {
             // Each actual Activity delivery is a distinct RequestWork, not a reused terminal resolution.
-            String dispatch=execution+":epoch:"+generation+":delivery:"+Activity.getExecutionContext().getInfo().getAttempt();
-            minter.mint(dispatch,task.id(),graph,contribution);
+            var delivery = Activity.getExecutionContext().getInfo();
+            String dispatch = MediaTaskGrantMinter.scheduledAdmissionOwner(
+                    execution + ":epoch:" + generation, delivery.getRunId(), delivery.getActivityId());
+            minter.mint(dispatch, task.id(), graph, contribution, delivery.getAttempt());
             return grants.findCurrentGrant(task.id()).orElseThrow(()->new IllegalStateException("native admission did not grant execution"));
         });
         minter.requireLocalGrant(grant);

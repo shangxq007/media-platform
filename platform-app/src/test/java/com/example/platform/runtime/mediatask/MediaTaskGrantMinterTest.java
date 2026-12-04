@@ -127,6 +127,16 @@ class MediaTaskGrantMinterTest {
     // ---------- identity ----------
 
     @Test
+    void reroutedActivityHasANewRequestEvenWhenBothDeliveriesStartAtAttemptOne() {
+        var first = MediaTaskGrantMinter.scheduledAdmissionOwner("job", "run", "activity-A");
+        var second = MediaTaskGrantMinter.scheduledAdmissionOwner("job", "run", "activity-B");
+        var firstRequest = MediaTaskGrantMinter.requestWorkId(first, taskId(), 1);
+        assertThat(MediaTaskGrantMinter.requestWorkId(first, taskId(), 1)).isEqualTo(firstRequest);
+        assertThat(MediaTaskGrantMinter.requestWorkId(second, taskId(), 1)).isNotEqualTo(firstRequest);
+        assertThat(MediaTaskGrantMinter.requestWorkId(first, taskId(), 2)).isNotEqualTo(firstRequest);
+    }
+
+    @Test
     void evaluationTimestampIsRetakenAfterAdmissionEvidenceIsProduced() {
         // P1-1A.5 evaluation-timestamp-ordering fix: the minter must consult the clock AGAIN after
         // producing the admission evidence, so the eligibility `evaluatedAt` is never earlier than the

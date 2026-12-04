@@ -311,7 +311,16 @@ public final class MediaTaskActivity {
                 : publicationSettings.contextFor(tenantId,prepared.renderJobId(),prepared.execution().projectId());
 
         ExecutableTask finalTask=prepared.execution()==null?null:com.example.platform.execution.taskgraph.GraphFinalOutput.requireRenderMaster(graph);
-        long admissionAttempt = currentAdmissionAttempt();
+        String admissionOwner = prepared.renderJobId();
+        long admissionAttempt = 1;
+        try {
+            var delivery = Activity.getExecutionContext().getInfo();
+            admissionOwner = MediaTaskGrantMinter.scheduledAdmissionOwner(
+                    admissionOwner, delivery.getRunId(), delivery.getActivityId());
+            admissionAttempt = delivery.getAttempt();
+        } catch (IllegalStateException noActivityContext) {
+            // Direct execution fixtures have no Temporal delivery identity.
+        }
         Map<ExecutableTaskId, ExecutableTask> tasksById = new LinkedHashMap<>();
         graph.tasks().forEach(executableTask -> tasksById.put(executableTask.id(), executableTask));
         Map<ExecutableTaskId, ArtifactPin> committedOutputs = new LinkedHashMap<>();
@@ -349,7 +358,7 @@ public final class MediaTaskActivity {
                 continue;
             }
             AssignmentGrant grant = currentGrantOrMint(
-                    prepared.renderJobId(), executableTask.id(), graph, executableTask,
+                    admissionOwner, executableTask.id(), graph, executableTask,
                     admissionAttempt);
             var physicallyFinished = new java.util.concurrent.atomic.AtomicBoolean();
             try {
@@ -467,14 +476,6 @@ public final class MediaTaskActivity {
         if (physicalExitConfirmed) nativeLifecycle.confirmPhysicalRelease(
                 new com.example.platform.workerfabric.domain.ExecutionLifecycleBoundary.PhysicalReleaseConfirmation(
                         "first-render-release:" + grant.attempt().id().value(), fence, grant.assignment().reservationIds(), java.time.Instant.now()));
-    }
-
-    private static long currentAdmissionAttempt() {
-        try {
-            return Activity.getExecutionContext().getInfo().getAttempt();
-        } catch (IllegalStateException unavailable) {
-            return 1L;
-        }
     }
 
     static void requireOwnedGrant(AssignmentGrant grant, String job, ExecutableTaskId task, long activityAttempt) {
