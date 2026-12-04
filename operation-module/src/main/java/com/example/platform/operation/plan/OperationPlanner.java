@@ -69,6 +69,11 @@ public final class OperationPlanner {
 
     public OperationPlan plan(
             OperationInstance instance, String hydratedBaseRevisionId, TimelineDocument base) {
+        return planWithInitialTransform(instance,hydratedBaseRevisionId,base,com.example.platform.timeline.semantics.effect.VideoTransform.IDENTITY);
+    }
+
+    public OperationPlan planWithInitialTransform(OperationInstance instance, String hydratedBaseRevisionId, TimelineDocument base,
+            com.example.platform.timeline.semantics.effect.VideoTransform initialTransform) {
         if (!instance.baseRevisionId().equals(hydratedBaseRevisionId)) {
             throw new PlanException(PlanErrorCode.STALE_BASE_REVISION,
                     "instance base " + instance.baseRevisionId()
@@ -93,7 +98,7 @@ public final class OperationPlanner {
             case "timeline.clip.roll" -> planRollCut(instance, base, changes);
             case "timeline.clip.paste" -> planPasteClips(instance, base, changes, false);
             case "timeline.clip.ripple-insert" -> planPasteClips(instance, base, changes, true);
-            case "timeline.media-clip.add" -> planAddMediaClip(instance, base, changes);
+            case "timeline.media-clip.add" -> planAddMediaClip(instance, base, changes, initialTransform);
             case "timeline.move" -> planMove(instance, base, changes);
             case "timeline.clip.relocate" -> planRelocate(instance, base, changes);
             case "timeline.composition.aspect.set" -> planCompositionAspect(instance, base, changes);
@@ -374,7 +379,8 @@ public final class OperationPlanner {
     }
 
     private TimelineDocument planAddMediaClip(
-            OperationInstance instance, TimelineDocument base, List<PlannedChange> changes) {
+            OperationInstance instance, TimelineDocument base, List<PlannedChange> changes,
+            com.example.platform.timeline.semantics.effect.VideoTransform initialTransform) {
         if (!(instance.target() instanceof OperationTarget.TimelineTarget)) {
             throw new PlanException(PlanErrorCode.INVALID_PLAN,
                     "ADD_MEDIA_CLIP requires Timeline target");
@@ -394,7 +400,7 @@ public final class OperationPlanner {
         // placement and TemporalMapping invariants fail before preview/apply.
         var semanticClip = new com.example.platform.timeline.semantics.clip.MediaClip(
                 parameters.clipId().value(), parameters.trackId(), parameters.placement(),
-                binding.sourceRange(), parameters.temporalMapping(), binding);
+                binding.sourceRange(), parameters.temporalMapping(), binding, initialTransform);
         TimelineClip added = TimelineClip.fromSemanticClip(semanticClip);
 
         boolean found = false;

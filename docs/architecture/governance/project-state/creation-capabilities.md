@@ -2,7 +2,7 @@
 
 面向个人、团队和外部 Agent。同一人可从素材直接剪辑，也可先定义镜头，或让 Agent 提交建议，再接管精修。平台持有可编辑对象、时间与坐标、版本、授权、操作、修订及交付关系。行业角色、词汇、声音策略和风格归用户数据。当前产品基线见[集成记录索引](current-state.yaml)，已采纳方向见[决策登记](../../../governance/OWNER_DECISIONS.md)，未完成的验收见[创作路线](creation-roadmap.md)。
 
-## 项目共享提案候选
+## 项目共享提案（N88-F1 已集成）
 
 N88 将手动编辑、页面 AI、个人 MCP Agent 和 HTTP/OpenAPI 接入同一项目版本库。提案保存与时间线采用分别计数。批准、回执、撤销和输出固定独立身份。候选身份和验收由冻结后的外部回执记录。[共享提案契约](../../current/shared-creative-proposals.md)
 
@@ -20,6 +20,10 @@ N88 将手动编辑、页面 AI、个人 MCP Agent 和 HTTP/OpenAPI 接入同一
 4. **撤销与导出。** Web 的 `useTrimHistory` 对当前可撤销的位置构造 `timeline.revision.restore`，再次预览确认。N75 的 Undo 留下第 9 条修订/命令，旧作品和已确认回执仍可读。随后 peer 前进，旧确认被拒；正式 `POST /api/render-jobs` 分别固定修改前和采用后的修订。`RevisionRenderSubmissionService` 核对幂等、调用 `planAndBind`，事务内接受作业与计划，提交后调度。BMF 编译执行受支持的时序和像素操作，Artifact 确认输出，Render 负责作业终态。N75 以 320×180、24 fps 的 4 秒片核对画面、字幕和声音，最终计 2 次 render。N76 的这组 MCP 接续记录计 0 次 render。
 
 原始定位为 N75 评审包 `runtime/shot/result.json` 的 `http.accepted-apply/retry/undo-confirm/before-submit/after-submit`、`db`、`runtime/shot/measurements.json`，以及 N76 包 `runtime/handoff/result.json`、`SOURCE-TRACE.md`。N76 报告沿用 N75 的成片。上述为历史运行及本轮记录读回。MCP 另有单 Operation、render 和 delivery 工具。通用跨端 Batch 提案存储、聊天修改后再次确认、用户自定义流程恢复属于后续验收。
+
+## N89 素材与质量候选
+
+平台按项目展示原件流、显示矩阵和实测时钟。编辑器在原件与有摘要的代理之间切换。正式交付回执列出固定原件和输出。复杂 HD 容量和适用边界由冻结候选的正式全片、区间与进程采样确定。N58-F1 的历史严格色彩结果仍为 419/420。[素材与输出契约](../../current/source-normalization-and-delivery.md)
 
 ## 对象、写入与失效
 

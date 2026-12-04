@@ -368,6 +368,9 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                 var span = SubtitleTextEditSpan.between(namedCue.styledText().content().value(), set.text());
                 plan = planner.planNamedSubtitleText(instance, currentCandidate, namedCue,
                         TextRange.of(span.prefix(), span.suffixStart()));
+            } else if (instance.parameters() instanceof OperationParameters.AddMediaClipParameters add) {
+                var fit=SourcePlacementGeometry.initial(sourceFacts,batch.target().tenantId(),projectId,add,currentCandidate);
+                plan=planner.planWithInitialTransform(instance,batch.baseRevisionId(),currentCandidate,fit);
             } else {
                 plan = planner.plan(instance, batch.baseRevisionId(), currentCandidate, fonts);
             }

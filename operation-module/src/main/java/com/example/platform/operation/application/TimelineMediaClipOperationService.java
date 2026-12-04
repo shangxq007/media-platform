@@ -79,12 +79,21 @@ public class TimelineMediaClipOperationService {
     private final OperationPlanApplyService applyService;
     private final OperationPlanner planner = new OperationPlanner();
 
+    private final com.example.platform.artifact.app.ArtifactSourceFactsQuery sourceFacts;
+
+    public TimelineMediaClipOperationService(TimelineRevisionCommands revisions, TimelineSourceValidation sources,
+            TimelineValidation validation, AuthorizationDecisionPort authorization, OperationPlanApplyService apply) {
+        this(revisions,sources,validation,authorization,apply,(tenant,project,id,digest)->java.util.Optional.empty());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public TimelineMediaClipOperationService(
             TimelineRevisionCommands revisionSaveService,
             TimelineSourceValidation sourceValidator,
             TimelineValidation timelineValidator,
             AuthorizationDecisionPort authorizationPort,
-            OperationPlanApplyService applyService) {
+            OperationPlanApplyService applyService, com.example.platform.artifact.app.ArtifactSourceFactsQuery sourceFacts) {
+        this.sourceFacts = Objects.requireNonNull(sourceFacts);
         this.revisionSaveService = Objects.requireNonNull(revisionSaveService, "revisionSaveService");
         this.sourceValidator = Objects.requireNonNull(sourceValidator, "sourceValidator");
         this.timelineValidator = Objects.requireNonNull(timelineValidator, "timelineValidator");
@@ -529,7 +538,8 @@ public class TimelineMediaClipOperationService {
 
         final OperationPlan plan;
         try {
-            plan = planner.plan(instance, baseRevision.revisionId(), exactBase);
+            var fit=SourcePlacementGeometry.initial(sourceFacts,tenantId,projectId,parameters,exactBase);
+            plan = planner.planWithInitialTransform(instance, baseRevision.revisionId(), exactBase,fit);
         } catch (PlanException failure) {
             throw translatePlanFailure(failure);
         }
