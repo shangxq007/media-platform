@@ -72,6 +72,7 @@ public class SourceRepresentations {
         String issue;
         if (video) {
             issue = facts.videoIssue(streamId,start,end,requireAudio).map(ArtifactSourceFacts.RoutedVideoIssue::message).orElse(null);
+            if (e!=null && e.conflictingColorSignals()) issue="Container and elementary color signals disagree. Correct the source declarations.";
             if (!geometry) issue = "Display transform is unknown or unsupported. Supply an upright square-pixel master.";
         } else {
             issue = facts.executableStreamIssue(stream.kind(),Optional.of(streamId)).orElse(null);
@@ -161,6 +162,7 @@ public class SourceRepresentations {
         var e=s.evidence();
         if (e==null || e.displayWidth()==null || e.displayHeight()==null || e.displayRotationDegrees()==null)
             return "Display metadata is unsupported or contradictory. Supply a verified upright master.";
+        if (e.conflictingColorSignals()) return "Container and elementary color declarations disagree.";
         if (e.samples()==null || e.startPts()==null || e.commonOrigin()==null || s.playbackInterval()==null)
             return "The native presentation clock could not be verified. Use the original for inspection.";
         return null;

@@ -132,6 +132,9 @@ public final class RenderSourceArtifacts {
                         e = detailed.flatMap(f->f.streams().stream().filter(s->s.streamId().equals(selectedId)).findFirst())
                                 .map(ArtifactSourceFacts.Stream::evidence).orElse(null);
                     }
+                    if (e!=null && e.conflictingColorSignals())
+                        throw new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_COLOR_CONFLICT",
+                                "Clip "+path.get(1)+" has conflicting container and elementary color signals. Correct the source declarations.");
                     boolean transform = e!=null && (e.displayRotationDegrees()!=null && e.displayRotationDegrees()!=0
                             || e.sampleAspectRatio()!=null && !"1:1".equals(e.sampleAspectRatio()));
                     if (e!=null && (e.displayMatrix()!=null || transform) && !stream.editableDisplayGeometry())

@@ -75,10 +75,18 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                     }
                     if (raw == null) continue;
                 }
+                var span = playbackInterval(raw, origin);
+                if (span==null && origin!=null && frames!=null) {
+                    // Containers such as WebM may omit the stream-duration field. Use decoded samples only.
+                    var bound = new ArtifactSourceFacts.PlaybackInterval(MediaTime.ZERO,normalized.duration());
+                    var observed=DecodedSourceCoverage.read(frames,raw,origin,bound);
+                    if (observed!=null) span=new ArtifactSourceFacts.PlaybackInterval(observed.intervals().getFirst().start(),
+                            observed.intervals().getLast().end());
+                }
                 MediaTime streamDuration = duration(raw);
+                if (streamDuration==null && span!=null) streamDuration=span.end().subtract(span.start());
                 if (streamDuration == null || !streamDuration.isGreaterThan(MediaTime.ZERO)) continue;
                 if (streamDuration.isGreaterThan(normalized.duration())) streamDuration = normalized.duration();
-                var span = playbackInterval(raw, origin);
                 var decoded = frames == null ? null : DecodedSourceCoverage.read(frames, raw, origin, span);
                 streams.add(new ArtifactSourceFacts.Stream(stream.id().value(),
                         stream.kind() == StreamKind.VIDEO ? ArtifactSourceFacts.Kind.VIDEO : ArtifactSourceFacts.Kind.AUDIO,
@@ -89,7 +97,7 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                         stream.kind() == StreamKind.VIDEO && raw.path("width").asInt() > 0 && raw.path("height").asInt() > 0
                                 ? new ArtifactSourceFacts.NativePictureRaster(raw.path("width").asInt(), raw.path("height").asInt(),
                                         SourceDisplayAspect.uprightSquarePixels(raw))
-                                : null, evidence(raw, origin, frames)));
+                                : null, evidence(raw, origin, frames,workspace,source)));
             }
             int video = 0;
             int audio = 0;
@@ -117,7 +125,7 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
         }
     }
 
-    private static com.example.platform.artifact.contract.SourceStreamEvidence evidence(JsonNode stream, Fraction origin, JsonNode frames) {
+    private static com.example.platform.artifact.contract.SourceStreamEvidence evidence(JsonNode stream, Fraction origin, JsonNode frames,Path workspace,Path source) throws java.io.IOException {
         boolean audio = "audio".equals(stream.path("codec_type").asText());
         int index = stream.path("index").asInt();
         var samples = new java.util.ArrayList<com.example.platform.artifact.contract.SourceStreamEvidence.Sample>();
@@ -146,11 +154,17 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
         }
         String matrix = null;
         for (var side : stream.path("side_data_list")) if (side.has("displaymatrix")) matrix = side.path("displaymatrix").asText();
+        com.example.platform.artifact.contract.SourceColorSignal container=null,elementary=null;
+        if (!audio && "h264".equals(stream.path("codec_name").asText())) {
+            String id=stream.path("id").asText("");
+            if (id.matches("0x[0-9a-fA-F]{1,8}|[0-9]{1,9}")) container=AvcColorSignals.container(source,Long.decode(id));
+            elementary=AvcColorSignals.elementary(workspace,source,index);
+        }
         return new com.example.platform.artifact.contract.SourceStreamEvidence("source-observation-v2",index,
                 text(stream,"time_base"),stream.path("start_pts").isIntegralNumber() ? stream.get("start_pts").longValue() : null,
                 origin == null ? null : origin.toString(),text(stream,"sample_aspect_ratio"),angle,matrix,width,height,
                 text(stream,"color_range"),text(stream,"color_space"),text(stream,"color_primaries"),text(stream,"color_transfer"),
-                text(stream,"channel_layout"),samples.isEmpty() ? null : samples);
+                text(stream,"channel_layout"),samples.isEmpty() ? null : samples,container,elementary);
     }
 
     private static String text(JsonNode stream, String name) {

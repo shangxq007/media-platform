@@ -8,13 +8,14 @@ public record SourceStreamEvidence(
         String probeVersion, int streamIndex, String nativeTimeBase, @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) Long startPts, String commonOrigin,
         String sampleAspectRatio, Integer displayRotationDegrees, String displayMatrix, Integer displayWidth,
         Integer displayHeight, String colorRange, String matrix, String primaries, String transfer,
-        String channelLayout, List<Sample> samples) {
+        String channelLayout, List<Sample> samples, SourceColorSignal containerColor, SourceColorSignal elementaryColor) {
     public record Sample(@com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) long pts,
                          @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) long units) {
         public Sample {
             if (units < 1) throw new IllegalArgumentException("Positive decoded duration required");
         }
     }
+    public boolean conflictingColorSignals() {return containerColor!=null && containerColor.conflicts(elementaryColor);}
     public SourceStreamEvidence {
         if (!"source-observation-v2".equals(probeVersion) || streamIndex < 0)
             throw new IllegalArgumentException("Invalid source observation identity");
