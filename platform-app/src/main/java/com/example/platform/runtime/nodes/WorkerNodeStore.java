@@ -25,14 +25,18 @@ public class WorkerNodeStore {
                    n.policy_version,n.desired::text,o.acknowledged,o.generation,o.incarnation,o.observed_at,
                    coalesce(o.valid_until>clock_timestamp() and r.active and r.valid_until>clock_timestamp(),false) as online,
                    o.inventory::text,h.concurrent_jobs,
-                   (select count(*) from worker_fabric.wf_native_activity_slot s
-                      where s.node_id=n.node_id and s.released_at is null) as running,
+                   usage.running,usage.reserved_cpu,usage.reserved_memory,usage.reserved_scratch,
                    (select count(*) from worker_fabric.wf_native_activity_slot s
                       join worker_fabric.wf_native_enrollment peer on peer.node_id=s.node_id
                      where peer.host_id=n.host_id and s.released_at is null) as host_running
               from worker_fabric.wf_native_enrollment n
               join identity.workspace w on w.id=n.workspace_id and w.tenant_id=n.tenant_id
               join worker_fabric.wf_native_host h on h.host_id=n.host_id
+              cross join lateral (
+                  select count(*) as running,coalesce(sum(s.cpu_millicores),0) as reserved_cpu,
+                         coalesce(sum(s.memory_bytes),0) as reserved_memory,coalesce(sum(s.scratch_bytes),0) as reserved_scratch
+                    from worker_fabric.wf_native_activity_slot s where s.node_id=n.node_id and s.released_at is null
+              ) usage
               left join worker_fabric.wf_native_observation o on o.node_id=n.node_id
               left join worker_fabric.wf_runtime_registration r
                 on r.worker_runtime_id=n.node_id and r.worker_runtime_incarnation_id=o.incarnation
@@ -62,7 +66,9 @@ public class WorkerNodeStore {
         return new Node(enrollment(r),r.get("policy_version",Long.class),read(r,"desired",WorkerNodePolicy.class),
                 Objects.requireNonNullElse(r.get("acknowledged",Long.class),0L),Objects.requireNonNullElse(r.get("generation",Long.class),0L),
                 r.get("incarnation",String.class),at==null?null:at.toInstant().toString(),r.get("online",Boolean.class),
-                r.get("running",Integer.class),r.get("host_running",Integer.class),r.get("concurrent_jobs",Integer.class),read(r,"inventory",Inventory.class));
+                r.get("running",Integer.class),r.get("host_running",Integer.class),r.get("concurrent_jobs",Integer.class),
+                new Reserved(r.get("reserved_cpu",Long.class),r.get("reserved_memory",Long.class),r.get("reserved_scratch",Long.class)),
+                read(r,"inventory",Inventory.class));
     }
     public List<Node> list(String tenant,String workspace) {
         return db.fetch(SELECT+" where n.tenant_id=? and n.workspace_id=? order by n.node_id",tenant,workspace).map(this::node);
@@ -72,6 +78,21 @@ public class WorkerNodeStore {
     }
     Optional<Node> find(DSLContext tx,String tenant,String workspace,String id) {
         return tx.fetchOptional(SELECT+" where n.tenant_id=? and n.workspace_id=? and n.node_id=?",tenant,workspace,id).map(this::node);
+    }
+    public record ActiveWork(String workId,long policyVersion,String admittedAt,boolean currentProcess) {}
+
+    public List<ActiveWork> activeWork(String tenant,String workspace,String id) {
+        return db.fetch("""
+                select s.work_id,s.policy_version,s.acquired_at,
+                       coalesce(o.incarnation=s.incarnation and o.valid_until>clock_timestamp(),false) as current_process
+                  from worker_fabric.wf_native_activity_slot s
+                  join worker_fabric.wf_native_enrollment n using(node_id)
+                  left join worker_fabric.wf_native_observation o using(node_id)
+                 where s.released_at is null and n.tenant_id=? and n.workspace_id=? and s.node_id=?
+                 order by s.acquired_at,s.work_id
+                """,tenant,workspace,id).map(r -> new ActiveWork(r.get("work_id",String.class),
+                        r.get("policy_version",Long.class),r.get("acquired_at",OffsetDateTime.class).toInstant().toString(),
+                        r.get("current_process",Boolean.class)));
     }
     public long observe(Enrollment own,String incarnation,Inventory inventory) {
         return db.transactionResult(conf -> {

@@ -238,6 +238,9 @@ public final class MediaTaskGrantMinter {
             return new Result.Rejected(requestWorkId, "RUNTIME_REGISTRATION_EXPIRED");
         }
 
+        if (!localIncarnation.equals(runtimeRegistration.workerRuntimeIncarnationId())) {
+            return new Result.Rejected(requestWorkId,"SUPERSEDED_RUNTIME");
+        }
         PhysicalHostId physicalHostId = hostRegistration.physicalHostId();
         PhysicalHostIncarnationId physicalHostIncarnationId =
                 hostRegistration.physicalHostIncarnationId();

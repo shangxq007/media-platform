@@ -3,7 +3,6 @@ package com.example.platform.runtime.nodes;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeSet;
 
 /** Desired scope is persisted separately from an expiring Worker observation. */
 public record WorkerNodePolicy(Set<String> enabled, Set<String> devices, int slots, boolean drain,
@@ -32,12 +31,14 @@ public record WorkerNodePolicy(Set<String> enabled, Set<String> devices, int slo
             String fallback, String architecture, Integer maxWidth, Integer maxHeight) {
         public Inventory { offers=List.copyOf(offers); visibleDevices=List.copyOf(visibleDevices); }
     }
+    public record Reserved(long cpu,long memory,long scratch) {}
     public record Node(Enrollment enrollment, long version, WorkerNodePolicy desired, long acknowledged,
             long generation, String incarnation, String observedAt, boolean online, int running,
-            int hostRunning, int hostSlots, Inventory inventory) {
+            int hostRunning, int hostSlots, Reserved reserved, Inventory inventory) {
         public boolean applied() { return online && acknowledged==version && version>0; }
         public String unavailable(Set<String> required) {
             if (!online || inventory==null) return "OFFLINE";
+            if ("PROBE_FAILED".equals(inventory.localMode())) return "PROBE_FAILED";
             if (desired.drain() || inventory.drain()) return "DRAINING";
             if (version==0 || version!=acknowledged) return "PENDING_ACKNOWLEDGEMENT";
             if (required.isEmpty()) return "UNSUPPORTED";
@@ -49,6 +50,9 @@ public record WorkerNodePolicy(Set<String> enabled, Set<String> devices, int slo
                 if (offer.cpu()>cap(inventory.cpu(),desired.cpuMillicores())
                         || offer.memory()>cap(inventory.memory(),desired.memoryBytes())
                         || offer.scratch()>cap(inventory.scratch(),desired.scratchBytes())) return "RESOURCE_LIMIT";
+                if (offer.cpu()>cap(inventory.cpu(),desired.cpuMillicores())-reserved.cpu()
+                        || offer.memory()>cap(inventory.memory(),desired.memoryBytes())-reserved.memory()
+                        || offer.scratch()>cap(inventory.scratch(),desired.scratchBytes())-reserved.scratch()) return "BUSY";
                 if (offer.scratch()>inventory.freeScratch() || offer.memory()>inventory.freeMemory()) return "BUSY";
             }
             if (running>=Math.min(desired.slots(),inventory.slots()) || hostRunning>=hostSlots) return "BUSY";

@@ -1,5 +1,8 @@
 # 创作能力与证据边界
 
+工作区 Worker 管理页、独立登记、确认版本、Temporal 进程队列与原子本地准入已进入纠正候选。CPU 媒体质量沿用经审查的 BMF 语义；逐项产品验收以最终冻结树的实测台账为准。 [操作说明](../../current/native-worker-administration.md)
+
+
 面向个人、团队和外部 Agent。同一人可从素材直接剪辑，也可先定义镜头，或让 Agent 提交建议，再接管精修。平台持有可编辑对象、时间与坐标、版本、授权、操作、修订及交付关系。行业角色、词汇、声音策略和风格归用户数据。当前产品基线见[集成记录索引](current-state.yaml)，已采纳方向见[决策登记](../../../governance/OWNER_DECISIONS.md)，未完成的验收见[创作路线](creation-roadmap.md)。
 
 ## 项目共享提案（N88-F1 已集成）

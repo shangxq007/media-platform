@@ -208,6 +208,8 @@ try:
  pg18_suite_ok=run_postgres_suite(R, source_copy, binding, admin, E, command, a.pg18_target)
  (R/'07-runtime/final-db-job.txt').write_text(str(R/'04-tests/pg18'))
  command('migrate-application',['python3','-B',str(HELP/'migrate_database.py')])
+ if not a.services_only:
+  command('enroll-owned-worker',['python3','-B',str(HELP/'enroll_local_worker.py'),'COMBINED' if a.combined_smoke else 'WORKER'])
  clients=subprocess.Popen(['python3','-B',str(HELP/'run_apps.py'),'--fresh','--bootstrap',*(['--combined'] if a.combined_smoke else []),*(['--replace-worker'] if a.replace_worker else [])],env=env,stdout=(R/'apps-driver.stdout').open('w'),stderr=(R/'apps-driver.stderr').open('w'))
  for _ in range(120):
   current=R/'07-runtime/current-apps.txt'

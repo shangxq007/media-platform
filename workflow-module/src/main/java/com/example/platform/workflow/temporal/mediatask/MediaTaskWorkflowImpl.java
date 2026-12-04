@@ -93,7 +93,11 @@ public class MediaTaskWorkflowImpl implements MediaTaskWorkflow {
             return result;
         } catch (io.temporal.failure.TemporalFailure failure) {
             boolean cancelled=io.temporal.workflow.CancellationScope.current().isCancelRequested();
-            Workflow.newDetachedCancellationScope(()->terminalActivities.failTask(reference,tenantId,cancelled)).run();
+            String eligibility=NativeWorkerRouting.failureCode(failure);
+            Workflow.newDetachedCancellationScope(()-> {
+                if (!cancelled && eligibility!=null) terminalActivities.failPlacement(reference,tenantId,eligibility);
+                else terminalActivities.failTask(reference,tenantId,cancelled);
+            }).run();
             throw failure;
         }
     }

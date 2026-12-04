@@ -72,8 +72,8 @@ def psql(sql, timeout=120):
 
 
 seed = '''begin;
-insert into identity.tenant(id,name,created_at) values ('tenant-fr-e2e','Owned split E2E',now());
-insert into identity.workspace(id,tenant_id,name,created_at,updated_at) values ('workspace-fr-e2e','tenant-fr-e2e','Owned',now(),now());
+insert into identity.tenant(id,name,created_at) values ('tenant-fr-e2e','Owned split E2E',now()) on conflict (id) do nothing;
+insert into identity.workspace(id,tenant_id,name,created_at,updated_at) values ('workspace-fr-e2e','tenant-fr-e2e','Owned',now(),now()) on conflict (id) do nothing;
 insert into identity.project(id,tenant_id,workspace_id,name,created_at) values ('project-fr-e2e','tenant-fr-e2e','workspace-fr-e2e','Split render',now());
 insert into identity.project(id,tenant_id,workspace_id,name,created_at) values ('project-fr-batch','tenant-fr-e2e','workspace-fr-e2e','Split batch',now());
 insert into identity.project(id,tenant_id,workspace_id,name,created_at) values ('project-fr-browser','tenant-fr-e2e','workspace-fr-e2e','Split browser',now());

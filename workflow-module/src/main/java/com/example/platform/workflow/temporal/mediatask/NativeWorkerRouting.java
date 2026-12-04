@@ -33,6 +33,15 @@ final class NativeWorkerRouting {
         }
         throw ApplicationFailure.newNonRetryableFailure(last,"NATIVE_PLACEMENT_WAIT_EXHAUSTED");
     }
+    /** Project-visible eligibility reason. Internal queue, provider and device identity stay private. */
+    static String failureCode(Throwable failure) {
+        if (!(failure instanceof ApplicationFailure app)) return null;
+        return switch (app.getType()) {
+            case "NATIVE_PLACEMENT_WAIT_EXHAUSTED" -> "CAPACITY_WAIT_EXPIRED";
+            case "NATIVE_NO_ELIGIBLE_WORKER" -> "NO_ELIGIBLE_EXECUTION_CAPACITY";
+            default -> null;
+        };
+    }
     static ActivityOptions on(String queue,ActivityOptions options) {
         return options.toBuilder().setTaskQueue(queue).setScheduleToStartTimeout(Duration.ofSeconds(10)).build();
     }

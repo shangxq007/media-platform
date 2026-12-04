@@ -35,7 +35,7 @@ public class WorkerNodeAdminController {
         return actor;
     }
     public record Inventory(List<WorkerNodePolicy.Node> nodes,boolean canManage) {}
-    public record Change(long expectedVersion,UUID requestId,WorkerNodePolicy policy) {}
+    public record Change(Long expectedVersion,UUID requestId,WorkerNodePolicy policy) {}
     public record Workspace(String id,String name) {}
     @GetMapping("/worker-workspaces")
     List<Workspace> availableWorkspaces() {
@@ -57,10 +57,15 @@ public class WorkerNodeAdminController {
         var actor=require(workspace,"worker.nodes.read");
         return store.find(actor.tenantId(),workspace,id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
+    @GetMapping("/workspaces/{workspace}/worker-nodes/{id}/active-work")
+    List<WorkerNodeStore.ActiveWork> activeWork(@PathVariable String workspace,@PathVariable String id) {
+        var actor=require(workspace,"worker.nodes.read");
+        return store.activeWork(actor.tenantId(),workspace,id);
+    }
     @PutMapping("/workspaces/{workspace}/worker-nodes/{id}/policy")
     WorkerNodeStore.Write change(@PathVariable String workspace,@PathVariable String id,@RequestBody Change change) {
         var actor=require(workspace,"worker.nodes.manage");
-        if(change==null||change.policy()==null||change.requestId()==null||change.expectedVersion()<0)
+        if(change==null||change.policy()==null||change.requestId()==null||change.expectedVersion()==null||change.expectedVersion()<0)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Policy, version and request ID required");
         try{return store.change(actor.tenantId(),workspace,id,actor.actorId(),change.expectedVersion(),change.requestId(),change.policy());}
         catch(WorkerNodeStore.Conflict conflict){throw new ResponseStatusException(HttpStatus.CONFLICT,conflict.getMessage());}

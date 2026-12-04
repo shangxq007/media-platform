@@ -47,8 +47,8 @@ run('fixture-compile',prefix+['/usr/bin/javac','-proc:none','-cp',cp,'-d',str(cl
 run('fixture-generate',prefix+['/usr/bin/java','-Xmx256m','-cp',str(classes)+':'+cp,'Fixture',str(a)])
 m=json.loads((a/'source-metadata.json').read_text());ctx=json.loads((R/'07-runtime/local-context.json').read_text());base=json.loads((R/'07-runtime/podman-base.json').read_text());pe=json.loads((R/'03-build/podman/environment.json').read_text());owned=json.loads(subprocess.check_output(base+['container','inspect',ctx['container_id']],env=pe))[0];assert owned['Config']['Labels']['media-platform.f8-run']==''+RUN_ID+''
 sql='''begin;
-insert into identity.tenant(id,name,created_at) values ('tenant-fr-e2e','F8 isolated First Render',now());
-insert into identity.workspace(id,tenant_id,name,created_at,updated_at) values ('workspace-fr-e2e','tenant-fr-e2e','F8',now(),now());
+insert into identity.tenant(id,name,created_at) values ('tenant-fr-e2e','F8 isolated First Render',now()) on conflict (id) do nothing;
+insert into identity.workspace(id,tenant_id,name,created_at,updated_at) values ('workspace-fr-e2e','tenant-fr-e2e','F8',now(),now()) on conflict (id) do nothing;
 insert into identity.project(id,tenant_id,workspace_id,name,created_at) values ('project-fr-e2e','tenant-fr-e2e','workspace-fr-e2e','F8',now());
 insert into identity.account(id,issuer,subject,status,created_at) values ('account-fr-e2e','http://127.0.0.1:18081','f8-subject','ACTIVE',now());
 insert into identity."user"(id,tenant_id,account_id,username,email,role,status,created_at) values ('actor-fr-e2e','tenant-fr-e2e','account-fr-e2e','f8','f8@example.invalid','ADMIN','ACTIVE',now());

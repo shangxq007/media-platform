@@ -68,20 +68,12 @@ public class NativeWorkerDispatch {
             var current=store.find(tx,demand.tenant(),scope,own.id()).orElseThrow(()->closed("UNKNOWN_NODE"));
             if(!queue.equals(current.incarnation()))throw closed("SUPERSEDED_PROCESS");
             var effective=new Node(own,current.version(),current.desired(),current.acknowledged(),current.generation(),queue,
-                    current.observedAt(),current.online(),current.running(),current.hostRunning(),current.hostSlots(),inventory);
+                    current.observedAt(),current.online(),current.running(),current.hostRunning(),current.hostSlots(),current.reserved(),inventory);
             String why=reason(effective,demand);if(why!=null)throw closed(why);
             var required=inventory.offers().stream().filter(o->demand.keys().contains(o.key())).toList();
             long cpu=required.stream().mapToLong(Offer::cpu).max().orElseThrow();
             long memory=required.stream().mapToLong(Offer::memory).max().orElseThrow();
             long scratch=required.stream().mapToLong(Offer::scratch).max().orElseThrow();
-            var used=tx.fetchOne("""
-                    select coalesce(sum(cpu_millicores),0),coalesce(sum(memory_bytes),0),coalesce(sum(scratch_bytes),0)
-                      from worker_fabric.wf_native_activity_slot where node_id=? and released_at is null
-                    """,own.id());
-            if(cpu>WorkerNodePolicy.cap(inventory.cpu(),current.desired().cpuMillicores())-used.get(0,Long.class)
-                    ||memory>WorkerNodePolicy.cap(inventory.memory(),current.desired().memoryBytes())-used.get(1,Long.class)
-                    ||scratch>WorkerNodePolicy.cap(inventory.scratch(),current.desired().scratchBytes())-used.get(2,Long.class))
-                throw closed("BUSY");
             int inserted=tx.execute("""
                     insert into worker_fabric.wf_native_activity_slot
                     (tenant_id,work_id,node_id,incarnation,policy_version,activity_run,cpu_millicores,memory_bytes,scratch_bytes)

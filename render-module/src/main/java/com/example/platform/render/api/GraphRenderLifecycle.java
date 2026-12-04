@@ -24,6 +24,7 @@ public interface GraphRenderLifecycle {
     Optional<IncrementalReference> incrementalReference(Execution execution);
     void bindOutput(Execution execution, Output output);
     ArtifactOutputReference complete(Execution execution, Output output);
+    void failPlacement(String tenantId,String jobId,String planRef,String planDigest,String graphDigest,String eligibilityCode);
     void fail(String tenantId, String jobId, String planRef, String planDigest,
             String graphDigest, boolean cancelled);
     Optional<Status> find(String tenantId, String projectId, String jobId);

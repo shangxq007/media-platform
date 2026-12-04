@@ -98,7 +98,10 @@ public final class NativeWorkerInventory {
             var observed=evidence.produce(runtime,host,impl);
             var at=clock.instant();
             var hw=plugin.providerHardwareRequirement();
-            boolean verified=bindings.contains(pin)&&observed.runtimeSupportAdvertisement().isPresent()
+            var descriptor=new WorkerRuntimeDescriptor(runtime,RuntimeLifecycleKind.EPHEMERAL_TASK,Optional.of(host));
+            boolean installed=RuntimeSupportAdvertisementEvaluator.evaluate(descriptor,observed.runtimeSupportAdvertisement(),
+                    Optional.of(plugin.workerRuntimeSupportRequirement())).acceptedAsCandidateEvidence();
+            boolean verified=bindings.contains(pin)&&installed
                     &&hw.isPresent()&&ProviderHardwareConformanceEvaluator.evaluate(impl,runtime,host,Optional.empty(),
                     hw.get(),observed.providerHardwareObservation(),at).status()==ProviderHardwareConformanceStatus.CAN_RUN
                     &&RuntimeDependencyMatcher.match(impl,runtime,Optional.empty(),plugin.runtimeDependencyRequirements(),

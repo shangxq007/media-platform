@@ -32,7 +32,7 @@ public class CapabilityExecutionWorkflowImpl implements CapabilityExecutionWorkf
         } catch(io.temporal.failure.TemporalFailure failure) {
             boolean cancelled=CancellationScope.current().isCancelRequested();
             Workflow.newDetachedCancellationScope(()->terminal.failCapability(tenant,project,execution,generation,
-                    cancelled,"CAPABILITY_EXECUTION_FAILED")).run();
+                    cancelled,java.util.Objects.requireNonNullElse(NativeWorkerRouting.failureCode(failure),"CAPABILITY_EXECUTION_FAILED"))).run();
             throw failure;
         }
     }

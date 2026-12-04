@@ -110,6 +110,8 @@ class MediaTaskWorkflowRetryClassificationTest {
         AtomicInteger prepareAttempts = new AtomicInteger();
         MediaTaskActivities failingPrepare = new MediaTaskActivities() {
             @Override
+            public void failPlacement(BoundGraphReference reference,String tenantId,String code) { failTask(reference,tenantId,false); }
+            @Override
             public com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute locateRender(PreparedTaskRef prepared, String tenantId) {
                 return new com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute(RenderTaskQueue.NAME, "READY");
             }
@@ -166,6 +168,8 @@ class MediaTaskWorkflowRetryClassificationTest {
     private static MediaTaskActivities failingActivities(
             AtomicInteger executeAttempts, RuntimeException failure) {
         return new MediaTaskActivities() {
+            @Override
+            public void failPlacement(BoundGraphReference reference,String tenantId,String code) { failTask(reference,tenantId,false); }
             @Override
             public com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute locateRender(PreparedTaskRef prepared, String tenantId) {
                 return new com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute(RenderTaskQueue.NAME, "READY");

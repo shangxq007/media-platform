@@ -15,6 +15,8 @@ class MediaTaskTerminalProjectionTest {
     static final BoundGraphReference REF=new BoundGraphReference("tenant","job","ref","a".repeat(64),"b".repeat(64));
     static class Activities implements MediaTaskActivities {
             @Override
+            public void failPlacement(BoundGraphReference reference,String tenantId,String code) { failTask(reference,tenantId,false); }
+            @Override
             public com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute locateRender(PreparedTaskRef prepared, String tenantId) {
                 return new com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute(RenderTaskQueue.NAME, "READY");
             }

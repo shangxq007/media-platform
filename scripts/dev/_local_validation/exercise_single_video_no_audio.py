@@ -47,8 +47,8 @@ podenv = json.loads((R/'03-build/podman/environment.json').read_text())
 owned = json.loads(subprocess.check_output(base+['container','inspect',ctx['container_id']],env=podenv))[0]
 assert owned['Config']['Labels']['media-platform.f8-run'] == RUN_ID
 sql = '''begin;
-insert into identity.tenant(id,name,created_at) values ('tenant-fr-e2e','Owned BMF single-video E2E',now());
-insert into identity.workspace(id,tenant_id,name,created_at,updated_at) values ('workspace-fr-e2e','tenant-fr-e2e','Owned',now(),now());
+insert into identity.tenant(id,name,created_at) values ('tenant-fr-e2e','Owned BMF single-video E2E',now()) on conflict (id) do nothing;
+insert into identity.workspace(id,tenant_id,name,created_at,updated_at) values ('workspace-fr-e2e','tenant-fr-e2e','Owned',now(),now()) on conflict (id) do nothing;
 insert into identity.project(id,tenant_id,workspace_id,name,created_at) values ('project-fr-e2e','tenant-fr-e2e','workspace-fr-e2e','Single video',now());
 insert into identity.project(id,tenant_id,workspace_id,name,created_at) values ('project-fr-other','tenant-fr-e2e','workspace-fr-e2e','Other',now());
 insert into identity.account(id,issuer,subject,status,created_at) values ('account-fr-e2e','http://127.0.0.1:18081','f8-subject','ACTIVE',now());

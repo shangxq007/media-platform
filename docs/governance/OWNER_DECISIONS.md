@@ -35,6 +35,7 @@
 | OD-027 | Creative semantic conformance requires that each implementation reproduce platform-defined parameter, geometry, timing and interpolation semantics. | ACTIVE | Provider admission | OD-021 governs feasibility and selection. Unsupported semantics require explicit rejection. |
 | OD-028 | Use the [review evidence packaging and retention policy](review-evidence-packaging.md). | ACTIVE | Task evidence, corrections, independent review and Owner handoff | Retain verified originals and supply every decisive input on first delivery. |
 | OD-029 | Keep creative semantics platform-owned. Bind operator contents and stage-specific placement to physical execution. Select CPU, compute, hardware decode and hardware encode independently. | ACTIVE | BMF planning, Worker admission, reproducibility and operator verification | GPU execution requires a measured implementation and explicit transfer and loss handling. [Execution guide](../architecture/current/bmf-operator-execution.md) |
+| OD-030 | Authorize a workspace-scoped, authenticated native Worker administration API and mounted page. Installed support, local disclosure, central versioned approval, current acknowledgement and atomic admission are separate decisions. | ACTIVE | Direct enrollment, on-host limits, Temporal routing and fenced native execution | Physical placement remains internal. Delegated pools may advertise aggregate eligibility and own farm placement. [Operator guide](../architecture/current/native-worker-administration.md) |
 
 ## Creative project direction and older decisions
 

@@ -26,5 +26,8 @@ public interface MediaTaskActivities {
     void completeTask(PreparedTaskRef prepared, MediaTaskWorkflowResult result, String tenantId);
 
     @ActivityMethod
+    void failPlacement(BoundGraphReference reference, String tenantId, String code);
+
+    @ActivityMethod
     void failTask(BoundGraphReference reference, String tenantId, boolean cancelled);
 }

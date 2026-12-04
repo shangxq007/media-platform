@@ -70,8 +70,8 @@ def psql(sql, timeout=120):
 
 
 seed = '''begin;
-insert into identity.tenant(id,name,created_at) values ('tenant-fr-e2e','Owned batch E2E',now());
-insert into identity.workspace(id,tenant_id,name,created_at,updated_at) values ('workspace-fr-e2e','tenant-fr-e2e','Owned',now(),now());
+insert into identity.tenant(id,name,created_at) values ('tenant-fr-e2e','Owned batch E2E',now()) on conflict (id) do nothing;
+insert into identity.workspace(id,tenant_id,name,created_at,updated_at) values ('workspace-fr-e2e','tenant-fr-e2e','Owned',now(),now()) on conflict (id) do nothing;
 insert into identity.project(id,tenant_id,workspace_id,name,created_at) values ('project-fr-e2e','tenant-fr-e2e','workspace-fr-e2e','Batch',now());
 insert into identity.account(id,issuer,subject,status,created_at) values ('account-fr-e2e','http://127.0.0.1:18081','f8-subject','ACTIVE',now());
 insert into identity."user"(id,tenant_id,account_id,username,email,role,status,created_at) values ('actor-fr-e2e','tenant-fr-e2e','account-fr-e2e','f8','f8@example.invalid','ADMIN','ACTIVE',now());
@@ -93,7 +93,7 @@ while int(psql('select count(*) from identity.permission where permission_key in
 (app / 'batch-seed.sql').write_text(seed)
 psql(seed)
 psql("""
-insert into identity.workspace(id,tenant_id,name,created_at,updated_at) values ('workspace-private','tenant-fr-e2e','Other',now(),now());
+insert into identity.workspace(id,tenant_id,name,created_at,updated_at) values ('workspace-private','tenant-fr-e2e','Other',now(),now()) on conflict (id) do nothing;
 insert into identity.project(id,tenant_id,workspace_id,name,created_at) values
  ('project-private','tenant-fr-e2e','workspace-private','Private',now()),('project-peer','tenant-fr-e2e','workspace-fr-e2e','Peer',now()),
  ('project-confirmation','tenant-fr-e2e','workspace-fr-e2e','Cross-process text confirmation',now());

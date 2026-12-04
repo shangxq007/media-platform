@@ -150,7 +150,16 @@ public class GraphRenderLifecycleService implements GraphRenderLifecycle {
         return reference;
     }
     @Override @Transactional
+    public void failPlacement(String tenant,String jobId,String ref,String plan,String graph,String code) {
+        if (!java.util.Set.of("CAPACITY_WAIT_EXPIRED","NO_ELIGIBLE_EXECUTION_CAPACITY").contains(code))
+            throw new IllegalArgumentException("Unknown execution eligibility reason");
+        terminate(tenant,jobId,ref,plan,graph,false,code);
+    }
+    @Override @Transactional
     public void fail(String tenant,String jobId,String ref,String plan,String graph,boolean cancelled) {
+        terminate(tenant,jobId,ref,plan,graph,cancelled,cancelled?"GRAPH_CANCELLED":"GRAPH_EXECUTION_FAILED");
+    }
+    private void terminate(String tenant,String jobId,String ref,String plan,String graph,boolean cancelled,String code) {
         TenantGuard.assertSameTenant(tenant);
         var job=jobs.requireScopedJobForUpdate(tenant,jobId);String project=job.get("project_id",String.class);
         executions.find(tenant,project,jobId).ifPresent(row->{var e=GraphRenderExecutionRepository.execution(row);
@@ -158,8 +167,8 @@ public class GraphRenderLifecycleService implements GraphRenderLifecycle {
         var state=RenderJobStatus.valueOf(job.get("status",String.class));
         if(state.isTerminal())return; // late failure/cancellation never overwrites an accepted success
         var outcome=cancelled&&state!=RenderJobStatus.COMPLETING?RenderJobStatus.CANCELLED:RenderJobStatus.FAILED;
-        lifecycle.transition(jobId,project,state,outcome,cancelled?"GRAPH_CANCELLED":"GRAPH_EXECUTION_FAILED");
-        executions.failure(jobId,cancelled?"GRAPH_CANCELLED":"GRAPH_EXECUTION_FAILED");
+        lifecycle.transition(jobId,project,state,outcome,code);
+        executions.failure(jobId,code);
         if(outcome==RenderJobStatus.FAILED)events.publishEvent(new RenderJobFailedEvent(jobId,project,RenderFailureReason.EXECUTION_FAILED,Instant.now(),RenderJobRepository.initiatorFrom(job),outcome));
     }
     @Override public Optional<Status> find(String tenant,String project,String job) {

@@ -168,6 +168,13 @@ public class MediaTaskActivitiesAdapter implements MediaTaskActivities {
         if(!proof.attemptId().equals(o.taskAttemptId())||proof.generation()!=o.taskGeneration()||!proof.artifactId().equals(o.artifactId()))throw new IllegalArgumentException("final output is not the current fenced success");
         inTenant(tenantId,()->lifecycle.complete(prepared.execution(),o));
     }
+    @Override public void failPlacement(BoundGraphReference reference,String tenantId,String code) {
+        if(!tenantId.equals(reference.tenantId()))throw new IllegalArgumentException("failure tenant mismatch");
+        inTenant(tenantId,()->{
+            lifecycle.failPlacement(tenantId,reference.renderJobId(),reference.planRef(),reference.planDigest(),reference.expectedExecutableTaskGraphDigest(),code);
+            return null;
+        });
+    }
     @Override public void failTask(BoundGraphReference reference,String tenantId,boolean cancelled) {
         if(!tenantId.equals(reference.tenantId()))throw new IllegalArgumentException("failure tenant mismatch");
         inTenant(tenantId,()->{lifecycle.fail(tenantId,reference.renderJobId(),reference.planRef(),reference.planDigest(),reference.expectedExecutableTaskGraphDigest(),cancelled);return null;});
