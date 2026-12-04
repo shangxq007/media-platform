@@ -24,7 +24,26 @@ class WorkerRegistrationConfigurationTest {
             .withUserConfiguration(WorkerRegistrationConfiguration.class)
             .withBean(WorkerFabricRegistrationBoundary.class,
                     () -> mock(WorkerFabricRegistrationBoundary.class))
+            .withBean(com.example.platform.runtime.nodes.WorkerNodeStore.class, () -> {
+                var store=mock(com.example.platform.runtime.nodes.WorkerNodeStore.class);
+                org.mockito.Mockito.when(store.ownEnrollment()).thenReturn(java.util.Optional.of(
+                        new com.example.platform.runtime.nodes.WorkerNodePolicy.Enrollment("native-a","studio","tenant","workspace","Worker A",null)));
+                return store;
+            })
+            .withBean(com.example.platform.providerplugin.ProviderPluginCatalog.class, () -> mock(com.example.platform.providerplugin.ProviderPluginCatalog.class))
+            .withBean(com.example.platform.runtime.mediatask.MediaTaskAdmissionEvidenceFactory.class, () -> mock(com.example.platform.runtime.mediatask.MediaTaskAdmissionEvidenceFactory.class))
+            .withUserConfiguration(RuntimeBindings.class)
+            .withBean(org.jooq.DSLContext.class, () -> mock(org.jooq.DSLContext.class))
+            .withBean(org.springframework.transaction.PlatformTransactionManager.class, () -> mock(org.springframework.transaction.PlatformTransactionManager.class))
             .withBean(Clock.class, Clock::systemUTC);
+
+    @org.springframework.boot.test.context.TestConfiguration
+    static class RuntimeBindings {
+        @org.springframework.context.annotation.Bean
+        java.util.Map<com.example.platform.execution.domain.provider.ProviderBindingPin,com.example.platform.workerfabric.domain.providernative.ProviderNativeRuntimeBinding<?>> providerNativeRuntimeBindings() {
+            return java.util.Map.of();
+        }
+    }
 
     @Test
     void workerProfileLoadsRegistrationBeans() {
@@ -35,7 +54,7 @@ class WorkerRegistrationConfigurationTest {
             assertThat(context).hasSingleBean(LocalHostRegistrationLoop.class);
             assertThat(context).hasSingleBean(WorkerRegistrationConfiguration.LocalHostRegistrationScheduler.class);
             assertThat(context.getBean(PhysicalHostId.class).value())
-                    .isEqualTo(WorkerRegistrationConfiguration.LOCAL_HOST_ID);
+                    .isEqualTo("studio");
         });
     }
 
@@ -59,10 +78,11 @@ class WorkerRegistrationConfigurationTest {
     }
 
     @Test
-    void localHostIdConstantIsTheBoundedLocalIdentity() {
-        assertThat(WorkerRegistrationConfiguration.LOCAL_HOST_ID).isEqualTo("local");
-        assertThat(PhysicalHostId.of(WorkerRegistrationConfiguration.LOCAL_HOST_ID).value())
-                .isEqualTo("local");
+    void eachApplicationContextCreatesAnIndependentProcessQueue() {
+        runner.withPropertyValues("platform.runtime.role=WORKER").run(first ->
+            runner.withPropertyValues("platform.runtime.role=WORKER").run(second ->
+                assertThat(first.getEnvironment().getProperty("platform.worker.process-queue"))
+                        .isNotEqualTo(second.getEnvironment().getProperty("platform.worker.process-queue"))));
     }
 
     @Test

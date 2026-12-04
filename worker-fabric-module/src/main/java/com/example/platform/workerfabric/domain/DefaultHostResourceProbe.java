@@ -77,11 +77,16 @@ public final class DefaultHostResourceProbe implements HostResourceAgent.Resourc
                 Map.of());
     }
 
+    /** Includes reclaimable page cache, following Linux MemAvailable semantics. */
+    public long availableMemoryBytes() {
+        return memInfoKib("MemAvailable") * KIBIBYTE;
+    }
+
     @Override
     public ObservedUsage collectHostAndDeviceObservation(PhysicalHostDescriptor hostDescriptor) {
         Objects.requireNonNull(hostDescriptor, "hostDescriptor");
         long totalMemory = memInfoKib("MemTotal") * KIBIBYTE;
-        long availableMemory = memInfoKib("MemAvailable") * KIBIBYTE;
+        long availableMemory = availableMemoryBytes();
         return new ObservedUsage(
                 new ObservedCpuUsage(aggregateCpuUtilizationRatio()),
                 new ObservedMemoryUsage(Math.max(0L, totalMemory - availableMemory)),

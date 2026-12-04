@@ -57,7 +57,7 @@ public class CapabilityExecutionActivity implements CapabilityExecutionActivitie
         inTenant(tenant,()->route.set(routing.select(demand(tenant,project,execution,generation))));return route.get();
     }
     @Override public void executeCapability(String tenant,String project,String execution,long generation) {
-        inTenant(tenant,()->routing.admit(demand(tenant,project,execution,generation),()->{execute(tenant,project,execution,generation);return null;}));
+        inTenant(tenant,()->routing.admit(()->demand(tenant,project,execution,generation),()->{execute(tenant,project,execution,generation);return null;}));
     }
     private void execute(String tenant,String project,String execution,long generation) {
         var accepted=executions.begin(tenant,project,execution,generation);

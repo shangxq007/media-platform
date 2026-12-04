@@ -27,7 +27,8 @@ public class MediaTaskActivitiesAdapter implements MediaTaskActivities {
             com.example.platform.render.api.GraphRenderLifecycle lifecycle,
             com.example.platform.workerfabric.domain.CompletedTaskOutputQuery completed,
             com.example.platform.artifact.app.ArtifactApplicationQuery artifacts,
-            org.springframework.transaction.PlatformTransactionManager manager) {
+            org.springframework.transaction.PlatformTransactionManager manager, com.example.platform.runtime.nodes.NativeWorkerDispatch routing) {
+        this.routing=Objects.requireNonNull(routing);
         this.transactions = new org.springframework.transaction.support.TransactionTemplate(manager);
         this.activity = Objects.requireNonNull(activity, "activity");
         this.lifecycle=Objects.requireNonNull(lifecycle);this.completed=Objects.requireNonNull(completed);this.artifacts=Objects.requireNonNull(artifacts);
@@ -50,8 +51,7 @@ public class MediaTaskActivitiesAdapter implements MediaTaskActivities {
                         .toList(),execution);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
-    private com.example.platform.runtime.nodes.NativeWorkerDispatch routing;
+    private final com.example.platform.runtime.nodes.NativeWorkerDispatch routing;
 
     private com.example.platform.runtime.nodes.NativeWorkerDispatch.Demand demand(PreparedTaskRef ref,String tenant) {
         requirePrepared(ref,tenant);
@@ -61,32 +61,46 @@ public class MediaTaskActivitiesAdapter implements MediaTaskActivities {
                 input.executableTaskGraph(),raster.width(),raster.height());
     }
     @Override public com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute locateRender(PreparedTaskRef prepared,String tenant) {
-        return inTenant(tenant,()->routing.select(demand(prepared,tenant)));
+        requirePrepared(prepared,tenant);
+        return inTenant(tenant,()-> {
+            if (recoveredFinal(prepared,tenant)!=null)
+                return new com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute(
+                        com.example.platform.workflow.temporal.RenderTaskQueue.NAME,"ALREADY_COMMITTED");
+            return routing.select(demand(prepared,tenant));
+        });
     }
     @Override public MediaTaskWorkflowResult executeTask(PreparedTaskRef prepared,String tenant) {
         requirePrepared(prepared,tenant);
-        return inTenant(tenant,()->routing.admit(demand(prepared,tenant),()->executeAdmitted(prepared,tenant)));
+        return inTenant(tenant,()-> {
+            var result=recoveredFinal(prepared,tenant);
+            if(result!=null)return result;
+            return routing.admit(()->demand(prepared,tenant),()->executeAdmitted(prepared,tenant));
+        });
     }
-    MediaTaskWorkflowResult executeAdmitted(PreparedTaskRef prepared, String tenantId) {
+    private MediaTaskWorkflowResult recoveredFinal(PreparedTaskRef prepared,String tenantId) {
+        var e=prepared.execution();
+        var current=lifecycle.find(tenantId,e.projectId(),e.jobId());
+        var accepted=current.filter(s->"COMPLETED".equals(s.status()) && e.equals(s.execution()));
+        if(accepted.isPresent())return new MediaTaskWorkflowResult(tenantId,e.jobId(),e.planDigest(),e.graphDigest(),prepared.executableTaskIds(),MediaTaskWorkflowResult.STATUS_EXECUTED,Objects.requireNonNull(accepted.orElseThrow().boundOutput()));
+        // A committed final output no longer needs its historical source inputs on Activity retry.
+        // Recover only the exact persisted claim AND its current-generation native fenced success.
+        var bound=current.filter(s->e.equals(s.execution())).map(s->s.boundOutput()).orElse(null);
+        if(bound!=null) {
+            var finalSuccess=completed.find(e.finalTaskId());
+            boolean exact=finalSuccess.filter(p->p.taskId().equals(bound.taskId()) && p.attemptId().equals(bound.taskAttemptId())
+                    && p.generation()==bound.taskGeneration() && p.artifactId().equals(bound.artifactId())).isPresent();
+            var finalArtifact=artifacts.findArtifact(new com.example.platform.artifact.app.ArtifactScope(tenantId,e.projectId(),e.jobId()),
+                    new com.example.platform.shared.identity.ArtifactId(bound.artifactId()));
+            if(exact && finalArtifact.filter(a->a.state()==com.example.platform.artifact.domain.ArtifactState.AVAILABLE
+                    && a.artifactKind()==com.example.platform.artifact.domain.ArtifactKind.RENDER_MASTER).isPresent())
+                return new MediaTaskWorkflowResult(tenantId,e.jobId(),e.planDigest(),e.graphDigest(),prepared.executableTaskIds(),MediaTaskWorkflowResult.STATUS_EXECUTED,bound);
+        }
+        return null;
+    }
+    private MediaTaskWorkflowResult executeAdmitted(PreparedTaskRef prepared, String tenantId) {
         requirePrepared(prepared,tenantId);
         return inTenant(tenantId,()-> {
             var e=prepared.execution();
-            var current=lifecycle.find(tenantId,e.projectId(),e.jobId());
-            var accepted=current.filter(s->"COMPLETED".equals(s.status()) && e.equals(s.execution()));
-            if(accepted.isPresent())return new MediaTaskWorkflowResult(tenantId,e.jobId(),e.planDigest(),e.graphDigest(),prepared.executableTaskIds(),MediaTaskWorkflowResult.STATUS_EXECUTED,Objects.requireNonNull(accepted.orElseThrow().boundOutput()));
-            // A committed final output no longer needs its historical source inputs on Activity retry.
-            // Recover only the exact persisted claim AND its current-generation native fenced success.
-            var bound=current.filter(s->e.equals(s.execution())).map(s->s.boundOutput()).orElse(null);
-            if(bound!=null) {
-                var finalSuccess=completed.find(e.finalTaskId());
-                boolean exact=finalSuccess.filter(p->p.taskId().equals(bound.taskId()) && p.attemptId().equals(bound.taskAttemptId())
-                        && p.generation()==bound.taskGeneration() && p.artifactId().equals(bound.artifactId())).isPresent();
-                var finalArtifact=artifacts.findArtifact(new com.example.platform.artifact.app.ArtifactScope(tenantId,e.projectId(),e.jobId()),
-                        new com.example.platform.shared.identity.ArtifactId(bound.artifactId()));
-                if(exact && finalArtifact.filter(a->a.state()==com.example.platform.artifact.domain.ArtifactState.AVAILABLE
-                        && a.artifactKind()==com.example.platform.artifact.domain.ArtifactKind.RENDER_MASTER).isPresent())
-                    return new MediaTaskWorkflowResult(tenantId,e.jobId(),e.planDigest(),e.graphDigest(),prepared.executableTaskIds(),MediaTaskWorkflowResult.STATUS_EXECUTED,bound);
-            }
             var incremental=activity.incrementalInputs(prepared,tenantId,lifecycle.incrementalReference(e));
             // Recover a lost Activity response only from every current-generation fenced success.
             var scope = new com.example.platform.artifact.app.ArtifactScope(tenantId, e.projectId(), e.jobId());

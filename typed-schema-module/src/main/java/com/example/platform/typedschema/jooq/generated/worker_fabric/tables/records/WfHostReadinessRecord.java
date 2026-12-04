@@ -8,7 +8,7 @@ import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfHo
 
 import java.time.Instant;
 
-import org.jooq.Record2;
+import org.jooq.Record3;
 import org.jooq.impl.UpdatableRecordImpl;
 
 
@@ -163,8 +163,8 @@ public class WfHostReadinessRecord extends UpdatableRecordImpl<WfHostReadinessRe
     // -------------------------------------------------------------------------
 
     @Override
-    public Record2<String, String> key() {
-        return (Record2) super.key();
+    public Record3<String, String, String> key() {
+        return (Record3) super.key();
     }
 
     // -------------------------------------------------------------------------

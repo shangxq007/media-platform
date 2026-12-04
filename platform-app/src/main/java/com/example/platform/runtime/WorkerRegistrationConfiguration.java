@@ -52,9 +52,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 @EnableScheduling
 public class WorkerRegistrationConfiguration {
 
-    /** Bounded V1 single-host identity; exported so the execution half reuses the same host scope. */
-    public static final String LOCAL_HOST_ID = "local";
-
     private static final Logger log = LoggerFactory.getLogger(WorkerRegistrationConfiguration.class);
 
     @Bean
@@ -71,13 +68,13 @@ public class WorkerRegistrationConfiguration {
 
     @Bean
     NativeWorkerInventory nativeWorkerInventory(ProviderPluginCatalog catalog, Map<ProviderBindingPin,ProviderNativeRuntimeBinding<?>> bindings,
-            MediaTaskAdmissionEvidenceFactory evidence, Clock clock,
+            MediaTaskAdmissionEvidenceFactory evidence, Clock clock, DefaultHostResourceProbe hostProbe,
             @Value("${platform.worker.approved-implementations:bmf.cpu.v1,ffmpeg.cpu.native-pull.v1}") String approval,
             @Value("${platform.worker.local-policy:}") String localPolicy,
             @Value("${platform.bmf.stage-policy:CPU}") String stages,
             @Value("${platform.ffmpeg-worker.work-root:/tmp/media-platform-ffmpeg-worker}") String workRoot) {
         Set<String> approved=Arrays.stream(approval.split(",")).map(String::trim).filter(s->!s.isEmpty()).collect(Collectors.toUnmodifiableSet());
-        return new NativeWorkerInventory(catalog,bindings.keySet(),evidence,approved,localPolicy.isBlank()?null:Path.of(localPolicy),Path.of(workRoot),clock,stages);
+        return new NativeWorkerInventory(catalog,bindings.keySet(),evidence,approved,localPolicy.isBlank()?null:Path.of(localPolicy),Path.of(workRoot),clock,stages,hostProbe);
     }
 
     @Bean

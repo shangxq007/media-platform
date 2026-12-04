@@ -8,6 +8,7 @@ import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfAr
 import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfCompletionEvent;
 import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfExecutionBackendSelection;
 import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfHostRegistration;
+import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfNativeActivitySlot;
 import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfReservation;
 import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfRuntimeRegistration;
 import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfTaskLease;
@@ -36,4 +37,6 @@ public class Indexes {
     public static final Index UX_WF_ONE_ACTIVE_NATIVE_LEASE_PER_TASK = Internal.createIndex(DSL.name("ux_wf_one_active_native_lease_per_task"), WfTaskLease.WF_TASK_LEASE, new OrderField[] { WfTaskLease.WF_TASK_LEASE.TASK_ID }, true);
     public static final Index UX_WF_ONE_ACTIVE_RESERVATION_PER_TASK = Internal.createIndex(DSL.name("ux_wf_one_active_reservation_per_task"), WfReservation.WF_RESERVATION, new OrderField[] { WfReservation.WF_RESERVATION.TASK_ID }, true);
     public static final Index UX_WF_ONE_ACTIVE_RUNTIME_REGISTRATION = Internal.createIndex(DSL.name("ux_wf_one_active_runtime_registration"), WfRuntimeRegistration.WF_RUNTIME_REGISTRATION, new OrderField[] { WfRuntimeRegistration.WF_RUNTIME_REGISTRATION.WORKER_RUNTIME_ID }, true);
+    public static final Index WF_NATIVE_NODE_ACTIVE_SLOTS = Internal.createIndex(DSL.name("wf_native_node_active_slots"), WfNativeActivitySlot.WF_NATIVE_ACTIVITY_SLOT, new OrderField[] { WfNativeActivitySlot.WF_NATIVE_ACTIVITY_SLOT.NODE_ID }, false);
+    public static final Index WF_NATIVE_ONE_LIVE_ACTIVITY = Internal.createIndex(DSL.name("wf_native_one_live_activity"), WfNativeActivitySlot.WF_NATIVE_ACTIVITY_SLOT, new OrderField[] { WfNativeActivitySlot.WF_NATIVE_ACTIVITY_SLOT.TENANT_ID, WfNativeActivitySlot.WF_NATIVE_ACTIVITY_SLOT.WORK_ID }, true);
 }

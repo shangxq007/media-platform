@@ -21,7 +21,7 @@ import java.util.*;
 public final class NativeWorkerInventory {
     public record Local(String mode, Set<String> allow, Set<String> exclude, Set<String> disclose,
             Set<String> devices, Set<String> hosts, Integer slots, Long cpuMillicores, Long memoryBytes,
-            Long scratchBytes, Boolean drain, Integer maxWidth, Integer maxHeight) {
+            Long scratchBytes, Boolean drain, Integer maxWidth, Integer maxHeight, Boolean allowCpuFallback) {
         public Local {
             mode=mode==null?"automatic":mode;
             if(!Set.of("automatic","allowlist").contains(mode))throw new IllegalArgumentException("Unknown Worker enablement mode");
@@ -37,17 +37,18 @@ public final class NativeWorkerInventory {
     private final AdmissionEvidenceProducer evidence;
     private final Set<String> approved;
     private final Path settings, work;
+    private final DefaultHostResourceProbe hostProbe;
     private final Clock clock;
     private final String stagePolicy;
     private final ObjectMapper json=new ObjectMapper();
 
     public NativeWorkerInventory(ProviderPluginCatalog catalog,Set<ProviderBindingPin> bindings,AdmissionEvidenceProducer evidence,
-            Set<String> approved,Path settings,Path work,Clock clock,String stagePolicy) {
+            Set<String> approved,Path settings,Path work,Clock clock,String stagePolicy,DefaultHostResourceProbe hostProbe) {
         this.catalog=catalog; this.bindings=Set.copyOf(bindings);this.evidence=evidence;this.approved=Set.copyOf(approved);
-        this.settings=settings;this.work=work;this.clock=clock;this.stagePolicy=stagePolicy;
+        this.hostProbe=hostProbe;this.settings=settings;this.work=work;this.clock=clock;this.stagePolicy=stagePolicy;
     }
     Local local() {
-        if(settings==null)return new Local(null,null,null,null,null,null,1,null,null,null,false,null,null);
+        if(settings==null)return new Local(null,null,null,null,null,null,1,null,null,null,false,null,null,null);
         try{return json.readValue(Files.readAllBytes(settings),Local.class);}
         catch(IOException e){throw new IllegalStateException("Worker local policy unavailable");}
     }
@@ -81,6 +82,14 @@ public final class NativeWorkerInventory {
         return List.copyOf(visible);
     }
     public Inventory sample(Enrollment node) {
+        try {
+            return measure(node);
+        } catch (RuntimeException unavailable) {
+            // Withdraw the complete offer, including previously disclosed facts, on an unreadable policy or probe.
+            return new Inventory(List.of(),List.of(),1,true,0,0,0,0,0,"PROBE_FAILED","UNVERIFIED","unknown",null,null);
+        }
+    }
+    private Inventory measure(Enrollment node) {
         Local local=local();
         var offers=new ArrayList<Offer>();
         var runtime=WorkerRuntimeId.of(node.id());var host=PhysicalHostId.of(node.host());
@@ -102,11 +111,13 @@ public final class NativeWorkerInventory {
                 if(local.disclose()!=null&&!local.disclose().contains(cap))continue;
                 var range=support.contractVersionRange();
                 String version=range.min().major()+"."+range.min().minor()+"–"+range.max().major()+"."+range.max().minor();
-                boolean allowed=approved.contains(impl.value())&&!local.exclude().contains(cap)
+                boolean fallbackProhibited=Boolean.FALSE.equals(local.allowCpuFallback()) && stagePolicy.contains("PREFER")
+                        && impl.value().equals("bmf.cpu.v1");
+                boolean allowed=!fallbackProhibited && approved.contains(impl.value())&&!local.exclude().contains(cap)
                         &&(local.hosts()==null||local.hosts().contains(node.host()))
                         &&(!local.mode().equals("allowlist")||local.allow().contains(cap));
                 boolean ready=verified&&profile.isPresent();
-                String reason=!ready?"RUNTIME_UNVERIFIED":!allowed?"LOCALLY_PROHIBITED":"VERIFIED";
+                String reason=!ready?"RUNTIME_UNVERIFIED":fallbackProhibited?"CPU_FALLBACK_PROHIBITED":!allowed?"LOCALLY_PROHIBITED":"VERIFIED";
                 offers.add(new Offer(cap+"@"+digest,cap,version,impl.value(),digest,ready,allowed,reason,
                         profile.map(p->p.cpuMillicores()).orElse(0L),profile.map(p->p.memoryBytes()).orElse(0L),
                         profile.map(p->p.temporaryStorageBytes()).orElse(0L),deps));
@@ -117,10 +128,11 @@ public final class NativeWorkerInventory {
             var os=ManagementFactory.getPlatformMXBean(com.sun.management.OperatingSystemMXBean.class);
             var fs=Files.getFileStore(work);
             long memory=Math.min(os.getTotalMemorySize(),cgroup("memory.max",Long.MAX_VALUE));
-            long free=Math.max(0L,Math.min(os.getFreeMemorySize(),cgroup("memory.max",Long.MAX_VALUE)-cgroup("memory.current",0)));
+            long groupLimit=cgroup("memory.max",Long.MAX_VALUE);
+            long free=Math.min(hostProbe.availableMemoryBytes(),Math.max(0L,groupLimit-cgroup("memory.current",0)));
             return new Inventory(offers,devices(local),Objects.requireNonNullElse(local.slots(),1),Boolean.TRUE.equals(local.drain()),
                     WorkerNodePolicy.cap(cpu(),local.cpuMillicores()),WorkerNodePolicy.cap(memory,local.memoryBytes()),
-                    WorkerNodePolicy.cap(fs.getTotalSpace(),local.scratchBytes()),free,fs.getUsableSpace(),local.mode(),stagePolicy,os.getArch(),
+                    WorkerNodePolicy.cap(fs.getTotalSpace(),local.scratchBytes()),free,fs.getUsableSpace(),local.mode(),Boolean.FALSE.equals(local.allowCpuFallback())?"NO_CPU_FALLBACK":stagePolicy,os.getArch(),
                     local.maxWidth(),local.maxHeight());
         }catch(IOException|ArithmeticException ex){throw new IllegalStateException("Worker resource observation failed");}
     }

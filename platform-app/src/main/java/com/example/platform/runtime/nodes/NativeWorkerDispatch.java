@@ -51,7 +51,8 @@ public class NativeWorkerDispatch {
         }
         return new NativeWorkerRoute(null,reasons.contains("BUSY")?"BUSY":reasons.isEmpty()?"NO_ENROLLED_NODE":String.join(",",reasons));
     }
-    public <T> T admit(Demand demand,Supplier<T> run) {
+    public <T> T admit(Supplier<Demand> boundGraph,Supplier<T> run) {
+        Demand demand=boundGraph.get();
         var own=store.ownEnrollment().orElseThrow(()->closed("UNENROLLED"));
         String queue=process.workerRuntimeIncarnationId().value();
         var info=Activity.getExecutionContext().getInfo();

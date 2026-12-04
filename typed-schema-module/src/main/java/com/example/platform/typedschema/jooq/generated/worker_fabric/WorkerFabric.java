@@ -19,6 +19,11 @@ import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfHo
 import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfHostResourceSnapshotDevice;
 import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfHostSnapshotGenerationAuthority;
 import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfLocalAdmission;
+import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfNativeActivitySlot;
+import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfNativeEnrollment;
+import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfNativeHost;
+import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfNativeObservation;
+import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfNativePolicyAudit;
 import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfPhysicalHostConnection;
 import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfPhysicalHostDescriptor;
 import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfPhysicalHostDescriptorDevice;
@@ -126,6 +131,31 @@ public class WorkerFabric extends SchemaImpl {
     public final WfLocalAdmission WF_LOCAL_ADMISSION = WfLocalAdmission.WF_LOCAL_ADMISSION;
 
     /**
+     * The table <code>worker_fabric.wf_native_activity_slot</code>.
+     */
+    public final WfNativeActivitySlot WF_NATIVE_ACTIVITY_SLOT = WfNativeActivitySlot.WF_NATIVE_ACTIVITY_SLOT;
+
+    /**
+     * The table <code>worker_fabric.wf_native_enrollment</code>.
+     */
+    public final WfNativeEnrollment WF_NATIVE_ENROLLMENT = WfNativeEnrollment.WF_NATIVE_ENROLLMENT;
+
+    /**
+     * The table <code>worker_fabric.wf_native_host</code>.
+     */
+    public final WfNativeHost WF_NATIVE_HOST = WfNativeHost.WF_NATIVE_HOST;
+
+    /**
+     * The table <code>worker_fabric.wf_native_observation</code>.
+     */
+    public final WfNativeObservation WF_NATIVE_OBSERVATION = WfNativeObservation.WF_NATIVE_OBSERVATION;
+
+    /**
+     * The table <code>worker_fabric.wf_native_policy_audit</code>.
+     */
+    public final WfNativePolicyAudit WF_NATIVE_POLICY_AUDIT = WfNativePolicyAudit.WF_NATIVE_POLICY_AUDIT;
+
+    /**
      * The table <code>worker_fabric.wf_physical_host_connection</code>.
      */
     public final WfPhysicalHostConnection WF_PHYSICAL_HOST_CONNECTION = WfPhysicalHostConnection.WF_PHYSICAL_HOST_CONNECTION;
@@ -215,6 +245,11 @@ public class WorkerFabric extends SchemaImpl {
             WfHostResourceSnapshotDevice.WF_HOST_RESOURCE_SNAPSHOT_DEVICE,
             WfHostSnapshotGenerationAuthority.WF_HOST_SNAPSHOT_GENERATION_AUTHORITY,
             WfLocalAdmission.WF_LOCAL_ADMISSION,
+            WfNativeActivitySlot.WF_NATIVE_ACTIVITY_SLOT,
+            WfNativeEnrollment.WF_NATIVE_ENROLLMENT,
+            WfNativeHost.WF_NATIVE_HOST,
+            WfNativeObservation.WF_NATIVE_OBSERVATION,
+            WfNativePolicyAudit.WF_NATIVE_POLICY_AUDIT,
             WfPhysicalHostConnection.WF_PHYSICAL_HOST_CONNECTION,
             WfPhysicalHostDescriptor.WF_PHYSICAL_HOST_DESCRIPTOR,
             WfPhysicalHostDescriptorDevice.WF_PHYSICAL_HOST_DESCRIPTOR_DEVICE,

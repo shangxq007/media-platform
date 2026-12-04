@@ -10,6 +10,7 @@ import com.example.platform.typedschema.jooq.generated.identity.Keys;
 import com.example.platform.typedschema.jooq.generated.identity.tables.Project.ProjectPath;
 import com.example.platform.typedschema.jooq.generated.identity.tables.records.WorkspaceRecord;
 import com.example.platform.typedschema.jooq.generated.marketplace.tables.MarketplaceListing.MarketplaceListingPath;
+import com.example.platform.typedschema.jooq.generated.worker_fabric.tables.WfNativeEnrollment.WfNativeEnrollmentPath;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
@@ -207,6 +208,19 @@ public class Workspace extends TableImpl<WorkspaceRecord> {
             _marketplaceListing = new MarketplaceListingPath(this, null, com.example.platform.typedschema.jooq.generated.marketplace.Keys.MARKETPLACE_LISTING__MARKETPLACE_WORKSPACE_FK.getInverseKey());
 
         return _marketplaceListing;
+    }
+
+    private transient WfNativeEnrollmentPath _wfNativeEnrollment;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>worker_fabric.wf_native_enrollment</code> table
+     */
+    public WfNativeEnrollmentPath wfNativeEnrollment() {
+        if (_wfNativeEnrollment == null)
+            _wfNativeEnrollment = new WfNativeEnrollmentPath(this, null, com.example.platform.typedschema.jooq.generated.worker_fabric.Keys.WF_NATIVE_ENROLLMENT__WF_NATIVE_ENROLLMENT_WORKSPACE_ID_FKEY.getInverseKey());
+
+        return _wfNativeEnrollment;
     }
 
     @Override

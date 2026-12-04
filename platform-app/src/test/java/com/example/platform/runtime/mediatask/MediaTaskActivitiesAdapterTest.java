@@ -35,6 +35,12 @@ class MediaTaskActivitiesAdapterTest {
     private final CompletedTaskOutputQuery completed=mock(CompletedTaskOutputQuery.class);
     private final ArtifactApplicationQuery artifacts=mock(ArtifactApplicationQuery.class);
 
+    private final com.example.platform.runtime.nodes.NativeWorkerDispatch routing = mock(com.example.platform.runtime.nodes.NativeWorkerDispatch.class);
+    @org.junit.jupiter.api.BeforeEach
+    void provideAnAdmittedTestWorker() {
+        when(routing.admit(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> invocation.<java.util.function.Supplier<?>>getArgument(1).get());
+    }
     @Test
     void prepareTaskReducesThePreparedGraphToAStableReference() {
         MediaTaskActivity activity = mock(MediaTaskActivity.class);
@@ -52,7 +58,7 @@ class MediaTaskActivitiesAdapterTest {
         when(graph.tasks()).thenReturn(List.of(task));
         when(activity.prepareTask(REFERENCE, "tenant-1")).thenReturn(new PreparedTask(
                 graph, mock(BoundGraphInputs.class), new ExecutableTaskGraphDigest(DIGEST)));
-        MediaTaskActivitiesAdapter adapter = new MediaTaskActivitiesAdapter(activity,lifecycle,completed,artifacts,mock(org.springframework.transaction.PlatformTransactionManager.class));
+        MediaTaskActivitiesAdapter adapter = new MediaTaskActivitiesAdapter(activity,lifecycle,completed,artifacts,mock(org.springframework.transaction.PlatformTransactionManager.class),routing);
 
         PreparedTaskRef prepared = adapter.prepareTask(REFERENCE, "tenant-1");
 
@@ -67,7 +73,7 @@ class MediaTaskActivitiesAdapterTest {
     @Test
     void executeTaskDelegatesToTheActivityUnchanged() {
         MediaTaskActivity activity = mock(MediaTaskActivity.class);
-        MediaTaskActivitiesAdapter adapter = new MediaTaskActivitiesAdapter(activity,lifecycle,completed,artifacts,mock(org.springframework.transaction.PlatformTransactionManager.class));
+        MediaTaskActivitiesAdapter adapter = new MediaTaskActivitiesAdapter(activity,lifecycle,completed,artifacts,mock(org.springframework.transaction.PlatformTransactionManager.class),routing);
         PreparedTaskRef prepared = new PreparedTaskRef(
                 "tenant-1", "render-job-1", REFERENCE.planRef(), DIGEST, DIGEST, List.of(DIGEST),EXECUTION);
         MediaTaskWorkflowResult result = new MediaTaskWorkflowResult(
@@ -83,7 +89,7 @@ class MediaTaskActivitiesAdapterTest {
     void resumesOnlyAvailableArtifactsForTheSameJobWithCurrentGenerationProof() {
         var activity = mock(MediaTaskActivity.class);
         var adapter = new MediaTaskActivitiesAdapter(activity, lifecycle, completed, artifacts,
-                mock(org.springframework.transaction.PlatformTransactionManager.class));
+                mock(org.springframework.transaction.PlatformTransactionManager.class),routing);
         String intermediate = "b".repeat(64);
         var prepared = new PreparedTaskRef("tenant-1", "render-job-1", REFERENCE.planRef(), DIGEST, DIGEST,
                 List.of(intermediate, DIGEST), EXECUTION);
@@ -106,7 +112,7 @@ class MediaTaskActivitiesAdapterTest {
 
     @Test
     void acceptedCompletionRemainsIdempotentAfterAnotherJobAdvancesNativeGeneration() {
-        var activity=mock(MediaTaskActivity.class);var adapter=new MediaTaskActivitiesAdapter(activity,lifecycle,completed,artifacts,mock(org.springframework.transaction.PlatformTransactionManager.class));
+        var activity=mock(MediaTaskActivity.class);var adapter=new MediaTaskActivitiesAdapter(activity,lifecycle,completed,artifacts,mock(org.springframework.transaction.PlatformTransactionManager.class),routing);
         var output=new GraphRenderLifecycle.Output(DIGEST,"old-native-attempt",1,"accepted-artifact");
         var prepared=new PreparedTaskRef("tenant-1","render-job-1",REFERENCE.planRef(),DIGEST,DIGEST,List.of(DIGEST),EXECUTION);
         var result=new MediaTaskWorkflowResult("tenant-1","render-job-1",DIGEST,DIGEST,List.of(DIGEST),MediaTaskWorkflowResult.STATUS_EXECUTED,output);
@@ -117,7 +123,7 @@ class MediaTaskActivitiesAdapterTest {
     }
 
     @Test void exactCommittedFinalResponseRecoversWithoutHistoricalInputs() {
-        var activity=mock(MediaTaskActivity.class);var adapter=new MediaTaskActivitiesAdapter(activity,lifecycle,completed,artifacts,mock(org.springframework.transaction.PlatformTransactionManager.class));
+        var activity=mock(MediaTaskActivity.class);var adapter=new MediaTaskActivitiesAdapter(activity,lifecycle,completed,artifacts,mock(org.springframework.transaction.PlatformTransactionManager.class),routing);
         var output=new GraphRenderLifecycle.Output(DIGEST,"native-attempt",2,"current-final");
         var prepared=new PreparedTaskRef("tenant-1","render-job-1",REFERENCE.planRef(),DIGEST,DIGEST,List.of(DIGEST),EXECUTION);
         when(lifecycle.find("tenant-1","project-1","render-job-1")).thenReturn(java.util.Optional.of(new GraphRenderLifecycle.Status(EXECUTION,"EXECUTING",null,null,output)));
@@ -130,7 +136,7 @@ class MediaTaskActivitiesAdapterTest {
     }
 
     @Test void conflictingPlanReferenceOrTaskInventoryFailsBeforeOwnerOrNativeQueries() {
-        var activity=mock(MediaTaskActivity.class);var adapter=new MediaTaskActivitiesAdapter(activity,lifecycle,completed,artifacts,mock(org.springframework.transaction.PlatformTransactionManager.class));
+        var activity=mock(MediaTaskActivity.class);var adapter=new MediaTaskActivitiesAdapter(activity,lifecycle,completed,artifacts,mock(org.springframework.transaction.PlatformTransactionManager.class),routing);
         var p=new PreparedTaskRef("tenant-1","render-job-1","other-ref",DIGEST,DIGEST,List.of(DIGEST),EXECUTION);
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,()->adapter.executeTask(p,"tenant-1"));
         var correct=new PreparedTaskRef("tenant-1","render-job-1",REFERENCE.planRef(),DIGEST,DIGEST,List.of(DIGEST),EXECUTION);
