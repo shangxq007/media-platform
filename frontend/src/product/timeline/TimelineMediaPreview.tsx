@@ -11,6 +11,7 @@ import { previewRaster } from './composition-raster'
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { Button } from '../../components/design-system'
 import { FormalRenderAPI } from '../../api/formal-render'
+import { discoverProxy, proxyBytes } from '../../api/source-representations'
 import { assetGateway } from '../../api/app/asset.gateway'
 import { parseRational, add, compare, subtract, toSeconds, formatRational, ZERO, type Rational } from './trim'
 import { avcPreviewBlob } from './avc-preview-color'
@@ -33,9 +34,9 @@ function closeSubtitle(images: SubtitleBitmaps) {
 type PreviewStatus = 'IDLE' | 'PREPARING' | 'READY' | 'PLAYING' | 'PAUSED' | 'FAILED'
 interface AudioClip { clip: ProjectedClip; buffer: AudioBuffer; gain: number; mute: boolean; pan: number }
 
-function pictureSeek(clip: ProjectedClip, time: Rational) {
+function pictureSeek(clip: ProjectedClip, time: Rational, origin = ZERO) {
   // Bridge to Chrome's media seek clock after calculating the exact source cursor.
-  const seconds = toSeconds(sourceTimeAt(clip, time))
+  const seconds = toSeconds(subtract(sourceTimeAt(clip, time), origin))
   return Math.max(0, seconds + (clip.freezePosition ? 0.000002 : clip.direction === 'REVERSE' ? -0.000002 : 0))
 }
 
@@ -73,6 +74,8 @@ interface PreviewSession {
   revisionId: string | undefined
   controller: AbortController
   urls: string[]
+  pictureOrigins: Map<string, Rational>
+  displaySizes: Map<string, [number, number]>
   videos: Map<string, HTMLVideoElement>
   sharedFrames: { media: HTMLVideoElement; surface: HTMLCanvasElement }[]
   subtitleBlocks: Map<string, SubtitleBitmaps>
@@ -432,6 +435,8 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
   const [exactSeek, setExactSeek] = useState('')
   const exactTarget = exactSeek.length <= 64 ? parseRational(exactSeek) ?? decimalCursor(exactSeek) : null
   const [message, setMessage] = useState('')
+  const [quality, setQuality] = useState<'original' | 'proxy'>('original')
+  const [playingSources, setPlayingSources] = useState<string[]>([])
   const [hdPreview, setHdPreview] = useState(false)
   const [retry, setRetry] = useState(0)
 
@@ -597,7 +602,7 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
       const shared = media && session.sharedFrames.find(frame => frame.media === media)?.surface
       const captured = shared && sampled.has(shared)
       if (media && !captured) {
-        const offset = pictureSeek(clip, time)
+        const offset = pictureSeek(clip, time, session.pictureOrigins.get(clip.artifactId))
         const forward = clip.direction === 'FORWARD' && !clip.freezePosition
         const rate = toSeconds(clip.rate)
         const retimedForward = forward && rate !== 1
@@ -641,8 +646,8 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
       const channels = pending?.revisionId === session.revisionId && pending?.clipId === clip.clipId ? pending.channels : clip.pictureChannels
       const baseTransform = draft?.transform ?? clip.transform
       const t = channels ? poseAtLocal(baseTransform, channels, subtract(time, clip.start)) : baseTransform
-      const sourceWidth = photo?.width ?? media?.videoWidth
-      const sourceHeight = photo?.height ?? media?.videoHeight
+      const sourceWidth = session.displaySizes.get(clip.artifactId)?.[0] ?? photo?.width ?? media?.videoWidth
+      const sourceHeight = session.displaySizes.get(clip.artifactId)?.[1] ?? photo?.height ?? media?.videoHeight
       if (!sourceWidth || !sourceHeight) {
         fail(session, new Error('Source video dimensions are unavailable.'))
         return
@@ -669,12 +674,12 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
         const sampleContext = shared.getContext('2d')
         if (!sampleContext) { fail(session, new Error('Shared preview frame is unavailable.')); return }
         sampleContext.clearRect(0, 0, sourceWidth, sourceHeight)
-        sampleContext.drawImage(media!, 0, 0)
+        sampleContext.drawImage(media!, 0, 0, sourceWidth, sourceHeight)
         sampled.add(shared)
       }
       let sample: CanvasImageSource = photo ?? shared ?? media!
       const blur = effect?.blurRadiusPixels ?? 0
-      if (mask || layer.mask || adjustColor || blur) {
+      if (mask || layer.mask || adjustColor || blur || session.displaySizes.has(clip.artifactId) && !shared) {
         const surface = session.sourceSurface ??= document.createElement('canvas')
         if (surface.width !== sourceWidth || surface.height !== sourceHeight) {
           surface.width = sourceWidth
@@ -683,7 +688,7 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
         const sourceContext = surface.getContext('2d', { willReadFrequently: true })
         if (!sourceContext) { fail(session, new Error('Preview source surface unavailable.')); return }
         sourceContext.clearRect(0, 0, sourceWidth, sourceHeight)
-        sourceContext.drawImage(sample, 0, 0)
+        sourceContext.drawImage(sample, 0, 0, sourceWidth, sourceHeight)
         const clipTime = subtract(time, clip.start)
         const feather = mask && sourceFeatherColumns(mask, clipTime, sourceWidth)
         if (adjustColor || blur || feather || layer.mask) {
@@ -805,7 +810,7 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
   useEffect(() => {
     const resumeAt = lastCursor.current?.revisionId === revisionId ? lastCursor.current?.time ?? ZERO : ZERO
     const session: PreviewSession = {
-      revisionId, controller: new AbortController(), urls: [], videos: new Map(), sharedFrames: [], photos: new Map(), subtitleBlocks: new Map(), audioClips: [], scheduled: [],
+      revisionId, controller: new AbortController(), urls: [], pictureOrigins: new Map(), displaySizes: new Map(), videos: new Map(), sharedFrames: [], photos: new Map(), subtitleBlocks: new Map(), audioClips: [], scheduled: [],
       duration: 0, end: ZERO, seekInputEnd: 0, cursor: toSeconds(resumeAt), cursorExact: resumeAt, origin: 0, playing: false, starting: false, playAttempt: 0,
     }
     current.current = session
@@ -813,6 +818,7 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
     const signal = session.controller.signal
     publishTime(session.cursor, resumeAt)
     setDuration(0)
+    setPlayingSources([])
     setMessage('')
     draw(session)
     if (host.current) host.current.dataset.audioRms = '0'
@@ -871,7 +877,33 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
             throw new Error('Preview does not support the selected audio stream or mapping for ' + clip.clipId)
           }
         }
-        const artifacts = new Set([...videoClips, ...audioClips].map(clip => clip.artifactId))
+        const playback = new Map<string, Blob>()
+        const descriptions = new Map<string, string>()
+        if (quality === 'proxy') {
+          for (const id of new Set(videoClips.map(c => c.artifactId))) {
+            const source = verifiedSources.get(id)!
+            const stream = source.streams.find(s => s.kind === 'VIDEO')
+            if (!stream || stream.stillImageAspect) continue
+            const pin = { tenant, project: projectId, artifactId: id, streamId: stream.streamId, contentDigest: source.contentDigest }
+            try {
+              const view = await discoverProxy(pin, signal)
+              if (signal.aborted) return
+              if (view.state !== 'COMPLETED') throw new Error(view.reason ?? view.state.toLowerCase())
+              const origin = parseRational(view.sourcePlaybackStart)
+              if (!origin || !view.displayWidth || !view.displayHeight) throw new Error('source mapping unavailable')
+              const bytes = await proxyBytes(pin, view, signal)
+              if (signal.aborted) return
+              playback.set(id, bytes)
+              session.pictureOrigins.set(id, origin)
+              session.displaySizes.set(id, [view.displayWidth,view.displayHeight])
+              descriptions.set(id, source.name + ' · Editing proxy ' + view.width + '×' + view.height + ' · generation ' + view.generation)
+            } catch (error) {
+              if (signal.aborted) return
+              descriptions.set(id, source.name + ' · Original fallback · ' + (error instanceof Error ? error.message : 'proxy unavailable'))
+            }
+          }
+        }
+        const artifacts = new Set([...videoClips.filter(c => !playback.has(c.artifactId)), ...audioClips].map(clip => clip.artifactId))
         const blobs = new Map<string, Blob>()
         for (const id of artifacts) {
           if (!id) throw new Error('A Timeline clip has no source Artifact.')
@@ -883,7 +915,7 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
         const videoUrls = new Map<string, Promise<string | null>>()
         const identicalPictures: Record<string, Promise<HTMLVideoElement | null> | undefined> = Object.create(null)
         const videosReady = videoClips.map(async clip => {
-          const blob = blobs['get'](clip.artifactId)!
+          const blob = playback.get(clip.artifactId) ?? blobs['get'](clip.artifactId)!
           const stream = verifiedSources.get(clip.artifactId)?.streams.find(item => item.streamId === clip.mediaStreamId)
           if (stream?.stillImageAspect) {
             if (blob.type !== 'image/jpeg') throw new Error('Still-photo content did not match the verified JPEG pin.')
@@ -923,7 +955,7 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
               if (clip.freezePosition || clip.direction === 'REVERSE' || clip.rate.numerator !== clip.rate.denominator) {
                 // Do not spend the first active frames seeking from source zero.
                 // The first decoded picture and the scheduled sound share the trim in-point.
-                await cueRetimedPicture(media, pictureSeek(clip, clip.start), signal)
+                await cueRetimedPicture(media, pictureSeek(clip, clip.start, session.pictureOrigins.get(clip.artifactId)), signal)
               }
               if (clip.freezePosition && !signal.aborted) {
                 // Derive a single stable picture from this pinned source and
@@ -950,11 +982,19 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
         })
         await Promise.all(videosReady)
         if (signal.aborted) return
+        for (const clip of videoClips) {
+          if (playback.has(clip.artifactId)) continue
+          const media = session.videos.get(clip.clipId)
+          const photo = session.photos.get(clip.clipId)
+          const previous = descriptions.get(clip.artifactId) ?? (verifiedSources.get(clip.artifactId)!.name + ' · Original')
+          if (!previous.includes('×')) descriptions.set(clip.artifactId, previous + ' · ' + (photo?.width ?? media?.videoWidth) + '×' + (photo?.height ?? media?.videoHeight))
+        }
+        setPlayingSources([...descriptions.values()])
         stillCallback.current?.({ tenantId: tenant, projectId, revisionId: revision,
           clips: videoClips.filter(clip => !clip.freezePosition && session.photos.has(clip.clipId)).map(clip => clip.clipId),
           pictureSizes: Object.fromEntries(videoClips.map(c => {
             const still = session.photos.get(c.clipId), video = session.videos.get(c.clipId)
-            return [c.clipId, [still?.width ?? video?.videoWidth ?? 0, still?.height ?? video?.videoHeight ?? 0]]
+            return [c.clipId, session.displaySizes.get(c.artifactId) ?? [still?.width ?? video?.videoWidth ?? 0, still?.height ?? video?.videoHeight ?? 0]]
           })), audioStreamCounts })
         if (audioClips.length) {
           const context = sharedAudio ? sharedAudio() : new AudioContext({ sampleRate: 48_000 })
@@ -1020,7 +1060,7 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
       else if (session.audio) void session.audio.close()
       current.current = null
     }
-  }, [projectId, retry, revisionId, tenantId, draftSnapshot, hdPreview])
+  }, [projectId, retry, revisionId, tenantId, draftSnapshot, hdPreview, quality])
 
   function start(session: PreviewSession) {
     const now = clock(session)
@@ -1175,6 +1215,9 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
     {audition !== 'idle' && <p role="status">{audition === 'loading' ? 'Loading replacement audio…'
       : audition === 'ready' ? 'Auditioning replacement voiceover. Saved revision is unchanged.'
         : 'Replacement audio cannot be auditioned. The preview is playing saved media.'}</p>}
+    {!comparison && <label>Playback source <select aria-label="Playback source" value={quality} onChange={e => setQuality(e.target.value === 'proxy' ? 'proxy' : 'original')}>
+      <option value="original">Original</option><option value="proxy">Editing proxy</option></select></label>}
+    {playingSources.length > 0 && <p aria-label="Playing representations">{playingSources.join(' · ')}</p>}
     {!comparison && <label>Preview detail <select aria-label="Preview detail" value={hdPreview ? 'hd' : 'standard'} onChange={e=>setHdPreview(e.target.value === 'hd')}>
       <option value="standard">Standard</option><option value="hd">Up to 1080p</option></select></label>}
     <div ref={spatialHost} style={{ position: 'relative', width: '100%', maxWidth: 480 }}>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { assetGateway } from '../../api/app/asset.gateway'
+import { SourceQuality } from './SourceQuality'
 import type { AssetSourcePin } from './gateways'
 import { projectId } from './types'
 
@@ -45,6 +46,8 @@ export function SourceBrowser({ tenantId, project, onSelect, existingAudioOnly =
     finally { setBusy(false) }
   }
   const choices = existingAudioOnly ? sources.filter(source => source.streams.some(stream => stream.kind === 'AUDIO')) : sources
+  const chosen = choices.find(s => s.artifactId === selected)
+  const picture = chosen?.streams.find(s => s.kind === 'VIDEO' && !s.stillImageAspect)
   return <section aria-label="Source media">
     <h3>Source media</h3>
     {!existingAudioOnly && <><label>Upload video, audio or JPEG (64 MiB maximum) <input type="file" accept="video/mp4,video/webm,video/quicktime,audio/wav,audio/mpeg,audio/flac,image/jpeg"
@@ -57,5 +60,7 @@ export function SourceBrowser({ tenantId, project, onSelect, existingAudioOnly =
       <li key={source.artifactId}><button type="button" aria-pressed={selected === source.artifactId} onClick={() => { setSelected(source.artifactId); onSelect(source) }}>
         {source.name}{source.shotRendition && ` · ${source.shotRendition.intent.shotId} · ${source.shotRendition.pass}`} · {source.streams.map(stream => stream.stillImageAspect ? "Still JPEG" : stream.kind).join(', ')} · {source.duration} · {source.byteLength} bytes
       </button><small> Artifact {source.artifactId}</small></li>)}</ul>}
+    {tenantId && chosen && picture && <SourceQuality key={[tenantId,project,chosen.artifactId,chosen.contentDigest,picture.streamId].join('/')}
+      pin={{ tenant: tenantId, project, artifactId: chosen.artifactId, contentDigest: chosen.contentDigest, streamId: picture.streamId }} />}
   </section>
 }

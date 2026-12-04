@@ -53,7 +53,7 @@ public class SourceRepresentations {
     public record Create(String contentDigest,String streamId,Purpose purpose,int generation) {}
     public record View(String state,String reason,String sourceArtifactId,String sourceDigest,String streamId,
             String purpose,int generation,String executionId,String artifactId,String outputDigest,Long byteLength,
-            Integer width,Integer height,String sourcePlaybackStart,String observationHash) {}
+            Integer width,Integer height,Integer displayWidth,Integer displayHeight,String sourcePlaybackStart,String observationHash) {}
 
     @GetMapping("/inspection")
     public Inspection inspect(@PathVariable String tenantId,@PathVariable String projectId,@PathVariable String artifactId,
@@ -94,7 +94,7 @@ public class SourceRepresentations {
                 .flatMap(id->executions.find(tenantId,projectId,id,"media.transcode"));
         if (latest.isPresent()) return view(tenantId,projectId,latest.get(),stream);
         return new View(issue == null ? "ABSENT" : "UNAVAILABLE",issue,artifactId,contentDigest,streamId,purpose.name(),
-                0,null,null,null,null,null,null,playbackStart(stream),null);
+                0,null,null,null,null,null,null,null,null,playbackStart(stream),null);
     }
 
     @PostMapping("/representations")
@@ -164,7 +164,7 @@ public class SourceRepresentations {
         return null;
     }
     private static int aligned(int value,int bound,int longest) {
-        return Math.toIntExact(2L*((long)value*bound+longest)/(2L*longest));
+        return Math.toIntExact(2L*(((long)value*bound+longest)/(2L*longest)));
     }
     private static String family(String id,String digest,String stream,Purpose purpose) {
         return "source-representation-v1:"+hash(List.of(id,digest,stream,purpose.name()))+":";
@@ -187,6 +187,6 @@ public class SourceRepresentations {
         return new View(missing ? "UNAVAILABLE" : job.state().name(),missing ? "Committed representation is unavailable." : job.failureCode(),
                 request.source().artifactId().value(),request.source().contentDigest().canonicalValue(),profile.streamId(),profile.purpose().name(),
                 profile.generation(),job.executionId(),job.artifactId(),output.map(a->a.contentDigest().canonicalValue()).orElse(null),
-                output.map(a->a.byteLength()).orElse(null),profile.raster().width(),profile.raster().height(),playbackStart(stream),profile.originFactsHash());
+                output.map(a->a.byteLength()).orElse(null),profile.raster().width(),profile.raster().height(),profile.displayWidth(),profile.displayHeight(),playbackStart(stream),profile.originFactsHash());
     }
 }
