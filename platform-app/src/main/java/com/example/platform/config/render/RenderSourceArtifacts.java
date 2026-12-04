@@ -11,6 +11,7 @@ import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.render.domain.renderplan.RenderSampleWindow;
 import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
 import com.example.platform.bmfprovider.BmfProviderPlugin;
+import com.example.platform.execution.planning.PictureProcessing;
 import java.math.BigInteger;
 import java.util.HashMap;
 
@@ -139,20 +140,18 @@ public final class RenderSourceArtifacts {
                     if (e == null && !stream.stillImage() && (sdr || stream.nativePictureRaster() == null
                             || !Boolean.TRUE.equals(stream.nativePictureRaster().uprightSquarePixels()))) {
                         var detailed = sourceFacts.findForRepresentation(tenant,project,pin.artifactId(),pin.contentDigest());
-                        e = detailed.flatMap(f->f.streams().stream().filter(s->s.streamId().equals(selectedId)).findFirst())
-                                .map(ArtifactSourceFacts.Stream::evidence).orElse(null);
+                        stream = detailed.flatMap(f->f.streams().stream().filter(s->s.streamId().equals(selectedId)).findFirst()).orElse(stream);
+                        e = stream.evidence();
                     }
                     if (e!=null && e.conflictingColorSignals())
                         throw new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_COLOR_CONFLICT",
                                 "Clip "+path.get(1)+" has conflicting container and elementary color signals. Correct the source declarations.");
                     boolean transform = e!=null && (e.displayRotationDegrees()!=null && e.displayRotationDegrees()!=0
                             || e.sampleAspectRatio()!=null && !"1:1".equals(e.sampleAspectRatio()));
-                    if (e!=null && (e.displayMatrix()!=null || transform) && !stream.editableDisplayGeometry())
-                        throw new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_DISPLAY_UNSUPPORTED",
-                                "Clip "+path.get(1)+" needs a supported quarter turn and verified positive sample aspect.");
+                    var display = intermediateGrid(stream, transform, path.get(1));
                     var firstPicture = stream.decodedCoverage()==null || stream.decodedCoverage().intervals().isEmpty()
                             ? com.example.platform.shared.time.MediaTime.ZERO : stream.decodedCoverage().intervals().getFirst().start();
-                    if (transform || sdr || firstPicture.isGreaterThan(com.example.platform.shared.time.MediaTime.ZERO)) {
+                    if (display != null || sdr || firstPicture.isGreaterThan(com.example.platform.shared.time.MediaTime.ZERO)) {
                         int clockScale = 1;
                         if (firstPicture.isGreaterThan(com.example.platform.shared.time.MediaTime.ZERO)) {
                             if (e==null) {
@@ -170,8 +169,6 @@ public final class RenderSourceArtifacts {
                                     "SOURCE_CLOCK_UNREPRESENTABLE","Clip "+path.get(1)+" requires a finer exact media clock.");
                             clockScale=scale.intValueExact();
                         }
-                        var display = transform ? new com.example.platform.execution.planning.PictureProcessing.DisplayGrid(
-                                e.displayWidth(), e.displayHeight()) : null;
                         var matrix = e==null ? null : e.matrix();
                         var range = e==null ? null : e.colorRange();
                         if (sdr && e!=null && (!supported(e.primaries(),"bt709") || !supported(e.transfer(),"bt709")
@@ -187,6 +184,37 @@ public final class RenderSourceArtifacts {
             }
         }
         return java.util.Map.copyOf(result);
+    }
+
+    static PictureProcessing.DisplayGrid intermediateGrid(ArtifactSourceFacts.Stream stream, boolean transform, String clip) {
+        var evidence = stream.evidence();
+        var raster = stream.nativePictureRaster();
+        boolean nativeOdd = !stream.stillImage() && raster != null && ((raster.width() | raster.height()) & 1) != 0;
+        int width;
+        int height;
+        if (evidence != null && evidence.displayWidth() != null && evidence.displayHeight() != null
+                && evidence.displayRotationDegrees() != null && (transform || !stream.stillImage()
+                && "1:1".equals(evidence.sampleAspectRatio()))) {
+            width = evidence.displayWidth();
+            height = evidence.displayHeight();
+        } else if (!transform && nativeOdd && Boolean.TRUE.equals(raster.uprightSquarePixels())) {
+            // A historical observation can verify native geometry without the detailed display fields.
+            width = raster.width();
+            height = raster.height();
+        } else if (transform || nativeOdd || evidence != null && evidence.displayMatrix() != null
+                && !stream.editableDisplayGeometry()) {
+            throw new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_DISPLAY_UNSUPPORTED",
+                    "Clip "+clip+" needs a supported quarter turn and verified positive sample aspect.");
+        } else {
+            return null;
+        }
+        if (!transform && ((width | height) & 1) == 0) return null;
+        try {
+            return new PictureProcessing.DisplayGrid(width, height);
+        } catch (IllegalArgumentException outsideLimits) {
+            throw new RevisionRenderPlanningAndBindingService.SemanticRejection("SOURCE_DISPLAY_UNSUPPORTED",
+                    "Clip "+clip+" requires a "+width+"x"+height+" editing grid outside the supported dimensions.");
+        }
     }
 
     private static boolean supported(String value,String... values) {
