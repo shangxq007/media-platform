@@ -39,6 +39,7 @@ public class SurfaceSceneController {
         return versions.save(tenant, project, SURFACE_SCENE, id, priorVersion, scene.title(), scene);
     }
 
+    @io.swagger.v3.oas.annotations.media.Schema(name="SurfaceProductionRequest", requiredProperties={"scene","motion","pass"})
     public record Render(ProjectCreativeVersions.Pin scene, CameraPin motion, Pass pass) {
         public Render {
             if (scene == null || motion == null || pass == null) throw new IllegalArgumentException("Scene, motion and pass required");
