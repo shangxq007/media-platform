@@ -56,7 +56,8 @@ public class CameraLibrary {
     }
     private Condition scope(String tenant,String project) {
         var t=CREATIVE_ASSET_VERSION;
-        return t.TENANT_ID.eq(tenant).and(t.PROJECT_ID.eq(project));
+        return t.TENANT_ID.eq(tenant).and(t.PROJECT_ID.eq(project))
+                .and(t.KIND.in(Kind.CAMERA_SETUP.name(), Kind.SHOT_MOTION.name()));
     }
     public List<Summary> list(String tenant,String project) {
         access.requireRead(tenant,project);

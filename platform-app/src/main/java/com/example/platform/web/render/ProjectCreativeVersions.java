@@ -1,0 +1,92 @@
+package com.example.platform.web.render;
+
+import com.example.platform.operation.application.CreativeRecipeDefinition;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
+import java.util.UUID;
+import org.jooq.Condition;
+import org.jooq.DSLContext;
+import org.jooq.JSONB;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import static com.example.platform.typedschema.jooq.generated.timeline.Tables.CREATIVE_ASSET_VERSION;
+
+/** Project-owned append-only authoring documents in the V9 version library. */
+@Service
+@Transactional
+public class ProjectCreativeVersions {
+    public enum Kind { SURFACE_SCENE, SOURCE_MARK }
+    public record Pin(UUID assetId, int version, String contentDigest) {
+        public Pin {
+            if (assetId == null || version < 1 || contentDigest == null || !contentDigest.matches("[0-9a-f]{64}"))
+                throw new IllegalArgumentException("An immutable asset version and digest are required");
+        }
+    }
+    public record Entry(Pin pin, String title) {}
+    private final DSLContext db;
+    private final ObjectMapper mapper;
+    private final TimelineProjectAuthorizationService access;
+
+    public ProjectCreativeVersions(DSLContext db, ObjectMapper mapper, TimelineProjectAuthorizationService access) {
+        this.db = db;
+        this.mapper = mapper;
+        this.access = access;
+    }
+
+    private Condition scope(String tenant, String project, Kind kind) {
+        var t = CREATIVE_ASSET_VERSION;
+        return t.TENANT_ID.eq(tenant).and(t.PROJECT_ID.eq(project)).and(t.KIND.eq(kind.name()));
+    }
+
+    public List<Entry> heads(String tenant, String project, Kind kind) {
+        access.requireRead(tenant, project);
+        var t = CREATIVE_ASSET_VERSION;
+        return db.select(t.ASSET_ID, t.VERSION, t.CONTENT_DIGEST, t.TITLE).distinctOn(t.ASSET_ID)
+                .from(t).where(scope(tenant, project, kind)).orderBy(t.ASSET_ID, t.VERSION.desc())
+                .fetch(r -> new Entry(new Pin(r.value1(), r.value2(), r.value3()), r.value4()));
+    }
+
+    public <T> T read(String tenant, String project, Kind kind, Pin pin, Class<T> type) {
+        access.requireRead(tenant, project);
+        var t = CREATIVE_ASSET_VERSION;
+        JSONB body = db.select(t.DEFINITION).from(t).where(scope(tenant, project, kind))
+                .and(t.ASSET_ID.eq(pin.assetId())).and(t.VERSION.eq(pin.version()))
+                .and(t.CONTENT_DIGEST.eq(pin.contentDigest())).fetchOne(t.DEFINITION);
+        if (body == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Project asset version unavailable");
+        try {
+            return mapper.readValue(body.data(), type);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Stored document failed decoding", e);
+        }
+    }
+
+    public Pin save(String tenant, String project, Kind kind, UUID id, int prior, String title, Object definition) {
+        String actor = access.requireWrite(tenant, project).actorId();
+        if (id == null || prior < 0 || prior >= Integer.MAX_VALUE || title == null || title.isBlank() || title.length() > 120)
+            throw new IllegalArgumentException("An identity, prior version and bounded title are required");
+        var t = CREATIVE_ASSET_VERSION;
+        var identity = scope(tenant, project, kind).and(t.ASSET_ID.eq(id));
+        if (prior > 0 && !db.fetchExists(t, identity.and(t.VERSION.eq(prior))))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Prior version unavailable");
+        String digest = CreativeRecipeDefinition.digest(List.of(kind.name(), title, definition));
+        int version = prior + 1;
+        JSONB body;
+        try {
+            body = JSONB.valueOf(mapper.writeValueAsString(definition));
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException("Invalid project document", e);
+        }
+        int count = db.insertInto(t, t.TENANT_ID, t.PROJECT_ID, t.ASSET_ID, t.VERSION, t.PRIOR_VERSION,
+                        t.KIND, t.TITLE, t.ARCHIVED, t.AUTHOR_ID, t.CONTENT_DIGEST, t.DEFINITION)
+                .values(tenant, project, id, version, prior == 0 ? null : Integer.valueOf(prior),
+                        kind.name(), title, false, actor, digest, body).onConflictDoNothing().execute();
+        if (count == 0 && !db.fetchExists(t, identity.and(t.VERSION.eq(version))
+                .and(t.CONTENT_DIGEST.eq(digest)).and(t.AUTHOR_ID.eq(actor))))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Conflicting version. Reopen and review your draft.");
+        return new Pin(id, version, digest);
+    }
+}
