@@ -18,13 +18,15 @@ public class McpCreativeProposals {
     private final com.example.platform.web.render.StoryboardUses uses;
     private final CameraLibrary cameras;
     private final com.example.platform.web.render.SourceInterest interest;
-    public McpCreativeProposals(CreativeProposalService proposals,StoryboardLibrary boards,com.example.platform.web.render.StoryboardUses uses,CameraLibrary cameras,com.example.platform.web.render.SourceInterest interest) { this.interest=interest; this.cameras=cameras; this.proposals=proposals; this.boards=boards; this.uses=uses; }
+    private final com.example.platform.web.render.SemanticSourceSearch semantic;
+    public McpCreativeProposals(CreativeProposalService proposals,StoryboardLibrary boards,com.example.platform.web.render.StoryboardUses uses,CameraLibrary cameras,com.example.platform.web.render.SourceInterest interest,com.example.platform.web.render.SemanticSourceSearch semantic) { this.semantic=semantic; this.interest=interest; this.cameras=cameras; this.proposals=proposals; this.boards=boards; this.uses=uses; }
     private record Tool(String action,String description,List<String> fields) {}
     private static Tool tool(String name,String description,String... fields) {
         var all=new ArrayList<>(List.of("projectId")); all.addAll(List.of(fields));
         return new Tool("proposal."+name,description,List.copyOf(all));
     }
     private static final List<Tool> TOOLS=List.of(
+        new Tool("source.semanticSearch","Search authorized sampled frames for an analyzed prompt, with exact source intervals and cosine scores.",List.of("projectId","query")),
         new Tool("source.searchMarks","Browse project marks and exclusions by keyword on exact source intervals.",List.of("projectId","query")),
         new Tool("source.saveMark","Create or exactly replay a source mark without a Timeline write.",List.of("projectId","markId","mark")),
         new Tool("camera.list","List camera setup and motion heads in this project.",List.of("projectId")),
@@ -141,6 +143,7 @@ public class McpCreativeProposals {
         UUID cameraId=args.has("assetId")?UUID.fromString(args.path("assetId").asText()):null;
         var cameraPin=cameraId!=null && args.has("digest")?new CameraMotion.CameraPin(cameraId,version.intValue(),digest):null;
         return switch(name) {
+            case "source.semanticSearch" -> semantic.search(tenant,project,args.required("query").asText());
             case "source.searchMarks" -> Map.of("items",interest.search(tenant,project,args.required("query").textValue()));
             case "source.saveMark" -> interest.save(tenant,project,UUID.fromString(args.required("markId").textValue()),null,
                     CreativeProposalDraft.decode(args.required("mark").toString(),com.example.platform.web.render.SourceInterest.Mark.class));

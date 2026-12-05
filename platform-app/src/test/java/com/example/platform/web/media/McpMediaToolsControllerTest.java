@@ -30,13 +30,15 @@ class McpMediaToolsControllerTest {
     JsonNode rpc(String method,Map<String,Object> params){var result=controller.rpc(new McpMediaToolsController.Rpc("2.0",1,method,params));assertEquals("private, no-store",result.getHeaders().getCacheControl());return json.valueToTree(result.getBody());}
     @Test void actualJsonRpcInitializeAndProductToolsHaveClosedSchemas() {
         assertEquals("2025-03-26",rpc("initialize",Map.of()).at("/result/protocolVersion").asText());
-        var tools=rpc("tools/list",Map.of()).at("/result/tools");assertEquals(35,tools.size());Set<String> names=new HashSet<>();
+        var tools=rpc("tools/list",Map.of()).at("/result/tools");assertEquals(38,tools.size());Set<String> names=new HashSet<>();
         tools.forEach(t->{assertTrue(names.add(t.get("name").asText()));assertFalse(t.at("/inputSchema/additionalProperties").asBoolean());});
         assertEquals(Set.of("storyboard.list","storyboard.read","storyboard.shot","storyboard.create","storyboard.revise","storyboard.trace"),
                 names.stream().filter(n->n.startsWith("storyboard.")).collect(java.util.stream.Collectors.toSet()));
         assertTrue(names.containsAll(Set.of("timeline.revision","timeline.apply_operation","render.submit","render.submit_incremental","render.job","delivery.create","delivery.result","artifact.query","shot_delivery.list","shot_delivery.preview_replacement","timeline.export_otio","proposal.create","proposal.confirm","proposal.undo_confirm")));
         assertEquals(Set.of("camera.list","camera.create","camera.read","camera.revise","camera.manifest","camera.sample","camera.impact"),
                 names.stream().filter(n->n.startsWith("camera.")).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(Set.of("source.semanticSearch","source.searchMarks","source.saveMark"),
+                names.stream().filter(n -> n.startsWith("source.")).collect(java.util.stream.Collectors.toSet()));
         assertFalse(names.contains("render_timeline"));verifyNoInteractions(submissions,operations,access);
     }
     @Test void shotPreviewOnlyAcceptsProjectAndDiscoveredRunIdentity() {
@@ -95,7 +97,7 @@ class McpMediaToolsControllerTest {
             .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
             .content("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}"))
             .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
-            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.result.tools.length()").value(35))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.result.tools.length()").value(38))
             .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.result.tools[0].inputSchema.type").value("object"));
     }
 }
