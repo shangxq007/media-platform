@@ -21,10 +21,11 @@ from temporalio.worker import Worker
 
 
 class PictureProduction:
-    def __init__(self, api, token_file, executable, enhancer=None, camera_preview=None, surface_renderer=None):
+    def __init__(self, api, token_file, executable, enhancer=None, camera_preview=None, surface_renderer=None, generation_grant=None):
         self.api = api.rstrip("/")
         self.token_file = token_file
         self.executable = executable
+        self.generation_grant = generation_grant
         self.enhancer = enhancer
         self.camera_preview = camera_preview
         self.surface_renderer = surface_renderer
@@ -46,7 +47,15 @@ class PictureProduction:
             local_env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
             metadata = []
             camera = shot.get("cameraPreview")
-            if camera:
+            generation = shot.get("generation")
+            mime = "video/mp4"
+            if generation:
+                if not self.generation_grant:
+                    raise ApplicationError("No local generation grant", non_retryable=True)
+                from generation.picture_adapter import materialize
+                output, mime = materialize(generation, tenant, project, project_api, header, self.generation_grant,
+                                           work, activity.is_cancelled)
+            elif camera:
                 renderer = self.surface_renderer if camera.get("surface") else self.camera_preview
                 if not renderer:
                     raise ApplicationError("Camera preview is unavailable on this picture worker", non_retryable=True)
@@ -94,12 +103,12 @@ class PictureProduction:
             # Supply the bearer through a private pipe. Neither argv nor activity history contains it.
             response = subprocess.run(["curl", "--silent", "--show-error", "--fail", "--max-time", "60",
                                        "--header", "@-", "--header", "Idempotency-Key: shot-production-" + run_id,
-                                       "--form", f"file=@{output.name};type=video/mp4", *metadata, project_api + "/source-media"],
+                                       "--form", f"file=@{output.name};type={mime}", *metadata, project_api + "/source-media"],
                                       cwd=work, input=header, capture_output=True, check=True)
             accepted = json.loads(response.stdout)
             streams = [s for s in accepted["streams"] if s["kind"] == "VIDEO"]
             if (len(streams) != 1 or accepted["contentDigest"] != hashlib.sha256(output.read_bytes()).hexdigest()
-                    or (not enhancement and (accepted["shotRendition"]["shotVersion"] != shot["shotVersion"]
+                    or (not enhancement and not generation and (accepted["shotRendition"]["shotVersion"] != shot["shotVersion"]
                                              or accepted["shotRendition"]["pass"] != shot["pass"]))
                     or (enhancement and (len(accepted["streams"]) != 1 or accepted["duration"] != receipt["duration"]))):
                 raise ValueError("Registered output does not match produced picture")
@@ -124,6 +133,7 @@ async def main():
     parser.add_argument("--super-resolution", type=Path)
     parser.add_argument("--camera-preview", type=Path, default=Path(__file__).with_name("camera_preview.py"))
     parser.add_argument("--surface-renderer", type=Path, help="Explicit local admission for the surface renderer")
+    parser.add_argument("--generation-grant", type=Path, help="Serve the local generation queue with this scoped grant")
     args = parser.parse_args()
     endpoint = urlsplit(args.api)
     if endpoint.scheme != "https" and not (endpoint.scheme == "http" and endpoint.hostname in {"localhost","127.0.0.1","::1"}):
@@ -131,11 +141,14 @@ async def main():
     adapter = PictureProduction(args.api, args.token_file, args.producer.resolve(strict=True),
                                 args.super_resolution.resolve(strict=True) if args.super_resolution else None,
                                 args.camera_preview.resolve(strict=True) if args.camera_preview else None,
-                                args.surface_renderer.resolve(strict=True) if args.surface_renderer else None)
+                                args.surface_renderer.resolve(strict=True) if args.surface_renderer else None,
+                                args.generation_grant.resolve(strict=True) if args.generation_grant else None)
     client = await Client.connect(args.temporal, namespace=args.namespace)
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        await Worker(client, task_queue="shot-picture-production-v1", activities=[adapter.produce],
-                     activity_executor=pool, max_concurrent_activities=2).run()
+    queue = "shot-local-generation-v1" if args.generation_grant else "shot-picture-production-v1"
+    concurrency = 1 if args.generation_grant else 2
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        await Worker(client, task_queue=queue, activities=[adapter.produce],
+                     activity_executor=pool, max_concurrent_activities=concurrency).run()
 
 
 if __name__ == "__main__":

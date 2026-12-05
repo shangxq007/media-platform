@@ -318,11 +318,12 @@ public final class PlanWalkWorkflowImpl implements PlanWalkWorkflow {
                 } else nextDeadline = Math.min(nextDeadline, frame.deadline);
             }
             case PRODUCE_SHOT_PICTURE -> {
+                boolean generation = inputs.containsKey("localGeneration");
                 var producer = Workflow.newUntypedActivityStub(ActivityOptions.newBuilder()
-                        .setTaskQueue("shot-picture-production-v1")
-                        .setScheduleToCloseTimeout(Duration.ofMinutes(15))
-                        .setStartToCloseTimeout(Duration.ofMinutes(3))
-                        .setRetryOptions(RetryOptions.newBuilder().setMaximumAttempts(3)
+                        .setTaskQueue(generation ? "shot-local-generation-v1" : "shot-picture-production-v1")
+                        .setScheduleToCloseTimeout(Duration.ofMinutes(generation ? 45 : 15))
+                        .setStartToCloseTimeout(Duration.ofMinutes(generation ? 35 : 3))
+                        .setRetryOptions(RetryOptions.newBuilder().setMaximumAttempts(generation ? 1 : 3)
                                 .setInitialInterval(Duration.ofSeconds(1)).build()).build());
                 actions.add(Async.procedure(() -> {
                     state.failureStep = frame.stepId;
