@@ -11,6 +11,7 @@ const pinSchema=z.object({artifactId:z.string(),contentDigest:z.string(),streamI
 const mark=z.object({source:pinSchema,start:z.string(),end:z.string(),decision:z.enum(['INTEREST','EXCLUDE']),label:z.string(),notes:z.string()})
 const match=z.object({pin:cameraPin,mark,mechanism:z.string(),matchedTerms:z.string().array()})
 const observation=z.object({commonOrigin:z.string(),nativeTimeBase:z.string(),samples:z.array(z.object({pts:z.string(),units:z.string()}))})
+const semanticHit=z.object({source:pinSchema,start:z.string(),end:z.string(),nativePts:z.string(),cosine:z.number(),ordinal:z.number()})
 type Mark=z.infer<typeof mark>
 type Match=z.infer<typeof match>
 type Frame={pts:string;start:string;end:string}
@@ -38,6 +39,26 @@ export function SourceInterestPanel({tenant,project,assets,promote}:Props) {
   const [refresh,reload]=useState(0),id=useRef(crypto.randomUUID() as string)
   const [cuts,showCuts]=useState<{nativePts:string;sourceTime:string;differenceSum:number}[]>([])
   const scanKey=useRef({body:'',id:''})
+  const [prompt,setPrompt]=useState(''),[hits,setHits]=useState<z.infer<typeof semanticHit>[]>([])
+  const pendingFrame=useRef<{stream:string;start?:string;pts?:string}|undefined>(undefined)
+  const requestSequence=useRef(0)
+  useEffect(()=>()=>{requestSequence.current++},[root])
+  function locate(stream:string,start?:string,pts?:string){
+    const target={stream,start,pts}
+    const i=frames.findIndex(f=>pts!==undefined?f.pts===pts:seconds(f.start)===seconds(start??'0'))
+    if(selected===stream&&i>=0){at(i);pendingFrame.current=undefined}
+    else pendingFrame.current=target
+    select(stream)
+  }
+  async function semanticSearch(){
+    const seq=++requestSequence.current
+    try{
+      const raw=await sessionBoundRequest(c=>versionlessApi.get(root+'/source-search',{...c,params:{query:prompt}}))
+      if(seq!==requestSequence.current)return
+      const r=z.object({availability:z.string(),matches:semanticHit.array()}).parse(raw)
+      setHits(r.matches);say(r.availability==='SAMPLED_FRAMES'?'Ranked sampled frames. Scores are cosine similarity.':'No authorized analysis for this prompt.')
+    }catch(e){if(seq===requestSequence.current)say(message(e))}
+  }
   const option=options.find(o=>o.source.streamId===selected),frame=frames[index]
   useEffect(()=>{
     const abort=new AbortController()
@@ -50,8 +71,16 @@ export function SourceInterestPanel({tenant,project,assets,promote}:Props) {
           if(result.artifactId!==p.artifactId||result.contentDigest!==p.contentDigest||result.streamId!==p.streamId)throw Error('Stale source inspection.')
           const o=result.observation
           if(!o)throw Error('Native frame timing is unavailable.')
-          setFrames(o.samples.map(s=>({pts:s.pts,start:interval(BigInt(s.pts),o.nativeTimeBase,o.commonOrigin),
-            end:interval(BigInt(s.pts)+BigInt(s.units),o.nativeTimeBase,o.commonOrigin)})))
+          const listed=o.samples.map(s=>({pts:s.pts,start:interval(BigInt(s.pts),o.nativeTimeBase,o.commonOrigin),
+            end:interval(BigInt(s.pts)+BigInt(s.units),o.nativeTimeBase,o.commonOrigin)}))
+          if(abort.signal.aborted)return
+          setFrames(listed)
+          const seek=pendingFrame.current
+          if(seek?.stream===p.streamId){
+            const i=listed.findIndex(f=>seek.pts!==undefined?f.pts===seek.pts:seconds(f.start)===seconds(seek.start??'0'))
+            if(i>=0)at(i)
+            pendingFrame.current=undefined
+          }
         }).catch(e=>{if(!abort.signal.aborted)say(message(e))})
     }
     return ()=>abort.abort()
@@ -67,10 +96,8 @@ export function SourceInterestPanel({tenant,project,assets,promote}:Props) {
     id.current=crypto.randomUUID();setFrom('');setTo('');setLabel('');setNotes('');setBase(undefined);decide('INTEREST')
   }
   function open(m:Match){
-    clear();id.current=m.pin.assetId;setBase(m);select(m.mark.source.streamId);setFrom(m.mark.start);setTo(m.mark.end)
+    clear();id.current=m.pin.assetId;setBase(m);locate(m.mark.source.streamId,m.mark.start);setFrom(m.mark.start);setTo(m.mark.end)
     setLabel(m.mark.label);setNotes(m.mark.notes);decide(m.mark.decision)
-    const pos=frames.findIndex(f=>f.start===m.mark.start)
-    if(selected===m.mark.source.streamId&&pos>=0)at(pos)
   }
   async function save(){
     if(!option)return
@@ -108,6 +135,11 @@ export function SourceInterestPanel({tenant,project,assets,promote}:Props) {
     <label>Decision <select value={decision} onChange={e=>decide(e.target.value as Mark['decision'])}><option>INTEREST</option><option>EXCLUDE</option></select></label>
     <button disabled={!editing||!label||!from||!to||seconds(to)<=seconds(from)} onClick={()=>void save()}>Save source mark</button>
     <button onClick={clear}>{editing?'Discard mark draft':'New mark'}</button>
+    <label>Search analyzed frames by prompt <input value={prompt} maxLength={300} onChange={e=>{requestSequence.current++;setPrompt(e.target.value);setHits([])}}/></label>
+    <button disabled={!prompt.trim()} onClick={()=>void semanticSearch()}>Find semantic matches</button>
+    <ul>{hits.map(h=><li key={h.source.streamId+'-'+h.nativePts}><button disabled={editing} onClick={()=>{
+      clear();locate(h.source.streamId,h.start,h.nativePts);setFrom(h.start);setTo(h.end);setLabel(prompt)
+    }}>Inspect PTS {h.nativePts} · [{h.start}, {h.end}) · cosine {h.cosine.toFixed(3)}</button></li>)}</ul>
     <label>Find marked intervals by keyword <input value={query} onChange={e=>setQuery(e.target.value)}/></label>
     <ul>{matches.map(m=><li key={m.pin.assetId}>
       <button disabled={editing} onClick={()=>open(m)}>{m.mark.label} · {m.mark.decision} · [{m.mark.start}, {m.mark.end})</button>
