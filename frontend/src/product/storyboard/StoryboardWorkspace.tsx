@@ -7,6 +7,7 @@ import { assetGateway } from '../../api/app/asset.gateway'
 import { storyboardLibrary, type BoardDraft, type BoardVersion, type BoardSummary, type ResolvedShot, type PlacementOrigin } from '../../api/storyboards'
 import { projectId } from '../timeline/types'
 import type { AssetSourcePin } from '../timeline/gateways'
+import { SourceInterestPanel } from './SourceInterestPanel'
 import { BoardPreview } from './BoardPreview'
 import { BoardAuthoring } from './BoardAuthoring'
 import { reconcileBoard } from './reconcile'
@@ -131,6 +132,10 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
     {base&&!current?.archived&&!historical&&<details><summary>Archive board</summary><button disabled={busy||dirty||cameraProtected} onClick={()=>void perform(async()=>{
       await boards.archive(base);setRows(await boards.list());say('Archived. Earlier versions remain readable.')})}>Confirm archive</button></details>}
     </header>
+    <SourceInterestPanel tenant={tenant} project={project} assets={assets}
+      promote={shots.length===1 && !historical && !current?.archived && !busy && !cameraProtected && !dirty
+        ? m=>setDraft({...draft,candidates:[...draft.candidates,{id:crypto.randomUUID(),shotId:shots[0].shotId,
+          intentVersion:shots[0].intentVersion,source:m.source,usable:{start:m.start,end:m.end},label:m.label}]}) : undefined}/>
     {notice&&<p role="status">{notice}</p>}
     {winner&&merging&&<section><h2>Competing save</h2><p>Your local draft is retained. The current version is {winner.version}.</p>
       {merging.conflicts.map(k=><label key={k}>{k}<select value={choices[k]??''} onChange={e=>setChoices({...choices,[k]:e.target.value as 'local'|'latest'})}>

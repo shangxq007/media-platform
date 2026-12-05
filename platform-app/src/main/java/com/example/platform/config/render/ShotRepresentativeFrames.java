@@ -125,12 +125,20 @@ public class ShotRepresentativeFrames {
 
     <T> T inspect(String tenant, Pin pin, Inspection<T> inspection) {
         var source = resolve(tenant, pin);
+        return inspectOriginal(tenant, pin.projectId(), source.artifact(), source.digest(), bytes -> inspection.read(source,bytes));
+    }
+
+    @FunctionalInterface
+    interface OriginalInspection<T> { T read(byte[] bytes) throws IOException; }
+
+    <T> T inspectOriginal(String tenant, String project, ArtifactId artifact, ContentDigest digest,
+                          OriginalInspection<T> inspection) {
         if (!decodes.tryAcquire()) throw new Unavailable(Failure.BUSY);
         try {
             var media = contents.readProjectSourceArtifact(
-                    new ArtifactProjectScope(tenant, pin.projectId()), source.artifact());
-            if (!source.digest().matches(media.digest())) throw new Unavailable(Failure.SOURCE_UNAVAILABLE);
-            return inspection.read(source, media.bytes());
+                    new ArtifactProjectScope(tenant, project), artifact);
+            if (!digest.matches(media.digest())) throw new Unavailable(Failure.SOURCE_UNAVAILABLE);
+            return inspection.read(media.bytes());
         } catch (ArtifactAccessException unavailable) {
             throw new Unavailable(Failure.SOURCE_UNAVAILABLE);
         } catch (IOException | IllegalArgumentException | ArithmeticException unavailable) {
