@@ -50,9 +50,12 @@ public class ShotDeliveries implements ShotDeliveryReview {
         }
     }
     public record Pin(String artifactId, String contentDigest, String mediaStreamId) {}
+    public record SceneInput(com.example.platform.web.render.ProjectCreativeVersions.Pin pin,
+                             com.example.platform.web.render.SurfaceScene definition) {}
     public record CameraPreview(ShotRendition.CameraSource source,String evaluator,String convention,
                                 double gateWidthMm,double gateHeightMm,int width,int height,int fps,
-                                String scene,List<com.example.platform.artifact.contract.CameraMotion.CameraSample> samples) {}
+                                String scene,List<com.example.platform.artifact.contract.CameraMotion.CameraSample> samples,
+                                @JsonInclude(JsonInclude.Include.NON_NULL) SceneInput surface) {}
     @Schema(name="ShotProductionInput")
     public record Input(String baseRevisionId, String baseContentHash, String placementId, String shotVersion,
                         Pin previous, @JsonInclude(JsonInclude.Include.NON_NULL) ShotRendition.Intent intent,
@@ -184,6 +187,11 @@ public class ShotDeliveries implements ShotDeliveryReview {
     }
 
     public ShotProductionReceipt previewCamera(String tenant,String project,String key,com.example.platform.web.render.CameraLibrary.Manifest manifest) {
+        return renderCamera(tenant, project, key, manifest, null, ShotRendition.Pass.PREVIS);
+    }
+
+    public ShotProductionReceipt renderCamera(String tenant, String project, String key,
+            com.example.platform.web.render.CameraLibrary.Manifest manifest, SceneInput surface, ShotRendition.Pass pass) {
         var motion=manifest.motion();
         var setup=manifest.setup();
         if(Math.abs(setup.gateWidthMm()/setup.gateHeightMm()-16.0/9)>1e-9)
@@ -198,8 +206,8 @@ public class ShotDeliveries implements ShotDeliveryReview {
             samples.add(com.example.platform.artifact.contract.CameraMotion.sample(setup,motion,MediaTime.ofFrames(i,24,1).toString()));
         var source=new ShotRendition.CameraSource(motion.shotId(),motion.duration(),manifest.motionVersion(),manifest.manifestDigest());
         var preview=new CameraPreview(source,manifest.evaluator(),manifest.convention(),setup.gateWidthMm(),setup.gateHeightMm(),
-                1920,1080,24,"depth-landmarks.v1",List.copyOf(samples));
-        var input=new Input(null,null,null,manifest.manifestDigest(),null,null,"PREVIS",null,preview);
+                1920,1080,24,surface == null ? "depth-landmarks.v1" : "surface-scene.v1",List.copyOf(samples),surface);
+        var input=new Input(null,null,null,manifest.manifestDigest(),null,null,pass.name(),null,preview);
         String run=runs.startShotProduction(tenant,project,key,RunJson.write(Map.of("shot",input)));
         return new ShotProductionReceipt(run,Admission.ACCEPTED);
     }
