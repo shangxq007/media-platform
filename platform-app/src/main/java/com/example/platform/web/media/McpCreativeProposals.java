@@ -17,13 +17,16 @@ public class McpCreativeProposals {
     private final StoryboardLibrary boards;
     private final com.example.platform.web.render.StoryboardUses uses;
     private final CameraLibrary cameras;
-    public McpCreativeProposals(CreativeProposalService proposals,StoryboardLibrary boards,com.example.platform.web.render.StoryboardUses uses,CameraLibrary cameras) { this.cameras=cameras; this.proposals=proposals; this.boards=boards; this.uses=uses; }
+    private final com.example.platform.web.render.SourceInterest interest;
+    public McpCreativeProposals(CreativeProposalService proposals,StoryboardLibrary boards,com.example.platform.web.render.StoryboardUses uses,CameraLibrary cameras,com.example.platform.web.render.SourceInterest interest) { this.interest=interest; this.cameras=cameras; this.proposals=proposals; this.boards=boards; this.uses=uses; }
     private record Tool(String action,String description,List<String> fields) {}
     private static Tool tool(String name,String description,String... fields) {
         var all=new ArrayList<>(List.of("projectId")); all.addAll(List.of(fields));
         return new Tool("proposal."+name,description,List.copyOf(all));
     }
     private static final List<Tool> TOOLS=List.of(
+        new Tool("source.searchMarks","Browse project marks and exclusions by keyword on exact source intervals.",List.of("projectId","query")),
+        new Tool("source.saveMark","Create or exactly replay a source mark without a Timeline write.",List.of("projectId","markId","mark")),
         new Tool("camera.list","List camera setup and motion heads in this project.",List.of("projectId")),
         new Tool("camera.create","Save a new camera setup or shot motion.",List.of("projectId","definition")),
         new Tool("camera.revise","Append a revision to the expected camera asset version.",List.of("projectId","assetId","expectedVersion","definition")),
@@ -90,6 +93,11 @@ public class McpCreativeProposals {
                 "recipe",nullable(recipe),"split",nullable(split),"adjustments",array(edit),"storyboard",nullable(adoption)),"title","refId","baseRevisionId","baseContentHash");
         var types=new LinkedHashMap<String,Object>(Map.of("revisionId",text,"projectId",text,"proposalId",Map.of("type","string","format","uuid"),"expectedVersion",Map.of("type","integer","minimum",1),
                 "draft",draft,"boardDraft",boardDraft,"boardId",uuid,"shotId",text,"digest",Map.of("type","string","pattern","^[0-9a-f]{64}$")));
+        types.put("query",Map.of("type","string","maxLength",300));
+        types.put("markId",uuid);
+        types.put("mark",object(Map.of("source",source,"start",text,"end",text,
+                "decision",Map.of("enum",List.of("INTEREST","EXCLUDE")),"label",text,"notes",stringValue),
+                "source","start","end","decision","label","notes"));
         types.put("assetId",uuid);
         var optical=Map.of("type","number","minimum",0.001,"maximum",10000);
         var coord=Map.of("type","number");
@@ -133,6 +141,9 @@ public class McpCreativeProposals {
         UUID cameraId=args.has("assetId")?UUID.fromString(args.path("assetId").asText()):null;
         var cameraPin=cameraId!=null && args.has("digest")?new CameraMotion.CameraPin(cameraId,version.intValue(),digest):null;
         return switch(name) {
+            case "source.searchMarks" -> Map.of("items",interest.search(tenant,project,args.required("query").textValue()));
+            case "source.saveMark" -> interest.save(tenant,project,UUID.fromString(args.required("markId").textValue()),null,
+                    CreativeProposalDraft.decode(args.required("mark").toString(),com.example.platform.web.render.SourceInterest.Mark.class));
             case "camera.list" -> Map.of("items",cameras.list(tenant,project));
             case "camera.read" -> cameras.read(tenant,project,cameraId,version.intValue());
             case "camera.create","camera.revise" -> cameras.save(tenant,project,cameraId,version.asInt(),CreativeProposalDraft.decodeCamera(args.required("definition").toString()));
