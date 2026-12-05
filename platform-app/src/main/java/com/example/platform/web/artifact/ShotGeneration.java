@@ -102,7 +102,7 @@ public class ShotGeneration {
         var generation=new Production(command,preview.effective(),preview.requestDigest());
         var input=new ShotDeliveries.Input(null,null,null,preview.effective().cameraManifestDigest(),null,null,
                 "GENERATED_"+command.request().modality(),null,null,generation);
-        var run=runs.startShotProduction(tenant,project,"generation-"+command.resultId(),RunJson.write(Map.of("shot",input)));
+        var run=runs.startShotProduction(tenant,project,"generation-"+command.resultId(),RunJson.write(Map.of("shot",input,"localGeneration",true)));
         return new ShotDeliveries.ShotProductionReceipt(run,ShotDeliveries.Admission.ACCEPTED);
     }
 

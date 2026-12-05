@@ -114,7 +114,9 @@ def submit(intent, result, seed, config, store):
     profile = verify(intent,grant)
     ref = None
     if intent["referenceDigest"]:
-        ref = intent["referenceDigest"]+".png"
+        ref = intent["referenceDigest"]+grant.get("referenceSuffix", ".png")
+        if grant.get("referenceSuffix", ".png") not in {".png", ".jpg"}:
+            raise ValueError("Unsupported reference format")
         image = Path(grant["inputDirectory"])/ref
         from PIL import Image
         with image.open("rb") as f:
@@ -122,7 +124,7 @@ def submit(intent, result, seed, config, store):
                 raise ValueError("Reference digest mismatch")
             f.seek(0)
             with Image.open(f) as picture:
-                if picture.format!="PNG" or picture.size!=(intent["width"],intent["height"]):
+                if picture.format not in {"JPEG","PNG"} or picture.size!=(intent["width"],intent["height"]):
                     raise ValueError("Reference must match the requested raster")
     fingerprint = sha(encode([intent,profile,seed]))
     job = str(uuid.uuid4())
