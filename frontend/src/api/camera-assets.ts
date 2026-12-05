@@ -34,7 +34,7 @@ export function cameraAssets(tenant:string, project:string) {
       {...c,headers:{'Idempotency-Key':key}})).then(r=>z.object({runId:z.string().uuid()}).parse(r)),
     deliveries:()=>sessionBoundRequest(c=>versionlessApi.get(root+'/shot-deliveries',c)).then(r=>z.object({deliveries:z.object({
       runId:z.string(),status:z.string(),proposed:z.object({artifactId:z.string(),contentDigest:z.string(),mediaStreamId:z.string()}).nullish(),
-      request:z.object({cameraPreview:z.object({source:z.object({motionVersion:cameraPin})}).nullish()})}).array()}).parse(r).deliveries),
+      request:z.object({cameraPreview:z.object({source:z.object({motionVersion:cameraPin}),surface:z.object({pin:cameraPin}).nullish()}).nullish()})}).array()}).parse(r).deliveries),
     movie:(id:string)=>sessionBoundRequest(c=>versionlessApi.get<Blob>(root+'/source-artifacts/'+encodeURIComponent(id)+'/content',{...c,responseType:'blob'})),
   }
 }

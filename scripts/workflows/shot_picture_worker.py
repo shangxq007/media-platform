@@ -21,12 +21,13 @@ from temporalio.worker import Worker
 
 
 class PictureProduction:
-    def __init__(self, api, token_file, executable, enhancer=None, camera_preview=None):
+    def __init__(self, api, token_file, executable, enhancer=None, camera_preview=None, surface_renderer=None):
         self.api = api.rstrip("/")
         self.token_file = token_file
         self.executable = executable
         self.enhancer = enhancer
         self.camera_preview = camera_preview
+        self.surface_renderer = surface_renderer
 
     @activity.defn(name="ProduceShotPictureV1")
     def produce(self, run_id: str, tenant: str, project: str, input_json: str) -> str:
@@ -46,14 +47,17 @@ class PictureProduction:
             metadata = []
             camera = shot.get("cameraPreview")
             if camera:
-                if not self.camera_preview:
+                renderer = self.surface_renderer if camera.get("surface") else self.camera_preview
+                if not renderer:
                     raise ApplicationError("Camera preview is unavailable on this picture worker", non_retryable=True)
-                produced = subprocess.run([self.camera_preview, request, output], cwd=work, timeout=100,
+                produced = subprocess.run([renderer, request, output], cwd=work, timeout=300,
                                           env=local_env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True)
                 receipt, = [json.loads(line.removeprefix("CAMERA_PRODUCTION ")) for line in produced.stdout.splitlines()
                             if line.startswith("CAMERA_PRODUCTION ")]
                 if receipt["manifestDigest"] != shot["shotVersion"] or receipt["outputDigest"] != hashlib.sha256(output.read_bytes()).hexdigest():
                     raise ValueError("Camera preview receipt differs from the pinned production")
+                if camera.get("surface") and receipt.get("scenePin") != camera["surface"]["pin"]:
+                    raise ValueError("Scene version differs from admission")
                 (work / "rendition.json").write_text(json.dumps({"cameraSource":camera["source"],"pass":shot["pass"]}))
                 metadata = ["--form","shotRendition=@rendition.json;type=application/json"]
             elif enhancement:
@@ -119,13 +123,15 @@ async def main():
     parser.add_argument("--producer", type=Path, required=True)
     parser.add_argument("--super-resolution", type=Path)
     parser.add_argument("--camera-preview", type=Path, default=Path(__file__).with_name("camera_preview.py"))
+    parser.add_argument("--surface-renderer", type=Path, help="Explicit local admission for the surface renderer")
     args = parser.parse_args()
     endpoint = urlsplit(args.api)
     if endpoint.scheme != "https" and not (endpoint.scheme == "http" and endpoint.hostname in {"localhost","127.0.0.1","::1"}):
         parser.error("Use HTTPS for a remote project API")
     adapter = PictureProduction(args.api, args.token_file, args.producer.resolve(strict=True),
                                 args.super_resolution.resolve(strict=True) if args.super_resolution else None,
-                                args.camera_preview.resolve(strict=True) if args.camera_preview else None)
+                                args.camera_preview.resolve(strict=True) if args.camera_preview else None,
+                                args.surface_renderer.resolve(strict=True) if args.surface_renderer else None)
     client = await Client.connect(args.temporal, namespace=args.namespace)
     with ThreadPoolExecutor(max_workers=2) as pool:
         await Worker(client, task_queue="shot-picture-production-v1", activities=[adapter.produce],

@@ -117,7 +117,7 @@ export function CameraWorkbench({tenant,project,shotId,duration,binding,bind,att
     }catch(e){say(message(e))}
   }
   async function findDelivery(visit:number){
-    const matches=(await api.deliveries()).filter(d=>d.request.cameraPreview?.source.motionVersion.contentDigest===saved?.pin.contentDigest
+    const matches=(await api.deliveries()).filter(d=>!d.request.cameraPreview?.surface && d.request.cameraPreview?.source.motionVersion.contentDigest===saved?.pin.contentDigest
       && d.request.cameraPreview?.source.motionVersion.assetId===saved?.pin.assetId && d.request.cameraPreview?.source.motionVersion.version===saved?.pin.version)
     if(visit!==epoch.current)return
     const ready=matches.find(d=>d.proposed&&d.status==='SUCCEEDED')
