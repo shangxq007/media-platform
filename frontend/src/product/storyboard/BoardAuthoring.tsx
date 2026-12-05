@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { CameraWorkbench } from './CameraWorkbench'
+import { GenerationPanel } from './GenerationPanel'
 import { storyboardLibrary, type BoardDraft, type ResolvedShot, type Source, type Trace } from '../../api/storyboards'
 import type { AssetSourcePin } from '../timeline/gateways'
 import { FormalRenderAPI } from '../../api/formal-render'
@@ -100,6 +101,7 @@ export function BoardAuthoring({draft,set,assets,resolved,tenant,project,cameraP
         attach={pinned&&shot.motionVersion&&JSON.stringify(shot)===JSON.stringify(pinned.intent)?(delivery,duration)=>set({...draft,candidates:[...draft.candidates,{
           id:uid(),shotId:shot.shotId,intentVersion:pinned.intentVersion,source:delivery.source,label:'Camera preview',usable:{start:'0',end:duration},
           production:{deliveryRunId:delivery.runId}}]}):undefined}/>}</>}
+    {shot?.motionVersion&&<GenerationPanel key={shot.shotId+shot.motionVersion.contentDigest} tenant={tenant} project={project} motion={shot.motionVersion} images={images}/>}
     <section aria-label="Storyboard order"><h2>Storyboard</h2><ol>{draft.cards.map((c,i)=><li key={c.id}><fieldset><legend>Occurrence {i+1} · {times[i].start??'?'}–{times[i].end??'?'} s</legend>
       <label>Narrative scene <select value={c.sceneId??''} onChange={e=>updateCard(c.id,{sceneId:e.target.value||null})}><option value="">Unassigned</option>{draft.scenes.map(s=><option key={s.id} value={s.id}>{s.title||s.id}</option>)}</select></label>
       <label>Environment <select value={c.environmentId??''} onChange={e=>updateCard(c.id,{environmentId:e.target.value||null})}><option value="">Unknown</option>{draft.environments.map(v=><option key={v.id} value={v.id}>{v.name||v.id}</option>)}</select></label>
