@@ -10,7 +10,7 @@ import tempfile
 import time
 from urllib.parse import quote
 
-from .local_generation import Loopback, submit
+from .local_generation import Loopback, mark_outcome, submit, verify_raster
 
 
 def project_call(api, header, method, route, work, **options):
@@ -25,7 +25,6 @@ def project_call(api, header, method, route, work, **options):
 
 
 def materialize(generation, tenant, project, api, header, config, directory, cancelled):
-    from PIL import Image
     admission=generation["admission"]
     intent=admission["request"]
     def check_grant():
@@ -73,7 +72,9 @@ def materialize(generation, tenant, project, api, header, config, directory, can
     else:
         raise TimeoutError("Model response uncertain. Reconcile the recorded provider job.")
     check_grant()
-    if result["status"]["status_str"]!="success":
+    success=result["status"]["status_str"]=="success"
+    mark_outcome(Path(grant["ledger"]),project,admission["resultId"],job,"PROVIDER_SUCCEEDED" if success else "PROVIDER_FAILED")
+    if not success:
         raise ValueError("Provider reported generation failure")
     images=[i for node in result["outputs"].values() for i in node.get("images",[])]
     if len(images)!=effective["frames"]:
@@ -86,13 +87,13 @@ def materialize(generation, tenant, project, api, header, config, directory, can
         original=Path(grant["outputDirectory"])/filename
         if original.is_symlink() or not 0<original.stat().st_size<=8*1024**2:
             raise ValueError("Unavailable bounded output")
-        with Image.open(original) as image:
-            if image.format!="PNG" or image.size!=(effective["width"],effective["height"]):
-                raise ValueError("Generated raster mismatch")
-            if effective["modality"]=="IMAGE":
-                image.convert("RGB").save(directory/"generated.jpg",quality=94,subsampling=0)
-            else:
-                shutil.copyfile(original,directory/f"frame-{i:04}.png")
+        if verify_raster(original,(effective["width"],effective["height"])) != "png":
+            raise ValueError("Generated output must be an original PNG")
+        if effective["modality"]=="IMAGE":
+            subprocess.run(["ffmpeg","-v","error","-nostdin","-i",str(original),"-frames:v","1",
+                            "-q:v","2",str(directory/"generated.jpg")],check=True,timeout=30)
+        else:
+            shutil.copyfile(original,directory/f"frame-{i:04}.png")
     if effective["modality"]=="IMAGE":
         return directory/"generated.jpg","image/jpeg"
     output=directory/"generated.mp4"

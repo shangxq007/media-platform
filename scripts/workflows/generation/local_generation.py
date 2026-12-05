@@ -9,6 +9,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 import sqlite3
 import urllib.error
 import urllib.request
@@ -106,6 +107,26 @@ def ledger(path):
         db.close()
 
 
+def verify_raster(path, size):
+    output = subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries",
+                                      "stream=codec_name,width,height","-of","json",str(path)],timeout=20)
+    stream, = json.loads(output)["streams"]
+    if stream["codec_name"] not in {"png","mjpeg"} or (stream["width"],stream["height"]) != size:
+        raise ValueError("Image codec or raster differs from this grant")
+    return stream["codec_name"]
+
+
+def mark_outcome(path, project, result, provider_job, state):
+    if state not in {"PROVIDER_SUCCEEDED","PROVIDER_FAILED"}:
+        raise ValueError("Unrecognized provider outcome")
+    with ledger(path) as db:
+        changed = db.execute("UPDATE attempt SET state=? WHERE project=? AND result=? AND provider_job=?",
+                             (state,project,result,provider_job)).rowcount
+        if changed != 1:
+            raise ValueError("Provider receipt does not match this result")
+        db.commit()
+
+
 def submit(intent, result, seed, config, store):
     result = str(uuid.UUID(result))
     if not isinstance(seed,int) or not 0<=seed<2**63:
@@ -118,14 +139,10 @@ def submit(intent, result, seed, config, store):
         if grant.get("referenceSuffix", ".png") not in {".png", ".jpg"}:
             raise ValueError("Unsupported reference format")
         image = Path(grant["inputDirectory"])/ref
-        from PIL import Image
         with image.open("rb") as f:
             if hashlib.file_digest(f,"sha256").hexdigest()!=intent["referenceDigest"]:
                 raise ValueError("Reference digest mismatch")
-            f.seek(0)
-            with Image.open(f) as picture:
-                if picture.format not in {"JPEG","PNG"} or picture.size!=(intent["width"],intent["height"]):
-                    raise ValueError("Reference must match the requested raster")
+        verify_raster(image,(intent["width"],intent["height"]))
     fingerprint = sha(encode([intent,profile,seed]))
     job = str(uuid.uuid4())
     workflow = graph(intent,profile,seed,ref,"candidate-"+result)
@@ -139,7 +156,9 @@ def submit(intent, result, seed, config, store):
             return {"providerJob":prior[1],"state":prior[2],"recovered":True}
         used, = db.execute("SELECT COUNT(*) FROM attempt WHERE project=? AND mode=?",
                            (intent["project"],intent["modality"])).fetchone()
-        if used>=profile["attemptLimit"]:
+        total, = db.execute("SELECT COUNT(*) FROM attempt WHERE mode=?", (intent["modality"],)).fetchone()
+        ceiling = grant.get("hostAttemptLimits",{}).get(intent["modality"],profile["attemptLimit"])
+        if used>=profile["attemptLimit"] or total>=ceiling:
             raise PermissionError("Attempt budget exhausted")
         if json.loads(config.read_bytes()) != grant:
             raise PermissionError("Grant changed before dispatch")
