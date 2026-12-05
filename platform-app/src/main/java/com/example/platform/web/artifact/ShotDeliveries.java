@@ -57,7 +57,13 @@ public class ShotDeliveries implements ShotDeliveryReview {
     public record Input(String baseRevisionId, String baseContentHash, String placementId, String shotVersion,
                         Pin previous, @JsonInclude(JsonInclude.Include.NON_NULL) ShotRendition.Intent intent,
                         String pass, @JsonInclude(JsonInclude.Include.NON_NULL) SourceInterval enhancement,
-                        @JsonInclude(JsonInclude.Include.NON_NULL) CameraPreview cameraPreview) {}
+                        @JsonInclude(JsonInclude.Include.NON_NULL) CameraPreview cameraPreview,
+                        @JsonInclude(JsonInclude.Include.NON_NULL) ShotGeneration.Production generation) {
+        public Input(String baseRevisionId, String baseContentHash, String placementId, String shotVersion,
+                     Pin previous, ShotRendition.Intent intent, String pass, SourceInterval enhancement, CameraPreview cameraPreview) {
+            this(baseRevisionId,baseContentHash,placementId,shotVersion,previous,intent,pass,enhancement,cameraPreview,null);
+        }
+    }
     public enum Admission { ACCEPTED }
     public record ShotProductionReceipt(
             @JsonProperty(required = true) @Schema(format = "uuid") String runId,
