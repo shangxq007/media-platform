@@ -76,6 +76,31 @@ public class SourceCutCandidates {
         }));
     }
 
+    public record Change(String nativePts, String sourceTime, int differenceSum) {}
+    public record SourceScan(String artifactId, String contentDigest, String streamId, String start, String end,
+                             String analyzer, String timeBase, String commonOrigin, int sampledFrames, List<Change> changes) {}
+
+    public SourceScan scanOriginal(String tenant, String project, String artifact, String digest, String stream,
+                                   int streamIndex, MediaTime start, MediaTime end) {
+        return frames.inspectOriginal(tenant, project, new com.example.platform.shared.identity.ArtifactId(artifact),
+                com.example.platform.shared.digest.ContentDigest.sha256(digest), bytes -> SourceFrameDecoder.fromBytes(bytes, source -> {
+            var window = selectWindow(SourceFrameDecoder.observations(source,streamIndex),streamIndex,start,end);
+            var changes = new ArrayList<Change>();
+            if (window.pts().size() > 1) {
+                byte[] pixels = grayscale(source,streamIndex,window);
+                for (int i=1; i<window.pts().size(); i++) {
+                    int score = difference(pixels,i);
+                    if (score >= MIN_DIFFERENCE) {
+                        long pts = window.pts().get(i);
+                        changes.add(new Change(Long.toString(pts),window.clock().playback(pts).toString(),score));
+                    }
+                }
+            }
+            return new SourceScan(artifact,digest,stream,start.toString(),end.toString(),"grayscale-difference.32x18.v1",
+                    window.clock().timeBase(),window.clock().origin().toString(),window.pts().size(),List.copyOf(changes));
+        }));
+    }
+
     public Pair pair(String tenant, Pin pin, long boundaryPts) {
         return frames.inspect(tenant, pin, (media, bytes) -> SourceFrameDecoder.fromBytes(bytes, source -> {
             var mapping = mapping(media);

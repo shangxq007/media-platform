@@ -36,10 +36,12 @@ export function SourceInterestPanel({tenant,project,assets,promote}:Props) {
   const [decision,decide]=useState<Mark['decision']>('INTEREST'),[base,setBase]=useState<Match>()
   const [query,setQuery]=useState(''),[matches,setMatches]=useState<Match[]>([]),[notice,say]=useState(''),[saving,busy]=useState(false)
   const [refresh,reload]=useState(0),id=useRef(crypto.randomUUID() as string)
+  const [cuts,showCuts]=useState<{nativePts:string;sourceTime:string;differenceSum:number}[]>([])
+  const scanKey=useRef({body:'',id:''})
   const option=options.find(o=>o.source.streamId===selected),frame=frames[index]
   useEffect(()=>{
     const abort=new AbortController()
-    setFrames([]);at(0)
+    setFrames([]);at(0);showCuts([])
     if(option){
       const p=option.source
       void sessionBoundRequest(c=>versionlessApi.get(root+'/source-media/'+encodeURIComponent(p.artifactId)+'/inspection',
@@ -79,6 +81,17 @@ export function SourceInterestPanel({tenant,project,assets,promote}:Props) {
       setBase({pin,mark:value,mechanism:'MANUAL_BROWSE',matchedTerms:[]});say('Saved mark v'+pin.version);reload(v=>v+1)
     }catch(e){say(message(e))}finally{busy(false)}
   }
+  async function analyze(){
+    if(!option||!frames.length)return
+    busy(true)
+    try{
+      const input={source:option.source,start:frames[0].start,end:frames[frames.length-1].end},body=JSON.stringify(input)
+      if(scanKey.current.body!==body)scanKey.current={body,id:crypto.randomUUID()}
+      const r=await sessionBoundRequest(c=>versionlessApi.post(root+'/source-observations/'+scanKey.current.id,input,c))
+      const result=z.object({observation:z.object({sampledFrames:z.number(),changes:z.array(z.object({nativePts:z.string(),sourceTime:z.string(),differenceSum:z.number()}))})}).parse(r)
+      showCuts(result.observation.changes);say('Scanned '+result.observation.sampledFrames+' original frames; '+result.observation.changes.length+' picture changes.')
+    }catch(e){say(message(e))}finally{busy(false)}
+  }
   const editing=base ? from!==base.mark.start||to!==base.mark.end||label!==base.mark.label||notes!==base.mark.notes||decision!==base.mark.decision : Boolean(from||to||label||notes)
   return <details><summary>Source browser and interest marks</summary>
     <fieldset disabled={saving}><label>Video source <select disabled={editing} value={selected} onChange={e=>{clear();select(e.target.value)}}>
@@ -87,6 +100,8 @@ export function SourceInterestPanel({tenant,project,assets,promote}:Props) {
       <label>Source frame <input type="range" min={0} max={frames.length-1} value={index} onChange={e=>at(Number(e.target.value))}/></label>
       <p>Frame {index+1} / {frames.length} · PTS {frame.pts} · [{frame.start}, {frame.end}) s</p>
       <button onClick={()=>setFrom(frame.start)}>Mark in</button><button onClick={()=>setTo(frame.end)}>Mark through frame</button></div>}
+    <button disabled={!option||!frames.length} onClick={()=>void analyze()}>Analyze frame changes</button>
+    {cuts.map(c=><button key={c.nativePts} onClick={()=>{const i=frames.findIndex(f=>f.pts===c.nativePts);if(i>=0)at(i)}}>Change at {c.sourceTime} s · difference {c.differenceSum}</button>)}
     <p>Selected interval [{from||'…'}, {to||'…'}) s</p>
     <label>Mark label <input value={label} maxLength={120} onChange={e=>setLabel(e.target.value)}/></label>
     <label>Source notes <input value={notes} maxLength={2000} onChange={e=>setNotes(e.target.value)}/></label>
