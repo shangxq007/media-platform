@@ -179,7 +179,8 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunStore.java": "dcc0783e87362842c0cd3fa9bb7bdf6f552ff4f632b1237ea32ddee46ac5975b",
     "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkActivities.java": "db8b80337946f6be8a34c8acc8cc2d28c13e820ba14ffbb1b22f151047903025",
     "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflow.java": "b13e5687442edfe779607b0c9546214da8632b351d14c6647d9c1f25132e2f96",
-    "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflowImpl.java": "881e4f2c8a5bffd80c35a5652b1d00a39ff708dd584b7bcda6f1207b8a416f6d",
+    # N93 adds a grant-checked local queue and one attempt for generated pictures.
+    "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflowImpl.java": "5ce8c32a5b3292920861bb603aebf7ce1afffcfb000f0fced9ac70b8eac49b5d",
 }
 
 LAW_ORDER = (
