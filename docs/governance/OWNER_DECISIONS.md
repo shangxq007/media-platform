@@ -67,3 +67,7 @@ The September decision digest includes conversation-only choices, alternatives a
 - Agents must report conflicts with this index instead of silently choosing an older document.
 - Product/API/security/database exceptions require an explicit Owner decision; an Agent may not
   self-authorize them.
+
+## N91-F1 integration and N92–N94 review state
+
+The 2026-12-05 Owner dispatch approved the exact N91-F1 main fast-forward and the four N92–N94 review refs. The local model and CPU approvals were limited to the dispatch's original media and finite execution budget. OD-032, OD-033 and OD-034 apply. The three milestones are candidates for independent assessment. Their scope and remaining evidence reside in the joint delivery receipt.
