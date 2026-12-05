@@ -26,6 +26,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class ShotGeneration {
     public enum Modality { IMAGE, VIDEO }
     public enum Framing { APPROXIMATE_FRAMING, EXACT_TRAJECTORY }
+    @io.swagger.v3.oas.annotations.media.Schema(name="ShotGenerationRequest", requiredProperties={"motion","modality","prompt","negative","control","width","height","frames","inputRights"})
     public record Request(CameraPin motion, Modality modality, String prompt, String negative, Framing control,
                           ShotDeliveries.Pin reference, int width, int height, int frames, String inputRights) {
         public Request {
@@ -39,15 +40,19 @@ public class ShotGeneration {
                 throw new IllegalArgumentException("Still generation requires one reference frame; moving generation accepts text only");
         }
     }
+    @io.swagger.v3.oas.annotations.media.Schema(name="ShotGenerationEffective", requiredProperties={"project","modality","cameraManifestDigest","prompt","negative","width","height","frames","control","inputRights"})
     public record Effective(String project, Modality modality, String cameraManifestDigest, String prompt, String negative,
                             String referenceDigest, int width, int height, int frames, Framing control, String inputRights) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name="ShotGenerationPreview", requiredProperties={"effective","requestDigest","eligible","reason","cameraControl","destination","requestedFrames"})
     public record Preview(Effective effective, String requestDigest, boolean eligible, String reason,
                           String cameraControl, String destination, int requestedFrames) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name="ShotGenerationAdmission", requiredProperties={"resultId","seed","request"})
     public record Admission(UUID resultId, long seed, Request request) {
         public Admission {
             if (resultId==null || request==null || seed<0 || seed>9007199254740991L) throw new IllegalArgumentException("Result ID and safe integer seed required");
         }
     }
+    @io.swagger.v3.oas.annotations.media.Schema(name="ShotGenerationProduction", requiredProperties={"admission","effective","requestDigest"})
     public record Production(Admission admission, Effective effective, String requestDigest) {}
     public record Grant(String tenant, String project, List<String> requestDigests) {}
     private final CameraLibrary cameras;
