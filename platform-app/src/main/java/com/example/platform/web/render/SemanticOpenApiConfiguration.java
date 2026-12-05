@@ -46,9 +46,13 @@ class SemanticOpenApiConfiguration {
             // A completed no-op has a receipt but creates no revision.
             allowNull(api, "BatchCommitResult", "newRevisionId");
             var boardFields = java.util.Map.ofEntries(
+                    java.util.Map.entry("ShotGenerationRequest", "reference"),
+                    java.util.Map.entry("ShotGenerationEffective", "referenceDigest"),
+                    java.util.Map.entry("SourceInterestSave", "prior"),
+                    java.util.Map.entry("SemanticSourceMatches", "method"),
                     java.util.Map.entry("CameraDefinition", "cameraSetup shotMotion"),
                     java.util.Map.entry("ClockSample", "shotTime shotVersion"),
-                    java.util.Map.entry("ShotProductionInput", "baseRevisionId baseContentHash placementId previous"),
+                    java.util.Map.entry("ShotProductionInput", "baseRevisionId baseContentHash placementId previous intent enhancement cameraPreview generation"),
                     java.util.Map.entry("StoryboardIntent", "duration camera"),
                     java.util.Map.entry("StoryboardPanel", "reference localTime"),
                     java.util.Map.entry("StoryboardCard", "sceneId shotId plannedDuration reference environmentId"),

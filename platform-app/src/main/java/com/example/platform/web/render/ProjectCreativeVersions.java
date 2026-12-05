@@ -20,12 +20,14 @@ import static com.example.platform.typedschema.jooq.generated.timeline.Tables.CR
 @Transactional
 public class ProjectCreativeVersions {
     public enum Kind { SURFACE_SCENE, SOURCE_MARK, SOURCE_OBSERVATION }
+    @io.swagger.v3.oas.annotations.media.Schema(name="ProjectCreativeVersionPin",requiredProperties={"assetId","version","contentDigest"})
     public record Pin(UUID assetId, int version, String contentDigest) {
         public Pin {
             if (assetId == null || version < 1 || contentDigest == null || !contentDigest.matches("[0-9a-f]{64}"))
                 throw new IllegalArgumentException("An immutable asset version and digest are required");
         }
     }
+    @io.swagger.v3.oas.annotations.media.Schema(name="ProjectCreativeVersionEntry",requiredProperties={"pin","title"})
     public record Entry(Pin pin, String title) {}
     private final DSLContext db;
     private final ObjectMapper mapper;
