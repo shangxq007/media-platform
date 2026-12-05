@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { SurfaceScenePanel } from './SurfaceScenePanel'
 import { CameraWorkbench } from './CameraWorkbench'
 import { storyboardLibrary, type BoardDraft, type ResolvedShot, type Source, type Trace } from '../../api/storyboards'
 import type { AssetSourcePin } from '../timeline/gateways'
@@ -94,6 +95,9 @@ export function BoardAuthoring({draft,set,assets,resolved,tenant,project,cameraP
     <button disabled={!pinValid||!media||!inPoint||!outPoint} onClick={()=>{if(pinned&&media&&shot)set({...draft,candidates:[...draft.candidates,{id:uid(),label:media.asset.name,source:media.pin,...(clip&&observed?{observedPlacement:{revisionId:observed.revisionId,revisionDigest:observed.revisionDigest,clipId:clip}}:{}),...(run?{production:{deliveryRunId:run}}:{}),usable:{start:inPoint,end:outPoint},shotId:shot.shotId,intentVersion:pinned.intentVersion}]})}}>Attach to saved intent</button>
     {shot&&!pinValid&&<p>Save this shot version before attaching footage.</p>}
     <ul>{draft.candidates.filter(c=>c.shotId===shot?.shotId).map(c=><li key={c.id}>{c.label} [{c.usable.start}, {c.usable.end}) · {c.intentVersion===pinned?.intentVersion?'current intent':'earlier intent'} <button onClick={()=>set({...draft,candidates:draft.candidates.filter(v=>v!==c)})}>Remove candidate</button></li>)}</ul></section>
+    {shot?.motionVersion&&<SurfaceScenePanel key={shot.shotId+shot.motionVersion.contentDigest} tenant={tenant} project={project} motion={shot.motionVersion}
+      attach={pinned&&pinValid&&shot.duration ? (run,source,label)=>set({...draft,candidates:[...draft.candidates,{id:uid(),label,source,
+        shotId:shot.shotId,intentVersion:pinned.intentVersion,usable:{start:'0',end:shot.duration!},production:{deliveryRunId:run}}]}) : undefined}/>}
     {shot&&<><button disabled={cameraProtected} onClick={()=>openCamera(!cameraOpen)} aria-expanded={cameraOpen}>Camera and lens editor</button>
       {cameraOpen&&<CameraWorkbench protect={protectCamera} key={JSON.stringify([shot.shotId,shot.motionVersion])} tenant={tenant} project={project} shotId={shot.shotId} duration={shot.duration} binding={shot.motionVersion}
         bind={(pin,duration)=>set({...draft,shots:draft.shots.map(s=>s===shot?{...s,camera:undefined,motionVersion:pin,duration}:s)})}
