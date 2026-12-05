@@ -17,10 +17,12 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/tenants/{tenant}/projects/{project}/source-search")
 public class SemanticSourceSearch {
+    @io.swagger.v3.oas.annotations.media.Schema(name="SemanticSourceFrame", requiredProperties={"source","start","end","nativePts","timeBase","commonOrigin","ordinal","rgbSha256","cosine"})
     public record Frame(SourceInterest.Source source, String start, String end, String nativePts, String timeBase,
                         String commonOrigin, int ordinal, String rgbSha256, double cosine) {}
     public record Ranking(String query, List<Frame> frames) {}
     public record Index(String tenant, String project, String method, List<Ranking> rankings) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name="SemanticSourceMatches", requiredProperties={"availability","matches"})
     public record Result(String availability, String method, List<Frame> matches) {}
     private final ArtifactProjectAuthorizationPort assets;
     private final ArtifactSourceFactsQuery facts;

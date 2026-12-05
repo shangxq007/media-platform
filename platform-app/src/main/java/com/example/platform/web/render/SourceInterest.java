@@ -20,6 +20,7 @@ import static com.example.platform.web.render.ProjectCreativeVersions.Kind.SOURC
 @Transactional
 public class SourceInterest {
     public enum Decision { INTEREST, EXCLUDE }
+    @io.swagger.v3.oas.annotations.media.Schema(name="SourceInterestSource", requiredProperties={"artifactId","contentDigest","streamId"})
     public record Source(String artifactId, String contentDigest, String streamId) {
         public Source {
             if (artifactId == null || artifactId.isBlank() || artifactId.length() > 160 ||
@@ -28,6 +29,7 @@ public class SourceInterest {
                 throw new IllegalArgumentException("Pin a project source, digest and video stream");
         }
     }
+    @io.swagger.v3.oas.annotations.media.Schema(name="SourceInterestMark", requiredProperties={"source","start","end","decision","label","notes"})
     public record Mark(Source source, String start, String end, Decision decision, String label, String notes) {
         public Mark {
             if (source == null || decision == null || label == null || label.isBlank() || label.length() > 120 ||
@@ -40,6 +42,7 @@ public class SourceInterest {
             end = until.toString();
         }
     }
+    @io.swagger.v3.oas.annotations.media.Schema(name="SourceInterestMatch", requiredProperties={"pin","mark","mechanism","matchedTerms"})
     public record Match(ProjectCreativeVersions.Pin pin, Mark mark, String mechanism, List<String> matchedTerms) {}
     private final ProjectCreativeVersions versions;
     private final ArtifactProjectAuthorizationPort assets;

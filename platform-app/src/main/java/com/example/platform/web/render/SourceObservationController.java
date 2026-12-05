@@ -24,7 +24,9 @@ public class SourceObservationController {
                                       ArtifactSourceFactsQuery facts, SourceCutCandidates decoder, ProjectCreativeVersions versions) {
         this.access=access; this.assets=assets; this.facts=facts; this.decoder=decoder; this.versions=versions;
     }
+    @io.swagger.v3.oas.annotations.media.Schema(name="SourceObservationRequest", requiredProperties={"source","start","end"})
     public record Request(SourceInterest.Source source,String start,String end) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name="SourceObservationVersion", requiredProperties={"pin","observation"})
     public record Observed(ProjectCreativeVersions.Pin pin,SourceCutCandidates.SourceScan observation) {}
     @PostMapping("/{id}")
     public Observed analyze(@PathVariable String tenant,@PathVariable String project,@PathVariable UUID id,@RequestBody Request request) {

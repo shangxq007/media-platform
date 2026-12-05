@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.*;
 public class SourceInterestController {
     private final SourceInterest library;
     public SourceInterestController(SourceInterest library) { this.library = library; }
+    @io.swagger.v3.oas.annotations.media.Schema(name="SourceInterestSave", requiredProperties={"mark"})
     public record Save(ProjectCreativeVersions.Pin prior, SourceInterest.Mark mark) {
         public Save {
             if (mark == null) throw new IllegalArgumentException("A source mark is required");
