@@ -67,7 +67,7 @@ REQUIRED_GOVERNED_RUNTIME_SOURCE_COUNT = 128
 # and review-order validator alongside the existing v1 and v2 entry points.
 GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "workflow-module/src/main/java/com/example/platform/workflow/plan/CreativePorts.java": "f0c25fb02290d26da22d6a95775f99617f3da8e80fd08217d44677879a46e711",
-    "platform-app/src/main/java/com/example/platform/web/render/CreativeProcess.java": "0bf536c32e94828e29ce515e7ae51a0a411e553564d6291c28e2ff960b53b029",
+    "platform-app/src/main/java/com/example/platform/web/render/CreativeProcess.java": "ebf56835fafe856a9d61e527222d102d11de165418c3ffb0eab3acc9f9890557",
     "platform-app/src/main/java/com/example/platform/web/render/CreativeProcessController.java": "070c054db64e9f5da9a090bd4b64b859fea8f02b9f9dd383ebe08f4be23c56d1",
     "platform-app/src/main/java/com/example/platform/web/render/CreativeWorkflowCatalog.java": "bd5425d51d6ebd5b2dac2dd5f6a5965c9e251ad36a4783f3dd13161a67027480",
     "platform-app/src/main/java/com/example/platform/web/render/CreativeWorkflowController.java": "89ac0a203bd47d37cbc4c905fb8ce9cdb9feb00ccf2d57f2253acf95aa24781e",

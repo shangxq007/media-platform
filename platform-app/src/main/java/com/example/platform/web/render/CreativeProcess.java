@@ -280,10 +280,9 @@ public class CreativeProcess {
     public WorkflowRunService.View start(String t,String p,Intent i){
         access.requireRead(t,p);
         var prior=runs.recover(t,p,i.key().toString(),RunJson.inputs(write(Map.of("intent",i))).get("intent"));
-        if(prior.isPresent()){
-            catalog.status(t,p,prior.get().id());
-            return prior.get();
-        }
+        // recover rechecks START and the exact actor and intent. Its acknowledgement
+        // contains no steps. Reading run details separately requires execution READ.
+        if (prior.isPresent()) return prior.get();
         var prepared=prepare(t,p,i);
         return runs.startCreative(t,new WorkflowRunService.Start(i.definitionId(),i.version(),p,i.key().toString(),prepared.inputs()));
     }
