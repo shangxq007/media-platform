@@ -545,12 +545,19 @@ test('native collections are recognized without exempting structurally similar t
       const holder: { values: ReadonlyMap<string, number> } = { values: lookup }
       holder.values.get('picture')
       lookup.delete('picture')
+      const query = new URLSearchParams(window.location.hash)
+      query.get('revision')
+      const url = new URL(window.location.href)
+      url.searchParams.delete('branch')
+      function masquerade(query: { get(path: string): unknown }) { return query.get('revision') }
       function check(lookup: { get(path: string): string }) { return lookup.get('/external') }
       declare const alternateClient: { get(path: string): Promise<unknown> }
       alternateClient.get(endpoint)
     `)
     const result = scanFrontendArchitecture(root)
-    assert.equal(result.counts.UNSTABLE_ROUTE_DIRECT_COMPONENT_CALL_COUNT, 2)
+    assert.equal(result.counts.UNSTABLE_ROUTE_DIRECT_COMPONENT_CALL_COUNT, 3)
+    const calls = result.violations.UNSTABLE_ROUTE_DIRECT_COMPONENT_CALL_COUNT
+    assert.deepEqual(calls.map(x => x.evidence), ['query.get(', 'lookup.get(', 'alternateClient.get('])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

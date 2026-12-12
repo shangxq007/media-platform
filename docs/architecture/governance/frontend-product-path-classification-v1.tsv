@@ -334,3 +334,11 @@ frontend/src/product/timeline/picture-layer.ts	REUSE	SOURCE_SPACE_COVERAGE_AND_L
 frontend/src/product/timeline/picture-layer.test.ts	REUSE	SOURCE_SPACE_PIXEL_CENTER_AND_CHANNEL_REGRESSIONS
 frontend/src/product/timeline/ShapeHandles.tsx	REUSE	INVERSE_SOURCE_MASK_POINTER_EDITING
 frontend/src/product/timeline/PictureLayerEdit.tsx	REUSE	GUARDED_PLACEMENT_MASK_AND_BLEND_AUTHORING
+frontend/src/product/workflows/Composer.test.tsx	REUSE	COMPOSITION_AND_RELOAD_EVIDENCE
+frontend/src/product/workflows/Composer.tsx	REUSE	VERSIONED_DEFINITION_AND_LOCAL_DRAFT
+frontend/src/product/workflows/Composition.tsx	REUSE	PROJECT_PROFILE_AND_ORDERED_TYPED_INPUTS
+frontend/src/product/workflows/Packages.tsx	REUSE	PRIVATE_DEPENDENCIES_AND_INSTALLATION_RECEIPT
+frontend/src/product/workflows/Process.tsx	REUSE	RUN_REVIEW_AND_SHARED_PROPOSAL_HANDOFF
+frontend/src/product/workflows/Recovery.test.tsx	REUSE	RECEIPT_AND_PREVIEW_ORDERING_EVIDENCE
+frontend/src/product/workflows/composer.css	REUSE	WORKFLOW_EDITOR_LAYOUT
+frontend/src/product/workflows/graph.ts	REUSE	LEGACY_CREATIVE_PROFILE_AND_GRAPH_TYPES

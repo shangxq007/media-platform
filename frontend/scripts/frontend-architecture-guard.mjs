@@ -857,7 +857,7 @@ function standardCollectionCalls(files) {
           if (declarations?.length && declarations.every(declaration =>
             program.isSourceFileDefaultLibrary(declaration.getSourceFile())
               && ts.isInterfaceDeclaration(declaration.parent)
-              && /^(?:ReadonlyMap|Map|WeakMap|Set|WeakSet)$/.test(declaration.parent.name.text))) {
+              && /^(?:ReadonlyMap|Map|WeakMap|Set|WeakSet|URLSearchParams)$/.test(declaration.parent.name.text))) {
             matches.add(name.getEnd())
           }
         }

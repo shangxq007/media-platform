@@ -301,6 +301,14 @@ export function Process({
     const turn = generation.current
     plan(undefined)
     if (!options || !d || !snapshot) return 'Bind project inputs'
+    const requestPin = {
+      key: crypto.randomUUID(),
+      definitionId: d.definitionId,
+      version: d.versionNumber,
+      planDigest: snapshot.planDigest,
+      maxCalls: 0,
+      maxCharge: 0,
+    }
     let intent: Intent
     if (typed) {
       const sources: Record<string, Pin> = {}
@@ -314,14 +322,10 @@ export function Process({
       if (needsTarget && (!choice || !options.context || !title.trim()))
         return 'Choose a registered occurrence and provide a title'
       intent = {
-        key: crypto.randomUUID(),
-        definitionId: d.definitionId,
-        version: d.versionNumber,
-        planDigest: snapshot.planDigest,
+        ...requestPin,
         sources,
         repeat: 'ALL',
-        maxCalls: 0,
-        maxCharge: 0,
+
         ...(needsTarget && options.context && choice
           ? {
               revisionId: options.context.revisionId,
@@ -337,10 +341,7 @@ export function Process({
         return 'Choose a mark, placement and recipe or an occurrence'
       const { revisionId, contentHash } = options.context
       intent = {
-        key: crypto.randomUUID(),
-        definitionId: d.definitionId,
-        version: d.versionNumber,
-        planDigest: snapshot.planDigest,
+        ...requestPin,
         revisionId,
         contentHash,
         mark: selected,
@@ -357,8 +358,6 @@ export function Process({
         shot: shot && choice ? choice.shot : undefined,
         origin: repeat === 'ALL' ? undefined : origin,
         repeat,
-        maxCalls: 0,
-        maxCharge: 0,
       }
     }
     const impact = await request<Impact>(flows + '/impact', 'POST', intent)
