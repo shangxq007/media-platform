@@ -71,7 +71,8 @@ public class CreativeWorkflowCatalog {
     public Handoff status(String tenant, String project, String runId) {
         access.requireRead(tenant, project);
         var run = store.find(tenant, runId).filter(r -> project.equals(r.projectId())).orElseThrow(CreativeWorkflowCatalog::unavailable);
-        var view = runs.get(tenant, runId);
+        var view = runs.getCreative(tenant, runId);
+        authorize(tenant, project, run.definitionId(), AuthorizationActions.WORKFLOW_DEFINITION_READ);
         if (!CreativePlan.matches(new WorkflowPlanCodec().decode(run.planJson()))) throw unavailable();
         var pending = view.steps().stream().filter(s -> "WAITING".equals(s.get("status"))
                 && "APPROVAL".equals(s.get("wait_kind")) && s.get("release_id") == null)

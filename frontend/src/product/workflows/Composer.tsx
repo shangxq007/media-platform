@@ -188,7 +188,9 @@ export function Composer(scope: Scope) {
     } else {
       if (!d) return
       if (action === 'validate') {
-        await request(exact(d) + '/validate', 'POST', {})
+        await request(exact(d) + '/validate', 'POST', {
+          optimisticVersion: d.optimisticVersion,
+        })
         receipt = await request(exact(d))
       } else if (action === 'derive')
         receipt = await request(
@@ -222,6 +224,7 @@ export function Composer(scope: Scope) {
       s.definition.optimisticVersion === receipt.optimisticVersion
     ) {
       setSnapshot(s)
+      set(documentOf(s.definition))
       say('Saved v' + receipt.versionNumber + ' · ' + receipt.status)
     } else if (live()) say('A newer version exists. Your receipt remains open.')
   }

@@ -85,8 +85,16 @@ public class UserWorkflowDefinitionService {
     public UserWorkflowValidationResult validate(
             String tenantId, UserWorkflowDefinitionId definitionId, UserWorkflowDefinitionVersion version,
             String actorId) {
+        return validate(tenantId, definitionId, version, actorId, null);
+    }
+
+    @Transactional
+    public UserWorkflowValidationResult validate(
+            String tenantId, UserWorkflowDefinitionId definitionId, UserWorkflowDefinitionVersion version,
+            String actorId, Long expected) {
         Instant now = clock.instant();
         UserWorkflowDefinition current = requireVersion(tenantId, definitionId, version);
+        if (expected != null) requireOptimisticVersion(current,expected);
         UserWorkflowValidationResult result = UserWorkflowDefinitionValidator.validate(current);
         if (result.valid() && current.status() == com.example.platform.workflow.definition.domain.UserWorkflowDefinitionStatus.DRAFT) {
             repository.updateDraft(current.markValidated(actorId, now));

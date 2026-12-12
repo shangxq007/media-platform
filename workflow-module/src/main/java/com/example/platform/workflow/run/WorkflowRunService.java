@@ -194,6 +194,14 @@ public class WorkflowRunService {
     }
 
     public View get(String tenant, String id) {
+        return inspect(tenant, id, false);
+    }
+
+    public View getCreative(String tenant, String id) {
+        return inspect(tenant, id, true);
+    }
+
+    private View inspect(String tenant, String id, boolean projectChecked) {
         var run = require(tenant, id);
         authorize(
                 actor(tenant),
@@ -201,6 +209,8 @@ public class WorkflowRunService {
                 run.projectId(),
                 id,
                 AuthorizationActions.WORKFLOW_EXECUTION_READ);
+        if (!projectChecked && com.example.platform.workflow.plan.CreativePlan.matches(codec.decode(run.planJson())))
+            return acknowledgement(run);
         return view(run);
     }
 
@@ -225,6 +235,11 @@ public class WorkflowRunService {
     @Transactional
     public View release(
             String tenant, String id, String stepId, String releaseId, boolean approved) {
+        return releaseChecked(tenant, id, stepId, releaseId, approved, null);
+    }
+
+    @Transactional
+    public View releaseChecked(String tenant, String id, String stepId, String releaseId, boolean approved, String planDigest) {
         if (releaseId == null || releaseId.isBlank() || releaseId.length() > 128)
             throw new IllegalArgumentException("Release identity required");
         var run = require(tenant, id);
@@ -238,6 +253,9 @@ public class WorkflowRunService {
         run = store.lock(id);
         if (WorkflowRunStore.terminal(run) || run.cancelRequested())
             throw new IllegalArgumentException("Run terminal/cancelling");
+        if (com.example.platform.workflow.plan.CreativePlan.matches(codec.decode(run.planJson()))
+                && !run.workflowPlanDigest().equals(planDigest))
+            throw new IllegalArgumentException("Review the exact creative plan first");
         if ("@pause".equals(stepId) || (com.example.platform.workflow.plan.CreativePlan.matches(codec.decode(run.planJson()))
                 && store.paused(id))) throw new IllegalArgumentException("Resume before releasing");
         var rows = store.lockWait(id, stepId);

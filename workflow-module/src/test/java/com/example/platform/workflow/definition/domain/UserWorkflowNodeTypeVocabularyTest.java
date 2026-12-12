@@ -25,11 +25,12 @@ class UserWorkflowNodeTypeVocabularyTest {
     @Test
     void workflowNodeTypeIsWellDefinedVocabulary() {
         WorkflowNodeType[] w2 = WorkflowNodeType.values();
-        assertEquals(16, w2.length);
+        assertEquals(20, w2.length);
         Set<String> names = Arrays.stream(w2).map(Enum::name).collect(Collectors.toSet());
         assertEquals(Set.of("ACTION", "EXTENSION_POINT", "CONDITION", "APPROVAL",
                 "DELAY", "NOTIFICATION", "WEBHOOK", "HOOK",
-                "SEQUENCE", "PARALLEL", "CHOICE", "WAIT", "LOOP", "FOREACH", "SUBWORKFLOW", "OPERATION_INVOCATION"), names);
+                "SEQUENCE", "PARALLEL", "CHOICE", "WAIT", "LOOP", "FOREACH", "SUBWORKFLOW", "OPERATION_INVOCATION",
+                "READ_MARK", "READ_TARGET", "PREPARE_PROPOSAL", "RETURN_MARK"), names);
     }
 
     /** K1-RED: the legacy AutomationFlow family that once sourced this vocabulary is retired. */

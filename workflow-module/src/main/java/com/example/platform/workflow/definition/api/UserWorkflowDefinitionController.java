@@ -215,7 +215,8 @@ public class UserWorkflowDefinitionController {
             @RequestBody(required = false) UserWorkflowDefinitionValidateRequest request) {
         authorize(tenantId, AuthorizationActions.WORKFLOW_DEFINITION_EDIT, definitionId);
         return service.validate(tenantId, UserWorkflowDefinitionId.of(definitionId),
-                UserWorkflowDefinitionVersion.of(versionNumber), principalId());
+                UserWorkflowDefinitionVersion.of(versionNumber), principalId(),
+                request == null ? null : request.optimisticVersion());
     }
 
     // ── PUBLISH ────────────────────────────────────────────────────────────

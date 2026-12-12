@@ -49,7 +49,7 @@ public class CreativeProcessController {
         return switch(control.action()){
             case PAUSE,RESUME -> runs.pause(tenant,project,id,control.action()==Action.PAUSE);
             case CANCEL -> runs.cancel(tenant,id);
-            case APPROVE,REJECT -> runs.release(tenant,id,control.stepId(),control.releaseId(),control.action()==Action.APPROVE);
+            case APPROVE,REJECT -> runs.releaseChecked(tenant,id,control.stepId(),control.releaseId(),control.action()==Action.APPROVE,control.planDigest());
         };
     }
     @PostMapping("/runs/{id}/handoff")
