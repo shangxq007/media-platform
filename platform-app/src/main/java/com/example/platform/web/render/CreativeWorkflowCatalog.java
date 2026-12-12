@@ -56,7 +56,9 @@ public class CreativeWorkflowCatalog {
         return d;
     }
 
-    public record Snapshot(UserWorkflowDefinitionDto definition, String planDigest, boolean editableProfile) {}
+    public record Snapshot(UserWorkflowDefinitionDto definition, String planDigest, boolean editableProfile) {
+        com.example.platform.workflow.CreativeProfile.Definition ports() { return definition; }
+    }
 
     public Snapshot read(String tenant, String project, String id, int version) {
         var d = definition(tenant, project, id, version);
@@ -66,8 +68,12 @@ public class CreativeWorkflowCatalog {
         return new Snapshot(dto, new WorkflowPlanCodec().digest(plan), CreativePlan.matches(plan));
     }
 
-    public List<UserWorkflowDefinitionDto> list(String tenant, String project) {
+    void requireDefinitionRead(String tenant, String project) {
         authorize(tenant, project, null, AuthorizationActions.WORKFLOW_DEFINITION_READ);
+    }
+
+    public List<UserWorkflowDefinitionDto> list(String tenant, String project) {
+        requireDefinitionRead(tenant, project);
         return definitions.list(tenant, project).stream().filter(d -> project.equals(d.projectId()))
                 .map(UserWorkflowDefinitionDto::from).toList();
     }
@@ -79,22 +85,24 @@ public class CreativeWorkflowCatalog {
         access.requireRead(tenant, project);
         var run = store.find(tenant, runId).filter(r -> project.equals(r.projectId())).orElseThrow(CreativeWorkflowCatalog::unavailable);
         var view = runs.getCreative(tenant, runId);
-        authorize(tenant, project, run.definitionId(), AuthorizationActions.WORKFLOW_DEFINITION_READ);
+        var definitionId = run.definitionId();
+        authorize(tenant, project, definitionId, AuthorizationActions.WORKFLOW_DEFINITION_READ);
         if (!CreativePlan.matches(new WorkflowPlanCodec().decode(run.planJson()))) throw unavailable();
         var intent=RunJson.read(WorkflowEvidence.input(run,"intent").toString(),CreativeProcess.Intent.class);
         if (intent.composed()) {
             intent.sources().values().forEach(pin -> marks.read(tenant,project,pin));
             var source = WorkflowEvidence.input(run,"target").path("choice").path("sourceMark");
-            if (source.isObject()) marks.read(tenant,project,RunJson.read(source.toString(),ProjectCreativeVersions.Pin.class));
+            if (source.isObject()) marks.read(tenant,project,ProjectCreativeVersions.pin(source));
         } else marks.read(tenant,project,intent.mark());
         var target = WorkflowEvidence.input(run,"target");
         if (target.has("instance")) {
-            var instance = RunJson.read(target.required("instance").toString(), UUID.class);
+            if (!target.required("instance").isTextual()) throw unavailable();
+            var instance = UUID.fromString(target.get("instance").textValue());
             var key = ProjectCreativeVersions.Kind.WORKFLOW_INSTANCE;
             var installed = versions.versions(tenant,project,key,instance).stream()
                     .map(e -> versions.read(tenant,project,key,e.pin(),WorkflowPackages.Instance.class))
-                    .filter(x -> x.definitionId().equals(run.definitionId())).findFirst().orElseThrow(CreativeWorkflowCatalog::unavailable);
-            var pin = RunJson.read(target.required("template").toString(),ProjectCreativeVersions.Pin.class);
+                    .filter(x -> x.definitionId().equals(definitionId)).findFirst().orElseThrow(CreativeWorkflowCatalog::unavailable);
+            var pin = ProjectCreativeVersions.pin(target.required("template"));
             if (!pin.equals(installed.file().pin())) throw unavailable();
             var manifest = versions.read(tenant, installed.sourceProject(), ProjectCreativeVersions.Kind.WORKFLOW_TEMPLATE,
                     pin, WorkflowPackages.Manifest.class);
@@ -108,6 +116,6 @@ public class CreativeWorkflowCatalog {
         var pending = view.steps().stream().filter(s -> "WAITING".equals(s.get("status"))
                 && "APPROVAL".equals(s.get("wait_kind")) && s.get("release_id") == null)
                 .map(s -> s.get("step_id").toString()).toList();
-        return new Handoff(view, run.cancelRequested(), run.definitionId(), run.definitionVersion(), run.requestDigest(), pending);
+        return new Handoff(view, run.cancelRequested(), definitionId, run.definitionVersion(), run.requestDigest(), pending);
     }
 }

@@ -17,11 +17,10 @@ public class CreativeProcessController {
     }
 
     @GetMapping("/profile")
-    public com.example.platform.workflow.plan.CreativePorts.Profile profile(
+    public com.example.platform.workflow.CreativeProfile.Profile profile(
             @PathVariable String tenant,@PathVariable String project) {
-        catalog.authorize(tenant,project,null,
-                com.example.platform.workflow.authorization.AuthorizationActions.WORKFLOW_DEFINITION_READ);
-        return com.example.platform.workflow.plan.CreativePorts.PROFILE;
+        catalog.requireDefinitionRead(tenant, project);
+        return com.example.platform.workflow.CreativeProfile.PROFILE;
     }
 
     @GetMapping("/evidence")

@@ -9,7 +9,7 @@ import com.example.platform.workflow.definition.app.UserWorkflowDefinitionServic
 import com.example.platform.workflow.definition.domain.*;
 import com.example.platform.operation.application.CreativeRecipeDefinition;
 import com.example.platform.web.render.ProjectCreativeVersions.Pin;
-import com.example.platform.workflow.plan.CreativePorts;
+import com.example.platform.workflow.CreativeProfile;
 import java.awt.Font;
 import java.io.ByteArrayInputStream;
 import java.util.*;
@@ -65,47 +65,43 @@ public class WorkflowPackages {
         var d=catalog.read(t,p,input.definitionId(),input.version());
         if (!"PUBLISHED".equals(d.definition().status()) || !d.editableProfile())
             throw new IllegalArgumentException("Choose a published creative workflow");
-        if (d.definition().parameters().stream().anyMatch(x -> CreativePorts.VERSION.equals(x.schemaRef()))) {
-            if (input.recipe()!=null) throw new IllegalArgumentException("No declared recipe role");
-            var roles = d.definition().parameters();
-            for (var role : roles)
-                if (!role.name().matches("[\\p{L}\\p{N} _-]{1,80}")
-                        || !Objects.toString(role.defaultValueRef(),"Default").matches("[\\p{L}\\p{N} _-]{1,80}"))
-                    throw new IllegalArgumentException("Use portable plain role labels");
-            var graph = new Descriptor("workflow.node.v2",input.definitionId(),input.version(),d.planDigest(),
-                    "authorized-copy",roles.stream().map(UserWorkflowDefinitionDto.ParameterDto::parameterId).toList());
-            var actions = d.definition().nodes().stream().map(UserWorkflowDefinitionDto.NodeDto::nodeType).sorted().toList();
-            var outputs = new ArrayList<String>();
-            if (actions.contains("RETURN_MARK")) outputs.add("evidence");
-            if (actions.contains("PREPARE_PROPOSAL")) outputs.add("reviewed-proposal");
-            var contract = new Contract("private-creative-package.v2",input.templateId(),input.prior()+1,
-                    "definition-2 / plan-1 / " + CreativePorts.VERSION, List.of(graph),roles,outputs,actions,
-                    List.of("inspect","private-use","private-copy-adapt","no-commercial-use","no-redistribution"),
-                    "0 external calls / 0 paid units / compute unmetered", "none",
-                    "Bind the declared roles with current permissions in the receiving project.",
-                    "template revision "+input.prior());
-            return new Manifest(contract,"sha256:"+digest(write(contract)));
-        }
-        var r=recipe(t,p,input.recipe());
-        if (!r.ownerProjectId().equals(p)) throw new IllegalArgumentException("No redistribution of shared recipes");
-        var graph=new Descriptor("workflow.node.v2",input.definitionId(),input.version(),d.planDigest(),
-                "authorized-copy",List.of("animation","title-font","mark","target"));
-        var animation=new Descriptor("animation",r.recipeId(),r.version(),"sha256:"+r.contentDigest(),"authorized-reference",List.of("target"));
-        var font=new Descriptor("title-font","sfnt-basic-latin",1,"sha256:"+digest("sfnt-basic-latin.v1"),
-                "user-supplied-replaceable",List.of());
         var roles=d.definition().parameters();
         for(var role:roles){
             for(String label:List.of(role.name(),Objects.toString(role.defaultValueRef(),"Default")))
                 if(!label.matches("[\\p{L}\\p{N} _-]{1,80}"))throw new IllegalArgumentException("Use portable plain role labels");
         }
-        var c=new Contract("private-creative-package.v1",input.templateId(),input.prior()+1,"definition-2 / plan-1 / creative.v1",
-                List.of(graph,animation,font),roles,List.of("proposal-or-evidence","independent-sound:preserve"),
-                d.definition().nodes().stream().map(n->n.nodeType()).sorted().toList(),
-                List.of("inspect","private-use","private-copy-adapt","no-commercial-use","no-redistribution"),
-                "0 external calls / 0 paid units / compute unmetered","none",
-                "Original mark and one picture placement required in receiving project. Seconds are rational. Sound optional.",
-                "template revision "+input.prior());
-        return new Manifest(c,"sha256:"+digest(write(c)));
+        var actions = d.ports().nodes().stream().map(CreativeProfile.Step::nodeType).sorted().toList();
+        Contract contract;
+        if (d.ports().usesTypedPorts()) {
+            if (input.recipe()!=null) throw new IllegalArgumentException("No declared recipe role");
+            var graph = new Descriptor("workflow.node.v2",input.definitionId(),input.version(),d.planDigest(),
+                    "authorized-copy",d.ports().parameters().stream().map(CreativeProfile.Input::parameterId).toList());
+            var outputs = new ArrayList<String>();
+            if (actions.contains("RETURN_MARK")) outputs.add("evidence");
+            if (actions.contains("PREPARE_PROPOSAL")) outputs.add("reviewed-proposal");
+            contract = new Contract("private-creative-package.v2",input.templateId(),input.prior()+1,
+                    "definition-2 / plan-1 / " + CreativeProfile.VERSION, List.of(graph),roles,outputs,actions,
+                    List.of("inspect","private-use","private-copy-adapt","no-commercial-use","no-redistribution"),
+                    "0 external calls / 0 paid units / compute unmetered", "none",
+                    "Bind the declared roles with current permissions in the receiving project.",
+                    "template revision "+input.prior());
+        } else {
+            var r=recipe(t,p,input.recipe());
+            if (!r.ownerProjectId().equals(p)) throw new IllegalArgumentException("No redistribution of shared recipes");
+            var graph=new Descriptor("workflow.node.v2",input.definitionId(),input.version(),d.planDigest(),
+                    "authorized-copy",List.of("animation","title-font","mark","target"));
+            var animation=new Descriptor("animation",r.recipeId(),r.version(),"sha256:"+r.contentDigest(),"authorized-reference",List.of("target"));
+            var font=new Descriptor("title-font","sfnt-basic-latin",1,"sha256:"+digest("sfnt-basic-latin.v1"),
+                    "user-supplied-replaceable",List.of());
+            contract=new Contract("private-creative-package.v1",input.templateId(),input.prior()+1,"definition-2 / plan-1 / creative.v1",
+                    List.of(graph,animation,font),roles,List.of("proposal-or-evidence","independent-sound:preserve"),
+                    actions,
+                    List.of("inspect","private-use","private-copy-adapt","no-commercial-use","no-redistribution"),
+                    "0 external calls / 0 paid units / compute unmetered","none",
+                    "Original mark and one picture placement required in receiving project. Seconds are rational. Sound optional.",
+                    "template revision "+input.prior());
+        }
+        return new Manifest(contract,"sha256:"+digest(write(contract)));
     }
 
     public PackageFile publish(String t,String p,Publish input) {
@@ -151,7 +147,8 @@ public class WorkflowPackages {
         var rebuilt=build(t,source,new Publish(d.identity(),d.version(),r,file.pin().assetId(),file.pin().version()-1));
         if(!trusted.equals(rebuilt))throw new IllegalArgumentException("Dependency closure changed");
         if (composed(trusted)) {
-            return new Inspection(trusted,true,trusted.contract().roles().stream()
+            List<? extends CreativeProfile.Input> roles = trusted.contract().roles();
+            return new Inspection(trusted,true,roles.stream()
                     .map(role -> role.name()+" · "+role.type()).toList());
         }
         boolean available=recipes.list(t,p).stream().anyMatch(v->v.recipeId().equals(r.recipeId()) && v.version()==r.version()

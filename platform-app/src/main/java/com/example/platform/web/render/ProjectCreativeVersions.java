@@ -39,6 +39,14 @@ public class ProjectCreativeVersions {
         this.access = access;
     }
 
+    static Pin pin(com.fasterxml.jackson.databind.JsonNode value) {
+        if (!value.isObject() || value.size() != 3 || !value.path("assetId").isTextual()
+                || !value.path("version").isInt() || !value.path("contentDigest").isTextual())
+            throw new IllegalArgumentException("Invalid project dependency");
+        return new Pin(UUID.fromString(value.get("assetId").textValue()),
+                value.get("version").intValue(), value.get("contentDigest").textValue());
+    }
+
     private Condition scope(String tenant, String project, Kind kind) {
         var t = CREATIVE_ASSET_VERSION;
         return t.TENANT_ID.eq(tenant).and(t.PROJECT_ID.eq(project)).and(t.KIND.eq(kind.name()));

@@ -1,5 +1,6 @@
 package com.example.platform.workflow.definition.api.dto;
 
+import com.example.platform.workflow.CreativeProfile;
 import com.example.platform.workflow.definition.domain.UserWorkflowDefinition;
 import com.example.platform.workflow.definition.domain.UserWorkflowDefinitionEdge;
 import com.example.platform.workflow.definition.domain.UserWorkflowDefinitionNode;
@@ -42,7 +43,7 @@ public record UserWorkflowDefinitionDto(
         Instant publishedAt,
         String publishedBy,
         Instant archivedAt,
-        String archivedBy) {
+        String archivedBy) implements CreativeProfile.Definition {
 
     public static final ObjectMapper CANONICAL = new ObjectMapper()
             .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
@@ -53,7 +54,7 @@ public record UserWorkflowDefinitionDto(
 
     public record NodeDto(String nodeId, String nodeType, String name, String configSchemaRef,
                           Map<String, Object> configValues, List<ParameterDto> inputDeclarations,
-                          List<ParameterDto> outputDeclarations, String errorPolicy) {
+                          List<ParameterDto> outputDeclarations, String errorPolicy) implements CreativeProfile.Step {
     }
 
     public record EdgeDto(String edgeId, String sourceNodeId, String targetNodeId,
@@ -61,7 +62,7 @@ public record UserWorkflowDefinitionDto(
     }
 
     public record ParameterDto(String parameterId, String name, String type, String schemaRef,
-                               boolean required, String defaultValueRef) {
+                               boolean required, String defaultValueRef) implements CreativeProfile.Input {
     }
 
     public record TriggerDto(String triggerType, String referenceId, String referenceVersion) {

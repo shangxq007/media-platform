@@ -1,5 +1,7 @@
 package com.example.platform.web.render;
 
+import com.example.platform.workflow.CreativeProfile;
+import com.example.platform.workflow.CreativeInputs;
 import com.example.platform.workflow.run.*;
 import com.example.platform.workflow.plan.*;
 import com.example.platform.operation.application.CreativeRecipeDefinition.Binding;
@@ -53,7 +55,7 @@ public class CreativeProcess {
                     || repeat==null || maxCalls!=0 || maxCharge!=0)
                 throw new IllegalArgumentException("Choose exact local inputs, no paid or outbound calls");
             if (sources != null) {
-                if (sources.size()>CreativePorts.PROFILE.maximumNodes() || mark!=null || recipe!=null
+                if (sources.size()>CreativeProfile.PROFILE.maximumNodes() || mark!=null || recipe!=null
                         || origin!=null || repeat!=Repeat.ALL || sources.values().stream().anyMatch(Objects::isNull))
                     throw new IllegalArgumentException("Use the declared local input roles");
                 sources = Map.copyOf(sources);
@@ -155,14 +157,13 @@ public class CreativeProcess {
         var snapshot=catalog.read(t,p,i.definitionId(),i.version());
         if (!snapshot.editableProfile() || !"PUBLISHED".equals(snapshot.definition().status()) || !snapshot.planDigest().equals(i.planDigest()))
             throw new IllegalArgumentException("Choose an exact published creative version");
-        if (i.composed() != snapshot.definition().parameters().stream().anyMatch(x -> CreativePorts.VERSION.equals(x.schemaRef())))
+        if (i.composed() != snapshot.ports().usesTypedPorts())
             throw new IllegalArgumentException("Input profile must match the pinned definition");
         if (i.composed()) return bind(t,p,i,snapshot);
         var m=marks.current(t,p,i.mark());
         var proposal=target(t,p,i,m);
         proposals.checkDraft(t,p,proposal,i.key());
-        var body=(com.fasterxml.jackson.databind.node.ObjectNode)read(write(proposal),JsonNode.class);
-        body.remove("title");
+        var body = CreativeInputs.proposalBody(proposal);
         var data=new TreeMap<String,Object>();
         data.put("mark",Map.of("decision",m.decision(),"pin",i.mark(),"mark",m));
         var target=new TreeMap<String,Object>(Map.of("body",body,"sound","PRESERVE_INDEPENDENT","clipId",i.clipId()));
@@ -177,7 +178,7 @@ public class CreativeProcess {
         var reuse=new TreeMap<String,Object>();
         var impact=new TreeMap<String,String>();
         var origin=i.origin()==null?null:catalog.status(t,p,i.origin());
-        for(var node:snapshot.definition().nodes()){
+        for(var node:snapshot.ports().nodes()){
             var id=node.nodeId();
             boolean evidence=node.nodeType().equals("READ_MARK");
             if(!evidence && !node.nodeType().equals("READ_TARGET")){
@@ -200,14 +201,14 @@ public class CreativeProcess {
             reuse.put(id,Map.of("run",i.origin(),"value",result.value(),"digest",result.digest()));
             impact.put(id,"Reuse exact authorized result from "+i.origin());
         }
-        var bound=digest(write(List.of(i.planDigest(),inputs)));
-        data.put("intent",i); data.put("reuse",reuse);
-        return new Prepared(new Impact(bound,impact,m.decision()==SourceInterest.Decision.INTEREST?proposal:null,m.decision().name()),write(data));
+        var request = CreativeInputs.bind(i.planDigest(), data, i, reuse);
+        return new Prepared(new Impact(request.boundDigest(),impact,
+                m.decision()==SourceInterest.Decision.INTEREST?proposal:null,m.decision().name()),request.payload());
     }
 
     private static Intent effective(Intent input, CreativeWorkflowCatalog.Snapshot snapshot) {
         if (!input.composed() || input.shot()==null || input.title()!=null) return input;
-        var title = snapshot.definition().parameters().stream()
+        var title = snapshot.ports().parameters().stream()
                 .filter(role -> role.type().equals("Text") && !role.required())
                 .map(role -> role.defaultValueRef()).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Enter a proposal title"));
@@ -217,7 +218,7 @@ public class CreativeProcess {
     }
 
     private Prepared bind(String t, String p, Intent i, CreativeWorkflowCatalog.Snapshot snapshot) {
-        var roles = snapshot.definition().parameters();
+        var roles = snapshot.ports().parameters();
         var resolved = effective(i, snapshot);
         var required = new HashSet<String>();
         for (var role : roles) if (role.type().equals("SourceMark")) required.add(role.parameterId());
@@ -238,9 +239,7 @@ public class CreativeProcess {
             var selected = selection(t,p,i);
             preview = target(t,p,resolved,null);
             proposals.checkDraft(t,p,preview,i.key());
-            var body = (com.fasterxml.jackson.databind.node.ObjectNode)read(write(preview), JsonNode.class);
-            body.remove("title");
-            target.put("body",body);
+            target.put("body",CreativeInputs.proposalBody(preview));
             target.put("choice",selected);
             target.put("clipId",i.clipId());
             target.put("sound","PRESERVE_INDEPENDENT");
@@ -259,13 +258,12 @@ public class CreativeProcess {
             });
         }
         var steps = new TreeMap<String,String>();
-        for (var node : snapshot.definition().nodes()) steps.put(node.nodeId(),node.nodeType());
+        for (var node : snapshot.ports().nodes()) steps.put(node.nodeId(),node.nodeType());
         data.put("mark",observations);
         data.put("target",target);
-        var digest = digest(write(List.of(i.planDigest(),RunJson.inputs(write(data)))));
-        data.put("intent",i);
-        data.put("reuse",Map.of());
-        return new Prepared(new Impact(digest,steps,preview,editing ? "REVIEW" : "EVIDENCE"),write(data));
+        var request = CreativeInputs.bind(i.planDigest(), data, i, Map.of());
+        return new Prepared(new Impact(request.boundDigest(),steps,preview,
+                editing ? "REVIEW" : "EVIDENCE"),request.payload());
     }
 
     public Impact impact(String t,String p,Intent i){return prepare(t,p,i).impact();}

@@ -29,7 +29,7 @@ public class WorkflowEvidence {
             if (intent.composed()) {
                 intent.sources().values().forEach(pin -> marks.current(tenant,project,pin));
                 var source = input(run,"target").path("choice").path("sourceMark");
-                if (source.isObject()) marks.current(tenant,project,RunJson.read(source.toString(),ProjectCreativeVersions.Pin.class));
+                if (source.isObject()) marks.current(tenant,project,ProjectCreativeVersions.pin(source));
             } else marks.current(tenant,project,intent.mark());
             packages.check(tenant,project,intent);
             var body = input(run,"target").required("body");
