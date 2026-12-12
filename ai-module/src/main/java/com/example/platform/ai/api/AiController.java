@@ -6,6 +6,8 @@ import com.example.platform.ai.api.dto.GenerateScriptRequestDto;
 import com.example.platform.ai.api.dto.GenerateScriptResponseDto;
 import com.example.platform.ai.app.AiGatewayService;
 import jakarta.validation.Valid;
+import java.util.Map;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -17,10 +19,16 @@ public class AiController {
         this.service = service;
     }
 
+    @ExceptionHandler(AiCapabilityUnavailable.class)
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public Map<String, String> unavailable() {
+        return Map.of("code", AiCapabilityUnavailable.CODE);
+    }
+
     @PostMapping("/chat")
     public ChatResponseDto chat(@Valid @RequestBody ChatRequestDto request) {
         var result = service.chat(request.capability(), request.prompt());
-        return new ChatResponseDto(result.provider(), result.model(), result.content());
+        return new ChatResponseDto(null, null, result.content());
     }
 
     @PostMapping("/generate-script")
@@ -28,7 +36,7 @@ public class AiController {
         var result = service.generateScript(request.prompt(), request.profile());
         return new GenerateScriptResponseDto(
                 result.scriptContent(),
-                result.modelUsed(),
+                null,
                 result.tokensUsed(),
                 result.generatedAt());
     }

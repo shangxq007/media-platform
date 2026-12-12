@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+import com.example.platform.ai.api.video.SpeechToTextPort;
 import com.example.platform.ai.infrastructure.video.NoopSpeechToTextProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,7 +17,8 @@ class AutoCaptionsServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new AutoCaptionsService(new NoopSpeechToTextProvider());
+        service = new AutoCaptionsService(r -> new SpeechToTextPort.SpeechToTextResult("en", 5,
+                List.of(new SpeechToTextPort.SubtitleSegment(0, 0, 5000, "observed", "en", 1, List.of()))));
     }
 
     @Test
@@ -44,7 +47,7 @@ class AutoCaptionsServiceTest {
     }
 
     @Test
-    void noopProviderReturnsStubSegment() {
+    void distinguishesTranscribedEmptyAndUnavailable() {
         var request = new AutoCaptionsService.AutoCaptionsRequest(
                 "tenant-1", "proj-1", "asset-1",
                 "audio.wav", "en", 10000,
@@ -54,6 +57,22 @@ class AutoCaptionsServiceTest {
 
         assertTrue(result.success());
         assertEquals(1, result.segmentCount());
+        assertEquals("observed", result.overlays().getFirst().text());
+
+        var unavailable = new AutoCaptionsService(new NoopSpeechToTextProvider()).generateCaptions(request);
+        assertFalse(unavailable.success());
+        assertTrue(unavailable.overlays().isEmpty());
+        assertEquals("AI_CAPABILITY_UNAVAILABLE", unavailable.error());
+
+        var empty = new AutoCaptionsService(r -> new SpeechToTextPort.SpeechToTextResult("en", 5, List.of()))
+                .generateCaptions(request);
+        assertTrue(empty.success());
+        assertEquals(0, empty.segmentCount());
+        assertTrue(empty.overlays().isEmpty());
+
+        var failed = new AutoCaptionsService(r -> { throw new IllegalStateException(); }).generateCaptions(request);
+        assertFalse(failed.success());
+        assertEquals("TRANSCRIPTION_FAILED", failed.error());
     }
 
     @Test

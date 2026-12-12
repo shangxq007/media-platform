@@ -1,5 +1,6 @@
 package com.example.platform.render.app.autocaptions;
 
+import com.example.platform.ai.api.AiCapabilityUnavailable;
 import com.example.platform.ai.api.video.SpeechToTextPort;
 import com.example.platform.render.domain.interchange.TimelineTextOverlay;
 import java.util.ArrayList;
@@ -32,11 +33,11 @@ public class AutoCaptionsService {
         SpeechToTextPort.SpeechToTextResult sttResult;
         try {
             sttResult = speechToText.transcribe(transcribeRequest);
-        } catch (Exception e) {
-            log.error("Auto Captions: transcription failed for project={}: {}",
-                    request.projectId(), e.getMessage());
-            return new AutoCaptionsResult(
-                    request.projectId(), List.of(), 0, e.getMessage());
+        } catch (AiCapabilityUnavailable unavailable) {
+            return new AutoCaptionsResult(request.projectId(), List.of(), 0, AiCapabilityUnavailable.CODE);
+        } catch (RuntimeException failure) {
+            log.warn("Transcription failed ({})", failure.getClass().getSimpleName());
+            return new AutoCaptionsResult(request.projectId(), List.of(), 0, "TRANSCRIPTION_FAILED");
         }
 
         com.example.platform.fonttext.typography.FontFamilyName fontFamily =

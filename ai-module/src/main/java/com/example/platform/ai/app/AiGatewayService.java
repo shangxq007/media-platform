@@ -1,5 +1,6 @@
 package com.example.platform.ai.app;
 
+import com.example.platform.ai.api.AiCapabilityUnavailable;
 import com.example.platform.ai.api.AiGatewayPort;
 import com.example.platform.usage.api.CanonicalActorRef;
 import com.example.platform.usage.api.ObservedRuntimeUsage;
@@ -23,8 +24,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 
 @Service
@@ -123,29 +122,17 @@ public class AiGatewayService implements AiGatewayPort {
 
     private ChatResult invokeRouted(String capability, String prompt) {
         RoutePlan plan = router.routePlan(capability);
-        List<String> attempted = new ArrayList<>();
-        RuntimeException lastFailure = null;
-
         for (RouteTarget target : plan.targets()) {
+            // Old configuration profiles can still name the former simulation bean.
+            if ("stubChatProvider".equals(target.providerId())) continue;
             ChatProvider provider = providers.get(target.providerId());
-            if (provider == null) {
-                lastFailure = new IllegalStateException("No ChatProvider bean: " + target.providerId());
-                attempted.add(target.providerId() + "(missing)");
-                continue;
-            }
-            attempted.add(target.providerId());
-            log.info("AiGatewayService: capability={} provider={} model={}",
-                    capability, target.providerId(), target.model());
+            if (provider == null) continue;
             try {
                 return provider.chat(new ChatRequest(capability, prompt, target.model()));
             } catch (RuntimeException ex) {
-                lastFailure = ex;
-                log.warn("AiGatewayService: provider {} failed for capability={}: {}",
-                        target.providerId(), capability, ex.getMessage());
+                log.warn("AI route failed for capability={} ({})", capability, ex.getClass().getSimpleName());
             }
         }
-        throw new IllegalStateException(
-                "All providers failed for capability=" + capability + " attempted=" + attempted,
-                lastFailure);
+        throw new AiCapabilityUnavailable();
     }
 }
