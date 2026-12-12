@@ -834,8 +834,8 @@ function lineNumber(text, index) {
   return text.slice(0, index).split('\n').length
 }
 
-// Exempt only the generic client-method heuristic, and only when the member
-// resolves to a TS standard-library collection method. Unknown, shadowed, or
+// Exempt only the generic client-method heuristic when the member resolves
+// to a TS standard-library collection or URLSearchParams method. Unknown, shadowed, or
 // transport-shaped objects still report. Explicit transport rules are unchanged.
 function standardCollectionCalls(files) {
   let program
@@ -870,6 +870,34 @@ function standardCollectionCalls(files) {
   }
 }
 
+// A mismatch check refuses a malformed response. Only recognize a direct
+// comparison with the same response's explicit head in a failing branch.
+function rejectedHistoryMismatch(path, text, position) {
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true)
+  function visit(node) {
+    if (position < node.getStart(source) || position >= node.end) return false
+    if (!ts.isElementAccessExpression(node)) return ts.forEachChild(node, child => visit(child) || undefined)
+    const history = node.expression
+    if (!ts.isPropertyAccessExpression(history) || history.name.getStart(source) !== position
+      || history.name.text !== 'history' || !ts.isIdentifier(history.expression)) return false
+    const field = node.parent
+    if (!ts.isPropertyAccessExpression(field) || field.name.text !== 'id') return false
+    let check = field.parent
+    if (!ts.isBinaryExpression(check) || check.operatorToken.kind !== ts.SyntaxKind.ExclamationEqualsEqualsToken
+      || check.left !== field || !ts.isPropertyAccessExpression(check.right)
+      || check.right.name.text !== 'headRevisionId' || !ts.isIdentifier(check.right.expression)
+      || check.right.expression.text !== history.expression.text) return false
+    while (ts.isBinaryExpression(check.parent) && check.parent.operatorToken.kind === ts.SyntaxKind.BarBarToken)
+      check = check.parent
+    const branch = check.parent
+    if (!ts.isIfStatement(branch) || branch.expression !== check || !ts.isBlock(branch.thenStatement)) return false
+    const first = branch.thenStatement.statements[0]
+    return first && ts.isReturnStatement(first) && first.expression && ts.isCallExpression(first.expression)
+      && ts.isIdentifier(first.expression.expression) && first.expression.expression.text === 'responseValidationFailure'
+  }
+  return Boolean(visit(source))
+}
+
 export function scanFrontendArchitecture(sourceRoot = defaultSourceRoot) {
   const absoluteRoot = resolve(sourceRoot)
   const files = collectSourceFiles(absoluteRoot)
@@ -896,6 +924,8 @@ export function scanFrontendArchitecture(sourceRoot = defaultSourceRoot) {
         const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`
         const matcher = new RegExp(pattern.source, flags)
         for (const match of text.matchAll(matcher)) {
+          if (rule.name === 'CLIENT_LATEST_HEAD_INFERENCE_COUNT' && match[0].startsWith('history[')
+            && rejectedHistoryMismatch(path, text, match.index)) continue
           if (pattern === GENERIC_CLIENT_CALL) {
             const memberEnd = match.index + match[0].slice(0, -1).trimEnd().length
             if (collectionCalls(file).has(memberEnd)) continue

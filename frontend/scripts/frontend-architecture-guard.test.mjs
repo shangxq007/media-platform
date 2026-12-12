@@ -935,3 +935,23 @@ test('Slice1C allows navigation identity, ordinary auth storage, comments and Se
     assert.equal(result.boundedCounts.FRONTEND_ROUTE_SELECTION_LIFETIME_VIOLATION_COUNT, 0)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+test('HEAD mismatch rejection is not inferred authority and cannot exempt a second read', () => {
+  const root = mkdtempSync(join(tmpdir(), 'explicit-head-guard-'))
+  try {
+    const file = join(root, 'api/app/branch.ts')
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, `
+      function check(data, peer) {
+        if (data.other || data.history[0]?.id !== data.headRevisionId) { return responseValidationFailure('head') }
+        if (data.history[0]?.id !== peer.headRevisionId) { return responseValidationFailure('head') }
+        if (data.history[0]?.id !== data.headRevisionId) { return true }
+        return data.history[0]?.id
+      }
+    `)
+    const result = scanFrontendArchitecture(root)
+    assert.deepEqual(result.violations.CLIENT_LATEST_HEAD_INFERENCE_COUNT.map(hit => hit.line), [4, 5, 6])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
