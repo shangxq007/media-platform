@@ -299,6 +299,38 @@ public class ShotGenerationAttemptRecord extends UpdatableRecordImpl<ShotGenerat
         return (Instant) get(18);
     }
 
+    /**
+     * Setter for
+     * <code>workflow.shot_generation_attempt.contact_owner_digest</code>.
+     */
+    public void setContactOwnerDigest(String value) {
+        set(19, value);
+    }
+
+    /**
+     * Getter for
+     * <code>workflow.shot_generation_attempt.contact_owner_digest</code>.
+     */
+    public String getContactOwnerDigest() {
+        return (String) get(19);
+    }
+
+    /**
+     * Setter for
+     * <code>workflow.shot_generation_attempt.non_start_reason</code>.
+     */
+    public void setNonStartReason(String value) {
+        set(20, value);
+    }
+
+    /**
+     * Getter for
+     * <code>workflow.shot_generation_attempt.non_start_reason</code>.
+     */
+    public String getNonStartReason() {
+        return (String) get(20);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -322,7 +354,7 @@ public class ShotGenerationAttemptRecord extends UpdatableRecordImpl<ShotGenerat
     /**
      * Create a detached, initialised ShotGenerationAttemptRecord
      */
-    public ShotGenerationAttemptRecord(String tenantId, String projectId, UUID resultId, String runId, String requestDigest, String profileDigest, String dispatchDomainDigest, UUID providerJobId, String modality, String state, Boolean cancellationRequested, Instant contactReservedAt, Long maximumOutputBytes, String deliveryDigest, Long deliveryBytes, String deliveryArtifactId, String deliveryStreamId, Instant createdAt, Instant updatedAt) {
+    public ShotGenerationAttemptRecord(String tenantId, String projectId, UUID resultId, String runId, String requestDigest, String profileDigest, String dispatchDomainDigest, UUID providerJobId, String modality, String state, Boolean cancellationRequested, Instant contactReservedAt, Long maximumOutputBytes, String deliveryDigest, Long deliveryBytes, String deliveryArtifactId, String deliveryStreamId, Instant createdAt, Instant updatedAt, String contactOwnerDigest, String nonStartReason) {
         super(ShotGenerationAttempt.SHOT_GENERATION_ATTEMPT);
 
         setTenantId(tenantId);
@@ -344,6 +376,8 @@ public class ShotGenerationAttemptRecord extends UpdatableRecordImpl<ShotGenerat
         setDeliveryStreamId(deliveryStreamId);
         setCreatedAt(createdAt);
         setUpdatedAt(updatedAt);
+        setContactOwnerDigest(contactOwnerDigest);
+        setNonStartReason(nonStartReason);
         resetTouchedOnNotNull();
     }
 }

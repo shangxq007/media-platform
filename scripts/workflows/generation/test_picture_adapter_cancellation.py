@@ -149,6 +149,99 @@ class CancellationOutcomeTest(unittest.TestCase):
                     b"Authorization: Bearer fixture\n",self.grant_path,self.root,cancelled,
                     lambda detail:self.heartbeats.append(detail))
 
+    def exercise_refusal(self, fault):
+        events = []
+        commitment = None
+        def call(api, headers, method, route, directory, **options):
+            nonlocal commitment
+            if method == "GET":
+                return json.dumps({"state":"CONTACTING", "cancellationRequested":False}).encode()
+            if route.endswith("/preview"):
+                if "contact" in events:
+                    if fault == "late":
+                        self.grant_path.write_text(json.dumps(dict(self.grant, enabled=False)))
+                    if fault == "fault":
+                        raise RuntimeError("unexpected crash")
+                return json.dumps(dict(eligible=True, requestDigest=self.request_digest,
+                                       profileDigest=self.profile_digest, effective=self.intent)).encode()
+            action = route.split("/worker/")[-1]
+            events.append(action)
+            bound = dict(resultId=self.result, requestDigest=self.request_digest, profileDigest=self.profile_digest,
+                         dispatchDomainDigest=self.domain, providerJobId=self.job, cancellationWon=False)
+            if action == "dispatch":
+                retry = events.count("dispatch") > 1
+                return json.dumps(dict(bound, state="OUTCOME_UNKNOWN" if retry else "DISPATCHING",
+                    submitAllowed=not retry, providerContactMayHaveStarted=retry)).encode()
+            if action == "contact":
+                commitment = headers.split(b"X-Contact-Owner-Digest: ")[1].strip()
+                if fault == "expired" and events.count(action)==1:
+                    self.grant_path.write_text(json.dumps(dict(self.grant, expiresAt="2000-01-01T00:00:00Z")))
+                    return b'{"state":"RESOURCE_BUSY"}'
+                return json.dumps(dict(bound, state="CONTACTING", submitAllowed=True,
+                                       providerContactMayHaveStarted=True)).encode()
+            self.assertEqual("non-start", action)
+            proof = headers.split(b"X-Contact-Proof: ")[1].strip()
+            self.assertEqual(hashlib.sha256(proof).hexdigest().encode(), commitment)
+            self.assertNotIn(proof.decode(), json.dumps(options))
+            self.assertEqual({"expired":"AUTHORIZATION","late":"AUTHORIZATION","budget":"BUDGET",
+                              "seed":"INPUT","cancel":"CANCELLED"}[fault], options["body"]["reason"])
+            if fault == "budget" and events.count(action)==1:
+                raise ConnectionResetError("lost settlement")
+            return json.dumps({"state":"CANCELLED" if fault=="cancel" else "FAILED"}).encode()
+
+        if fault == "budget":
+            self.grant["hostAttemptLimits"] = {"VIDEO":0}
+            self.grant_path.write_text(json.dumps(self.grant))
+        if fault == "seed":
+            self.generation["admission"]["seed"] = -1
+        def run():
+            picture_adapter.materialize(self.generation,self.tenant,self.project,"http://127.0.0.1:18080",
+                    b"Authorization: Bearer fixture\n",self.grant_path,self.root,
+                    lambda: fault == "cancel" and "contact" in events)
+        with patch.object(picture_adapter,"project_call",side_effect=call), \
+                patch.object(local_generation,"Loopback") as provider, patch.object(picture_adapter.time,"sleep"):
+            if fault == "budget":
+                with self.assertRaises(ConnectionResetError):
+                    run()
+            if fault == "transport":
+                provider.return_value.json.side_effect = PermissionError("after send")
+                with self.assertRaisesRegex(PermissionError, "after send"):
+                    run()
+                provider.return_value.json.assert_called_once()
+            else:
+                with self.assertRaises({"fault":RuntimeError,"cancel":InterruptedError}.get(fault,PermissionError)):
+                    run()
+                provider.return_value.json.assert_not_called()
+        self.assertEqual(0 if fault in {"transport","fault"} else 2 if fault=="budget" else 1,
+                         events.count("non-start"))
+        with local_generation.ledger(self.ledger) as db:
+            rows = db.execute("select state from attempt").fetchall()
+            if fault in {"seed","expired","budget"}:
+                self.assertEqual([],rows)
+            else:
+                self.assertEqual([({"cancel":"PROVIDER_CANCELLED","late":"REFUSED_BEFORE_SEND"}.get(fault,"UNCERTAIN"),)], rows)
+
+    def test_receipt_replays_after_lost_settlement(self):
+        self.exercise_refusal("budget")
+
+    def test_expired_after_resource_wait(self):
+        self.exercise_refusal("expired")
+
+    def test_input_refused_after_reservation(self):
+        self.exercise_refusal("seed")
+
+    def test_grant_changed_during_final_preview_does_not_refund(self):
+        self.exercise_refusal("late")
+
+    def test_cancel_at_final_check_proves_non_start(self):
+        self.exercise_refusal("cancel")
+
+    def test_transport_permission_error_is_not_refusal(self):
+        self.exercise_refusal("transport")
+
+    def test_generic_crash_cannot_certify_non_start(self):
+        self.exercise_refusal("fault")
+
     def test_queued_cancellation_deletes_only_the_reserved_provider_job(self):
         self.run_case("pending")
         self.assertEqual([self.job],ControlledProvider.deletes)

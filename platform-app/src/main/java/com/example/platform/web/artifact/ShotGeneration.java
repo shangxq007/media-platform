@@ -116,6 +116,9 @@ public class ShotGeneration {
     @io.swagger.v3.oas.annotations.media.Schema(hidden=true)
     public record WorkerClaim(String requestDigest,String profileDigest,String dispatchDomainDigest,String modality) {}
     @io.swagger.v3.oas.annotations.media.Schema(hidden=true)
+    public record WorkerRefusal(String requestDigest, String profileDigest, String dispatchDomainDigest,
+                                UUID providerJobId, ShotGenerationExecutionRegistry.Refusal reason) {}
+    @io.swagger.v3.oas.annotations.media.Schema(hidden=true)
     public record WorkerOutcome(String profileDigest,String dispatchDomainDigest,UUID providerJobId,String state) {}
     @io.swagger.v3.oas.annotations.media.Schema(hidden=true)
     public record WorkerPublish(String profileDigest,String dispatchDomainDigest,String deliveryDigest,
@@ -264,7 +267,8 @@ public class ShotGeneration {
     @PostMapping("/results/{resultId}/worker/contact")
     @io.swagger.v3.oas.annotations.Operation(hidden=true)
     public WorkerDispatch contact(@PathVariable String tenant,@PathVariable String project,@PathVariable UUID resultId,
-            @RequestHeader("X-Generation-Worker-Key") String key,@RequestBody WorkerClaim claim) {
+            @RequestHeader("X-Generation-Worker-Key") String key,
+            @RequestHeader("X-Contact-Owner-Digest") String ownerDigest, @RequestBody WorkerClaim claim) {
         access.requireWrite(tenant,project);requireWorkerKey(key);
         var row=executions.forWorker(tenant,project,resultId)
                 .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Generation result not found"));
@@ -274,9 +278,22 @@ public class ShotGeneration {
         if (!row.cancellationRequested() && row.state().equals("DISPATCHING"))
             revalidate(tenant,project,row);
         var reserved=executions.reserveProviderContact(tenant,project,resultId,claim.requestDigest(),
-                claim.profileDigest(),claim.dispatchDomainDigest());
+                claim.profileDigest(),claim.dispatchDomainDigest(),ownerDigest);
         return new WorkerDispatch(resultId.toString(),claim.requestDigest(),claim.profileDigest(),claim.dispatchDomainDigest(),
                 reserved.providerJobId().toString(),reserved.state(),reserved.submitAllowed(),reserved.cancellationWon(),reserved.providerContactMayHaveStarted());
+    }
+
+    @PostMapping("/results/{resultId}/worker/non-start")
+    @io.swagger.v3.oas.annotations.Operation(hidden=true)
+    public WorkerDispatch nonStart(@PathVariable String tenant, @PathVariable String project,
+            @PathVariable UUID resultId, @RequestHeader("X-Generation-Worker-Key") String key,
+            @RequestHeader("X-Contact-Proof") String proof, @RequestBody WorkerRefusal refusal) {
+        access.requireWrite(tenant,project);
+        requireWorkerKey(key);
+        // Revocation blocks new work but cannot erase proof of an already refused request.
+        var row = executions.refuseContact(tenant, project, resultId, refusal.requestDigest(),
+                refusal.profileDigest(), refusal.dispatchDomainDigest(), refusal.providerJobId(), proof, refusal.reason());
+        return workerDispatch(row, false, row.cancellationRequested());
     }
 
     @PostMapping("/results/{resultId}/worker/cancel")

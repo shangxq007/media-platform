@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -40,6 +41,32 @@ class Loopback:
                                      headers={"Content-Type":"application/json"})
         with self.http.open(req, timeout=15) as response:
             return json.loads(response.read(8 * 1024 * 1024 + 1))
+
+
+class PreSendRefusal(PermissionError):
+    """Raised only from a bounded validation step before the transport boundary."""
+
+    def __init__(self, reason, message):
+        super().__init__(message)
+        self.reason = reason
+
+
+@contextmanager
+def validate_before_send():
+    # Never wrap provider I/O or ledger recovery in this boundary. Their errors
+    # (including ValueError, HTTPError and timeouts) cannot establish non-start.
+    try:
+        yield
+    except PreSendRefusal:
+        raise
+    except (PermissionError, FileNotFoundError, json.JSONDecodeError) as error:
+        raise PreSendRefusal("AUTHORIZATION", "Final authorization unavailable") from error
+    except subprocess.CalledProcessError as error:
+        if error.cmd[0] != "ffprobe":
+            raise
+        raise PreSendRefusal("INPUT", "Invalid reference raster") from error
+    except (ValueError, KeyError, TypeError) as error:
+        raise PreSendRefusal("INPUT", "Final generation input rejected") from error
 
 
 class ProviderCancelledBeforeContact(InterruptedError):
@@ -164,15 +191,42 @@ def verify_execution_profile(grant, modality, expected_digest, expected_domain):
 
 @contextmanager
 def ledger(path):
+    # Refusal receipts are private to this installation.
+    try:
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    except FileExistsError:
+        pass
     db = sqlite3.connect(path, timeout=20)
     try:
         db.execute("PRAGMA synchronous=FULL")
         db.execute("""CREATE TABLE IF NOT EXISTS attempt (
             project TEXT NOT NULL, result TEXT NOT NULL, mode TEXT NOT NULL, fingerprint TEXT NOT NULL,
             provider_job TEXT NOT NULL, request BLOB NOT NULL, state TEXT NOT NULL, PRIMARY KEY(project,result))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS refusal (
+            project TEXT NOT NULL, result TEXT NOT NULL, provider_job TEXT NOT NULL, proof TEXT NOT NULL,
+            reason TEXT NOT NULL, PRIMARY KEY(project,result,provider_job))""")
         yield db
     finally:
         db.close()
+
+
+def record_refusal(store, project, result, job, proof, reason):
+    """A refusal is evidence, not a host attempt. Do not refund an already charged row."""
+    with ledger(store) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("INSERT INTO refusal VALUES (?,?,?,?,?)", (project, result, job, proof, reason))
+        db.execute("""UPDATE attempt SET state='REFUSED_BEFORE_SEND'
+                       WHERE project=? AND result=? AND provider_job=? AND state='UNCERTAIN'""",
+                   (project, result, job))
+        db.commit()
+
+
+def recorded_refusal(store, project, result, job):
+    if not store.is_file():
+        return None
+    with ledger(store) as db:
+        return db.execute("SELECT proof,reason FROM refusal WHERE project=? AND result=? AND provider_job=?",
+                          (project, result, job)).fetchone()
 
 
 def verify_raster(path, size):
@@ -207,10 +261,10 @@ def mark_outcome_if_present(path, project, result, provider_job, state):
 
 def submit(intent, result, seed, config, store, dispatch_permit, provider_job=None,
            expected_request_digest=None, expected_profile_digest=None, expected_domain_digest=None,
-           before_provider_contact=None):
+           before_provider_contact=None, reserved_grant=None):
     result = str(uuid.UUID(result))
     if not isinstance(seed,int) or not 0<=seed<2**63:
-        raise ValueError("Invalid seed")
+        raise PreSendRefusal("INPUT", "Invalid seed")
     if (not isinstance(dispatch_permit,dict) or dispatch_permit.get("submitAllowed") is not True
             or dispatch_permit.get("cancellationWon") is not False
             or dispatch_permit.get("state")!="CONTACTING"
@@ -220,24 +274,28 @@ def submit(intent, result, seed, config, store, dispatch_permit, provider_job=No
             or dispatch_permit.get("dispatchDomainDigest")!=expected_domain_digest
             or dispatch_permit.get("providerJobId")!=provider_job):
         raise PermissionError("Provider submission requires the matching one-time platform dispatch reservation")
-    grant = json.loads(config.read_bytes())
-    profile = verify(intent,grant)
-    if expected_profile_digest is None or expected_domain_digest is None or provider_job is None:
-        raise PermissionError("Provider submission requires the exact reviewed execution identity")
-    verify_execution_profile(grant,intent["modality"],expected_profile_digest,expected_domain_digest)
-    ref = None
-    if intent["referenceDigest"]:
-        ref = intent["referenceDigest"]+grant.get("referenceSuffix", ".png")
-        if grant.get("referenceSuffix", ".png") not in {".png", ".jpg"}:
-            raise ValueError("Unsupported reference format")
-        image = Path(grant["inputDirectory"])/ref
-        with image.open("rb") as f:
-            if hashlib.file_digest(f,"sha256").hexdigest()!=intent["referenceDigest"]:
-                raise ValueError("Reference digest mismatch")
-        verify_raster(image,(intent["width"],intent["height"]))
-    fingerprint = sha(encode([intent,profile,seed]))
-    job = str(uuid.UUID(provider_job)) if provider_job else str(uuid.uuid4())
-    workflow = graph(intent,profile,seed,ref,"candidate-"+result)
+    with validate_before_send():
+        grant = json.loads(config.read_bytes())
+        if reserved_grant is not None and grant != reserved_grant:
+            raise PermissionError("Grant changed while waiting for contact")
+        profile = verify(intent,grant)
+        if expected_profile_digest is None or expected_domain_digest is None or provider_job is None:
+            raise PermissionError("Provider submission requires the exact reviewed execution identity")
+        verify_execution_profile(grant,intent["modality"],expected_profile_digest,expected_domain_digest)
+        ref = None
+        if intent["referenceDigest"]:
+            ref = intent["referenceDigest"]+grant.get("referenceSuffix", ".png")
+            if grant.get("referenceSuffix", ".png") not in {".png", ".jpg"}:
+                raise ValueError("Unsupported reference format")
+            image = Path(grant["inputDirectory"])/ref
+            with image.open("rb") as f:
+                if hashlib.file_digest(f,"sha256").hexdigest()!=intent["referenceDigest"]:
+                    raise ValueError("Reference digest mismatch")
+            verify_raster(image,(intent["width"],intent["height"]))
+        fingerprint = sha(encode([intent,profile,seed]))
+        job = str(uuid.UUID(provider_job)) if provider_job else str(uuid.uuid4())
+        workflow = graph(intent,profile,seed,ref,"candidate-"+result)
+        transport = Loopback(grant["port"])
     with ledger(store) as db:
         db.execute("BEGIN IMMEDIATE")
         prior = db.execute("SELECT fingerprint,provider_job,state FROM attempt WHERE project=? AND result=?",
@@ -252,10 +310,11 @@ def submit(intent, result, seed, config, store, dispatch_permit, provider_job=No
                            (intent["project"],intent["modality"])).fetchone()
         total, = db.execute("SELECT COUNT(*) FROM attempt WHERE mode=?", (intent["modality"],)).fetchone()
         ceiling = grant.get("hostAttemptLimits",{}).get(intent["modality"],profile["attemptLimit"])
-        if used>=profile["attemptLimit"] or total>=ceiling:
-            raise PermissionError("Attempt budget exhausted")
-        if json.loads(config.read_bytes()) != grant:
-            raise PermissionError("Grant changed before dispatch")
+        if type(ceiling) is not int or used>=profile["attemptLimit"] or total>=ceiling:
+            raise PreSendRefusal("BUDGET", "Attempt budget exhausted")
+        with validate_before_send():
+            if json.loads(config.read_bytes()) != grant or not grant_is_current(grant):
+                raise PermissionError("Grant changed before dispatch")
         db.execute("INSERT INTO attempt VALUES(?,?,?,?,?,?,?)",
                    (intent["project"],result,intent["modality"],fingerprint,job,encode(workflow),"UNCERTAIN"))
         db.commit()
@@ -265,7 +324,16 @@ def submit(intent, result, seed, config, store, dispatch_permit, provider_job=No
                        (intent["project"],result,job))
             db.commit()
             raise ProviderCancelledBeforeContact("Generation was cancelled before provider contact")
-        response = Loopback(grant["port"]).json("/prompt",{"prompt":workflow,"prompt_id":job,"client_id":result})
+        with validate_before_send():
+            # The callback may block during the last project preview. Pin local
+            # transport, host limits, expiry and immutable inputs again after it.
+            if ref:
+                with image.open("rb") as stream:
+                    if hashlib.file_digest(stream, "sha256").hexdigest() != intent["referenceDigest"]:
+                        raise ValueError("Reference changed during authorization")
+            if json.loads(config.read_bytes()) != grant or not grant_is_current(grant):
+                raise PermissionError("Grant changed at send boundary")
+        response = transport.json("/prompt",{"prompt":workflow,"prompt_id":job,"client_id":result})
         acknowledged = str(uuid.UUID(response["prompt_id"]))
         if acknowledged != job:
             raise ValueError("Provider changed the reserved job identity; no second request was sent")

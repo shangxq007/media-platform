@@ -1,5 +1,9 @@
 package com.example.platform.web.artifact;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -137,17 +141,22 @@ public class ShotGenerationExecutionRegistry {
                                  String domainDigest, UUID providerJobId) {
         var row = requiredRow(tenant, project, resultId);
         bindWorker(row, profileDigest, domainDigest, providerJobId);
-        if (row.state().equals("CONTACTING") || row.state().equals("OUTCOME_UNKNOWN"))
-            jdbc.update("""
-                    update workflow.shot_generation_attempt set state='ACCEPTED',updated_at=now()
-                     where tenant_id=? and project_id=? and result_id=? and state in ('CONTACTING','OUTCOME_UNKNOWN')
-                    """, tenant, project, resultId);
+        // Positive provider evidence invalidates pre-send proof even if cancellation won.
+        jdbc.update("""
+                update workflow.shot_generation_attempt
+                   set state=case when cancellation_requested then state else 'ACCEPTED' end,
+                       contact_owner_digest=null,updated_at=now()
+                 where tenant_id=? and project_id=? and result_id=?
+                   and state in ('CONTACTING','OUTCOME_UNKNOWN','CANCEL_REQUESTED')
+                """, tenant, project, resultId);
         return workerStatus(requiredRow(tenant, project, resultId));
     }
 
     @Transactional
     public Dispatch reserveProviderContact(String tenant, String project, UUID resultId,
-                                           String requestDigest, String profileDigest, String domainDigest) {
+                                           String requestDigest, String profileDigest, String domainDigest,
+                                           String ownerDigest) {
+        requireDigest(ownerDigest, "contact owner");
         var row = find(tenant, project, resultId, true)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Generation result not found"));
         bind(row, requestDigest, profileDigest, domainDigest);
@@ -168,12 +177,56 @@ public class ShotGenerationExecutionRegistry {
                     || !lease.get().resultId().equals(resultId))
                 return new Dispatch(row.providerJobId(), "RESOURCE_BUSY", false, false, row.providerContactMayHaveStarted());
             jdbc.update("""
-                    update workflow.shot_generation_attempt set state='CONTACTING',contact_reserved_at=coalesce(contact_reserved_at,now()),updated_at=now()
+                    update workflow.shot_generation_attempt set state='CONTACTING',
+                           contact_reserved_at=now(),contact_owner_digest=?,updated_at=now()
                      where tenant_id=? and project_id=? and result_id=? and state='DISPATCHING'
-                    """, tenant, project, resultId);
+                    """, ownerDigest, tenant, project, resultId);
             return new Dispatch(row.providerJobId(), "CONTACTING", true, false, true);
         }
         return new Dispatch(row.providerJobId(), row.state(), false, false, row.providerContactMayHaveStarted());
+    }
+
+    public enum Refusal { BUDGET, AUTHORIZATION, INPUT, CANCELLED }
+
+    private static String ownerDigest(String proof) {
+        requireDigest(proof, "reservation proof");
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(proof.getBytes(StandardCharsets.US_ASCII)));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    /** The preimage lives only at the contact winner. A polling Worker may have
+     * reported UNKNOWN first. That is not evidence of provider acceptance. */
+    @Transactional
+    public WorkerStatus refuseContact(String tenant, String project, UUID resultId, String requestDigest,
+            String profileDigest, String domainDigest, UUID providerJobId, String proof, Refusal reason) {
+        var row = requiredRow(tenant, project, resultId);
+        bind(row, requestDigest, profileDigest, domainDigest);
+        bindWorker(row, profileDigest, domainDigest, providerJobId);
+        if (reason == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Missing refusal reason");
+        String owner = ownerDigest(proof);
+        var previous = jdbc.query("""
+                select coalesce(non_start_reason, '') from workflow.shot_generation_attempt
+                 where tenant_id=? and project_id=? and result_id=? and contact_owner_digest=?
+                """, (rs, i) -> rs.getString(1), tenant, project, resultId, owner)
+                .stream().findFirst().orElseThrow(() ->
+                        new ResponseStatusException(HttpStatus.CONFLICT, "No matching contact reservation"));
+        if (previous.equals(reason.name())) return workerStatus(row);
+        boolean cancelled = row.cancellationRequested() || reason == Refusal.CANCELLED;
+        int settled = jdbc.update("""
+                update workflow.shot_generation_attempt
+                   set state=?, cancellation_requested=?, non_start_reason=?, updated_at=now()
+                 where tenant_id=? and project_id=? and result_id=? and contact_owner_digest=?
+                   and state in ('CONTACTING','CANCEL_REQUESTED','OUTCOME_UNKNOWN') and non_start_reason is null
+                """, cancelled ? "CANCELLED" : "FAILED", cancelled, reason.name(), tenant, project, resultId, owner);
+        if (settled != 1 || releaseDomain(row) != 1)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Contact reservation no longer active");
+        // Project admission charges and local host attempts have independent lifetimes.
+        return workerStatus(requiredRow(tenant, project, resultId));
     }
 
     @Transactional
@@ -314,8 +367,8 @@ public class ShotGenerationExecutionRegistry {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Worker does not match the admitted execution identity");
     }
 
-    private void releaseDomain(Row row) {
-        jdbc.update("""
+    private int releaseDomain(Row row) {
+        return jdbc.update("""
                 delete from workflow.shot_generation_domain_lease
                  where dispatch_domain_digest=? and tenant_id=? and project_id=? and result_id=?
         """, row.dispatchDomainDigest(), row.tenantId(), row.projectId(), row.resultId());
@@ -330,7 +383,7 @@ public class ShotGenerationExecutionRegistry {
     private Optional<Row> find(String tenant, String project, UUID resultId, boolean lock) {
         String sql = """
                 select tenant_id,project_id,result_id,run_id,request_digest,profile_digest,dispatch_domain_digest,provider_job_id,
-                       modality,state,cancellation_requested,contact_reserved_at is not null,maximum_output_bytes,
+                       modality,state,cancellation_requested,contact_reserved_at is not null and non_start_reason is null,maximum_output_bytes,
                        delivery_digest,delivery_bytes,delivery_artifact_id,delivery_stream_id
                   from workflow.shot_generation_attempt where tenant_id=? and project_id=? and result_id=?
                 """ + (lock ? " for update" : "");

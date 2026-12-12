@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -12,7 +13,8 @@ import time
 from urllib.parse import quote
 
 from .local_generation import (Loopback,ProviderCancelledBeforeContact,grant_is_current,mark_outcome,
-                               mark_outcome_if_present,submit,verify_execution_profile,verify_raster)
+                               mark_outcome_if_present,submit,verify_execution_profile,verify_raster,
+                               PreSendRefusal,record_refusal,recorded_refusal,validate_before_send)
 
 
 def project_call(api, header, method, route, work, **options):
@@ -82,9 +84,9 @@ def materialize(generation, tenant, project, api, header, config, directory, can
     worker_header=_worker_headers(header,grant)
     result_route="/shot-generation/results/"+quote(result_id,safe="")
 
-    def worker_call(route,body=None):
+    def worker_call(route,body=None,extra_header=b""):
         options={"body":body} if body is not None else {}
-        return json.loads(project_call(api,worker_header,"POST",result_route+"/worker/"+route,directory,**options))
+        return json.loads(project_call(api,worker_header+extra_header,"POST",result_route+"/worker/"+route,directory,**options))
 
     def public_status():
         return json.loads(project_call(api,header,"GET",result_route,directory))
@@ -113,6 +115,26 @@ def materialize(generation, tenant, project, api, header, config, directory, can
     if decision.get("state")=="PUBLISHED":
         return None,None,published_delivery()
     job=str(decision["providerJobId"])
+
+    def settle_refusal(proof, reason):
+        # Keep possession material out of command arguments, public status and heartbeats.
+        body={"requestDigest":request_digest,"profileDigest":profile_digest,
+              "dispatchDomainDigest":domain_digest,"providerJobId":job,"reason":reason}
+        response=worker_call("non-start",body,b"X-Contact-Proof: "+proof.encode("ascii")+b"\n")
+        if response["state"]=="CANCELLED":
+            raise InterruptedError("Generation cancelled before provider contact")
+        if response["state"]!="FAILED":
+            raise RuntimeError("Provider refusal has no matching disposition")
+        beat("REFUSED_BEFORE_SEND")
+        raise PermissionError("Generation refused before provider contact: "+reason)
+
+    store=Path(grant["ledger"])
+    if decision.get("providerContactMayHaveStarted") or decision["state"] in {"FAILED","CANCELLED"}:
+        receipt=recorded_refusal(store,project,result_id,job)
+        if receipt:
+            settle_refusal(*receipt)
+    if decision["state"]=="FAILED":
+        raise PermissionError("Generation already failed")
     cancel_at_start=bool(decision.get("cancellationWon"))
     if decision.get("state") == "CANCELLED":
         raise InterruptedError("Generation cancellation already settled")
@@ -151,7 +173,12 @@ def materialize(generation, tenant, project, api, header, config, directory, can
                 or request_digest not in current.get("platformRequestDigests",[])
                 or current_profile["dispatchDomainDigest"]!=domain_digest):
             raise PermissionError("Local generation authorization changed")
-        decision=json.loads(project_call(api,header,"POST","/shot-generation/preview",directory,body=intent))
+        try:
+            decision=json.loads(project_call(api,header,"POST","/shot-generation/preview",directory,body=intent))
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 22:  # Transport failure is not an authorization decision.
+                raise
+            raise PermissionError("Project preview rejected") from error
         if (not decision["eligible"] or decision["requestDigest"]!=request_digest
                 or decision.get("profileDigest")!=profile_digest
                 or decision["effective"]!=generation["effective"]):
@@ -195,16 +222,19 @@ def materialize(generation, tenant, project, api, header, config, directory, can
         if not known:
             worker_call("outcome",{"profileDigest":profile_digest,"dispatchDomainDigest":domain_digest,
                                    "providerJobId":job,"state":"OUTCOME_UNKNOWN"})
-            raise TimeoutError("Provider contact is unresolved; no blind resubmission was made")
+            # Keep the recovery activity alive for a late terminal receipt. An
+            # empty queue never gives this Worker permission to submit again.
+            beat("PROVIDER_CONTACT_UNRESOLVED")
+            return None
         worker_call("accepted",{"profileDigest":profile_digest,"dispatchDomainDigest":domain_digest,
                                 "providerJobId":job})
         return history
 
-    def cancel_before_contact(owns_contact=False):
+    def cancel_before_contact():
         worker_call("cancel",{})
         # Only the single contact winner can prove that its POST never began.
         # A concurrent Worker might already have reserved the domain.
-        if not owns_contact and worker_call("dispatch",claim).get("providerContactMayHaveStarted"):
+        if worker_call("dispatch",claim).get("providerContactMayHaveStarted"):
             raise InterruptedError("Cancellation recorded; the contact owner must reconcile")
         worker_call("outcome",{"profileDigest":profile_digest,"dispatchDomainDigest":domain_digest,
                                 "providerJobId":job,"state":"CANCELLED"})
@@ -217,7 +247,10 @@ def materialize(generation, tenant, project, api, header, config, directory, can
     elif decision.get("submitAllowed") or decision.get("state")=="DISPATCHING":
         if cancelled():
             cancel_before_contact()
-        contact=worker_call("contact",claim)
+        proof=secrets.token_hex(32)
+        commitment=hashlib.sha256(proof.encode("ascii")).hexdigest().encode("ascii")
+        owner_header=b"X-Contact-Owner-Digest: "+commitment+b"\n"
+        contact=worker_call("contact",claim,owner_header)
         wait_deadline=time.monotonic()+1800
         while contact.get("state")=="RESOURCE_BUSY" and time.monotonic()<wait_deadline:
             beat("WAITING_FOR_EXECUTION_DOMAIN")
@@ -225,7 +258,7 @@ def materialize(generation, tenant, project, api, header, config, directory, can
             if status.get("cancellationRequested") or cancelled():
                 cancel_before_contact()
             time.sleep(5)
-            contact=worker_call("contact",claim)
+            contact=worker_call("contact",claim,owner_header)
         if contact.get("state")=="RESOURCE_BUSY":
             raise TimeoutError("Execution domain remained busy; no provider call was made")
         if not contact.get("submitAllowed"):
@@ -240,19 +273,19 @@ def materialize(generation, tenant, project, api, header, config, directory, can
             def contact_allowed():
                 status=public_status()
                 if status.get("cancellationRequested") or cancelled():return False
-                try:
+                with validate_before_send():
                     check_grant()
-                except PermissionError:
-                    return False
-                return True
+                return not cancelled() and not public_status().get("cancellationRequested")
             try:
                 beat("PROVIDER_SUBMISSION_RESERVED")
                 attempt=submit(effective,result_id,admission["seed"],config,Path(grant["ledger"]),
                                dispatch_permit=contact,provider_job=job,expected_request_digest=request_digest,
                                expected_profile_digest=profile_digest,expected_domain_digest=domain_digest,
-                               before_provider_contact=contact_allowed)
-            except ProviderCancelledBeforeContact:
-                cancel_before_contact(owns_contact=True)
+                               before_provider_contact=contact_allowed,reserved_grant=grant)
+            except (PreSendRefusal,ProviderCancelledBeforeContact) as refusal:
+                reason=refusal.reason if isinstance(refusal,PreSendRefusal) else "CANCELLED"
+                record_refusal(store,project,result_id,job,proof,reason)
+                settle_refusal(proof,reason)
             if attempt.get("state")=="ACCEPTED":
                 beat("PROVIDER_ACCEPTED")
                 worker_call("accepted",{"profileDigest":profile_digest,"dispatchDomainDigest":domain_digest,
@@ -267,6 +300,10 @@ def materialize(generation, tenant, project, api, header, config, directory, can
     while result is None and time.monotonic()<deadline:
         beat("WAITING_FOR_PROVIDER_RESULT")
         status=public_status()
+        if status.get("state")=="FAILED":
+            raise PermissionError("Another Worker settled generation failure")
+        if status.get("state")=="CANCELLED":
+            raise InterruptedError("Another Worker settled cancellation")
         if cancellation_pending or status.get("cancellationRequested") or cancelled():
             if not cancellation_pending or not removal_attempted:
                 if not cancellation_pending:

@@ -166,6 +166,18 @@ public class ShotGenerationAttempt extends TableImpl<ShotGenerationAttemptRecord
      */
     public final TableField<ShotGenerationAttemptRecord, Instant> UPDATED_AT = createField(DSL.name("updated_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6).nullable(false).defaultValue(DSL.field(DSL.raw("now()"), SQLDataType.TIMESTAMPWITHTIMEZONE)), this, "", new InstantConverter());
 
+    /**
+     * The column
+     * <code>workflow.shot_generation_attempt.contact_owner_digest</code>.
+     */
+    public final TableField<ShotGenerationAttemptRecord, String> CONTACT_OWNER_DIGEST = createField(DSL.name("contact_owner_digest"), SQLDataType.VARCHAR(64), this, "");
+
+    /**
+     * The column
+     * <code>workflow.shot_generation_attempt.non_start_reason</code>.
+     */
+    public final TableField<ShotGenerationAttemptRecord, String> NON_START_REASON = createField(DSL.name("non_start_reason"), SQLDataType.VARCHAR(16), this, "");
+
     private ShotGenerationAttempt(Name alias, Table<ShotGenerationAttemptRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -296,6 +308,8 @@ public class ShotGenerationAttempt extends TableImpl<ShotGenerationAttemptRecord
     @Override
     public List<Check<ShotGenerationAttemptRecord>> getChecks() {
         return Arrays.asList(
+            Internal.createCheck(this, DSL.name("generation_contact_owner"), "(((contact_owner_digest IS NULL) OR ((contact_reserved_at IS NOT NULL) AND ((contact_owner_digest)::text ~ '^[0-9a-f]{64}$'::text))))", true),
+            Internal.createCheck(this, DSL.name("generation_non_start"), "(((non_start_reason IS NULL) OR ((contact_owner_digest IS NOT NULL) AND ((state)::text = ANY ((ARRAY['FAILED'::character varying, 'CANCELLED'::character varying])::text[])) AND ((non_start_reason)::text = ANY ((ARRAY['BUDGET'::character varying, 'AUTHORIZATION'::character varying, 'INPUT'::character varying, 'CANCELLED'::character varying])::text[])))))", true),
             Internal.createCheck(this, DSL.name("shot_generation_attempt_check"), "(((((state)::text = ANY ((ARRAY['PUBLISHING'::character varying, 'PUBLISHED'::character varying])::text[])) AND (delivery_digest IS NOT NULL)) OR (((state)::text <> ALL ((ARRAY['PUBLISHING'::character varying, 'PUBLISHED'::character varying])::text[])) AND (delivery_digest IS NULL))))", true),
             Internal.createCheck(this, DSL.name("shot_generation_attempt_check1"), "(((((state)::text = ANY ((ARRAY['PUBLISHING'::character varying, 'PUBLISHED'::character varying])::text[])) AND (delivery_bytes IS NOT NULL) AND (delivery_bytes > 0) AND (delivery_bytes <= maximum_output_bytes)) OR (((state)::text <> ALL ((ARRAY['PUBLISHING'::character varying, 'PUBLISHED'::character varying])::text[])) AND (delivery_bytes IS NULL))))", true),
             Internal.createCheck(this, DSL.name("shot_generation_attempt_check2"), "(((((state)::text = 'PUBLISHED'::text) AND (delivery_artifact_id IS NOT NULL) AND (delivery_stream_id IS NOT NULL)) OR (((state)::text <> 'PUBLISHED'::text) AND (delivery_artifact_id IS NULL) AND (delivery_stream_id IS NULL))))", true),

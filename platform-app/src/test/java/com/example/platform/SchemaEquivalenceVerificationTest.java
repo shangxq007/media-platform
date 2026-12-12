@@ -425,7 +425,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
                 db.update("insert into identity.workspace(id,tenant_id,name,created_at,updated_at) values ('generation-workspace',?,'Fixture',now(),now())",tenant);
                 db.update("insert into identity.project(id,tenant_id,workspace_id,name,created_at) values (?,?,'generation-workspace','Fixture',now())",project,tenant);
                 var registry = new com.example.platform.web.artifact.ShotGenerationExecutionRegistry(db);
-                var ids = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+                var ids = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
                 for (UUID id : ids) {
                     db.update("""
                             insert into workflow.workflow_run
@@ -434,26 +434,55 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
                             values (?,?,'generation-workspace',?,?,?,'{}','fixture',1,?,'{}','{}','{}','ACCEPTED')
                             """,id.toString(),tenant,project,id.toString(),digest,digest);
                     registry.admit(new com.example.platform.web.artifact.ShotGenerationExecutionRegistry.Admission(
-                            tenant,project,id,id.toString(),digest,profile,domain,"d".repeat(64),3,256,
+                            tenant,project,id,id.toString(),digest,profile,domain,"d".repeat(64),5,256,
                             com.example.platform.web.artifact.ShotGeneration.Modality.IMAGE),"fixture/v1");
                     registry.reserveDispatch(tenant,project,id,digest,profile,domain);
                 }
+                String proof = "1".repeat(64);
+                String owner = "3138bb9bc78df27c473ecfd1410f7bd45ebac1f59cf3ff9cfe4db77aab7aedd3";
+                var refusal = com.example.platform.web.artifact.ShotGenerationExecutionRegistry.Refusal.BUDGET;
+                var conflict = org.springframework.web.server.ResponseStatusException.class;
+                UUID a = ids.get(3), b = ids.get(4);
+                var first = registry.reserveProviderContact(tenant,project,a,digest,profile,domain,owner);
+                assertTrue(first.submitAllowed());
+                assertFalse(registry.reserveProviderContact(tenant,project,a,digest,profile,domain,digest).submitAllowed());
+                assertEquals("CONTACTING",registry.outcome(tenant,project,a,profile,domain,first.providerJobId(),"FAILED").state());
+                assertEquals("OUTCOME_UNKNOWN",registry.outcome(tenant,project,a,profile,domain,first.providerJobId(),"OUTCOME_UNKNOWN").state());
+                assertThrows(conflict, () -> registry.refuseContact(tenant,project,a,digest,profile,domain,first.providerJobId(),digest,refusal));
+                assertThrows(conflict, () -> registry.refuseContact(tenant,project,a,digest,profile,domain,UUID.randomUUID(),proof,refusal));
+                assertThrows(conflict, () -> registry.refuseContact(tenant,project,a,owner,profile,domain,first.providerJobId(),proof,refusal));
+                assertThrows(conflict, () -> registry.refuseContact(tenant,project,a,digest,profile,digest,first.providerJobId(),proof,refusal));
+                assertThrows(conflict, () -> registry.refuseContact(tenant,project,a,digest,owner,domain,first.providerJobId(),proof,refusal));
+                assertEquals("RESOURCE_BUSY",registry.reserveProviderContact(tenant,project,b,digest,profile,domain,owner).state());
+                var refused = registry.refuseContact(tenant,project,a,digest,profile,domain,first.providerJobId(),proof,refusal);
+                assertEquals("FAILED",refused.state());
+                assertFalse(refused.providerContactMayHaveStarted());
+                assertFalse(registry.reservePublication(tenant,project,a,profile,domain,digest,1));
+                var second = registry.reserveProviderContact(tenant,project,b,digest,profile,domain,owner);
+                assertTrue(second.submitAllowed());
+                assertEquals(refused,registry.refuseContact(tenant,project,a,digest,profile,domain,first.providerJobId(),proof,refusal));
+                assertThrows(conflict, () -> registry.refuseContact(tenant,project,a,digest,profile,domain,first.providerJobId(),proof,
+                        com.example.platform.web.artifact.ShotGenerationExecutionRegistry.Refusal.INPUT));
+                assertTrue(registry.requestCancellation(tenant,project,b));
+                assertEquals("CANCELLED",registry.refuseContact(tenant,project,b,digest,profile,domain,second.providerJobId(),proof,refusal).state());
+                assertEquals(5,db.queryForObject("select reserved_attempts from workflow.shot_generation_budget where tenant_id=?",Integer.class,tenant));
                 UUID early=ids.get(0), running=ids.get(1), other=ids.get(2);
                 assertTrue(registry.requestCancellation(tenant,project,early));
                 assertEquals("CANCELLED",registry.status(tenant,project,early,"fixture/v1").state());
-                assertFalse(registry.reserveProviderContact(tenant,project,early,digest,profile,domain).submitAllowed());
-                var contact=registry.reserveProviderContact(tenant,project,running,digest,profile,domain);
+                assertFalse(registry.reserveProviderContact(tenant,project,early,digest,profile,domain,owner).submitAllowed());
+                var contact=registry.reserveProviderContact(tenant,project,running,digest,profile,domain,owner);
                 assertTrue(contact.submitAllowed());
-                assertFalse(registry.reserveProviderContact(tenant,project,running,digest,profile,domain).submitAllowed());
-                assertEquals("RESOURCE_BUSY",registry.reserveProviderContact(tenant,project,other,digest,profile,domain).state());
+                assertFalse(registry.reserveProviderContact(tenant,project,running,digest,profile,domain,owner).submitAllowed());
+                assertEquals("RESOURCE_BUSY",registry.reserveProviderContact(tenant,project,other,digest,profile,domain,owner).state());
                 registry.accepted(tenant,project,running,profile,domain,contact.providerJobId());
                 registry.requestCancellation(tenant,project,running);
+                assertThrows(conflict, () -> registry.refuseContact(tenant,project,running,digest,profile,domain,contact.providerJobId(),proof,refusal));
                 assertEquals("CANCEL_REQUESTED",registry.outcome(tenant,project,running,profile,domain,
                         contact.providerJobId(),"OUTCOME_UNKNOWN").state());
                 assertEquals("CANCELLED",registry.outcome(tenant,project,running,profile,domain,
                         contact.providerJobId(),"SUCCEEDED").state());
                 assertFalse(registry.reservePublication(tenant,project,running,profile,domain,digest,1));
-                assertTrue(registry.reserveProviderContact(tenant,project,other,digest,profile,domain).submitAllowed());
+                assertTrue(registry.reserveProviderContact(tenant,project,other,digest,profile,domain,owner).submitAllowed());
                 assertTrue(registry.forWorker(tenant,"other-project",running).isEmpty());
             } finally {
                 connection.rollback();
