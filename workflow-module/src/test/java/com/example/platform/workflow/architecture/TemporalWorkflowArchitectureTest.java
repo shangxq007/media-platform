@@ -1,247 +1,237 @@
 package com.example.platform.workflow.architecture;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.*;
 
+import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.MethodTree;
+import com.sun.source.util.JavacTask;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.stream.Stream;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import javax.tools.DiagnosticCollector;
+import javax.tools.JavaFileObject;
+import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 
-/**
- * Frozen contract RED-10 / architecture rules AR-T1..AR-T9 + payload/reference
- * rule (W1-GAP-004/010).
- *
- * <p>ArchUnit is NOT a project dependency (dependency changes outside the
- * frozen allowlist are prohibited), so the frozen rules are enforced as
- * deterministic source-boundary assertions over the exact W1 paths — the same
- * mechanism the published P1 architecture test uses. The payload rule asserts
- * that W1 workflow/activity signatures carry only stable references (no raw
- * timeline JSON / large documents).</p>
- *
- * <ul>
- *   <li>AR-T1 workflow implementations do not import repositories</li>
- *   <li>AR-T2 workflow implementations do not perform network/filesystem/process I/O</li>
- *   <li>AR-T3 workflow implementations do not depend on render implementation classes</li>
- *   <li>AR-T4 workflow implementations do not write Timeline or Product state</li>
- *   <li>AR-T5 activities invoke application ports rather than domain persistence internals</li>
- *   <li>AR-T6 Temporal SDK types do not leak into unrelated public domain APIs</li>
- *   <li>AR-T7 workflow-module does not become a general business-authority module</li>
- *   <li>AR-T8 PluginRegistry remains independent of Temporal execution</li>
- *   <li>AR-T9 W2 user workflow definition remains absent</li>
- *   <li>AR-T10 payload/reference rule: no raw timeline JSON in workflow signatures</li>
- * </ul>
- */
+/** Parse the actual production inputs, including the application adapters, without linking
+ * workflow-module back to platform-app. Parse only, with no processors or class generation. */
 class TemporalWorkflowArchitectureTest {
+    private static final Path ROOT = root();
+    private static final Path WF = source("workflow", "workflow");
+    private static final Path TEMPORAL = WF.resolve("temporal");
+    private static final Path MEDIA = TEMPORAL.resolve("mediatask");
+    private static final Path APP = ROOT.resolve("platform-app/src/main/java/com/example/platform/runtime");
+    private static final Path ADAPTER = APP.resolve("mediatask");
+    private static final Path RENDER = source("render", "render");
+    private static final Path EXTENSION = source("extension", "extension");
+    private static final List<Path> WORKFLOWS = List.of(
+            TEMPORAL.resolve("PlanWalkWorkflowImpl.java"),
+            MEDIA.resolve("MediaTaskWorkflowImpl.java"),
+            MEDIA.resolve("CapabilityExecutionWorkflowImpl.java"));
 
-    private static final Path WORKFLOW_SRC =
-            Path.of("src/main/java/com/example/platform/workflow");
-    private static final Path RENDER_SRC =
-            Path.of("../render-module/src/main/java/com/example/platform/render");
-    private static final Path EXTENSION_SRC =
-            Path.of("../extension-module/src/main/java/com/example/platform/extension");
+    private static Path root() {
+        Path here = Path.of("").toAbsolutePath().normalize();
+        Path dir = here.endsWith("workflow-module") ? here.getParent() : here;
+        assertTrue(Files.isRegularFile(dir.resolve("settings.gradle.kts"))
+                && Files.isRegularFile(dir.resolve("workflow-module/build.gradle.kts")),
+                "Run from repository root or workflow-module, got " + here);
+        return dir;
+    }
 
-    private static final String[] WORKFLOW_IMPLS = {
-        "temporal/RenderWorkflowImpl.java",
-        "temporal/PlanWalkWorkflowImpl.java",
-    };
+    private static Path source(String module, String pkg) {
+        return ROOT.resolve(module + "-module/src/main/java/com/example/platform/" + pkg);
+    }
 
-    private static final String[] WORKFLOW_SIGNATURES = {
-        "temporal/RenderWorkflow.java",
-        "temporal/RenderActivities.java",
-    };
+    private static String read(Path path) throws IOException {
+        assertTrue(Files.isRegularFile(path), "Missing mandatory source " + path);
+        String text = Files.readString(path);
+        assertFalse(text.isBlank(), "Empty source " + path);
+        return text;
+    }
 
-    private static List<String> lines(Path base, String rel) {
-        try {
-            return Files.readAllLines(base.resolve(rel));
-        } catch (IOException e) {
-            fail("cannot read " + base.resolve(rel) + ": " + e.getMessage());
-            return List.of();
+    private record Source(Path file, String code, ClassTree type) {
+        void require(String fragment) {
+            assertTrue(code.contains(fragment), file + " must contain " + fragment);
+        }
+
+        void reject(String rule, String regex) {
+            var match = Pattern.compile(regex).matcher(code);
+            if (match.find()) fail(rule + " forbidden edge in " + file + " at " + match.group());
         }
     }
 
-    private static String imports(List<String> lines) {
-        StringBuilder sb = new StringBuilder();
-        for (String l : lines) {
-            String t = l.trim();
-            if (t.startsWith("import ")) {
-                sb.append(t).append('\n');
+    private static Source parse(Path file) throws IOException {
+        read(file);
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        assertNotNull(compiler, "Architecture checks require a JDK");
+        var errors = new DiagnosticCollector<JavaFileObject>();
+        try (var files = compiler.getStandardFileManager(errors, null, null)) {
+            var parser = (JavacTask) compiler.getTask(null, files, errors, List.of("-proc:none"),
+                    null, files.getJavaFileObjects(file));
+            var unit = parser.parse().iterator().next();
+            assertTrue(errors.getDiagnostics().isEmpty(), file + " " + errors.getDiagnostics());
+            String name = file.getFileName().toString().replace(".java", "");
+            var type = unit.getTypeDecls().stream().filter(ClassTree.class::isInstance)
+                    .map(ClassTree.class::cast).filter(t -> t.getSimpleName().contentEquals(name))
+                    .findFirst().orElseThrow(() -> new AssertionError("Missing declaration " + file));
+            // A configuration-only type can register properties without declaring methods.
+            if (type.getMembers().isEmpty()) {
+                assertTrue(name.equals("TemporalWorkflowStarter")
+                        && type.getModifiers().toString().contains("@EnableConfigurationProperties"),
+                        "No members in " + file);
+            }
+            return new Source(file, unit.getImports() + "\n" + unit.getTypeDecls(), type);
+        }
+    }
+
+    private static final String PERSISTENCE = "\\.infrastructure\\.|org\\.springframework\\.(data|jdbc)"
+            + "|org\\.jooq|java\\.sql|jakarta\\.persistence|\\w*Repository\\b|\\b(DSLContext|JdbcTemplate|EntityManager)\\b";
+    private static final String EDIT = "Timeline|\\.timeline\\.|ProductRuntimeService|\\.product\\.|applyCommand\\(";
+    private static final String IMPLEMENTATION = "\\.render\\.(app|infrastructure|domain)\\.";
+
+    @Test
+    void arT1_workflowImpls_doNotImportRepositories() throws IOException {
+        for (Path path : WORKFLOWS) {
+            Source workflow = parse(path);
+            workflow.require("@WorkflowImpl");
+            workflow.require("Workflow.newActivityStub");
+            workflow.require("implements " + workflow.type().getSimpleName().toString().replace("Impl", ""));
+            workflow.reject("AR-T1", PERSISTENCE + "|WorkflowRunStore");
+        }
+    }
+
+    @Test
+    void arT2_workflowImpls_noNetworkFilesystemProcessIo() throws IOException {
+        for (Path path : WORKFLOWS) {
+            // The retry policy names one exception class. No concurrent primitive is permitted.
+            parse(path).reject("AR-T2", "java\\.(net|io|nio\\.file)\\.|\\b(ProcessBuilder|Runtime|Thread)\\b"
+                    + "|java\\.util\\.concurrent\\.(?!CancellationException\\.class\\.getName\\(\\))");
+        }
+    }
+
+    @Test
+    void arT3_workflowImpls_noRenderImplementationDependency() throws IOException {
+        for (Path path : WORKFLOWS) parse(path).reject("AR-T3", IMPLEMENTATION);
+    }
+
+    @Test
+    void arT4_workflowImpls_noTimelineOrProductWrites() throws IOException {
+        for (Path path : WORKFLOWS) parse(path).reject("AR-T4", EDIT + "|OperationInvocationPort");
+    }
+
+    @Test
+    void arT5_activities_usePortsOnly() throws IOException {
+        for (Path path : List.of(ADAPTER.resolve("MediaTaskActivitiesAdapter.java"),
+                ADAPTER.resolve("CapabilityExecutionActivity.java"), ADAPTER.resolve("MediaTaskActivity.java"),
+                WF.resolve("run/WorkflowActivities.java"), WF.resolve("run/CreativeResults.java"),
+                WF.resolve("run/WorkflowRunProjections.java"), APP.resolve("shot/ShotWorkflowWorker.java"))) {
+            parse(path).reject("AR-T5", PERSISTENCE + "|" + EDIT + "|" + IMPLEMENTATION);
+        }
+        var adapter = parse(ADAPTER.resolve("MediaTaskActivitiesAdapter.java"));
+        adapter.require("implements MediaTaskActivities");
+        adapter.require("render.api.GraphRenderLifecycle");
+        adapter.require("ArtifactApplicationQuery");
+        parse(ADAPTER.resolve("CapabilityExecutionActivity.java")).require("CapabilityExecutionCompletionPort");
+        parse(WF.resolve("run/WorkflowActivities.java")).require("OperationInvocationPort");
+        parse(WF.resolve("run/CreativeResults.java")).require("implements PlanWalkActivities");
+    }
+
+    private static List<Path> sources(Path dir) throws IOException {
+        assertTrue(Files.isDirectory(dir), "Missing source root " + dir);
+        try (var paths = Files.walk(dir)) {
+            var files = paths.filter(p -> p.toString().endsWith(".java")).sorted().toList();
+            assertTrue(files.stream().anyMatch(p -> !p.endsWith("package-info.java")), "No Java sources in " + dir);
+            return files;
+        }
+    }
+
+    @Test
+    void arT6_temporalSdk_doesNotLeakIntoUnrelatedDomains() throws IOException {
+        for (Path dir : List.of(RENDER, EXTENSION, WF.resolve("definition/domain"))) {
+            for (Path file : sources(dir)) assertFalse(read(file).contains("io.temporal"), "AR-T6 " + file);
+        }
+    }
+
+    @Test
+    void arT7_workflowModule_exposesNoBusinessAuthorityTypes() throws IOException {
+        for (Path path : sources(TEMPORAL)) {
+            if (!path.endsWith("package-info.java")) {
+                parse(path).reject("AR-T7", IMPLEMENTATION + "|" + EDIT + "|PluginRegistry");
             }
         }
-        return sb.toString();
+        parse(MEDIA.resolve("MediaTaskWorkflow.java")).require("BoundGraphReference");
+        parse(MEDIA.resolve("PreparedTaskRef.java")).require("GraphRenderLifecycle.Execution");
     }
 
-    private static void assertNoImport(String imports, String fragment, String rule) {
-        for (String line : imports.split("\n")) {
-            if (line.contains(fragment)) {
-                fail(rule + " violated by import: " + line.trim());
-            }
+    @Test
+    void arT8_extensionModule_hasNoTemporalDependency() throws IOException {
+        for (Path file : sources(EXTENSION)) assertFalse(read(file).contains("io.temporal"), "AR-T8 " + file);
+        assertFalse(read(ROOT.resolve("extension-module/build.gradle.kts")).contains("io.temporal"), "AR-T8 build");
+    }
+
+    @Test
+    void arT9_w2UserWorkflowDefinition_absent() throws IOException {
+        // The W1-only package remains prohibited. The accepted W2 owner is definition/domain.
+        assertFalse(Files.exists(WF.resolve("userdefinition")), "AR-T9 duplicate definition authority");
+        parse(WF.resolve("definition/domain/UserWorkflowDefinition.java")).require("version");
+        parse(WF.resolve("definition/app/UserWorkflowDefinitionService.java")).require("UserWorkflowDefinitionRepository");
+    }
+
+    @Test
+    void arT10_noRawTimelineOrLargeDocumentsInWorkflowSignatures() throws IOException {
+        var files = sources(TEMPORAL);
+        for (Path path : files) {
+            if (path.endsWith("package-info.java")) continue;
+            parse(path).reject("AR-T10", "(?i)timelineJson|TimelineDocument|RenderExecutionPlan|byte\\s*\\[|org\\.jooq"
+                    + "|graphJson|rawPayload|mediaBytes|documentJson");
         }
+        // Plan/cursor/result JSON belong only to the accepted process contract.
+        contract(TEMPORAL, "PlanWalkWorkflow", "execute", "release", "cancelRun");
+        contract(TEMPORAL, "PlanWalkActivities", "invoke", "waiting", "stepCompleted", "terminal");
+        contract(TEMPORAL, "ShotResultActivities", "stepCompleted", "terminal");
+        contract(MEDIA, "MediaTaskWorkflow", "run");
+        contract(MEDIA, "MediaTaskActivities", "prepareTask", "locateRender", "executeTask",
+                "completeTask", "failPlacement", "failTask");
+        contract(MEDIA, "CapabilityExecutionWorkflow", "run");
+        contract(MEDIA, "CapabilityExecutionActivities", "locateCapability", "executeCapability", "failCapability");
+        parse(source("media-execution-plan", "execution/binding/BoundGraphReference.java"))
+                .reject("AR-T10", "(?i)Json|byte\\s*\\[|Document|Payload");
     }
 
-    @Test
-    void arT1_workflowImpls_doNotImportRepositories() {
-        for (String impl : WORKFLOW_IMPLS) {
-            String imports = imports(lines(WORKFLOW_SRC, impl));
-            assertNoImport(imports, ".infrastructure.", "AR-T1");
-            assertNoImport(imports, "org.springframework.data", "AR-T1");
-            assertNoImport(imports, "org.jooq", "AR-T1");
-            assertNoImport(imports, ".Repository", "AR-T1");
-        }
-    }
-
-    @Test
-    void arT2_workflowImpls_noNetworkFilesystemProcessIo() {
-        for (String impl : WORKFLOW_IMPLS) {
-            String imports = imports(lines(WORKFLOW_SRC, impl));
-            assertNoImport(imports, "java.net.", "AR-T2");
-            assertNoImport(imports, "java.io.", "AR-T2");
-            assertNoImport(imports, "java.nio.file", "AR-T2");
-            assertNoImport(imports, "java.lang.ProcessBuilder", "AR-T2");
-            assertNoImport(imports, "java.lang.Runtime", "AR-T2");
-            assertNoImport(imports, "java.util.concurrent", "AR-T2");
-        }
-    }
-
-    @Test
-    void arT3_workflowImpls_noRenderImplementationDependency() {
-        for (String impl : WORKFLOW_IMPLS) {
-            String imports = imports(lines(WORKFLOW_SRC, impl));
-            assertNoImport(imports, "com.example.platform.render.app", "AR-T3");
-            assertNoImport(imports, "com.example.platform.render.infrastructure", "AR-T3");
-            assertNoImport(imports, "com.example.platform.render.domain", "AR-T3");
-        }
-    }
-
-    @Test
-    void arT4_workflowImpls_noTimelineOrProductWrites() {
-        for (String impl : WORKFLOW_IMPLS) {
-            String imports = imports(lines(WORKFLOW_SRC, impl));
-            assertNoImport(imports, "Timeline", "AR-T4");
-            assertNoImport(imports, "ProductRuntimeService", "AR-T4");
-        }
-    }
-
-    @Test
-    void arT5_activities_usePortsOnly() {
-        String imports = imports(lines(WORKFLOW_SRC, "temporal/RenderActivitiesImpl.java"));
-        assertNoImport(imports, ".infrastructure.", "AR-T5");
-        assertNoImport(imports, "org.jooq", "AR-T5");
-        assertNoImport(imports, ".Repository", "AR-T5");
-    }
-
-    @Test
-    void arT6_temporalSdk_doesNotLeakIntoUnrelatedDomains() {
-        // render-module and extension-module must not import io.temporal
-        Stream.of(RENDER_SRC, EXTENSION_SRC).forEach(root -> {
-            try (Stream<Path> paths = Files.walk(root)) {
-                paths.filter(p -> p.toString().endsWith(".java"))
-                        .forEach(p -> {
-                            try {
-                                String content = Files.readString(p);
-                                if (content.contains("import io.temporal")) {
-                                    fail("AR-T6 io.temporal leak: " + p);
-                                }
-                            } catch (IOException e) {
-                                fail("read error " + p + ": " + e.getMessage());
-                            }
-                        });
-            } catch (IOException e) {
-                fail("walk error " + root + ": " + e.getMessage());
-            }
-        });
-    }
-
-    @Test
-    void arT7_workflowModule_exposesNoBusinessAuthorityTypes() {
-        // workflow public API must not export Timeline/Product/Plugin authority types
-        String portImports = imports(lines(WORKFLOW_SRC, "port/RenderExecutionPort.java"));
-        assertNoImport(portImports, "com.example.platform.render.app", "AR-T7");
-        assertNoImport(portImports, "Timeline", "AR-T7");
-        assertNoImport(portImports, "ProductRuntimeService", "AR-T7");
-    }
-
-    @Test
-    void arT8_extensionModule_hasNoTemporalDependency() {
-        try (Stream<Path> paths = Files.walk(EXTENSION_SRC)) {
-            paths.filter(p -> p.toString().endsWith(".java"))
-                    .forEach(p -> {
-                        try {
-                            String content = Files.readString(p);
-                            if (content.contains("io.temporal")) {
-                                fail("AR-T8 extension io.temporal reference: " + p);
-                            }
-                        } catch (IOException e) {
-                            fail("read error " + p + ": " + e.getMessage());
-                        }
-                    });
-        } catch (IOException e) {
-            fail("walk error: " + e.getMessage());
-        }
-    }
-
-    @Test
-    void arT9_w2UserWorkflowDefinition_absent() {
-        Path w2 = WORKFLOW_SRC.resolve("userdefinition");
-        if (Files.exists(w2)) {
-            fail("AR-T9 W2 user workflow definition package must remain absent");
-        }
-    }
-
-    /**
-     * AR-T10 payload/reference rule (W1-GAP-010). W1 workflow/activity
-     * signatures must carry stable references only — no raw timeline JSON,
-     * no large document parameter types. The dormant RenderPipelineWorkflow
-     * family is EXCLUDED from W1 by the frozen contract (BLOCKED_FROM_W1, left
-     * untouched) and is NOT a production-reachable signature set; the rule
-     * covers the production-reachable wired surface.
-     */
-    @Test
-    void arT10_noRawTimelineOrLargeDocumentsInWorkflowSignatures() {
-        for (String sig : WORKFLOW_SIGNATURES) {
-            List<String> fileLines = lines(WORKFLOW_SRC, sig);
-            // Only inspect import lines and method-signature lines — javadoc
-            // prose that DOCUMENTS the prohibition is not a violation.
-            StringBuilder signatureOnly = new StringBuilder();
-            for (String l : fileLines) {
-                String t = l.trim();
-                if (t.startsWith("import ") || t.startsWith("@") || t.startsWith("String ")
-                        || t.startsWith("void ") || t.startsWith("public ") || t.contains("(")) {
-                    signatureOnly.append(t).append('\n');
+    private static void contract(Path dir, String name, String... methods) throws IOException {
+        Source api = parse(dir.resolve(name + ".java"));
+        api.require(name.endsWith("Workflow") ? "@WorkflowInterface" : "@ActivityInterface");
+        var declarations = api.type().getMembers().stream().filter(MethodTree.class::isInstance)
+                .map(MethodTree.class::cast).toList();
+        assertEquals(methods.length, declarations.size(), name);
+        assertEquals(Set.of(methods), declarations.stream().map(m -> m.getName().toString()).collect(Collectors.toSet()), name);
+        for (var method : declarations) {
+            for (var parameter : method.getParameters()) {
+                String argument = parameter.getName().toString();
+                if (argument.endsWith("Json")) {
+                    assertTrue(dir.equals(TEMPORAL) && switch (method.getName().toString()) {
+                        case "execute" -> Set.of("planJson", "cursorJson").contains(argument);
+                        case "invoke" -> argument.equals("planJson");
+                        case "stepCompleted" -> argument.equals("resultJson");
+                        default -> false;
+                    }, "AR-T10 unapproved inline content in " + method);
                 }
             }
-            String all = signatureOnly.toString();
-            assertTrue(!all.contains("timelineJson"),
-                    "AR-T10 raw timeline JSON in " + sig);
-            assertTrue(!all.contains("TimelineDocument"),
-                    "AR-T10 TimelineDocument in " + sig);
-            assertTrue(!all.contains("RenderExecutionPlan "),
-                    "AR-T10 RenderExecutionPlan payload in " + sig);
-            assertTrue(!all.contains("byte[]"),
-                    "AR-T10 raw bytes in " + sig);
-            assertTrue(!all.contains("org.jooq"),
-                    "AR-T10 ORM type in " + sig);
         }
+        if (dir.equals(MEDIA)) api.reject("AR-T10", "(?i)json|document|payload|\\bObject\\b|\\bMap\\b");
     }
 
-    /**
-     * RED-10 (W1-GAP-010): the dormant RenderPipelineWorkflow carries raw
-     * timeline JSON in its signature. The frozen contract BLOCKS this family
-     * from W1 (BLOCKED_FROM_W1, left untouched) and requires it to remain
-     * dormant — i.e. never registered (no @WorkflowImpl) and never started.
-     * This assertion demonstrates the dormant raw-payload risk is identified
-     * and the family stays inactive. Pre-implementation this is the payload
-     * rule gap: a naive "all workflow types" scan would flag
-     * RenderPipelineWorkflow.execute(jobId, timelineJson, profile); the W1
-     * rule therefore pins the wired surface clean AND proves the dormant
-     * family is not registered.
-     */
     @Test
-    void arT10b_dormantPipelineRawJsonStaysExcludedAndUnregistered() {
-        assertFalse(Files.exists(WORKFLOW_SRC.resolve("temporal/RenderPipelineWorkflowImpl.java")),
-                "Old raw-payload pipeline must be retired");
+    void arT10b_dormantPipelineRawJsonStaysExcludedAndUnregistered() throws IOException {
+        for (Path dir : List.of(WF, APP)) {
+            for (Path file : sources(dir)) {
+                assertFalse(file.endsWith("RenderPipelineWorkflowImpl.java"), "AR-T10b " + file);
+                assertFalse(read(file).contains("RenderPipelineWorkflow"), "AR-T10b registration " + file);
+            }
+        }
     }
 }
