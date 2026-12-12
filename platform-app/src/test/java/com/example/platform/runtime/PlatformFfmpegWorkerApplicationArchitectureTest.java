@@ -44,7 +44,10 @@ class PlatformFfmpegWorkerApplicationArchitectureTest {
     void graphAndArtifactCapabilitiesShareTheFormalActivityRuntimeAndQueue() {
         for(Class<?> activity: new Class<?>[]{com.example.platform.runtime.mediatask.MediaTaskActivitiesAdapter.class,
                 com.example.platform.runtime.mediatask.CapabilityExecutionActivity.class}) {
-            assertThat(activity.getAnnotation(io.temporal.spring.boot.ActivityImpl.class).taskQueues()).containsExactly("media-platform-tasks");
+            // Activities may also run on the native queue generated per worker process.
+            // Workflow ownership below stays exclusively on the shared queue.
+            assertThat(activity.getAnnotation(io.temporal.spring.boot.ActivityImpl.class).taskQueues())
+                    .containsExactly("media-platform-tasks", "${platform.worker.process-queue}");
             assertThat(activity.getAnnotation(org.springframework.boot.autoconfigure.condition.ConditionalOnExpression.class)).isNotNull();
         }
         for(Class<?> workflow: new Class<?>[]{com.example.platform.workflow.temporal.mediatask.MediaTaskWorkflowImpl.class,
