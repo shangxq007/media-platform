@@ -57,7 +57,7 @@ class StoryboardContractTest {
         var old=new StoryboardLibrary.Version(ID,1,"2".repeat(64),"author",original);
         var pin=new StoryboardLibrary.Pin(ID,1,old.contentDigest(),StoryboardLibrary.SelectionMode.CURRENT);
         var use=new StoryboardUses.Use("revision","track","clip","PINNED_SOURCE",ID,1,pin,ID,a.shotId(),a.version(),
-                ca.id(),ca.version(),window,window,"revision","batch",source,"clip");
+                ca.id(),ca.version(),null,null,null,window,window,"revision","batch",source,"clip");
         var later=new Candidate(new UUID(0,5),a.shotId(),a.version(),source,window,"Later",null,null);
         java.util.function.Function<List<Card>,StoryboardUses.Impact> compare=cards->{
             var draft=new StoryboardDraft("","",null,List.of(a,b),List.of(ca,cb,later),cards,null);

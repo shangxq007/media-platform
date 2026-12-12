@@ -24,7 +24,9 @@ public class StoryboardUses {
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardUse")
     public record Use(String revisionId,String trackId,String clipId,String status,UUID proposalId,int proposalVersion,
                       StoryboardLibrary.Pin board,UUID occurrenceId,String shotId,String intentVersion,UUID candidateId,
-                      String candidateVersion,StoryboardDraft.Window originalSource,StoryboardDraft.Window currentSource,
+                      String candidateVersion,ProjectCreativeVersions.Pin sourceMark,SourceInterest.QueryEvidence queryEvidence,
+                      com.example.platform.web.artifact.ShotGeneration.PublicProduction generation,
+                      StoryboardDraft.Window originalSource,StoryboardDraft.Window currentSource,
                       String adoptionRevision,String batchDigest,StoryboardDraft.Source adoptedSource,String adoptedClipId) {}
     public enum OccurrenceBinding { BOUND, UNASSIGNED, REMOVED }
     public enum CandidateChange { ARRIVED, REVISED, NEWLY_RELEVANT, RETAINED }
@@ -33,7 +35,10 @@ public class StoryboardUses {
     public record Impact(int currentBoardVersion,String currentBoardDigest,OccurrenceBinding currentBinding,String currentShotId,
                          String currentIntentVersion,String latestAdoptedShotVersion,List<CurrentAlternative> availableCandidates,List<String> changes,
                          List<UUID> additionalCandidates,String currentCandidateVersion,StoryboardDraft.Source currentCandidateSource,String review,String mediaFeasibility) {}
-    public record Association(UUID boardId,int boardVersion,String boardDigest,String shotId,String intentVersion,UUID candidateId,String candidateVersion) {}
+    public record Association(UUID boardId,int boardVersion,String boardDigest,String shotId,String intentVersion,UUID candidateId,
+                              String candidateVersion,UUID occurrenceId,ProjectCreativeVersions.Pin sourceMark,
+                              SourceInterest.QueryEvidence queryEvidence,
+                              com.example.platform.web.artifact.ShotGeneration.PublicProduction generation) {}
     /** Convert exact times once so the HTTP and MCP serializers receive the same scalar. */
     public sealed interface TraceMapping permits RateMapping, HoldMapping {
         static TraceMapping of(TemporalMapping mapping) {
@@ -57,11 +62,14 @@ public class StoryboardUses {
     private final CreativeRecipeLibrary documents;
     private final CreativeProposalService proposals;
     private final StoryboardLibrary boards;
+    private final SourceInterest sourceInterest;
     private final ObjectMapper json;
     private static final Pattern COMMAND=Pattern.compile("p-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})-([1-9][0-9]{0,8})");
     public StoryboardUses(TimelineRevisionQueries revisions,TimelineProjectAuthorizationService auth,ArtifactProjectAuthorizationPort assets,
-                          CreativeRecipeLibrary documents,CreativeProposalService proposals,StoryboardLibrary boards,ObjectMapper json) {
-        this.revisions=revisions;this.auth=auth;this.assets=assets;this.documents=documents;this.proposals=proposals;this.boards=boards;this.json=json;
+                          CreativeRecipeLibrary documents,CreativeProposalService proposals,StoryboardLibrary boards,
+                          SourceInterest sourceInterest,ObjectMapper json) {
+        this.revisions=revisions;this.auth=auth;this.assets=assets;this.documents=documents;this.proposals=proposals;this.boards=boards;
+        this.sourceInterest=sourceInterest;this.json=json;
     }
     private record Location(String track,TimelineClip clip) {}
     public List<Use> at(String tenant,String project,String revision) {
@@ -102,8 +110,11 @@ public class StoryboardUses {
                                     && pin.contentDigest().equals(clip.getContentDigest()) && !uncertain.contains(clipId);
                             String status=!matches?"SOURCE_CORRESPONDENCE_UNCERTAIN":!original.equals(clipId)?"SPLIT_DESCENDANT":
                                     trim.equals(sel.trim())?"PINNED_SOURCE":"EDITED_SOURCE_RANGE";
+                            var sourceMark=candidate.sourceMark();
+                            var queryEvidence=sourceMark==null?null:sourceInterest.read(tenant,project,sourceMark).queryEvidence();
                             proven.put(clipId,new Use(revision,place.track(),clipId,status,id,number,adoption.board(),sel.occurrenceId(),candidate.shotId(),
-                                    candidate.intentVersion(),candidate.id(),candidate.version(),sel.trim(),trim,row.id(),receipt.batchDigest(),pin,original));
+                                    candidate.intentVersion(),candidate.id(),candidate.version(),sourceMark,queryEvidence,
+                                    candidate.production()==null?null:candidate.production().generation(),sel.trim(),trim,row.id(),receipt.batchDigest(),pin,original));
                             it.remove();
                         }
                     }
@@ -130,7 +141,10 @@ public class StoryboardUses {
                 if(observed==null || !revision.equals(observed.revisionId()) || !requested.contentHash().equals(observed.revisionDigest())) continue;
                 var location=current.get(observed.clipId());
                 if(location!=null) associationMap.computeIfAbsent(observed.clipId(),key->new ArrayList<>()).add(new Association(
-                        version.boardId(),version.version(),version.contentDigest(),candidate.shotId(),candidate.intentVersion(),candidate.id(),candidate.version()));
+                        version.boardId(),version.version(),version.contentDigest(),candidate.shotId(),candidate.intentVersion(),candidate.id(),candidate.version(),
+                        candidate.occurrenceId(),candidate.sourceMark(),candidate.sourceMark()==null?null:
+                                sourceInterest.read(tenant,project,candidate.sourceMark()).queryEvidence(),
+                        candidate.production()==null?null:candidate.production().generation()));
             }
         }
         var result=new ArrayList<PlacementTrace>();
@@ -191,6 +205,8 @@ public class StoryboardUses {
             if(!prior.source().equals(currentCandidate.source()) || !prior.usable().equals(currentCandidate.usable())) changes.add("CANDIDATE_SOURCE_OR_WINDOW_CHANGED");
             if(!Objects.equals(prior.production(),currentCandidate.production())) changes.add("RECORDED_PRODUCTION_LINK_CHANGED");
             if(!prior.intentVersion().equals(currentCandidate.intentVersion())) changes.add("CANDIDATE_INTENT_LINK_CHANGED");
+            if(!Objects.equals(prior.sourceMark(),currentCandidate.sourceMark())) changes.add("SOURCE_MARK_VERSION_CHANGED");
+            if(!Objects.equals(prior.occurrenceId(),currentCandidate.occurrenceId())) changes.add("CANDIDATE_OCCURRENCE_CHANGED");
             if(!Objects.equals(prior.observedPlacement(),currentCandidate.observedPlacement())) changes.add("LATER_ASSOCIATION_CHANGED");
             if(!prior.label().equals(currentCandidate.label())) changes.add("CANDIDATE_LABEL_CHANGED");
         }

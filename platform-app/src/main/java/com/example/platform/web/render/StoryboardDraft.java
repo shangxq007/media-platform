@@ -1,6 +1,7 @@
 package com.example.platform.web.render;
 
 import com.example.platform.artifact.contract.ShotRendition;
+import com.example.platform.web.artifact.ShotGeneration;
 import com.example.platform.operation.application.CreativeRecipeDefinition;
 import com.example.platform.shared.time.MediaTime;
 import java.util.*;
@@ -16,7 +17,8 @@ public record StoryboardDraft(String title, String script, List<Scene> scenes, L
     }
     /** Named spatial setting in this immutable planning snapshot. One setting may serve many narrative scenes. */
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardEnvironment")
-    public record Environment(UUID id,String name,String description) {
+    public record Environment(UUID id,String name,String description,ProjectCreativeVersions.Pin surfaceScene) {
+        public Environment(UUID id,String name,String description){this(id,name,description,null);}
         public Environment { require(id,"environment identity"); name=text(name,180); description=text(description,8000); }
     }
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardSource")
@@ -73,13 +75,23 @@ public record StoryboardDraft(String title, String script, List<Scene> scenes, L
         }
     }
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardProduction")
-    public record Production(String deliveryRunId,String renditionPass,String cameraVersion) {}
+    public record Production(String deliveryRunId,String renditionPass,String cameraVersion,ShotGeneration.PublicProduction generation) {
+        public Production(String deliveryRunId,String renditionPass,String cameraVersion) {
+            this(deliveryRunId,renditionPass,cameraVersion,null);
+        }
+    }
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardCandidate")
-    public record Candidate(UUID id,String shotId,String intentVersion,Source source,Window usable,String label,Production production,ObservedPlacement observedPlacement) {
+    public record Candidate(UUID id,String shotId,String intentVersion,Source source,Window usable,String label,Production production,
+                            ObservedPlacement observedPlacement,ProjectCreativeVersions.Pin sourceMark,UUID occurrenceId) {
+        public Candidate(UUID id,String shotId,String intentVersion,Source source,Window usable,String label,
+                         Production production,ObservedPlacement observedPlacement) {
+            this(id,shotId,intentVersion,source,usable,label,production,observedPlacement,null,null);
+        }
         public Candidate {
             require(id,"candidate identity"); require(shotId,"shot identity");require(source,"source");require(usable,"usable source interval");
             if (intentVersion==null || !intentVersion.matches("[0-9a-f]{64}")) throw invalid("Pin the creative intent version");
             label=text(label,180);
+            if(sourceMark!=null&&occurrenceId==null)throw invalid("A marked source candidate must pin its intended occurrence");
         }
         public String version() { return CreativeRecipeDefinition.digest(List.of("shot-candidate.v1",this)); }
     }
@@ -92,11 +104,16 @@ public record StoryboardDraft(String title, String script, List<Scene> scenes, L
     }
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardCard")
     public record Card(UUID id,UUID sceneId,String shotId,String notes,String plannedDuration,Source reference,
-                       UUID environmentId,List<Panel> panels) {
+                       UUID environmentId,List<Panel> panels,Production referenceProduction) {
+        public Card(UUID id,UUID sceneId,String shotId,String notes,String plannedDuration,Source reference,
+                    UUID environmentId,List<Panel> panels) {
+            this(id,sceneId,shotId,notes,plannedDuration,reference,environmentId,panels,null);
+        }
         public Card {
             require(id,"occurrence identity"); notes=text(notes,8000);
             plannedDuration=plannedDuration==null?null:positive(plannedDuration);
             panels=list(panels,256); index(panels,Panel::id);
+            if(referenceProduction!=null&&reference==null)throw invalid("Generated reference provenance requires its exact pinned image");
             MediaTime previous=MediaTime.ZERO;
             for (Panel panel:panels) {
                 if (panel.localTime()==null) continue;
@@ -112,13 +129,20 @@ public record StoryboardDraft(String title, String script, List<Scene> scenes, L
         scenes=list(scenes,512); shots=list(shots,1024); candidates=list(candidates,2048); cards=list(cards,2048);
         environments=list(environments,512); var environmentIds=index(environments,Environment::id);
         var sceneIds=index(scenes,Scene::id); var shotIds=index(shots,Intent::shotId);
-        index(candidates,Candidate::id); index(cards,Card::id);
+        index(candidates,Candidate::id); var occurrences=index(cards,Card::id);
         for (var card:cards) {
             if (card.environmentId()!=null && !environmentIds.containsKey(card.environmentId())) throw invalid("Unknown spatial environment on occurrence "+card.id());
             if (card.sceneId()!=null && !sceneIds.containsKey(card.sceneId()) || card.shotId()!=null && !shotIds.containsKey(card.shotId()))
                 throw invalid("Unknown scene or shot on occurrence "+card.id());
         }
-        for (var c:candidates) if (!shotIds.containsKey(c.shotId())) throw invalid("Unknown candidate shot");
+        for (var c:candidates) {
+            if (!shotIds.containsKey(c.shotId())) throw invalid("Unknown candidate shot");
+            if(c.occurrenceId()!=null) {
+                var occurrence=occurrences.get(c.occurrenceId());
+                if(occurrence==null||!c.shotId().equals(occurrence.shotId()))
+                    throw invalid("Candidate occurrence must belong to its selected shot");
+            }
+        }
     }
     public List<Candidate> alternatives(Intent intent) {
         return candidates.stream().filter(c -> c.shotId().equals(intent.shotId()) && c.intentVersion().equals(intent.version())).toList();

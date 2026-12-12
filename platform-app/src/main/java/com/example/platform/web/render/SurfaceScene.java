@@ -6,7 +6,11 @@ import java.util.List;
 import java.util.Objects;
 
 /** Bounded indexed triangles in a registered, right-handed Y-up reference frame. */
-public record SurfaceScene(String title, String frameId, Scale scale, List<Mesh> meshes, List<Instance> instances) {
+public record SurfaceScene(String title, String frameId, Scale scale, List<Mesh> meshes, List<Instance> instances,
+                           List<ReusableInstance> reusableInstances) {
+    public SurfaceScene(String title,String frameId,Scale scale,List<Mesh> meshes,List<Instance> instances) {
+        this(title,frameId,scale,meshes,instances,List.of());
+    }
     public record Triangle(int a, int b, int c) {}
     public record Mesh(String name, List<Point> vertices, List<Triangle> triangles) {
         public Mesh {
@@ -33,14 +37,24 @@ public record SurfaceScene(String title, String frameId, Scale scale, List<Mesh>
             require(baseColor != null && baseColor.matches("#[0-9a-fA-F]{6}"), "Expected sRGB #RRGGBB");
         }
     }
+    public record ReusableInstance(ProjectCreativeVersions.Pin mesh,ProjectCreativeVersions.Pin material,Point translationM,
+                                   double uniformScale,double yawDegrees) {
+        public ReusableInstance {
+            Objects.requireNonNull(mesh,"mesh pin");Objects.requireNonNull(material,"material pin");
+            Objects.requireNonNull(translationM,"translationM");
+            require(uniformScale>0&&uniformScale<=100&&Double.isFinite(yawDegrees)&&Math.abs(yawDegrees)<=360,
+                    "Invalid reusable instance transform");
+        }
+    }
     public SurfaceScene {
         require(title != null && !title.isBlank() && title.length() <= 120, "Name the scene");
         require(frameId != null && frameId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,79}") && scale != null,
                 "Declare the reference frame and scale");
-        require(meshes != null && !meshes.isEmpty() && meshes.size() <= 16, "Scene mesh limit");
-        require(instances != null && !instances.isEmpty() && instances.size() <= 32, "Scene instance limit");
-        meshes = List.copyOf(meshes);
-        instances = List.copyOf(instances);
+        meshes = meshes==null?List.of():List.copyOf(meshes);
+        instances = instances==null?List.of():List.copyOf(instances);
+        reusableInstances = reusableInstances==null?List.of():List.copyOf(reusableInstances);
+        require(meshes.size()<=16&&instances.size()+reusableInstances.size()<=32,"Scene mesh or instance limit");
+        require(!reusableInstances.isEmpty()||!meshes.isEmpty()&&!instances.isEmpty(),"Scene requires inline or reusable geometry");
         long faces = 0;
         for (var instance : instances) {
             require(instance.mesh >= 0 && instance.mesh < meshes.size(), "Missing mesh");

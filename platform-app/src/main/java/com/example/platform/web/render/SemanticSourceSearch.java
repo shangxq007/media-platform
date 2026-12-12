@@ -5,67 +5,86 @@ import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import com.example.platform.artifact.contract.CameraMotion;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
-import com.example.platform.workflow.run.RunJson;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
-/** Recheck current source access before releasing a local Worker's ranked, grant-scoped observations. */
+/** Fresh offline prompt encoding over an authorized, versioned local frame index. */
 @RestController
 @RequestMapping("/api/tenants/{tenant}/projects/{project}/source-search")
 public class SemanticSourceSearch {
-    @io.swagger.v3.oas.annotations.media.Schema(name="SemanticSourceFrame", requiredProperties={"source","start","end","nativePts","timeBase","commonOrigin","ordinal","rgbSha256","cosine"})
+    @io.swagger.v3.oas.annotations.media.Schema(name="SemanticSourceFrame", requiredProperties={"source","start","end","nativePts","timeBase","commonOrigin","ordinal","rgbSha256","cosine","confidenceZ"})
     public record Frame(SourceInterest.Source source, String start, String end, String nativePts, String timeBase,
-                        String commonOrigin, int ordinal, String rgbSha256, double cosine) {}
+                        String commonOrigin, int ordinal, String rgbSha256, double cosine, double confidenceZ) {}
     public record Ranking(String query, List<Frame> frames) {}
     public record Index(String tenant, String project, String method, List<Ranking> rankings) {}
-    @io.swagger.v3.oas.annotations.media.Schema(name="SemanticSourceMatches", requiredProperties={"availability","matches"})
-    public record Result(String availability, String method, List<Frame> matches) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name="SemanticSourceMatches", requiredProperties={"availability","indexDigest","textModelRevision","matches"})
+    public record Result(String availability, String method, String indexVersion, String decisionPolicy,
+                         String queryDigest, String indexDigest, String textModelRevision, boolean cached,
+                         List<Frame> matches) {}
+    public record DynamicResult(String availability,String method,String indexVersion,String decisionPolicy,
+                                String queryDigest,String indexDigest,String textModelRevision,boolean cached,String error,
+                                List<Frame> matches) {
+        public static DynamicResult unavailable() {
+            return new DynamicResult("UNANALYSED",null,null,null,null,null,null,false,null,List.of());
+        }
+        public static DynamicResult failed(String code) {
+            return new DynamicResult("ANALYSIS_FAILED",null,null,null,null,null,null,false,code,List.of());
+        }
+    }
+
     private final ArtifactProjectAuthorizationPort assets;
     private final ArtifactSourceFactsQuery facts;
-    private final String directory;
+    private final LocalSemanticQueryRunner runner;
 
-    public SemanticSourceSearch(ArtifactProjectAuthorizationPort assets, ArtifactSourceFactsQuery facts,
-            @Value("${platform.source-search.index-directory:}") String directory) {
-        this.assets = assets;
-        this.facts = facts;
-        this.directory = directory;
+    public SemanticSourceSearch(ArtifactProjectAuthorizationPort assets,ArtifactSourceFactsQuery facts,
+                                LocalSemanticQueryRunner runner) {
+        this.assets=assets;this.facts=facts;this.runner=runner;
     }
 
     @GetMapping
-    public Result search(@PathVariable String tenant, @PathVariable String project, @RequestParam String query) {
-        assets.requireRead(tenant, project);
-        if (query.isBlank() || query.length() > 300) {
-            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,
-                    "Enter a query of 1 to 300 characters");
+    public Result search(@PathVariable String tenant,@PathVariable String project,@RequestParam String query) {
+        assets.requireRead(tenant,project);
+        if (query.isBlank()||query.length()>300)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Enter a query of 1 to 300 characters");
+        query=query.strip();
+        var computed=runner.query(tenant,project,query);
+        assets.requireRead(tenant,project);
+        if (List.of("UNAUTHORIZED_QUERY","UNANALYSED","EMPTY","ANALYSIS_FAILED","ANALYSIS_UNCERTAIN").contains(computed.availability()))
+            return new Result(computed.availability(),computed.method(),computed.indexVersion(),
+                    computed.decisionPolicy(),computed.queryDigest(),computed.indexDigest(),computed.textModelRevision(),
+                    computed.cached(),List.of());
+        if (!List.of("MATCHES","LOW_CONFIDENCE","NO_MATCH").contains(computed.availability())
+                || !"multilingual-clip-cosine.v1".equals(computed.method())
+                || !"multilingual-clip.frames.v2".equals(computed.indexVersion())
+                || !"robust-z.v1".equals(computed.decisionPolicy())
+                || computed.textModelRevision()==null||!computed.textModelRevision().matches("[0-9a-f]{40,64}")
+                || computed.indexDigest()==null||!computed.indexDigest().matches("[0-9a-f]{64}")
+                || computed.queryDigest()==null||!computed.queryDigest().equals(com.example.platform.workflow.run.RunJson.digest(query)))
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,"Local semantic analysis returned an invalid result");
+        if("NO_MATCH".equals(computed.availability())) {
+            if(computed.matches()==null||!computed.matches().isEmpty())
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,"A no-match query returned frame evidence");
+            return new Result(computed.availability(),computed.method(),computed.indexVersion(),computed.decisionPolicy(),
+                    computed.queryDigest(),computed.indexDigest(),computed.textModelRevision(),computed.cached(),List.of());
         }
-        var unavailable = new Result("NO_AUTHORIZED_RESULT", null, List.of());
-        if (directory.isBlank()) return unavailable;
-        var file = Path.of(directory).resolve(RunJson.digest(tenant + "\n" + project) + ".json");
-        try {
-            if (!Files.isRegularFile(file) || Files.isSymbolicLink(file) || Files.size(file) > 2_000_000) return unavailable;
-            var index = RunJson.read(Files.readString(file), Index.class);
-            if (!tenant.equals(index.tenant()) || !project.equals(index.project())
-                    || !"multilingual-clip-cosine.v1".equals(index.method()) || index.rankings().size() > 12) return unavailable;
-            var ranking = index.rankings().stream().filter(r -> r.query().equalsIgnoreCase(query.strip())).findFirst();
-            if (ranking.isEmpty() || ranking.get().frames().size() > 100) return unavailable;
-            var visible = new ArrayList<Frame>();
-            var originals = new java.util.HashMap<SourceInterest.Source, java.util.Optional<com.example.platform.artifact.contract.ArtifactSourceFacts>>();
-            for (var frame : ranking.get().frames()) {
-                var source = frame.source();
-                var original = originals.computeIfAbsent(source, s -> facts.findForRepresentation(tenant, project,
-                        new ArtifactId(s.artifactId()), ContentDigest.sha256(s.contentDigest())));
-                if (original.isEmpty() || !Double.isFinite(frame.cosine())) continue;
-                if (original.get().videoIssue(source.streamId(), CameraMotion.clock(frame.start(),"start"),
-                        CameraMotion.clock(frame.end(),"end"),false).isEmpty()) visible.add(frame);
-                if (visible.size() == 10) break;
-            }
-            return new Result("SAMPLED_FRAMES", index.method(), List.copyOf(visible));
-        } catch (java.io.IOException | IllegalArgumentException invalid) {
-            return unavailable;
+        if(computed.matches()==null||computed.matches().isEmpty()||computed.matches().size()>10)
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,"Local semantic analysis returned an invalid result");
+        var visible=new ArrayList<Frame>();
+        var originals=new java.util.HashMap<SourceInterest.Source,java.util.Optional<com.example.platform.artifact.contract.ArtifactSourceFacts>>();
+        for(var frame:computed.matches()) {
+            var source=frame.source();
+            var original=originals.computeIfAbsent(source,s->facts.findForRepresentation(tenant,project,
+                    new ArtifactId(s.artifactId()),ContentDigest.sha256(s.contentDigest())));
+            if(original.isEmpty()||!Double.isFinite(frame.cosine())||!Double.isFinite(frame.confidenceZ()))continue;
+            if(original.get().videoIssue(source.streamId(),CameraMotion.clock(frame.start(),"start"),
+                    CameraMotion.clock(frame.end(),"end"),false).isEmpty())visible.add(frame);
+            if(visible.size()==10)break;
         }
+        if(visible.isEmpty()) return new Result("SOURCE_UNAVAILABLE",null,null,null,null,null,null,computed.cached(),List.of());
+        return new Result(computed.availability(),computed.method(),computed.indexVersion(),computed.decisionPolicy(),
+                computed.queryDigest(),computed.indexDigest(),computed.textModelRevision(),computed.cached(),List.copyOf(visible));
     }
 }

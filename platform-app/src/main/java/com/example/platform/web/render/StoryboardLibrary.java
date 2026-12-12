@@ -40,7 +40,9 @@ public class StoryboardLibrary {
     }
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardCandidateEvidence")
     public record CandidateEvidence(UUID id,String version,Source source,Window usable,String renditionPass,
-                                    String cameraVersion,List<String> workflowRuns,ObservedPlacement observedPlacement) {}
+                                    String cameraVersion,List<String> workflowRuns,ObservedPlacement observedPlacement,
+                                    ProjectCreativeVersions.Pin sourceMark,UUID occurrenceId,
+                                    com.example.platform.web.artifact.ShotGeneration.PublicProduction generation) {}
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardRequirement")
     public record Requirement(String key,String value,Priority priority,Fidelity fidelity) {}
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardResolvedShot",requiredProperties={"format","boardId","boardVersion","boardDigest","shotId","intentVersion","intent","requirements","candidates","occurrences","environments","narrativeScenes","manifestDigest"})
@@ -60,10 +62,14 @@ public class StoryboardLibrary {
     private final ArtifactSourceFactsQuery facts;
     private final CameraLibrary cameras;
     private final ShotDeliveries deliveries;
+    private final SourceInterest sourceInterest;
+    private final ProjectCreativeVersions creativeVersions;
     private final ObjectMapper json;
     public StoryboardLibrary(DSLContext db,TimelineProjectAuthorizationService access,ArtifactProjectAuthorizationPort assetAccess,
-                             ArtifactSourceFactsQuery facts,ShotDeliveries deliveries,ObjectMapper json,CreativeRecipeLibrary documents,CameraLibrary cameras) {
-        this.cameras=cameras;this.documents=documents;this.db=db; this.access=access; this.assetAccess=assetAccess; this.facts=facts; this.deliveries=deliveries; this.json=json;
+                             ArtifactSourceFactsQuery facts,ShotDeliveries deliveries,ObjectMapper json,CreativeRecipeLibrary documents,
+                             CameraLibrary cameras,SourceInterest sourceInterest,ProjectCreativeVersions creativeVersions) {
+        this.cameras=cameras;this.documents=documents;this.db=db; this.access=access; this.assetAccess=assetAccess; this.facts=facts;
+        this.deliveries=deliveries;this.json=json;this.sourceInterest=sourceInterest;this.creativeVersions=creativeVersions;
     }
 
     public List<Summary> list(String tenant,String project) {
@@ -82,6 +88,13 @@ public class StoryboardLibrary {
         var draft=decode(row.getDraft());
         if (hasMedia(draft)) assetAccess.requireRead(tenant,project);
         return new Version(id,number,row.getContentDigest(),row.getAuthorId(),draft);
+    }
+    public List<Version> versions(String tenant,String project,UUID id) {
+        access.requireRead(tenant,project);
+        return db.select(STORYBOARD_VERSION.VERSION).from(STORYBOARD_VERSION)
+                .where(STORYBOARD_VERSION.TENANT_ID.eq(tenant).and(STORYBOARD_VERSION.PROJECT_ID.eq(project))
+                        .and(STORYBOARD_VERSION.BOARD_ID.eq(id)))
+                .orderBy(STORYBOARD_VERSION.VERSION).fetch(r->read(tenant,project,id,r.value1()));
     }
     public Version save(String tenant,String project,UUID id,int expected,StoryboardDraft draft) {
         var actor=access.requireWrite(tenant,project);
@@ -103,6 +116,8 @@ public class StoryboardLibrary {
                     (shot.duration()!=null && !shot.duration().equals(manifest.motion().duration())))
                 throw new IllegalArgumentException("motionVersion must match the shot identity and known duration");
         }
+        for(var environment:draft.environments()) if(environment.surfaceScene()!=null)
+            creativeVersions.read(tenant,project,ProjectCreativeVersions.Kind.SURFACE_SCENE,environment.surfaceScene(),SurfaceScene.class);
         draft=validateMedia(tenant,project,draft,expected==0?null:read(tenant,project,id,expected).draft());
         var hash=CreativeRecipeDefinition.digest(List.of("storyboard.v1",draft));
         db.insertInto(v,v.TENANT_ID,v.PROJECT_ID,v.BOARD_ID,v.VERSION,v.CONTENT_DIGEST,v.AUTHOR_ID,v.DRAFT)
@@ -124,6 +139,18 @@ public class StoryboardLibrary {
         if (!pin.contentDigest().equals(version.contentDigest())) throw conflict("Mismatched board digest");
         return version;
     }
+    void validateCurrentSourceMark(String tenant,String project,Candidate candidate) {
+        if(candidate.sourceMark()==null)return;
+        var mark=sourceInterest.read(tenant,project,candidate.sourceMark());
+        var current=creativeVersions.heads(tenant,project,ProjectCreativeVersions.Kind.SOURCE_MARK).stream()
+                .filter(entry->entry.pin().assetId().equals(candidate.sourceMark().assetId())).findFirst()
+                .orElseThrow(()->conflict("Reviewed source mark is no longer current"));
+        var exactSource=new Source(mark.source().artifactId(),mark.source().contentDigest(),mark.source().streamId());
+        if(!current.pin().equals(candidate.sourceMark())||mark.decision()!=SourceInterest.Decision.INTEREST
+                ||!candidate.source().equals(exactSource)||!candidate.usable().start().equals(mark.start())
+                ||!candidate.usable().end().equals(mark.end()))
+            throw conflict("Reviewed source mark changed. Rebind the candidate to the current mark before adoption.");
+    }
     public ResolvedShot describe(String tenant,String project,UUID board,int number,String shotId) {
         var v=read(tenant,project,board,number);
         var intent=v.draft().shots().stream().filter(s -> s.shotId().equals(shotId)).findFirst().orElseThrow(StoryboardLibrary::missing);
@@ -131,7 +158,8 @@ public class StoryboardLibrary {
         var evidence=candidates.stream().map(c -> {
             var p=c.production();
             return new CandidateEvidence(c.id(),c.version(),c.source(),c.usable(),p==null?null:p.renditionPass(),p==null?null:p.cameraVersion(),
-                    p==null || p.deliveryRunId()==null?List.of():List.of(p.deliveryRunId()),c.observedPlacement());
+                    p==null || p.deliveryRunId()==null?List.of():List.of(p.deliveryRunId()),c.observedPlacement(),c.sourceMark(),c.occurrenceId(),
+                    p==null?null:p.generation());
         }).toList();
         var occurrences=v.draft().cards().stream().filter(c -> shotId.equals(c.shotId())).toList();
         String cameraVersion=intent.motionVersion()==null?intent.cameraVersion():cameras.manifest(tenant,project,intent.motionVersion()).manifestDigest();
@@ -180,6 +208,17 @@ public class StoryboardLibrary {
             c.panels().stream().map(Panel::reference).filter(Objects::nonNull).forEach(refs::add); });
         draft.shots().forEach(s -> refs.addAll(s.references()));
         refs.forEach(s -> validateReference(tenant,project,s));
+        for(var card:draft.cards()) if(card.referenceProduction()!=null) {
+            var production=card.referenceProduction();var source=card.reference();
+            if(production.deliveryRunId()==null||production.generation()==null)
+                throw new IllegalArgumentException("Generated still references must retain the admitted run and request");
+            var exact=new ShotDeliveries.Pin(source.artifactId(),source.contentDigest(),source.streamId());
+            var delivery=deliveries.list(tenant,project,production.deliveryRunId()).stream()
+                    .filter(d->production.deliveryRunId().equals(d.runId())&&exact.equals(d.proposed())).findFirst()
+                    .orElseThrow(()->new IllegalArgumentException("Generated still provenance does not deliver this exact pinned image"));
+            if(!production.generation().equals(delivery.request().generation()))
+                throw new IllegalArgumentException("Generated still request differs from its admitted run");
+        }
         var shots=StoryboardDraft.index(draft.shots(),Intent::shotId);
         var old=previous==null?Map.<UUID,Candidate>of():StoryboardDraft.index(previous.candidates(),Candidate::id);
         var pinned=new ArrayList<Candidate>();
@@ -204,16 +243,32 @@ public class StoryboardLibrary {
                 throw new IllegalArgumentException("Produced camera revision differs from the saved shot motion");
             var supplied=c.production();
             String runId=supplied==null?null:supplied.deliveryRunId();
+            ShotDeliveries.Delivery delivered=null;
             if (runId!=null) {
                 var pin=new ShotDeliveries.Pin(source.artifactId(),source.contentDigest(),source.streamId());
-                if (deliveries.list(tenant,project,runId).stream().noneMatch(d -> runId.equals(d.runId()) && pin.equals(d.proposed())))
-                    throw new IllegalArgumentException("Delivery does not identify this exact source version and stream");
+                delivered=deliveries.list(tenant,project,runId).stream()
+                        .filter(d -> runId.equals(d.runId()) && pin.equals(d.proposed())).findFirst()
+                        .orElseThrow(()->new IllegalArgumentException("Delivery does not identify this exact source version and stream"));
             }
-            var observed=new Production(runId,rendition.map(r->r.pass().name()).orElse(null),rendition.map(r->r.shotVersion()).orElse(null));
+            var generation=delivered==null?null:delivered.request().generation();
+            if(supplied!=null&&supplied.generation()!=null&&!Objects.equals(supplied.generation(),generation))
+                throw new IllegalArgumentException("Generation evidence differs from the pinned delivered run");
+            if(supplied!=null&&supplied.generation()!=null&&runId==null)
+                throw new IllegalArgumentException("Generated candidates must retain their delivered run identity");
+            var observed=new Production(runId,rendition.map(r->r.pass().name()).orElse(null),
+                    rendition.map(r->r.shotVersion()).orElse(null),generation);
             if(supplied!=null && (supplied.cameraVersion()!=null && !Objects.equals(supplied.cameraVersion(),observed.cameraVersion())
                     || supplied.renditionPass()!=null && !Objects.equals(supplied.renditionPass(),observed.renditionPass())))
                 throw new IllegalArgumentException("Rendition metadata differs from the source authority");
-            pinned.add(new Candidate(c.id(),c.shotId(),c.intentVersion(),source,c.usable(),c.label(),runId==null && rendition.isEmpty()?null:observed,observedClip));
+            if(c.sourceMark()!=null) {
+                var mark=sourceInterest.read(tenant,project,c.sourceMark());
+                var exactSource=new Source(mark.source().artifactId(),mark.source().contentDigest(),mark.source().streamId());
+                if(mark.decision()!=SourceInterest.Decision.INTEREST||!source.equals(exactSource)
+                        ||!c.usable().start().equals(mark.start())||!c.usable().end().equals(mark.end()))
+                    throw new IllegalArgumentException("Candidate must preserve the selected interest mark, exact source and interval");
+            }
+            pinned.add(new Candidate(c.id(),c.shotId(),c.intentVersion(),source,c.usable(),c.label(),
+                    runId==null && rendition.isEmpty()?null:observed,observedClip,c.sourceMark(),c.occurrenceId()));
         }
         return new StoryboardDraft(draft.title(),draft.script(),draft.scenes(),draft.shots(),pinned,draft.cards(),draft.environments());
     }

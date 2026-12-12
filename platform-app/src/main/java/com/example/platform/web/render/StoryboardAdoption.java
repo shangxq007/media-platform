@@ -47,6 +47,9 @@ public record StoryboardAdoption(StoryboardLibrary.Pin board,String trackId,Stri
         return (audio?"audio-":"shot-")+UUID.nameUUIDFromBytes((proposal+"/"+occurrence).getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
     Assembly resolve(String tenant,String project,StoryboardLibrary library,StoryboardDraft draft,TimelineDocument timeline,UUID proposal) {
+        return resolve(tenant,project,library,draft,timeline,proposal,false);
+    }
+    Assembly resolve(String tenant,String project,StoryboardLibrary library,StoryboardDraft draft,TimelineDocument timeline,UUID proposal,boolean completed) {
         var cards=StoryboardDraft.index(draft.cards(),Card::id);
         var shots=StoryboardDraft.index(draft.shots(),Intent::shotId);
         var options=StoryboardDraft.index(draft.candidates(),Candidate::id);
@@ -70,6 +73,9 @@ public record StoryboardAdoption(StoryboardLibrary.Pin board,String trackId,Stri
             var intent=shots.get(card.shotId());
             if (!candidate.shotId().equals(intent.shotId()) || !candidate.intentVersion().equals(intent.version())
                     || !candidate.version().equals(choice.candidateVersion())) throw new IllegalArgumentException("Candidate version differs on "+id);
+            if(candidate.occurrenceId()!=null&&!candidate.occurrenceId().equals(id))
+                throw new IllegalArgumentException("Candidate is pinned to another storyboard occurrence: "+id);
+            if(!completed&&candidate.sourceMark()!=null)library.validateCurrentSourceMark(tenant,project,candidate);
             if (!choice.trim().duration().equals(card.plannedDuration()) ||
                     MediaTime.parse(choice.trim().start()).isLessThan(MediaTime.parse(candidate.usable().start())) ||
                     MediaTime.parse(choice.trim().end()).isGreaterThan(MediaTime.parse(candidate.usable().end())))

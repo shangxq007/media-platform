@@ -19,7 +19,7 @@ import static com.example.platform.typedschema.jooq.generated.timeline.Tables.CR
 @Service
 @Transactional
 public class ProjectCreativeVersions {
-    public enum Kind { SURFACE_SCENE, SOURCE_MARK, SOURCE_OBSERVATION }
+    public enum Kind { SURFACE_SCENE, SURFACE_MESH, SURFACE_MATERIAL, SOURCE_MARK, SOURCE_OBSERVATION }
     @io.swagger.v3.oas.annotations.media.Schema(name="ProjectCreativeVersionPin",requiredProperties={"assetId","version","contentDigest"})
     public record Pin(UUID assetId, int version, String contentDigest) {
         public Pin {
@@ -50,6 +50,22 @@ public class ProjectCreativeVersions {
         return db.select(t.ASSET_ID, t.VERSION, t.CONTENT_DIGEST, t.TITLE).distinctOn(t.ASSET_ID)
                 .from(t).where(scope(tenant, project, kind)).orderBy(t.ASSET_ID, t.VERSION.desc())
                 .fetch(r -> new Entry(new Pin(r.value1(), r.value2(), r.value3()), r.value4()));
+    }
+
+    public List<Entry> versions(String tenant,String project,Kind kind,UUID id) {
+        access.requireRead(tenant,project);
+        var t=CREATIVE_ASSET_VERSION;
+        return db.select(t.ASSET_ID,t.VERSION,t.CONTENT_DIGEST,t.TITLE).from(t)
+                .where(scope(tenant,project,kind).and(t.ASSET_ID.eq(id))).orderBy(t.VERSION.desc())
+                .fetch(r->new Entry(new Pin(r.value1(),r.value2(),r.value3()),r.value4()));
+    }
+
+    public List<Entry> allVersions(String tenant,String project,Kind kind) {
+        access.requireRead(tenant,project);
+        var t=CREATIVE_ASSET_VERSION;
+        return db.select(t.ASSET_ID,t.VERSION,t.CONTENT_DIGEST,t.TITLE).from(t)
+                .where(scope(tenant,project,kind)).orderBy(t.ASSET_ID,t.VERSION)
+                .fetch(r->new Entry(new Pin(r.value1(),r.value2(),r.value3()),r.value4()));
     }
 
     public <T> T read(String tenant, String project, Kind kind, Pin pin, Class<T> type) {

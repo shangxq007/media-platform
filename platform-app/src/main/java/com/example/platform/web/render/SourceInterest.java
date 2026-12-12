@@ -29,8 +29,35 @@ public class SourceInterest {
                 throw new IllegalArgumentException("Pin a project source, digest and video stream");
         }
     }
+    @io.swagger.v3.oas.annotations.media.Schema(name="SourceInterestQueryEvidence",
+            requiredProperties={"query","queryDigest","indexDigest","method","indexVersion","decisionPolicy","textModelRevision",
+                    "ordinal","nativePts","frameStart","frameEnd","rgbSha256","cosine","confidenceZ"})
+    public record QueryEvidence(String query,String queryDigest,String indexDigest,String method,String indexVersion,String decisionPolicy,
+                                String textModelRevision,
+                                int ordinal,String nativePts,String frameStart,String frameEnd,String rgbSha256,
+                                double cosine,double confidenceZ) {
+        public QueryEvidence {
+            if(query!=null)query=query.strip();
+            if (query==null||query.isBlank()||query.length()>300||queryDigest==null||!queryDigest.matches("[0-9a-f]{64}")
+                    ||!queryDigest.equals(com.example.platform.workflow.run.RunJson.digest(query))
+                    ||indexDigest==null||!indexDigest.matches("[0-9a-f]{64}")
+                    ||!"multilingual-clip-cosine.v1".equals(method)||!"multilingual-clip.frames.v2".equals(indexVersion)
+                    ||!"robust-z.v1".equals(decisionPolicy)||textModelRevision==null||!textModelRevision.matches("[0-9a-f]{40,64}")
+                    ||ordinal<0||nativePts==null||!nativePts.matches("-?[0-9]{1,18}")
+                    ||rgbSha256==null||!rgbSha256.matches("[0-9a-f]{64}")||!Double.isFinite(cosine)||cosine < -1||cosine > 1
+                    ||!Double.isFinite(confidenceZ)||Math.abs(confidenceZ)>8)
+                throw new IllegalArgumentException("Pin the exact bounded semantic query and observed frame evidence");
+            var from=CameraMotion.clock(frameStart,"frameStart");
+            var until=CameraMotion.clock(frameEnd,"frameEnd");
+            if(!from.isLessThan(until))throw new IllegalArgumentException("Query evidence must pin one nonempty frame interval");
+            frameStart=from.toString();frameEnd=until.toString();
+        }
+    }
     @io.swagger.v3.oas.annotations.media.Schema(name="SourceInterestMark", requiredProperties={"source","start","end","decision","label","notes"})
-    public record Mark(Source source, String start, String end, Decision decision, String label, String notes) {
+    public record Mark(Source source, String start, String end, Decision decision, String label, String notes,QueryEvidence queryEvidence) {
+        public Mark(Source source,String start,String end,Decision decision,String label,String notes) {
+            this(source,start,end,decision,label,notes,null);
+        }
         public Mark {
             if (source == null || decision == null || label == null || label.isBlank() || label.length() > 120 ||
                     notes == null || notes.length() > 2000)
@@ -40,6 +67,10 @@ public class SourceInterest {
             if (!from.isLessThan(until)) throw new IllegalArgumentException("Select a nonempty half-open interval");
             start = from.toString();
             end = until.toString();
+            if(queryEvidence!=null&&(
+                    CameraMotion.clock(queryEvidence.frameStart(),"frameStart").isLessThan(from)
+                    ||CameraMotion.clock(queryEvidence.frameEnd(),"frameEnd").isGreaterThan(until)))
+                throw new IllegalArgumentException("A semantic mark must contain its exact observed frame interval");
         }
     }
     @io.swagger.v3.oas.annotations.media.Schema(name="SourceInterestMatch", requiredProperties={"pin","mark","mechanism","matchedTerms"})
@@ -48,22 +79,45 @@ public class SourceInterest {
     private final ArtifactProjectAuthorizationPort assets;
     private final ArtifactSourceFactsQuery facts;
     private final TimelineProjectAuthorizationService access;
+    private final LocalSemanticQueryRunner semanticQueries;
     public SourceInterest(ProjectCreativeVersions versions, ArtifactProjectAuthorizationPort assets,
-                          ArtifactSourceFactsQuery facts, TimelineProjectAuthorizationService access) {
+                          ArtifactSourceFactsQuery facts, TimelineProjectAuthorizationService access,
+                          LocalSemanticQueryRunner semanticQueries) {
         this.versions = versions;
         this.assets = assets;
         this.facts = facts;
         this.access = access;
+        this.semanticQueries=semanticQueries;
     }
 
     public ProjectCreativeVersions.Pin save(String tenant, String project, UUID id, ProjectCreativeVersions.Pin prior, Mark mark) {
         access.requireWrite(tenant, project);
         assets.requireRead(tenant, project);
+        if(mark.queryEvidence()!=null&&!verifiedQueryEvidence(tenant,project,mark))
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Semantic evidence must match a completed authorized query and immutable index");
         if (prior != null && (!prior.assetId().equals(id) || !read(tenant,project,prior).source().equals(mark.source())))
             throw new ResponseStatusException(HttpStatus.CONFLICT,"A revised mark must keep the same source version and stream");
         if (!covered(tenant,project,mark))
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"Original picture coverage unavailable for this interval");
         return versions.save(tenant,project,SOURCE_MARK,id,prior == null ? 0 : prior.version(),mark.label(),mark);
+    }
+
+    boolean verifiedQueryEvidence(String tenant,String project,Mark mark) {
+        var evidence=mark.queryEvidence();
+        var result=semanticQueries.cachedQuery(tenant,project,evidence.query());
+        if(!result.cached()||!List.of("MATCHES","LOW_CONFIDENCE").contains(result.availability())
+                ||!evidence.queryDigest().equals(result.queryDigest())||!evidence.indexDigest().equals(result.indexDigest())
+                ||!evidence.method().equals(result.method())||!evidence.indexVersion().equals(result.indexVersion())
+                ||!evidence.decisionPolicy().equals(result.decisionPolicy())
+                ||!evidence.textModelRevision().equals(result.textModelRevision()))return false;
+        return result.matches().stream().anyMatch(frame->frame.source().equals(mark.source())
+                &&frame.ordinal()==evidence.ordinal()&&frame.nativePts().equals(evidence.nativePts())
+                &&frame.rgbSha256().equals(evidence.rgbSha256())
+                &&CameraMotion.clock(frame.start(),"frameStart").toString().equals(evidence.frameStart())
+                &&CameraMotion.clock(frame.end(),"frameEnd").toString().equals(evidence.frameEnd())
+                &&Double.compare(frame.cosine(),evidence.cosine())==0
+                &&Double.compare(frame.confidenceZ(),evidence.confidenceZ())==0);
     }
 
     private boolean covered(String tenant, String project, Mark mark) {

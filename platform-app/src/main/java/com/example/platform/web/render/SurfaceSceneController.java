@@ -27,6 +27,11 @@ public class SurfaceSceneController {
     public List<ProjectCreativeVersions.Entry> list(@PathVariable String tenant, @PathVariable String project) {
         return versions.heads(tenant, project, SURFACE_SCENE);
     }
+    @GetMapping("/{id}/versions")
+    public List<ProjectCreativeVersions.Entry> sceneVersions(@PathVariable String tenant, @PathVariable String project,
+                                                             @PathVariable UUID id) {
+        return versions.versions(tenant, project, SURFACE_SCENE, id);
+    }
     @GetMapping("/{id}/versions/{version}")
     public SurfaceScene read(@PathVariable String tenant, @PathVariable String project, @PathVariable UUID id,
                              @PathVariable int version, @RequestParam String digest) {
@@ -36,6 +41,10 @@ public class SurfaceSceneController {
     @ResponseStatus(HttpStatus.CREATED)
     public ProjectCreativeVersions.Pin save(@PathVariable String tenant, @PathVariable String project, @PathVariable UUID id,
                                             @RequestParam int priorVersion, @RequestBody SurfaceScene scene) {
+        for(var instance:scene.reusableInstances()) {
+            versions.read(tenant,project,ProjectCreativeVersions.Kind.SURFACE_MESH,instance.mesh(),SurfaceMeshAsset.class);
+            versions.read(tenant,project,ProjectCreativeVersions.Kind.SURFACE_MATERIAL,instance.material(),SurfaceMaterialAsset.class);
+        }
         return versions.save(tenant, project, SURFACE_SCENE, id, priorVersion, scene.title(), scene);
     }
 
@@ -55,7 +64,28 @@ public class SurfaceSceneController {
         if (!scene.frameId().equals(camera.setup().frameId()) || scene.scale() != camera.setup().scale())
             throw new org.springframework.web.server.ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "Register the scene and the camera in the same frame and scale before production");
+        var resolved=resolve(tenant,project,scene);
         return deliveries.renderCamera(tenant, project, key, camera,
-                new ShotDeliveries.SceneInput(render.scene(), scene), render.pass());
+                new ShotDeliveries.SceneInput(render.scene(), resolved.scene(), resolved.dependencies()), render.pass());
+    }
+
+    private record ResolvedSurface(SurfaceScene scene,List<ShotDeliveries.SceneDependency> dependencies) {}
+    private ResolvedSurface resolve(String tenant,String project,SurfaceScene scene) {
+        var meshes=new java.util.ArrayList<>(scene.meshes());
+        var instances=new java.util.ArrayList<>(scene.instances());
+        var dependencies=new java.util.ArrayList<ShotDeliveries.SceneDependency>();
+        for(var instance:scene.reusableInstances()) {
+            var source=versions.read(tenant,project,ProjectCreativeVersions.Kind.SURFACE_MESH,instance.mesh(),SurfaceMeshAsset.class);
+            var material=versions.read(tenant,project,ProjectCreativeVersions.Kind.SURFACE_MATERIAL,instance.material(),SurfaceMaterialAsset.class);
+            var scaled=source.geometry().vertices().stream().map(v->new com.example.platform.artifact.contract.CameraMotion.Point(
+                    v.x()*source.unitToMetres(),v.y()*source.unitToMetres(),v.z()*source.unitToMetres())).toList();
+            int meshIndex=meshes.size();
+            meshes.add(new SurfaceScene.Mesh(source.geometry().name(),scaled,source.geometry().triangles()));
+            instances.add(new SurfaceScene.Instance(meshIndex,instance.translationM(),instance.uniformScale(),instance.yawDegrees(),
+                    material.baseColor(),material.finish()));
+            dependencies.add(new ShotDeliveries.SceneDependency(instance.mesh(),instance.material(),source.importOrigin(),source.sourceUnit(),
+                    source.unitToMetres(),instance.uniformScale(),instance.translationM(),instance.yawDegrees(),material.lightingProfile()));
+        }
+        return new ResolvedSurface(new SurfaceScene(scene.title(),scene.frameId(),scene.scale(),meshes,instances),List.copyOf(dependencies));
     }
 }

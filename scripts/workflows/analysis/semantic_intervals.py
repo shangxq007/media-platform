@@ -4,19 +4,50 @@ The private Worker grant fixes project, source bytes, stream, common playback or
 authorised queries and local model locations. This adapter has no Timeline writer.
 """
 import argparse
+from datetime import datetime, timezone
 from fractions import Fraction
 import hashlib
 import json
 import os
 from pathlib import Path
+import stat
 
 import av
 import numpy as np
+from local_clip_encoder import encode_images
+
+
+def grant_is_current(grant):
+    expiry=grant.get("expiresAt")
+    if not isinstance(expiry,str):
+        return False
+    try:
+        parsed=datetime.fromisoformat(expiry.replace("Z","+00:00"))
+    except ValueError:
+        return False
+    return parsed.tzinfo is not None and parsed.astimezone(timezone.utc)>datetime.now(timezone.utc)
+
+
+def weight_sha256(path):
+    path=Path(path)
+    try:
+        fd=os.open(path,os.O_RDONLY|getattr(os,"O_NOFOLLOW",0))
+    except OSError as failure:
+        raise PermissionError("Authorized local embedding weights are unavailable") from failure
+    try:
+        metadata=os.fstat(fd)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise PermissionError("Authorized local embedding weights are unavailable")
+        with os.fdopen(fd,"rb") as stream:
+            fd=-1
+            return hashlib.file_digest(stream,"sha256").hexdigest()
+    finally:
+        if fd>=0:os.close(fd)
 
 
 def frames(grant):
     records, images = [], []
-    if not 1 <= grant["maxFrames"] <= 100:
+    if not 1 <= grant["maxFrames"] <= 24:
         raise ValueError("Source grant must specify a bounded sample count")
     for asset in grant["sources"]:
         path = Path(asset["original"])
@@ -55,37 +86,33 @@ def frames(grant):
 
 def search(grant_path,project,output):
     grant=json.loads(grant_path.read_bytes())
-    if project!=grant["project"] or not grant["enabled"] or not 1<=len(grant["queries"])<=12:
+    if project!=grant["project"] or not grant["enabled"] or not grant_is_current(grant) \
+            or not isinstance(grant["queries"],list) \
+            or not 1<=len(grant["queries"])<=6 or len(set(grant["queries"]))!=len(grant["queries"]):
         raise PermissionError("No active local project analysis grant")
     os.environ["HF_HUB_OFFLINE"]="1"
     os.environ["TRANSFORMERS_OFFLINE"]="1"
-    from sentence_transformers import SentenceTransformer
     import torch
     torch.set_num_threads(3)
     records,images=frames(grant)
-    models=[]
+    profiles={}
     for role in ["image","text"]:
         profile=grant["models"][role]
+        profiles[role]={"revision":profile["revision"],"weights":dict(sorted(profile["weights"].items()))}
         for member,digest in profile["weights"].items():
-            with (Path(profile["directory"])/member).open("rb") as stream:
-                if hashlib.file_digest(stream,"sha256").hexdigest()!=digest:
-                    raise ValueError("Local embedding weights differ from grant")
-        models.append(SentenceTransformer(profile["directory"],device="cpu",local_files_only=True,trust_remote_code=False))
+            if weight_sha256(Path(profile["directory"])/member)!=digest:
+                raise ValueError("Local embedding weights differ from grant")
     # The grant applies to sampled frames only. Scores convey cosine similarity on this set.
     if json.loads(grant_path.read_bytes())!=grant:
         raise PermissionError("Analysis grant changed")
-    picture=models[0].encode(images,batch_size=4,normalize_embeddings=True,show_progress_bar=False)
-    text=models[1].encode(grant["queries"],normalize_embeddings=True,show_progress_bar=False)
-    if picture.shape[1]!=text.shape[1]:
-        raise ValueError("Incompatible local embedding spaces")
-    ranks=[]
-    for query,scores in zip(grant["queries"],text@picture.T):
-        ranks.append({"query":query,"ranked":[{"observation":int(i),"cosine":float(scores[i])}
-                     for i in np.argsort(-scores,kind="stable")]})
-    result={"project":project,"method":"multilingual-clip-cosine.v1","models":{k:v["revision"] for k,v in grant["models"].items()},
+    picture=encode_images(grant["models"]["image"],images,batch_size=4)
+    result={"project":project,"method":"multilingual-clip-cosine.v1",
+            "models":{k:v["revision"] for k,v in grant["models"].items()},"modelWeights":profiles,
             "sampling":"explicit native frame ordinals; no inference between sampled frame extents",
-            "observations":records,"rankings":ranks}
-    if json.loads(grant_path.read_bytes())!=grant:
+            "observations":records,
+            "imageEmbeddings":picture.astype(np.float32).tolist(),
+            "preprocessing":"pyav native decode; RGB; Transformers CLIPImageProcessor; CLIPModel projected image features; L2 normalization"}
+    if json.loads(grant_path.read_bytes())!=grant or not grant_is_current(grant):
         raise PermissionError("Grant revoked before result release")
     with output.open("x") as f:
         json.dump(result,f,indent=2)

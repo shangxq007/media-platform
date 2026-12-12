@@ -224,7 +224,7 @@ public class CreativeProposalService {
             var adoption=draft.storyboard();
             var board=boards.forAdoption(tenant,project,adoption.board(),completed);
             var timeline=recipes.document(tenant,project,draft.baseRevisionId(),draft.baseContentHash());
-            defaults=adoption.resolve(tenant,project,boards,board.draft(),timeline,version.proposalId()).steps();
+            defaults=adoption.resolve(tenant,project,boards,board.draft(),timeline,version.proposalId(),completed).steps();
             grantBasis=board.contentDigest();
         } else {
             var split=draft.split();
