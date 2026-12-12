@@ -1,6 +1,7 @@
 package com.example.platform.web;
 
 import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 /**
@@ -15,6 +16,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
  */
 @Controller
 public class SpaFallbackController {
+
+    /** The retained availability page explains why access cannot be inferred. */
+    @GetMapping(value = "/capabilities", produces = "text/html")
+    public String capabilityDocument() {
+        return "forward:/index.html";
+    }
 
     @RequestMapping(value = {"/app/**", "/w/**", "/admin/workers"})
     public String forwardToFrontend() {
