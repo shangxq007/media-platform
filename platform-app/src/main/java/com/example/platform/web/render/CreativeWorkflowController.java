@@ -25,6 +25,7 @@ public class CreativeWorkflowController {
         return catalog.read(tenant, project, id, version);
     }
 
+    @io.swagger.v3.oas.annotations.media.Schema(name = "WorkflowCanvasPosition", requiredProperties = {"x", "y"})
     public record Position(int x, int y) {
         public Position {
             if (x < 0 || y < 0 || x > 4000 || y > 4000) throw new IllegalArgumentException("Position outside canvas");

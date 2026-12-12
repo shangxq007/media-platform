@@ -67,7 +67,7 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "platform-app/src/main/java/com/example/platform/web/render/CreativeProcess.java": "b99180497cf49008d8508b81bf80d773a1b1f8f32b8b651fdb064f14e5733465",
     "platform-app/src/main/java/com/example/platform/web/render/CreativeProcessController.java": "01d08ee969adeabdd0711ef841e364a722e0d0e5474d5d03d11d0c064f93a392",
     "platform-app/src/main/java/com/example/platform/web/render/CreativeWorkflowCatalog.java": "813a207ca03362682963dd7698fb97b76f5ffc9d94a36e4f749ef9d41b82d293",
-    "platform-app/src/main/java/com/example/platform/web/render/CreativeWorkflowController.java": "4030915cd16129eb3c3757a256a5bec928e546cbf506ccbd07223190b24cf967",
+    "platform-app/src/main/java/com/example/platform/web/render/CreativeWorkflowController.java": "89ac0a203bd47d37cbc4c905fb8ce9cdb9feb00ccf2d57f2253acf95aa24781e",
     "platform-app/src/main/java/com/example/platform/web/render/WorkflowEvidence.java": "cd0c2f8dccac53126b5d603a893fb24ee80e76ac7735091c4c146ad7075d6306",
     "platform-app/src/main/java/com/example/platform/web/render/WorkflowPackageController.java": "f91394a99d573dda6a85afbd1459776645d2c601ea54c09d1d51acbe120cc508",
     "platform-app/src/main/java/com/example/platform/web/render/WorkflowPackages.java": "9022e2d6d0fa1612dd472f53d82c907fc368ca89be0a98d5fad44f3b571df3e3",
