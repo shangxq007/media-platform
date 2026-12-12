@@ -84,6 +84,9 @@ class UserWorkflowDefinitionV1SchemaMigrationTest extends PostgresTestContainerS
                 assertTrue(rs.next(), "durable shot-generation attempt schema must be installed");
                 assertEquals("10", rs.getString("version"));
                 assertEquals("V10__durable_shot_generation_attempts.sql", rs.getString("script"));
+                assertTrue(rs.next());
+                assertEquals("11", rs.getString("version"));
+                assertEquals("V11__generation_contact_proof.sql", rs.getString("script"));
                 assertFalse(rs.next(), "unexpected migration");
             }
         }
