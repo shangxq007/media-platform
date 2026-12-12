@@ -20,12 +20,19 @@ public class McpCreativeProposals {
     private final com.example.platform.web.render.SourceInterest interest;
     private final com.example.platform.web.render.SemanticSourceSearch semantic;
     public McpCreativeProposals(CreativeProposalService proposals,StoryboardLibrary boards,com.example.platform.web.render.StoryboardUses uses,CameraLibrary cameras,com.example.platform.web.render.SourceInterest interest,com.example.platform.web.render.SemanticSourceSearch semantic) { this.semantic=semantic; this.interest=interest; this.cameras=cameras; this.proposals=proposals; this.boards=boards; this.uses=uses; }
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.example.platform.web.render.CreativeWorkflowCatalog workflows;
+
     private record Tool(String action,String description,List<String> fields) {}
     private static Tool tool(String name,String description,String... fields) {
         var all=new ArrayList<>(List.of("projectId")); all.addAll(List.of(fields));
         return new Tool("proposal."+name,description,List.copyOf(all));
     }
     private static final List<Tool> TOOLS=List.of(
+        new Tool("workflow.list","Discover project workflow definitions.",List.of("projectId")),
+        new Tool("workflow.read","Inspect an exact workflow and executable digest.",List.of("projectId","definitionId","expectedVersion")),
+        new Tool("workflow.handoff","Read pinned creative results and decisions pending human review.",List.of("projectId","runId")),
+        new Tool("workflow.prepare","Return a human continuation only. Does not start, approve or adopt.",List.of("projectId","runId")),
         new Tool("source.semanticSearch","Browse authorized sampled frames by prompt. Each interval carries relative evidence. Uncalibrated rankings cannot confirm event presence or absence.",List.of("projectId","query")),
         new Tool("source.searchMarks","Browse project marks and exclusions by keyword on exact source intervals.",List.of("projectId","query")),
         new Tool("source.saveMark","Create or exactly replay a source mark without a Timeline write.",List.of("projectId","markId","mark")),
@@ -95,6 +102,7 @@ public class McpCreativeProposals {
                 "recipe",nullable(recipe),"split",nullable(split),"adjustments",array(edit),"storyboard",nullable(adoption)),"title","refId","baseRevisionId","baseContentHash");
         var types=new LinkedHashMap<String,Object>(Map.of("revisionId",text,"projectId",text,"proposalId",Map.of("type","string","format","uuid"),"expectedVersion",Map.of("type","integer","minimum",1),
                 "draft",draft,"boardDraft",boardDraft,"boardId",uuid,"shotId",text,"digest",Map.of("type","string","pattern","^[0-9a-f]{64}$")));
+        types.put("runId",uuid); types.put("definitionId",text);
         types.put("query",Map.of("type","string","maxLength",300));
         types.put("markId",uuid);
         types.put("mark",object(Map.of("source",source,"start",text,"end",text,
@@ -143,6 +151,11 @@ public class McpCreativeProposals {
         UUID cameraId=args.has("assetId")?UUID.fromString(args.path("assetId").asText()):null;
         var cameraPin=cameraId!=null && args.has("digest")?new CameraMotion.CameraPin(cameraId,version.intValue(),digest):null;
         return switch(name) {
+            case "workflow.list" -> Map.of("items", workflows.list(tenant,project));
+            case "workflow.read" -> workflows.read(tenant, project, args.required("definitionId").textValue(), version.intValue());
+            case "workflow.handoff" -> workflows.status(tenant,project,args.required("runId").textValue());
+            case "workflow.prepare" -> Map.of("status","HUMAN_HANDOFF_REQUIRED",
+                    "handoff", workflows.status(tenant,project,args.required("runId").textValue()));
             case "source.semanticSearch" -> semantic.search(tenant,project,args.required("query").asText());
             case "source.searchMarks" -> Map.of("items",interest.search(tenant,project,args.required("query").textValue()));
             case "source.saveMark" -> interest.save(tenant,project,UUID.fromString(args.required("markId").textValue()),null,

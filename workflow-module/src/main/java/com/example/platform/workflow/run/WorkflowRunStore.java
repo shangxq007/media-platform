@@ -14,6 +14,10 @@ public class WorkflowRunStore {
         this.jdbc = jdbc;
     }
 
+    public void serializeRequest(String tenant, String key) {
+        jdbc.queryForList("select pg_advisory_xact_lock(hashtextextended(?,0))", tenant + ":" + key);
+    }
+
     public record Run(
             String id,
             String tenantId,

@@ -40,7 +40,10 @@ public final class WorkflowDataValidation {
                                     .contains(node.predicate().comparison())
                             && visibleResults(plan, children.getFirst().childId())
                                     .contains(node.predicate().left().key());
-            if (!optionalLoopResult) check(node.predicate().left(), available, inputs, item, false);
+            if (node.kind() == Kind.CHOICE && CreativePlan.matches(plan)) {
+                var key = node.predicate().left().key();
+                check(new ValueRef(Source.RESULT, key.substring(0, key.indexOf('.'))), available, inputs, item, false);
+            } else if (!optionalLoopResult) check(node.predicate().left(), available, inputs, item, false);
             if (node.predicate().comparison() == Comparison.EQUAL
                     || node.predicate().comparison() == Comparison.NOT_EQUAL)
                 parse(node.predicate().expectedJson());
@@ -48,6 +51,10 @@ public final class WorkflowDataValidation {
         node.bindings()
                 .forEach(
                         (field, ref) -> {
+                            if (CreativePlan.leaf(node.kind())) {
+                                check(ref, available, inputs, item, false);
+                                return;
+                            }
                             if (!Set.of("baseRevisionId", "baseContentHash").contains(field))
                                 fail("Unsupported Operation binding target");
                             check(ref, available, inputs, item, true);
@@ -110,7 +117,7 @@ public final class WorkflowDataValidation {
                                 element);
             }
             case SUBWORKFLOW -> validate(node.childPlan().plan(), stringInputs(inputs));
-            case OPERATION_INVOCATION, PRODUCE_SHOT_PICTURE -> result.add(node.id());
+            case READ_MARK, READ_TARGET, RETURN_MARK, PREPARE_PROPOSAL, OPERATION_INVOCATION, PRODUCE_SHOT_PICTURE -> result.add(node.id());
             case WAIT -> {}
         }
         return result;
@@ -124,7 +131,7 @@ public final class WorkflowDataValidation {
     private Set<String> visibleResults(WorkflowPlan plan, String id) {
         Node node = plan.nodes().stream().filter(n -> n.id().equals(id)).findFirst().orElseThrow();
         return switch (node.kind()) {
-            case OPERATION_INVOCATION, PRODUCE_SHOT_PICTURE -> Set.of(id);
+            case READ_MARK, READ_TARGET, RETURN_MARK, PREPARE_PROPOSAL, OPERATION_INVOCATION, PRODUCE_SHOT_PICTURE -> Set.of(id);
             case WAIT, FOREACH, SUBWORKFLOW -> Set.of();
             case SEQUENCE, PARALLEL, CHOICE, LOOP -> {
                 Set<String> result = new HashSet<>();

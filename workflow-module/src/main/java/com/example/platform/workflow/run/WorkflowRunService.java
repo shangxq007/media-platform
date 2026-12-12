@@ -66,16 +66,22 @@ public class WorkflowRunService {
 
     @Transactional
     public View start(String tenant, Start command) {
-        return view(admit(tenant, command, false));
+        return acknowledgement(admit(tenant, command, false, false));
+    }
+
+    /** Internal adapter only. Inputs are snapshots assembled from project owners. */
+    @Transactional
+    public View startCreative(String tenant, Start command) {
+        return acknowledgement(admit(tenant, command, false, true));
     }
 
     @Transactional
     public String startShotProduction(String tenant, String project, String key, String pinnedInputs) {
         return admit(tenant, new Start(com.example.platform.workflow.plan.ShotProductionPlan.DEFINITION,
-                1, project, key, pinnedInputs), true).id();
+                1, project, key, pinnedInputs), true, false).id();
     }
 
-    private WorkflowRunStore.Run admit(String tenant, Start command, boolean shotProduction) {
+    private WorkflowRunStore.Run admit(String tenant, Start command, boolean shotProduction, boolean creative) {
         if (!shotProduction && com.example.platform.workflow.plan.ShotProductionPlan.DEFINITION.equals(command.definitionId()))
             throw new IllegalArgumentException("Use the project shot-delivery admission");
         if (command.idempotencyKey() == null
@@ -102,6 +108,7 @@ public class WorkflowRunService {
                                         actor.actorType(),
                                         Objects.toString(actor.accountId(), ""),
                                         inputs)));
+        store.serializeRequest(tenant, command.idempotencyKey());
         var existing = store.request(tenant, command.idempotencyKey());
         if (existing.isPresent()) {
             if (!existing.get().requestDigest().equals(requestDigest))
@@ -117,6 +124,8 @@ public class WorkflowRunService {
                 throw new IllegalArgumentException("Definition Project mismatch");
             plan = admission.resolve(definition);
         }
+        if (com.example.platform.workflow.plan.CreativePlan.matches(plan) != creative)
+            throw new IllegalArgumentException("Use the matching project admission");
         var bindings = admission.preflight(plan, actor, inputs);
         String id = UUID.randomUUID().toString();
         var run =
@@ -177,7 +186,7 @@ public class WorkflowRunService {
                             new RunEvents.Control(tenant, id, null, "cancel", false, true),
                             "workflow-cancel:" + id));
         }
-        return view(store.require(id));
+        return acknowledgement(store.require(id));
     }
 
     @Transactional
@@ -210,7 +219,7 @@ public class WorkflowRunService {
             if (!releaseId.equals(row.get("release_id"))
                     || !Objects.equals(approved, row.get("approved")))
                 throw new IllegalArgumentException("Conflicting wait release");
-            return view(run);
+            return acknowledgement(run);
         }
         // Deadline uses database time at the command boundary, not a mutable browser clock.
         int changed = store.release(id, stepId, releaseId, approved, RunJson.write(actor));
@@ -220,7 +229,7 @@ public class WorkflowRunService {
                         tenant,
                         new RunEvents.Control(tenant, id, stepId, releaseId, approved, false),
                         "workflow-release:" + id + ":" + RunJson.digest(stepId)));
-        return view(run);
+        return acknowledgement(run);
     }
 
     private WorkflowRunStore.Run require(String tenant, String id) {
@@ -262,6 +271,11 @@ public class WorkflowRunService {
                                 null),
                         new AuthorizationContext("workflow", scope.workspaceId(), Map.of())));
         return scope;
+    }
+
+    private View acknowledgement(WorkflowRunStore.Run run) {
+        return new View(run.id(), run.tenantId(), run.workspaceId(), run.projectId(), run.status(),
+                run.workflowPlanDigest(), null, List.of());
     }
 
     private View view(WorkflowRunStore.Run run) {

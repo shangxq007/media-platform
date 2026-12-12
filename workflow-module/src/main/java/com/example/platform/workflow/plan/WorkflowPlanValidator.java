@@ -11,10 +11,11 @@ public final class WorkflowPlanValidator {
         String identity = plan.tenantId() + "/" + plan.definitionId() + "/" + plan.definitionVersion();
         if (!ancestors.add(identity)) fail("Recursive subworkflow");
         if (plan.nodes().isEmpty() || plan.nodes().size() > 100 || plan.edges().size() > 500) fail("Plan size");
+        if (CreativePlan.matches(plan)) CreativePlan.validate(plan, depth);
         Map<String, Node> nodes = new HashMap<>();
         for (Node n : plan.nodes()) {
             if(!n.id().matches("[A-Za-z0-9_-]{1,64}"))fail("Invalid node identity");
-            if (nodes.put(n.id(), n) != null) fail("Duplicate node");
+            if (nodes.put(n.id(), n) != null) fail("Duplicate node " + n.id());
         }
         if (!nodes.containsKey(plan.rootNodeId())) fail("Missing root");
         Map<String, List<ControlEdge>> children = new HashMap<>();
@@ -22,7 +23,7 @@ public final class WorkflowPlanValidator {
         Set<String> orders = new HashSet<>();
         for (ControlEdge e : plan.edges()) {
             if (!nodes.containsKey(e.parentId()) || !nodes.containsKey(e.childId())) fail("Missing edge endpoint");
-            if (e.childId().equals(plan.rootNodeId()) || !owned.add(e.childId())) fail("Multiple ownership or cycle");
+            if (e.childId().equals(plan.rootNodeId()) || !owned.add(e.childId())) fail("Multiple ownership or cycle at " + e.childId());
             if (!orders.add(e.parentId() + "/" + e.order())) fail("Ambiguous child order");
             children.computeIfAbsent(e.parentId(), k -> new ArrayList<>()).add(e);
         }
@@ -40,6 +41,7 @@ public final class WorkflowPlanValidator {
                     if (count != 1 || n.collection() == null || n.bound() < 1 || n.bound() > 1000
                             || n.concurrency() < 1 || n.concurrency() > 32) fail("Foreach bound/body");
                 }
+                case READ_MARK, READ_TARGET, RETURN_MARK, PREPARE_PROPOSAL -> { if (count != 0) fail("Unexpected child at " + n.id()); }
                 case WAIT -> { if (count != 0 || n.waitSpec() == null) fail("Wait leaf required"); }
                 case PRODUCE_SHOT_PICTURE -> {
                     if (count != 0 || !plan.equals(ShotProductionPlan.forProject(plan.tenantId(), plan.projectId())))
@@ -53,7 +55,7 @@ public final class WorkflowPlanValidator {
                     validate(child, depth + 1, new HashSet<>(ancestors));
                 }
             }
-            if (n.kind() != Kind.OPERATION_INVOCATION && (n.operation() != null || !n.capabilities().isEmpty() || !n.bindings().isEmpty()
+            if (n.kind() != Kind.OPERATION_INVOCATION && (n.operation() != null || !n.capabilities().isEmpty() || (!CreativePlan.leaf(n.kind()) && !n.bindings().isEmpty())
                     || n.retry().maximumAttempts() != 1)) fail("Effect fields on control node");
             if (n.kind() != Kind.SUBWORKFLOW && n.childPlan() != null) fail("Child pin on non-child node");
             if (n.kind() != Kind.WAIT && n.waitSpec() != null) fail("Wait fields on non-wait node");

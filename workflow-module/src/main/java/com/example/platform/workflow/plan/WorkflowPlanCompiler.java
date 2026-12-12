@@ -38,6 +38,7 @@ public final class WorkflowPlanCompiler {
         var plan = new WorkflowPlan(1, definition.definitionId().value(), definition.version().versionNumber(),
                 definition.tenantId(), definition.projectId(), roots.getFirst(), nodes, edges);
         // Round trip detaches nested owner values from mutable caller collections and verifies child pins.
+        if (CreativePlan.matches(plan)) CreativePlan.declarations(definition);
         return codec.decode(codec.encode(plan));
     }
 }

@@ -37,7 +37,8 @@ public record WorkflowPlan(
         FOREACH,
         SUBWORKFLOW,
         OPERATION_INVOCATION,
-        PRODUCE_SHOT_PICTURE
+        PRODUCE_SHOT_PICTURE,
+        READ_MARK, READ_TARGET, RETURN_MARK, PREPARE_PROPOSAL
     }
 
     public enum Comparison {
