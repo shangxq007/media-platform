@@ -147,6 +147,36 @@ class MediaTaskWorkflowRetryClassificationTest {
         assertThat(attempts).hasValue(20);
     }
 
+    @Test
+    void explicitGraphRejectionStopsAfterOneAttemptWithoutPublishingDiagnostics() {
+        var classified = MediaTaskActivitiesAdapter.classifyExecutionFailure(
+                rejection("65", "false", "private diagnostic\nMEDIA_GRAPH_REJECTED_V1\n"));
+        assertThat(classified).isInstanceOf(io.temporal.failure.ApplicationFailure.class)
+                .hasMessageNotContaining("private diagnostic").hasNoCause();
+        var attempts = new AtomicInteger();
+        startWith(failingActivities(attempts, classified));
+        assertThat(attempts).hasValue(1);
+    }
+
+    @Test
+    void ordinaryFailuresAndIncompleteEvidenceKeepTheirRetryPolicy() {
+        String marker = "MEDIA_GRAPH_REJECTED_V1";
+        var cleanup = rejection("65", "false", marker);
+        cleanup.addSuppressed(new IllegalStateException("cleanup"));
+        for (var failure : List.of(cleanup, rejection("1", "false", marker),
+                rejection("65", "true", marker), rejection("65", "false", "prefix " + marker),
+                new ProviderNativeExecutionFailure(ProviderNativeFailureCode.PROCESS_TIMEOUT,
+                        "timeout", cleanup.diagnostics()))) {
+            assertThat(MediaTaskActivitiesAdapter.classifyExecutionFailure(failure)).isSameAs(failure);
+        }
+    }
+
+    private static ProviderNativeExecutionFailure rejection(String code, String truncated, String diagnostic) {
+        return new ProviderNativeExecutionFailure(ProviderNativeFailureCode.PROCESS_NONZERO_EXIT,
+                "nonzero", java.util.Map.of("processExitCode", code,
+                        "stderrTruncated", truncated, "boundedStderr", diagnostic));
+    }
+
     private void startWith(MediaTaskActivities activities) {
         Worker worker = env.newWorker(RenderTaskQueue.NAME);
         worker.registerWorkflowImplementationTypes(MediaTaskWorkflowImpl.class);

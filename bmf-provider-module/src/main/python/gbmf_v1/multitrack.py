@@ -4,6 +4,7 @@ import math
 import os
 import re
 import sys
+import traceback
 import bmf
 
 ff = importlib.import_module('bmf.builder.ff_filter')
@@ -11,6 +12,25 @@ ff = importlib.import_module('bmf.builder.ff_filter')
 # BMF resolves Python operator entries through the launching module.
 from gbmf_v1.picture import LayerBlend, PictureChannels, ShapeMask, SourceBoxBlur, SourceMask
 
+
+def offset_motion(pictures):
+    # A later placement can have zero elapsed source time. Its picture operator
+    # still needs an independent first-frame request on the output clock.
+    return any(';motion=' in p[16] and (Fraction(p[1]) > 0 or Fraction(p[16].split(';')[7]) > 0)
+               for p in pictures)
+
+
+def run_encoder(run):
+    try:
+        run()
+    except RuntimeError as error:
+        # Pinned engine's deterministic filter-graph rejection. Keep the native
+        # trace local. Only the exact rejection emits the internal exit protocol.
+        if str(error) != 'basic_string: construction from null is not valid':
+            raise
+        traceback.print_exc()
+        print('MEDIA_GRAPH_REJECTED_V1', file=sys.stderr, flush=True)
+        raise SystemExit(os.EX_DATAERR) from None
 
 
 def main():
@@ -35,12 +55,11 @@ def main():
         # Each unfused filter owns a pool. Bound their combined concurrency on layered jobs.
         os.environ['BMF_FILTERGRAPH_THREADS'] = '2'
     options = {'hungry_check': 1}
-    partial_motion = any(';motion=' in p[16] and Fraction(p[16].split(';')[7]) > 0 for p in pictures)
     # A layer blend synchronizes two RGBA overlay branches. Keep their first-frame
     # demand independent on interior ranges, including a scaled legacy backdrop.
     layer_range = any(';layer=' in p[16] and (Fraction(p[1]) > 0 or Fraction(p[16].split(';')[7]) > 0)
                       for p in pictures)
-    separate_filters = (layer_range or ((partial_motion or any(';mask=' in p[16] for p in pictures))
+    separate_filters = (layer_range or ((offset_motion(pictures) or any(';mask=' in p[16] for p in pictures))
                         and not any(uses_scaled_viewport(scale_points(p)) for p in pictures)))
     if separate_filters:
         # The mask or picture-channel input can start on a later clock than the overlay.
@@ -706,6 +725,8 @@ def main():
         for node in config.get_nodes():
             node.get_meta_info().queue_length_limit = 2
         graph.run_by_config(config)
+    elif animated_composition:
+        run_encoder(encoder.run)
     else:
         encoder.run()
     if not os.path.isfile(output) or os.path.getsize(output) == 0:

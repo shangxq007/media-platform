@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -106,4 +107,115 @@ it('retains the acknowledgement on refresh failure and the local losing edit on 
   )
   expect(screen.getByDisplayValue('Losing edit')).toBeTruthy()
   expect(http.mock.calls[3][0].data.optimisticVersion).toBe(4)
+})
+const received = {
+  projectId: 'p',
+  definitionId: 'template',
+  versionNumber: 1,
+  name: 'Installed',
+  status: 'DRAFT',
+  nodes: [],
+  edges: [],
+  parameters: [],
+}
+async function readHistory() {
+  const instance = {
+    instanceId: 'mine',
+    generation: 2,
+    definitionId: 'template',
+    file: { pin: { assetId: 'source', version: 2 } },
+    font: { family: 'Private' },
+  }
+  http.mockImplementation(async ({ url }) => ({
+    data: url.endsWith('/template/1')
+      ? { definition: received, editableProfile: true }
+      : url.endsWith('/layout')
+        ? { revision: 0, positions: {} }
+        : url.endsWith('/mine/2')
+          ? { instance, draft: received }
+          : [],
+  }))
+  render(<Composer tenant="t" project="p" workspace="w" />)
+  await screen.findByText(/No workflows yet/)
+  click('Portable templates & instances')
+  http
+    .mockResolvedValueOnce({ data: [] })
+    .mockResolvedValueOnce({ data: [instance] })
+  click('Refresh library')
+  await screen.findByText('Library refreshed')
+  let reply!: () => void
+  http.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        reply = () => resolve({ data: { instance, draft: received } })
+      }),
+  )
+  click('Read my installation receipt')
+  return reply
+}
+const localName = () =>
+  screen.getByLabelText('Workflow name') as HTMLInputElement
+const typeName = (value: string) =>
+  fireEvent.change(localName(), { target: { value } })
+it('keeps edits and Undo when an earlier installation receipt arrives', async () => {
+  const reply = await readHistory()
+  typeName('Unsaved')
+  reply()
+  await screen.findByText(/Recovered draft/)
+  expect(localName().value).toBe('Unsaved')
+  expect(http.mock.calls.some(([a]) => a.url.includes('template/1'))).toBe(
+    false,
+  )
+  expect(http.mock.calls.every(([a]) => a.method === 'GET')).toBe(true)
+  click('Undo local edit')
+  expect(localName().value).toBe('')
+})
+it.each(['definition', 'layout'])(
+  'invalidates an explicit receipt open through the delayed %s even after Undo',
+  async (slow) => {
+    const reply = await readHistory()
+    reply()
+    await screen.findByText(/Recovered draft/)
+    let finish!: () => void
+    const target = { definition: received, editableProfile: true }
+    const canvas = { revision: 0, positions: {} }
+    http.mockImplementation(({ url }) => {
+      const layout = url.endsWith('/layout')
+      const data = layout ? canvas : target
+      return layout === (slow === 'layout')
+        ? new Promise((resolve) => {
+            finish = () => resolve({ data })
+          })
+        : Promise.resolve({ data })
+    })
+    click('Open recovered version')
+    typeName('New')
+    click('Undo local edit')
+    await act(async () => finish())
+    expect(localName().value).toBe('')
+    expect(screen.getByText('Open recovered version')).toBeTruthy()
+  },
+)
+it('does not forget the receipt on decline or permission loss', async () => {
+  const reply = await readHistory()
+  reply()
+  await screen.findByText(/Recovered draft/)
+  typeName('Local')
+  const confirm = vi
+    .spyOn(window, 'confirm')
+    .mockReturnValueOnce(false)
+    .mockReturnValueOnce(true)
+  try {
+    const n = http.mock.calls.length
+    click('Open recovered version')
+    expect(http.mock.calls).toHaveLength(n)
+    http.mockRejectedValueOnce({ response: { status: 403 } })
+    click('Open recovered version')
+    await screen.findByText(/Access denied/)
+    expect(localName().value).toBe('Local')
+    expect(screen.getByText('Open recovered version')).toBeTruthy()
+    expect(confirm).toHaveBeenCalledTimes(2)
+  } finally {
+    confirm.mockRestore()
+  }
 })

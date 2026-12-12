@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useLayoutEffect, useState, useRef } from 'react'
 import { useProjectContext } from '../../foundation/projectContext'
 import {
   blank,
@@ -55,6 +55,25 @@ export function Composer(scope: Scope) {
     [busy, lock] = useState(false)
   const [uncertain, recover] = useState(false)
   const epoch = useRef(0)
+  // Even a round trip (including Undo) expires an earlier discard decision.
+  const navigation = useRef(0)
+  useLayoutEffect(
+    () => () => {
+      navigation.current++
+    },
+    [
+      scope.tenant,
+      scope.workspace,
+      scope.project,
+      snapshot,
+      g,
+      history,
+      canvas,
+      view,
+      selected,
+      uncertain,
+    ],
+  )
   const [opening, changeSelection] = useState(false)
   const latest = items.find((x) => x.definitionId === d?.definitionId)
   const dirty = d
@@ -127,6 +146,7 @@ export function Composer(scope: Scope) {
     )
   }
   async function run(task: (live: () => boolean) => Promise<void>) {
+    navigation.current++
     const turn = ++epoch.current,
       live = () => turn === epoch.current
     lock(true)
@@ -149,13 +169,57 @@ export function Composer(scope: Scope) {
       if (live()) lock(false)
     }
   }
+  const readVersion = (v: Definition) =>
+    Promise.all([
+      request<Snapshot>(path(v)),
+      request<Canvas>(path(v) + '/layout'),
+    ])
+  async function openReceipt(
+    v: Definition,
+    current: () => boolean,
+    verify: () => Promise<void>,
+  ) {
+    if (busy || uncertain || !confirmDiscard()) return
+    const turn = ++navigation.current
+    const live = () => current() && navigation.current === turn
+    try {
+      // Leave the editor available while reading. Commit both results atomically.
+      const [s, c] = await readVersion(v)
+      if (!live()) return
+      const loaded = s.definition
+      if (key(loaded) !== key(v) || loaded.projectId !== scope.project)
+        throw Error('Unexpected definition')
+      // A saved receipt is not authorization to open it after access changes.
+      await verify()
+      if (!live()) return
+      epoch.current++
+      list((rows) =>
+        rows.some(
+          (x) =>
+            x.definitionId === loaded.definitionId &&
+            x.versionNumber > loaded.versionNumber,
+        )
+          ? rows
+          : [
+              loaded,
+              ...rows.filter((x) => x.definitionId !== loaded.definitionId),
+            ],
+      )
+      apply(s, c)
+      say('Opened v' + loaded.versionNumber + ' · ' + loaded.status)
+    } catch (error) {
+      if (live())
+        say(
+          (error as { response?: { status?: number } }).response?.status === 403
+            ? 'Access denied. Local work kept.'
+            : 'Could not open this version. Local work kept.',
+        )
+    }
+  }
   async function open(v: Definition, live: () => boolean) {
     changeSelection(true)
     try {
-      const [s, c] = await Promise.all([
-        request<Snapshot>(path(v)),
-        request<Canvas>(path(v) + '/layout'),
-      ])
+      const [s, c] = await readVersion(v)
       if (!live()) return
       apply(s, c)
       say('Opened v' + s.definition.versionNumber + ' · ' + s.definition.status)
@@ -807,13 +871,8 @@ export function Composer(scope: Scope) {
       <Packages
         scope={scope}
         snapshot={dirty ? undefined : snapshot}
-        opened={(v) => {
-          list((rows) => [
-            v,
-            ...rows.filter((x) => x.definitionId !== v.definitionId),
-          ])
-          if (confirmDiscard()) void run((live) => open(v, live))
-        }}
+        openingDisabled={busy || uncertain}
+        opened={openReceipt}
       />
       <Process
         scope={scope}

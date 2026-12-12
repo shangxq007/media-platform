@@ -5,6 +5,9 @@ import com.example.platform.execution.taskgraph.ExecutableTask;
 import com.example.platform.workflow.temporal.mediatask.MediaTaskActivities;
 import com.example.platform.workflow.temporal.mediatask.MediaTaskWorkflowResult;
 import com.example.platform.workflow.temporal.mediatask.PreparedTaskRef;
+import com.example.platform.workerfabric.domain.providernative.ProviderNativeExecutionFailure;
+import com.example.platform.workerfabric.domain.providernative.ProviderNativeFailureCode;
+import io.temporal.failure.ApplicationFailure;
 import io.temporal.spring.boot.ActivityImpl;
 import java.util.Objects;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
@@ -74,9 +77,30 @@ public class MediaTaskActivitiesAdapter implements MediaTaskActivities {
         return inTenant(tenant,()-> {
             var result=recoveredFinal(prepared,tenant);
             if(result!=null)return result;
-            return routing.admit(()->demand(prepared,tenant),()->executeAdmitted(prepared,tenant));
+            try {
+                return routing.admit(()->demand(prepared,tenant),()->executeAdmitted(prepared,tenant));
+            } catch (ProviderNativeExecutionFailure failure) {
+                throw classifyExecutionFailure(failure);
+            }
         });
     }
+
+    // Only an explicit graph rejection with a proven exit may terminate retries.
+    // Ordinary crashes, cancellation and uncertain cleanup retain their original handling.
+    static RuntimeException classifyExecutionFailure(ProviderNativeExecutionFailure failure) {
+        var diagnostics = failure.diagnostics();
+        if (failure.code() == ProviderNativeFailureCode.PROCESS_NONZERO_EXIT
+                && failure.getSuppressed().length == 0
+                && "65".equals(diagnostics.get("processExitCode"))
+                && "false".equals(diagnostics.get("stderrTruncated"))
+                && diagnostics.getOrDefault("boundedStderr", "").lines()
+                        .anyMatch("MEDIA_GRAPH_REJECTED_V1"::equals)) {
+            return ApplicationFailure.newNonRetryableFailure(
+                    "The bound media graph was rejected", "MEDIA_GRAPH_REJECTED");
+        }
+        return failure;
+    }
+
     private MediaTaskWorkflowResult recoveredFinal(PreparedTaskRef prepared,String tenantId) {
         var e=prepared.execution();
         var current=lifecycle.find(tenantId,e.projectId(),e.jobId());

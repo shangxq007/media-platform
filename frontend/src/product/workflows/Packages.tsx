@@ -70,10 +70,16 @@ export function Packages({
   scope,
   snapshot,
   opened,
+  openingDisabled,
 }: {
   scope: Scope
   snapshot?: Snapshot
-  opened: (d: Definition) => void
+  opened: (
+    d: Definition,
+    current: () => boolean,
+    verify: () => Promise<void>,
+  ) => void
+  openingDisabled?: boolean
 }) {
   const { root, flows } = paths(scope),
     url = flows + '/packages'
@@ -91,12 +97,15 @@ export function Packages({
     [busy, lock] = useState(false),
     [local, budget] = useState(false),
     [rights, accept] = useState(false)
+  const [receipt, display] = useState<Installed>()
+  const action = useRef(0)
   const [pending, remember] = useState<Lookup>()
   const [fileKey, resetFile] = useState(0)
   const epoch = useRef(0)
   useLayoutEffect(
     () => () => {
       epoch.current++
+      action.current++
     },
     [url, scope.workspace],
   )
@@ -115,7 +124,7 @@ export function Packages({
   async function acknowledge(saved: Installed, recovered: boolean) {
     resetInspection()
     remember(undefined)
-    opened(saved.draft)
+    display(saved)
     const message =
       (recovered ? 'Recovered draft ' : 'Installed draft ') +
       saved.draft.definitionId
@@ -126,7 +135,11 @@ export function Packages({
       return message + ' · refresh library to see the saved receipt'
     }
   }
-  async function recover(id: string, generation: number, expected?: Lookup) {
+  async function readReceipt(
+    id: string,
+    generation: number,
+    expected?: Lookup,
+  ) {
     const saved = await request<Installed>(
       url + '/instances/' + id + '/' + generation,
     )
@@ -140,10 +153,23 @@ export function Packages({
           x.font.digest !== expected.fontDigest))
     )
       throw Error('Conflicting installation. Check instance history.')
-    if (!expected && pending)
+    if (
+      saved.draft.definitionId !== x.definitionId ||
+      saved.draft.projectId !== scope.project
+    )
+      throw Error('Unexpected draft identity')
+    return saved
+  }
+  async function recover(id: string, generation: number, expected?: Lookup) {
+    const saved = await readReceipt(id, generation, expected)
+    if (!expected) {
+      display(saved)
       return (
-        'Saved draft ' + saved.draft.definitionId + ' · pending lookup kept'
+        'Recovered draft ' +
+        saved.draft.definitionId +
+        (pending ? ' · pending lookup kept' : '')
       )
+    }
     return acknowledge(saved, true)
   }
   const d = snapshot?.definition
@@ -161,6 +187,7 @@ export function Packages({
   )
   const prior = current.find((v) => v.instanceId === instance)
   async function act(f: () => Promise<string>) {
+    action.current++
     lock(true)
     try {
       say(await f())
@@ -205,6 +232,34 @@ export function Packages({
         <p role="status" aria-label="Templates">
           {status}
         </p>
+        {receipt && (
+          <p aria-label="Installation receipt">
+            Instance {receipt.instance.instanceId} · generation{' '}
+            {receipt.instance.generation} · saved {receipt.draft.definitionId} ·
+            v{receipt.draft.versionNumber}
+            <button
+              disabled={openingDisabled || !!pending}
+              onClick={() => {
+                const turn = ++action.current
+                opened(
+                  receipt.draft,
+                  () => turn === action.current,
+                  async () => {
+                    const { instanceId, generation } = receipt.instance
+                    const { draft } = await readReceipt(instanceId, generation)
+                    if (
+                      draft.definitionId !== receipt.draft.definitionId ||
+                      draft.versionNumber !== receipt.draft.versionNumber
+                    )
+                      throw Error('Unexpected receipt version')
+                  },
+                )
+              }}
+            >
+              Open recovered version
+            </button>
+          </p>
+        )}
         <button onClick={() => void act(list)}>Refresh library</button>
         {snapshot?.editableProfile && d?.status === 'PUBLISHED' && (
           <>
