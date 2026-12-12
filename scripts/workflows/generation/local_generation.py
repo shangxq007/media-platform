@@ -5,6 +5,7 @@ directory. Each installation uses one ledger for all of its project grants.
 """
 import argparse
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -41,6 +42,21 @@ class Loopback:
             return json.loads(response.read(8 * 1024 * 1024 + 1))
 
 
+class ProviderCancelledBeforeContact(InterruptedError):
+    """Cancellation won after durable identity reservation but before the provider call."""
+
+
+def grant_is_current(grant, at=None):
+    expiry=grant.get("expiresAt")
+    if not isinstance(expiry,str):return False
+    try:
+        parsed=datetime.fromisoformat(expiry.replace("Z","+00:00"))
+    except ValueError:
+        return False
+    if parsed.tzinfo is None:return False
+    return parsed.astimezone(timezone.utc)>(at or datetime.now(timezone.utc))
+
+
 def graph(intent, profile, seed, reference, prefix):
     nodes = {}
     def node(kind, **inputs):
@@ -49,15 +65,15 @@ def graph(intent, profile, seed, reference, prefix):
         return [key, 0]
     still = intent["modality"] == "IMAGE"
     if still:
-        model = node("CheckpointLoaderSimple", ckpt_name=profile["checkpoint"])
+        model = node("CheckpointLoaderSimple", ckpt_name=profile["modelFiles"]["checkpoint"])
         clip, vae = [model[0], 1], [model[0], 2]
         image = node("LoadImage", image=reference)
         latent = node("VAEEncode", pixels=image, vae=vae)
     else:
-        model = node("UNETLoader", unet_name=profile["diffusion"], weight_dtype="default")
+        model = node("UNETLoader", unet_name=profile["modelFiles"]["diffusion"], weight_dtype="default")
         model = node("ModelSamplingSD3", model=model, shift=8.0)
-        clip = node("CLIPLoader", clip_name=profile["encoder"], type="wan", device="default")
-        vae = node("VAELoader", vae_name=profile["vae"])
+        clip = node("CLIPLoader", clip_name=profile["modelFiles"]["encoder"], type="wan", device="default")
+        vae = node("VAELoader", vae_name=profile["modelFiles"]["vae"])
         latent = node("EmptyHunyuanLatentVideo", width=intent["width"], height=intent["height"],
                       length=intent["frames"], batch_size=1)
     positive = node("CLIPTextEncode", clip=clip, text=intent["prompt"])
@@ -71,12 +87,17 @@ def graph(intent, profile, seed, reference, prefix):
 
 def verify(intent, grant):
     allowed = {"project","modality","cameraManifestDigest","prompt","negative","referenceDigest","width","height",
-               "frames","control","inputRights"}
-    if set(intent) != allowed or intent["project"] != grant["project"] or not grant.get("enabled"):
+               "frames","control","inputRights","executionProfileDigest","authorizationExpiresAt"}
+    if set(intent) != allowed or intent["project"] != grant["project"] or not grant.get("enabled") or not grant_is_current(grant):
         raise PermissionError("Generation scope unavailable")
+    if intent.get("authorizationExpiresAt")!=grant.get("expiresAt"):
+        raise PermissionError("Reviewed generation grant identity changed or expired")
     modality = intent["modality"]
     if modality not in {"IMAGE","VIDEO"} or modality not in grant["profiles"]:
         raise PermissionError("Requested modality unavailable")
+    if not isinstance(intent["executionProfileDigest"],str) or not re.fullmatch(r"[0-9a-f]{64}",intent["executionProfileDigest"]):
+        raise PermissionError("Reviewed execution profile digest is required")
+    verify_execution_profile(grant,modality,intent["executionProfileDigest"],grant.get("dispatchDomainDigest"))
     if sha(encode(intent)) not in grant["intentDigests"]:
         raise PermissionError("Effective input has no grant")
     if intent["control"] != "APPROXIMATE_FRAMING" or not re.fullmatch("[0-9a-f]{64}",intent["cameraManifestDigest"]):
@@ -92,6 +113,53 @@ def verify(intent, grant):
     elif intent["referenceDigest"] is not None or intent["frames"] not in (9,17,25,33,49):
         raise ValueError("Text-to-video cannot consume a reference image; select a supported frame count")
     return grant["profiles"][modality]
+
+
+def verify_execution_profile(grant, modality, expected_digest, expected_domain):
+    profile = grant["profiles"][modality]
+    weights = profile.get("weightDigests")
+    paths = profile.get("weightPaths")
+    model_ids = profile.get("modelIds")
+    model_files = profile.get("modelFiles")
+    roles = {"IMAGE":{"checkpoint"},"VIDEO":{"diffusion","encoder","vae"}}[modality]
+    if (not isinstance(weights, dict) or set(weights) != roles or not isinstance(paths, dict) or set(weights) != set(paths)
+            or not isinstance(model_ids,dict) or set(model_ids)!=roles
+            or not isinstance(model_files,dict) or set(model_files)!=roles):
+        raise PermissionError("Authorized model identities, files and immutable weights are not configured")
+    for role, expected in weights.items():
+        path = Path(paths[role])
+        if (path.is_symlink() or not path.is_file() or path.name != model_files[role]
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}",model_ids[role])):
+            raise PermissionError("An authorized model weight is unavailable")
+        with path.open("rb") as stream:
+            actual = hashlib.file_digest(stream, "sha256").hexdigest()
+        if actual != expected:
+            raise PermissionError("An authorized model weight changed")
+    source = Path(__file__)
+    adapter = source.with_name("picture_adapter.py")
+    worker = source.parent.parent / "shot_picture_worker.py"
+    workflow_digest = sha(encode({
+        "localGenerationSha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+        "pictureAdapterSha256": hashlib.sha256(adapter.read_bytes()).hexdigest(),
+        "pictureWorkerSha256": hashlib.sha256(worker.read_bytes()).hexdigest(),
+    }))
+    if workflow_digest != profile.get("workflowDigest"):
+        raise PermissionError("The authorized execution profile changed")
+    identity = [profile["capabilityVersion"], profile["workflowDigest"], dict(sorted(weights.items())),
+                dict(sorted(model_ids.items())),dict(sorted(model_files.items())),
+                profile["dispatchDomainDigest"], profile["budgetDigest"], sorted(set(profile["controls"])),
+                int(profile["maximumAttempts"]), int(profile["maxOutputBytes"]),
+                int(profile["estimatedExternalCostCents"])]
+    maximum_attempts=int(profile.get("maximumAttempts",0))
+    if maximum_attempts<1 or int(profile.get("attemptLimit",-1)) != maximum_attempts:
+        raise PermissionError("Worker retry budget differs from the reviewed resource policy")
+    if int(profile["maxOutputBytes"])<1 or int(profile["maxOutputBytes"])>1073741824//maximum_attempts:
+        raise PermissionError("Aggregate generation output reservation exceeds the one GiB task ceiling")
+    actual_digest = sha(encode(identity))
+    if (actual_digest != expected_digest or profile.get("dispatchDomainDigest") != expected_domain
+            or grant.get("dispatchDomainDigest") != expected_domain):
+        raise PermissionError("The reviewed model, execution domain or resource policy changed")
+    return profile
 
 
 @contextmanager
@@ -117,7 +185,7 @@ def verify_raster(path, size):
 
 
 def mark_outcome(path, project, result, provider_job, state):
-    if state not in {"PROVIDER_SUCCEEDED","PROVIDER_FAILED"}:
+    if state not in {"PROVIDER_SUCCEEDED","PROVIDER_FAILED","PROVIDER_CANCELLED"}:
         raise ValueError("Unrecognized provider outcome")
     with ledger(path) as db:
         changed = db.execute("UPDATE attempt SET state=? WHERE project=? AND result=? AND provider_job=?",
@@ -127,12 +195,36 @@ def mark_outcome(path, project, result, provider_job, state):
         db.commit()
 
 
-def submit(intent, result, seed, config, store):
+def mark_outcome_if_present(path, project, result, provider_job, state):
+    with ledger(path) as db:
+        prior=db.execute("SELECT provider_job FROM attempt WHERE project=? AND result=?",(project,result)).fetchone()
+        if prior is None:
+            return
+        if prior[0]!=provider_job:
+            raise ValueError("Local provider identity differs from the shared cancellation result")
+    mark_outcome(path,project,result,provider_job,state)
+
+
+def submit(intent, result, seed, config, store, dispatch_permit, provider_job=None,
+           expected_request_digest=None, expected_profile_digest=None, expected_domain_digest=None,
+           before_provider_contact=None):
     result = str(uuid.UUID(result))
     if not isinstance(seed,int) or not 0<=seed<2**63:
         raise ValueError("Invalid seed")
+    if (not isinstance(dispatch_permit,dict) or dispatch_permit.get("submitAllowed") is not True
+            or dispatch_permit.get("cancellationWon") is not False
+            or dispatch_permit.get("state")!="CONTACTING"
+            or dispatch_permit.get("resultId")!=result
+            or dispatch_permit.get("requestDigest")!=expected_request_digest
+            or dispatch_permit.get("profileDigest")!=expected_profile_digest
+            or dispatch_permit.get("dispatchDomainDigest")!=expected_domain_digest
+            or dispatch_permit.get("providerJobId")!=provider_job):
+        raise PermissionError("Provider submission requires the matching one-time platform dispatch reservation")
     grant = json.loads(config.read_bytes())
     profile = verify(intent,grant)
+    if expected_profile_digest is None or expected_domain_digest is None or provider_job is None:
+        raise PermissionError("Provider submission requires the exact reviewed execution identity")
+    verify_execution_profile(grant,intent["modality"],expected_profile_digest,expected_domain_digest)
     ref = None
     if intent["referenceDigest"]:
         ref = intent["referenceDigest"]+grant.get("referenceSuffix", ".png")
@@ -144,7 +236,7 @@ def submit(intent, result, seed, config, store):
                 raise ValueError("Reference digest mismatch")
         verify_raster(image,(intent["width"],intent["height"]))
     fingerprint = sha(encode([intent,profile,seed]))
-    job = str(uuid.uuid4())
+    job = str(uuid.UUID(provider_job)) if provider_job else str(uuid.uuid4())
     workflow = graph(intent,profile,seed,ref,"candidate-"+result)
     with ledger(store) as db:
         db.execute("BEGIN IMMEDIATE")
@@ -153,6 +245,8 @@ def submit(intent, result, seed, config, store):
         if prior:
             if prior[0]!=fingerprint:
                 raise ValueError("Result identity already pins different input")
+            if prior[1]!=job:
+                raise ValueError("Local ledger conflicts with the shared result reservation")
             return {"providerJob":prior[1],"state":prior[2],"recovered":True}
         used, = db.execute("SELECT COUNT(*) FROM attempt WHERE project=? AND mode=?",
                            (intent["project"],intent["modality"])).fetchone()
@@ -166,10 +260,17 @@ def submit(intent, result, seed, config, store):
                    (intent["project"],result,intent["modality"],fingerprint,job,encode(workflow),"UNCERTAIN"))
         db.commit()
         # The uncertain row precedes provider contact. Recovery is read-only even after a lost response.
+        if before_provider_contact is not None and not before_provider_contact():
+            db.execute("UPDATE attempt SET state='PROVIDER_CANCELLED' WHERE project=? AND result=? AND provider_job=?",
+                       (intent["project"],result,job))
+            db.commit()
+            raise ProviderCancelledBeforeContact("Generation was cancelled before provider contact")
         response = Loopback(grant["port"]).json("/prompt",{"prompt":workflow,"prompt_id":job,"client_id":result})
         acknowledged = str(uuid.UUID(response["prompt_id"]))
-        db.execute("UPDATE attempt SET provider_job=?,state='ACCEPTED' WHERE project=? AND result=?",
-                   (acknowledged,intent["project"],result))
+        if acknowledged != job:
+            raise ValueError("Provider changed the reserved job identity; no second request was sent")
+        db.execute("UPDATE attempt SET state='ACCEPTED' WHERE project=? AND result=? AND provider_job=?",
+                   (intent["project"],result,job))
         db.commit()
         return {"providerJob":acknowledged,"state":"ACCEPTED","recovered":False}
 
@@ -177,9 +278,4 @@ def submit(intent, result, seed, config, store):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("intent",type=Path)
-    parser.add_argument("--result",required=True)
-    parser.add_argument("--seed",type=int,required=True)
-    parser.add_argument("--grant",type=Path,required=True)
-    parser.add_argument("--ledger",type=Path,required=True)
-    args=parser.parse_args()
-    print(json.dumps(submit(json.loads(args.intent.read_bytes()),args.result,args.seed,args.grant,args.ledger)))
+    parser.error("Provider submission is available only after an authenticated platform dispatch reservation")

@@ -319,12 +319,24 @@ public final class PlanWalkWorkflowImpl implements PlanWalkWorkflow {
             }
             case PRODUCE_SHOT_PICTURE -> {
                 boolean generation = inputs.containsKey("localGeneration");
-                var producer = Workflow.newUntypedActivityStub(ActivityOptions.newBuilder()
-                        .setTaskQueue(generation ? "shot-local-generation-v1" : "shot-picture-production-v1")
+                String taskQueue = "shot-picture-production-v1";
+                if (generation) {
+                    var reviewedShot = com.example.platform.workflow.run.RunJson.read(
+                            inputs.get("shot"), com.fasterxml.jackson.databind.JsonNode.class);
+                    String domain = reviewedShot.path("generation").path("dispatchDomainDigest").asText("");
+                    if (!domain.matches("[0-9a-f]{64}"))
+                        throw ApplicationFailure.newNonRetryableFailure(
+                                "Generation has no bound execution domain", "GENERATION_DOMAIN_UNBOUND");
+                    taskQueue = "shot-local-generation-v1-" + domain;
+                }
+                var activityOptions = ActivityOptions.newBuilder()
+                        .setTaskQueue(taskQueue)
                         .setScheduleToCloseTimeout(Duration.ofMinutes(generation ? 45 : 15))
                         .setStartToCloseTimeout(Duration.ofMinutes(generation ? 35 : 3))
-                        .setRetryOptions(RetryOptions.newBuilder().setMaximumAttempts(generation ? 1 : 3)
-                                .setInitialInterval(Duration.ofSeconds(1)).build()).build());
+                        .setRetryOptions(RetryOptions.newBuilder().setMaximumAttempts(generation ? 2 : 3)
+                                .setInitialInterval(Duration.ofSeconds(1)).build());
+                if (generation) activityOptions.setHeartbeatTimeout(Duration.ofSeconds(45));
+                var producer = Workflow.newUntypedActivityStub(activityOptions.build());
                 actions.add(Async.procedure(() -> {
                     state.failureStep = frame.stepId;
                     String output = producer.execute("ProduceShotPictureV1", String.class, runId,

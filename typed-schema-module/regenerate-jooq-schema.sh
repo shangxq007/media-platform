@@ -201,8 +201,8 @@ if [[ ! -f "$SCHEMA_FILE" ]]; then
 fi
 
 mapfile -t migrations < <(find "$MIGRATION_DIR" -maxdepth 1 -type f -name 'V*__*.sql' -printf '%f\n' | sort -V)
-if [[ "${migrations[*]}" != "V1__baseline.sql V2__domain_schemas.sql V3__revision_shot_labels.sql V4__versioned_revision_shot_labels.sql V5__creative_recipe_library.sql V6__creative_proposals.sql V7__native_worker_administration.sql V8__storyboard_versions.sql V9__creative_asset_versions.sql" ]]; then
-    echo "FAIL: active migration inventory must match the approved V1–V9 inventory" >&2
+if [[ "${migrations[*]}" != "V1__baseline.sql V2__domain_schemas.sql V3__revision_shot_labels.sql V4__versioned_revision_shot_labels.sql V5__creative_recipe_library.sql V6__creative_proposals.sql V7__native_worker_administration.sql V8__storyboard_versions.sql V9__creative_asset_versions.sql V10__durable_shot_generation_attempts.sql" ]]; then
+    echo "FAIL: active migration inventory must match the approved V1–V10 inventory" >&2
     printf '  found: %s\n' "${migrations[@]}" >&2
     exit 1
 fi
@@ -351,7 +351,7 @@ public class FlywayRunner {
         for (var info : applied) {
             System.out.println("FLYWAY_APPLIED=" + info.getVersion() + "|" + info.getScript() + "|" + info.getState());
         }
-        if (result.migrationsExecuted != 9 || applied.length != 9
+        if (result.migrationsExecuted != 10 || applied.length != 10
                 || !"1".equals(applied[0].getVersion().getVersion())
                 || !"V1__baseline.sql".equals(applied[0].getScript())
                 || !"2".equals(applied[1].getVersion().getVersion())
@@ -369,7 +369,9 @@ public class FlywayRunner {
                 || !"8".equals(applied[7].getVersion().getVersion())
                 || !"V8__storyboard_versions.sql".equals(applied[7].getScript())
                 || !"9".equals(applied[8].getVersion().getVersion())
-                || !"V9__creative_asset_versions.sql".equals(applied[8].getScript())) {
+                || !"V9__creative_asset_versions.sql".equals(applied[8].getScript())
+                || !"10".equals(applied[9].getVersion().getVersion())
+                || !"V10__durable_shot_generation_attempts.sql".equals(applied[9].getScript())) {
             throw new IllegalStateException("Unexpected Flyway result");
         }
     }

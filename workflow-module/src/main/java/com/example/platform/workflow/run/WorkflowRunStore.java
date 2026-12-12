@@ -76,6 +76,11 @@ public class WorkflowRunStore {
                 new ShotRun(r.getString(1),r.getString(2),r.getString(3),r.getString(4)), args.toArray());
     }
 
+    public List<String> shotRunIds(String tenant,String project) {
+        return jdbc.queryForList("select id from workflow.workflow_run where tenant_id=? and project_id=? and definition_id=? and definition_version=1 order by created_at,id",
+                String.class,tenant,project,com.example.platform.workflow.plan.ShotProductionPlan.DEFINITION);
+    }
+
     public Run require(String id) {
         return jdbc.query("select * from workflow.workflow_run where id=?", ROW, id).stream()
                 .findFirst()

@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 from urllib.parse import quote, urlsplit
@@ -49,12 +50,19 @@ class PictureProduction:
             camera = shot.get("cameraPreview")
             generation = shot.get("generation")
             mime = "video/mp4"
+            publication = None
             if generation:
                 if not self.generation_grant:
                     raise ApplicationError("No local generation grant", non_retryable=True)
                 from generation.picture_adapter import materialize
-                output, mime = materialize(generation, tenant, project, project_api, header, self.generation_grant,
-                                           work, activity.is_cancelled)
+                activity.heartbeat({"resultId":str(generation["admission"]["resultId"]),"state":"VALIDATING"})
+                output, mime, publication = materialize(generation, tenant, project, project_api, header,
+                    self.generation_grant, work, activity.is_cancelled, activity.heartbeat)
+                if publication.get("alreadyPublished"):
+                    return json.dumps({"artifactId":publication["artifactId"],
+                                       "contentDigest":publication["contentDigest"],
+                                       "mediaStreamId":publication["mediaStreamId"],
+                                       "deliveryBytes":publication["deliveryBytes"]},separators=(",",":"))
             elif camera:
                 renderer = self.surface_renderer if camera.get("surface") else self.camera_preview
                 if not renderer:
@@ -108,10 +116,29 @@ class PictureProduction:
             accepted = json.loads(response.stdout)
             streams = [s for s in accepted["streams"] if s["kind"] == "VIDEO"]
             if (len(streams) != 1 or accepted["contentDigest"] != hashlib.sha256(output.read_bytes()).hexdigest()
+                    or generation and accepted["contentDigest"] != publication["deliveryDigest"]
                     or (not enhancement and not generation and (accepted["shotRendition"]["shotVersion"] != shot["shotVersion"]
                                              or accepted["shotRendition"]["pass"] != shot["pass"]))
                     or (enhancement and (len(accepted["streams"]) != 1 or accepted["duration"] != receipt["duration"]))):
                 raise ValueError("Registered output does not match produced picture")
+            if generation:
+                grant=json.loads(self.generation_grant.read_bytes())
+                key_path=Path(grant["workerKeyFile"])
+                key=key_path.read_bytes()
+                if key_path.is_symlink() or not re.fullmatch(rb"[0-9a-f]{64}",key):
+                    raise ValueError("Local generation Worker credential is unavailable")
+                worker_header=header+b"X-Generation-Worker-Key: "+key+b"\n"
+                route=("/shot-generation/results/"+quote(publication["resultId"],safe="")+"/worker/published")
+                body={"profileDigest":publication["profileDigest"],
+                      "dispatchDomainDigest":publication["dispatchDomainDigest"],
+                      "deliveryDigest":accepted["contentDigest"],"deliveryBytes":publication["deliveryBytes"],
+                      "artifactId":accepted["artifactId"],"mediaStreamId":streams[0]["streamId"]}
+                completed=subprocess.run(["curl","--silent","--show-error","--fail","--max-time","30",
+                    "--request","POST","--header","@-","--header","Content-Type: application/json",
+                    "--data-binary",json.dumps(body),project_api+route],cwd=work,input=worker_header,
+                    capture_output=True,check=True)
+                if json.loads(completed.stdout)["state"]!="PUBLISHED":
+                    raise ValueError("Generation delivery receipt did not complete")
             if camera:
                 print("CAMERA_DELIVERY " + json.dumps({**receipt, "runId":run_id, "artifactId":accepted["artifactId"]}), flush=True)
             if enhancement:
@@ -144,7 +171,15 @@ async def main():
                                 args.surface_renderer.resolve(strict=True) if args.surface_renderer else None,
                                 args.generation_grant.resolve(strict=True) if args.generation_grant else None)
     client = await Client.connect(args.temporal, namespace=args.namespace)
-    queue = "shot-local-generation-v1" if args.generation_grant else "shot-picture-production-v1"
+    if args.generation_grant:
+        grant=json.loads(args.generation_grant.read_bytes())
+        domain=grant.get("dispatchDomainDigest","")
+        if not re.fullmatch(r"[0-9a-f]{64}",domain) or any(
+                profile.get("dispatchDomainDigest")!=domain for profile in grant.get("profiles",{}).values()):
+            parser.error("Generation grant has no exact shared execution-domain identity")
+        queue="shot-local-generation-v1-"+domain
+    else:
+        queue="shot-picture-production-v1"
     concurrency = 1 if args.generation_grant else 2
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         await Worker(client, task_queue=queue, activities=[adapter.produce],

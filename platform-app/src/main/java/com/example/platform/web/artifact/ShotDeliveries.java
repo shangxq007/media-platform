@@ -50,20 +50,50 @@ public class ShotDeliveries implements ShotDeliveryReview {
         }
     }
     public record Pin(String artifactId, String contentDigest, String mediaStreamId) {}
+    public record SceneDependency(com.example.platform.web.render.ProjectCreativeVersions.Pin mesh,
+                                  com.example.platform.web.render.ProjectCreativeVersions.Pin material,String importOrigin,
+                                  String sourceUnit,double unitToMetres,double instanceScale,
+                                  com.example.platform.artifact.contract.CameraMotion.Point translationM,double yawDegrees,
+                                  String lightingProfile) {}
     public record SceneInput(com.example.platform.web.render.ProjectCreativeVersions.Pin pin,
-                             com.example.platform.web.render.SurfaceScene definition) {}
+                             com.example.platform.web.render.SurfaceScene definition,List<SceneDependency> dependencies) {
+        public SceneInput(com.example.platform.web.render.ProjectCreativeVersions.Pin pin,
+                          com.example.platform.web.render.SurfaceScene definition) {this(pin,definition,List.of());}
+    }
     public record CameraPreview(ShotRendition.CameraSource source,String evaluator,String convention,
                                 double gateWidthMm,double gateHeightMm,int width,int height,int fps,
                                 String scene,List<com.example.platform.artifact.contract.CameraMotion.CameraSample> samples,
                                 @JsonInclude(JsonInclude.Include.NON_NULL) SceneInput surface) {}
-    @Schema(name="ShotProductionInput")
+    /** Private workflow serialization. Public delivery reads use PublicInput. */
+    @Schema(hidden=true)
     public record Input(String baseRevisionId, String baseContentHash, String placementId, String shotVersion,
                         Pin previous, @JsonInclude(JsonInclude.Include.NON_NULL) ShotRendition.Intent intent,
                         String pass, @JsonInclude(JsonInclude.Include.NON_NULL) SourceInterval enhancement,
                         @JsonInclude(JsonInclude.Include.NON_NULL) CameraPreview cameraPreview,
-                        @JsonInclude(JsonInclude.Include.NON_NULL) ShotGeneration.Production generation) {
+                        @JsonInclude(JsonInclude.Include.NON_NULL) ShotGeneration.PublicProduction generation) {
         public Input(String baseRevisionId, String baseContentHash, String placementId, String shotVersion,
                      Pin previous, ShotRendition.Intent intent, String pass, SourceInterval enhancement, CameraPreview cameraPreview) {
+            this(baseRevisionId,baseContentHash,placementId,shotVersion,previous,intent,pass,enhancement,cameraPreview,null);
+        }
+    }
+    public record PublicSceneInput(com.example.platform.web.render.ProjectCreativeVersions.Pin pin) {}
+    public record PublicCameraPreview(ShotRendition.CameraSource source,String evaluator,String convention,
+                                     double gateWidthMm,double gateHeightMm,int width,int height,int fps,
+                                     String scene,List<com.example.platform.artifact.contract.CameraMotion.CameraSample> samples,
+                                     @JsonInclude(JsonInclude.Include.NON_NULL) PublicSceneInput surface) {}
+    @Schema(name="ShotProductionInput")
+    public record PublicInput(String baseRevisionId, String baseContentHash, String placementId, String shotVersion,
+                              Pin previous, @JsonInclude(JsonInclude.Include.NON_NULL) ShotRendition.Intent intent,
+                              String pass, @JsonInclude(JsonInclude.Include.NON_NULL) SourceInterval enhancement,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) PublicCameraPreview cameraPreview,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) ShotGeneration.PublicProduction generation) {}
+    /** Private workflow serialization. Never returned by a controller or included in public OpenAPI. */
+    @Schema(hidden=true)
+    public record RunInput(String baseRevisionId, String baseContentHash, String placementId, String shotVersion,
+                           Pin previous, ShotRendition.Intent intent, String pass, SourceInterval enhancement,
+                           CameraPreview cameraPreview, ShotGeneration.Production generation) {
+        public RunInput(String baseRevisionId, String baseContentHash, String placementId, String shotVersion,
+                        Pin previous, ShotRendition.Intent intent, String pass, SourceInterval enhancement, CameraPreview cameraPreview) {
             this(baseRevisionId,baseContentHash,placementId,shotVersion,previous,intent,pass,enhancement,cameraPreview,null);
         }
     }
@@ -71,7 +101,10 @@ public class ShotDeliveries implements ShotDeliveryReview {
     public record ShotProductionReceipt(
             @JsonProperty(required = true) @Schema(format = "uuid") String runId,
             @JsonProperty(required = true) Admission admission) {}
-    public record Delivery(String deliveryId, String runId, String status, Input request, Pin proposed) {}
+    public record Delivery(String deliveryId, String runId, String status, PublicInput request, Pin proposed) {}
+    @Schema(hidden=true)
+    public record InternalSceneRun(String runId, String status, SceneInput scene,
+                                   ShotRendition.CameraSource motion) {}
 
     private final TimelineRevisionCommands revisions;
     private final ArtifactSourceFactsQuery facts;
@@ -221,10 +254,28 @@ public class ShotDeliveries implements ShotDeliveryReview {
         return runs.shotDeliveries(tenant, project, runId).stream().map(ShotDeliveries::view).toList();
     }
 
+    /** Internal dependency projection for authorized project services; never exposed by an HTTP controller. */
+    public List<InternalSceneRun> internalSceneRuns(String tenant, String project) {
+        return runs.shotDeliveries(tenant, project, null).stream().map(run -> {
+            var node = RunJson.read(run.input(), JsonNode.class).required("shot");
+            var input = RunJson.read(node.textValue(), RunInput.class);
+            var preview = input.cameraPreview();
+            return preview == null || preview.surface() == null ? null
+                    : new InternalSceneRun(run.id(), run.status(), preview.surface(), preview.source());
+        }).filter(Objects::nonNull).toList();
+    }
+
     private static Delivery view(WorkflowRunStore.ShotRun run) {
-        var input = RunJson.read(RunJson.read(run.input(), JsonNode.class).required("shot").textValue(), Input.class);
+        var input = RunJson.read(RunJson.read(run.input(), JsonNode.class).required("shot").textValue(), RunInput.class);
+        var preview=input.cameraPreview();
+        var publicPreview=preview==null?null:new PublicCameraPreview(preview.source(),preview.evaluator(),preview.convention(),
+                preview.gateWidthMm(),preview.gateHeightMm(),preview.width(),preview.height(),preview.fps(),preview.scene(),preview.samples(),
+                preview.surface()==null?null:new PublicSceneInput(preview.surface().pin()));
+        var publicInput=new PublicInput(input.baseRevisionId(),input.baseContentHash(),input.placementId(),input.shotVersion(),input.previous(),
+                input.intent(),input.pass(),input.enhancement(),publicPreview,
+                input.generation()==null?null:ShotGeneration.PublicProduction.from(input.generation()));
         var pin = "SUCCEEDED".equals(run.status()) && run.output() != null ? RunJson.read(run.output(), Pin.class) : null;
-        return new Delivery(run.id() + "/picture", run.id(), run.status(), input, pin);
+        return new Delivery(run.id() + "/picture", run.id(), run.status(), publicInput, pin);
     }
 
     @Override
