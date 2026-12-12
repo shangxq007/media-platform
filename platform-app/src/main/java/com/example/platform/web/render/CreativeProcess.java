@@ -158,6 +158,14 @@ public class CreativeProcess {
     }
 
     public Impact impact(String t,String p,Intent i){return prepare(t,p,i).impact();}
+    public WorkflowRunService.View receipt(String t,String p,Intent i){
+        access.requireRead(t,p);
+        var accepted=runs.recover(t,p,i.key().toString(),RunJson.inputs(write(Map.of("intent",i))).get("intent"))
+                .orElseThrow(CreativeWorkflowCatalog::unavailable);
+        catalog.status(t,p,accepted.id());
+        return accepted;
+    }
+
     public WorkflowRunService.View start(String t,String p,Intent i){
         access.requireRead(t,p);
         var prior=runs.recover(t,p,i.key().toString(),RunJson.inputs(write(Map.of("intent",i))).get("intent"));

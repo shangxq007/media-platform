@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useRef, useLayoutEffect } from 'react'
 import {
   paths,
   request,
@@ -21,7 +21,17 @@ type Inspection = {
   recipeAvailable: boolean
   missing: string[]
 }
+type Installed = { instance: Instance; draft: Definition }
+type Lookup = {
+  instanceId: string
+  generation: number
+  sourceProject: string
+  digest: string
+  fontDigest: string
+  turn: number
+}
 type Instance = {
+  sourceProject: string
   instanceId: string
   generation: number
   file: FilePin
@@ -81,6 +91,61 @@ export function Packages({
     [busy, lock] = useState(false),
     [local, budget] = useState(false),
     [rights, accept] = useState(false)
+  const [pending, remember] = useState<Lookup>()
+  const [fileKey, resetFile] = useState(0)
+  const epoch = useRef(0)
+  useLayoutEffect(
+    () => () => {
+      epoch.current++
+    },
+    [url, scope.workspace],
+  )
+  function resetBinding() {
+    epoch.current++
+    resetFile(epoch.current)
+    supply(undefined)
+    accept(false)
+    budget(false)
+  }
+  function resetInspection() {
+    resetBinding()
+    show(undefined)
+    upgrade('')
+  }
+  async function acknowledge(saved: Installed, recovered: boolean) {
+    resetInspection()
+    remember(undefined)
+    opened(saved.draft)
+    const message =
+      (recovered ? 'Recovered draft ' : 'Installed draft ') +
+      saved.draft.definitionId
+    try {
+      await list()
+      return message
+    } catch {
+      return message + ' · refresh library to see the saved receipt'
+    }
+  }
+  async function recover(id: string, generation: number, expected?: Lookup) {
+    const saved = await request<Installed>(
+      url + '/instances/' + id + '/' + generation,
+    )
+    const x = saved.instance
+    if (
+      x.instanceId !== id ||
+      x.generation !== generation ||
+      (expected &&
+        (x.file.manifest.digest !== expected.digest ||
+          x.sourceProject !== expected.sourceProject ||
+          x.font.digest !== expected.fontDigest))
+    )
+      throw Error('Conflicting installation. Check instance history.')
+    if (!expected && pending)
+      return (
+        'Saved draft ' + saved.draft.definitionId + ' · pending lookup kept'
+      )
+    return acknowledge(saved, true)
+  }
   const d = snapshot?.definition
   const latest = files
     .filter(
@@ -114,6 +179,16 @@ export function Packages({
       request<Instance[]>(url + '/instances'),
       request<Recipe[]>(root + '/creative-recipes'),
     ])
+    if (
+      prior &&
+      installed.some(
+        (x) =>
+          x.instanceId === prior.instanceId && x.generation > prior.generation,
+      )
+    ) {
+      resetBinding()
+      upgrade('')
+    }
     setFiles(all)
     setInstances(installed)
     setRecipes(
@@ -204,6 +279,38 @@ export function Packages({
             {ref(f)} · {f.manifest.digest}
           </div>
         ))}
+        {pending && (
+          <div>
+            <p>
+              Check instance {pending.instanceId} · generation{' '}
+              {pending.generation} · package {pending.digest} · font{' '}
+              {pending.fontDigest}
+            </p>
+            <button
+              onClick={() =>
+                void act(() =>
+                  recover(pending.instanceId, pending.generation, pending),
+                )
+              }
+            >
+              Recover installation
+            </button>
+            <button
+              onClick={() => {
+                if (
+                  window.confirm(
+                    'Check instance history first. A separate copy can create an additional draft.',
+                  )
+                ) {
+                  remember(undefined)
+                  resetInspection()
+                }
+              }}
+            >
+              Start another copy
+            </button>
+          </div>
+        )}
         <h3>Inspect a private package</h3>
         <label>
           Source project ID
@@ -211,7 +318,7 @@ export function Packages({
             value={source}
             onChange={(e) => {
               from(e.target.value)
-              show(undefined)
+              resetInspection()
             }}
           />
         </label>
@@ -223,14 +330,13 @@ export function Packages({
             onChange={(e) => {
               const f = e.target.files?.[0]
               set('')
-              show(undefined)
-              upgrade('')
-              accept(false)
-              budget(false)
+              resetInspection()
+              const turn = epoch.current
               if (f)
                 void act(async () => {
                   if (f.size > 80000) throw Error('Template file too large')
                   const raw = await f.text()
+                  if (turn !== epoch.current) return 'Selection changed'
                   JSON.parse(raw)
                   set(raw)
                   return 'File loaded locally'
@@ -262,7 +368,10 @@ export function Packages({
               Upgrade selection
               <select
                 value={instance}
-                onChange={(e) => upgrade(e.target.value)}
+                onChange={(e) => {
+                  resetBinding()
+                  upgrade(e.target.value)
+                }}
               >
                 <option value="">New independent instance</option>
                 {current.map((x) => (
@@ -283,8 +392,15 @@ export function Packages({
               Local replacement title font
               <input
                 type="file"
+                key={fileKey}
                 accept=".ttf,.otf"
-                onChange={(e) => supply(e.target.files?.[0])}
+                onChange={(e) => {
+                  if (font) {
+                    accept(false)
+                    budget(false)
+                  }
+                  supply(e.target.files?.[0])
+                }}
               />
             </label>
             <p>
@@ -310,19 +426,45 @@ export function Packages({
             </label>
             <button
               disabled={
-                !font || !rights || !local || !inspection.recipeAvailable
+                !font ||
+                !rights ||
+                !local ||
+                !inspection.recipeAvailable ||
+                Boolean(pending && pending.turn !== fileKey) ||
+                Boolean(instance && !prior)
               }
               onClick={() =>
                 void act(async () => {
                   if (!font) return 'Font required'
-                  const install = {
+                  const turn = epoch.current
+                  const bytes = await binding(font)
+                  if (turn !== epoch.current) return 'Selection changed'
+                  const lookup = pending ?? {
                     instanceId: prior?.instanceId ?? crypto.randomUUID(),
-                    prior: prior?.generation ?? 0,
-                    ...(await binding(font)),
+                    generation: (prior?.generation ?? 0) + 1,
+                    sourceProject: source,
+                    digest: inspection.manifest.digest,
+                    fontDigest: bytes.fontDigest,
+                    turn: fileKey,
+                  }
+                  if (
+                    lookup.fontDigest !== bytes.fontDigest ||
+                    lookup.digest !== inspection.manifest.digest ||
+                    lookup.sourceProject !== source ||
+                    (instance && lookup.instanceId !== instance) ||
+                    lookup.generation !== (prior?.generation ?? 0) + 1 ||
+                    lookup.turn !== fileKey
+                  )
+                    return 'Recover the previous installation first'
+                  remember(lookup)
+                  const install = {
+                    instanceId: lookup.instanceId,
+                    prior: lookup.generation - 1,
+                    ...bytes,
                     localOnly: local,
                     acceptPrivateUse: rights,
                   }
-                  const saved = await request<{ draft: Definition }>(
+                  const saved = await request<Installed>(
                     url + '/install',
                     'POST',
                     '{"selection":' +
@@ -330,15 +472,12 @@ export function Packages({
                       ',' +
                       JSON.stringify(install).slice(1),
                   )
-                  opened(saved.draft)
-                  show(undefined)
-                  upgrade('')
-                  await list()
-                  return 'Installed draft ' + saved.draft.definitionId
+                  if (turn !== epoch.current) return 'Check instance history'
+                  return acknowledge(saved, false)
                 })
               }
             >
-              Install private draft
+              {pending ? 'Retry same installation' : 'Install private draft'}
             </button>
           </>
         )}
@@ -348,6 +487,13 @@ export function Packages({
             Instance {x.instanceId} · generation {x.generation} · template{' '}
             {ref(x.file)} → definition {x.definitionId} · {x.font.family} /{' '}
             {x.font.digest}
+            <button
+              onClick={() =>
+                void act(() => recover(x.instanceId, x.generation))
+              }
+            >
+              Read my installation receipt
+            </button>
           </p>
         ))}
       </fieldset>

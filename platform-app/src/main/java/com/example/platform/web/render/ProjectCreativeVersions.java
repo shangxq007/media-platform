@@ -44,6 +44,26 @@ public class ProjectCreativeVersions {
         return t.TENANT_ID.eq(tenant).and(t.PROJECT_ID.eq(project)).and(t.KIND.eq(kind.name()));
     }
 
+    // Serialize the first generation too, when there is no row to lock yet.
+    void lockInstallation(String tenant, String project, UUID id) {
+        access.requireWrite(tenant, project);
+        db.fetch("select pg_advisory_xact_lock(hashtextextended(?, 0))", "workflow-install:" + tenant + ":" + id);
+        var t = CREATIVE_ASSET_VERSION;
+        if (db.fetchExists(t, t.TENANT_ID.eq(tenant).and(t.KIND.eq(Kind.WORKFLOW_INSTANCE.name()))
+                .and(t.ASSET_ID.eq(id)).and(t.PROJECT_ID.ne(project))))
+            throw new IllegalArgumentException("Conflicting installation identity");
+    }
+
+    Pin installationReceipt(String tenant, String project, UUID id, int generation) {
+        var actor = access.requireWrite(tenant, project);
+        var t = CREATIVE_ASSET_VERSION;
+        return db.select(t.CONTENT_DIGEST).from(t)
+                .where(scope(tenant, project, Kind.WORKFLOW_INSTANCE).and(t.ASSET_ID.eq(id))
+                        .and(t.VERSION.eq(generation)).and(t.AUTHOR_ID.eq(actor.actorId())))
+                .fetchOptional(r -> new Pin(id, generation, r.value1()))
+                .orElseThrow(CreativeWorkflowCatalog::unavailable);
+    }
+
     public List<Entry> heads(String tenant, String project, Kind kind) {
         access.requireRead(tenant, project);
         var t = CREATIVE_ASSET_VERSION;

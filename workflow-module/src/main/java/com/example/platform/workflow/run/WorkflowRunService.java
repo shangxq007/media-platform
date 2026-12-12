@@ -252,22 +252,26 @@ public class WorkflowRunService {
                 id,
                 AuthorizationActions.WORKFLOW_EXECUTION_APPROVE);
         run = store.lock(id);
-        if (WorkflowRunStore.terminal(run) || run.cancelRequested())
-            throw new IllegalArgumentException("Run terminal/cancelling");
-        if (com.example.platform.workflow.plan.CreativePlan.matches(codec.decode(run.planJson()))
-                && !run.workflowPlanDigest().equals(expectedWorkflowPlanDigest))
+        boolean creative = com.example.platform.workflow.plan.CreativePlan.matches(codec.decode(run.planJson()));
+        boolean closed = WorkflowRunStore.terminal(run) || run.cancelRequested();
+        if (creative && !run.workflowPlanDigest().equals(expectedWorkflowPlanDigest))
             throw new IllegalArgumentException("Review the exact creative plan first");
-        if ("@pause".equals(stepId) || (com.example.platform.workflow.plan.CreativePlan.matches(codec.decode(run.planJson()))
-                && store.paused(id))) throw new IllegalArgumentException("Resume before releasing");
+        if ("@pause".equals(stepId)) throw new IllegalArgumentException("Resume before releasing");
         var rows = store.lockWait(id, stepId);
         if (rows.size() != 1) throw new IllegalArgumentException("Wait not found");
         var row = rows.getFirst();
-        if (!"WAITING".equals(row.get("status")) || "TIMER".equals(row.get("wait_kind")))
-            throw new IllegalArgumentException("Not a releasable wait");
+        boolean receipt = creative && row.get("release_id") != null && "APPROVAL".equals(row.get("wait_kind"));
+        if (!receipt) {
+            if (closed) throw new IllegalArgumentException("Run terminal/cancelling");
+            if (creative && store.paused(id)) throw new IllegalArgumentException("Resume before releasing");
+            if (!"WAITING".equals(row.get("status")) || "TIMER".equals(row.get("wait_kind")))
+                throw new IllegalArgumentException("Not a releasable wait");
+        }
         if (row.get("release_id") != null) {
             var acceptedActor =
                     RunJson.read((String) row.get("released_by_json"), CanonicalActor.class);
             if (!actor.actorId().equals(acceptedActor.actorId())
+                    || actor.actorType() != acceptedActor.actorType()
                     || !Objects.equals(actor.accountId(), acceptedActor.accountId()))
                 throw new IllegalArgumentException("Release identity belongs to another actor");
             if (!releaseId.equals(row.get("release_id"))
@@ -284,6 +288,29 @@ public class WorkflowRunService {
                         new RunEvents.Control(tenant, id, stepId, releaseId, approved, false),
                         "workflow-release:" + id + ":" + RunJson.digest(stepId)));
         return acknowledgement(run);
+    }
+
+    public record Decision(String runId, String stepId, String planDigest, String releaseId, boolean approved, String actorId) {}
+
+    @Transactional
+    public Decision decision(String tenant, String project, String id, String stepId) {
+        var run = require(tenant, id);
+        var actor = actor(tenant);
+        authorize(actor, tenant, project, id, AuthorizationActions.WORKFLOW_EXECUTION_APPROVE);
+        if (!project.equals(run.projectId())
+                || !com.example.platform.workflow.plan.CreativePlan.matches(codec.decode(run.planJson())))
+            throw new IllegalArgumentException("Decision unavailable");
+        var rows = store.lockWait(id, stepId);
+        if (rows.size() != 1 || rows.getFirst().get("release_id") == null
+                || !"APPROVAL".equals(rows.getFirst().get("wait_kind")))
+            throw new IllegalArgumentException("Decision unavailable");
+        var row = rows.getFirst();
+        var author = RunJson.read((String) row.get("released_by_json"), CanonicalActor.class);
+        if (!actor.actorId().equals(author.actorId()) || actor.actorType() != author.actorType()
+                || !Objects.equals(actor.accountId(), author.accountId()))
+            throw new IllegalArgumentException("Decision unavailable");
+        return new Decision(id, stepId, run.workflowPlanDigest(), (String) row.get("release_id"),
+                Boolean.TRUE.equals(row.get("approved")), actor.actorId());
     }
 
     private WorkflowRunStore.Run require(String tenant, String id) {

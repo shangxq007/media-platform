@@ -61,15 +61,15 @@ export function SourceInterestPanel({tenant,project,assets,targets,promote}:Prop
   const [notice,say]=useState(''),[saving,busy]=useState(false),[refresh,reload]=useState(0)
   const [cuts,showCuts]=useState<{nativePts:string;sourceTime:string;differenceSum:number}[]>([])
   const scanKey=useRef({body:'',id:''}),pendingFrame=useRef<{stream:string;start?:string;pts?:string}|undefined>(undefined)
-  const requestSequence=useRef(0)
+  const requestSequence=useRef(0),mutation=useRef(0)
   const candidates=options.filter(o=>sourceKey(o.source)===selected||o.source.streamId===selected)
   const option=candidates.length===1?candidates[0]:undefined,frame=frames[index]
   const sameSource=option&&(!base||sourceKey(base.mark.source)===sourceKey(option.source))
   const excluded=queryEvidence&&(!within(from,queryEvidence.frameStart)||!within(queryEvidence.frameEnd,to))
   const target=targets.find(t=>t.shotId===targetShotId)
   const rootSource=(value:string)=>patch({selected:value,from:'',to:'',label:'',notes:'',base:undefined,queryEvidence:undefined,id:crypto.randomUUID()})
-  function patch(fields:Partial<Draft>){setDraft(value=>({...value,...fields}))}
-  useEffect(()=>()=>{requestSequence.current++},[root])
+  function patch(fields:Partial<Draft>){requestSequence.current++;setDraft(value=>({...value,...fields}))}
+  useEffect(()=>{busy(false);return ()=>{requestSequence.current++;mutation.current++}},[root])
   function locate(stream:string,start?:string,pts?:string){
     const i=frames.findIndex(f=>pts!==undefined?f.pts===pts:seconds(f.start)===seconds(start??'0'))
     if(selected===stream&&i>=0){at(i);pendingFrame.current=undefined}
@@ -132,7 +132,7 @@ export function SourceInterestPanel({tenant,project,assets,targets,promote}:Prop
       .then(r=>{if(!abort.signal.aborted)setMatches(match.array().parse(r))}).catch(e=>{if(!abort.signal.aborted)say(message(e))})
     return ()=>abort.abort()
   },[root,query,refresh])
-  function clear(){requestSequence.current++;pendingFrame.current=undefined;patch({...initial,base:undefined,queryEvidence:undefined,id:crypto.randomUUID(),selected,targetShotId,targetOccurrenceId,lastSearch,prompt,query})}
+  function clear(){pendingFrame.current=undefined;patch({...initial,base:undefined,queryEvidence:undefined,id:crypto.randomUUID(),selected,targetShotId,targetOccurrenceId,lastSearch,prompt,query})}
   function open(m:Match){
     patch({id:m.pin.assetId,selected:sourceKey(m.mark.source),base:m,from:m.mark.start,to:m.mark.end,label:m.mark.label,
       notes:m.mark.notes,decision:m.mark.decision,queryEvidence:m.mark.queryEvidence??undefined})
@@ -140,6 +140,7 @@ export function SourceInterestPanel({tenant,project,assets,targets,promote}:Prop
   async function remove(){
     if(!base)return
     const pin=base.pin,seq=++requestSequence.current
+    const token=++mutation.current
     busy(true)
     try{
       await sessionBoundRequest(c=>versionlessApi.delete(root+'/source-interest/'+pin.assetId,
@@ -147,29 +148,33 @@ export function SourceInterestPanel({tenant,project,assets,targets,promote}:Prop
       if(seq!==requestSequence.current)return
       clear();reload(v=>v+1);say('Removed source mark from current results.')
     }catch(e){if(seq===requestSequence.current)say(message(e))}
-    finally{if(seq===requestSequence.current)busy(false)}
+    finally{if(token===mutation.current)busy(false)}
   }
   async function save(){
     if(!option||!sameSource||excluded)return
     const seq=++requestSequence.current
+    const token=++mutation.current
     busy(true)
     try{
       const value:Mark={source:option.source,start:from,end:to,decision,label,notes,...(queryEvidence?{queryEvidence}: {})}
       const pin=cameraPin.parse(await sessionBoundRequest(c=>versionlessApi.post(root+'/source-interest/'+id+'/versions',{prior:base?.pin??null,mark:value},c)))
       if(seq!==requestSequence.current)return
       patch({base:{pin,mark:value,mechanism:'MANUAL_BROWSE',matchedTerms:[]}});say('Saved mark v'+pin.version);reload(v=>v+1)
-    }catch(e){if(seq===requestSequence.current)say(message(e))}finally{if(seq===requestSequence.current)busy(false)}
+    }catch(e){if(seq===requestSequence.current)say(message(e))}finally{if(token===mutation.current)busy(false)}
   }
   async function analyze(){
     if(!option||!frames.length)return
+    const seq=++requestSequence.current
+    const token=++mutation.current
     busy(true)
     try{
       const input={source:option.source,start:frames[0].start,end:frames[frames.length-1].end},body=JSON.stringify(input)
       if(scanKey.current.body!==body)scanKey.current={body,id:crypto.randomUUID()}
       const r=await sessionBoundRequest(c=>versionlessApi.post(root+'/source-observations/'+scanKey.current.id,input,c))
       const result=z.object({observation:z.object({sampledFrames:z.number(),changes:z.array(z.object({nativePts:z.string(),sourceTime:z.string(),differenceSum:z.number()}))})}).parse(r)
+      if(seq!==requestSequence.current)return
       showCuts(result.observation.changes);say('Scanned '+result.observation.sampledFrames+' original frames; '+result.observation.changes.length+' picture changes.')
-    }catch(e){say(message(e))}finally{busy(false)}
+    }catch(e){if(seq===requestSequence.current)say(message(e))}finally{if(token===mutation.current)busy(false)}
   }
   const editing=base ? from!==base.mark.start||to!==base.mark.end||label!==base.mark.label||notes!==base.mark.notes||decision!==base.mark.decision||
     JSON.stringify(queryEvidence??null)!==JSON.stringify(base.mark.queryEvidence??null) : Boolean(from||to||label||notes||queryEvidence)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useLayoutEffect, useRef } from 'react'
 import { paths, request, type Scope, type Snapshot } from './graph'
 
 export type Pin = { assetId: string; version: number; contentDigest: string }
@@ -61,6 +61,15 @@ type Step = {
   result_json?: string
   approved?: boolean
 }
+type Decision = {
+  runId: string
+  stepId: string
+  planDigest: string
+  releaseId: string
+  approved: boolean
+  actorId: string
+}
+type Release = Omit<Decision, 'approved' | 'actorId'> & { action: string }
 type Detail = {
   snapshot: Snapshot
   intent: Intent
@@ -116,8 +125,16 @@ export function Process({
     [shot, pick] = useState('')
   const [title, name] = useState(''),
     [repeat, keep] = useState('ALL')
-  const [prepared, plan] = useState<{ intent: Intent; impact: Impact }>(),
+  const [prepared, plan] = useState<{
+      intent: Intent
+      impact: Impact
+      generation: number
+    }>(),
     [receipt, accepted] = useState('')
+  const [uncertain, reconcile] = useState<Intent>()
+  const [pending, remember] = useState<Release>()
+  const [decision, decided] = useState<Decision>()
+  const generation = useRef(0)
   const [review, inspect] = useState<Review>(),
     [outcome, result] = useState<unknown>()
   const d = snapshot?.definition,
@@ -136,6 +153,28 @@ export function Process({
     d?.status === 'PUBLISHED' &&
     snapshot?.editableProfile &&
     snapshot.planDigest
+  // The editor can change while requests from this independent inspector are in flight.
+  useLayoutEffect(() => {
+    plan(undefined)
+    return () => {
+      generation.current++
+    }
+  }, [
+    scope.tenant,
+    scope.workspace,
+    scope.project,
+    d?.definitionId,
+    d?.versionNumber,
+    ready,
+    origin,
+    repeat,
+    mark,
+    clip,
+    recipe,
+    shot,
+    title,
+    options,
+  ])
   const choice = options?.shots[Number(shot)]
   const selected = shot
     ? choice?.mark
@@ -186,9 +225,42 @@ export function Process({
     result(undefined)
     return 'Run ' + id + ' · ' + value.handoff.run.status
   }
+  async function readDecision(id: string, step: string, expected?: Release) {
+    const value = await request<Decision>(
+      endpoint + '/' + id + '/decision?stepId=' + encodeURIComponent(step),
+    )
+    if (
+      value.runId !== id ||
+      value.stepId !== step ||
+      (expected &&
+        (value.releaseId !== expected.releaseId ||
+          value.approved !== (expected.action === 'APPROVE') ||
+          value.planDigest !== expected.planDigest))
+    )
+      throw Error('Conflicting decision. Reopen the run.')
+    decided(value)
+    if (expected) remember(undefined)
+    return refresh(id)
+  }
+  async function send(release: Release) {
+    const { runId, ...body } = release
+    remember(release)
+    await request(endpoint + '/' + runId + '/control', 'POST', body)
+    return readDecision(runId, body.stepId, release)
+  }
   function control(action: string) {
     if (!run) return
     void act(async () => {
+      if (action === 'APPROVE' || action === 'REJECT') {
+        if (pending || !h?.pending[0]) return 'Reconcile the pending decision'
+        return send({
+          action,
+          runId: run.id,
+          planDigest: run.workflowPlanDigest,
+          stepId: h.pending[0],
+          releaseId: crypto.randomUUID(),
+        })
+      }
       await request(endpoint + '/' + run.id + '/control', 'POST', {
         action,
         planDigest: run.workflowPlanDigest,
@@ -198,7 +270,22 @@ export function Process({
       return refresh(run.id)
     })
   }
+  async function submit(intent: Intent, readOnly = false) {
+    reconcile(intent)
+    plan(undefined)
+    const a = await request<{ id: string }>(
+      endpoint + (readOnly ? '/receipt' : ''),
+      'POST',
+      intent,
+    )
+    accepted(a.id)
+    reconcile(undefined)
+    recent([a.id, ...ids.filter((x) => x !== a.id)])
+    return refresh(a.id)
+  }
   async function predict() {
+    const turn = generation.current
+    plan(undefined)
     if (!options || !selected || !d || !snapshot || (!shot && !r))
       return 'Choose a mark, placement and recipe or an occurrence'
     const { revisionId, contentHash } = options.context
@@ -227,7 +314,8 @@ export function Process({
       maxCharge: 0,
     }
     const impact = await request<Impact>(flows + '/impact', 'POST', intent)
-    plan({ intent, impact })
+    if (turn !== generation.current) return 'Selection changed. Preview again.'
+    plan({ intent, impact, generation: turn })
     return 'Ready to start · ' + impact.decision
   }
   return (
@@ -266,6 +354,76 @@ export function Process({
               Refresh run
             </button>
           )}
+          {uncertain && (
+            <>
+              <button onClick={() => void act(() => submit(uncertain, true))}>
+                Reconcile start
+              </button>
+              <span>
+                Start {uncertain.key} · v{uncertain.version}
+              </span>
+              <button
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'Check history first. A new start may create a separate run.',
+                    )
+                  )
+                    reconcile(undefined)
+                }}
+              >
+                Dismiss start lookup
+              </button>
+            </>
+          )}
+          {pending && (
+            <>
+              <span>
+                {pending.action} · {pending.runId} · {pending.releaseId}
+              </span>
+              <button
+                onClick={() =>
+                  void act(() =>
+                    readDecision(pending.runId, pending.stepId, pending),
+                  )
+                }
+              >
+                Recover decision
+              </button>
+              <button onClick={() => void act(() => send(pending))}>
+                Retry same decision
+              </button>
+              <button
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'Reopen the run to check for a committed decision.',
+                    )
+                  )
+                    remember(undefined)
+                }}
+              >
+                Dismiss decision lookup
+              </button>
+            </>
+          )}
+          {decision && decision.runId === origin && (
+            <output>
+              Decision receipt · {decision.approved ? 'APPROVE' : 'REJECT'} ·{' '}
+              {decision.actorId} · {decision.releaseId} · {decision.stepId} ·{' '}
+              {decision.planDigest}
+            </output>
+          )}
+          {run?.steps
+            .filter((s) => s.wait_kind === 'APPROVAL' && s.approved != null)
+            .map((s) => (
+              <button
+                key={s.step_id}
+                onClick={() => void act(() => readDecision(run.id, s.step_id))}
+              >
+                Read my decision
+              </button>
+            ))}
           {receipt && (
             <button onClick={() => void act(() => refresh(receipt))}>
               Read receipt {receipt}
@@ -277,7 +435,10 @@ export function Process({
             <button
               onClick={() =>
                 void act(async () => {
+                  const turn = generation.current
                   const v = await request<Options>(flows + '/options')
+                  if (turn !== generation.current)
+                    return 'Selection changed. Bind again.'
                   load(v)
                   plan(undefined)
                   pick('')
@@ -400,7 +561,7 @@ export function Process({
                 <button onClick={() => void act(predict)}>
                   Preview impact
                 </button>
-                {prepared && (
+                {prepared && !uncertain && (
                   <>
                     <Inspect name="Bound request and impact" value={prepared} />
                     <p>
@@ -411,15 +572,30 @@ export function Process({
                     <button
                       onClick={() =>
                         void act(async () => {
-                          const a = await request<{ id: string }>(
-                            endpoint,
-                            'POST',
-                            prepared.intent,
+                          const { intent, impact, generation: turn } = prepared
+                          if (
+                            turn !== generation.current ||
+                            intent.definitionId !== d.definitionId ||
+                            intent.version !== d.versionNumber ||
+                            intent.planDigest !== ready
                           )
-                          accepted(a.id)
-                          recent([a.id, ...ids.filter((x) => x !== a.id)])
-                          plan(undefined)
-                          return refresh(a.id)
+                            return 'Selection changed. Preview again.'
+                          const current = await request<Impact>(
+                            flows + '/impact',
+                            'POST',
+                            intent,
+                          )
+                          if (
+                            turn !== generation.current ||
+                            current.boundDigest !== impact.boundDigest ||
+                            current.decision !== impact.decision ||
+                            JSON.stringify(current.steps) !==
+                              JSON.stringify(impact.steps)
+                          ) {
+                            plan(undefined)
+                            return 'Selection or impact changed. Preview again.'
+                          }
+                          return submit(intent)
                         })
                       }
                     >
@@ -530,7 +706,7 @@ export function Process({
                 <button onClick={() => control('CANCEL')}>
                   Request cancel
                 </button>
-                {h.pending.length > 0 && !paused && (
+                {h.pending.length > 0 && !paused && !pending && (
                   <>
                     <button onClick={() => control('APPROVE')}>
                       Approve preparation

@@ -1,0 +1,205 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
+import { afterEach, it, expect, vi } from 'vitest'
+import { Process } from './Process'
+import { Packages } from './Packages'
+import type { Snapshot } from './graph'
+const request = vi.hoisted(() => vi.fn())
+vi.mock('./graph', async (original) => ({
+  ...(await original<typeof import('./graph')>()),
+  request,
+}))
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  request.mockReset()
+})
+const scope = { tenant: 't', project: 'p', workspace: 'w' }
+const click = (s: string) => fireEvent.click(screen.getByText(s))
+const change = (s: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(s), { target: { value } })
+const view = (v: number, id = 'flow', project = 'p') => (
+  <Process
+    scope={{ ...scope, project }}
+    snapshot={
+      v
+        ? ({
+            definition: {
+              definitionId: id,
+              versionNumber: v,
+              status: 'PUBLISHED',
+              parameters: [],
+            },
+            editableProfile: true,
+            planDigest: 'plan' + v,
+          } as unknown as Snapshot)
+        : undefined
+    }
+  />
+)
+const impact = { boundDigest: 'digest', decision: 'INTEREST', steps: {} }
+async function prepare(reply: () => Promise<typeof impact>) {
+  request.mockImplementation(async (url: string) =>
+    url.endsWith('/options')
+      ? {
+          context: {
+            targets: [{ placement: { clipId: 'c' } }],
+            recipes: [{ recipeId: 'r', version: 1, name: 'recipe' }],
+          },
+          marks: [{ pin: { assetId: 'm' }, mark: { label: 'test' } }],
+          shots: [],
+        }
+      : url.endsWith('/impact')
+        ? reply()
+        : [],
+  )
+  const ui = render(view(1))
+  click('Bind inputs')
+  await screen.findByText('Bind project inputs')
+  change('Mark', 'm')
+  change('Placement', 'c')
+  change('Animation recipe', 'r/1')
+  click('Preview impact')
+  return ui
+}
+it('keeps layout-only previews and drops them on another definition', async () => {
+  const ui = await prepare(async () => impact)
+  await screen.findByText('Start workflow')
+  ui.rerender(view(1))
+  expect(screen.getByText('Start workflow')).toBeTruthy()
+  ui.rerender(view(1, 'another'))
+  expect(screen.queryByText('Start workflow')).toBeNull()
+})
+it.each(['round trip', 'draft', 'project'])(
+  'ignores delayed impact during %s',
+  async (mode) => {
+    let resolve!: (v: typeof impact) => void
+    const ui = await prepare(
+      () =>
+        new Promise((r) => {
+          resolve = r
+        }),
+    )
+    ui.rerender(
+      mode === 'project'
+        ? view(1, 'flow', 'other')
+        : view(mode === 'draft' ? 0 : 2),
+    )
+    ui.rerender(view(1))
+    await act(async () => resolve(impact))
+    expect(screen.queryByText('Start workflow')).toBeNull()
+  },
+)
+it('refuses a changed impact at submission', async () => {
+  let n = 0
+  await prepare(async () => ({ ...impact, boundDigest: String(n++) }))
+  await screen.findByText('Start workflow')
+  click('Start workflow')
+  await waitFor(() => expect(screen.queryByText('Start workflow')).toBeNull())
+  expect(
+    request.mock.calls.filter(([u, m]) => u.endsWith('/runs') && m === 'POST'),
+  ).toHaveLength(0)
+})
+it.each(['Approve preparation', 'Reject'])(
+  'retains the release after a lost %s',
+  async (action) => {
+    const run = {
+      id: 'run',
+      steps: [],
+      status: 'RUNNING',
+      workflowPlanDigest: 'digest',
+    }
+    request.mockImplementation(async (url: string) => {
+      if (url.endsWith('control')) throw Error('Lost')
+      if (url.endsWith('runs')) return ['run']
+      return {
+        handoff: { run, pending: ['gate'] },
+        snapshot: { definition: { name: 'name', nodes: [], edges: [] } },
+        intent: { mark: { version: 1 } },
+      }
+    })
+    render(view(0))
+    await screen.findByText('run')
+    change('Run history', 'run')
+    fireEvent.click(await screen.findByText(action))
+    await screen.findByText('Lost')
+    click(
+      screen.queryByText('Retry same decision')
+        ? 'Retry same decision'
+        : action,
+    )
+    const releases = () =>
+      request.mock.calls.filter(([u]) => u.endsWith('/control'))
+    await waitFor(() => expect(releases()).toHaveLength(2))
+    expect(releases()[1][2]).toEqual(releases()[0][2])
+  },
+)
+async function choose() {
+  vi.stubGlobal(
+    'FontFace',
+    class {
+      async load() {
+        return { status: 'loaded' }
+      }
+    },
+  )
+  const font = new File(['font'], 'local.ttf')
+  const file = new File(['{}'], 'test.json')
+  request.mockImplementation(async (url: string) => {
+    if (url.endsWith('/inspect'))
+      return {
+        manifest: { digest: 'package' },
+        recipeAvailable: true,
+        missing: [],
+      }
+    if (url.endsWith('/install')) throw Error('Lost')
+    return []
+  })
+  render(<Packages scope={scope} opened={() => {}} />)
+  click('Portable templates & instances')
+  change('Source project ID', 'a')
+  const inspect = async () => {
+    fireEvent.change(screen.getByLabelText('Template file'), {
+      target: { files: [file] },
+    })
+    await screen.findByText('File loaded locally')
+    click('Inspect dependencies')
+    await screen.findByLabelText('Local replacement title font')
+    fireEvent.click(screen.getByLabelText(/I have font rights/))
+    fireEvent.click(screen.getByLabelText(/Local only/))
+  }
+  await inspect()
+  fireEvent.change(screen.getByLabelText('Local replacement title font'), {
+    target: { files: [font] },
+  })
+  return inspect
+}
+it('requires visible local font after replacement and renewed consent', async () => {
+  const inspect = await choose()
+  await inspect()
+  expect(
+    (screen.getByText('Install private draft') as HTMLButtonElement).disabled,
+  ).toBe(true)
+})
+it('retains one installation identity across transport retries', async () => {
+  await choose()
+  click('Install private draft')
+  await screen.findByText(/Lost ·/)
+  click(
+    screen.queryByText('Retry same installation')
+      ? 'Retry same installation'
+      : 'Install private draft',
+  )
+  const installs = () =>
+    request.mock.calls.filter(([u]) => u.endsWith('/install'))
+  await waitFor(() => expect(installs()).toHaveLength(2))
+  expect(JSON.parse(installs()[1][2]).instanceId).toBe(
+    JSON.parse(installs()[0][2]).instanceId,
+  )
+})

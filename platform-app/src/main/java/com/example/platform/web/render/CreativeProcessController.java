@@ -36,6 +36,19 @@ public class CreativeProcessController {
         var intent=WorkflowPackageController.decode(body,CreativeProcess.Intent.class);
         return process.start(tenant,project,intent);
     }
+    @PostMapping("/runs/receipt")
+    public WorkflowRunService.View receipt(@PathVariable String tenant,@PathVariable String project,
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,
+                    content=@io.swagger.v3.oas.annotations.media.Content(schema=@io.swagger.v3.oas.annotations.media.Schema(
+                            implementation=CreativeProcess.Intent.class))) @RequestBody String body) {
+        return process.receipt(tenant,project,WorkflowPackageController.decode(body,CreativeProcess.Intent.class));
+    }
+    @GetMapping("/runs/{id}/decision")
+    public WorkflowRunService.Decision decision(@PathVariable String tenant,@PathVariable String project,
+            @PathVariable String id,@RequestParam String stepId) {
+        catalog.status(tenant,project,id);
+        return runs.decision(tenant,project,id,stepId);
+    }
     @GetMapping("/runs")
     public List<String> runs(@PathVariable String tenant,@PathVariable String project){
         access.requireRead(tenant,project);

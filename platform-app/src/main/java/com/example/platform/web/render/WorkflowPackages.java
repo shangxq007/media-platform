@@ -141,6 +141,16 @@ public class WorkflowPackages {
         }
     }
 
+    public Installed receipt(String t,String p,UUID id,int generation) {
+        catalog.authorize(t,p,null,WORKFLOW_DEFINITION_EDIT);
+        var pin=versions.installationReceipt(t,p,id,generation);
+        var instance=versions.read(t,p,WORKFLOW_INSTANCE,pin,Instance.class);
+        if (!inspect(t,p,new Selection(instance.sourceProject(),instance.file())).recipeAvailable())
+            throw CreativeWorkflowCatalog.unavailable();
+        var draft=catalog.definition(t,p,instance.definitionId(),1);
+        return new Installed(pin,instance,UserWorkflowDefinitionDto.from(draft));
+    }
+
     public Installed install(String t,String p,Install command) {
         var actor=catalog.authorize(t,p,null,WORKFLOW_DEFINITION_EDIT);
         access.requireWrite(t,p);
@@ -149,6 +159,20 @@ public class WorkflowPackages {
         if(!command.localOnly() || !command.acceptPrivateUse() || !inspected.recipeAvailable() || command.instanceId()==null)
             throw new IllegalArgumentException("Private copy consent, local-only budget and recipe grant required");
         var font=font(command.fontBase64(),command.fontDigest());
+        if(command.prior()<0 || command.prior()==Integer.MAX_VALUE)
+            throw new IllegalArgumentException("Invalid instance generation");
+        versions.lockInstallation(t,p,command.instanceId());
+        var history=versions.versions(t,p,WORKFLOW_INSTANCE,command.instanceId());
+        int head=history.isEmpty()?0:history.getFirst().pin().version();
+        if(head>command.prior()){
+            var accepted=receipt(t,p,command.instanceId(),command.prior()+1);
+            var old=accepted.instance();
+            if(!old.sourceProject().equals(selection.sourceProject()) || !old.file().equals(selection.file())
+                    || !old.font().equals(font) || !old.recipe().equals(recipe(inspected.manifest())))
+                throw new IllegalArgumentException("Conflicting installation intent");
+            return accepted;
+        }
+        if(head!=command.prior()) throw new IllegalArgumentException("Instance generation unavailable");
         if(command.prior()>0){
             var old=instances(t,p).stream().filter(v->v.instanceId().equals(command.instanceId())
                     && v.generation()==command.prior()).findFirst().orElseThrow();

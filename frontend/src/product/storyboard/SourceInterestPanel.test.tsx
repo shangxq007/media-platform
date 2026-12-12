@@ -8,7 +8,7 @@ vi.mock('./BoardPreview',()=>({BoardImage:()=>null}))
 vi.mock('./AssemblyPanel',()=>({message:()=> 'Cannot verify observation'}))
 vi.mock('../../api/oidc-transport',()=>({sessionBoundRequest:(f:()=>unknown)=>f()}))
 vi.mock('../../api/app/versionless-api',()=>({versionlessApi:{
-  post,get:async(url:string)=>url.endsWith('inspection')?
+  delete:async()=>({}),post,get:async(url:string)=>url.endsWith('inspection')?
     {...source,observation:{commonOrigin:'0',nativeTimeBase:'1/1',samples:[0,1,2,3].map(n=>({pts:String(n),units:'1'}))}}:[entry]
 }}))
 const hash='a'.repeat(64)
@@ -30,6 +30,12 @@ function change(index:number,label:string){
   fireEvent.click(button(label))
 }
 afterEach(()=>{cleanup();localStorage.clear();post.mockReset()})
+it('unlocks the same source editor after a successful removal',async()=>{
+  await open()
+  fireEvent.click(button('Remove saved mark'))
+  await screen.findByText(/Removed source mark/)
+  expect(screen.getByLabelText('Mark label').matches(':disabled')).toBe(false)
+})
 it('preserves evidence through a valid interval extension and exact boundary edits',async()=>{
   await open()
   post.mockResolvedValue({...entry.pin,version:2})

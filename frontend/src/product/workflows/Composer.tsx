@@ -25,7 +25,7 @@ export function ComposerPage() {
   const { tenantId, projectId, workspaceId, status } = useProjectContext()
   return tenantId && status === 'RESOLVED' ? (
     <Composer
-      key={tenantId + '/' + projectId}
+      key={JSON.stringify([tenantId, workspaceId, projectId])}
       tenant={tenantId}
       project={projectId}
       workspace={workspaceId}
@@ -55,6 +55,7 @@ export function Composer(scope: Scope) {
     [busy, lock] = useState(false)
   const [uncertain, recover] = useState(false)
   const epoch = useRef(0)
+  const [opening, changeSelection] = useState(false)
   const latest = items.find((x) => x.definitionId === d?.definitionId)
   const dirty = d
     ? !same(g, documentOf(d))
@@ -149,13 +150,18 @@ export function Composer(scope: Scope) {
     }
   }
   async function open(v: Definition, live: () => boolean) {
-    const [s, c] = await Promise.all([
-      request<Snapshot>(path(v)),
-      request<Canvas>(path(v) + '/layout'),
-    ])
-    if (!live()) return
-    apply(s, c)
-    say('Opened v' + s.definition.versionNumber + ' · ' + s.definition.status)
+    changeSelection(true)
+    try {
+      const [s, c] = await Promise.all([
+        request<Snapshot>(path(v)),
+        request<Canvas>(path(v) + '/layout'),
+      ])
+      if (!live()) return
+      apply(s, c)
+      say('Opened v' + s.definition.versionNumber + ' · ' + s.definition.status)
+    } finally {
+      if (live()) changeSelection(false)
+    }
   }
   function validate() {
     const issue = check(g)
@@ -802,11 +808,17 @@ export function Composer(scope: Scope) {
         scope={scope}
         snapshot={dirty ? undefined : snapshot}
         opened={(v) => {
-          list((rows) => [v, ...rows])
+          list((rows) => [
+            v,
+            ...rows.filter((x) => x.definitionId !== v.definitionId),
+          ])
           if (confirmDiscard()) void run((live) => open(v, live))
         }}
       />
-      <Process scope={scope} snapshot={dirty ? undefined : snapshot} />
+      <Process
+        scope={scope}
+        snapshot={dirty || opening ? undefined : snapshot}
+      />
     </section>
   )
 }

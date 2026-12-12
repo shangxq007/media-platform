@@ -232,7 +232,7 @@ public class WorkflowRunStore {
     public int release(String id, String step, String release, boolean approved, String actor) {
         return jdbc.update(
                 "update workflow.workflow_run_step set release_id=?,approved=?,released_by_json=? where"
-                        + " run_id=? and step_id=? and deadline_at>now()",
+                        + " run_id=? and step_id=? and deadline_at>clock_timestamp() and release_id is null and status='WAITING'",
                 release,
                 approved,
                 actor,

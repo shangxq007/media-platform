@@ -24,6 +24,11 @@ public class WorkflowPackageController {
     public List<Instance> instances(@PathVariable String tenant,@PathVariable String project) {
         return packages.instances(tenant,project);
     }
+    @GetMapping("/instances/{id}/{generation}")
+    public Installed receipt(@PathVariable String tenant,@PathVariable String project,
+            @PathVariable java.util.UUID id,@PathVariable int generation) {
+        return packages.receipt(tenant,project,id,generation);
+    }
     @PostMapping("/inspect")
     public Inspection inspect(@PathVariable String tenant,@PathVariable String project,
             @io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,content=@Content(schema=@Schema(implementation=Selection.class)))

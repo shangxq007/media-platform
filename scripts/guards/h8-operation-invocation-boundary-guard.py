@@ -64,13 +64,13 @@ REQUIRED_GOVERNED_RUNTIME_SOURCE_COUNT = 127
 # Creative control extends eight process pins and protects the closed validator,
 # snapshot worker, handoff, evidence and package adapters under the same laws.
 GOVERNED_RUNTIME_SOURCE_SHA256 = {
-    "platform-app/src/main/java/com/example/platform/web/render/CreativeProcess.java": "8d11c9a0231252752e5d6cb4c4ab1d1b7e788a4bd0a4eaa792938d77360ee5d6",
-    "platform-app/src/main/java/com/example/platform/web/render/CreativeProcessController.java": "81aeac281b6a11e466604060d11302f3edcc6487d4cc00720dd5fa0edf946259",
+    "platform-app/src/main/java/com/example/platform/web/render/CreativeProcess.java": "b99180497cf49008d8508b81bf80d773a1b1f8f32b8b651fdb064f14e5733465",
+    "platform-app/src/main/java/com/example/platform/web/render/CreativeProcessController.java": "985682fa2d7698bc0dab08235e8cef34dda53d53e2d637fa43a7a24663be7837",
     "platform-app/src/main/java/com/example/platform/web/render/CreativeWorkflowCatalog.java": "813a207ca03362682963dd7698fb97b76f5ffc9d94a36e4f749ef9d41b82d293",
     "platform-app/src/main/java/com/example/platform/web/render/CreativeWorkflowController.java": "4030915cd16129eb3c3757a256a5bec928e546cbf506ccbd07223190b24cf967",
     "platform-app/src/main/java/com/example/platform/web/render/WorkflowEvidence.java": "cd0c2f8dccac53126b5d603a893fb24ee80e76ac7735091c4c146ad7075d6306",
-    "platform-app/src/main/java/com/example/platform/web/render/WorkflowPackageController.java": "7201c69958ed7857a351f35f4b202ebfe13cff21b525a0518f72144b9a280775",
-    "platform-app/src/main/java/com/example/platform/web/render/WorkflowPackages.java": "94ee123b95dae2d284de7bb9a5b8b5582883bc6578364572014c04ea0cc2c9a4",
+    "platform-app/src/main/java/com/example/platform/web/render/WorkflowPackageController.java": "f91394a99d573dda6a85afbd1459776645d2c601ea54c09d1d51acbe120cc508",
+    "platform-app/src/main/java/com/example/platform/web/render/WorkflowPackages.java": "9022e2d6d0fa1612dd472f53d82c907fc368ca89be0a98d5fad44f3b571df3e3",
     "workflow-module/src/main/java/com/example/platform/workflow/plan/CreativePlan.java": "39a3171c0ae8bcb88cd956b6ca9e310bd0b4c145bb38494065ec086c68ecd853",
     "workflow-module/src/main/java/com/example/platform/workflow/run/CreativeResults.java": "f3167b5dd8c3f24561acbce946339905c16bfebbae5a11ad749db0d70501ef23",
     "artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactSourceFactsQuery.java": "57b8e873c6aa3793812769cfc32007795923b3f9979352f49934cdc46e56f63a",
@@ -186,8 +186,8 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowAdmission.java": "769342e9f9937bf00957d8bf6d0f365515d0916c5c62f641947d44933a6cc5b8",
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowDispatch.java": "b306575da064e790af178186393cac294b8d3f1f2fe452a154aa095b534e7a30",
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunController.java": "ed992218f3fedcf8465b690df136dc1dd0b31991e13e0d3b0c82af043d0bb031",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunService.java": "ad817c2e5a981605521bacf2d8234319d90a8262ff61d7bc3372dea81d1f4f16",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunStore.java": "2791a64dd17d9f444798c8851b2afd5ab18210a124f8120d0491e9e0b516d50c",
+    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunService.java": "15d0eaa33a941eeecc6e86a263a7ee36ef4b4c06ec5ddf18663387ba21112a9f",
+    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunStore.java": "611d358a65fe39aacb53e382ceddcca5ddbf39ab7cb86a6c952eba5c4f6b3467",
     "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkActivities.java": "db8b80337946f6be8a34c8acc8cc2d28c13e820ba14ffbb1b22f151047903025",
     "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflow.java": "b13e5687442edfe779607b0c9546214da8632b351d14c6647d9c1f25132e2f96",
     # N93 adds a grant-checked local queue and one attempt for generated pictures.
