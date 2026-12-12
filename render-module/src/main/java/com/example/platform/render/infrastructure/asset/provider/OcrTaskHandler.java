@@ -100,7 +100,11 @@ public class OcrTaskHandler implements TaskHandler, Producer {
 
     @Override public String producerId() { return "tesseract-ocr"; }
     @Override public List<String> supportedOutputTypes() { return List.of("OCR"); }
+    // The TaskHandler has its own dispatch path. This Producer entry has no implementation.
+    @Override public com.example.platform.render.domain.capability.CapabilityDescriptor descriptor() {
+        return InactiveDescriptor.forTask(this);
+    }
     @Override public ProducerResult execute(ProducerContext context) {
-        return ProducerResult.success(List.of(), 0);
+        return ProducerResult.failure("CAPABILITY_UNAVAILABLE", 0);
     }
 }
