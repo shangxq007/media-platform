@@ -47,7 +47,7 @@ H8_AUTHORIZED_CHANGED_PATHS = frozenset({
 })
 
 REQUIRED_LAW_COUNT = 54
-REQUIRED_GOVERNED_RUNTIME_SOURCE_COUNT = 127
+REQUIRED_GOVERNED_RUNTIME_SOURCE_COUNT = 128
 
 # Exact SHA-256 attestation of the committed e570cf93 H8/H7 runtime authority
 # universe. These repository-relative paths cover the exposed Operation intent
@@ -63,16 +63,19 @@ REQUIRED_GOVERNED_RUNTIME_SOURCE_COUNT = 127
 # against the saved shot-label version. Exact hashes and boundary laws still apply.
 # Creative control extends eight process pins and protects the closed validator,
 # snapshot worker, handoff, evidence and package adapters under the same laws.
+# Ordered creative workflows retain the same Operation writer. Pin the port
+# and review-order validator alongside the existing v1 and v2 entry points.
 GOVERNED_RUNTIME_SOURCE_SHA256 = {
-    "platform-app/src/main/java/com/example/platform/web/render/CreativeProcess.java": "b99180497cf49008d8508b81bf80d773a1b1f8f32b8b651fdb064f14e5733465",
-    "platform-app/src/main/java/com/example/platform/web/render/CreativeProcessController.java": "01d08ee969adeabdd0711ef841e364a722e0d0e5474d5d03d11d0c064f93a392",
-    "platform-app/src/main/java/com/example/platform/web/render/CreativeWorkflowCatalog.java": "813a207ca03362682963dd7698fb97b76f5ffc9d94a36e4f749ef9d41b82d293",
+    "workflow-module/src/main/java/com/example/platform/workflow/plan/CreativePorts.java": "f0c25fb02290d26da22d6a95775f99617f3da8e80fd08217d44677879a46e711",
+    "platform-app/src/main/java/com/example/platform/web/render/CreativeProcess.java": "0bf536c32e94828e29ce515e7ae51a0a411e553564d6291c28e2ff960b53b029",
+    "platform-app/src/main/java/com/example/platform/web/render/CreativeProcessController.java": "070c054db64e9f5da9a090bd4b64b859fea8f02b9f9dd383ebe08f4be23c56d1",
+    "platform-app/src/main/java/com/example/platform/web/render/CreativeWorkflowCatalog.java": "bd5425d51d6ebd5b2dac2dd5f6a5965c9e251ad36a4783f3dd13161a67027480",
     "platform-app/src/main/java/com/example/platform/web/render/CreativeWorkflowController.java": "89ac0a203bd47d37cbc4c905fb8ce9cdb9feb00ccf2d57f2253acf95aa24781e",
-    "platform-app/src/main/java/com/example/platform/web/render/WorkflowEvidence.java": "cd0c2f8dccac53126b5d603a893fb24ee80e76ac7735091c4c146ad7075d6306",
+    "platform-app/src/main/java/com/example/platform/web/render/WorkflowEvidence.java": "835d842883fae669ac037209e2f8a820f7a23728257eb28994a15cb911b9fe83",
     "platform-app/src/main/java/com/example/platform/web/render/WorkflowPackageController.java": "f91394a99d573dda6a85afbd1459776645d2c601ea54c09d1d51acbe120cc508",
-    "platform-app/src/main/java/com/example/platform/web/render/WorkflowPackages.java": "9022e2d6d0fa1612dd472f53d82c907fc368ca89be0a98d5fad44f3b571df3e3",
-    "workflow-module/src/main/java/com/example/platform/workflow/plan/CreativePlan.java": "39a3171c0ae8bcb88cd956b6ca9e310bd0b4c145bb38494065ec086c68ecd853",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/CreativeResults.java": "f3167b5dd8c3f24561acbce946339905c16bfebbae5a11ad749db0d70501ef23",
+    "platform-app/src/main/java/com/example/platform/web/render/WorkflowPackages.java": "ffc4a26e700d8da182df0c2cc85841b5693ce901fc38f628b22e78ab0b9ee480",
+    "workflow-module/src/main/java/com/example/platform/workflow/plan/CreativePlan.java": "a3f689e119b4d5617a1bdd785e6479f00522add509354177ecdaed1911b27266",
+    "workflow-module/src/main/java/com/example/platform/workflow/run/CreativeResults.java": "4f673e5ebc9589b558d2b39d20d1539995491630485fa00d576a2b18413db13e",
     "artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactSourceFactsQuery.java": "57b8e873c6aa3793812769cfc32007795923b3f9979352f49934cdc46e56f63a",
     "operation-module/src/main/java/com/example/platform/operation/application/SourcePlacementGeometry.java": "0066fa0fa8f779c838f41980318860a6b4a0843e84af6e7809d0f17cbbeeefc0",
     "artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactPinService.java": "34f5b57c43c1c8710adaf01c1166d491ec5b7e31172cda555cf4fde438e1d348",
@@ -177,8 +180,8 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowOperationValueJson.java": "fae3e1a2e9fb1e95955e21a564e2f6b00cb3ef753999d76ea5aa35d548b92066",
     "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlan.java": "bbc2531082760243e67577bd52ab79198192c26e46ff01758d2a4835510f3117",
     "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlanCodec.java": "ab11eb5123d7a167f318bce523caac4b6a8e1e51dc752b345cd67bd2c61a001a",
-    "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlanCompiler.java": "6815e354cd245ad7369002e935e6ac2514baa1635c24715e62d05f96bcd51d9c",
-    "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlanValidator.java": "cdcca0c0fa7e9be1cc0c566bed8d37adbcbc4a81e37f59d2cd57a4f0a2faa0d4",
+    "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlanCompiler.java": "e9917a1481aa5ba75e74ce7f74d9d330de7172af0f15c10117bf9fa1663c89be",
+    "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowPlanValidator.java": "c9a5532df62a3dc259e4d2e9e5ccb6fc2ea5ee16ccfbf590e7c7492c24d0aa56",
     "workflow-module/src/main/java/com/example/platform/workflow/plan/WorkflowStepIdentity.java": "a55ac157b0e5f2d56cc25d969eef648ce93e3c23f6e2c2884d5d787111f46538",
     "workflow-module/src/main/java/com/example/platform/workflow/run/RunEvents.java": "907674397958f4b38fcbe83cf75a840818d058b815f8d03d92dd254107bd1f30",
     "workflow-module/src/main/java/com/example/platform/workflow/run/RunJson.java": "66c0b6c51e2c653a58065c0b57a7c4a213d8087322fd65948ab4ed13cda87a06",
@@ -187,7 +190,7 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowDispatch.java": "b306575da064e790af178186393cac294b8d3f1f2fe452a154aa095b534e7a30",
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunController.java": "ed992218f3fedcf8465b690df136dc1dd0b31991e13e0d3b0c82af043d0bb031",
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunService.java": "aae35b019cb55ca251ed0f38b2dfb95c95606342c03a806e06173590de6e2794",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunStore.java": "611d358a65fe39aacb53e382ceddcca5ddbf39ab7cb86a6c952eba5c4f6b3467",
+    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunStore.java": "10ed5caa6e7b548dd159ba037efd7b813ec4b6697e36fa7026bf4b060aaef5d3",
     "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkActivities.java": "db8b80337946f6be8a34c8acc8cc2d28c13e820ba14ffbb1b22f151047903025",
     "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflow.java": "b13e5687442edfe779607b0c9546214da8632b351d14c6647d9c1f25132e2f96",
     # N93 adds a grant-checked local queue and one attempt for generated pictures.
