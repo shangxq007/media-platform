@@ -241,8 +241,7 @@ class TemporalWorkflowArchitectureTest {
             throws IOException {
         var wrong = assertThrows(AssertionError.class, () -> MediaReferenceBoundary.check(empty));
         assertTrue(wrong.getMessage().contains("AR-T10 missing source root"));
-        for (String module : List.of("workflow", "media-execution-plan", "render"))
-            Files.createDirectories(empty.resolve(module + "-module/src/main/java"));
+        for (Path dir : MediaReferenceBoundary.sourceRoots(empty)) Files.createDirectories(dir);
         var destination = Files.createDirectories(empty.resolve(ROOT.relativize(MEDIA)));
         try (var sources = Files.list(MEDIA)) {
             for (var source : sources.filter(p -> p.toString().endsWith(".java")).toList()) {

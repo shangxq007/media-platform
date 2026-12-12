@@ -38,6 +38,12 @@ final class MediaReferenceBoundary {
         this.task = task;
     }
 
+    static List<Path> sourceRoots(Path root) {
+        return List.of("workflow-module", "media-execution-plan-module", "render-module",
+                        "artifact-module", "shared-kernel").stream()
+                .map(module -> root.resolve(module + "/src/main/java")).toList();
+    }
+
     static void check(Path root) throws IOException {
         var compiler = ToolProvider.getSystemJavaCompiler();
         assertNotNull(compiler, "AR-T10 requires javac");
@@ -45,13 +51,11 @@ final class MediaReferenceBoundary {
         try (var files = compiler.getStandardFileManager(diagnostics, null, null)) {
             // Match the production roots registered as temporalArchitectureSources in Gradle.
             // Do not let a previously compiled DTO satisfy a missing source.
-            var roots = List.of("workflow", "media-execution-plan", "render").stream()
-                    .map(module -> root.resolve(module + "-module/src/main/java")).toList();
+            var roots = sourceRoots(root);
             for (Path dir : roots) assertTrue(Files.isDirectory(dir), "AR-T10 missing source root " + dir);
             files.setLocationFromPaths(StandardLocation.SOURCE_PATH, roots);
             files.setLocationFromPaths(StandardLocation.CLASS_PATH, List.of(
-                    location(io.temporal.workflow.WorkflowInterface.class),
-                    location(com.example.platform.artifact.app.ArtifactOutputReference.class)));
+                    location(io.temporal.workflow.WorkflowInterface.class)));
             var paths = INTERFACES.stream().map(name -> roots.getFirst()
                     .resolve(MEDIA.replace('.', '/') + name + ".java")).toList();
             var task = (JavacTask) compiler.getTask(null, files, diagnostics,
