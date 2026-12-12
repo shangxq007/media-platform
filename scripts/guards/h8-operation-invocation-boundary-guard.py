@@ -65,7 +65,7 @@ REQUIRED_GOVERNED_RUNTIME_SOURCE_COUNT = 127
 # snapshot worker, handoff, evidence and package adapters under the same laws.
 GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "platform-app/src/main/java/com/example/platform/web/render/CreativeProcess.java": "b99180497cf49008d8508b81bf80d773a1b1f8f32b8b651fdb064f14e5733465",
-    "platform-app/src/main/java/com/example/platform/web/render/CreativeProcessController.java": "985682fa2d7698bc0dab08235e8cef34dda53d53e2d637fa43a7a24663be7837",
+    "platform-app/src/main/java/com/example/platform/web/render/CreativeProcessController.java": "01d08ee969adeabdd0711ef841e364a722e0d0e5474d5d03d11d0c064f93a392",
     "platform-app/src/main/java/com/example/platform/web/render/CreativeWorkflowCatalog.java": "813a207ca03362682963dd7698fb97b76f5ffc9d94a36e4f749ef9d41b82d293",
     "platform-app/src/main/java/com/example/platform/web/render/CreativeWorkflowController.java": "4030915cd16129eb3c3757a256a5bec928e546cbf506ccbd07223190b24cf967",
     "platform-app/src/main/java/com/example/platform/web/render/WorkflowEvidence.java": "cd0c2f8dccac53126b5d603a893fb24ee80e76ac7735091c4c146ad7075d6306",
@@ -186,7 +186,7 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowAdmission.java": "769342e9f9937bf00957d8bf6d0f365515d0916c5c62f641947d44933a6cc5b8",
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowDispatch.java": "b306575da064e790af178186393cac294b8d3f1f2fe452a154aa095b534e7a30",
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunController.java": "ed992218f3fedcf8465b690df136dc1dd0b31991e13e0d3b0c82af043d0bb031",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunService.java": "15d0eaa33a941eeecc6e86a263a7ee36ef4b4c06ec5ddf18663387ba21112a9f",
+    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunService.java": "aae35b019cb55ca251ed0f38b2dfb95c95606342c03a806e06173590de6e2794",
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunStore.java": "611d358a65fe39aacb53e382ceddcca5ddbf39ab7cb86a6c952eba5c4f6b3467",
     "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkActivities.java": "db8b80337946f6be8a34c8acc8cc2d28c13e820ba14ffbb1b22f151047903025",
     "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflow.java": "b13e5687442edfe779607b0c9546214da8632b351d14c6647d9c1f25132e2f96",

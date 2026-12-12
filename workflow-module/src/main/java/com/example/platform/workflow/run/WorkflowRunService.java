@@ -290,7 +290,7 @@ public class WorkflowRunService {
         return acknowledgement(run);
     }
 
-    public record Decision(String runId, String stepId, String planDigest, String releaseId, boolean approved, String actorId) {}
+    public record Decision(String releaseId, boolean approved, String actorId) {}
 
     @Transactional
     public Decision decision(String tenant, String project, String id, String stepId) {
@@ -309,7 +309,7 @@ public class WorkflowRunService {
         if (!actor.actorId().equals(author.actorId()) || actor.actorType() != author.actorType()
                 || !Objects.equals(actor.accountId(), author.accountId()))
             throw new IllegalArgumentException("Decision unavailable");
-        return new Decision(id, stepId, run.workflowPlanDigest(), (String) row.get("release_id"),
+        return new Decision((String) row.get("release_id"),
                 Boolean.TRUE.equals(row.get("approved")), actor.actorId());
     }
 

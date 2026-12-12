@@ -43,11 +43,14 @@ public class CreativeProcessController {
                             implementation=CreativeProcess.Intent.class))) @RequestBody String body) {
         return process.receipt(tenant,project,WorkflowPackageController.decode(body,CreativeProcess.Intent.class));
     }
+    public record DecisionReceipt(String runId,String stepId,String planDigest,String releaseId,boolean approved,String actorId) {}
     @GetMapping("/runs/{id}/decision")
-    public WorkflowRunService.Decision decision(@PathVariable String tenant,@PathVariable String project,
+    public DecisionReceipt decision(@PathVariable String tenant,@PathVariable String project,
             @PathVariable String id,@RequestParam String stepId) {
-        catalog.status(tenant,project,id);
-        return runs.decision(tenant,project,id,stepId);
+        var h=catalog.status(tenant,project,id);
+        var accepted=runs.decision(tenant,project,id,stepId);
+        return new DecisionReceipt(id,stepId,h.run().workflowPlanDigest(),
+                accepted.releaseId(),accepted.approved(),accepted.actorId());
     }
     @GetMapping("/runs")
     public List<String> runs(@PathVariable String tenant,@PathVariable String project){
