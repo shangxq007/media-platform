@@ -11,7 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Fresh offline prompt encoding over an authorized, versioned local frame index. */
+/** Read authorized, cached prompt results from a versioned local frame index. */
 @RestController
 @RequestMapping("/api/tenants/{tenant}/projects/{project}/source-search")
 public class SemanticSourceSearch {
@@ -64,7 +64,7 @@ public class SemanticSourceSearch {
         if (query.isBlank()||query.length()>300)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Enter a query of 1 to 300 characters");
         query=query.strip();
-        var computed=runner.query(tenant,project,query);
+        var computed=runner.cachedQuery(tenant,project,query);
         assets.requireRead(tenant,project);
         if (List.of("UNAUTHORIZED_QUERY","UNANALYSED","EMPTY","ANALYSIS_FAILED","ANALYSIS_UNCERTAIN").contains(computed.availability()))
             return new Result(computed.availability(),computed.method(),computed.indexVersion(),

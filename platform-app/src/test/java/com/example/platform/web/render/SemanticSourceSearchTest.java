@@ -3,6 +3,9 @@ package com.example.platform.web.render;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.times;
 
 import com.example.platform.artifact.app.ArtifactProjectAuthorizationPort;
 import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
@@ -22,13 +25,25 @@ class SemanticSourceSearchTest {
     }
 
     @Test
+    void aReadMissNeverStartsEncodingAndRechecksProjectAccess() {
+        var assets = mock(ArtifactProjectAuthorizationPort.class);
+        var runner = mock(LocalSemanticQueryRunner.class);
+        when(runner.cachedQuery("t","p","query")).thenReturn(SemanticSourceSearch.DynamicResult.unavailable());
+        var search = new SemanticSourceSearch(assets, mock(ArtifactSourceFactsQuery.class), runner);
+        assertEquals("UNANALYSED", search.search("t","p","query").availability());
+        verify(runner).cachedQuery("t","p","query");
+        verifyNoMoreInteractions(runner);
+        verify(assets, times(2)).requireRead("t","p");
+    }
+
+    @Test
     void unavailableLeaderCannotPromoteRemainingCandidates() {
         var assets = mock(ArtifactProjectAuthorizationPort.class);
         var facts = mock(ArtifactSourceFactsQuery.class);
         var runner = mock(LocalSemanticQueryRunner.class);
         var peak = frame("leader", 3);
         var weak = frame("other", 0.2);
-        when(runner.query("t","p","query")).thenReturn(new SemanticSourceSearch.DynamicResult(
+        when(runner.cachedQuery("t","p","query")).thenReturn(new SemanticSourceSearch.DynamicResult(
                 "RELATIVE_PEAKS","multilingual-clip-cosine.v1","multilingual-clip.frames.v2",
                 SemanticSourceSearch.POLICY, RunJson.digest("query"), "c".repeat(64), "d".repeat(40),
                 true,null,List.of(peak,weak)));
