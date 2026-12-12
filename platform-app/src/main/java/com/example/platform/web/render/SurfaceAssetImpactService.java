@@ -10,7 +10,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** On-demand, project-scoped reverse dependency projection. Historical pins are never rewritten. */
 @Service
-@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+// Project scope resolution takes a workspace row lock before reading production history.
+@Transactional(isolation = Isolation.REPEATABLE_READ)
 public class SurfaceAssetImpactService {
     private static final int HISTORY_LIMIT = 200;
     private static final Pattern PROPOSAL_BATCH = Pattern.compile("p-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-[1-9][0-9]{0,8}");
