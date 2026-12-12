@@ -475,6 +475,42 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
                 assertFalse(registry.reserveProviderContact(tenant,project,running,digest,profile,domain,owner).submitAllowed());
                 assertEquals("RESOURCE_BUSY",registry.reserveProviderContact(tenant,project,other,digest,profile,domain,owner).state());
                 registry.accepted(tenant,project,running,profile,domain,contact.providerJobId());
+                // Positive acceptance invalidates the old proof. A lost reply still owns the lease.
+                assertEquals("OUTCOME_UNKNOWN",registry.outcome(tenant,project,running,profile,domain,
+                        contact.providerJobId(),"OUTCOME_UNKNOWN").state());
+                assertFalse(registry.reserveDispatch(tenant,project,running,digest,profile,domain).submitAllowed());
+                assertFalse(registry.reserveProviderContact(tenant,project,running,digest,profile,domain,owner).submitAllowed());
+                assertThrows(conflict, () -> registry.refuseContact(tenant,project,running,digest,profile,domain,
+                        contact.providerJobId(),proof,refusal));
+                assertThrows(conflict, () -> registry.outcome(tenant,project,running,profile,domain,
+                        UUID.randomUUID(),"FAILED"));
+                assertEquals("RESOURCE_BUSY",registry.reserveProviderContact(tenant,project,other,digest,profile,domain,owner).state());
+
+                // A separately admitted attempt can use its own domain and budget. No provider is called.
+                UUID separate = UUID.randomUUID();
+                String separateDomain = "e".repeat(64), budget = "f".repeat(64);
+                db.update("""
+                        insert into workflow.workflow_run
+                          (id,tenant_id,workspace_id,project_id,request_key,request_digest,actor_json,definition_id,
+                           definition_version,workflow_plan_digest,plan_json,inputs_json,bindings_json,status)
+                        values (?,?,'generation-workspace',?,?,?,'{}','fixture',1,?,'{}','{}','{}','ACCEPTED')
+                        """,separate.toString(),tenant,project,separate.toString(),digest,digest);
+                registry.admit(new com.example.platform.web.artifact.ShotGenerationExecutionRegistry.Admission(
+                        tenant,project,separate,separate.toString(),digest,profile,separateDomain,budget,1,128,
+                        com.example.platform.web.artifact.ShotGeneration.Modality.IMAGE),"fixture/v1");
+                assertTrue(registry.reserveDispatch(tenant,project,separate,digest,profile,separateDomain).submitAllowed());
+                var independent = registry.reserveProviderContact(tenant,project,separate,digest,profile,separateDomain,owner);
+                assertTrue(independent.submitAllowed());
+                assertEquals(2, db.queryForObject("select count(*) from workflow.shot_generation_domain_lease where tenant_id=?",
+                        Integer.class,tenant));
+                assertEquals(128L,db.queryForObject("select reserved_output_bytes from workflow.shot_generation_budget where tenant_id=? and budget_digest=?",
+                        Long.class,tenant,budget));
+                registry.accepted(tenant,project,separate,profile,separateDomain,independent.providerJobId());
+                assertEquals("FAILED",registry.outcome(tenant,project,separate,profile,separateDomain,
+                        independent.providerJobId(),"FAILED").state());
+                assertEquals(running,db.queryForObject("select result_id from workflow.shot_generation_domain_lease where tenant_id=?",
+                        UUID.class,tenant));
+                assertEquals("ACCEPTED",registry.accepted(tenant,project,running,profile,domain,contact.providerJobId()).state());
                 registry.requestCancellation(tenant,project,running);
                 assertThrows(conflict, () -> registry.refuseContact(tenant,project,running,digest,profile,domain,contact.providerJobId(),proof,refusal));
                 assertEquals("CANCEL_REQUESTED",registry.outcome(tenant,project,running,profile,domain,
