@@ -26,6 +26,8 @@ blocks_v5: false
 
 # Current Architecture Entrypoint
 
+从[项目交接索引](../governance/project-state/current-state.yaml)进入，依次核对[当前决定](../../governance/OWNER_DECISIONS.md)、[模块和写入边界](../03-module-architecture.md)、[能力与证据](../governance/project-state/creation-capabilities.md)及[下一项决定](../governance/project-state/creation-roadmap.md)。索引首段记录主线。候选的提交、树和实测结果以独立读回及外部交付回执为准。
+
 This is the single navigation entrypoint for the repository architecture. It
 links to each view and authority without copying their facts. Every statement
 is labelled **CURRENT**, **TARGET**, **DEFERRED**, or **HISTORICAL** so a future
@@ -52,7 +54,7 @@ identifier file is a cross-view key, not a third architecture model.
 |---|---|---|---|
 | Default engineering guidance | [功能驱动开发与模块架构原则](../../engineering/functional-development-and-module-principles.md) | CURRENT adopted guidance; original full text not recovered, explicitly consolidated from adopted decisions | Owner decisions + AGENTS; not a second domain authority |
 | Execution architecture supplement | [执行架构原则](execution-architecture-principles.md) | CURRENT adopted boundaries; incomplete/deferred implementation explicitly labelled | Owner decisions, ADR-025 and adopted execution amendments |
-| Database development policy | [Flyway baseline](../../database/flyway-migration-baseline.md) | CURRENT pre-launch single-V1 policy; revalidation required for changed bytes | Owner decision + current migration identity |
+| Database development policy | [Flyway baseline](../../database/flyway-migration-baseline.md) | CURRENT OD-020 · immutable V1, ordered upgrades and isolated transition for the historical lineage | Owner decision + current migration identity |
 | AI operations and creative agents | [调用、授权与采用](ai-operations-and-agents.md) | CURRENT scoped paths, Owner direction and proposals pending review | source, scoped evidence and effective Owner decisions |
 | Product execution paths | [current product execution paths](current-product-execution-paths.md) | CURRENT formal render entries, First Render scenario boundary, planning/binding and subtitle facts | source, controllers, migration bytes |
 | Logical architecture | [01-system-architecture](../01-system-architecture.md), [03-module-architecture](../03-module-architecture.md) | CURRENT + TARGET labels in source docs | ADRs, canonical contracts, source |

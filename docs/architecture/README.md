@@ -100,6 +100,11 @@ blocks_v5: false
 - Detached receipts are EVIDENCE_ONLY
 
 ### Implementation Status
+
+[当前入口](current/architecture-entrypoint.md)记录实现和待复核范围。数据库采用不可变 V1 与后续顺序迁移，见 [OD-020](../governance/OWNER_DECISIONS.md) 及 [Flyway](../database/flyway-migration-baseline.md)。Web 已有项目编辑、分镜及流程等入口，注册见 `frontend/src/app/routeTree.tsx`。
+
+#### 历史暂停记录（已由上方入口取代）
+
 - **V1-V4:** FROZEN — migration bytes must not be modified
 - **V5:** QUARANTINED — blocked until governance .1-.7 closes
 - **Frontend:** PAUSED — implementation paused until backend contracts stabilize

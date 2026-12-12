@@ -1,19 +1,21 @@
 creation_handoff:
-  verified_at: "2026-12-05"
-  last_integrated_product: N90-F1
-  current_owner_task: N91
-  review_decision: N91_task_branch_pending_owner_review
-  integrated_commit: 19f589fdb239ba5458c9b23f6c88c81af72196a7
-  integrated_tree: 85e3e41214bfba1355df481a709cfa66efdb993a
-  integration_evidence: phase-a-before.json
-  integrated_governance: G-AUDIT-STORAGE-R1
-  integrated_main_commit: 84205e79d37def74f93ae229e2eeb13bf4c03e17
-  integrated_main_tree: c7ee72ea9c27defedbce997f6505729efa9fc9ce
-  governance_integration_evidence: phase-a-after.json
+  verified_at: "2026-12-13"
+  last_integrated_product: N95-F2
+  current_owner_task: G-MODULE-R1
+  review_decision: pending_independent_candidate_review
+  integrated_commit: 249a6f4cf70c79103dd35053cb6414f83672b856
+  integrated_tree: 431ffc29523ca5a6272b54812ebd9aea1cd54da7
+  integration_evidence: N95_F2
+  integrated_governance: G-FRAMEWORK-R1
+  integrated_main_commit: 11e242c5a897ad6020894734e45c33f663881512
+  integrated_main_tree: 15d42873b9c40ab6fcd259bd755fd458afac7e5c
+  governance_integration_evidence: G_FRAMEWORK_R1_MAIN_INTEGRATION_RECEIPT.json
   roadmap: creation-roadmap.md
   capabilities: creation-capabilities.md
-  pending_candidates: resolve_from_current_owner_task_and_fresh_remote_refs
+  candidate_ref: task/g-module-governance-r1
+  pending_candidates: verify_G_MODULE_R1_DELIVERY_RECEIPT_json_and_remote_refs
   deployment: no_environment_observation
+  next_decision: review_only_no_N96_authorization
   historical_fields_scope: Roadmap_22_bootstrap_and_phase_19
 
 # The original machine-consumed Roadmap 22 checkpoint follows. Its main, next

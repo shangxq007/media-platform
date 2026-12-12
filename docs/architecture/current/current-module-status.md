@@ -10,7 +10,18 @@ owner: platform
 
 > **Last validated:** 2026-06-22 (Source of Truth Validation)
 
-## Module Status Overview
+## 当前范围与退役判断
+
+[模块图](../03-module-architecture.md)按构建和入口拆分，依赖约束见 [Owner 决定](../../governance/OWNER_DECISIONS.md)。下方 2026-06 的统计只描述当时的快照。
+
+| 候选处理 | 依据与保留条件 |
+|---|---|
+| Render → Extension | 保留类型导出的 api 边。只撤销重复的 implementation 声明，复核变体、解析闭包和消费者 |
+| StubChatProvider | 限测试源集。未配置时拒绝，无许可时不派发。历史字符串仍可读取 |
+| AiTimelineProposalService 与 TimelinePatchApplicationService | 前者执行内存变换，后者仍有持久化方法及集成测试。两个包均为公开 NamedInterface。保留接口待 Owner 逐项决定。新写入只允许共享提案和 Operation，检查所有新增调用点 |
+| FFmpeg、OpenDAL、复合资源、远端及沙箱 Worker | 打包、服务加载、独立进程与外部模板不能由主应用依赖图排除。逐一验证消费者和历史引用后再裁定。Spring AI 仍为 HOLD |
+
+## Module Status Overview (historical)
 
 | Module | Gradle Module | Modulith Type | Test Coverage | Status | Notes |
 |--------|---------------|---------------|---------------|--------|-------|

@@ -48,3 +48,11 @@ Follow the [packaging and retention policy](review-evidence-packaging.md). Ident
 - At kickoff record permanent evidence, pinned restore inputs, disposable scratch, peak bytes, reserve and cleanup scope.
 - At sealing and after approved integration record available bytes, measured net change, estimated savings and transfer bytes separately. List the largest retained consumers, holds and worktree retirement eligibility.
 - Identify the complete pinned restoration closure, proof of fresh restore, custodians, exact removal paths and restoration commands. Follow the [retention checklist](review-evidence-packaging.md#end-of-task-storage-checklist).
+
+## 架构与债务差异复核
+
+按[有效决定](../governance/OWNER_DECISIONS.md)核对前后树及实际装配。可运行 `python3 -B scripts/dev/architecture_delta.py BASE HEAD` 保存辅助报告。逐项记录规则、路径、符号、原始证据、风险、责任方、原因、期限及复查命令。区分静态疑点、可复现缺陷、已验证清退、合法保留与未知。总数相同也要比较身份。
+
+- 哪个入口有权写入，哪些只读或准备提案？记录版本、权限变化、重试、审批与独立数据库观察。
+- 哪个构建、服务描述、插件、外部模板或旧执行仍引用目标？关联隔离试验、负例、回放与恢复材料。
+- 核对历史、主线、候选的能力和残余限制。新增强制检查单列 OD-019 决定，报告不替代已有验收。
