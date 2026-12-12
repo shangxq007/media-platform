@@ -88,21 +88,58 @@ def _cache_entry(path,key,value=None,only_if_absent=False):
         os.close(fd)
 
 
+DECISION_POLICY = "distinct-mmr.v2"
+
+
 def confidence_policy(scores):
-    scores=np.asarray(scores,dtype=np.float32)
-    if scores.ndim!=1 or not len(scores) or not np.isfinite(scores).all():
+    """Relative evidence only. No labelled calibration population is available."""
+    scores = np.asarray(scores, dtype=np.float32)
+    if scores.ndim != 1 or not len(scores) or not np.isfinite(scores).all():
         raise ValueError("A finite frame score vector is required")
-    scores=np.clip(scores,-1.0,1.0)
-    center=float(np.median(scores))
-    mad=float(np.median(np.abs(scores-center)))
-    scale=1.4826*mad
-    z_scores=np.where(scores>center,8.0,0.0) if scale<1e-7 else np.clip((scores-center)/scale,-8.0,8.0)
-    best=float(np.max(z_scores))
-    if best>=2.0:availability="MATCHES"
-    elif best>=1.0:availability="LOW_CONFIDENCE"
-    else:availability="NO_MATCH"
-    order=np.argsort(-scores,kind="stable")[:min(10,len(scores))] if availability!="NO_MATCH" else []
-    return availability,z_scores,order,scores
+    scores = np.clip(scores, -1.0, 1.0)
+    center = np.median(scores)
+    scale = 1.4826 * np.median(np.abs(scores - center))
+    # Unit-vector cosine arithmetic has limited precision. A collapsed MAD
+    # supplies no standardized evidence, even for a single large outlier.
+    resolution = np.sqrt(np.finfo(np.float32).eps)
+    z = np.zeros_like(scores) if scale <= resolution else np.clip((scores - center) / scale, -8, 8)
+    if np.ptp(scores) <= resolution:
+        return "NO_MATCH", z, [], scores
+    order = np.argsort(-scores, kind="stable")[:10]
+    return "RELATIVE_PEAKS" if max(z) >= 2 else "LOW_CONFIDENCE", z, order, scores
+
+
+def ranked_evidence(observations, matrix, scores):
+    """One vote per distinct picture, then maximal marginal relevance.
+
+    Keep the cosine leader. Further selections balance text relevance and
+    visual novelty equally in the same unit-vector space. Do not expand a
+    single observed frame into an inferred event interval.
+    """
+    unique = {}
+    for i, frame in enumerate(observations):
+        unique.setdefault(frame["rgbSha256"], i)
+    indices = list(unique.values())
+    availability, z, order, cosine = confidence_policy(np.asarray(scores)[indices])
+    if not len(order):
+        return availability, []
+    remaining = list(range(len(indices)))
+    similarity = matrix[indices] @ matrix[indices].T
+    chosen = []
+    matches = []
+    while remaining and len(chosen) < 10:
+        def relevance(i):
+            redundancy = max(similarity[i, chosen]) if chosen else 0
+            return float(cosine[i]) - float(redundancy)
+        best = max(remaining, key=relevance)
+        remaining.remove(best)
+        chosen.append(best)
+        matches.append(dict(observations[indices[best]], cosine=float(cosine[best]), confidenceZ=float(z[best])))
+    return ("RELATIVE_PEAKS" if any(m["confidenceZ"] >= 2 for m in matches) else "LOW_CONFIDENCE"), matches
+
+
+def decision_key(digest, index_digest, revision, policy):
+    return hashlib.sha256("\n".join((digest, index_digest, revision, policy)).encode()).hexdigest()
 
 
 def query(grant_path,request,live_grant_path=None,expected_grant_sha256=None):
@@ -149,15 +186,34 @@ def query(grant_path,request,live_grant_path=None,expected_grant_sha256=None):
     scope_digest=hashlib.sha256((grant["tenant"]+"\n"+grant["project"]).encode()).hexdigest()
     if index_path.name!=f"{scope_digest}.{index_digest}.json":
         raise PermissionError("Authorized index is not pinned to its immutable content digest")
-    old=_cache_entry(cache_path,digest)
+    # The prompt reservation survives policy changes. A policy-specific
+    # decision must never turn an old or uncertain attempt into a new call.
+    key = decision_key(digest, index_digest, profile["revision"], DECISION_POLICY)
+
+    def recover(entry):
+        failure = {"availability":"ANALYSIS_FAILED","method":"multilingual-clip-cosine.v1","matches":[]}
+        uncertain = dict(failure, availability="ANALYSIS_UNCERTAIN", indexDigest=index_digest)
+        if entry.get("indexDigest") != index_digest or entry.get("modelRevision") != profile["revision"]:
+            return failure
+        if entry.get("state") != "COMPLETE":
+            return uncertain if entry.get("state") == "RUNNING" else failure
+        if not authorization_current() or not grant_current():
+            return {"availability":"UNAUTHORIZED_QUERY","method":None,"matches":[]}
+        result = dict(entry["result"])
+        if (result.get("queryDigest") != digest or result.get("indexDigest") != index_digest
+                or result.get("textModelRevision") != profile["revision"]):
+            return failure
+        if result.get("decisionPolicy") == "robust-z.v1" and "decisionKey" not in entry:
+            # Only historical mark verification may use the original scores.
+            if request.get("cachedOnly") is not True:
+                return uncertain
+        elif entry.get("decisionKey") != key or result.get("decisionPolicy") != DECISION_POLICY:
+            return uncertain
+        return dict(result, cached=True)
+
+    old = _cache_entry(cache_path, digest)
     if old is not None:
-        if old.get("indexDigest")!=index_digest or old.get("modelRevision")!=profile["revision"]:
-            return {"availability":"ANALYSIS_FAILED","method":"multilingual-clip-cosine.v1","matches":[]}
-        if old.get("state")=="COMPLETE":
-            if not authorization_current() or not grant_current():return {"availability":"UNAUTHORIZED_QUERY","method":None,"matches":[]}
-            result=dict(old["result"]);result["cached"]=True;return result
-        return {"availability":"ANALYSIS_UNCERTAIN" if old.get("state")=="RUNNING" else "ANALYSIS_FAILED",
-                "method":"multilingual-clip-cosine.v1","indexDigest":index_digest,"matches":[]}
+        return recover(old)
     if request.get("cachedOnly") is True:
         return {"availability":"ANALYSIS_UNCERTAIN","method":"multilingual-clip-cosine.v1",
                 "indexDigest":index_digest,"matches":[]}
@@ -166,22 +222,23 @@ def query(grant_path,request,live_grant_path=None,expected_grant_sha256=None):
     claim=_cache_entry(cache_path,digest,{"state":"RUNNING","indexDigest":index_digest,
                           "modelRevision":profile["revision"]},only_if_absent=True)
     if claim is not None:
-        if claim.get("indexDigest")!=index_digest or claim.get("modelRevision")!=profile["revision"]:
-            return {"availability":"ANALYSIS_FAILED","method":"multilingual-clip-cosine.v1","matches":[]}
-        if claim.get("state")=="COMPLETE":
-            if not authorization_current() or not grant_current():return {"availability":"UNAUTHORIZED_QUERY","method":None,"matches":[]}
-            result=dict(claim["result"]);result["cached"]=True;return result
-        return {"availability":"ANALYSIS_UNCERTAIN" if claim.get("state")=="RUNNING" else "ANALYSIS_FAILED",
-                "method":"multilingual-clip-cosine.v1","indexDigest":index_digest,"matches":[]}
+        return recover(claim)
+
+    def complete(result, scores=None):
+        result["decisionPolicy"] = DECISION_POLICY
+        entry = {"state":"COMPLETE", "indexDigest":index_digest, "modelRevision":profile["revision"],
+                 "decisionKey":key, "result":result}
+        if scores is not None:
+            entry["frameScores"] = scores.tolist()
+        _cache_entry(cache_path, digest, entry)
+        return result
 
     try:
         if not index_bytes:
             result={"availability":"UNANALYSED","method":"multilingual-clip-cosine.v1",
                     "indexVersion":None,"decisionPolicy":None,"queryDigest":digest,"indexDigest":index_digest,
                     "textModelRevision":profile["revision"],"matches":[],"cached":False}
-            _cache_entry(cache_path,digest,{"state":"COMPLETE","indexDigest":index_digest,
-                          "modelRevision":profile["revision"],"result":result})
-            return result
+            return complete(result)
         index=json.loads(index_bytes)
         vectors=index.get("imageEmbeddings")
         observations=index.get("observations")
@@ -189,16 +246,12 @@ def query(grant_path,request,live_grant_path=None,expected_grant_sha256=None):
             result={"availability":"EMPTY","method":"multilingual-clip-cosine.v1",
                     "indexVersion":index.get("indexVersion"),"decisionPolicy":index.get("decisionPolicy"),
                     "queryDigest":digest,"indexDigest":index_digest,"textModelRevision":profile["revision"],"cached":False,"matches":[]}
-            _cache_entry(cache_path,digest,{"state":"COMPLETE","indexDigest":index_digest,
-                          "modelRevision":profile["revision"],"result":result})
-            return result
+            return complete(result)
         if not isinstance(vectors,list) or not isinstance(observations,list) or not vectors or len(vectors)!=len(observations):
             result={"availability":"UNANALYSED","method":"multilingual-clip-cosine.v1","indexVersion":None,
                     "decisionPolicy":None,"queryDigest":digest,"indexDigest":index_digest,
                     "textModelRevision":profile["revision"],"matches":[],"cached":False}
-            _cache_entry(cache_path,digest,{"state":"COMPLETE","indexDigest":index_digest,
-                          "modelRevision":profile["revision"],"result":result})
-            return result
+            return complete(result)
         if index.get("tenant")!=grant["tenant"] or index.get("project")!=grant["project"]:
             raise PermissionError("Frame index project scope differs from its grant")
         if index.get("indexVersion")!="multilingual-clip.frames.v2" or index.get("decisionPolicy")!="robust-z.v1":
@@ -225,21 +278,15 @@ def query(grant_path,request,live_grant_path=None,expected_grant_sha256=None):
         encoded=encode_text(profile,text)
         if encoded.shape!=(matrix.shape[1],) or not np.isfinite(encoded).all():
             raise ValueError("Text and image embedding spaces are incompatible")
-        availability,z_scores,order,scores=confidence_policy(matrix@np.asarray(encoded,dtype=np.float32))
-        matches=[]
-        for index_ in order:
-            frame=dict(observations[int(index_)])
-            frame["cosine"]=float(scores[index_]);frame["confidenceZ"]=float(z_scores[index_])
-            matches.append(frame)
+        scores = matrix @ np.asarray(encoded, dtype=np.float32)
+        availability, matches = ranked_evidence(observations, matrix, scores)
         if _read_private_json(grant_path)!=grant or not authorization_current() or not grant_current():
             raise PermissionError("Semantic query grant changed before release")
         result={"availability":availability,"method":"multilingual-clip-cosine.v1",
-                "indexVersion":index["indexVersion"],"decisionPolicy":"robust-z.v1",
+                "indexVersion":index["indexVersion"],"decisionPolicy":DECISION_POLICY,
                 "queryDigest":digest,"indexDigest":index_digest,"textModelRevision":profile["revision"],
                 "matches":matches,"cached":False}
-        _cache_entry(cache_path,digest,{"state":"COMPLETE","indexDigest":index_digest,
-                      "modelRevision":profile["revision"],"result":result})
-        return result
+        return complete(result, scores)
     except Exception:
         _cache_entry(cache_path,digest,{"state":"FAILED","indexDigest":index_digest,"modelRevision":profile["revision"]})
         raise

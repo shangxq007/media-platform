@@ -42,7 +42,7 @@ public class SourceInterest {
                     ||!queryDigest.equals(com.example.platform.workflow.run.RunJson.digest(query))
                     ||indexDigest==null||!indexDigest.matches("[0-9a-f]{64}")
                     ||!"multilingual-clip-cosine.v1".equals(method)||!"multilingual-clip.frames.v2".equals(indexVersion)
-                    ||!"robust-z.v1".equals(decisionPolicy)||textModelRevision==null||!textModelRevision.matches("[0-9a-f]{40,64}")
+                    ||!("robust-z.v1".equals(decisionPolicy)||SemanticSourceSearch.POLICY.equals(decisionPolicy))||textModelRevision==null||!textModelRevision.matches("[0-9a-f]{40,64}")
                     ||ordinal<0||nativePts==null||!nativePts.matches("-?[0-9]{1,18}")
                     ||rgbSha256==null||!rgbSha256.matches("[0-9a-f]{64}")||!Double.isFinite(cosine)||cosine < -1||cosine > 1
                     ||!Double.isFinite(confidenceZ)||Math.abs(confidenceZ)>8)
@@ -106,7 +106,7 @@ public class SourceInterest {
     boolean verifiedQueryEvidence(String tenant,String project,Mark mark) {
         var evidence=mark.queryEvidence();
         var result=semanticQueries.cachedQuery(tenant,project,evidence.query());
-        if(!result.cached()||!List.of("MATCHES","LOW_CONFIDENCE").contains(result.availability())
+        if(!result.cached()||!List.of("MATCHES","RELATIVE_PEAKS","LOW_CONFIDENCE").contains(result.availability())
                 ||!evidence.queryDigest().equals(result.queryDigest())||!evidence.indexDigest().equals(result.indexDigest())
                 ||!evidence.method().equals(result.method())||!evidence.indexVersion().equals(result.indexVersion())
                 ||!evidence.decisionPolicy().equals(result.decisionPolicy())

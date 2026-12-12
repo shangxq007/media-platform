@@ -1,5 +1,6 @@
 """Materialize one authorized generation with shared admission and publication fencing."""
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -42,10 +43,21 @@ def _queued(queue, job):
     return False
 
 
+def _terminal(history):
+    """A history stub, progress event or queue disappearance is not a stop receipt."""
+    status = history.get("status") if isinstance(history, dict) else None
+    if not isinstance(status, dict):
+        return None
+    state = status.get("status_str")
+    if state == "error" or (state == "success" and status.get("completed", True) is True):
+        return history
+    return None
+
+
 def _provider_receipt(endpoint, job):
     history=endpoint.json("/history/"+job).get(job)
     if history:
-        return history, True
+        return _terminal(history), True
     queue=endpoint.json("/queue")
     if any(isinstance(item,list) and len(item)>1 and item[1]==job
            for item in queue.get("queue_running",[])+queue.get("queue_pending",[])):
@@ -102,13 +114,18 @@ def materialize(generation, tenant, project, api, header, config, directory, can
         return None,None,published_delivery()
     job=str(decision["providerJobId"])
     cancel_at_start=bool(decision.get("cancellationWon"))
-    if decision.get("cancellationWon"):
+    if decision.get("state") == "CANCELLED":
+        raise InterruptedError("Generation cancellation already settled")
+    if cancel_at_start:
         if not decision.get("providerContactMayHaveStarted"):
             worker_call("outcome",{"profileDigest":profile_digest,"dispatchDomainDigest":domain_digest,
                                     "providerJobId":job,"state":"CANCELLED"})
             mark_outcome_if_present(Path(grant["ledger"]),project,result_id,job,"PROVIDER_CANCELLED")
             raise InterruptedError("Generation was cancelled before provider contact")
 
+    if (grant.get("tenant") != tenant or grant.get("project") != project
+            or grant.get("dispatchDomainDigest") != domain_digest):
+        raise PermissionError("Worker reconciliation scope changed")
     profile=grant["profiles"][intent["modality"]] if cancel_at_start else verify_execution_profile(
         grant,intent["modality"],profile_digest,domain_digest)
     if not cancel_at_start and request_digest not in grant.get("platformRequestDigests",[]):
@@ -171,6 +188,10 @@ def materialize(generation, tenant, project, api, header, config, directory, can
     def reconcile():
         beat("RECONCILING_PROVIDER")
         history,known=_provider_receipt(endpoint,job)
+        if not known and cancel_at_start:
+            # A previous Worker may have lost the delete response. Keep the lease
+            # and poll for terminal evidence without re-entering submission.
+            return None
         if not known:
             worker_call("outcome",{"profileDigest":profile_digest,"dispatchDomainDigest":domain_digest,
                                    "providerJobId":job,"state":"OUTCOME_UNKNOWN"})
@@ -179,8 +200,12 @@ def materialize(generation, tenant, project, api, header, config, directory, can
                                 "providerJobId":job})
         return history
 
-    def cancel_before_contact():
+    def cancel_before_contact(owns_contact=False):
         worker_call("cancel",{})
+        # Only the single contact winner can prove that its POST never began.
+        # A concurrent Worker might already have reserved the domain.
+        if not owns_contact and worker_call("dispatch",claim).get("providerContactMayHaveStarted"):
+            raise InterruptedError("Cancellation recorded; the contact owner must reconcile")
         worker_call("outcome",{"profileDigest":profile_digest,"dispatchDomainDigest":domain_digest,
                                 "providerJobId":job,"state":"CANCELLED"})
         mark_outcome_if_present(Path(grant["ledger"]),project,result_id,job,"PROVIDER_CANCELLED")
@@ -189,16 +214,10 @@ def materialize(generation, tenant, project, api, header, config, directory, can
     cancellation_pending=cancel_at_start
     if cancel_at_start:
         result=reconcile()
-        cancellation_pending=True
     elif decision.get("submitAllowed") or decision.get("state")=="DISPATCHING":
         if cancelled():
             cancel_before_contact()
         contact=worker_call("contact",claim)
-        if contact.get("cancellationWon"):
-            if not contact.get("providerContactMayHaveStarted"):
-                cancel_before_contact()
-            result=reconcile()
-            cancellation_pending=True
         wait_deadline=time.monotonic()+1800
         while contact.get("state")=="RESOURCE_BUSY" and time.monotonic()<wait_deadline:
             beat("WAITING_FOR_EXECUTION_DOMAIN")
@@ -233,7 +252,7 @@ def materialize(generation, tenant, project, api, header, config, directory, can
                                expected_profile_digest=profile_digest,expected_domain_digest=domain_digest,
                                before_provider_contact=contact_allowed)
             except ProviderCancelledBeforeContact:
-                cancel_before_contact()
+                cancel_before_contact(owns_contact=True)
             if attempt.get("state")=="ACCEPTED":
                 beat("PROVIDER_ACCEPTED")
                 worker_call("accepted",{"profileDigest":profile_digest,"dispatchDomainDigest":domain_digest,
@@ -243,25 +262,36 @@ def materialize(generation, tenant, project, api, header, config, directory, can
     else:
         result=reconcile()
 
+    removal_attempted=False
     deadline=time.monotonic()+1800
     while result is None and time.monotonic()<deadline:
         beat("WAITING_FOR_PROVIDER_RESULT")
         status=public_status()
-        if status.get("cancellationRequested") or cancelled():
-            if not cancellation_pending:
-                worker_call("cancel",{})
-            queue=endpoint.json("/queue")
-            running=_queued(queue,job)
-            pending=any(isinstance(item,list) and len(item)>1 and item[1]==job
-                        for item in queue.get("queue_pending",[]))
-            if pending and not running:
-                endpoint.json("/queue",{"delete":[job]})
-                worker_call("outcome",{"profileDigest":profile_digest,"dispatchDomainDigest":domain_digest,
-                                        "providerJobId":job,"state":"CANCELLED"})
-                mark_outcome_if_present(Path(grant["ledger"]),project,result_id,job,"PROVIDER_CANCELLED")
-                raise InterruptedError("Generation cancelled in the provider queue; publication is suppressed")
-            cancellation_pending=True
-        result=endpoint.json("/history/"+job).get(job)
+        if cancellation_pending or status.get("cancellationRequested") or cancelled():
+            if not cancellation_pending or not removal_attempted:
+                if not cancellation_pending:
+                    worker_call("cancel",{})
+                cancellation_pending=True
+                removal_attempted=True
+                receipt=None
+                try:
+                    queue=endpoint.json("/queue")
+                    pending=any(isinstance(item,list) and len(item)>1 and item[1]==job
+                                for item in queue.get("queue_pending",[]))
+                    if pending and not _queued(queue,job):
+                        receipt=endpoint.json("/queue",{"delete":[job]})
+                except (OSError, ValueError, HTTPException):
+                    beat("QUEUE_REMOVAL_UNCONFIRMED")
+                # Optional atomic non-start receipt. Stock queue endpoints
+                # return an empty acknowledgement even when nothing changed.
+                if receipt == {"removed":[job],"started":False} and receipt["started"] is False:
+                    worker_call("outcome",{"profileDigest":profile_digest,"dispatchDomainDigest":domain_digest,
+                                           "providerJobId":job,"state":"CANCELLED"})
+                    mark_outcome_if_present(Path(grant["ledger"]),project,result_id,job,"PROVIDER_CANCELLED")
+                    raise InterruptedError("Provider confirmed removal before start")
+            beat("AWAITING_PHYSICAL_TERMINATION")
+        history=endpoint.json("/history/"+job).get(job)
+        result=_terminal(history)
         if result is None:
             time.sleep(2)
     if result is None:
@@ -274,7 +304,7 @@ def materialize(generation, tenant, project, api, header, config, directory, can
         state="PROVIDER_SUCCEEDED" if success else "PROVIDER_FAILED"
         mark_outcome_if_present(Path(grant["ledger"]),project,result_id,job,state)
         worker_call("outcome",{"profileDigest":profile_digest,"dispatchDomainDigest":domain_digest,
-                               "providerJobId":job,"state":"CANCELLED"})
+                               "providerJobId":job,"state":"SUCCEEDED" if success else "FAILED"})
         raise InterruptedError("Generation completed after cancellation; publication is suppressed")
     if not success:
         worker_call("outcome",{"profileDigest":profile_digest,"dispatchDomainDigest":domain_digest,

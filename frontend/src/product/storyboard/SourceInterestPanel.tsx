@@ -16,8 +16,8 @@ const mark=z.object({source:pinSchema,start:z.string(),end:z.string(),decision:z
 const match=z.object({pin:cameraPin,mark,mechanism:z.string(),matchedTerms:z.string().array()})
 const observation=z.object({commonOrigin:z.string(),nativeTimeBase:z.string(),samples:z.array(z.object({pts:z.string(),units:z.string()}))})
 const semanticHit=z.object({source:pinSchema,start:z.string(),end:z.string(),nativePts:z.string(),timeBase:z.string(),commonOrigin:z.string(),
-  rgbSha256:z.string().regex(/^[0-9a-f]{64}$/),cosine:z.number(),confidenceZ:z.number(),ordinal:z.number().int()})
-const searchResult=z.object({query:z.string(),availability:z.string(),indexVersion:z.string().nullable(),decisionPolicy:z.string().nullable(),
+  rgbSha256:z.string().regex(/^[0-9a-f]{64}$/),cosine:z.number(),confidenceZ:z.number(),ordinal:z.number().int(),evidence:z.enum(['WEAK','RELATIVE_PEAK']).optional()})
+const searchResult=z.object({query:z.string(),availability:z.string(),eventPresence:z.string().optional(),indexVersion:z.string().nullable(),decisionPolicy:z.string().nullable(),
   queryDigest:z.string().nullable(),indexDigest:z.string().nullable(),textModelRevision:z.string().nullable(),matches:semanticHit.array()})
 const draftSchema=z.object({id:z.string(),selected:z.string(),from:z.string(),to:z.string(),label:z.string(),notes:z.string(),
   decision:z.enum(['INTEREST','EXCLUDE']),base:match.nullish(),query:z.string(),prompt:z.string(),lastSearch:searchResult.nullish(),
@@ -72,14 +72,14 @@ export function SourceInterestPanel({tenant,project,assets,targets,promote}:Prop
     try{
       const raw=await sessionBoundRequest(c=>versionlessApi.get(root+'/source-search',{...c,params:{query:search}}))
       if(seq!==requestSequence.current)return
-      const result=z.object({availability:z.string(),indexVersion:z.string().nullable(),decisionPolicy:z.string().nullable(),
+      const result=z.object({availability:z.string(),eventPresence:z.string().optional(),indexVersion:z.string().nullable(),decisionPolicy:z.string().nullable(),
         queryDigest:z.string().nullable(),indexDigest:z.string().nullable(),textModelRevision:z.string().nullable(),
         cached:z.boolean(),matches:semanticHit.array()}).parse(raw)
       const saved={query:search,...result}
       patch({lastSearch:saved})
-      const states:Record<string,string>={MATCHES:'Semantic matches from a fresh approved text embedding.',
-        LOW_CONFIDENCE:'Weak semantic matches are shown for manual browsing.',
-        NO_MATCH:'No frame crossed the calibrated match rule.',
+      const states:Record<string,string>={RELATIVE_PEAKS:'Relative peaks within this sample. Verify each candidate visually.',
+        LOW_CONFIDENCE:'Weak candidates for manual review.',
+        NO_MATCH:'No distinguishable ranking signal. This does not establish absence.',
         UNAUTHORIZED_QUERY:'This prompt is outside the frozen local query grant.',
         UNANALYSED:'No authorized frame index is available for this source.',
         EMPTY:'The authorized frame index is empty.',
@@ -189,12 +189,12 @@ export function SourceInterestPanel({tenant,project,assets,targets,promote}:Prop
     {queryEvidence&&<p>Mark pins query “{queryEvidence.query}” · {queryEvidence.indexVersion} · text model {queryEvidence.textModelRevision.slice(0,12)} · PTS {queryEvidence.nativePts} · frame {queryEvidence.rgbSha256.slice(0,12)}</p>}
     <label>Search analyzed frames by prompt <input value={prompt} maxLength={300} onChange={e=>patch({prompt:e.target.value})}/></label>
     <button disabled={!prompt.trim()} onClick={()=>void semanticSearch()}>Find semantic matches</button>
-    {lastSearch&&<p>{lastSearch.availability} · {lastSearch.indexVersion??'index unavailable'} · query {lastSearch.queryDigest?.slice(0,12)??'not authorized'}</p>}
-    <ul>{lastSearch?.matches.map(h=><li key={h.source.streamId+'-'+h.nativePts}><button disabled={editing} onClick={()=>{
+    {lastSearch&&<p>{lastSearch.availability} · {lastSearch.eventPresence==='UNCALIBRATED'?'Event presence unverified':lastSearch.eventPresence==='NOT_EVALUATED'?'Event not evaluated':'Historical ranking · unverified'} · {lastSearch.indexVersion??'index unavailable'} · query {lastSearch.queryDigest?.slice(0,12)??'not authorized'}</p>}
+    <ul>{lastSearch?.matches.map(h=><li key={h.source.artifactId+'-'+h.source.streamId+'-'+h.nativePts}><button disabled={editing} onClick={()=>{
       const pinned=evidence(h)
       patch({selected:h.source.streamId,from:h.start,to:h.end,label:lastSearch.query,queryEvidence:pinned,base:undefined,id:crypto.randomUUID()})
       locate(h.source.streamId,h.start,h.nativePts)
-      }}>Inspect PTS {h.nativePts} · [{h.start}, {h.end}) · cosine {h.cosine.toFixed(3)} · confidence {h.confidenceZ.toFixed(2)}σ</button></li>)}</ul>
+      }}>Inspect PTS {h.nativePts} · [{h.start}, {h.end}) · cosine {h.cosine.toFixed(3)} · {h.evidence==='RELATIVE_PEAK'?'Relative peak':h.evidence==='WEAK'?'Weak candidate':'Historical score'} · relative z {h.confidenceZ.toFixed(2)}</button></li>)}</ul>
     <label>Find marked intervals by keyword <input value={query} onChange={e=>patch({query:e.target.value})}/></label>
     {promote&&<section><label>Target shot <select value={targetShotId} onChange={e=>patch({targetShotId:e.target.value,targetOccurrenceId:''})}>
       <option value="">Select the intended shot</option>{targets.map(t=><option key={t.shotId} value={t.shotId}>{t.label} · {t.shotId}</option>)}</select></label>

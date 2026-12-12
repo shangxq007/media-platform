@@ -144,6 +144,9 @@ class SemanticRetrievalTest(unittest.TestCase):
                 "indexDigest":index_digest,"modelRevision":"text-r1","result":expected})
             recovered=query_semantic_index.query(grant_file,{"tenant":tenant,"project":project,
                                                              "query":text,"cachedOnly":True})
+            live=query_semantic_index.query(grant_file,{"tenant":tenant,"project":project,"query":text})
+            self.assertEqual("ANALYSIS_UNCERTAIN", live["availability"])
+            self.assertEqual([], live["matches"])
             self.assertTrue(recovered["cached"])
             self.assertEqual(index_digest,recovered["indexDigest"])
             self.assertEqual(expected["queryDigest"],recovered["queryDigest"])
@@ -201,6 +204,32 @@ class SemanticRetrievalTest(unittest.TestCase):
         self.assertEqual(10,len(order))
         self.assertTrue((scores>=-1.0).all() and (scores<=1.0).all())
         self.assertTrue((z_scores>=-8.0).all() and (z_scores<=8.0).all())
+
+    def test_numerical_noise_and_degenerate_scale_do_not_imply_event_presence(self):
+        for scores in ([-.4]*23+[-.3999999], [.75]*24, [.2]*23+[.200001]):
+            state, z, order, _ = query_semantic_index.confidence_policy(scores)
+            self.assertEqual("NO_MATCH", state)
+            self.assertFalse(z.any())
+            self.assertEqual(0, len(order))
+        state, z, order, _ = query_semantic_index.confidence_policy([0]*23+[1])
+        self.assertEqual("LOW_CONFIDENCE", state)
+        self.assertFalse(z.any())
+        self.assertEqual(23, order[0])
+
+    def test_repeated_frames_do_not_vote_twice_or_hide_diverse_evidence(self):
+        import numpy as np
+        frames = [{"rgbSha256":v} for v in ("a","a","b","c")]
+        vectors = np.array([[1.,0.],[1.,0.],[.99,.14],[0.,1.]])
+        _, candidates = query_semantic_index.ranked_evidence(frames, vectors, [.7,.7,.69,.6])
+        self.assertEqual(["a","c","b"], [f["rgbSha256"] for f in candidates])
+        _, unique = query_semantic_index.ranked_evidence(frames[1:], vectors[1:], [.7,.69,.6])
+        self.assertEqual(unique, candidates)
+
+    def test_policy_identity_is_distinct_without_consuming_another_attempt(self):
+        key = query_semantic_index.decision_key
+        current = key("prompt", "index", "revision", query_semantic_index.DECISION_POLICY)
+        self.assertNotEqual(current, key("prompt", "index", "revision", "robust-z.v1"))
+        self.assertNotEqual(current, key("prompt", "other", "revision", query_semantic_index.DECISION_POLICY))
 
     def test_expired_query_grant_is_rejected_before_creating_cache_work(self):
         with tempfile.TemporaryDirectory() as directory:

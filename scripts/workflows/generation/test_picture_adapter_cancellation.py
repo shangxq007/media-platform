@@ -31,11 +31,24 @@ class ControlledProvider:
         if route=="/queue":
             if body and "delete" in body:
                 self.deletes.extend(body["delete"])
+                if self.scenario=="pending":
+                    return {"removed":[self.job],"started":False}
+                if self.scenario=="lost":
+                    raise ConnectionResetError("acknowledgement lost")
+                if self.scenario=="unrelated":
+                    return {"removed":["other"],"started":False}
+                return {}
             return {"queue_running":[[0,self.job]] if self.scenario=="running" else [],
-                    "queue_pending":[] if self.scenario=="running" else [[0,self.job]]}
+                    "queue_pending":[] if self.scenario=="running" else [[0,self.job],[1,"other"]]}
         if route=="/history/"+self.job:
             self.history_reads+=1
-            if self.scenario=="running" and self.history_reads>1:
+            if self.scenario=="absent":
+                if self.history_reads>2:
+                    raise TimeoutError("still uncertain")
+                return {}
+            if self.history_reads==1 and self.scenario!="completed":
+                return {self.job:{"status":{"status_str":"running"}}}
+            if self.scenario!="pending":
                 return {self.job:{"status":{"status_str":"success"},"outputs":{}}}
             return {}
         raise AssertionError("Unexpected provider request "+route)
@@ -131,7 +144,7 @@ class CancellationOutcomeTest(unittest.TestCase):
                 patch.object(local_generation,"Loopback",ControlledProvider), \
                 patch.object(picture_adapter,"Loopback",ControlledProvider), \
                 patch.object(picture_adapter.time,"sleep",return_value=None):
-            with self.assertRaises(InterruptedError):
+            with self.assertRaises(TimeoutError if scenario=="absent" else InterruptedError):
                 picture_adapter.materialize(self.generation,self.tenant,self.project,"http://127.0.0.1:18080",
                     b"Authorization: Bearer fixture\n",self.grant_path,self.root,cancelled,
                     lambda detail:self.heartbeats.append(detail))
@@ -142,6 +155,35 @@ class CancellationOutcomeTest(unittest.TestCase):
         self.assertEqual(1,sum(route=="/prompt" for route,_ in ControlledProvider.calls))
         self.assertNotIn("publish-reservation",[action for action,_ in self.actions])
         self.assertFalse(any("interrupt" in route for route,_ in ControlledProvider.calls))
+
+    def outcomes(self):
+        return [body["state"] for action,body in self.actions if action=="outcome"]
+
+    def test_deletion_acknowledgement_is_not_a_stop_receipt(self):
+        self.run_case("race")
+        self.assertEqual(["SUCCEEDED"], self.outcomes())
+        self.assertEqual([self.job],ControlledProvider.deletes)
+        self.assertEqual(2,sum(path.startswith("/history") for path,_ in ControlledProvider.calls))
+
+    def test_lost_delete_response_reconciles_without_resubmitting(self):
+        self.run_case("lost")
+        self.assertEqual(["SUCCEEDED"], self.outcomes())
+        self.assertEqual([self.job],ControlledProvider.deletes)
+        self.assertEqual(1,sum(path=="/prompt" for path,_ in ControlledProvider.calls))
+
+    def test_missing_history_does_not_release_capacity(self):
+        self.run_case("absent")
+        self.assertEqual([],self.outcomes())
+        self.assertNotIn("publish-reservation",dict(self.actions))
+
+    def test_unrelated_receipt_cannot_settle_cancellation(self):
+        self.run_case("unrelated")
+        self.assertEqual(["SUCCEEDED"], self.outcomes())
+
+    def test_completed_before_delete_is_physically_successful_but_suppressed(self):
+        self.run_case("completed")
+        self.assertEqual(["SUCCEEDED"],self.outcomes())
+        self.assertNotIn("publish-reservation",dict(self.actions))
 
     def test_running_job_finishes_late_but_cancellation_suppresses_publication(self):
         self.run_case("running")

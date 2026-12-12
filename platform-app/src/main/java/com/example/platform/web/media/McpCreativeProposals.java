@@ -26,7 +26,7 @@ public class McpCreativeProposals {
         return new Tool("proposal."+name,description,List.copyOf(all));
     }
     private static final List<Tool> TOOLS=List.of(
-        new Tool("source.semanticSearch","Search authorized sampled frames for an analyzed prompt, with exact source intervals and cosine scores.",List.of("projectId","query")),
+        new Tool("source.semanticSearch","Browse authorized sampled frames by prompt. Each interval carries relative evidence. Uncalibrated rankings cannot confirm event presence or absence.",List.of("projectId","query")),
         new Tool("source.searchMarks","Browse project marks and exclusions by keyword on exact source intervals.",List.of("projectId","query")),
         new Tool("source.saveMark","Create or exactly replay a source mark without a Timeline write.",List.of("projectId","markId","mark")),
         new Tool("camera.list","List camera setup and motion heads in this project.",List.of("projectId")),
