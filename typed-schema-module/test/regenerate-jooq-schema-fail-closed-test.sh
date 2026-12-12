@@ -187,8 +187,8 @@ prepare_case() {
         checker-qual-3.41.0.jar; do
         : > "$CASE_ROOT/lib/$jar"
     done
-    : > "$CASE_ROOT/flyway/flyway-core-11.20.3.jar"
-    : > "$CASE_ROOT/flyway/flyway-database-postgresql-11.20.3.jar"
+    : > "$CASE_ROOT/flyway/flyway-core-12.11.0.jar"
+    : > "$CASE_ROOT/flyway/flyway-database-postgresql-12.11.0.jar"
 
     write_fake_commands
 

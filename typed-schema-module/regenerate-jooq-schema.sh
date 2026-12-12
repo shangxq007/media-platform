@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Formal jOOQ regeneration entry.
 #
-# Flyway 11.20.3 and jOOQ 3.21.9 run against a task-owned, rootless Podman Pod
+# Flyway 12.11.0 and jOOQ 3.21.9 run against a task-owned, rootless Podman Pod
 # whose network is `none`. PostgreSQL and the Java execution container share the
 # Pod network namespace and communicate only over that namespace's loopback.
 # No host database port is published. Generated sources are written to an
@@ -12,7 +12,7 @@
 # bridge, host networking, or a host database.
 #
 # Required environment:
-#   JOOQ_FLYWAY_LIB_DIR       Flyway 11.20.3 dependency directory
+#   JOOQ_FLYWAY_LIB_DIR       Flyway 12.11.0 dependency directory
 #   JOOQ_ALLOW_TRUST=1        explicit isolated trust opt-in
 # Optional environment:
 #   JOOQ_GENERATOR_LIB_DIR    directory with the 10 jOOQ generator jars
@@ -180,10 +180,10 @@ if [[ "$missing_dependency" -ne 0 ]]; then
 fi
 
 if [[ -z "$FLYWAY_LIB_DIR" || ! -d "$FLYWAY_LIB_DIR" ]]; then
-    echo "FAIL: JOOQ_FLYWAY_LIB_DIR must point to the Flyway 11.20.3 dependency directory" >&2
+    echo "FAIL: JOOQ_FLYWAY_LIB_DIR must point to the Flyway 12.11.0 dependency directory" >&2
     exit 1
 fi
-for jar in flyway-core-11.20.3.jar flyway-database-postgresql-11.20.3.jar; do
+for jar in flyway-core-12.11.0.jar flyway-database-postgresql-12.11.0.jar; do
     if [[ ! -f "$FLYWAY_LIB_DIR/$jar" ]]; then
         echo "FAIL: required Flyway dependency missing: $FLYWAY_LIB_DIR/$jar" >&2
         exit 1
@@ -513,7 +513,7 @@ fi
 
 {
     echo "JOOQ_GENERATION_TOOL_EXECUTED=YES"
-    echo "JOOQ_FLYWAY_VERSION=11.20.3"
+    echo "JOOQ_FLYWAY_VERSION=12.11.0"
     echo "JOOQ_TABLE_COUNT=$TABLE_COUNT"
     echo "JOOQ_RECORD_COUNT=$RECORD_COUNT"
     echo "JOOQ_JAVA_COUNT=$TOTAL_FILES"

@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 from state import PolicyError
 
-TARGETS=(('org.postgresql','postgresql','42.7.14'),('org.flywaydb','flyway-core','11.20.3'),
-         ('org.flywaydb','flyway-database-postgresql','11.20.3'),('org.jooq','jooq','3.21.9'),
+TARGETS=(('org.postgresql','postgresql','42.7.14'),('org.flywaydb','flyway-core','12.11.0'),
+         ('org.flywaydb','flyway-database-postgresql','12.11.0'),('org.jooq','jooq','3.21.9'),
          ('org.jooq','jooq-meta','3.21.9'),('org.jooq','jooq-codegen','3.21.9'))
 
 def audit(output,cache):
@@ -21,7 +21,7 @@ def audit(output,cache):
             status='PRESENT_UNVERIFIED' if paths else 'MISSING',download_authorized=False))
     sources={name:(root/name).read_text() for name in ('build.gradle.kts','gradle.properties','settings.gradle.kts','gradle/wrapper/gradle-wrapper.properties','shared-kernel/build.gradle.kts','media-module/build.gradle.kts')}
     checks=dict(java25='JavaLanguageVersion.of(25)' in sources['build.gradle.kts'],jdbc='useVersion("42.7.14")' in sources['build.gradle.kts'],
-       flyway='useVersion("11.20.3")' in sources['build.gradle.kts'],jooq='useVersion("3.21.9")' in sources['build.gradle.kts'] and 'jooq.codegen.version=3.21.9' in sources['gradle.properties'],
+       flyway='useVersion("12.11.0")' in sources['build.gradle.kts'],jooq='useVersion("3.21.9")' in sources['build.gradle.kts'] and 'jooq.codegen.version=3.21.9' in sources['gradle.properties'],
        boot='spring-boot-dependencies:4.2.0' in sources['build.gradle.kts'],gradle='gradle-9.1.0-bin.zip' in sources['gradle/wrapper/gradle-wrapper.properties'],
        media_fixture='testFixtures(project(":shared-kernel"))' in sources['media-module/build.gradle.kts'],
        jooq_fixture='testFixturesImplementation("org.jooq:jooq")' in sources['shared-kernel/build.gradle.kts'],

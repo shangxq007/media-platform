@@ -67,7 +67,7 @@ subprojects {
     configurations.configureEach {
         resolutionStrategy.eachDependency {
             if (requested.group == "org.postgresql" && requested.name == "postgresql") useVersion("42.7.14")
-            if (requested.group == "org.flywaydb") useVersion("11.20.3")
+            if (requested.group == "org.flywaydb") useVersion("12.11.0")
             if (requested.group == "org.jooq") useVersion("3.21.9")
         }
     }

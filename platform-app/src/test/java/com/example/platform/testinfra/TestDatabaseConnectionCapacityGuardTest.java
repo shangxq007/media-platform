@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * <p><b>Global invariants</b> (asserted exactly; drift fails):
  * <ul>
- *   <li>JDBC42.7.14, Flyway11.20.3 and jOOQ3.21.9 use one dependency authority.</li>
+ *   <li>JDBC42.7.14, Flyway12.11.0 and jOOQ3.21.9 use one dependency authority.</li>
  *   <li>minimum-idle = 0 everywhere (lazy pools; capacity, never preallocated).</li>
  *   <li>No persistent localhost:5432 test database is referenced by the test configuration.</li>
  *   <li>Only the controlled Job handoff creates connection authority.</li>
@@ -169,7 +169,7 @@ class TestDatabaseConnectionCapacityGuardTest extends PostgresTestContainerSuppo
     @DisplayName("PG18 target JDBC/Flyway/jOOQ dependency authority is exact")
     void postgresDependencyAuthorityIsExact() {
         assertEquals("42.7.14", jarVersion(org.postgresql.Driver.class,"postgresql"));
-        assertEquals("11.20.3", jarVersion(org.flywaydb.core.Flyway.class,"flyway-core"));
+        assertEquals("12.11.0", jarVersion(org.flywaydb.core.Flyway.class,"flyway-core"));
         assertEquals("3.21.9", jarVersion(org.jooq.DSLContext.class,"jooq"));
     }
 

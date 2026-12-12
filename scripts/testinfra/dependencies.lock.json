@@ -121,14 +121,14 @@
       "filename": "r2dbc-spi-1.0.0.RELEASE.jar"
     },
     {
-      "sha256": "71dc5aba396aa4636f29f2124fe715fa799e6fd8126ce1bcdf162b4166efab4b",
-      "bytes": 749548,
+      "sha256": "34c9696e6fd4ebae87ba36e021fa491dfcb853c72e8dbe3e4177da22a1e9eacc",
+      "bytes": 809726,
       "group": "org.flywaydb",
       "artifact": "flyway-core",
-      "version": "11.20.3",
-      "filename": "flyway-core-11.20.3.jar"
+      "version": "12.11.0",
+      "filename": "flyway-core-12.11.0.jar"
     }
   ],
   "target_versions_verified": true,
-  "limitation": "Offline Provider compilation uses target JDBC42.7.14 and jOOQ3.21.9. Flyway11.20.3 and real PG18 migration/codegen/SQL are verified separately by pg18-local, never inferred from this fake suite."
+  "limitation": "Offline Provider compilation uses target JDBC42.7.14 and jOOQ3.21.9. Flyway12.11.0 and real PG18 migration/codegen/SQL are verified separately by pg18-local, never inferred from this fake suite."
 }
