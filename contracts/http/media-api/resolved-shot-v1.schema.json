@@ -57,6 +57,20 @@
         }
       }
     },
+    "Pin" : {
+      "type" : "object",
+      "properties" : {
+        "artifactId" : {
+          "type" : "string"
+        },
+        "contentDigest" : {
+          "type" : "string"
+        },
+        "mediaStreamId" : {
+          "type" : "string"
+        }
+      }
+    },
     "Position" : {
       "type" : "object",
       "properties" : {
@@ -74,6 +88,168 @@
         }
       },
       "required" : [ "x", "y", "z" ]
+    },
+    "ProjectCreativeVersionPin" : {
+      "type" : "object",
+      "properties" : {
+        "assetId" : {
+          "type" : "string",
+          "format" : "uuid"
+        },
+        "version" : {
+          "type" : "integer",
+          "format" : "int32"
+        },
+        "contentDigest" : {
+          "type" : "string"
+        }
+      },
+      "required" : [ "assetId", "contentDigest", "version" ]
+    },
+    "ShotGenerationAdmission" : {
+      "type" : "object",
+      "properties" : {
+        "resultId" : {
+          "type" : "string",
+          "format" : "uuid"
+        },
+        "seed" : {
+          "type" : "integer",
+          "format" : "int64"
+        },
+        "request" : {
+          "$ref" : "#/$defs/ShotGenerationRequest"
+        }
+      },
+      "required" : [ "request", "resultId", "seed" ]
+    },
+    "ShotGenerationDeliveryEvidence" : {
+      "type" : "object",
+      "properties" : {
+        "admission" : {
+          "$ref" : "#/$defs/ShotGenerationAdmission"
+        },
+        "effective" : {
+          "$ref" : "#/$defs/ShotGenerationEffective"
+        },
+        "requestDigest" : {
+          "type" : "string"
+        },
+        "capabilityVersion" : {
+          "type" : "string"
+        },
+        "profileDigest" : {
+          "type" : "string"
+        },
+        "maximumAttempts" : {
+          "type" : "integer",
+          "format" : "int32"
+        }
+      },
+      "required" : [ "admission", "effective", "requestDigest" ]
+    },
+    "ShotGenerationEffective" : {
+      "type" : "object",
+      "properties" : {
+        "project" : {
+          "type" : "string"
+        },
+        "modality" : {
+          "type" : "string",
+          "enum" : [ "IMAGE", "VIDEO" ]
+        },
+        "cameraManifestDigest" : {
+          "type" : "string"
+        },
+        "prompt" : {
+          "type" : "string"
+        },
+        "negative" : {
+          "type" : "string"
+        },
+        "referenceDigest" : {
+          "oneOf" : [ {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ]
+        },
+        "width" : {
+          "type" : "integer",
+          "format" : "int32"
+        },
+        "height" : {
+          "type" : "integer",
+          "format" : "int32"
+        },
+        "frames" : {
+          "type" : "integer",
+          "format" : "int32"
+        },
+        "control" : {
+          "type" : "string",
+          "enum" : [ "APPROXIMATE_FRAMING", "EXACT_TRAJECTORY" ]
+        },
+        "inputRights" : {
+          "type" : "string"
+        },
+        "executionProfileDigest" : {
+          "type" : "string"
+        },
+        "authorizationExpiresAt" : {
+          "type" : "string"
+        }
+      },
+      "required" : [ "authorizationExpiresAt", "cameraManifestDigest", "control", "frames", "height", "inputRights", "modality", "negative", "project", "prompt", "width" ]
+    },
+    "ShotGenerationRequest" : {
+      "type" : "object",
+      "properties" : {
+        "motion" : {
+          "$ref" : "#/$defs/CameraPin"
+        },
+        "modality" : {
+          "type" : "string",
+          "enum" : [ "IMAGE", "VIDEO" ]
+        },
+        "prompt" : {
+          "type" : "string"
+        },
+        "negative" : {
+          "type" : "string"
+        },
+        "control" : {
+          "type" : "string",
+          "enum" : [ "APPROXIMATE_FRAMING", "EXACT_TRAJECTORY" ]
+        },
+        "reference" : {
+          "oneOf" : [ {
+            "$ref" : "#/$defs/Pin"
+          }, {
+            "type" : "null"
+          } ]
+        },
+        "width" : {
+          "type" : "integer",
+          "format" : "int32"
+        },
+        "height" : {
+          "type" : "integer",
+          "format" : "int32"
+        },
+        "frames" : {
+          "type" : "integer",
+          "format" : "int32"
+        },
+        "inputRights" : {
+          "type" : "string"
+        },
+        "seed" : {
+          "type" : "integer",
+          "format" : "int64"
+        }
+      },
+      "required" : [ "control", "frames", "height", "inputRights", "modality", "motion", "negative", "prompt", "width" ]
     },
     "StoryboardCandidateEvidence" : {
       "type" : "object",
@@ -117,6 +293,16 @@
           }, {
             "type" : "null"
           } ]
+        },
+        "sourceMark" : {
+          "$ref" : "#/$defs/ProjectCreativeVersionPin"
+        },
+        "occurrenceId" : {
+          "type" : "string",
+          "format" : "uuid"
+        },
+        "generation" : {
+          "$ref" : "#/$defs/ShotGenerationDeliveryEvidence"
         }
       }
     },
@@ -172,6 +358,9 @@
           "items" : {
             "$ref" : "#/$defs/StoryboardPanel"
           }
+        },
+        "referenceProduction" : {
+          "$ref" : "#/$defs/StoryboardProduction"
         }
       }
     },
@@ -202,6 +391,9 @@
         },
         "description" : {
           "type" : "string"
+        },
+        "surfaceScene" : {
+          "$ref" : "#/$defs/ProjectCreativeVersionPin"
         }
       }
     },
@@ -283,6 +475,35 @@
           }, {
             "type" : "null"
           } ]
+        }
+      }
+    },
+    "StoryboardProduction" : {
+      "type" : "object",
+      "properties" : {
+        "deliveryRunId" : {
+          "oneOf" : [ {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ]
+        },
+        "renditionPass" : {
+          "oneOf" : [ {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ]
+        },
+        "cameraVersion" : {
+          "oneOf" : [ {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ]
+        },
+        "generation" : {
+          "$ref" : "#/$defs/ShotGenerationDeliveryEvidence"
         }
       }
     },

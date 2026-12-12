@@ -13,6 +13,7 @@ import com.example.platform.web.artifact.ShotDeliveries;
 import com.example.platform.web.render.StoryboardDraft.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.*;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
@@ -41,8 +42,9 @@ public class StoryboardLibrary {
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardCandidateEvidence")
     public record CandidateEvidence(UUID id,String version,Source source,Window usable,String renditionPass,
                                     String cameraVersion,List<String> workflowRuns,ObservedPlacement observedPlacement,
-                                    ProjectCreativeVersions.Pin sourceMark,UUID occurrenceId,
-                                    com.example.platform.web.artifact.ShotGeneration.PublicProduction generation) {}
+                                    @JsonInclude(JsonInclude.Include.NON_NULL) ProjectCreativeVersions.Pin sourceMark,
+                                    @JsonInclude(JsonInclude.Include.NON_NULL) UUID occurrenceId,
+                                    @JsonInclude(JsonInclude.Include.NON_NULL) com.example.platform.web.artifact.ShotGeneration.PublicProduction generation) {}
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardRequirement")
     public record Requirement(String key,String value,Priority priority,Fidelity fidelity) {}
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardResolvedShot",requiredProperties={"format","boardId","boardVersion","boardDigest","shotId","intentVersion","intent","requirements","candidates","occurrences","environments","narrativeScenes","manifestDigest"})

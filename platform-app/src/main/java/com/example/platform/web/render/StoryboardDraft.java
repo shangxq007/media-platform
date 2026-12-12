@@ -4,6 +4,7 @@ import com.example.platform.artifact.contract.ShotRendition;
 import com.example.platform.web.artifact.ShotGeneration;
 import com.example.platform.operation.application.CreativeRecipeDefinition;
 import com.example.platform.shared.time.MediaTime;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.*;
 import java.util.function.Function;
 
@@ -17,7 +18,8 @@ public record StoryboardDraft(String title, String script, List<Scene> scenes, L
     }
     /** Named spatial setting in this immutable planning snapshot. One setting may serve many narrative scenes. */
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardEnvironment")
-    public record Environment(UUID id,String name,String description,ProjectCreativeVersions.Pin surfaceScene) {
+    public record Environment(UUID id,String name,String description,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) ProjectCreativeVersions.Pin surfaceScene) {
         public Environment(UUID id,String name,String description){this(id,name,description,null);}
         public Environment { require(id,"environment identity"); name=text(name,180); description=text(description,8000); }
     }
@@ -75,14 +77,17 @@ public record StoryboardDraft(String title, String script, List<Scene> scenes, L
         }
     }
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardProduction")
-    public record Production(String deliveryRunId,String renditionPass,String cameraVersion,ShotGeneration.PublicProduction generation) {
+    public record Production(String deliveryRunId,String renditionPass,String cameraVersion,
+                             @JsonInclude(JsonInclude.Include.NON_NULL) ShotGeneration.PublicProduction generation) {
         public Production(String deliveryRunId,String renditionPass,String cameraVersion) {
             this(deliveryRunId,renditionPass,cameraVersion,null);
         }
     }
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardCandidate")
     public record Candidate(UUID id,String shotId,String intentVersion,Source source,Window usable,String label,Production production,
-                            ObservedPlacement observedPlacement,ProjectCreativeVersions.Pin sourceMark,UUID occurrenceId) {
+                            ObservedPlacement observedPlacement,
+                            @JsonInclude(JsonInclude.Include.NON_NULL) ProjectCreativeVersions.Pin sourceMark,
+                            @JsonInclude(JsonInclude.Include.NON_NULL) UUID occurrenceId) {
         public Candidate(UUID id,String shotId,String intentVersion,Source source,Window usable,String label,
                          Production production,ObservedPlacement observedPlacement) {
             this(id,shotId,intentVersion,source,usable,label,production,observedPlacement,null,null);
@@ -104,7 +109,8 @@ public record StoryboardDraft(String title, String script, List<Scene> scenes, L
     }
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardCard")
     public record Card(UUID id,UUID sceneId,String shotId,String notes,String plannedDuration,Source reference,
-                       UUID environmentId,List<Panel> panels,Production referenceProduction) {
+                       UUID environmentId,List<Panel> panels,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) Production referenceProduction) {
         public Card(UUID id,UUID sceneId,String shotId,String notes,String plannedDuration,Source reference,
                     UUID environmentId,List<Panel> panels) {
             this(id,sceneId,shotId,notes,plannedDuration,reference,environmentId,panels,null);
