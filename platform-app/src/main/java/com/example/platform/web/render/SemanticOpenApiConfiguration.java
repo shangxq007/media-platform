@@ -48,6 +48,16 @@ class SemanticOpenApiConfiguration {
             var boardFields = java.util.Map.ofEntries(
                     // Cancellations and results awaiting publication have no delivery bytes.
                     java.util.Map.entry("PublicStatus", "deliveryDigest"),
+                    // Published, archived and optional bindings have explicit JSON nulls on the wire.
+                    java.util.Map.entry("UserWorkflowDefinitionDto", "description publishedAt publishedBy archivedAt archivedBy"),
+                    java.util.Map.entry("ParameterDto", "defaultValueRef"),
+                    java.util.Map.entry("TriggerDto", "referenceId referenceVersion"),
+                    java.util.Map.entry("Snapshot", "planDigest"),
+                    java.util.Map.entry("View", "failureCode"),
+                    java.util.Map.entry("Intent", "recipe shot origin"),
+                    java.util.Map.entry("Detail", "transfer"),
+                    java.util.Map.entry("Impact", "preview"),
+                    java.util.Map.entry("Publish", "templateId"),
                     java.util.Map.entry("ShotGenerationRequest", "reference seed"),
                     java.util.Map.entry("ShotGenerationEffective", "referenceDigest executionProfileDigest authorizationExpiresAt"),
                     java.util.Map.entry("ShotGenerationPreview", "seed capabilityVersion profileDigest"),
