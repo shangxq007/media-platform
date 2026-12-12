@@ -106,7 +106,8 @@ describe('runtime route registration and deep-link restoration', () => {
     const history = createMemoryHistory({ initialEntries: ['/w/workspace-1/projects/project-1/edit'] })
     const router = createRouter({ routeTree, history, context: { queryClient } })
     render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>)
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Timeline editor' })).toBeTruthy())
+    // Wait for the lazy editor chunk before asserting its canonical HEAD reads.
+    expect(await screen.findByRole('heading', { name: 'Timeline editor' }, { timeout: 4000 })).toBeTruthy()
     expect(await screen.findByText('revision-R0')).toBeTruthy()
     expect(readBranch).toHaveBeenCalledWith('project-1', 'main')
     expect(await screen.findByRole('heading', { name: 'Source media' })).toBeTruthy()
