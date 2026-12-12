@@ -1,8 +1,9 @@
+import { ComposerPage } from '../product/workflows/Composer'
 import { ProjectBrowser } from '../product/projects/ProjectBrowser'
 import { useState, type ReactNode } from 'react'
 import { Link, useLocation, useParams } from '@tanstack/react-router'
 import { ProductAppShell } from '../components/app-shell/AppShell'
-import { Badge, Button, EmptyState, Input, Panel, PropertyRow, Search, Skeleton, Status } from '../components/design-system'
+import { Badge, Button, EmptyState, Input, Panel, PropertyRow, Search, Skeleton } from '../components/design-system'
 import { AsyncStatePanel, classifyPlatformError } from '../foundation/errors'
 import { AccessStatus, getEffectiveAccess } from '../foundation/effectiveAccess'
 import { ProjectContextProvider, useProjectContext } from '../foundation/projectContext'
@@ -61,7 +62,7 @@ export function ProjectListPage() {
 export function ProjectFrame({ surfaceId, children }: { surfaceId: SurfaceId; children: ReactNode }) {
   const { workspaceId = '', projectId = '' } = routeParams()
   const scopeKey = `${workspaceId}\u0000${projectId}`
-  return <ProjectContextProvider key={scopeKey} workspaceId={workspaceId} projectId={projectId} resolveProject={['nle','storyboard','screenplay'].includes(surfaceId)}><ProjectFrameInner surfaceId={surfaceId}>{children}</ProjectFrameInner></ProjectContextProvider>
+  return <ProjectContextProvider key={scopeKey} workspaceId={workspaceId} projectId={projectId} resolveProject={['nle','storyboard','screenplay','workflow'].includes(surfaceId)}><ProjectFrameInner surfaceId={surfaceId}>{children}</ProjectFrameInner></ProjectContextProvider>
 }
 
 function ProjectFrameInner({ surfaceId, children }: { surfaceId: SurfaceId; children: ReactNode }) {
@@ -82,9 +83,8 @@ function BlockedCommand({ label, gap = 'FB-GAP-003' }: { label: string; gap?: st
   return <Button disabled title={`Canonical application command unavailable (${gap}).`}>{label}</Button>
 }
 
-export const workflowNodeCategories = ['OPERATION', 'RENDER', 'REVIEW', 'WAIT', 'CONDITION', 'AGENT', 'INTEGRATION'] as const
 export function WorkflowPage() {
-  return <ProjectFrame surfaceId="workflow"><PageHeading eyebrow="Creative · Workflow" title="Process composer" description="Node categories are presentation metadata over canonical Workflow definitions and executions." actions={<BlockedCommand label="Invoke workflow" gap="FB-GAP-002" />} /><div className="ff-graph-shell"><Panel title="Node palette"><ul>{workflowNodeCategories.map(category => <li key={category}><Badge>{category}</Badge></li>)}</ul></Panel><Panel title="Workflow graph"><EmptyState title="No definition loaded" description="Select a server-projected Workflow version. Invocation remains blocked without effective access." /></Panel><Panel title="Validation"><Status label="Not validated" tone="warning" /><p>No client-side graph is treated as workflow process truth.</p></Panel></div></ProjectFrame>
+  return <ProjectFrame surfaceId="workflow"><ComposerPage /></ProjectFrame>
 }
 
 export type AgentActionState = 'REQUEST' | 'RESOLVED_PLAN' | 'PREVIEW' | 'AUTHORIZATION' | 'RESULT'

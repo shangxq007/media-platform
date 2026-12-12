@@ -1,0 +1,143 @@
+.wf {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.wf fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.wf header,
+.wf nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.wf header {
+  justify-content: space-between;
+}
+.wf h1,
+.wf p,
+.wf h3 {
+  margin: 6px 0;
+}
+.wf small {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.wf button,
+.wf select,
+.wf input {
+  border: 1px solid #81919680;
+  border-radius: 6px;
+  padding: 6px 9px;
+  font: inherit;
+  color: inherit;
+  background: #85959a11;
+  max-width: 100%;
+}
+.wf option {
+  background: Canvas;
+  color: CanvasText;
+}
+.wf button {
+  cursor: pointer;
+  font-size: 12px;
+}
+.wf button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.wf button:hover:enabled,
+.wf button[aria-pressed='true'] {
+  border-color: #46b9aa;
+  box-shadow: inset 0 0 0 1px #46b9aa;
+}
+.wf-grid {
+  display: grid;
+  grid-template-columns: 190px minmax(280px, 1fr) 205px;
+  gap: 12px;
+  align-items: start;
+}
+.wf aside,
+.wf section {
+  border: 1px solid #81919655;
+  border-radius: 10px;
+  padding: 10px;
+  min-width: 0;
+}
+.wf aside > button,
+.wf label {
+  display: block;
+  margin: 4px 0;
+  width: 100%;
+  text-align: left;
+}
+.wf label {
+  font-size: 12px;
+}
+.wf label input,
+.wf label select {
+  display: block;
+  margin: 4px 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+.wf-pan {
+  height: 490px;
+  overflow: auto;
+  border-radius: 10px;
+  background:
+    radial-gradient(#7898a044 1px, transparent 1px) 0 0/16px 16px,
+    #101e2a;
+  color: white;
+  padding: 8px;
+}
+.wf-pan svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+.wf-pan > div {
+  overflow: hidden;
+}
+.wf .wf-node {
+  position: absolute;
+  display: grid;
+  width: 170px;
+  height: 72px;
+  background: #1d3242;
+  color: white;
+  text-align: left;
+  align-content: center;
+}
+.wf-node strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.wf-node small {
+  color: #a8dfd6;
+}
+.wf pre {
+  white-space: pre-wrap;
+  max-height: 330px;
+  overflow: auto;
+}
+@media (max-width: 1000px) {
+  .wf-grid {
+    grid-template-columns: 1fr;
+  }
+  .wf aside > button {
+    display: inline-block;
+    width: auto;
+    margin: 3px;
+  }
+}

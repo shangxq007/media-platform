@@ -1,0 +1,796 @@
+import { useEffect, useState, useRef } from 'react'
+import { useProjectContext } from '../../foundation/projectContext'
+import {
+  blank,
+  changes,
+  check,
+  documentOf,
+  makeStep,
+  palette,
+  paths,
+  ports,
+  request,
+  reversed,
+  type Graph,
+  type Scope,
+  type Definition,
+  type Snapshot,
+  type Canvas,
+} from './graph'
+import './composer.css'
+
+export function ComposerPage() {
+  const { tenantId, projectId, workspaceId, status } = useProjectContext()
+  return tenantId && status === 'RESOLVED' ? (
+    <Composer
+      key={tenantId + '/' + projectId}
+      tenant={tenantId}
+      project={projectId}
+      workspace={workspaceId}
+    />
+  ) : (
+    <p role="status">
+      {status === 'LOADING' ? 'Loading project…' : 'Project access required'}
+    </p>
+  )
+}
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const empty: Canvas = { revision: 0, positions: {} }
+export function Composer(scope: Scope) {
+  const { defs, flows } = paths(scope)
+  const listUrl = defs + '?projectId=' + encodeURIComponent(scope.project)
+  const [items, list] = useState<Definition[]>([])
+  const [snapshot, setSnapshot] = useState<Snapshot>()
+  const d = snapshot?.definition
+  const [g, set] = useState<Graph>(blank),
+    [history, remember] = useState<Graph[]>([])
+  const [selected, select] = useState('flow'),
+    [zoom, scale] = useState(1)
+  const [canvas, draw] = useState<Canvas>(empty),
+    [view, layout] = useState<Canvas>(empty)
+  const [compare, against] = useState<Definition>()
+  const [notice, say] = useState('Loading workflows…'),
+    [busy, lock] = useState(false)
+  const [uncertain, recover] = useState(false)
+  const epoch = useRef(0)
+  const latest = items.find((x) => x.definitionId === d?.definitionId)
+  const dirty = d
+    ? !same(g, documentOf(d))
+    : Boolean(g.name || g.nodes.length || history.length)
+  const moved = !same(canvas, view)
+  const path = (v: Definition) =>
+    flows + '/' + encodeURIComponent(v.definitionId) + '/' + v.versionNumber
+  const exact = (v: Definition) =>
+    defs +
+    '/' +
+    encodeURIComponent(v.definitionId) +
+    '/versions/' +
+    v.versionNumber
+  const advanced =
+    d &&
+    (!snapshot.editableProfile ||
+      !d.nodes.every((n) =>
+        palette.some(([id, kind]) => id === n.nodeId && kind === n.nodeType),
+      ))
+  const writable = !advanced && (!d || d.status === 'DRAFT')
+  const node = g.nodes.find((n) => n.nodeId === selected)
+  const delta = changes(compare ?? d ?? g, g)
+  const options = ports(g, reversed(g))
+  const key = (v: Definition) => v.definitionId + '/' + v.versionNumber
+  const loadList = () => request<Definition[]>(listUrl)
+  useEffect(() => {
+    const turn = ++epoch.current
+    request<Definition[]>(listUrl)
+      .then((rows) => {
+        if (turn === epoch.current) {
+          list(rows)
+          say(
+            rows.length
+              ? 'Choose a workflow or start from blank'
+              : 'No workflows yet. Start with ordered steps.',
+          )
+        }
+      })
+      .catch(() => {
+        if (turn === epoch.current)
+          say('Cannot list workflows. Check definition read access.')
+      })
+    return () => {
+      epoch.current++
+    }
+  }, [listUrl])
+  function edit(next: Partial<Graph>) {
+    remember([...history.slice(-49), g])
+    set({ ...g, ...next })
+    say('Local changes · validate before publishing')
+  }
+  function updateNode(values: Partial<Graph['nodes'][number]>) {
+    edit({ nodes: g.nodes.map((n) => (n === node ? { ...n, ...values } : n)) })
+  }
+  function apply(s?: Snapshot, c: Canvas = empty, graph = blank()) {
+    setSnapshot(s)
+    set(s ? documentOf(s.definition) : graph)
+    remember([])
+    draw(c)
+    layout(c)
+    recover(false)
+    select('flow')
+    against(undefined)
+  }
+  function confirmDiscard() {
+    return (
+      !(dirty || moved || uncertain) ||
+      window.confirm('Discard local changes and open another version?')
+    )
+  }
+  async function run(task: (live: () => boolean) => Promise<void>) {
+    const turn = ++epoch.current,
+      live = () => turn === epoch.current
+    lock(true)
+    say('Checking project…')
+    try {
+      await task(live)
+    } catch (error) {
+      if (!live()) return
+      const err = error as {
+        response?: { status?: number; data?: { detail?: string } }
+      }
+      say(
+        (err.response?.data?.detail ??
+          (err.response?.status === 403
+            ? 'Access denied'
+            : 'Request or refresh failed')) +
+          '. Local work kept. Reconcile with the saved version or save a copy.',
+      )
+    } finally {
+      if (live()) lock(false)
+    }
+  }
+  async function open(v: Definition, live: () => boolean) {
+    const [s, c] = await Promise.all([
+      request<Snapshot>(path(v)),
+      request<Canvas>(path(v) + '/layout'),
+    ])
+    if (!live()) return
+    apply(s, c)
+    say('Opened v' + s.definition.versionNumber + ' · ' + s.definition.status)
+  }
+  function validate() {
+    const issue = check(g)
+    if (issue) {
+      select(issue[0])
+      say(issue[1])
+      requestAnimationFrame(() =>
+        document.getElementById('wf-' + issue[0])?.focus(),
+      )
+      return false
+    }
+    say('Connected · server checks all pins at admission')
+    return true
+  }
+  async function commit(action: string, live: () => boolean) {
+    if (action === 'save' && !validate()) return
+    let receipt: Definition
+    if (action === 'save') {
+      if (!d) recover(true)
+      receipt = d
+        ? await request(exact(d), 'PUT', {
+            ...g,
+            optimisticVersion: d.optimisticVersion,
+          })
+        : await request(defs, 'POST', {
+            ...g,
+            schemaVersion: 2,
+            projectId: scope.project,
+          })
+    } else {
+      if (!d) return
+      if (action === 'validate') {
+        await request(exact(d) + '/validate', 'POST', {})
+        receipt = await request(exact(d))
+      } else if (action === 'derive')
+        receipt = await request(
+          defs + '/' + encodeURIComponent(d.definitionId) + '/versions',
+          'POST',
+          { sourceVersion: d.versionNumber },
+        )
+      else
+        receipt = await request(exact(d) + '/' + action, 'POST', {
+          optimisticVersion: d.optimisticVersion,
+        })
+    }
+    if (!live()) return
+    // Keep the acknowledgement even when the subsequent read fails.
+    setSnapshot({ definition: receipt, editableProfile: true, planDigest: '' })
+    set(documentOf(receipt))
+    remember([])
+    recover(false)
+    against(undefined)
+    list((rows) => [
+      receipt,
+      ...rows.filter((x) => x.definitionId !== receipt.definitionId),
+    ])
+    if (action === 'derive') {
+      layout(empty)
+      draw(empty)
+    }
+    const s = await request<Snapshot>(path(receipt))
+    if (
+      live() &&
+      s.definition.optimisticVersion === receipt.optimisticVersion
+    ) {
+      setSnapshot(s)
+      say('Saved v' + receipt.versionNumber + ' · ' + receipt.status)
+    } else if (live()) say('A newer version exists. Your receipt remains open.')
+  }
+  function reconcile() {
+    void run(async (live) => {
+      const rows = await loadList()
+      if (!live()) return
+      list(rows)
+      const saved = d
+        ? await request<Definition>(exact(d))
+        : rows.find((x) => x.description === g.description)
+      if (!live()) return
+      if (!saved) {
+        say('No matching receipt yet. Refresh before creating a separate copy.')
+        return
+      }
+      against(saved)
+      if (changes(saved, g).length === 0) await open(saved, live)
+      else
+        say('Competing save. Compare below, keep a copy or discard and reload.')
+    })
+  }
+  const coords = (id: string) => {
+    const row = palette.find((x) => x[0] === id)
+    return canvas.positions[id] ?? { x: row?.[3] ?? 0, y: row?.[4] ?? 0 }
+  }
+  function shift(dx: number, dy: number) {
+    const p = coords(selected),
+      limit = (v: number) => Math.min(4000, Math.max(0, v))
+    draw({
+      ...canvas,
+      positions: {
+        ...canvas.positions,
+        [selected]: { x: limit(p.x + dx), y: limit(p.y + dy) },
+      },
+    })
+  }
+  const action = (name: string, title: string, disabled = false) => (
+    <button
+      disabled={disabled}
+      onClick={() => void run((live) => commit(name, live))}
+    >
+      {title}
+    </button>
+  )
+  return (
+    <section className="wf">
+      <header>
+        <div>
+          <small>WORKFLOW / {scope.project}</small>
+          <h1>Process composer</h1>
+        </div>
+        <div>
+          <strong>
+            {d ? 'v' + d.versionNumber + ' · ' + d.status : 'New draft'}
+          </strong>
+          <p role="status">{notice}</p>
+        </div>
+      </header>
+      <fieldset disabled={busy}>
+        <nav>
+          <button
+            onClick={() => {
+              if (confirmDiscard()) {
+                apply()
+                say('Empty workflow')
+              }
+            }}
+          >
+            New workflow
+          </button>
+          <select
+            aria-label="Open workflow"
+            value={latest ? key(latest) : ''}
+            onChange={(e) => {
+              const v = items.find((x) => key(x) === e.target.value)
+              if (v && confirmDiscard()) void run((live) => open(v, live))
+            }}
+          >
+            <option value="">Project workflows ({items.length})</option>
+            {items.map((x) => (
+              <option key={key(x)} value={key(x)}>
+                {x.name} · v{x.versionNumber}
+              </option>
+            ))}
+          </select>
+          <button onClick={reconcile}>Reconcile</button>
+          {(d || compare) && (
+            <button
+              onClick={() => {
+                const v = compare ?? d
+                if (v && confirmDiscard()) void run((live) => open(v, live))
+              }}
+            >
+              Discard and reload
+            </button>
+          )}
+          <button
+            disabled={!g.nodes.length || !!advanced}
+            onClick={() => {
+              apply(undefined, empty, {
+                ...g,
+                description: blank().description,
+                name: g.name + ' copy',
+              })
+              say('Independent unsaved copy')
+            }}
+          >
+            Duplicate
+          </button>
+          {d && (
+            <>
+              <select
+                aria-label="Version history"
+                value={d.versionNumber}
+                onChange={(e) => {
+                  const versionNumber = Number(e.target.value)
+                  if (confirmDiscard())
+                    void run((live) => open({ ...d, versionNumber }, live))
+                }}
+              >
+                {Array.from(
+                  { length: latest?.versionNumber ?? d.versionNumber },
+                  (_, i) => (
+                    <option key={i} value={i + 1}>
+                      Version {i + 1}
+                    </option>
+                  ),
+                )}
+              </select>
+              {d.versionNumber > 1 && (
+                <button
+                  onClick={() =>
+                    void run(async (live) => {
+                      const v = await request<Definition>(
+                        exact({ ...d, versionNumber: d.versionNumber - 1 }),
+                      )
+                      if (live()) {
+                        against(v)
+                        say('Comparing previous version')
+                      }
+                    })
+                  }
+                >
+                  Compare previous
+                </button>
+              )}
+            </>
+          )}
+        </nav>
+        {advanced ? (
+          <section>
+            <h2>Read only · advanced structure or legacy schema</h2>
+            <p>Editing could discard controls, pins or execution policies.</p>
+            <pre>{JSON.stringify(d, null, 2)}</pre>
+          </section>
+        ) : (
+          <>
+            <nav>
+              <input
+                id="wf-name"
+                aria-label="Workflow name"
+                placeholder="Name your workflow"
+                value={g.name}
+                maxLength={80}
+                disabled={!writable}
+                onChange={(e) => edit({ name: e.target.value })}
+              />
+              <button
+                disabled={!history.length}
+                onClick={() => {
+                  set(history[history.length - 1])
+                  remember(history.slice(0, -1))
+                }}
+              >
+                Undo local edit
+              </button>
+              <button onClick={validate}>Check connections</button>
+              {writable && action('save', 'Save draft', !dirty || uncertain)}
+              {d?.status === 'DRAFT' && action('validate', 'Validate', dirty)}
+              {d?.status === 'VALIDATED' && action('publish', 'Publish', dirty)}
+              {d?.status === 'PUBLISHED' && (
+                <>
+                  {action(
+                    'derive',
+                    'New version',
+                    latest?.versionNumber !== d.versionNumber,
+                  )}
+                  {action('archive', 'Archive')}
+                </>
+              )}
+            </nav>
+            <div className="wf-grid">
+              <aside>
+                <h3>Node palette</h3>
+                {palette.map(([id, , name]) => {
+                  const exists = g.nodes.some((n) => n.nodeId === id)
+                  return (
+                    <button
+                      key={id}
+                      id={'wf-' + id}
+                      aria-pressed={selected === id}
+                      disabled={!exists && !writable}
+                      onClick={() => {
+                        select(id)
+                        if (!exists) edit({ nodes: [...g.nodes, makeStep(id)] })
+                      }}
+                    >
+                      {exists ? '✓ ' : '+ '}
+                      {name}
+                    </button>
+                  )
+                })}
+                <h3>Typed connections</h3>
+                {options.map((e) => {
+                  const linked = g.edges.some(
+                    (x) => x.targetNodeId === e.targetNodeId,
+                  )
+                  return (
+                    <button
+                      key={e.edgeId}
+                      disabled={
+                        !writable ||
+                        ![e.sourceNodeId, e.targetNodeId].every((id) =>
+                          g.nodes.some((n) => n.nodeId === id),
+                        )
+                      }
+                      onClick={() =>
+                        edit({
+                          edges: linked
+                            ? g.edges.filter(
+                                (x) => x.targetNodeId !== e.targetNodeId,
+                              )
+                            : [...g.edges, e],
+                        })
+                      }
+                    >
+                      {linked ? 'Disconnect' : 'Connect'} {e.sourceNodeId} →{' '}
+                      {e.targetNodeId}
+                    </button>
+                  )
+                })}
+                <button
+                  disabled={!writable || g.nodes.length !== 8}
+                  onClick={() => edit({ edges: options })}
+                >
+                  Connect compatible ports
+                </button>
+              </aside>
+              <div>
+                <nav>
+                  <button onClick={() => scale(Math.max(0.5, zoom - 0.1))}>
+                    −
+                  </button>
+                  {Math.round(zoom * 100)}%
+                  <button onClick={() => scale(Math.min(2, zoom + 0.1))}>
+                    +
+                  </button>
+                  <button
+                    disabled={!d || dirty || !moved}
+                    onClick={() =>
+                      void run(async (live) => {
+                        if (!d) return
+                        const c = await request<Canvas>(
+                          path(d) + '/layout',
+                          'PUT',
+                          canvas,
+                        )
+                        if (live()) {
+                          draw(c)
+                          layout(c)
+                          say('Layout saved · plan unchanged')
+                        }
+                      })
+                    }
+                  >
+                    Save layout
+                  </button>
+                </nav>
+                <div
+                  className="wf-pan"
+                  tabIndex={0}
+                  aria-label="Canvas · scroll to pan"
+                >
+                  {!g.nodes.length && (
+                    <p>Add steps from the palette and connect their ports.</p>
+                  )}
+                  <div
+                    style={{
+                      width:
+                        Math.max(
+                          670,
+                          ...g.nodes.map((n) => coords(n.nodeId).x + 190),
+                        ) * zoom,
+                      height:
+                        Math.max(
+                          470,
+                          ...g.nodes.map((n) => coords(n.nodeId).y + 100),
+                        ) * zoom,
+                    }}
+                  >
+                    <div
+                      style={{
+                        transform: 'scale(' + zoom + ')',
+                        transformOrigin: '0 0',
+                      }}
+                    >
+                      <svg width="4200" height="4200" aria-hidden="true">
+                        {g.edges.map((e) => {
+                          const a = coords(e.sourceNodeId),
+                            b = coords(e.targetNodeId)
+                          return (
+                            <path
+                              key={e.edgeId}
+                              stroke="#49af9c"
+                              strokeWidth="2"
+                              fill="none"
+                              d={
+                                'M' +
+                                (a.x + 85) +
+                                ' ' +
+                                (a.y + 72) +
+                                ' V' +
+                                (a.y + 86) +
+                                ' H' +
+                                (b.x + 85) +
+                                ' V' +
+                                b.y
+                              }
+                            />
+                          )
+                        })}
+                      </svg>
+                      {g.nodes.map((n) => {
+                        const e = g.edges.find(
+                            (x) => x.targetNodeId === n.nodeId,
+                          ),
+                          p = coords(n.nodeId)
+                        return (
+                          <button
+                            key={n.nodeId}
+                            className="wf-node"
+                            style={{ left: p.x, top: p.y }}
+                            aria-pressed={selected === n.nodeId}
+                            onClick={() => select(n.nodeId)}
+                          >
+                            <small>
+                              {e
+                                ? e.sourceNodeId === 'decision'
+                                  ? e.sortOrder
+                                    ? 'ELSE'
+                                    : 'MATCH'
+                                  : e.sourceNodeId + ' / ' + (e.sortOrder + 1)
+                                : n.nodeId === 'flow'
+                                  ? 'START'
+                                  : 'UNLINKED'}
+                            </small>
+                            <strong>{n.name}</strong>
+                            <small>{n.nodeType}</small>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+                <p>
+                  Approval permits draft preparation only. A person reviews the
+                  proposal separately.
+                </p>
+                <details open={delta.length > 0}>
+                  <summary>Semantic changes · {delta.length}</summary>
+                  {delta.map((v, i) => (
+                    <p key={i}>{v}</p>
+                  ))}
+                </details>
+                {d && (
+                  <small>
+                    Definition {key(d)} · token {d.optimisticVersion} · plan{' '}
+                    {snapshot.planDigest || 'refresh to verify'}
+                  </small>
+                )}
+              </div>
+              <aside>
+                <h3>Inspector · {selected}</h3>
+                {node && (
+                  <>
+                    <label>
+                      Step name
+                      <input
+                        disabled={!writable}
+                        maxLength={80}
+                        value={node.name}
+                        onChange={(e) => updateNode({ name: e.target.value })}
+                      />
+                    </label>
+                    <p>{node.nodeType} · v1</p>
+                    {Object.entries(node.configValues.bindings ?? {}).map(
+                      ([k, r]) => (
+                        <p key={k}>
+                          {r.source} {r.key} → {k}
+                        </p>
+                      ),
+                    )}
+                    {selected === 'flow' && (
+                      <button
+                        disabled={!writable}
+                        onClick={() =>
+                          edit({
+                            edges: ports(g, !reversed(g)).filter((p) =>
+                              g.edges.some(
+                                (e) => e.targetNodeId === p.targetNodeId,
+                              ),
+                            ),
+                          })
+                        }
+                      >
+                        Reverse read order
+                      </button>
+                    )}
+                    {node.configValues.waitSpec && (
+                      <label>
+                        Approval timeout (s)
+                        <input
+                          type="number"
+                          min={1}
+                          max={86400}
+                          disabled={!writable}
+                          value={
+                            node.configValues.waitSpec.timeoutMillis / 1000
+                          }
+                          onChange={(e) =>
+                            updateNode({
+                              configValues: {
+                                ...node.configValues,
+                                waitSpec: {
+                                  kind: 'APPROVAL',
+                                  timeoutMillis: Number(e.target.value) * 1000,
+                                },
+                              },
+                            })
+                          }
+                        />
+                      </label>
+                    )}
+                    {node.configValues.predicate && (
+                      <label>
+                        Match evidence.decision
+                        <select
+                          disabled={!writable}
+                          value={JSON.parse(
+                            node.configValues.predicate.expectedJson,
+                          )}
+                          onChange={(e) => {
+                            const next = {
+                              ...g,
+                              nodes: g.nodes.map((n) =>
+                                n === node
+                                  ? {
+                                      ...n,
+                                      configValues: {
+                                        ...n.configValues,
+                                        predicate: {
+                                          ...node.configValues.predicate!,
+                                          expectedJson: JSON.stringify(
+                                            e.target.value,
+                                          ),
+                                        },
+                                      },
+                                    }
+                                  : n,
+                              ),
+                            }
+                            edit({
+                              ...next,
+                              edges: ports(next, reversed(g)).filter((p) =>
+                                g.edges.some(
+                                  (x) => x.targetNodeId === p.targetNodeId,
+                                ),
+                              ),
+                            })
+                          }}
+                        >
+                          <option>INTEREST</option>
+                          <option>EXCLUDE</option>
+                        </select>
+                      </label>
+                    )}
+                    <p>Layout only</p>
+                    <nav>
+                      {[
+                        [-20, 0, '←'],
+                        [20, 0, '→'],
+                        [0, -20, '↑'],
+                        [0, 20, '↓'],
+                      ].map(([x, y, label]) => (
+                        <button
+                          key={label}
+                          onClick={() => shift(Number(x), Number(y))}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </nav>
+                    <button
+                      disabled={!writable}
+                      onClick={() => {
+                        edit({
+                          nodes: g.nodes.filter((n) => n !== node),
+                          edges: g.edges.filter(
+                            (e) =>
+                              e.sourceNodeId !== selected &&
+                              e.targetNodeId !== selected,
+                          ),
+                        })
+                        const positions = { ...canvas.positions }
+                        delete positions[selected]
+                        draw({ ...canvas, positions })
+                      }}
+                    >
+                      Remove step
+                    </button>
+                  </>
+                )}
+                <h3>Input roles</h3>
+                {g.parameters.map((p) => (
+                  <label key={p.parameterId}>
+                    {p.type} · {p.parameterId}
+                    <input
+                      disabled={!writable}
+                      maxLength={80}
+                      value={p.name}
+                      onChange={(e) =>
+                        edit({
+                          parameters: g.parameters.map((x) =>
+                            x === p ? { ...x, name: e.target.value } : x,
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+                <label>
+                  Default proposal title
+                  <input
+                    disabled={!writable}
+                    maxLength={100}
+                    value={
+                      g.parameters.find((p) => p.parameterId === 'title')
+                        ?.defaultValueRef ?? ''
+                    }
+                    onChange={(e) =>
+                      edit({
+                        parameters: g.parameters.map((x) =>
+                          x.parameterId === 'title'
+                            ? { ...x, defaultValueRef: e.target.value }
+                            : x,
+                        ),
+                      })
+                    }
+                  />
+                </label>
+                <p>
+                  Interest → reviewed proposal
+                  <br />
+                  Exclusion → pinned evidence
+                </p>
+              </aside>
+            </div>
+          </>
+        )}
+      </fieldset>
+    </section>
+  )
+}

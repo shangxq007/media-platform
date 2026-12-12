@@ -37,6 +37,12 @@ function interval(pts:bigint, tick:string, origin:string) {
   while(y){const r=x%y;x=y;y=r}
   return n===0n?'0':String(n/x)+'/'+String(den/x)
 }
+function sourceKey(s:Mark['source']) {return JSON.stringify([s.artifactId,s.contentDigest,s.streamId])}
+function within(a:string,b:string) {
+  if(![a,b].every(v=>/^-?[0-9]{1,40}(\/[1-9][0-9]{0,39})?$/.test(v)))return false
+  const [x,u=1n]=a.split('/').map(BigInt),[y,v=1n]=b.split('/').map(BigInt)
+  return x*v<=y*u
+}
 function seconds(value:string) {
   const [n,d=1]=value.split('/').map(Number)
   return n/d
@@ -56,7 +62,10 @@ export function SourceInterestPanel({tenant,project,assets,targets,promote}:Prop
   const [cuts,showCuts]=useState<{nativePts:string;sourceTime:string;differenceSum:number}[]>([])
   const scanKey=useRef({body:'',id:''}),pendingFrame=useRef<{stream:string;start?:string;pts?:string}|undefined>(undefined)
   const requestSequence=useRef(0)
-  const option=options.find(o=>o.source.streamId===selected),frame=frames[index]
+  const candidates=options.filter(o=>sourceKey(o.source)===selected||o.source.streamId===selected)
+  const option=candidates.length===1?candidates[0]:undefined,frame=frames[index]
+  const sameSource=option&&(!base||sourceKey(base.mark.source)===sourceKey(option.source))
+  const excluded=queryEvidence&&(!within(from,queryEvidence.frameStart)||!within(queryEvidence.frameEnd,to))
   const target=targets.find(t=>t.shotId===targetShotId)
   const rootSource=(value:string)=>patch({selected:value,from:'',to:'',label:'',notes:'',base:undefined,queryEvidence:undefined,id:crypto.randomUUID()})
   function patch(fields:Partial<Draft>){setDraft(value=>({...value,...fields}))}
@@ -107,7 +116,7 @@ export function SourceInterestPanel({tenant,project,assets,targets,promote}:Prop
           if(abort.signal.aborted)return
           setFrames(listed)
           const seek=pendingFrame.current
-          if(seek?.stream===p.streamId){
+          if(seek?.stream===sourceKey(p)){
             const i=listed.findIndex(f=>seek.pts!==undefined?f.pts===seek.pts:seconds(f.start)===seconds(seek.start??'0'))
             if(i>=0)at(i)
             pendingFrame.current=undefined
@@ -120,12 +129,12 @@ export function SourceInterestPanel({tenant,project,assets,targets,promote}:Prop
     const abort=new AbortController()
     setMatches([])
     void sessionBoundRequest(c=>versionlessApi.get(root+'/source-interest',{...c,params:{query}}),abort.signal)
-      .then(r=>setMatches(match.array().parse(r))).catch(e=>{if(!abort.signal.aborted)say(message(e))})
+      .then(r=>{if(!abort.signal.aborted)setMatches(match.array().parse(r))}).catch(e=>{if(!abort.signal.aborted)say(message(e))})
     return ()=>abort.abort()
   },[root,query,refresh])
-  function clear(){patch({...initial,id:crypto.randomUUID(),selected,targetShotId,targetOccurrenceId,lastSearch,prompt,query})}
+  function clear(){requestSequence.current++;pendingFrame.current=undefined;patch({...initial,base:undefined,queryEvidence:undefined,id:crypto.randomUUID(),selected,targetShotId,targetOccurrenceId,lastSearch,prompt,query})}
   function open(m:Match){
-    patch({id:m.pin.assetId,selected:m.mark.source.streamId,base:m,from:m.mark.start,to:m.mark.end,label:m.mark.label,
+    patch({id:m.pin.assetId,selected:sourceKey(m.mark.source),base:m,from:m.mark.start,to:m.mark.end,label:m.mark.label,
       notes:m.mark.notes,decision:m.mark.decision,queryEvidence:m.mark.queryEvidence??undefined})
   }
   async function remove(){
@@ -141,13 +150,15 @@ export function SourceInterestPanel({tenant,project,assets,targets,promote}:Prop
     finally{if(seq===requestSequence.current)busy(false)}
   }
   async function save(){
-    if(!option)return
+    if(!option||!sameSource||excluded)return
+    const seq=++requestSequence.current
     busy(true)
     try{
       const value:Mark={source:option.source,start:from,end:to,decision,label,notes,...(queryEvidence?{queryEvidence}: {})}
       const pin=cameraPin.parse(await sessionBoundRequest(c=>versionlessApi.post(root+'/source-interest/'+id+'/versions',{prior:base?.pin??null,mark:value},c)))
+      if(seq!==requestSequence.current)return
       patch({base:{pin,mark:value,mechanism:'MANUAL_BROWSE',matchedTerms:[]}});say('Saved mark v'+pin.version);reload(v=>v+1)
-    }catch(e){say(message(e))}finally{busy(false)}
+    }catch(e){if(seq===requestSequence.current)say(message(e))}finally{if(seq===requestSequence.current)busy(false)}
   }
   async function analyze(){
     if(!option||!frames.length)return
@@ -171,19 +182,22 @@ export function SourceInterestPanel({tenant,project,assets,targets,promote}:Prop
       rgbSha256:hit.rgbSha256,cosine:hit.cosine,confidenceZ:hit.confidenceZ}
   }
   return <details><summary>Source browser and interest marks</summary>
-    <fieldset disabled={saving}><label>Video source <select disabled={editing} value={selected} onChange={e=>rootSource(e.target.value)}>
-      <option value="">Select footage</option>{options.map(o=><option key={o.source.streamId} value={o.source.streamId}>{o.name} · {o.source.streamId}</option>)}</select></label>
+    <fieldset disabled={saving}><label>Video source <select disabled={editing} value={option?sourceKey(option.source):selected} onChange={e=>rootSource(e.target.value)}>
+      <option value="">Select footage</option>{options.map(o=><option key={sourceKey(o.source)} value={sourceKey(o.source)}>{o.name} · {o.source.streamId}</option>)}</select></label>
     {option&&frame&&<div><BoardImage tenant={tenant} project={project} source={option.source as Source} still={false} start={(seconds(frame.start)+seconds(frame.end))/2}/>
       <label>Source frame <input type="range" min={0} max={frames.length-1} value={index} onChange={e=>at(Number(e.target.value))}/></label>
       <p>Frame {index+1} / {frames.length} · PTS {frame.pts} · [{frame.start}, {frame.end}) s</p>
-      <button onClick={()=>patch({from:frame.start,queryEvidence:undefined})}>Mark in</button><button onClick={()=>patch({to:frame.end,queryEvidence:undefined})}>Mark through frame</button></div>}
+      <button onClick={()=>patch({from:frame.start})}>Mark in</button><button onClick={()=>patch({to:frame.end})}>Mark through frame</button></div>}
     <button disabled={!option||!frames.length} onClick={()=>void analyze()}>Analyze frame changes</button>
     {cuts.map(c=><button key={c.nativePts} onClick={()=>{const i=frames.findIndex(f=>f.pts===c.nativePts);if(i>=0)at(i)}}>Change at {c.sourceTime} s · difference {c.differenceSum}</button>)}
     <p>Selected interval [{from||'…'}, {to||'…'}) s</p>
     <label>Mark label <input value={label} maxLength={120} onChange={e=>patch({label:e.target.value})}/></label>
     <label>Source notes <input value={notes} maxLength={2000} onChange={e=>patch({notes:e.target.value})}/></label>
     <label>Decision <select value={decision} onChange={e=>patch({decision:e.target.value as Draft['decision']})}><option>INTEREST</option><option>EXCLUDE</option></select></label>
-    <button disabled={!editing||!label||!from||!to||seconds(to)<=seconds(from)} onClick={()=>void save()}>Save source mark</button>
+    {selected&&!sameSource&&<p role="alert">Original source or stream unavailable. Reopen the original project media.</p>}
+    {queryEvidence&&<div>{excluded&&<p role="alert">Selection excludes the observed frame [{queryEvidence.frameStart}, {queryEvidence.frameEnd}). Restore both boundaries or explicitly convert.</p>}
+      <button onClick={()=>patch({queryEvidence:undefined})}>Convert to manual mark</button></div>}
+    <button disabled={!sameSource||Boolean(excluded)||!editing||!label||!from||!to||seconds(to)<=seconds(from)} onClick={()=>void save()}>Save source mark</button>
     {base&&<button disabled={editing} onClick={()=>void remove()}>Remove saved mark</button>}
     <button onClick={clear}>{editing?'Discard mark draft':'New mark'}</button>
     {queryEvidence&&<p>Mark pins query “{queryEvidence.query}” · {queryEvidence.indexVersion} · text model {queryEvidence.textModelRevision.slice(0,12)} · PTS {queryEvidence.nativePts} · frame {queryEvidence.rgbSha256.slice(0,12)}</p>}
@@ -192,8 +206,9 @@ export function SourceInterestPanel({tenant,project,assets,targets,promote}:Prop
     {lastSearch&&<p>{lastSearch.availability} · {lastSearch.eventPresence==='UNCALIBRATED'?'Event presence unverified':lastSearch.eventPresence==='NOT_EVALUATED'?'Event not evaluated':'Historical ranking · unverified'} · {lastSearch.indexVersion??'index unavailable'} · query {lastSearch.queryDigest?.slice(0,12)??'not authorized'}</p>}
     <ul>{lastSearch?.matches.map(h=><li key={h.source.artifactId+'-'+h.source.streamId+'-'+h.nativePts}><button disabled={editing} onClick={()=>{
       const pinned=evidence(h)
-      patch({selected:h.source.streamId,from:h.start,to:h.end,label:lastSearch.query,queryEvidence:pinned,base:undefined,id:crypto.randomUUID()})
-      locate(h.source.streamId,h.start,h.nativePts)
+      if(!pinned){say('Incomplete query evidence. Browse manually or reopen an intact result.');return}
+      patch({selected:sourceKey(h.source),from:h.start,to:h.end,label:lastSearch.query,queryEvidence:pinned,base:undefined,id:crypto.randomUUID()})
+      locate(sourceKey(h.source),h.start,h.nativePts)
       }}>Inspect PTS {h.nativePts} · [{h.start}, {h.end}) · cosine {h.cosine.toFixed(3)} · {h.evidence==='RELATIVE_PEAK'?'Relative peak':h.evidence==='WEAK'?'Weak candidate':'Historical score'} · relative z {h.confidenceZ.toFixed(2)}</button></li>)}</ul>
     <label>Find marked intervals by keyword <input value={query} onChange={e=>patch({query:e.target.value})}/></label>
     {promote&&<section><label>Target shot <select value={targetShotId} onChange={e=>patch({targetShotId:e.target.value,targetOccurrenceId:''})}>
