@@ -532,6 +532,14 @@ GRANT SELECT, INSERT, UPDATE ON TABLE
     workflow."workflow_run_step" TO mp_api;
 GRANT SELECT, UPDATE ON TABLE
     workflow."workflow_run" TO mp_api;
+-- The API owns admission, budget reservations and scoped provider reconciliation.
+GRANT SELECT, INSERT, UPDATE ON TABLE
+    workflow.shot_generation_attempt,
+    workflow.shot_generation_budget TO mp_api;
+GRANT SELECT, INSERT, DELETE ON TABLE workflow.shot_generation_domain_lease TO mp_api;
+-- SELECT FOR UPDATE on a lease requires UPDATE on at least one column.
+GRANT UPDATE (acquired_at) ON workflow.shot_generation_domain_lease TO mp_api;
+
 
 GRANT USAGE ON SEQUENCE infrastructure.config_item_id_seq TO mp_api;
 GRANT USAGE ON SEQUENCE render.render_binding_inputs_id_seq TO mp_api;
