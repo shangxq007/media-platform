@@ -1,7 +1,7 @@
 package com.example.platform.web.render;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.core.util.Json31;
 import io.swagger.v3.oas.models.Components;
@@ -28,8 +28,8 @@ class ResolvedShotSchemaTest {
         return result;
     }
     private static void localize(JsonNode node) {
-        if(node instanceof ObjectNode obj && obj.path("$ref").isTextual())
-            obj.put("$ref",obj.get("$ref").asText().replace("#/components/schemas/","#/$defs/"));
+        if(node instanceof ObjectNode obj && obj.path("$ref").isString())
+            obj.put("$ref",obj.get("$ref").stringValue().replace("#/components/schemas/","#/$defs/"));
         node.forEach(ResolvedShotSchemaTest::localize);
     }
     @Test void actualSerializedManifestHasTheIndependentlyComputedFingerprint() throws Exception {
@@ -44,6 +44,6 @@ class ResolvedShotSchemaTest {
         var actual=Json31.mapper().readTree(Path.of("../contracts/http/media-api/resolved-shot-v1.schema.json").toFile());
         assertEquals(schema(),actual);
         assertTrue(actual.at("/$defs/StoryboardResolvedShot/properties/manifestDigest").isObject());
-        assertEquals("null",actual.at("/$defs/StoryboardIntent/properties/duration/oneOf/1/type").asText());
+        assertEquals("null",actual.at("/$defs/StoryboardIntent/properties/duration/oneOf/1/type").stringValue());
     }
 }

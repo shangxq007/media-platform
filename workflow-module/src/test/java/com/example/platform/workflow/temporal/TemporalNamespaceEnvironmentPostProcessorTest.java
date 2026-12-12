@@ -4,11 +4,25 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.WebApplicationType;
 import org.springframework.mock.env.MockEnvironment;
 
 class TemporalNamespaceEnvironmentPostProcessorTest {
 
     private final TemporalNamespaceEnvironmentPostProcessor processor = new TemporalNamespaceEnvironmentPostProcessor();
+
+    static class EmptyApplication {}
+
+    @Test
+    void bootDiscoversNamespaceProcessorFromPackagedMetadata() {
+        var app = new SpringApplication(EmptyApplication.class);
+        app.setWebApplicationType(WebApplicationType.NONE);
+        app.setRegisterShutdownHook(false);
+        try (var context = app.run("--spring.config.name=namespace-test",
+                "--app.temporal.enabled=true", "--app.temporal.namespace=isolated-test")) {
+            assertEquals("isolated-test", context.getEnvironment().getProperty("spring.temporal.namespace"));
+        }
+    }
 
     @Test
     void setsNamespaceWhenTemporalEnabledAndUnset() {
