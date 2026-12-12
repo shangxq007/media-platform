@@ -1,3 +1,4 @@
+import { composed } from './Composition'
 import { useEffect, useState, useLayoutEffect, useRef } from 'react'
 import { paths, request, type Scope, type Snapshot } from './graph'
 
@@ -17,7 +18,7 @@ type Shot = {
   candidateVersion: string
 }
 type Options = {
-  context: {
+  context?: {
     revisionId: string
     contentHash: string
     targets: { placement: { clipId: string }; start: string; end: string }[]
@@ -29,17 +30,19 @@ type Options = {
   }[]
   shots: { label: string; shot: Shot; clipId: string; mark: Pin }[]
 }
+const pinKey = (p: Pin) => [p.assetId, p.version, p.contentDigest].join('/')
 type Transfer = { proposalId: string; version: number }
 type Intent = {
   key: string
   definitionId: string
   version: number
   planDigest: string
-  revisionId: string
-  contentHash: string
-  title: string
-  clipId: string
-  mark: Pin
+  revisionId?: string
+  contentHash?: string
+  title?: string
+  clipId?: string
+  sources?: Record<string, Pin>
+  mark?: Pin
   recipe?: Pick<Recipe, 'recipeId' | 'version' | 'contentDigest'>
   shot?: Shot
   origin?: string
@@ -118,6 +121,7 @@ export function Process({
       'Select a published workflow or reopen a run.',
     ),
     [busy, lock] = useState(false)
+  const [pins, bind] = useState<Record<string, string>>({})
   const [options, load] = useState<Options>(),
     [mark, choose] = useState(''),
     [clip, place] = useState(''),
@@ -174,12 +178,22 @@ export function Process({
     shot,
     title,
     options,
+    pins,
   ])
-  const choice = options?.shots[Number(shot)]
+  const typed = composed(d)
+  const needsTarget = d?.parameters.some((p) => p.type === 'ShotSelection')
+  const reads = d?.parameters.filter((p) => p.type === 'SourceMark') ?? []
+  useLayoutEffect(() => {
+    load(undefined)
+    bind({})
+    pick('')
+    plan(undefined)
+  }, [d?.definitionId, d?.versionNumber, ready])
+  const choice = shot ? options?.shots[Number(shot)] : undefined
   const selected = shot
     ? choice?.mark
     : options?.marks.find((x) => x.pin.assetId === mark)?.pin
-  const r = options?.context.recipes.find(
+  const r = options?.context?.recipes.find(
     (x) => x.recipeId + '/' + x.version === recipe,
   )
   useEffect(() => {
@@ -286,32 +300,66 @@ export function Process({
   async function predict() {
     const turn = generation.current
     plan(undefined)
-    if (!options || !selected || !d || !snapshot || (!shot && !r))
-      return 'Choose a mark, placement and recipe or an occurrence'
-    const { revisionId, contentHash } = options.context
-    const intent: Intent = {
-      key: crypto.randomUUID(),
-      definitionId: d.definitionId,
-      version: d.versionNumber,
-      planDigest: snapshot.planDigest,
-      revisionId,
-      contentHash,
-      mark: selected,
-      clipId: shot && choice ? choice.clipId : clip,
-      title,
-      recipe:
-        !shot && r
+    if (!options || !d || !snapshot) return 'Bind project inputs'
+    let intent: Intent
+    if (typed) {
+      const sources: Record<string, Pin> = {}
+      for (const role of reads) {
+        const item = options.marks.find(
+          (x) => pinKey(x.pin) === pins[role.parameterId],
+        )
+        if (!item) return 'Bind each declared source'
+        sources[role.parameterId] = item.pin
+      }
+      if (needsTarget && (!choice || !options.context || !title.trim()))
+        return 'Choose a registered occurrence and provide a title'
+      intent = {
+        key: crypto.randomUUID(),
+        definitionId: d.definitionId,
+        version: d.versionNumber,
+        planDigest: snapshot.planDigest,
+        sources,
+        repeat: 'ALL',
+        maxCalls: 0,
+        maxCharge: 0,
+        ...(needsTarget && options.context && choice
           ? {
-              recipeId: r.recipeId,
-              version: r.version,
-              contentDigest: r.contentDigest,
+              revisionId: options.context.revisionId,
+              contentHash: options.context.contentHash,
+              shot: choice.shot,
+              clipId: choice.clipId,
+              title,
             }
-          : undefined,
-      shot: shot && choice ? choice.shot : undefined,
-      origin: repeat === 'ALL' ? undefined : origin,
-      repeat,
-      maxCalls: 0,
-      maxCharge: 0,
+          : {}),
+      }
+    } else {
+      if (!options.context || !selected || (!shot && !r))
+        return 'Choose a mark, placement and recipe or an occurrence'
+      const { revisionId, contentHash } = options.context
+      intent = {
+        key: crypto.randomUUID(),
+        definitionId: d.definitionId,
+        version: d.versionNumber,
+        planDigest: snapshot.planDigest,
+        revisionId,
+        contentHash,
+        mark: selected,
+        clipId: shot && choice ? choice.clipId : clip,
+        title,
+        recipe:
+          !shot && r
+            ? {
+                recipeId: r.recipeId,
+                version: r.version,
+                contentDigest: r.contentDigest,
+              }
+            : undefined,
+        shot: shot && choice ? choice.shot : undefined,
+        origin: repeat === 'ALL' ? undefined : origin,
+        repeat,
+        maxCalls: 0,
+        maxCharge: 0,
+      }
     }
     const impact = await request<Impact>(flows + '/impact', 'POST', intent)
     if (turn !== generation.current) return 'Selection changed. Preview again.'
@@ -436,9 +484,20 @@ export function Process({
               onClick={() =>
                 void act(async () => {
                   const turn = generation.current
-                  const v = await request<Options>(flows + '/options')
+                  const v: Options =
+                    typed && !needsTarget
+                      ? {
+                          marks: await request<Options['marks']>(
+                            flows + '/evidence',
+                          ),
+                          shots: [],
+                        }
+                      : await request<Options>(
+                          flows + (typed ? '/placements' : '/options'),
+                        )
                   if (turn !== generation.current)
                     return 'Selection changed. Bind again.'
+                  bind({})
                   load(v)
                   plan(undefined)
                   pick('')
@@ -449,9 +508,11 @@ export function Process({
                     d.parameters.find((x) => x.parameterId === 'title')
                       ?.defaultValueRef ?? '',
                   )
-                  return !v.marks.length
+                  if (typed && needsTarget && !v.shots.length)
+                    return 'No matching candidate at this revision. Register a choice for a placed occurrence.'
+                  return (!typed || reads.length > 0) && !v.marks.length
                     ? 'Create a source mark first'
-                    : !v.context.targets.length
+                    : !typed && !v.context?.targets.length
                       ? 'Place an original video first'
                       : 'Bind project inputs'
                 })
@@ -461,99 +522,167 @@ export function Process({
             </button>
             {options && (
               <>
-                <div className="wf-grid" onChange={() => plan(undefined)}>
-                  <label>
-                    Proposal title
-                    <input
-                      value={title}
-                      onChange={(e) => name(e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    Shot option
-                    <select value={shot} onChange={(e) => pick(e.target.value)}>
-                      <option value="">Use a recipe</option>
-                      {options.shots.map((v, i) => (
-                        <option key={i} value={i}>
-                          {v.label} · {v.shot.occurrenceId} / {v.clipId}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {shot ? (
-                    <Inspect
-                      name="Occurrence and candidate pins"
-                      value={choice}
-                    />
-                  ) : (
-                    <>
-                      <label>
-                        Mark
+                {typed ? (
+                  <div className="wf-grid" onChange={() => plan(undefined)}>
+                    {reads.map((role, index) => (
+                      <label key={role.parameterId}>
+                        Source {index + 1} · {role.name}
                         <select
-                          value={mark}
-                          onChange={(e) => choose(e.target.value)}
+                          value={pins[role.parameterId] ?? ''}
+                          onChange={(e) =>
+                            bind({
+                              ...pins,
+                              [role.parameterId]: e.target.value,
+                            })
+                          }
                         >
-                          <option value="">Select evidence</option>
+                          <option value="">Choose a source</option>
                           {options.marks.map(({ pin, mark: m }) => (
-                            <option key={pin.assetId} value={pin.assetId}>
-                              {m.label} · {m.decision} v{pin.version} [{m.start}
-                              , {m.end})
+                            <option key={pinKey(pin)} value={pinKey(pin)}>
+                              {m.label} · {m.decision} · {m.start}–{m.end} · v
+                              {pin.version} · {pin.assetId}
                             </option>
                           ))}
                         </select>
                       </label>
-                      <label>
-                        Placement
-                        <select
-                          value={clip}
-                          onChange={(e) => place(e.target.value)}
-                        >
-                          <option value="">Select video</option>
-                          {options.context.targets.map((t) => (
-                            <option
-                              key={t.placement.clipId}
-                              value={t.placement.clipId}
-                            >
-                              {t.placement.clipId} [{t.start}, {t.end})
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        Animation recipe
-                        <select
-                          value={recipe}
-                          onChange={(e) => chooseRecipe(e.target.value)}
-                        >
-                          <option value="">Select version</option>
-                          {options.context.recipes
-                            .filter((x) => !x.archived)
-                            .map((x) => (
-                              <option
-                                key={x.recipeId + '/' + x.version}
-                                value={x.recipeId + '/' + x.version}
-                              >
-                                {x.name} v{x.version}
+                    ))}
+                    {needsTarget && (
+                      <>
+                        <label>
+                          Occurrence and candidate
+                          <select
+                            value={shot}
+                            onChange={(e) => pick(e.target.value)}
+                          >
+                            <option value="">Choose a placed occurrence</option>
+                            {options.shots.map((x, i) => (
+                              <option key={i} value={i}>
+                                {x.label} · {x.clipId} · board v
+                                {x.shot.board.version} ·{' '}
+                                {x.shot.candidateVersion}
                               </option>
                             ))}
+                          </select>
+                        </label>
+                        <label>
+                          Proposal title
+                          <input
+                            value={title}
+                            maxLength={100}
+                            onChange={(e) => name(e.target.value)}
+                          />
+                        </label>
+                        {choice && (
+                          <Inspect
+                            name="Selected occurrence and evidence"
+                            value={choice}
+                          />
+                        )}
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  options.context && (
+                    <div className="wf-grid" onChange={() => plan(undefined)}>
+                      <label>
+                        Proposal title
+                        <input
+                          value={title}
+                          onChange={(e) => name(e.target.value)}
+                        />
+                      </label>
+                      <label>
+                        Shot option
+                        <select
+                          value={shot}
+                          onChange={(e) => pick(e.target.value)}
+                        >
+                          <option value="">Use a recipe</option>
+                          {options.shots.map((v, i) => (
+                            <option key={i} value={i}>
+                              {v.label} · {v.shot.occurrenceId} / {v.clipId}
+                            </option>
+                          ))}
                         </select>
                       </label>
-                    </>
-                  )}
-                  <label>
-                    Rerun policy
-                    <select
-                      disabled={!origin}
-                      value={repeat}
-                      onChange={(e) => keep(e.target.value)}
-                    >
-                      <option value="ALL">Fresh run</option>
-                      <option value="KEEP_MARK">Reuse mark only</option>
-                      <option value="KEEP_TARGET">Reuse target only</option>
-                      <option value="KEEP_BOTH">Reuse unchanged reads</option>
-                    </select>
-                  </label>
-                </div>
+                      {shot ? (
+                        <Inspect
+                          name="Occurrence and candidate pins"
+                          value={choice}
+                        />
+                      ) : (
+                        <>
+                          <label>
+                            Mark
+                            <select
+                              value={mark}
+                              onChange={(e) => choose(e.target.value)}
+                            >
+                              <option value="">Select evidence</option>
+                              {options.marks.map(({ pin, mark: m }) => (
+                                <option key={pin.assetId} value={pin.assetId}>
+                                  {m.label} · {m.decision} v{pin.version} [
+                                  {m.start}, {m.end})
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            Placement
+                            <select
+                              value={clip}
+                              onChange={(e) => place(e.target.value)}
+                            >
+                              <option value="">Select video</option>
+                              {options.context.targets.map((t) => (
+                                <option
+                                  key={t.placement.clipId}
+                                  value={t.placement.clipId}
+                                >
+                                  {t.placement.clipId} [{t.start}, {t.end})
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            Animation recipe
+                            <select
+                              value={recipe}
+                              onChange={(e) => chooseRecipe(e.target.value)}
+                            >
+                              <option value="">Select version</option>
+                              {options.context.recipes
+                                .filter((x) => !x.archived)
+                                .map((x) => (
+                                  <option
+                                    key={x.recipeId + '/' + x.version}
+                                    value={x.recipeId + '/' + x.version}
+                                  >
+                                    {x.name} v{x.version}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                        </>
+                      )}
+                      <label>
+                        Rerun policy
+                        <select
+                          disabled={!origin}
+                          value={repeat}
+                          onChange={(e) => keep(e.target.value)}
+                        >
+                          <option value="ALL">Fresh run</option>
+                          <option value="KEEP_MARK">Reuse mark only</option>
+                          <option value="KEEP_TARGET">Reuse target only</option>
+                          <option value="KEEP_BOTH">
+                            Reuse unchanged reads
+                          </option>
+                        </select>
+                      </label>
+                    </div>
+                  )
+                )}
                 <p>
                   Local only · external calls and charges blocked · compute time
                   unmetered · sound preserved
@@ -627,11 +756,29 @@ export function Process({
                     : 'No pending review'}
             </p>
             <p>
-              {detail.intent.title} · {detail.intent.clipId} · Mark v
-              {detail.intent.mark.version} ·{' '}
-              {detail.intent.recipe
-                ? 'Recipe v' + detail.intent.recipe.version
-                : 'Shot candidate'}
+              {detail.intent.sources ? (
+                <>
+                  Evidence ·{' '}
+                  {Object.values(detail.intent.sources)
+                    .map((x) => x.assetId + ' v' + x.version)
+                    .join(' / ')}{' '}
+                  {detail.intent.shot && (
+                    <>
+                      {' '}
+                      · {detail.intent.title} · {detail.intent.clipId} ·{' '}
+                      {detail.intent.shot.candidateVersion}
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  {detail.intent.title} · {detail.intent.clipId} · Mark v
+                  {detail.intent.mark?.version} ·{' '}
+                  {detail.intent.recipe
+                    ? 'Recipe v' + detail.intent.recipe.version
+                    : 'Shot candidate'}
+                </>
+              )}
             </p>
             <ol className="wf-trace" aria-label="Pinned workflow connections">
               {detail.snapshot.definition.nodes.map((node) => {

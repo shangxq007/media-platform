@@ -1,3 +1,10 @@
+import {
+  Composition,
+  ordered,
+  composed,
+  editable,
+  checkSteps,
+} from './Composition'
 import { useEffect, useLayoutEffect, useState, useRef } from 'react'
 import { useProjectContext } from '../../foundation/projectContext'
 import {
@@ -88,16 +95,22 @@ export function Composer(scope: Scope) {
     encodeURIComponent(v.definitionId) +
     '/versions/' +
     v.versionNumber
+  const typed = composed(g)
+  const [future, redo] = useState<Graph[]>([])
   const advanced =
     d &&
     (!snapshot.editableProfile ||
-      !d.nodes.every((n) =>
-        palette.some(([id, kind]) => id === n.nodeId && kind === n.nodeType),
-      ))
+      (typed
+        ? !editable(g)
+        : !d.nodes.every((n) =>
+            palette.some(
+              ([id, kind]) => id === n.nodeId && kind === n.nodeType,
+            ),
+          )))
   const writable = !advanced && (!d || d.status === 'DRAFT')
   const node = g.nodes.find((n) => n.nodeId === selected)
   const delta = changes(compare ?? d ?? g, g)
-  const options = ports(g, reversed(g))
+  const options = typed ? [] : ports(g, reversed(g))
   const key = (v: Definition) => v.definitionId + '/' + v.versionNumber
   const loadList = () => request<Definition[]>(listUrl)
   useEffect(() => {
@@ -122,6 +135,7 @@ export function Composer(scope: Scope) {
     }
   }, [listUrl])
   function edit(next: Partial<Graph>) {
+    redo([])
     remember([...history.slice(-49), g])
     set({ ...g, ...next })
     say('Local changes · validate before publishing')
@@ -132,6 +146,7 @@ export function Composer(scope: Scope) {
   function apply(s?: Snapshot, c: Canvas = empty, graph = blank()) {
     setSnapshot(s)
     set(s ? documentOf(s.definition) : graph)
+    redo([])
     remember([])
     draw(c)
     layout(c)
@@ -228,7 +243,7 @@ export function Composer(scope: Scope) {
     }
   }
   function validate() {
-    const issue = check(g)
+    const issue = typed ? checkSteps(g) : check(g)
     if (issue) {
       select(issue[0])
       say(issue[1])
@@ -277,6 +292,7 @@ export function Composer(scope: Scope) {
     // Keep the acknowledgement even when the subsequent read fails.
     setSnapshot({ definition: receipt, editableProfile: true, planDigest: '' })
     set(documentOf(receipt))
+    redo([])
     remember([])
     recover(false)
     against(undefined)
@@ -368,6 +384,16 @@ export function Composer(scope: Scope) {
           >
             New workflow
           </button>
+          <button
+            onClick={() => {
+              if (confirmDiscard()) {
+                apply(undefined, empty, ordered())
+                say('Add and connect project actions')
+              }
+            }}
+          >
+            New composition
+          </button>
           <select
             aria-label="Open workflow"
             value={latest ? key(latest) : ''}
@@ -399,7 +425,9 @@ export function Composer(scope: Scope) {
             onClick={() => {
               apply(undefined, empty, {
                 ...g,
-                description: blank().description,
+                description: typed
+                  ? ordered().description
+                  : blank().description,
                 name: g.name + ' copy',
               })
               say('Independent unsaved copy')
@@ -468,11 +496,22 @@ export function Composer(scope: Scope) {
               <button
                 disabled={!history.length}
                 onClick={() => {
+                  redo([...future, g])
                   set(history[history.length - 1])
                   remember(history.slice(0, -1))
                 }}
               >
                 Undo local edit
+              </button>
+              <button
+                disabled={!future.length}
+                onClick={() => {
+                  remember([...history, g])
+                  set(future[future.length - 1])
+                  redo(future.slice(0, -1))
+                }}
+              >
+                Redo local edit
               </button>
               <button onClick={validate}>Check connections</button>
               {writable && action('save', 'Save draft', !dirty || uncertain)}
@@ -489,382 +528,406 @@ export function Composer(scope: Scope) {
                 </>
               )}
             </nav>
-            <div className="wf-grid">
-              <aside>
-                <h3>Node palette</h3>
-                {palette.map(([id, , name]) => {
-                  const exists = g.nodes.some((n) => n.nodeId === id)
-                  return (
-                    <button
-                      key={id}
-                      id={'wf-' + id}
-                      aria-pressed={selected === id}
-                      disabled={!exists && !writable}
-                      onClick={() => {
-                        select(id)
-                        if (!exists) edit({ nodes: [...g.nodes, makeStep(id)] })
-                      }}
-                    >
-                      {exists ? '✓ ' : '+ '}
-                      {name}
-                    </button>
-                  )
-                })}
-                <h3>Typed connections</h3>
-                {options.map((e) => {
-                  const linked = g.edges.some(
-                    (x) => x.targetNodeId === e.targetNodeId,
-                  )
-                  return (
-                    <button
-                      key={e.edgeId}
-                      disabled={
-                        !writable ||
-                        ![e.sourceNodeId, e.targetNodeId].every((id) =>
-                          g.nodes.some((n) => n.nodeId === id),
-                        )
-                      }
-                      onClick={() =>
-                        edit({
-                          edges: linked
-                            ? g.edges.filter(
-                                (x) => x.targetNodeId !== e.targetNodeId,
-                              )
-                            : [...g.edges, e],
-                        })
-                      }
-                    >
-                      {linked ? 'Disconnect' : 'Connect'} {e.sourceNodeId} →{' '}
-                      {e.targetNodeId}
-                    </button>
-                  )
-                })}
-                <button
-                  disabled={!writable || g.nodes.length !== 8}
-                  onClick={() => edit({ edges: options })}
-                >
-                  Connect compatible ports
-                </button>
-              </aside>
-              <div>
-                <nav>
-                  <button onClick={() => scale(Math.max(0.5, zoom - 0.1))}>
-                    −
-                  </button>
-                  {Math.round(zoom * 100)}%
-                  <button onClick={() => scale(Math.min(2, zoom + 0.1))}>
-                    +
-                  </button>
-                  <button
-                    disabled={!d || dirty || !moved}
-                    onClick={() =>
-                      void run(async (live) => {
-                        if (!d) return
-                        const c = await request<Canvas>(
-                          path(d) + '/layout',
-                          'PUT',
-                          canvas,
-                        )
-                        if (live()) {
-                          draw(c)
-                          layout(c)
-                          say('Layout saved · plan unchanged')
-                        }
-                      })
-                    }
-                  >
-                    Save layout
-                  </button>
-                </nav>
-                <div
-                  className="wf-pan"
-                  tabIndex={0}
-                  aria-label="Canvas · scroll to pan"
-                >
-                  {!g.nodes.length && (
-                    <p>Add steps from the palette and connect their ports.</p>
-                  )}
-                  <div
-                    style={{
-                      width:
-                        Math.max(
-                          670,
-                          ...g.nodes.map((n) => coords(n.nodeId).x + 190),
-                        ) * zoom,
-                      height:
-                        Math.max(
-                          470,
-                          ...g.nodes.map((n) => coords(n.nodeId).y + 100),
-                        ) * zoom,
-                    }}
-                  >
-                    <div
-                      style={{
-                        transform: 'scale(' + zoom + ')',
-                        transformOrigin: '0 0',
-                      }}
-                    >
-                      <svg width="4200" height="4200" aria-hidden="true">
-                        {g.edges.map((e) => {
-                          const a = coords(e.sourceNodeId),
-                            b = coords(e.targetNodeId)
-                          return (
-                            <path
-                              key={e.edgeId}
-                              stroke="#49af9c"
-                              strokeWidth="2"
-                              fill="none"
-                              d={
-                                'M' +
-                                (a.x + 85) +
-                                ' ' +
-                                (a.y + 72) +
-                                ' V' +
-                                (a.y + 86) +
-                                ' H' +
-                                (b.x + 85) +
-                                ' V' +
-                                b.y
-                              }
-                            />
-                          )
-                        })}
-                      </svg>
-                      {g.nodes.map((n) => {
-                        const e = g.edges.find(
-                            (x) => x.targetNodeId === n.nodeId,
-                          ),
-                          p = coords(n.nodeId)
-                        return (
-                          <button
-                            key={n.nodeId}
-                            className="wf-node"
-                            style={{ left: p.x, top: p.y }}
-                            aria-pressed={selected === n.nodeId}
-                            onClick={() => select(n.nodeId)}
-                          >
-                            <small>
-                              {e
-                                ? e.sourceNodeId === 'decision'
-                                  ? e.sortOrder
-                                    ? 'ELSE'
-                                    : 'MATCH'
-                                  : e.sourceNodeId + ' / ' + (e.sortOrder + 1)
-                                : n.nodeId === 'flow'
-                                  ? 'START'
-                                  : 'UNLINKED'}
-                            </small>
-                            <strong>{n.name}</strong>
-                            <small>{n.nodeType}</small>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                </div>
-                <p>
-                  Approval permits draft preparation only. A person reviews the
-                  proposal separately.
-                </p>
-                <details open={delta.length > 0}>
-                  <summary>Semantic changes · {delta.length}</summary>
-                  {delta.map((v, i) => (
-                    <p key={i}>{v}</p>
-                  ))}
-                </details>
-                {d && (
-                  <small>
-                    Definition {key(d)} · token {d.optimisticVersion} · plan{' '}
-                    {snapshot.planDigest || 'refresh to verify'}
-                  </small>
+            {typed ? (
+              <>
+                <Composition
+                  graph={g}
+                  flows={flows}
+                  edit={edit}
+                  writable={writable}
+                />
+                {snapshot?.planDigest && <p>Plan · {snapshot.planDigest}</p>}
+                {delta.length > 0 && (
+                  <details>
+                    <summary>Changes</summary>
+                    <ul>
+                      {delta.map((x, i) => (
+                        <li key={i}>{x}</li>
+                      ))}
+                    </ul>
+                  </details>
                 )}
-              </div>
-              <aside>
-                <h3>Inspector · {selected}</h3>
-                {node && (
-                  <>
-                    <label>
-                      Step name
-                      <input
-                        disabled={!writable}
-                        maxLength={80}
-                        value={node.name}
-                        onChange={(e) => updateNode({ name: e.target.value })}
-                      />
-                    </label>
-                    <p>{node.nodeType} · v1</p>
-                    {Object.entries(node.configValues.bindings ?? {}).map(
-                      ([k, r]) => (
-                        <p key={k}>
-                          {r.source} {r.key} → {k}
-                        </p>
-                      ),
-                    )}
-                    {selected === 'flow' && (
+              </>
+            ) : (
+              <div className="wf-grid">
+                <aside>
+                  <h3>Node palette</h3>
+                  {palette.map(([id, , name]) => {
+                    const exists = g.nodes.some((n) => n.nodeId === id)
+                    return (
                       <button
-                        disabled={!writable}
+                        key={id}
+                        id={'wf-' + id}
+                        aria-pressed={selected === id}
+                        disabled={!exists && !writable}
+                        onClick={() => {
+                          select(id)
+                          if (!exists)
+                            edit({ nodes: [...g.nodes, makeStep(id)] })
+                        }}
+                      >
+                        {exists ? '✓ ' : '+ '}
+                        {name}
+                      </button>
+                    )
+                  })}
+                  <h3>Typed connections</h3>
+                  {options.map((e) => {
+                    const linked = g.edges.some(
+                      (x) => x.targetNodeId === e.targetNodeId,
+                    )
+                    return (
+                      <button
+                        key={e.edgeId}
+                        disabled={
+                          !writable ||
+                          ![e.sourceNodeId, e.targetNodeId].every((id) =>
+                            g.nodes.some((n) => n.nodeId === id),
+                          )
+                        }
                         onClick={() =>
                           edit({
-                            edges: ports(g, !reversed(g)).filter((p) =>
-                              g.edges.some(
-                                (e) => e.targetNodeId === p.targetNodeId,
-                              ),
-                            ),
+                            edges: linked
+                              ? g.edges.filter(
+                                  (x) => x.targetNodeId !== e.targetNodeId,
+                                )
+                              : [...g.edges, e],
                           })
                         }
                       >
-                        Reverse read order
+                        {linked ? 'Disconnect' : 'Connect'} {e.sourceNodeId} →{' '}
+                        {e.targetNodeId}
                       </button>
+                    )
+                  })}
+                  <button
+                    disabled={!writable || g.nodes.length !== 8}
+                    onClick={() => edit({ edges: options })}
+                  >
+                    Connect compatible ports
+                  </button>
+                </aside>
+                <div>
+                  <nav>
+                    <button onClick={() => scale(Math.max(0.5, zoom - 0.1))}>
+                      −
+                    </button>
+                    {Math.round(zoom * 100)}%
+                    <button onClick={() => scale(Math.min(2, zoom + 0.1))}>
+                      +
+                    </button>
+                    <button
+                      disabled={!d || dirty || !moved}
+                      onClick={() =>
+                        void run(async (live) => {
+                          if (!d) return
+                          const c = await request<Canvas>(
+                            path(d) + '/layout',
+                            'PUT',
+                            canvas,
+                          )
+                          if (live()) {
+                            draw(c)
+                            layout(c)
+                            say('Layout saved · plan unchanged')
+                          }
+                        })
+                      }
+                    >
+                      Save layout
+                    </button>
+                  </nav>
+                  <div
+                    className="wf-pan"
+                    tabIndex={0}
+                    aria-label="Canvas · scroll to pan"
+                  >
+                    {!g.nodes.length && (
+                      <p>Add steps from the palette and connect their ports.</p>
                     )}
-                    {node.configValues.waitSpec && (
+                    <div
+                      style={{
+                        width:
+                          Math.max(
+                            670,
+                            ...g.nodes.map((n) => coords(n.nodeId).x + 190),
+                          ) * zoom,
+                        height:
+                          Math.max(
+                            470,
+                            ...g.nodes.map((n) => coords(n.nodeId).y + 100),
+                          ) * zoom,
+                      }}
+                    >
+                      <div
+                        style={{
+                          transform: 'scale(' + zoom + ')',
+                          transformOrigin: '0 0',
+                        }}
+                      >
+                        <svg width="4200" height="4200" aria-hidden="true">
+                          {g.edges.map((e) => {
+                            const a = coords(e.sourceNodeId),
+                              b = coords(e.targetNodeId)
+                            return (
+                              <path
+                                key={e.edgeId}
+                                stroke="#49af9c"
+                                strokeWidth="2"
+                                fill="none"
+                                d={
+                                  'M' +
+                                  (a.x + 85) +
+                                  ' ' +
+                                  (a.y + 72) +
+                                  ' V' +
+                                  (a.y + 86) +
+                                  ' H' +
+                                  (b.x + 85) +
+                                  ' V' +
+                                  b.y
+                                }
+                              />
+                            )
+                          })}
+                        </svg>
+                        {g.nodes.map((n) => {
+                          const e = g.edges.find(
+                              (x) => x.targetNodeId === n.nodeId,
+                            ),
+                            p = coords(n.nodeId)
+                          return (
+                            <button
+                              key={n.nodeId}
+                              className="wf-node"
+                              style={{ left: p.x, top: p.y }}
+                              aria-pressed={selected === n.nodeId}
+                              onClick={() => select(n.nodeId)}
+                            >
+                              <small>
+                                {e
+                                  ? e.sourceNodeId === 'decision'
+                                    ? e.sortOrder
+                                      ? 'ELSE'
+                                      : 'MATCH'
+                                    : e.sourceNodeId + ' / ' + (e.sortOrder + 1)
+                                  : n.nodeId === 'flow'
+                                    ? 'START'
+                                    : 'UNLINKED'}
+                              </small>
+                              <strong>{n.name}</strong>
+                              <small>{n.nodeType}</small>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                  <p>
+                    Approval permits draft preparation only. A person reviews
+                    the proposal separately.
+                  </p>
+                  <details open={delta.length > 0}>
+                    <summary>Semantic changes · {delta.length}</summary>
+                    {delta.map((v, i) => (
+                      <p key={i}>{v}</p>
+                    ))}
+                  </details>
+                  {d && (
+                    <small>
+                      Definition {key(d)} · token {d.optimisticVersion} · plan{' '}
+                      {snapshot.planDigest || 'refresh to verify'}
+                    </small>
+                  )}
+                </div>
+                <aside>
+                  <h3>Inspector · {selected}</h3>
+                  {node && (
+                    <>
                       <label>
-                        Approval timeout (s)
+                        Step name
                         <input
-                          type="number"
-                          min={1}
-                          max={86400}
                           disabled={!writable}
-                          value={
-                            node.configValues.waitSpec.timeoutMillis / 1000
-                          }
-                          onChange={(e) =>
-                            updateNode({
-                              configValues: {
-                                ...node.configValues,
-                                waitSpec: {
-                                  kind: 'APPROVAL',
-                                  timeoutMillis: Number(e.target.value) * 1000,
-                                },
-                              },
-                            })
-                          }
+                          maxLength={80}
+                          value={node.name}
+                          onChange={(e) => updateNode({ name: e.target.value })}
                         />
                       </label>
-                    )}
-                    {node.configValues.predicate && (
-                      <label>
-                        Match evidence.decision
-                        <select
+                      <p>{node.nodeType} · v1</p>
+                      {Object.entries(node.configValues.bindings ?? {}).map(
+                        ([k, r]) => (
+                          <p key={k}>
+                            {r.source} {r.key} → {k}
+                          </p>
+                        ),
+                      )}
+                      {selected === 'flow' && (
+                        <button
                           disabled={!writable}
-                          value={JSON.parse(
-                            node.configValues.predicate.expectedJson,
-                          )}
-                          onChange={(e) => {
-                            const next = {
-                              ...g,
-                              nodes: g.nodes.map((n) =>
-                                n === node
-                                  ? {
-                                      ...n,
-                                      configValues: {
-                                        ...n.configValues,
-                                        predicate: {
-                                          ...node.configValues.predicate!,
-                                          expectedJson: JSON.stringify(
-                                            e.target.value,
-                                          ),
-                                        },
-                                      },
-                                    }
-                                  : n,
-                              ),
-                            }
+                          onClick={() =>
                             edit({
-                              ...next,
-                              edges: ports(next, reversed(g)).filter((p) =>
+                              edges: ports(g, !reversed(g)).filter((p) =>
                                 g.edges.some(
-                                  (x) => x.targetNodeId === p.targetNodeId,
+                                  (e) => e.targetNodeId === p.targetNodeId,
                                 ),
                               ),
                             })
-                          }}
+                          }
                         >
-                          <option>INTEREST</option>
-                          <option>EXCLUDE</option>
-                        </select>
-                      </label>
-                    )}
-                    <p>Layout only</p>
-                    <nav>
-                      {[
-                        [-20, 0, '←'],
-                        [20, 0, '→'],
-                        [0, -20, '↑'],
-                        [0, 20, '↓'],
-                      ].map(([x, y, label]) => (
-                        <button
-                          key={label}
-                          onClick={() => shift(Number(x), Number(y))}
-                        >
-                          {label}
+                          Reverse read order
                         </button>
-                      ))}
-                    </nav>
-                    <button
-                      disabled={!writable}
-                      onClick={() => {
-                        edit({
-                          nodes: g.nodes.filter((n) => n !== node),
-                          edges: g.edges.filter(
-                            (e) =>
-                              e.sourceNodeId !== selected &&
-                              e.targetNodeId !== selected,
-                          ),
-                        })
-                        const positions = { ...canvas.positions }
-                        delete positions[selected]
-                        draw({ ...canvas, positions })
-                      }}
-                    >
-                      Remove step
-                    </button>
-                  </>
-                )}
-                <h3>Input roles</h3>
-                {g.parameters.map((p) => (
-                  <label key={p.parameterId}>
-                    {p.type} · {p.parameterId}
+                      )}
+                      {node.configValues.waitSpec && (
+                        <label>
+                          Approval timeout (s)
+                          <input
+                            type="number"
+                            min={1}
+                            max={86400}
+                            disabled={!writable}
+                            value={
+                              node.configValues.waitSpec.timeoutMillis / 1000
+                            }
+                            onChange={(e) =>
+                              updateNode({
+                                configValues: {
+                                  ...node.configValues,
+                                  waitSpec: {
+                                    kind: 'APPROVAL',
+                                    timeoutMillis:
+                                      Number(e.target.value) * 1000,
+                                  },
+                                },
+                              })
+                            }
+                          />
+                        </label>
+                      )}
+                      {node.configValues.predicate && (
+                        <label>
+                          Match evidence.decision
+                          <select
+                            disabled={!writable}
+                            value={JSON.parse(
+                              node.configValues.predicate.expectedJson,
+                            )}
+                            onChange={(e) => {
+                              const next = {
+                                ...g,
+                                nodes: g.nodes.map((n) =>
+                                  n === node
+                                    ? {
+                                        ...n,
+                                        configValues: {
+                                          ...n.configValues,
+                                          predicate: {
+                                            ...node.configValues.predicate!,
+                                            expectedJson: JSON.stringify(
+                                              e.target.value,
+                                            ),
+                                          },
+                                        },
+                                      }
+                                    : n,
+                                ),
+                              }
+                              edit({
+                                ...next,
+                                edges: ports(next, reversed(g)).filter((p) =>
+                                  g.edges.some(
+                                    (x) => x.targetNodeId === p.targetNodeId,
+                                  ),
+                                ),
+                              })
+                            }}
+                          >
+                            <option>INTEREST</option>
+                            <option>EXCLUDE</option>
+                          </select>
+                        </label>
+                      )}
+                      <p>Layout only</p>
+                      <nav>
+                        {[
+                          [-20, 0, '←'],
+                          [20, 0, '→'],
+                          [0, -20, '↑'],
+                          [0, 20, '↓'],
+                        ].map(([x, y, label]) => (
+                          <button
+                            key={label}
+                            onClick={() => shift(Number(x), Number(y))}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </nav>
+                      <button
+                        disabled={!writable}
+                        onClick={() => {
+                          edit({
+                            nodes: g.nodes.filter((n) => n !== node),
+                            edges: g.edges.filter(
+                              (e) =>
+                                e.sourceNodeId !== selected &&
+                                e.targetNodeId !== selected,
+                            ),
+                          })
+                          const positions = { ...canvas.positions }
+                          delete positions[selected]
+                          draw({ ...canvas, positions })
+                        }}
+                      >
+                        Remove step
+                      </button>
+                    </>
+                  )}
+                  <h3>Input roles</h3>
+                  {g.parameters.map((p) => (
+                    <label key={p.parameterId}>
+                      {p.type} · {p.parameterId}
+                      <input
+                        disabled={!writable}
+                        maxLength={80}
+                        value={p.name}
+                        onChange={(e) =>
+                          edit({
+                            parameters: g.parameters.map((x) =>
+                              x === p ? { ...x, name: e.target.value } : x,
+                            ),
+                          })
+                        }
+                      />
+                    </label>
+                  ))}
+                  <label>
+                    Default proposal title
                     <input
                       disabled={!writable}
-                      maxLength={80}
-                      value={p.name}
+                      maxLength={100}
+                      value={
+                        g.parameters.find((p) => p.parameterId === 'title')
+                          ?.defaultValueRef ?? ''
+                      }
                       onChange={(e) =>
                         edit({
                           parameters: g.parameters.map((x) =>
-                            x === p ? { ...x, name: e.target.value } : x,
+                            x.parameterId === 'title'
+                              ? { ...x, defaultValueRef: e.target.value }
+                              : x,
                           ),
                         })
                       }
                     />
                   </label>
-                ))}
-                <label>
-                  Default proposal title
-                  <input
-                    disabled={!writable}
-                    maxLength={100}
-                    value={
-                      g.parameters.find((p) => p.parameterId === 'title')
-                        ?.defaultValueRef ?? ''
-                    }
-                    onChange={(e) =>
-                      edit({
-                        parameters: g.parameters.map((x) =>
-                          x.parameterId === 'title'
-                            ? { ...x, defaultValueRef: e.target.value }
-                            : x,
-                        ),
-                      })
-                    }
-                  />
-                </label>
-                <p>
-                  Interest → reviewed proposal
-                  <br />
-                  Exclusion → pinned evidence
-                </p>
-              </aside>
-            </div>
+                  <p>
+                    Interest → reviewed proposal
+                    <br />
+                    Exclusion → pinned evidence
+                  </p>
+                </aside>
+              </div>
+            )}
           </>
         )}
       </fieldset>

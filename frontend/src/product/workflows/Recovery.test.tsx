@@ -203,3 +203,68 @@ it('retains one installation identity across transport retries', async () => {
     JSON.parse(installs()[0][2]).instanceId,
   )
 })
+
+it('sends only declared evidence pins and expires an A to B to A preview', async () => {
+  const pin = (assetId: string) => ({ assetId, version: 2, contentDigest: 'c' })
+  let finish!: () => void
+  const reply = new Promise<typeof impact>((resolve) => {
+    finish = () => resolve(impact)
+  })
+  request.mockImplementation(async (url: string) =>
+    url.endsWith('/evidence')
+      ? ['a', 'b'].map((id) => ({ pin: pin(id), mark: { label: id } }))
+      : url.endsWith('/impact')
+        ? reply
+        : [],
+  )
+  render(
+    <Process
+      scope={scope}
+      snapshot={
+        {
+          definition: {
+            definitionId: 'mine',
+            versionNumber: 3,
+            status: 'PUBLISHED',
+            parameters: [
+              {
+                schemaRef: 'creative.v2',
+                parameterId: 'key',
+                type: 'SourceMark',
+                name: 'Independent',
+              },
+            ],
+          },
+          editableProfile: true,
+          planDigest: 'hash',
+        } as unknown as Snapshot
+      }
+    />,
+  )
+  click('Bind inputs')
+  const role = 'Source 1 · Independent'
+  await screen.findByLabelText(role)
+  change(role, 'a/2/c')
+  click('Preview impact')
+  await waitFor(() =>
+    expect(
+      request.mock.calls.find(([u]) => u.endsWith('/impact')),
+    ).toBeDefined(),
+  )
+  const body = request.mock.calls.find(([u]) => u.endsWith('/impact'))![2]
+  expect(body.sources).toEqual({ key: pin('a') })
+  for (const field of [
+    'mark',
+    'recipe',
+    'shot',
+    'revisionId',
+    'title',
+    'clipId',
+    'contentHash',
+  ])
+    expect(body).not.toHaveProperty(field)
+  change(role, 'b/2/c')
+  change(role, 'a/2/c')
+  await act(async () => finish())
+  expect(screen.queryByText('Start workflow')).toBeNull()
+})

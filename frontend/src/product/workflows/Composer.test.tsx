@@ -219,3 +219,66 @@ it('does not forget the receipt on decline or permission loss', async () => {
     confirm.mockRestore()
   }
 })
+
+it('builds distinct live input roles and restores their keys on redo', async () => {
+  http.mockResolvedValueOnce({ data: [] })
+  render(<Composer tenant="t" project="p" workspace="w" />)
+  await screen.findByText(/No workflows yet/)
+  http.mockResolvedValueOnce({
+    data: {
+      schema: 'creative.v2',
+      maximumNodes: 30,
+      actions: [
+        {
+          kind: 'READ_MARK',
+          label: 'Observe',
+          inputs: [{ name: 'source', type: 'SourceMark', source: 'INPUT' }],
+          output: 'Evidence',
+          maximum: 10,
+        },
+        {
+          kind: 'RETURN_MARK',
+          label: 'Display',
+          inputs: [{ name: 'evidence', type: 'Evidence', source: 'RESULT' }],
+          output: 'Observation',
+          maximum: 10,
+        },
+      ],
+    },
+  })
+  click('New composition')
+  await screen.findByText('+ Observe')
+  fireEvent.change(screen.getByLabelText('Workflow name'), {
+    target: { value: 'Distinct' },
+  })
+  click('+ Observe')
+  click('+ Display')
+  click('+ Observe')
+  click('+ Display')
+  const choose = screen.getByLabelText(
+    'Evidence for step 4',
+  ) as HTMLSelectElement
+  const source = choose.options[2].value
+  fireEvent.change(choose, { target: { value: source } })
+  click('Undo local edit')
+  expect(choose.value).toBe('')
+  click('Redo local edit')
+  expect(choose.value).toBe(source)
+  http.mockRejectedValueOnce(Error('No connection'))
+  click('Save draft')
+  await waitFor(() => expect(http.mock.calls.length).toEqual(3))
+  const body = http.mock.calls[2][0].data
+  expect(body.nodes.length).toBe(5)
+  expect(body.nodes[4].configValues.bindings.evidence.key).toBe(
+    body.nodes[3].nodeId,
+  )
+  expect(
+    body.parameters.map((x: { parameterId: string }) => x.parameterId),
+  ).toEqual([
+    body.nodes[1].configValues.bindings.source.key,
+    body.nodes[3].configValues.bindings.source.key,
+  ])
+  expect(body.parameters[0].parameterId).not.toEqual(
+    body.parameters[1].parameterId,
+  )
+})
