@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.example.platform.artifact.app.ArtifactApplicationQuery;
 import com.example.platform.artifact.domain.ArtifactCommitService;
 import com.example.platform.artifact.domain.ArtifactQueryService;
 import com.example.platform.execution.binding.BoundGraphInputStore;
@@ -14,8 +15,14 @@ import com.example.platform.storage.contract.StorageProviderId;
 import com.example.platform.storage.contract.provider.StorageProvider;
 import com.example.platform.workerfabric.domain.AtomicAssignmentGrantBoundary;
 import com.example.platform.workerfabric.domain.CompletionAuthorityPort;
+import com.example.platform.workerfabric.domain.ExecutionLifecycleBoundary;
+import com.example.platform.workerfabric.domain.LocalHostRegistrationLoop;
 import com.example.platform.workerfabric.domain.NativePullAdmissionPort;
+import com.example.platform.workerfabric.domain.PhysicalHostId;
+import com.example.platform.workerfabric.domain.ReservationFeasibilityQuery;
 import com.example.platform.workerfabric.domain.WorkerFabricRegistrationBoundary;
+import com.example.platform.workerfabric.domain.WorkerRuntimeId;
+import com.example.platform.workerfabric.domain.WorkerRuntimeIncarnationId;
 import com.example.platform.workerfabric.reuse.ArtifactMaterializerPort;
 import com.example.platform.workerfabric.reuse.ArtifactOutputCommitOrchestrator;
 import com.example.platform.workerfabric.reuse.ArtifactReuseIndexPort;
@@ -23,6 +30,7 @@ import com.example.platform.workerfabric.reuse.ArtifactReuseResolver;
 import com.example.platform.workerfabric.reuse.FencedReuseCompletionOrchestrator;
 import com.example.platform.workerfabric.reuse.OutputStagingArea;
 import com.example.platform.workerfabric.reuse.Phase16RuntimeMetrics;
+import com.example.platform.workerfabric.reuse.RuntimePublicationTransaction;
 import com.example.platform.workerfabric.reuse.RuntimeClosedLoopOrchestrator;
 import com.example.platform.workerfabric.domain.providernative.ProviderNativeRuntimeBinding;
 import com.example.platform.execution.domain.provider.ProviderBindingPin;
@@ -93,47 +101,20 @@ class FfmpegWorkerRuntimeConfigurationTest {
 
     @Test
     void missingArtifactMaterializerFailsClosed() throws Exception {
-        new ApplicationContextRunner()
-                .withUserConfiguration(
-                        FfmpegWorkerRuntimeConfiguration.class, RuntimeBindingMapConfiguration.class)
-                .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
-                .withBean(Clock.class, Clock::systemUTC)
-                .withBean(ArtifactQueryService.class, () -> mock(ArtifactQueryService.class))
-                .withBean(ArtifactCommitService.class, () -> mock(ArtifactCommitService.class))
-                .withBean(ArtifactReuseIndexPort.class, () -> mock(ArtifactReuseIndexPort.class))
-                .withBean(CompletionAuthorityPort.class, () -> mock(CompletionAuthorityPort.class))
-                .withBean(AtomicAssignmentGrantBoundary.class,
-                        () -> mock(AtomicAssignmentGrantBoundary.class))
-                .withBean(BoundGraphInputStore.class, () -> mock(BoundGraphInputStore.class))
-                .withBean(StorageProvider.class, () -> provider("test-provider"))
-                .withPropertyValues(workerProperties(temp))
+        baseRunner(RuntimeBindingMapConfiguration.class)
                 .run(context -> {
                     assertThat(context).hasFailed();
                     assertThat(context.getStartupFailure())
                             .rootCause()
-                            .isInstanceOf(org.springframework.beans.factory.NoSuchBeanDefinitionException.class);
+                            .isInstanceOf(org.springframework.beans.factory.NoSuchBeanDefinitionException.class)
+                            .hasMessageContaining(ArtifactMaterializerPort.class.getName());
                 });
     }
 
     @Test
     void emptyProviderRuntimeBindingsFailTheContextClosed() throws Exception {
-        Files.createDirectories(temp.resolve("workspace"));
-        new ApplicationContextRunner()
-                .withUserConfiguration(
-                        FfmpegWorkerRuntimeConfiguration.class,
-                        EmptyRuntimeBindingMapConfiguration.class)
-                .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
-                .withBean(Clock.class, Clock::systemUTC)
-                .withBean(ArtifactQueryService.class, () -> mock(ArtifactQueryService.class))
-                .withBean(ArtifactCommitService.class, () -> mock(ArtifactCommitService.class))
-                .withBean(ArtifactReuseIndexPort.class, () -> mock(ArtifactReuseIndexPort.class))
-                .withBean(CompletionAuthorityPort.class, () -> mock(CompletionAuthorityPort.class))
-                .withBean(AtomicAssignmentGrantBoundary.class,
-                        () -> mock(AtomicAssignmentGrantBoundary.class))
-                .withBean(BoundGraphInputStore.class, () -> mock(BoundGraphInputStore.class))
+        baseRunner(EmptyRuntimeBindingMapConfiguration.class)
                 .withBean(ArtifactMaterializerPort.class, () -> mock(ArtifactMaterializerPort.class))
-                .withBean(StorageProvider.class, () -> provider("test-provider"))
-                .withPropertyValues(workerProperties(temp))
                 .run(context -> {
                     assertThat(context).hasFailed();
                     assertThat(context.getStartupFailure())
@@ -165,11 +146,26 @@ class FfmpegWorkerRuntimeConfigurationTest {
     }
 
     private ApplicationContextRunner runner() throws Exception {
+        return baseRunner(RuntimeBindingMapConfiguration.class)
+                .withBean(ArtifactMaterializerPort.class, () -> mock(ArtifactMaterializerPort.class));
+    }
+
+    private ApplicationContextRunner baseRunner(Class<?> bindings) throws Exception {
         Files.createDirectories(temp.resolve("plugins"));
         Files.createDirectories(temp.resolve("workspace"));
         return new ApplicationContextRunner()
-                .withUserConfiguration(
-                        FfmpegWorkerRuntimeConfiguration.class, RuntimeBindingMapConfiguration.class)
+                .withUserConfiguration(FfmpegWorkerRuntimeConfiguration.class, bindings)
+                .withBean(ArtifactApplicationQuery.class, () -> mock(ArtifactApplicationQuery.class))
+                .withBean(RuntimePublicationTransaction.class, () -> mock(RuntimePublicationTransaction.class))
+                .withBean(ExecutionLifecycleBoundary.class, () -> mock(ExecutionLifecycleBoundary.class))
+                .withBean(ReservationFeasibilityQuery.class, () -> mock(ReservationFeasibilityQuery.class))
+                .withBean(LocalHostRegistrationLoop.class, () -> {
+                    LocalHostRegistrationLoop loop = mock(LocalHostRegistrationLoop.class);
+                    when(loop.workerRuntimeIncarnationId()).thenReturn(WorkerRuntimeIncarnationId.of("incarnation-test"));
+                    when(loop.physicalHostId()).thenReturn(PhysicalHostId.of("host-test"));
+                    when(loop.workerRuntimeId()).thenReturn(WorkerRuntimeId.of("worker-test"));
+                    return loop;
+                })
                 .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
                 .withBean(Clock.class, Clock::systemUTC)
                 .withBean(ArtifactQueryService.class, () -> mock(ArtifactQueryService.class))
@@ -182,7 +178,6 @@ class FfmpegWorkerRuntimeConfigurationTest {
                         () -> mock(WorkerFabricRegistrationBoundary.class))
                 .withBean(ProviderPluginCatalog.class, () -> mock(ProviderPluginCatalog.class))
                 .withBean(BoundGraphInputStore.class, () -> mock(BoundGraphInputStore.class))
-                .withBean(ArtifactMaterializerPort.class, () -> mock(ArtifactMaterializerPort.class))
                 .withBean(StorageProvider.class, () -> provider("test-provider"))
                 .withPropertyValues(workerProperties(temp));
     }
