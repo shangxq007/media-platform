@@ -356,11 +356,7 @@ public class ShotGeneration {
         var shotRun=runsForResult.stream().filter(r->r.id().equals(row.runId())).findFirst()
                 .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Generation run unavailable"));
         try {
-            @SuppressWarnings("unchecked")
-            var root=(Map<String,Object>)RunJson.MAPPER.readValue(shotRun.input(),Map.class);
-            @SuppressWarnings("unchecked")
-            var input=(Map<String,Object>)root.get("shot");
-            var generation=RunJson.read(RunJson.write(input.get("generation")),Production.class);
+            var generation=ShotDeliveries.storedInput(shotRun).generation();
             var preview=preview(tenant,project,generation.admission().request());
             if (!preview.eligible() || !preview.requestDigest().equals(row.requestDigest())
                     || !preview.profileDigest().equals(row.profileDigest())
@@ -369,7 +365,7 @@ public class ShotGeneration {
             return generation;
         } catch (ResponseStatusException denied) {
             throw denied;
-        } catch (IOException | RuntimeException invalid) {
+        } catch (RuntimeException invalid) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,"Generation run no longer has a valid reviewed input");
         }
     }

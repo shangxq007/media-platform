@@ -257,16 +257,19 @@ public class ShotDeliveries implements ShotDeliveryReview {
     /** Internal dependency projection for authorized project services; never exposed by an HTTP controller. */
     public List<InternalSceneRun> internalSceneRuns(String tenant, String project) {
         return runs.shotDeliveries(tenant, project, null).stream().map(run -> {
-            var node = RunJson.read(run.input(), JsonNode.class).required("shot");
-            var input = RunJson.read(node.textValue(), RunInput.class);
+            var input = storedInput(run);
             var preview = input.cameraPreview();
             return preview == null || preview.surface() == null ? null
                     : new InternalSceneRun(run.id(), run.status(), preview.surface(), preview.source());
         }).filter(Objects::nonNull).toList();
     }
 
+    static RunInput storedInput(WorkflowRunStore.ShotRun run) {
+        return RunJson.read(RunJson.read(run.input(), JsonNode.class).required("shot").textValue(), RunInput.class);
+    }
+
     private static Delivery view(WorkflowRunStore.ShotRun run) {
-        var input = RunJson.read(RunJson.read(run.input(), JsonNode.class).required("shot").textValue(), RunInput.class);
+        var input = storedInput(run);
         var preview=input.cameraPreview();
         var publicPreview=preview==null?null:new PublicCameraPreview(preview.source(),preview.evaluator(),preview.convention(),
                 preview.gateWidthMm(),preview.gateHeightMm(),preview.width(),preview.height(),preview.fps(),preview.scene(),preview.samples(),
