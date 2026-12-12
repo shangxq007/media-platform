@@ -136,10 +136,18 @@
           "type" : "string"
         },
         "capabilityVersion" : {
-          "type" : "string"
+          "oneOf" : [ {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ]
         },
         "profileDigest" : {
-          "type" : "string"
+          "oneOf" : [ {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ]
         },
         "maximumAttempts" : {
           "type" : "integer",
@@ -194,10 +202,18 @@
           "type" : "string"
         },
         "executionProfileDigest" : {
-          "type" : "string"
+          "oneOf" : [ {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ]
         },
         "authorizationExpiresAt" : {
-          "type" : "string"
+          "oneOf" : [ {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ]
         }
       },
       "required" : [ "authorizationExpiresAt", "cameraManifestDigest", "control", "frames", "height", "inputRights", "modality", "negative", "project", "prompt", "width" ]
@@ -245,8 +261,12 @@
           "type" : "string"
         },
         "seed" : {
-          "type" : "integer",
-          "format" : "int64"
+          "oneOf" : [ {
+            "type" : "integer",
+            "format" : "int64"
+          }, {
+            "type" : "null"
+          } ]
         }
       },
       "required" : [ "control", "frames", "height", "inputRights", "modality", "motion", "negative", "prompt", "width" ]

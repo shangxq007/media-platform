@@ -25,6 +25,22 @@ class SemanticWireContractTest {
         Files.writeString(path, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(value) + "\n");
     }
 
+    @Test void unavailableGenerationPreviewPublishesNullableGrantFields() {
+        var api = new io.swagger.v3.oas.models.OpenAPI().components(new io.swagger.v3.oas.models.Components());
+        io.swagger.v3.core.converter.ModelConverters.getInstance(true)
+                .readAll(com.example.platform.web.artifact.ShotGeneration.Preview.class)
+                .forEach(api.getComponents()::addSchemas);
+        new SemanticOpenApiConfiguration().nullableBatchResults().customise(api);
+        var schemas = io.swagger.v3.core.util.Json31.mapper().valueToTree(api.getComponents().getSchemas());
+        for (var entry : Map.of("ShotGenerationEffective", List.of("executionProfileDigest", "authorizationExpiresAt"),
+                "ShotGenerationPreview", List.of("seed", "capabilityVersion", "profileDigest")).entrySet()) {
+            for (var field : entry.getValue()) {
+                var path = "/" + entry.getKey() + "/properties/" + field + "/oneOf/1/type";
+                assertEquals("null", schemas.at(path).asText(), path);
+            }
+        }
+    }
+
     @Test void schemaExportsMatchProduction() throws Exception {
         Path directory = Path.of("../contracts/http/media-api");
         assertEquals(JSON.valueToTree(TimelineBatchSchema.batch()), JSON.readTree(directory.resolve("timeline-batch-v2.schema.json").toFile()));
