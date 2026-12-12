@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { z } from 'zod'
 import { useRouter } from '@tanstack/react-router'
 import { useProjectContext } from '../../foundation/projectContext'
 import { ProjectFrame } from '../../surfaces/FoundationPages'
@@ -16,6 +17,8 @@ import { UseInspector } from './UseInspector'
 import './storyboard.css'
 
 const empty:BoardDraft={title:'',script:'',scenes:[],environments:[],shots:[],candidates:[],cards:[]}
+const storedDraft=z.object({boardId:z.string().nullable(),baseVersion:z.number().int().nonnegative(),baseDigest:z.string().nullable(),draft:z.any()})
+const draftKey=(tenant:string,project:string,boardId:string|null)=>'media-platform:storyboard:v2:'+tenant+':'+project+':'+(boardId??'new')
 export function StoryboardPage() {
   return <ProjectFrame surfaceId={location.pathname.endsWith('/script')?'screenplay':'storyboard'}><ScopedBoard/></ProjectFrame>
 }
@@ -27,7 +30,8 @@ function ScopedBoard() {
 }
 function Workspace({tenant,project,editURL}:{tenant:string;project:string;editURL:string}) {
   const boards=useMemo(()=>storyboardLibrary(tenant,project),[tenant,project])
-  const [base,setBase]=useState<BoardVersion>();const [draft,setDraft]=useState<BoardDraft>(empty)
+  const [base,setBase]=useState<BoardVersion>();const [draft,setDraftValue]=useState<BoardDraft>(empty)
+  const baseRef=useRef<BoardVersion|undefined>(undefined)
   const [rows,setRows]=useState<BoardSummary[]>([]),[assets,setAssets]=useState<readonly AssetSourcePin[]>([])
   const [shots,setShots]=useState<ResolvedShot[]>([]),[winner,setWinner]=useState<BoardVersion>()
   const [choices,setChoices]=useState<Record<string,'local'|'latest'>>({})
@@ -45,9 +49,35 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
     clearComparison()
     if(selecting.current){selecting.current=false;epoch.current++;working(false)}
   }
-  function adopt(v?:BoardVersion){clearComparison();setBase(v);setDraft(v?.draft??empty);setWinner(undefined);setChoices({});setShots([]);setTarget(undefined)}
-  async function read(id:string,version:number,visit:number){
+  function adopt(v?:BoardVersion){clearComparison();baseRef.current=v;setBase(v);setDraftValue(v?.draft??empty);setWinner(undefined);setChoices({});setShots([]);setTarget(undefined)}
+  function setDraft(value:BoardDraft){
+    setDraftValue(value)
+    const savedBase=baseRef.current,key=draftKey(tenant,project,savedBase?.boardId??null)
+    try{
+      if(JSON.stringify(value)!==JSON.stringify(savedBase?.draft??empty))localStorage.setItem(key,JSON.stringify({
+        boardId:savedBase?.boardId??null,baseVersion:savedBase?.version??0,baseDigest:savedBase?.contentDigest??null,draft:value}))
+      else localStorage.removeItem(key)
+    }catch{/* Keep the in-memory draft when browser storage is unavailable. */}
+  }
+  async function read(id:string,version:number,visit:number,headVersion=version){
     const b=await boards.read(id,version)
+    try{
+      const raw=localStorage.getItem(draftKey(tenant,project,id))
+      if(raw){
+        const saved=storedDraft.parse(JSON.parse(raw))
+        const recovered=saved.baseVersion===version?b:await boards.read(id,saved.baseVersion)
+        if(saved.boardId===id&&saved.baseDigest===recovered.contentDigest&&saved.baseVersion>0&&saved.baseVersion<=headVersion&&
+           recovered.draft&&Array.isArray(recovered.draft.cards)){
+          const current=saved.baseVersion<headVersion?await boards.read(id,headVersion):undefined
+          const resolved=await Promise.all(recovered.draft.shots.map(v=>boards.shot(id,recovered.version,v.shotId)))
+          if(visit===epoch.current){clearComparison();baseRef.current=recovered;setBase(recovered);setDraftValue(saved.draft as BoardDraft)
+            setShots(resolved);setWinner(current);setChoices({});setTarget(undefined)
+            say(current?'Recovered your local draft from board v'+recovered.version+'. The board advanced to v'+current.version+'; review and reapply it.':
+              'Recovered your local draft from board v'+recovered.version+'.')}
+          return recovered
+        }
+      }
+    }catch{say('A saved local draft could not be matched to its base version. It remains in this browser for recovery.')}
     const s=await Promise.all(b.draft.shots.map(v=>boards.shot(id,version,v.shotId)))
     if(visit===epoch.current){adopt(b);setShots(s)}
     return b
@@ -60,7 +90,7 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
       const link=new URLSearchParams(location.hash.slice(1)),selected=list.find(r=>r.boardId===link.get('board'))??list.find(r=>!r.archived)??list[0]
       if(selected){
         const version=link.get('board')===selected.boardId&&link.has('version')?Number(link.get('version')):selected.currentVersion
-        await read(selected.boardId,version,visit)
+        await read(selected.boardId,version,visit,selected.currentVersion)
         const shotId=link.get('shot')
         if(visit===epoch.current && shotId && link.get('board')===selected.boardId){
           const revision=link.get('revision'),clip=link.get('clip')
@@ -77,6 +107,9 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
             if(visit===epoch.current)showOrigin({old,current})
           }
         }
+      }else{
+        try{const raw=localStorage.getItem(draftKey(tenant,project,null));if(raw){const saved=storedDraft.parse(JSON.parse(raw))
+          if(saved.boardId===null&&saved.baseVersion===0){baseRef.current=undefined;setBase(undefined);setDraftValue(saved.draft as BoardDraft);say('Recovered an unsaved storyboard draft.')}}}catch{/* Invalid recovery data stays untouched. */}
       }
     }).catch(e=>{if(visit===epoch.current)say(message(e))}).finally(()=>{if(visit===epoch.current)working(false)})
     void assetGateway.listSourcePins(tenant,projectId(project),controller.signal).then(r=>{
@@ -112,7 +145,8 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
     try {
       const v=await boards.save(draft,base)
       if(visit!==epoch.current)return
-      adopt(v);setRows(await boards.list());await read(v.boardId,v.version,visit);say('Saved board version '+v.version)
+      try{localStorage.removeItem(draftKey(tenant,project,base?.boardId??null))}catch{/* The server save remains authoritative. */}
+      adopt(v);setRows(await boards.list());await read(v.boardId,v.version,visit,v.version);say('Saved board version '+v.version)
     } catch(e) {
       if((e as {response?:{status:number}}).response?.status===409&&base) {
         const list=await boards.list(),head=list.find(r=>r.boardId===base.boardId)
@@ -122,10 +156,10 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
     }
   }
   return <main className="storyboard-workspace"><header><h1>Script &amp; storyboard</h1>
-    <label>Project boards <select disabled={busy||dirty||cameraProtected} value={base?.boardId??''} onChange={e=>{const r=rows.find(v=>v.boardId===e.target.value);if(r)void perform(v=>read(r.boardId,r.currentVersion,v))}}>
+    <label>Project boards <select disabled={busy||dirty||cameraProtected} value={base?.boardId??''} onChange={e=>{const r=rows.find(v=>v.boardId===e.target.value);if(r)void perform(v=>read(r.boardId,r.currentVersion,v,r.currentVersion))}}>
       <option value="">New board</option>{rows.map(r=><option key={r.boardId} value={r.boardId}>{r.title||'Untitled'} · v{r.currentVersion}{r.archived?' · archived':''}</option>)}</select></label>
     <button disabled={dirty||busy||cameraProtected} onClick={()=>{adopt();say('')}}>New board</button>
-    {base&&current&&<label>Saved version <select value={base.version} disabled={busy||dirty||cameraProtected} onChange={e=>void perform(v=>read(base.boardId,Number(e.target.value),v))}>
+    {base&&current&&<label>Saved version <select value={base.version} disabled={busy||dirty||cameraProtected} onChange={e=>void perform(v=>read(base.boardId,Number(e.target.value),v,current.currentVersion))}>
       {Array.from({length:current.currentVersion},(_,i)=>current.currentVersion-i).map(n=><option value={n} key={n}>v{n}</option>)}</select></label>}
     <button disabled={busy||cameraProtected||historical||current?.archived||!!winner||!!base&&!dirty} onClick={()=>void perform(save)}>Save board</button>
     {dirty&&<button disabled={busy||cameraProtected} onClick={()=>{setDraft(base?.draft??empty);setWinner(undefined);say('Local changes discarded')}}>Discard local changes</button>}
@@ -133,15 +167,21 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
       await boards.archive(base);setRows(await boards.list());say('Archived. Earlier versions remain readable.')})}>Confirm archive</button></details>}
     </header>
     <SourceInterestPanel tenant={tenant} project={project} assets={assets}
-      promote={shots.length===1 && !historical && !current?.archived && !busy && !cameraProtected && !dirty
-        ? m=>setDraft({...draft,candidates:[...draft.candidates,{id:crypto.randomUUID(),shotId:shots[0].shotId,
-          intentVersion:shots[0].intentVersion,source:m.source,usable:{start:m.start,end:m.end},label:m.label}]}) : undefined}/>
+      targets={shots.map(s=>({shotId:s.shotId,label:s.intent.subject||s.shotId,occurrences:s.occurrences.map((c,i)=>({id:c.id,label:'Occurrence '+(i+1)+' '+(c.notes||'')}))}))}
+      promote={!historical && !current?.archived && !busy && !cameraProtected && !dirty
+        ? (m,shotId,occurrenceId)=>{
+          const targetShot=shots.find(s=>s.shotId===shotId)
+          if(!targetShot || !targetShot.occurrences.some(c=>c.id===occurrenceId))return
+          setDraft({...draft,candidates:[...draft.candidates,{id:crypto.randomUUID(),shotId,
+            intentVersion:targetShot.intentVersion,source:m.mark.source,usable:{start:m.mark.start,end:m.mark.end},label:m.mark.label,
+            sourceMark:m.pin,occurrenceId}]})
+        } : undefined}/>
     {notice&&<p role="status">{notice}</p>}
     {winner&&merging&&<section><h2>Competing save</h2><p>Your local draft is retained. The current version is {winner.version}.</p>
       {merging.conflicts.map(k=><label key={k}>{k}<select value={choices[k]??''} onChange={e=>setChoices({...choices,[k]:e.target.value as 'local'|'latest'})}>
         <option value="">Choose value</option><option value="local">Keep mine</option><option value="latest">Keep current</option></select></label>)}
-      <button disabled={busy} onClick={()=>void perform(v=>read(winner.boardId,winner.version,v))}>Discard and reload current</button>
-      <button disabled={busy||current?.archived||merging.conflicts.some(k=>!choices[k])} onClick={()=>void perform(async v=>{const d=merging.draft;await read(winner.boardId,winner.version,v);if(v===epoch.current)setDraft(d)})}>Reapply to current draft</button></section>}
+      <button disabled={busy} onClick={()=>void perform(v=>{try{localStorage.removeItem(draftKey(tenant,project,winner.boardId))}catch{};return read(winner.boardId,winner.version,v,winner.version)})}>Discard and reload current</button>
+      <button disabled={busy||current?.archived||merging.conflicts.some(k=>!choices[k])} onClick={()=>void perform(async v=>{const d=merging.draft;try{localStorage.removeItem(draftKey(tenant,project,winner.boardId))}catch{};await read(winner.boardId,winner.version,v,winner.version);if(v===epoch.current)setDraft(d)})}>Reapply to current draft</button></section>}
     <fieldset disabled={busy||historical||current?.archived||!!winner}>
       <label>Upload project reference or footage <input type="file" accept="image/jpeg,video/*" onChange={e=>{const file=e.target.files?.[0];if(!file)return
         void perform(async()=>{const r=await assetGateway.uploadSource(tenant,projectId(project),file,crypto.randomUUID());if(!r.ok)throw Error(r.message)

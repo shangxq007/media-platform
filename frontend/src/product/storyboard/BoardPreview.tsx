@@ -47,7 +47,7 @@ export function BoardPreview({tenant,project,draft}:{tenant:string;project:strin
   const [offset,seek]=useState(0),[manual,setManual]=useState<number|null>(null)
   const elapsed=useRef(0)
   const [chosen,choose]=useState<Record<string,string>>({})
-  const options=draft.candidates.filter(c=>c.shotId===card?.shotId)
+  const options=draft.candidates.filter(c=>c.shotId===card?.shotId&&(!c.occurrenceId||c.occurrenceId===card?.id))
   const candidate=card?options.find(c=>c.id===chosen[card.id]):undefined
   function go(next:number){elapsed.current=0;seek(0);setManual(null);step(next)}
   useEffect(()=>{

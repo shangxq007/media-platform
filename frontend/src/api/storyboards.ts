@@ -11,22 +11,30 @@ export const cameraPin=z.object({assetId:z.string().uuid(),version:z.number().in
 const shot=z.object({shotId:id,subject:z.string(),action:z.string(),framing:z.string(),motion:z.string(),duration:id.nullish(),
   keywords:z.string().array(),references:source.array(),constraints:z.object({key:id,priority:z.enum(['REQUIRED','PREFERRED']),value:id}).array(),camera:camera.nullish(),motionVersion:cameraPin.optional()})
 const observed=z.object({revisionId:id,revisionDigest:id,clipId:id})
-const candidate=z.object({id,shotId:id,intentVersion:hash,source,usable:window,label:z.string(),observedPlacement:observed.nullish(),production:z.object({deliveryRunId:id.nullish(),renditionPass:id.nullish(),cameraVersion:hash.nullish()}).nullish()})
-const environment=z.object({id,name:z.string(),description:z.string()})
+const generationEvidence=z.object({admission:z.object({resultId:id,seed:z.number(),request:z.object({motion:cameraPin,modality:z.enum(['IMAGE','VIDEO'])}).passthrough()}),
+  effective:z.any(),requestDigest:hash,capabilityVersion:id,profileDigest:hash,maximumAttempts:z.number().int()})
+const candidateProduction=z.object({deliveryRunId:id.nullish(),renditionPass:id.nullish(),cameraVersion:hash.nullish(),generation:generationEvidence.nullish()}).nullish()
+const candidate=z.object({id,shotId:id,intentVersion:hash,source,usable:window,label:z.string(),observedPlacement:observed.nullish(),production:candidateProduction,
+  sourceMark:cameraPin.nullish(),occurrenceId:id.nullish()})
+const environment=z.object({id,name:z.string(),description:z.string(),surfaceScene:cameraPin.nullish()})
 const panel=z.object({id,notes:z.string(),reference:source.nullish(),localTime:id.nullish()})
-const card=z.object({id,sceneId:id.nullish(),shotId:id.nullish(),notes:z.string(),plannedDuration:id.nullish(),reference:source.nullish(),environmentId:id.nullish(),panels:panel.array()})
+const card=z.object({id,sceneId:id.nullish(),shotId:id.nullish(),notes:z.string(),plannedDuration:id.nullish(),reference:source.nullish(),environmentId:id.nullish(),
+  panels:panel.array(),referenceProduction:candidateProduction})
 const draft=z.object({title:z.string(),script:z.string(),environments:environment.array(),scenes:z.object({id,title:z.string(),text:z.string()}).array(),shots:shot.array(),candidates:candidate.array(),cards:card.array()})
 const version=z.object({boardId:id,version:z.number().int(),author:id,contentDigest:hash,draft})
 const summary=z.object({boardId:id,currentVersion:z.number().int(),title:z.string(),archived:z.boolean()})
-const evidence=z.object({id,version:hash,source,usable:window,workflowRuns:id.array(),observedPlacement:observed.nullish(),cameraVersion:hash.nullish(),renditionPass:id.nullish()})
+const evidence=z.object({id,version:hash,source,usable:window,workflowRuns:id.array(),observedPlacement:observed.nullish(),cameraVersion:hash.nullish(),renditionPass:id.nullish(),sourceMark:cameraPin.nullish(),occurrenceId:id.nullish(),generation:generationEvidence.nullish()})
 const resolved=z.object({format:z.literal('resolved-shot.v1'),manifestDigest:hash,boardId:id,boardVersion:z.number().int(),boardDigest:hash,shotId:id,intentVersion:hash,
   cameraVersion:hash.nullish(),intent:shot,narrativeScenes:z.object({id,title:z.string(),text:z.string()}).array(),occurrences:card.array(),environments:environment.array(),candidates:evidence.array(),requirements:z.object({key:id,value:id,priority:id,fidelity:id}).array()})
 export const boardPin=z.object({boardId:id,version:z.number().int(),contentDigest:hash,mode:z.enum(['CURRENT','PINNED_HISTORY'])})
 const binding=z.object({slot:z.string(),clipId:id,artifactId:id,contentDigest:id,streamId:id})
+const queryEvidence=z.object({query:z.string(),queryDigest:hash,indexDigest:hash,method:id,indexVersion:id,decisionPolicy:id,textModelRevision:hash,ordinal:z.number().int(),nativePts:id,
+  frameStart:id,frameEnd:id,rgbSha256:hash,cosine:z.number(),confidenceZ:z.number()})
 export const boardAdoption=z.object({board:boardPin,trackId:id,timelineStart:id,audioTrackId:id.nullish(),omitted:id.array(),
   selections:z.object({occurrenceId:id,candidateId:id,candidateVersion:hash,trim:window,audioStreamId:id.nullish(),replace:binding.nullish()}).array()})
 const use=z.object({revisionId:id,trackId:id,clipId:id,status:id,proposalId:id,proposalVersion:z.number(),board:boardPin,occurrenceId:id,shotId:id,
-  intentVersion:hash,candidateId:id,candidateVersion:hash,originalSource:window,currentSource:window,adoptionRevision:id,batchDigest:id,adoptedSource:source,adoptedClipId:id})
+  intentVersion:hash,candidateId:id,candidateVersion:hash,sourceMark:cameraPin.nullish(),queryEvidence:queryEvidence.nullish(),generation:generationEvidence.nullish(),
+  originalSource:window,currentSource:window,adoptionRevision:id,batchDigest:id,adoptedSource:source,adoptedClipId:id})
 const impact=z.object({currentBoardVersion:z.number(),currentBoardDigest:hash,
   currentBinding:z.enum(['BOUND','UNASSIGNED','REMOVED']),currentShotId:id.nullish(),currentIntentVersion:hash.nullish(),latestAdoptedShotVersion:hash.nullish(),
   availableCandidates:z.object({id,version:hash,change:z.enum(['ARRIVED','REVISED','NEWLY_RELEVANT','RETAINED'])}).array(),changes:id.array(),additionalCandidates:id.array(),currentCandidateVersion:hash.nullish(),currentCandidateSource:source.nullish(),review:id,mediaFeasibility:id})
@@ -36,8 +44,9 @@ const traversal=z.discriminatedUnion('kind',[
     direction:z.enum(['FORWARD','REVERSE'])}).strict(),
   z.object({kind:z.literal('FREEZE'),sourcePosition:z.string().regex(/^(0|[1-9][0-9]*\/[1-9][0-9]*)$/)}).strict(),
 ])
-const placementTrace=z.object({trackId:id,clipId:id,membership:id,lineage:id,artifactId:z.string().nullish(),sourceDigest:z.string().nullish(),streamId:z.string().nullish(),
-  sourceRange:window,placement:window,laterAssociations:z.object({boardId:id,boardVersion:z.number(),boardDigest:hash,shotId:id,intentVersion:hash,candidateId:id,candidateVersion:hash}).array(),mapping:traversal,adoption:use.nullish(),impact:impact.nullish()})
+const placementTrace=z.object({trackId:id,clipId:id,membership:id,lineage:id,artifactId:z.string().nullish(),sourceDigest:z.string().nullish(),streamId:id.nullish(),
+  sourceRange:window,placement:window,laterAssociations:z.object({boardId:id,boardVersion:z.number(),boardDigest:hash,shotId:id,intentVersion:hash,candidateId:id,candidateVersion:hash,
+    occurrenceId:id.nullish(),sourceMark:cameraPin.nullish(),queryEvidence:queryEvidence.nullish(),generation:generationEvidence.nullish()}).array(),mapping:traversal,adoption:use.nullish(),impact:impact.nullish()})
 const trace=z.object({projectId:id,revisionId:id,revisionDigest:id,pictures:placementTrace.array()})
 export type Trace=z.infer<typeof trace>
 export type PlacementOrigin={adoption:BoardUse;impact:z.infer<typeof impact>}

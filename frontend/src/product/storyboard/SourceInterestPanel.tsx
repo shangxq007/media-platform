@@ -6,15 +6,30 @@ import { cameraPin, type Source } from '../../api/storyboards'
 import type { AssetSourcePin } from '../timeline/gateways'
 import { BoardImage } from './BoardPreview'
 import { message } from './AssemblyPanel'
+import { isRecord, useProjectDraft } from './projectDraft'
 
 const pinSchema=z.object({artifactId:z.string(),contentDigest:z.string(),streamId:z.string()})
-const mark=z.object({source:pinSchema,start:z.string(),end:z.string(),decision:z.enum(['INTEREST','EXCLUDE']),label:z.string(),notes:z.string()})
+const queryEvidence=z.object({query:z.string(),queryDigest:z.string().regex(/^[0-9a-f]{64}$/),indexDigest:z.string().regex(/^[0-9a-f]{64}$/),method:z.string(),indexVersion:z.string(),
+  decisionPolicy:z.string(),textModelRevision:z.string().regex(/^[0-9a-f]{40,64}$/),ordinal:z.number().int(),nativePts:z.string(),frameStart:z.string(),frameEnd:z.string(),
+  rgbSha256:z.string().regex(/^[0-9a-f]{64}$/),cosine:z.number(),confidenceZ:z.number()})
+const mark=z.object({source:pinSchema,start:z.string(),end:z.string(),decision:z.enum(['INTEREST','EXCLUDE']),label:z.string(),notes:z.string(),queryEvidence:queryEvidence.nullish()})
 const match=z.object({pin:cameraPin,mark,mechanism:z.string(),matchedTerms:z.string().array()})
 const observation=z.object({commonOrigin:z.string(),nativeTimeBase:z.string(),samples:z.array(z.object({pts:z.string(),units:z.string()}))})
-const semanticHit=z.object({source:pinSchema,start:z.string(),end:z.string(),nativePts:z.string(),cosine:z.number(),ordinal:z.number()})
+const semanticHit=z.object({source:pinSchema,start:z.string(),end:z.string(),nativePts:z.string(),timeBase:z.string(),commonOrigin:z.string(),
+  rgbSha256:z.string().regex(/^[0-9a-f]{64}$/),cosine:z.number(),confidenceZ:z.number(),ordinal:z.number().int()})
+const searchResult=z.object({query:z.string(),availability:z.string(),indexVersion:z.string().nullable(),decisionPolicy:z.string().nullable(),
+  queryDigest:z.string().nullable(),indexDigest:z.string().nullable(),textModelRevision:z.string().nullable(),matches:semanticHit.array()})
+const draftSchema=z.object({id:z.string(),selected:z.string(),from:z.string(),to:z.string(),label:z.string(),notes:z.string(),
+  decision:z.enum(['INTEREST','EXCLUDE']),base:match.nullish(),query:z.string(),prompt:z.string(),lastSearch:searchResult.nullish(),
+  queryEvidence:queryEvidence.nullish(),targetShotId:z.string(),targetOccurrenceId:z.string()})
+type Draft=z.infer<typeof draftSchema>
 type Mark=z.infer<typeof mark>
 type Match=z.infer<typeof match>
 type Frame={pts:string;start:string;end:string}
+type Target={shotId:string;label:string;occurrences:{id:string;label:string}[]}
+const initial:Draft={id:crypto.randomUUID(),selected:'',from:'',to:'',label:'',notes:'',decision:'INTEREST',query:'',prompt:'',
+  targetShotId:'',targetOccurrenceId:''}
+function validDraft(value:unknown):value is Draft{return isRecord(value)&&draftSchema.safeParse(value).success}
 function interval(pts:bigint, tick:string, origin:string) {
   const [a,b]=tick.split('/').map(BigInt),[c,d=1n]=origin.split('/').map(BigInt)
   const n=pts*a*d-c*b,den=b*d
@@ -26,40 +41,56 @@ function seconds(value:string) {
   const [n,d=1]=value.split('/').map(Number)
   return n/d
 }
-type Props={tenant:string;project:string;assets:readonly AssetSourcePin[];promote?:(mark:Mark)=>void}
+type Props={tenant:string;project:string;assets:readonly AssetSourcePin[];targets:readonly Target[];
+  promote?:(value:Match,shotId:string,occurrenceId:string)=>void}
 
-export function SourceInterestPanel({tenant,project,assets,promote}:Props) {
+export function SourceInterestPanel({tenant,project,assets,targets,promote}:Props) {
   const root='/tenants/'+encodeURIComponent(tenant)+'/projects/'+encodeURIComponent(project)
   const options=useMemo(()=>assets.flatMap(a=>a.streams.filter(s=>s.kind==='VIDEO'&&!s.stillImageAspect)
     .map(s=>({name:a.name,source:{artifactId:a.artifactId,streamId:s.streamId,contentDigest:a.contentDigest}}))),[assets])
-  const [selected,select]=useState(''),[frames,setFrames]=useState<Frame[]>([]),[index,at]=useState(0)
-  const [from,setFrom]=useState(''),[to,setTo]=useState(''),[label,setLabel]=useState(''),[notes,setNotes]=useState('')
-  const [decision,decide]=useState<Mark['decision']>('INTEREST'),[base,setBase]=useState<Match>()
-  const [query,setQuery]=useState(''),[matches,setMatches]=useState<Match[]>([]),[notice,say]=useState(''),[saving,busy]=useState(false)
-  const [refresh,reload]=useState(0),id=useRef(crypto.randomUUID() as string)
+  const scope='media-platform:source-interest:v2:'+tenant+':'+project
+  const [draft,setDraft]=useProjectDraft(scope,initial,validDraft)
+  const {id,selected,from,to,label,notes,decision,base,query,prompt,lastSearch,queryEvidence,targetShotId,targetOccurrenceId}=draft
+  const [frames,setFrames]=useState<Frame[]>([]),[index,at]=useState(0),[matches,setMatches]=useState<Match[]>([])
+  const [notice,say]=useState(''),[saving,busy]=useState(false),[refresh,reload]=useState(0)
   const [cuts,showCuts]=useState<{nativePts:string;sourceTime:string;differenceSum:number}[]>([])
-  const scanKey=useRef({body:'',id:''})
-  const [prompt,setPrompt]=useState(''),[hits,setHits]=useState<z.infer<typeof semanticHit>[]>([])
-  const pendingFrame=useRef<{stream:string;start?:string;pts?:string}|undefined>(undefined)
+  const scanKey=useRef({body:'',id:''}),pendingFrame=useRef<{stream:string;start?:string;pts?:string}|undefined>(undefined)
   const requestSequence=useRef(0)
+  const option=options.find(o=>o.source.streamId===selected),frame=frames[index]
+  const target=targets.find(t=>t.shotId===targetShotId)
+  const rootSource=(value:string)=>patch({selected:value,from:'',to:'',label:'',notes:'',base:undefined,queryEvidence:undefined,id:crypto.randomUUID()})
+  function patch(fields:Partial<Draft>){setDraft(value=>({...value,...fields}))}
   useEffect(()=>()=>{requestSequence.current++},[root])
   function locate(stream:string,start?:string,pts?:string){
-    const target={stream,start,pts}
     const i=frames.findIndex(f=>pts!==undefined?f.pts===pts:seconds(f.start)===seconds(start??'0'))
     if(selected===stream&&i>=0){at(i);pendingFrame.current=undefined}
-    else pendingFrame.current=target
-    select(stream)
+    else pendingFrame.current={stream,start,pts}
+    patch({selected:stream})
   }
   async function semanticSearch(){
-    const seq=++requestSequence.current
+    const seq=++requestSequence.current,search=prompt.trim()
     try{
-      const raw=await sessionBoundRequest(c=>versionlessApi.get(root+'/source-search',{...c,params:{query:prompt}}))
+      const raw=await sessionBoundRequest(c=>versionlessApi.get(root+'/source-search',{...c,params:{query:search}}))
       if(seq!==requestSequence.current)return
-      const r=z.object({availability:z.string(),matches:semanticHit.array()}).parse(raw)
-      setHits(r.matches);say(r.availability==='SAMPLED_FRAMES'?'Ranked sampled frames. Scores are cosine similarity.':'No authorized analysis for this prompt.')
+      const result=z.object({availability:z.string(),indexVersion:z.string().nullable(),decisionPolicy:z.string().nullable(),
+        queryDigest:z.string().nullable(),indexDigest:z.string().nullable(),textModelRevision:z.string().nullable(),
+        cached:z.boolean(),matches:semanticHit.array()}).parse(raw)
+      const saved={query:search,...result}
+      patch({lastSearch:saved})
+      const states:Record<string,string>={MATCHES:'Semantic matches from a fresh approved text embedding.',
+        LOW_CONFIDENCE:'Weak semantic matches are shown for manual browsing.',
+        NO_MATCH:'No frame crossed the calibrated match rule.',
+        UNAUTHORIZED_QUERY:'This prompt is outside the frozen local query grant.',
+        UNANALYSED:'No authorized frame index is available for this source.',
+        EMPTY:'The authorized frame index is empty.',
+        SOURCE_UNAVAILABLE:'The indexed source is no longer authorized or its pinned bytes are unavailable.',
+        ANALYSIS_UNCERTAIN:'The local query outcome is uncertain; no automatic inference retry was made.',
+        ANALYSIS_FAILED:'Local semantic analysis failed. The failed query was retained and was not retried.'}
+      say((states[result.availability]||'Semantic query unavailable')+(result.cached?' · recovered cached result':'')+
+        (result.decisionPolicy?' · '+result.decisionPolicy:'')+
+        (result.textModelRevision?' · text model '+result.textModelRevision.slice(0,12):''))
     }catch(e){if(seq===requestSequence.current)say(message(e))}
   }
-  const option=options.find(o=>o.source.streamId===selected),frame=frames[index]
   useEffect(()=>{
     const abort=new AbortController()
     setFrames([]);at(0);showCuts([])
@@ -92,20 +123,18 @@ export function SourceInterestPanel({tenant,project,assets,promote}:Props) {
       .then(r=>setMatches(match.array().parse(r))).catch(e=>{if(!abort.signal.aborted)say(message(e))})
     return ()=>abort.abort()
   },[root,query,refresh])
-  function clear(){
-    id.current=crypto.randomUUID();setFrom('');setTo('');setLabel('');setNotes('');setBase(undefined);decide('INTEREST')
-  }
+  function clear(){patch({...initial,id:crypto.randomUUID(),selected,targetShotId,targetOccurrenceId,lastSearch,prompt,query})}
   function open(m:Match){
-    clear();id.current=m.pin.assetId;setBase(m);locate(m.mark.source.streamId,m.mark.start);setFrom(m.mark.start);setTo(m.mark.end)
-    setLabel(m.mark.label);setNotes(m.mark.notes);decide(m.mark.decision)
+    patch({id:m.pin.assetId,selected:m.mark.source.streamId,base:m,from:m.mark.start,to:m.mark.end,label:m.mark.label,
+      notes:m.mark.notes,decision:m.mark.decision,queryEvidence:m.mark.queryEvidence??undefined})
   }
   async function save(){
     if(!option)return
     busy(true)
     try{
-      const value={source:option.source,start:from,end:to,decision,label,notes}
-      const pin=cameraPin.parse(await sessionBoundRequest(c=>versionlessApi.post(root+'/source-interest/'+id.current+'/versions',{prior:base?.pin??null,mark:value},c)))
-      setBase({pin,mark:value,mechanism:'MANUAL_BROWSE',matchedTerms:[]});say('Saved mark v'+pin.version);reload(v=>v+1)
+      const value:Mark={source:option.source,start:from,end:to,decision,label,notes,...(queryEvidence?{queryEvidence}: {})}
+      const pin=cameraPin.parse(await sessionBoundRequest(c=>versionlessApi.post(root+'/source-interest/'+id+'/versions',{prior:base?.pin??null,mark:value},c)))
+      patch({base:{pin,mark:value,mechanism:'MANUAL_BROWSE',matchedTerms:[]}});say('Saved mark v'+pin.version);reload(v=>v+1)
     }catch(e){say(message(e))}finally{busy(false)}
   }
   async function analyze(){
@@ -119,31 +148,49 @@ export function SourceInterestPanel({tenant,project,assets,promote}:Props) {
       showCuts(result.observation.changes);say('Scanned '+result.observation.sampledFrames+' original frames; '+result.observation.changes.length+' picture changes.')
     }catch(e){say(message(e))}finally{busy(false)}
   }
-  const editing=base ? from!==base.mark.start||to!==base.mark.end||label!==base.mark.label||notes!==base.mark.notes||decision!==base.mark.decision : Boolean(from||to||label||notes)
+  const editing=base ? from!==base.mark.start||to!==base.mark.end||label!==base.mark.label||notes!==base.mark.notes||decision!==base.mark.decision||
+    JSON.stringify(queryEvidence??null)!==JSON.stringify(base.mark.queryEvidence??null) : Boolean(from||to||label||notes||queryEvidence)
+  function evidence(hit:z.infer<typeof semanticHit>){
+    if(!lastSearch?.queryDigest||!lastSearch.indexDigest||!lastSearch.indexVersion||!lastSearch.decisionPolicy||!lastSearch.textModelRevision)return undefined
+    return {query:lastSearch.query.trim(),queryDigest:lastSearch.queryDigest,indexDigest:lastSearch.indexDigest,
+      method:'multilingual-clip-cosine.v1',indexVersion:lastSearch.indexVersion,
+      decisionPolicy:lastSearch.decisionPolicy,textModelRevision:lastSearch.textModelRevision,
+      ordinal:hit.ordinal,nativePts:hit.nativePts,frameStart:hit.start,frameEnd:hit.end,
+      rgbSha256:hit.rgbSha256,cosine:hit.cosine,confidenceZ:hit.confidenceZ}
+  }
   return <details><summary>Source browser and interest marks</summary>
-    <fieldset disabled={saving}><label>Video source <select disabled={editing} value={selected} onChange={e=>{clear();select(e.target.value)}}>
+    <fieldset disabled={saving}><label>Video source <select disabled={editing} value={selected} onChange={e=>rootSource(e.target.value)}>
       <option value="">Select footage</option>{options.map(o=><option key={o.source.streamId} value={o.source.streamId}>{o.name} · {o.source.streamId}</option>)}</select></label>
     {option&&frame&&<div><BoardImage tenant={tenant} project={project} source={option.source as Source} still={false} start={(seconds(frame.start)+seconds(frame.end))/2}/>
       <label>Source frame <input type="range" min={0} max={frames.length-1} value={index} onChange={e=>at(Number(e.target.value))}/></label>
       <p>Frame {index+1} / {frames.length} · PTS {frame.pts} · [{frame.start}, {frame.end}) s</p>
-      <button onClick={()=>setFrom(frame.start)}>Mark in</button><button onClick={()=>setTo(frame.end)}>Mark through frame</button></div>}
+      <button onClick={()=>patch({from:frame.start,queryEvidence:undefined})}>Mark in</button><button onClick={()=>patch({to:frame.end,queryEvidence:undefined})}>Mark through frame</button></div>}
     <button disabled={!option||!frames.length} onClick={()=>void analyze()}>Analyze frame changes</button>
     {cuts.map(c=><button key={c.nativePts} onClick={()=>{const i=frames.findIndex(f=>f.pts===c.nativePts);if(i>=0)at(i)}}>Change at {c.sourceTime} s · difference {c.differenceSum}</button>)}
     <p>Selected interval [{from||'…'}, {to||'…'}) s</p>
-    <label>Mark label <input value={label} maxLength={120} onChange={e=>setLabel(e.target.value)}/></label>
-    <label>Source notes <input value={notes} maxLength={2000} onChange={e=>setNotes(e.target.value)}/></label>
-    <label>Decision <select value={decision} onChange={e=>decide(e.target.value as Mark['decision'])}><option>INTEREST</option><option>EXCLUDE</option></select></label>
+    <label>Mark label <input value={label} maxLength={120} onChange={e=>patch({label:e.target.value})}/></label>
+    <label>Source notes <input value={notes} maxLength={2000} onChange={e=>patch({notes:e.target.value})}/></label>
+    <label>Decision <select value={decision} onChange={e=>patch({decision:e.target.value as Draft['decision']})}><option>INTEREST</option><option>EXCLUDE</option></select></label>
     <button disabled={!editing||!label||!from||!to||seconds(to)<=seconds(from)} onClick={()=>void save()}>Save source mark</button>
     <button onClick={clear}>{editing?'Discard mark draft':'New mark'}</button>
-    <label>Search analyzed frames by prompt <input value={prompt} maxLength={300} onChange={e=>{requestSequence.current++;setPrompt(e.target.value);setHits([])}}/></label>
+    {queryEvidence&&<p>Mark pins query “{queryEvidence.query}” · {queryEvidence.indexVersion} · text model {queryEvidence.textModelRevision.slice(0,12)} · PTS {queryEvidence.nativePts} · frame {queryEvidence.rgbSha256.slice(0,12)}</p>}
+    <label>Search analyzed frames by prompt <input value={prompt} maxLength={300} onChange={e=>patch({prompt:e.target.value})}/></label>
     <button disabled={!prompt.trim()} onClick={()=>void semanticSearch()}>Find semantic matches</button>
-    <ul>{hits.map(h=><li key={h.source.streamId+'-'+h.nativePts}><button disabled={editing} onClick={()=>{
-      clear();locate(h.source.streamId,h.start,h.nativePts);setFrom(h.start);setTo(h.end);setLabel(prompt)
-    }}>Inspect PTS {h.nativePts} · [{h.start}, {h.end}) · cosine {h.cosine.toFixed(3)}</button></li>)}</ul>
-    <label>Find marked intervals by keyword <input value={query} onChange={e=>setQuery(e.target.value)}/></label>
-    <ul>{matches.map(m=><li key={m.pin.assetId}>
+    {lastSearch&&<p>{lastSearch.availability} · {lastSearch.indexVersion??'index unavailable'} · query {lastSearch.queryDigest?.slice(0,12)??'not authorized'}</p>}
+    <ul>{lastSearch?.matches.map(h=><li key={h.source.streamId+'-'+h.nativePts}><button disabled={editing} onClick={()=>{
+      const pinned=evidence(h)
+      patch({selected:h.source.streamId,from:h.start,to:h.end,label:lastSearch.query,queryEvidence:pinned,base:undefined,id:crypto.randomUUID()})
+      locate(h.source.streamId,h.start,h.nativePts)
+      }}>Inspect PTS {h.nativePts} · [{h.start}, {h.end}) · cosine {h.cosine.toFixed(3)} · confidence {h.confidenceZ.toFixed(2)}σ</button></li>)}</ul>
+    <label>Find marked intervals by keyword <input value={query} onChange={e=>patch({query:e.target.value})}/></label>
+    {promote&&<section><label>Target shot <select value={targetShotId} onChange={e=>patch({targetShotId:e.target.value,targetOccurrenceId:''})}>
+      <option value="">Select the intended shot</option>{targets.map(t=><option key={t.shotId} value={t.shotId}>{t.label} · {t.shotId}</option>)}</select></label>
+      <label>Target occurrence <select value={targetOccurrenceId} onChange={e=>patch({targetOccurrenceId:e.target.value})}>
+        <option value="">Select the exact occurrence</option>{target?.occurrences.map(o=><option key={o.id} value={o.id}>{o.label} · {o.id}</option>)}</select></label></section>}
+    <ul>{matches.map(m=><li key={m.pin.assetId+'/'+m.pin.version}>
       <button disabled={editing} onClick={()=>open(m)}>{m.mark.label} · {m.mark.decision} · [{m.mark.start}, {m.mark.end})</button>
       {' '+m.mechanism+' '+m.matchedTerms.join(', ')}
-      {m.mark.decision==='INTEREST'&&promote&&<button onClick={()=>promote(m.mark)}>Add passage to shot draft</button>}</li>)}</ul>
+      {m.mark.decision==='INTEREST'&&promote&&<button disabled={!targetShotId||!targetOccurrenceId||editing}
+        onClick={()=>promote(m,targetShotId,targetOccurrenceId)}>Add exact marked interval to this shot and occurrence</button>}</li>)}</ul>
     </fieldset>{notice&&<p role="status">{notice}</p>}</details>
 }

@@ -36,7 +36,13 @@ export function BoardAuthoring({draft,set,assets,resolved,tenant,project,cameraP
   const pinned=resolved.find(s=>s.shotId===shot?.shotId)
   const pinValid=pinned&&JSON.stringify(pinned.intent)===JSON.stringify(shot)
   function updateShot(fields:Partial<Shot>){set({...draft,shots:draft.shots.map(s=>s===shot?{...s,...fields}:s)})}
-  function updateCard(id:string,fields:Partial<Card>){set({...draft,cards:draft.cards.map(c=>c.id===id?{...c,...fields}:c)})}
+  function updateCard(id:string,fields:Partial<Card>){
+    const current=draft.cards.find(c=>c.id===id)
+    const changedSource=current&&'reference' in fields&&JSON.stringify(current.reference)!==JSON.stringify(fields.reference)
+    const changedShot=current&&'shotId' in fields&&current.shotId!==fields.shotId
+    set({...draft,cards:draft.cards.map(c=>c.id===id?{...c,...fields,...(changedSource?{referenceProduction:undefined}:{})}:c),
+      ...(changedShot?{candidates:draft.candidates.filter(c=>c.occurrenceId!==id)}:{})})
+  }
   const images:MediaOption[]=[],pictures:MediaOption[]=[]
   for(const asset of assets)for(const stream of asset.streams) {
     if(stream.kind!=='VIDEO')continue
@@ -97,6 +103,7 @@ export function BoardAuthoring({draft,set,assets,resolved,tenant,project,cameraP
     {shot&&!pinValid&&<p>Save this shot version before attaching footage.</p>}
     <ul>{draft.candidates.filter(c=>c.shotId===shot?.shotId).map(c=><li key={c.id}>{c.label} [{c.usable.start}, {c.usable.end}) · {c.intentVersion===pinned?.intentVersion?'current intent':'earlier intent'} <button onClick={()=>set({...draft,candidates:draft.candidates.filter(v=>v!==c)})}>Remove candidate</button></li>)}</ul></section>
     {shot?.motionVersion&&<SurfaceScenePanel key={shot.shotId+shot.motionVersion.contentDigest} tenant={tenant} project={project} motion={shot.motionVersion}
+      environments={draft.environments} bindEnvironmentScene={(environmentId,pin)=>set({...draft,environments:draft.environments.map(env=>env.id===environmentId?{...env,surfaceScene:pin}:env)})}
       attach={pinned&&pinValid&&shot.duration ? (run,source,label)=>set({...draft,candidates:[...draft.candidates,{id:uid(),label,source,
         shotId:shot.shotId,intentVersion:pinned.intentVersion,usable:{start:'0',end:shot.duration!},production:{deliveryRunId:run}}]}) : undefined}/>}
     {shot&&<><button disabled={cameraProtected} onClick={()=>openCamera(!cameraOpen)} aria-expanded={cameraOpen}>Camera and lens editor</button>
@@ -105,7 +112,16 @@ export function BoardAuthoring({draft,set,assets,resolved,tenant,project,cameraP
         attach={pinned&&shot.motionVersion&&JSON.stringify(shot)===JSON.stringify(pinned.intent)?(delivery,duration)=>set({...draft,candidates:[...draft.candidates,{
           id:uid(),shotId:shot.shotId,intentVersion:pinned.intentVersion,source:delivery.source,label:'Camera preview',usable:{start:'0',end:duration},
           production:{deliveryRunId:delivery.runId}}]}):undefined}/>}</>}
-    {shot?.motionVersion&&<GenerationPanel key={shot.shotId+shot.motionVersion.contentDigest} tenant={tenant} project={project} motion={shot.motionVersion} images={images}/>}
+    {shot?.motionVersion&&<GenerationPanel key={shot.shotId+shot.motionVersion.contentDigest} tenant={tenant} project={project} shotId={shot.shotId}
+      motion={shot.motionVersion} duration={shot.duration} images={images} occurrences={draft.cards.filter(c=>c.shotId===shot.shotId)
+        .map((c,i)=>({id:c.id,label:'Occurrence '+(i+1)+' '+(c.notes||'')}))}
+      attachStill={(delivery,occurrenceId)=>{
+        const generated=delivery.request.generation,proposed=delivery.proposed
+        if(!generated||!proposed)return
+        const source={artifactId:proposed.artifactId,contentDigest:proposed.contentDigest,streamId:proposed.mediaStreamId}
+        set({...draft,cards:draft.cards.map(c=>c.id===occurrenceId?{...c,reference:source,
+          referenceProduction:{deliveryRunId:delivery.runId,generation:generated}}:c)})
+      }}/>}
     <section aria-label="Storyboard order"><h2>Storyboard</h2><ol>{draft.cards.map((c,i)=><li key={c.id}><fieldset><legend>Occurrence {i+1} · {times[i].start??'?'}–{times[i].end??'?'} s</legend>
       <label>Narrative scene <select value={c.sceneId??''} onChange={e=>updateCard(c.id,{sceneId:e.target.value||null})}><option value="">Unassigned</option>{draft.scenes.map(s=><option key={s.id} value={s.id}>{s.title||s.id}</option>)}</select></label>
       <label>Environment <select value={c.environmentId??''} onChange={e=>updateCard(c.id,{environmentId:e.target.value||null})}><option value="">Unknown</option>{draft.environments.map(v=><option key={v.id} value={v.id}>{v.name||v.id}</option>)}</select></label>
@@ -120,7 +136,8 @@ export function BoardAuthoring({draft,set,assets,resolved,tenant,project,cameraP
         <Reference value={p.reference} options={images} change={s=>updateCard(c.id,{panels:c.panels.map(v=>v===p?{...p,reference:s??null}:v)})}/>
         <Controls index={j} count={c.panels.length} change={by=>updateCard(c.id,{panels:move(c.panels,j,by)})} remove={()=>updateCard(c.id,{panels:c.panels.filter(v=>v!==p)})}/></fieldset>)}
       <button onClick={()=>updateCard(c.id,{panels:[...c.panels,{id:uid(),notes:''}]})}>Add panel to occurrence</button>
-      <Controls index={i} count={draft.cards.length} change={by=>set({...draft,cards:move(draft.cards,i,by)})} remove={()=>set({...draft,cards:draft.cards.filter(v=>v!==c)})}/></fieldset></li>)}</ol>
+      <Controls index={i} count={draft.cards.length} change={by=>set({...draft,cards:move(draft.cards,i,by)})} remove={()=>set({...draft,cards:draft.cards.filter(v=>v!==c),
+        candidates:draft.candidates.filter(v=>v.occurrenceId!==c.id)})}/></fieldset></li>)}</ol>
       <button onClick={()=>set({...draft,cards:[...draft.cards,{id:uid(),notes:'',panels:[]}]})}>Add occurrence</button></section>
   </>
   function pinnedCount(id?:string|null){const version=resolved.find(s=>s.shotId===id)?.intentVersion;return draft.candidates.filter(c=>c.shotId===id&&c.intentVersion===version).length}

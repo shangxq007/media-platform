@@ -20,9 +20,10 @@ export function ProposalSelection({tenant,project,value,change}:{tenant:string;p
     <p>Board v{pin.version} · {pin.mode} · {value.selections.length} selections · {value.omitted.length} omissions</p>
     <ol>{value.selections.map((c,i)=>{
       const shot=shots.find(s=>s.occurrences.some(o=>o.id===c.occurrenceId))
+      const candidates=shot?.candidates.filter(v=>!v.occurrenceId||v.occurrenceId===c.occurrenceId)??[]
       return <li key={c.occurrenceId+'/'+(c.replace?.clipId??'')}><p>{c.occurrenceId} · {c.replace?'Replace '+c.replace.clipId:'Add on '+value.trackId} · {c.audioStreamId??'picture only'}</p>
-        <label>Reviewed candidate {i+1} <select disabled={!shot} value={c.candidateId} onChange={e=>{const alt=shot?.candidates.find(v=>v.id===e.target.value);if(alt)patch(i,{candidateId:alt.id,candidateVersion:alt.version})}}>
-          {shot?.candidates.map(a=><option key={a.id} value={a.id}>{a.source.artifactId} · [{a.usable.start}, {a.usable.end}) · {a.version.slice(0,10)}</option>)}</select></label>
+        <label>Reviewed candidate {i+1} <select disabled={!shot} value={c.candidateId} onChange={e=>{const alt=candidates.find(v=>v.id===e.target.value);if(alt)patch(i,{candidateId:alt.id,candidateVersion:alt.version})}}>
+          {candidates.map(a=><option key={a.id} value={a.id}>{a.source.artifactId} · [{a.usable.start}, {a.usable.end}) · {a.version.slice(0,10)}</option>)}</select></label>
         <label>Trim in {i+1} <input value={c.trim.start} onChange={e=>patch(i,{trim:{...c.trim,start:e.target.value}})}/></label>
         <label>Exclusive trim end {i+1} <input value={c.trim.end} onChange={e=>patch(i,{trim:{...c.trim,end:e.target.value}})}/></label>
       </li>})}</ol>

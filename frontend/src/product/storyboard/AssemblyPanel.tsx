@@ -50,7 +50,7 @@ export function AssemblyPanel({tenant,project,board,historical,shots,assets,edit
     try {
       const entries=updating?replacements.map(r=>({card:board.draft.cards.find(c=>c.id===r.pick.card)!,sel:{candidate:r.pick.candidate,start:r.pick.start,audio:''},target:r.clip})):picks.map(card=>({card,sel:selected[card.id],target:placement}))
       const selections=entries.map(({card:c,sel,target})=>{
-        const candidate=shots.find(s=>s.shotId===c.shotId)?.candidates.find(v=>v.id===sel.candidate)
+        const candidate=shots.find(s=>s.shotId===c.shotId)?.candidates.find(v=>v.id===sel.candidate&&(!v.occurrenceId||v.occurrenceId===c.id))
         const sourceStart=parseRational(sel.start),duration=parseRational(c.plannedDuration)
         if(!candidate||!sourceStart||!duration)throw Error('Set a duration and source window for card '+c.id)
         return {occurrenceId:c.id,candidateId:candidate.id,candidateVersion:candidate.version,trim:{start:formatRational(sourceStart),end:formatRational(add(sourceStart,duration))},
@@ -74,7 +74,7 @@ export function AssemblyPanel({tenant,project,board,historical,shots,assets,edit
     <label>Timeline start (s) <input value={placement?formatRational(placement.start):start} disabled={!!placement} onChange={e=>{invalidate();setStart(e.target.value)}}/></label>
     <label>Audio destination <select value={audioTrack} onChange={e=>{invalidate();setAudioTrack(e.target.value)}}><option value="">Picture only · preserve existing sound</option>
       {timeline.tracks.filter(t=>t.type==='AUDIO'&&!t.clips.length).map(t=><option key={t.trackId}>{t.trackId}</option>)}</select></label>
-    <ol>{board.draft.cards.map((card,i)=>{const options=shots.find(s=>s.shotId===card.shotId)?.candidates??[]
+    <ol>{board.draft.cards.map((card,i)=>{const options=(shots.find(s=>s.shotId===card.shotId)?.candidates??[]).filter(v=>!v.occurrenceId||v.occurrenceId===card.id)
       const sel=selected[card.id];const candidate=options.find(c=>c.id===sel?.candidate)
       return <li key={card.id}>{i+1}. {card.notes||card.shotId||'Unfinished card'} · {card.plannedDuration??'?'} s
         <label>Candidate for card {i+1} <select value={sel?.candidate??''} onChange={e=>{const c=options.find(o=>o.id===e.target.value);pick(card.id,{candidate:e.target.value,start:c?.usable.start??'0',audio:''})}}>
@@ -84,7 +84,7 @@ export function AssemblyPanel({tenant,project,board,historical,shots,assets,edit
       </li>})}</ol></>}
     {updating&&<ol aria-label="Select actual placements">{timeline.tracks.filter(t=>t.type==='VIDEO').flatMap(t=>t.clips.map(c=>{
       const choice=many[c.clipId],use=uses.find(u=>u.adoption.clipId===c.clipId)?.adoption,card=board.draft.cards.find(v=>v.id===choice?.card)
-      const candidates=shots.find(s=>s.shotId===card?.shotId)?.candidates??[]
+      const candidates=(shots.find(s=>s.shotId===card?.shotId)?.candidates??[]).filter(v=>!v.occurrenceId||v.occurrenceId===card?.id)
       return <li key={c.clipId}><strong>{t.trackId} / {c.clipId}</strong> · {c.artifactId} · {formatRational(c.start)} s
         <p>{use?'Adopted '+use.intentVersion+' · occurrence '+use.occurrenceId:'No proven planning origin'}</p>
         <label>Occurrence for placement <select value={choice?.card??''} onChange={e=>changePlacement(c.clipId,{card:e.target.value,candidate:'',start:'0'})}><option value="">Keep this placement</option>

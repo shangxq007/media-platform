@@ -71,3 +71,5 @@ The September decision digest includes conversation-only choices, alternatives a
 ## N91-F1 integration and N92–N94 review state
 
 The 2026-12-05 Owner dispatch approved the exact N91-F1 main fast-forward and the four N92–N94 review refs. The local model and CPU approvals were limited to the dispatch's original media and finite execution budget. OD-032, OD-033 and OD-034 apply. The three milestones are candidates for independent assessment. Their scope and remaining evidence reside in the joint delivery receipt.
+
+The Owner accepted the independent CHANGES_REQUIRED conclusion and authorized F1 on the existing joint branch. The original four reviewed revisions remain historical anchors. The F1 image and query grants apply only to the explicitly approved local inputs and finite call counts. Integration requires a separate Owner decision after independent review.
