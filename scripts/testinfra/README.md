@@ -1,6 +1,6 @@
 # PostgreSQL 18 verification
 
-Use Java 25, Gradle 9.1.0 and the root dependency constraints: Spring Boot 4.0.4,
+Use Java 25, Gradle 9.1.0 and the root dependency constraints: Spring Boot 4.2.0,
 JDBC 42.7.14, Flyway 11.20.3, jOOQ 3.21.9. Outputs and Gradle User Home belong outside
 this checkout. Use a fresh environment and an isolated cache; never copy personal
 Gradle properties, init scripts or credentials. Maven Central resolution requires the

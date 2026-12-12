@@ -22,7 +22,7 @@ def audit(output,cache):
     sources={name:(root/name).read_text() for name in ('build.gradle.kts','gradle.properties','settings.gradle.kts','gradle/wrapper/gradle-wrapper.properties','shared-kernel/build.gradle.kts','media-module/build.gradle.kts')}
     checks=dict(java25='JavaLanguageVersion.of(25)' in sources['build.gradle.kts'],jdbc='useVersion("42.7.14")' in sources['build.gradle.kts'],
        flyway='useVersion("11.20.3")' in sources['build.gradle.kts'],jooq='useVersion("3.21.9")' in sources['build.gradle.kts'] and 'jooq.codegen.version=3.21.9' in sources['gradle.properties'],
-       boot='spring-boot-dependencies:4.0.4' in sources['build.gradle.kts'],gradle='gradle-9.1.0-bin.zip' in sources['gradle/wrapper/gradle-wrapper.properties'],
+       boot='spring-boot-dependencies:4.2.0' in sources['build.gradle.kts'],gradle='gradle-9.1.0-bin.zip' in sources['gradle/wrapper/gradle-wrapper.properties'],
        media_fixture='testFixtures(project(":shared-kernel"))' in sources['media-module/build.gradle.kts'],
        jooq_fixture='testFixturesImplementation("org.jooq:jooq")' in sources['shared-kernel/build.gradle.kts'],
        no_container_dependencies=all('org.testcontainers:' not in text for text in sources.values()))

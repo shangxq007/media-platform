@@ -7,7 +7,7 @@ import java.io.ByteArrayOutputStream
 
 plugins {
     id("io.spring.dependency-management") version "1.1.7" apply false
-    id("org.springframework.boot") version "4.0.4" apply false
+    id("org.springframework.boot") version "4.2.0" apply false
 }
 
 // Developer builds may keep all outputs outside the Git source tree.
@@ -52,14 +52,18 @@ subprojects {
 
     extensions.configure<DependencyManagementExtension>("dependencyManagement") {
         imports {
-            mavenBom("org.springframework.boot:spring-boot-dependencies:4.0.4")
-            // Spring AI 尚无面向 Boot 4 的 GA BOM；2.0.0-Mx 与 Boot 4 对齐（见官方 Getting Started / Release Notes）。
-            mavenBom("org.springframework.ai:spring-ai-bom:2.0.0-M3")
+            mavenBom("org.springframework.boot:spring-boot-dependencies:4.2.0")
+
+            // Only the optional, disabled adapter consumes Spring AI. Never import
+            // its dependency management into active runtime or tooling graphs.
+            if (project.name == "spring-ai-adapter") {
+                mavenBom("org.springframework.ai:spring-ai-bom:2.1.0")
+            }
         }
     }
 
-    // One version authority for PG18 runtime/test/codegen. Explicit constraints win over
-    // the older Spring Boot BOM values; no module may drift independently.
+    // One version authority for PG18 runtime/test/codegen. Keep standalone tools and all
+    // project configurations on the same reviewed versions as the Boot BOM.
     configurations.configureEach {
         resolutionStrategy.eachDependency {
             if (requested.group == "org.postgresql" && requested.name == "postgresql") useVersion("42.7.14")
@@ -76,7 +80,7 @@ subprojects {
 
     dependencies {
         // Annotation-only; aligns all Gradle modules with Spring Modulith metadata in package-info.
-        add("compileOnly", "org.springframework.modulith:spring-modulith-api:2.0.4")
+        add("compileOnly", "org.springframework.modulith:spring-modulith-api:2.2.0")
 
 
         // ByteBuddy agent for Mockito inline mock maker on Java 25+.
