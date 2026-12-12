@@ -135,6 +135,13 @@ public class SourceInterest {
         return mark;
     }
 
+    public ProjectCreativeVersions.Pin remove(String tenant, String project, ProjectCreativeVersions.Pin prior) {
+        access.requireWrite(tenant, project);
+        assets.requireRead(tenant, project);
+        var mark = versions.read(tenant, project, SOURCE_MARK, prior, Mark.class);
+        return versions.archive(tenant, project, SOURCE_MARK, prior, mark.label(), mark);
+    }
+
     public List<Match> search(String tenant,String project,String query) {
         access.requireRead(tenant,project);
         assets.requireRead(tenant,project);

@@ -34,6 +34,21 @@ class SourceInterestQueryEvidenceTest {
     }
 
     @Test
+    void removingASavedMarkUsesTheExactVersionAndPreservesItsObservation() {
+        var assets = mock(com.example.platform.artifact.app.ArtifactProjectAuthorizationPort.class);
+        var access = mock(TimelineProjectAuthorizationService.class);
+        var versions = mock(ProjectCreativeVersions.class);
+        var prior = new ProjectCreativeVersions.Pin(java.util.UUID.randomUUID(), 2, SOURCE_DIGEST);
+        var pinned = mark(0.315);
+        var kind = ProjectCreativeVersions.Kind.SOURCE_MARK;
+        when(versions.read("tenant", "project", kind, prior, SourceInterest.Mark.class)).thenReturn(pinned);
+        new SourceInterest(versions, assets, null, access, null).remove("tenant", "project", prior);
+        verify(access).requireWrite("tenant", "project");
+        verify(assets).requireRead("tenant", "project");
+        verify(versions).archive("tenant", "project", kind, prior, pinned.label(), pinned);
+    }
+
+    @Test
     void sourceMarkMustMatchTheCompletedCachedQueryAndImmutableIndex() {
         var queries=mock(LocalSemanticQueryRunner.class);
         var mark=mark(0.315);

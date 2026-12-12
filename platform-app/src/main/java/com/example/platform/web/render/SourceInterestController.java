@@ -27,6 +27,12 @@ public class SourceInterestController {
                                             @PathVariable UUID id,@RequestBody Save request) {
         return library.save(tenant,project,id,request.prior(),request.mark());
     }
+    @DeleteMapping("/{id}")
+    public ProjectCreativeVersions.Pin remove(@PathVariable String tenant, @PathVariable String project,
+                                              @PathVariable UUID id, @RequestParam int version, @RequestParam String digest) {
+        return library.remove(tenant, project, new ProjectCreativeVersions.Pin(id, version, digest));
+    }
+
     @GetMapping("/{id}/versions/{version}")
     public SourceInterest.Mark read(@PathVariable String tenant,@PathVariable String project,
                                     @PathVariable UUID id,@PathVariable int version,@RequestParam String digest) {

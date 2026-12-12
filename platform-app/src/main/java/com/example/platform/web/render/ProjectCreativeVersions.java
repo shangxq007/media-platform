@@ -47,9 +47,10 @@ public class ProjectCreativeVersions {
     public List<Entry> heads(String tenant, String project, Kind kind) {
         access.requireRead(tenant, project);
         var t = CREATIVE_ASSET_VERSION;
-        return db.select(t.ASSET_ID, t.VERSION, t.CONTENT_DIGEST, t.TITLE).distinctOn(t.ASSET_ID)
+        return db.select(t.ASSET_ID, t.VERSION, t.CONTENT_DIGEST, t.TITLE, t.ARCHIVED).distinctOn(t.ASSET_ID)
                 .from(t).where(scope(tenant, project, kind)).orderBy(t.ASSET_ID, t.VERSION.desc())
-                .fetch(r -> new Entry(new Pin(r.value1(), r.value2(), r.value3()), r.value4()));
+                .fetch().stream().filter(r -> !Boolean.TRUE.equals(r.value5()))
+                .map(r -> new Entry(new Pin(r.value1(), r.value2(), r.value3()), r.value4())).toList();
     }
 
     public List<Entry> versions(String tenant,String project,Kind kind,UUID id) {
@@ -83,14 +84,24 @@ public class ProjectCreativeVersions {
     }
 
     public Pin save(String tenant, String project, Kind kind, UUID id, int prior, String title, Object definition) {
+        return append(tenant, project, kind, id, prior, title, definition, false);
+    }
+
+    public Pin archive(String tenant, String project, Kind kind, Pin prior, String title, Object definition) {
+        return append(tenant, project, kind, prior.assetId(), prior.version(), title, definition, true);
+    }
+
+    private Pin append(String tenant, String project, Kind kind, UUID id, int prior, String title,
+                       Object definition, boolean archived) {
         String actor = access.requireWrite(tenant, project).actorId();
         if (id == null || prior < 0 || prior >= Integer.MAX_VALUE || title == null || title.isBlank() || title.length() > 120)
             throw new IllegalArgumentException("An identity, prior version and bounded title are required");
         var t = CREATIVE_ASSET_VERSION;
         var identity = scope(tenant, project, kind).and(t.ASSET_ID.eq(id));
-        if (prior > 0 && !db.fetchExists(t, identity.and(t.VERSION.eq(prior))))
+        if (prior > 0 && !db.fetchExists(t, identity.and(t.VERSION.eq(prior)).and(t.ARCHIVED.isFalse())))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Prior version unavailable");
-        String digest = CreativeRecipeDefinition.digest(List.of(kind.name(), title, definition));
+        String digest = CreativeRecipeDefinition.digest(archived
+                ? List.of(kind.name(), title, definition, "archived") : List.of(kind.name(), title, definition));
         int version = prior + 1;
         JSONB body;
         try {
@@ -101,7 +112,7 @@ public class ProjectCreativeVersions {
         int count = db.insertInto(t, t.TENANT_ID, t.PROJECT_ID, t.ASSET_ID, t.VERSION, t.PRIOR_VERSION,
                         t.KIND, t.TITLE, t.ARCHIVED, t.AUTHOR_ID, t.CONTENT_DIGEST, t.DEFINITION)
                 .values(tenant, project, id, version, prior == 0 ? null : Integer.valueOf(prior),
-                        kind.name(), title, false, actor, digest, body).onConflictDoNothing().execute();
+                        kind.name(), title, archived, actor, digest, body).onConflictDoNothing().execute();
         if (count == 0 && !db.fetchExists(t, identity.and(t.VERSION.eq(version))
                 .and(t.CONTENT_DIGEST.eq(digest)).and(t.AUTHOR_ID.eq(actor))))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Conflicting version. Reopen and review your draft.");

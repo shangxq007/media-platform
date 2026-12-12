@@ -128,6 +128,18 @@ export function SourceInterestPanel({tenant,project,assets,targets,promote}:Prop
     patch({id:m.pin.assetId,selected:m.mark.source.streamId,base:m,from:m.mark.start,to:m.mark.end,label:m.mark.label,
       notes:m.mark.notes,decision:m.mark.decision,queryEvidence:m.mark.queryEvidence??undefined})
   }
+  async function remove(){
+    if(!base)return
+    const pin=base.pin,seq=++requestSequence.current
+    busy(true)
+    try{
+      await sessionBoundRequest(c=>versionlessApi.delete(root+'/source-interest/'+pin.assetId,
+        {...c,params:{version:pin.version,digest:pin.contentDigest}}))
+      if(seq!==requestSequence.current)return
+      clear();reload(v=>v+1);say('Removed source mark from current results.')
+    }catch(e){if(seq===requestSequence.current)say(message(e))}
+    finally{if(seq===requestSequence.current)busy(false)}
+  }
   async function save(){
     if(!option)return
     busy(true)
@@ -172,6 +184,7 @@ export function SourceInterestPanel({tenant,project,assets,targets,promote}:Prop
     <label>Source notes <input value={notes} maxLength={2000} onChange={e=>patch({notes:e.target.value})}/></label>
     <label>Decision <select value={decision} onChange={e=>patch({decision:e.target.value as Draft['decision']})}><option>INTEREST</option><option>EXCLUDE</option></select></label>
     <button disabled={!editing||!label||!from||!to||seconds(to)<=seconds(from)} onClick={()=>void save()}>Save source mark</button>
+    {base&&<button disabled={editing} onClick={()=>void remove()}>Remove saved mark</button>}
     <button onClick={clear}>{editing?'Discard mark draft':'New mark'}</button>
     {queryEvidence&&<p>Mark pins query “{queryEvidence.query}” · {queryEvidence.indexVersion} · text model {queryEvidence.textModelRevision.slice(0,12)} · PTS {queryEvidence.nativePts} · frame {queryEvidence.rgbSha256.slice(0,12)}</p>}
     <label>Search analyzed frames by prompt <input value={prompt} maxLength={300} onChange={e=>patch({prompt:e.target.value})}/></label>
