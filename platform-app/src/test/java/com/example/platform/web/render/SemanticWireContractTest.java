@@ -25,6 +25,17 @@ class SemanticWireContractTest {
         Files.writeString(path, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(value) + "\n");
     }
 
+    @Test void generationStatusAllowsSuppressedDeliveryWithoutRelaxingIdentity() {
+        var api = new io.swagger.v3.oas.models.OpenAPI().components(new io.swagger.v3.oas.models.Components());
+        io.swagger.v3.core.converter.ModelConverters.getInstance(true)
+                .readAll(com.example.platform.web.artifact.ShotGenerationExecutionRegistry.PublicStatus.class)
+                .forEach(api.getComponents()::addSchemas);
+        new SemanticOpenApiConfiguration().nullableBatchResults().customise(api);
+        var schemas = io.swagger.v3.core.util.Json31.mapper().valueToTree(api.getComponents().getSchemas());
+        assertEquals("null", schemas.at("/PublicStatus/properties/deliveryDigest/oneOf/1/type").asText());
+        assertEquals("string", schemas.at("/PublicStatus/properties/requestDigest/type").asText());
+    }
+
     @Test void unavailableGenerationPreviewPublishesNullableGrantFields() {
         var api = new io.swagger.v3.oas.models.OpenAPI().components(new io.swagger.v3.oas.models.Components());
         io.swagger.v3.core.converter.ModelConverters.getInstance(true)

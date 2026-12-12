@@ -46,6 +46,8 @@ class SemanticOpenApiConfiguration {
             // A completed no-op has a receipt but creates no revision.
             allowNull(api, "BatchCommitResult", "newRevisionId");
             var boardFields = java.util.Map.ofEntries(
+                    // Cancellations and results awaiting publication have no delivery bytes.
+                    java.util.Map.entry("PublicStatus", "deliveryDigest"),
                     java.util.Map.entry("ShotGenerationRequest", "reference seed"),
                     java.util.Map.entry("ShotGenerationEffective", "referenceDigest executionProfileDigest authorizationExpiresAt"),
                     java.util.Map.entry("ShotGenerationPreview", "seed capabilityVersion profileDigest"),
