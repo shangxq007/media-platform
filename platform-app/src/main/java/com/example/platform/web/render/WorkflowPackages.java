@@ -69,7 +69,8 @@ public class WorkflowPackages {
             if (input.recipe()!=null) throw new IllegalArgumentException("No declared recipe role");
             var roles = d.definition().parameters();
             for (var role : roles)
-                if (!role.name().matches("[\\p{L}\\p{N} _-]{1,80}"))
+                if (!role.name().matches("[\\p{L}\\p{N} _-]{1,80}")
+                        || !Objects.toString(role.defaultValueRef(),"Default").matches("[\\p{L}\\p{N} _-]{1,80}"))
                     throw new IllegalArgumentException("Use portable plain role labels");
             var graph = new Descriptor("workflow.node.v2",input.definitionId(),input.version(),d.planDigest(),
                     "authorized-copy",roles.stream().map(UserWorkflowDefinitionDto.ParameterDto::parameterId).toList());

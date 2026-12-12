@@ -181,6 +181,10 @@ export function Process({
     pins,
   ])
   const typed = composed(d)
+  const defaultTitle = typed
+    ? d?.parameters.find((p) => p.type === 'Text' && !p.required)
+        ?.defaultValueRef
+    : undefined
   const needsTarget = d?.parameters.some((p) => p.type === 'ShotSelection')
   const reads = d?.parameters.filter((p) => p.type === 'SourceMark') ?? []
   useLayoutEffect(() => {
@@ -319,20 +323,22 @@ export function Process({
         if (!item) return 'Bind each declared source'
         sources[role.parameterId] = item.pin
       }
-      if (needsTarget && (!choice || !options.context || !title.trim()))
+      if (
+        needsTarget &&
+        (!choice || !options.context || (!title.trim() && !defaultTitle))
+      )
         return 'Choose a registered occurrence and provide a title'
       intent = {
         ...requestPin,
         sources,
         repeat: 'ALL',
-
         ...(needsTarget && options.context && choice
           ? {
               revisionId: options.context.revisionId,
               contentHash: options.context.contentHash,
               shot: choice.shot,
               clipId: choice.clipId,
-              title,
+              title: title || undefined,
             }
           : {}),
       }
@@ -567,6 +573,11 @@ export function Process({
                           Proposal title
                           <input
                             value={title}
+                            placeholder={
+                              defaultTitle
+                                ? 'Default · ' + defaultTitle
+                                : undefined
+                            }
                             maxLength={100}
                             onChange={(e) => name(e.target.value)}
                           />
@@ -764,7 +775,12 @@ export function Process({
                   {detail.intent.shot && (
                     <>
                       {' '}
-                      · {detail.intent.title} · {detail.intent.clipId} ·{' '}
+                      ·{' '}
+                      {detail.intent.title ??
+                        detail.snapshot.definition.parameters.find(
+                          (role) => role.type === 'Text',
+                        )?.defaultValueRef}{' '}
+                      · {detail.intent.clipId} ·{' '}
                       {detail.intent.shot.candidateVersion}
                     </>
                   )}

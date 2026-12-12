@@ -12,7 +12,9 @@ public final class CreativePorts {
     private CreativePorts() {}
 
     public static final String VERSION = "creative.v2";
-    public record Port(String name, Source source, String type) {}
+    public record Port(String name, Source source, String type, boolean acceptsDefault) {
+        private Port(String name, Source source, String type) { this(name, source, type, false); }
+    }
     public record Action(Kind kind, String label, List<Port> inputs, String output, int maximum) {}
     public record Profile(String schema, int maximumNodes, int minimumSeconds, int maximumSeconds,
                           List<Action> actions) {}
@@ -25,7 +27,7 @@ public final class CreativePorts {
             new Action(READ_TARGET, "Inspect occurrence", List.of(new Port("placement", Source.INPUT, "ShotSelection")), "Occurrence", 1),
             new Action(WAIT, "Review selection", List.of(), "Approval", 1),
             new Action(PREPARE_PROPOSAL, "Prepare reviewed choice", List.of(
-                    new Port("target", Source.RESULT, "Occurrence"), new Port("title", Source.INPUT, "Text")), "Proposal", 1)));
+                    new Port("target", Source.RESULT, "Occurrence"), new Port("title", Source.INPUT, "Text", true)), "Proposal", 1)));
 
     public static boolean composed(WorkflowPlan plan) {
         return plan.nodes().stream().anyMatch(n -> n.kind() == READ_MARK && n.bindings().containsKey("source")
@@ -38,20 +40,24 @@ public final class CreativePorts {
     }
 
     static void declarations(UserWorkflowDefinition definition, WorkflowPlan plan) {
-        var expected = new HashMap<String, String>();
+        var expected = new HashMap<String, Port>();
         for (var n : plan.nodes()) {
             for (var port : action(n).inputs()) {
                 if (port.source() != Source.INPUT) continue;
                 var ref = n.bindings().get(port.name());
                 if (ref == null || !ref.key().matches("[A-Za-z0-9_-]{1,64}")
                         || Set.of("intent", "reuse", "target", "mark").contains(ref.key())
-                        || expected.putIfAbsent(ref.key(), port.type()) != null)
+                        || expected.putIfAbsent(ref.key(), port) != null)
                     throw new IllegalArgumentException("Missing, reserved or duplicate input at " + n.id());
             }
         }
         for (var slot : definition.parameters()) {
-            if (!VERSION.equals(slot.schemaRef()) || !slot.required() || slot.defaultValueRef() != null
-                    || slot.name().length() > 80 || !slot.type().equals(expected.remove(slot.parameterId())))
+            var port = expected.remove(slot.parameterId());
+            String fallback = slot.defaultValueRef();
+            boolean validDefault = port != null && port.acceptsDefault() && fallback != null
+                    && !fallback.isBlank() && fallback.length() <= 100;
+            if (!VERSION.equals(slot.schemaRef()) || port == null || !port.type().equals(slot.type())
+                    || slot.name().length() > 80 || (slot.required() ? fallback != null : !validDefault))
                 throw new IllegalArgumentException("Incompatible role " + slot.parameterId());
         }
         if (!expected.isEmpty()) throw new IllegalArgumentException("Undeclared workflow input");

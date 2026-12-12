@@ -63,7 +63,7 @@ public class CreativeProcess {
                 throw new IllegalArgumentException("Expected original mark and exactly one target");
             }
             if ((sources==null || shot!=null) && (revisionId==null || contentHash==null || clipId==null
-                    || title==null || title.isBlank() || title.length()>100))
+                    || (title==null ? sources==null : title.isBlank() || title.length()>100)))
                 throw new IllegalArgumentException("Choose an exact placement and proposal title");
         }
     }
@@ -205,8 +205,20 @@ public class CreativeProcess {
         return new Prepared(new Impact(bound,impact,m.decision()==SourceInterest.Decision.INTEREST?proposal:null,m.decision().name()),write(data));
     }
 
+    private static Intent effective(Intent input, CreativeWorkflowCatalog.Snapshot snapshot) {
+        if (!input.composed() || input.shot()==null || input.title()!=null) return input;
+        var title = snapshot.definition().parameters().stream()
+                .filter(role -> role.type().equals("Text") && !role.required())
+                .map(role -> role.defaultValueRef()).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Enter a proposal title"));
+        return new Intent(input.key(), input.definitionId(), input.version(), input.planDigest(),
+                input.revisionId(), input.contentHash(), null, input.clipId(), null, input.shot(), title,
+                null, Repeat.ALL, 0, 0, input.sources());
+    }
+
     private Prepared bind(String t, String p, Intent i, CreativeWorkflowCatalog.Snapshot snapshot) {
         var roles = snapshot.definition().parameters();
+        var resolved = effective(i, snapshot);
         var required = new HashSet<String>();
         for (var role : roles) if (role.type().equals("SourceMark")) required.add(role.parameterId());
         boolean editing = roles.stream().anyMatch(r -> r.type().equals("ShotSelection"));
@@ -224,7 +236,7 @@ public class CreativeProcess {
         var target = new TreeMap<String,Object>();
         if (editing) {
             var selected = selection(t,p,i);
-            preview = target(t,p,i,null);
+            preview = target(t,p,resolved,null);
             proposals.checkDraft(t,p,preview,i.key());
             var body = (com.fasterxml.jackson.databind.node.ObjectNode)read(write(preview), JsonNode.class);
             body.remove("title");
@@ -242,7 +254,7 @@ public class CreativeProcess {
             data.put(key, switch (role.type()) {
                 case "SourceMark" -> observations.get(key);
                 case "ShotSelection" -> target;
-                case "Text" -> i.title();
+                case "Text" -> resolved.title();
                 default -> throw new IllegalArgumentException("Undeclared input type");
             });
         }
@@ -303,7 +315,7 @@ public class CreativeProcess {
                 .map(x->read((String)x.get("result_json"),CreativeResults.Result.class))
                 .filter(x->x.action().equals("PREPARE_PROPOSAL") && x.intact()).findFirst()
                 .orElseThrow(()->new IllegalArgumentException("No approved proposal"));
-        var i=detail.intent();
+        var i=effective(detail.intent(), detail.snapshot());
         packages.check(t,p,i);
         if (i.composed()) i.sources().values().forEach(pin -> marks.current(t,p,pin));
         var expected=target(t,p,i,i.composed()?null:marks.current(t,p,i.mark()));

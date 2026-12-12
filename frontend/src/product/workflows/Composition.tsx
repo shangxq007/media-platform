@@ -2,7 +2,12 @@ import { useEffect, useState } from 'react'
 import { request, type Graph } from './graph'
 
 type Step = Graph['nodes'][number]
-type Port = { name: string; type: string; source: 'INPUT' | 'RESULT' }
+type Port = {
+  acceptsDefault?: boolean
+  name: string
+  type: string
+  source: 'INPUT' | 'RESULT'
+}
 type Action = {
   kind: string
   label: string
@@ -117,6 +122,12 @@ export function Composition({
   const steps = children(graph)
   const action = (n: Step) =>
     profile.actions.find((x) => x.kind === n.nodeType)!
+  const defaultFor = (n: Step, p: Port) =>
+    p.acceptsDefault
+      ? (graph.parameters.find(
+          (x) => x.parameterId === n.configValues.bindings?.[p.name]?.key,
+        )?.defaultValueRef ?? null)
+      : null
   function replace(list: Step[]) {
     const parameters = list.flatMap((n) =>
       action(n)
@@ -126,8 +137,8 @@ export function Composition({
           name: n.name,
           type: p.type,
           schemaRef: profile!.schema,
-          required: true,
-          defaultValueRef: null,
+          required: defaultFor(n, p) === null,
+          defaultValueRef: defaultFor(n, p),
         })),
     )
     edit({
@@ -202,6 +213,32 @@ export function Composition({
                   onChange={(e) => update({ ...n, name: e.target.value })}
                 />
               </label>
+              {a.inputs
+                .filter((p) => p.acceptsDefault)
+                .map((p) => (
+                  <label key={p.name}>
+                    Optional default for {p.name} (leave blank to require a
+                    value)
+                    <input
+                      maxLength={80}
+                      value={defaultFor(n, p) ?? ''}
+                      onChange={(ev) => {
+                        const fallback = ev.target.value
+                        edit({
+                          parameters: graph.parameters.map((x) =>
+                            x.parameterId === config.bindings?.[p.name]?.key
+                              ? {
+                                  ...x,
+                                  defaultValueRef: fallback || null,
+                                  required: !fallback,
+                                }
+                              : x,
+                          ),
+                        })
+                      }}
+                    />
+                  </label>
+                ))}
               {a.inputs
                 .filter((p) => p.source === 'RESULT')
                 .map((p) => (
