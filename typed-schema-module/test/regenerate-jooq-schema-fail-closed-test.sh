@@ -106,10 +106,14 @@ case "${1:-}" in
                 echo "127.0.0.1"
                 ;;
             *"where success"*)
-                echo "2"
+                if [[ "$FAKE_PODMAN_FAIL_ON" == "failed-migration" ]]; then
+                    echo "10"
+                else
+                    echo "11"
+                fi
                 ;;
             *"select count(*) from flyway_schema_history"*)
-                echo "2"
+                echo "11"
                 ;;
             *"pg_isready"*)
                 exit 0
@@ -170,7 +174,15 @@ prepare_case() {
     cp "$REGENERATION_SCRIPT" "$CASE_ROOT/typed-schema-module/regenerate-jooq-schema.sh"
     cp "$TRACKED_CONFIG" "$CASE_ROOT/typed-schema-module/jooq-codegen.xml"
     chmod +x "$CASE_ROOT/typed-schema-module/regenerate-jooq-schema.sh"
-    touch "$CASE_ROOT/platform-app/src/main/resources/db/migration/"{V1__baseline,V2__domain_schemas}.sql
+    # Model the approved inventory by name only. The fake runner never executes SQL.
+    local migration_dir="$CASE_ROOT/platform-app/src/main/resources/db/migration"
+    for migration in \
+        V1__baseline V2__domain_schemas V3__revision_shot_labels \
+        V4__versioned_revision_shot_labels V5__creative_recipe_library \
+        V6__creative_proposals V7__native_worker_administration V8__storyboard_versions \
+        V9__creative_asset_versions V10__durable_shot_generation_attempts V11__generation_contact_proof; do
+        touch "$migration_dir/$migration.sql"
+    done
     printf '%s\n' "sentinel" > "$CASE_ROOT/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/Sentinel.java"
     printf '%s\n' "index-sentinel" > "$CASE_ROOT/.git/index"
 
@@ -425,13 +437,31 @@ assert_no_pod_create
 print_result
 
 # ---------------------------------------------------------------------------
-# Case 16: valid external empty staging reaches the Pod boundary
+# Case 17: valid external empty staging reaches the Pod boundary
 # ---------------------------------------------------------------------------
 prepare_case "valid-external-empty-staging"
 valid_stage="$TEST_ROOT/valid-empty-$CASE_ID"
 run_script "1" "$CASE_ROOT/flyway" "pod-create" "$valid_stage"
 assert_case_common "$RUN_EXIT"
 grep -q "pod create" "$PODMAN_LOG" || fail "valid staging did not reach Pod creation"
+print_result
+
+# Missing inventory must stop before Pod creation.
+prepare_case "missing-migration"
+mv "$CASE_ROOT/platform-app/src/main/resources/db/migration/V11__generation_contact_proof.sql" "$CASE_ROOT/held.sql"
+run_script "1" "$CASE_ROOT/flyway" "" "$TEST_ROOT/stage-$CASE_ID"
+assert_case_common "$RUN_EXIT"
+grep -Fq "active migration inventory must match" "$STDERR_FILE" || fail "$CASE_ID inventory check missing"
+[[ ! -s "$PODMAN_LOG" ]] || fail "$CASE_ID reached podman"
+print_result
+
+# Eleven history entries with only ten successes cannot authorize code generation.
+prepare_case "failed-migration"
+run_script "1" "$CASE_ROOT/flyway" "failed-migration" "$TEST_ROOT/stage-$CASE_ID"
+assert_case_common "$RUN_EXIT"
+grep -Fq "Flyway history must contain the eleven successful" "$STDERR_FILE" || fail "$CASE_ID history check missing"
+! grep -q "GenerationTool" "$PODMAN_LOG" || fail "$CASE_ID reached generation"
+grep -q "pod rm" "$PODMAN_LOG" || fail "$CASE_ID failed cleanup"
 print_result
 
 echo "FAIL_CLOSED_GUARD_CASES=PASS"
