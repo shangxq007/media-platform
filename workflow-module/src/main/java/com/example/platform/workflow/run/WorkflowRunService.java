@@ -108,7 +108,6 @@ public class WorkflowRunService {
                                         actor.actorType(),
                                         Objects.toString(actor.accountId(), ""),
                                         inputs)));
-        store.serializeRequest(tenant, command.idempotencyKey());
         var existing = store.request(tenant, command.idempotencyKey());
         if (existing.isPresent()) {
             if (!existing.get().requestDigest().equals(requestDigest))
@@ -153,6 +152,40 @@ public class WorkflowRunService {
                         new RunEvents.Start(tenant, id, run.workflowPlanDigest()),
                         "workflow-start:" + id));
         return run;
+    }
+
+    @Transactional
+    public Optional<View> recover(String tenant, String project, String key, String intent) {
+        var actor = actor(tenant);
+        authorize(actor, tenant, project, null, AuthorizationActions.WORKFLOW_EXECUTION_START);
+        return store.request(tenant, key).map(run -> {
+            var accepted = RunJson.read(run.actorJson(), CanonicalActor.class);
+            if (!project.equals(run.projectId()) || !actor.actorId().equals(accepted.actorId())
+                    || !Objects.equals(actor.accountId(), accepted.accountId()) || actor.actorType() != accepted.actorType()
+                    || !com.example.platform.workflow.plan.CreativePlan.matches(codec.decode(run.planJson()))
+                    || !intent.equals(RunJson.read(run.inputsJson(), com.fasterxml.jackson.databind.JsonNode.class).path("intent").textValue()))
+                throw new IllegalArgumentException("Conflicting idempotency key");
+            return acknowledgement(run);
+        });
+    }
+
+    public List<String> recentCreative(String tenant, String project) {
+        authorize(actor(tenant), tenant, project, null, AuthorizationActions.WORKFLOW_EXECUTION_READ);
+        return store.recentCreative(tenant, project);
+    }
+
+    @Transactional
+    public View pause(String tenant, String project, String id, boolean paused) {
+        var actor = actor(tenant);
+        authorize(actor, tenant, project, id, paused ? AuthorizationActions.WORKFLOW_EXECUTION_CANCEL
+                : AuthorizationActions.WORKFLOW_EXECUTION_START);
+        var run = require(tenant, id);
+        if (!run.projectId().equals(project) || !com.example.platform.workflow.plan.CreativePlan.matches(codec.decode(run.planJson())))
+            throw new IllegalArgumentException("Creative run required");
+        run = store.lock(id);
+        if (WorkflowRunStore.terminal(run) || run.cancelRequested()) throw new IllegalArgumentException("Run terminal/cancelling");
+        store.setPaused(id, paused, RunJson.write(actor));
+        return acknowledgement(run);
     }
 
     public List<WorkflowRunStore.ShotRun> shotDeliveries(String tenant, String project, String runId) {
@@ -205,6 +238,8 @@ public class WorkflowRunService {
         run = store.lock(id);
         if (WorkflowRunStore.terminal(run) || run.cancelRequested())
             throw new IllegalArgumentException("Run terminal/cancelling");
+        if ("@pause".equals(stepId) || (com.example.platform.workflow.plan.CreativePlan.matches(codec.decode(run.planJson()))
+                && store.paused(id))) throw new IllegalArgumentException("Resume before releasing");
         var rows = store.lockWait(id, stepId);
         if (rows.size() != 1) throw new IllegalArgumentException("Wait not found");
         var row = rows.getFirst();

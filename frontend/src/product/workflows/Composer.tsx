@@ -18,6 +18,7 @@ import {
   type Canvas,
 } from './graph'
 import './composer.css'
+import { Process } from './Process'
 
 export function ComposerPage() {
   const { tenantId, projectId, workspaceId, status } = useProjectContext()
@@ -791,6 +792,7 @@ export function Composer(scope: Scope) {
           </>
         )}
       </fieldset>
+      <Process scope={scope} snapshot={dirty ? undefined : snapshot} />
     </section>
   )
 }

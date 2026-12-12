@@ -351,7 +351,7 @@ public final class PlanWalkWorkflowImpl implements PlanWalkWorkflow {
                     state.transitions++;
                 }));
             }
-            case OPERATION_INVOCATION -> {
+            case READ_MARK, READ_TARGET, RETURN_MARK, PREPARE_PROPOSAL, OPERATION_INVOCATION -> {
                 Map<String, String> bindings = new TreeMap<>();
                 node.bindings().forEach((key, ref) -> bindings.put(key, value(ref, frame)));
                 var activity =
@@ -362,7 +362,7 @@ public final class PlanWalkWorkflowImpl implements PlanWalkWorkflow {
                                         .setRetryOptions(
                                                 RetryOptions.newBuilder()
                                                         .setMaximumAttempts(
-                                                                node.retry().maximumAttempts())
+                                                                node.kind() == Kind.OPERATION_INVOCATION ? node.retry().maximumAttempts() : 3)
                                                         .setInitialInterval(
                                                                 Duration.ofMillis(
                                                                         node.retry()
@@ -374,13 +374,12 @@ public final class PlanWalkWorkflowImpl implements PlanWalkWorkflow {
                                 () -> {
                                     String result;
                                     try {
-                                        result =
-                                                activity.invoke(
-                                                        runId,
-                                                        frame.stepId,
-                                                        codec.encode(plan),
-                                                        node.id(),
-                                                        bindings);
+                                        while (true) {
+                                            result = activity.invoke(runId, frame.stepId, codec.encode(plan), node.id(), bindings);
+                                            if (node.kind() == Kind.OPERATION_INVOCATION || !"PAUSED".equals(result)) break;
+                                            Workflow.await(Duration.ofSeconds(5), () -> state.cancelled);
+                                            cancelled();
+                                        }
                                     } catch (RuntimeException failure) {
                                         state.failureStep = frame.stepId;
                                         throw failure;

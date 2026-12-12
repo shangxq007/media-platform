@@ -84,8 +84,16 @@ public final class PlatformRuntimeRoleGuard {
         }
 
         if (role == PlatformRuntimeRole.WORKFLOW_WORKER) {
-            if (web || !startWorkers || !packages.isEmpty() || workers.size() != 1)
-                throw new IllegalStateException("Workflow worker requires one explicit non-web worker");
+            if (web || !startWorkers || !packages.isEmpty() || workers.isEmpty() || workers.size() > 2)
+                throw new IllegalStateException("Workflow worker requires explicit non-web workers");
+            if (workers.size() == 2) {
+                var creative = workers.get(1);
+                if (!"creative-process-v1".equals(creative.getTaskQueue())
+                        || !List.of(com.example.platform.workflow.temporal.PlanWalkWorkflowImpl.class).equals(creative.getWorkflowClasses())
+                        || !List.of("creativeResults").equals(creative.getActivityBeans())
+                        || creative.getNexusServiceBeans() != null && !creative.getNexusServiceBeans().isEmpty())
+                    throw new IllegalStateException("Only closed creative activities may use this queue");
+            }
             var worker = workers.getFirst();
             if (!"shot-delivery-v1".equals(worker.getTaskQueue())
                     || !List.of(com.example.platform.workflow.temporal.PlanWalkWorkflowImpl.class).equals(worker.getWorkflowClasses())

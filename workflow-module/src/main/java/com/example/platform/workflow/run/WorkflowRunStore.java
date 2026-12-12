@@ -14,8 +14,26 @@ public class WorkflowRunStore {
         this.jdbc = jdbc;
     }
 
-    public void serializeRequest(String tenant, String key) {
-        jdbc.queryForList("select pg_advisory_xact_lock(hashtextextended(?,0))", tenant + ":" + key);
+    public boolean paused(String id) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "select exists(select 1 from workflow.workflow_run_step where run_id=? and step_id='@pause' and status='WAITING')",
+                Boolean.class, id));
+    }
+
+    public void setPaused(String id, boolean paused, String actor) {
+        jdbc.update("""
+                insert into workflow.workflow_run_step(run_id,step_id,status,wait_kind,released_by_json)
+                values (?, '@pause', ?, 'PAUSE', ?) on conflict(run_id,step_id) do update
+                set status=excluded.status,released_by_json=excluded.released_by_json
+                """,id,paused ? "WAITING" : "COMPLETED",actor);
+    }
+
+    public List<String> recentCreative(String tenant, String project) {
+        return jdbc.queryForList("""
+                select id from workflow.workflow_run where tenant_id=? and project_id=?
+                  and plan_json::jsonb->'nodes' @> '[{"kind":"READ_MARK"}]'::jsonb
+                order by created_at desc,id limit 50
+                """,String.class,tenant,project);
     }
 
     public record Run(
@@ -149,6 +167,14 @@ public class WorkflowRunStore {
                 step,
                 digest,
                 result);
+    }
+
+    public Optional<Run> proposalSource(String tenant, String project, UUID proposal) {
+        return jdbc.query("""
+                select r.* from workflow.workflow_run r join workflow.workflow_operation_receipt o on o.run_id=r.id
+                where r.tenant_id=? and r.project_id=? and o.step_id='@proposal'
+                  and o.result_json::jsonb->>'proposalId'=?
+                """, ROW, tenant, project, proposal.toString()).stream().findFirst();
     }
 
     public void running(String id) {

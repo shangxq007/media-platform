@@ -1,9 +1,14 @@
 import { versionlessApi } from '../../api/app/versionless-api'
 import { sessionBoundRequest } from '../../api/oidc-transport'
 
-export function request<T>(path: string, method = 'GET', data?: unknown) {
+export function request<T>(
+  path: string,
+  method = 'GET',
+  data?: unknown,
+  headers?: Record<string, string>,
+) {
   return sessionBoundRequest<T>((config) =>
-    versionlessApi.request<T>({ ...config, method, url: path, data }),
+    versionlessApi.request<T>({ ...config, method, url: path, data, headers }),
   )
 }
 export type Scope = { tenant: string; project: string; workspace: string }

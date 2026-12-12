@@ -550,7 +550,8 @@ GRANT INSERT ON TABLE workflow.workflow_run TO mp_api;
 GRANT USAGE ON SCHEMA workflow TO mp_worker;
 GRANT SELECT ON workflow.workflow_run, workflow.workflow_run_step TO mp_worker;
 GRANT UPDATE (status, failure_code, completed_at) ON workflow.workflow_run TO mp_worker;
-GRANT INSERT (run_id, step_id, status, failure_code, result_json),
+-- Process workers can register durable waits. Only API decisions can release them.
+GRANT INSERT (run_id, step_id, status, failure_code, result_json, wait_kind, deadline_at),
     UPDATE (status, failure_code, result_json) ON workflow.workflow_run_step TO mp_worker;
 -- JooqArtifactCommitService attaches the accepted commit receipt and scoped idempotency key.
 GRANT UPDATE (idempotency_key, audit_provenance) ON artifacts.artifact TO mp_worker;

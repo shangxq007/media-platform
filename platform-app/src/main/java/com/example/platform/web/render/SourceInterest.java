@@ -128,6 +128,14 @@ public class SourceInterest {
                 CameraMotion.clock(mark.start(),"start"),CameraMotion.clock(mark.end(),"end"),false).isEmpty();
     }
 
+    Mark current(String tenant, String project, ProjectCreativeVersions.Pin pin) {
+        var mark = read(tenant, project, pin);
+        if (versions.heads(tenant,project,SOURCE_MARK).stream().noneMatch(e -> e.pin().equals(pin))
+                || mark.queryEvidence()!=null && !verifiedQueryEvidence(tenant,project,mark))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Refresh source mark or verify stored query proof");
+        return mark;
+    }
+
     public Mark read(String tenant, String project, ProjectCreativeVersions.Pin pin) {
         assets.requireRead(tenant,project);
         var mark = versions.read(tenant,project,SOURCE_MARK,pin,Mark.class);

@@ -75,7 +75,9 @@ public class WorkflowDispatch {
                                 WorkflowOptions.newBuilder()
                                         .setWorkflowId(workflowId(run.id()))
                                         .setTaskQueue(com.example.platform.workflow.plan.ShotProductionPlan.DEFINITION.equals(run.definitionId())
-                                                ? "shot-delivery-v1" : "workflow-process")
+                                                ? "shot-delivery-v1" : com.example.platform.workflow.plan.CreativePlan.matches(
+                                                        new com.example.platform.workflow.plan.WorkflowPlanCodec().decode(run.planJson()))
+                                                ? "creative-process-v1" : "workflow-process")
                                         .setMemo(
                                                 Map.of(
                                                         "workflowRunId",

@@ -89,6 +89,16 @@ public class CreativeProposalService {
         return rows;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private WorkflowEvidence workflowEvidence;
+
+    void checkDraft(String tenant, String project, CreativeProposalDraft draft, UUID intent) {
+        var actor = auth.requireRead(tenant, project);
+        requireHead(tenant,project,draft);
+        plan(tenant,project,new Version(intent,1,null,actor.actorId(),CreativeProposalDraft.Origin.MANUAL,
+                CreativeRecipeDefinition.digest(draft),draft),false);
+    }
+
     public Version save(String tenant,String project,UUID id,int expected,CreativeProposalDraft.Origin origin,CreativeProposalDraft draft) {
         var actor=auth.requireWrite(tenant,project);
         if (draft == null || origin == null) throw new IllegalArgumentException("Supply the proposal draft and origin");
@@ -146,7 +156,10 @@ public class CreativeProposalService {
         var r=CREATIVE_PROPOSAL_REVIEW;
         if (!db.fetchExists(r,r.TENANT_ID.eq(tenant).and(r.PROJECT_ID.eq(project)).and(r.PROPOSAL_ID.eq(id)).and(r.VERSION.eq(number))
                 .and(r.ACTOR_ID.eq(actor.actorId())).and(r.REVIEW_DIGEST.eq(digest)))) throw conflict("Review this exact version as the approving actor");
-        if (!done) requireHead(tenant,project,version.draft());
+        if (!done) {
+            requireHead(tenant,project,version.draft());
+            workflowEvidence.requireCurrent(tenant,project,id,version.draft());
+        }
         var plan=plan(tenant,project,version,done);
         var current=batches.preview(plan.batch(),OperationBatchContext.preview(actor,"proposal-confirmation"));
         if (!done && !reviewDigest(tenant,project,version,actor.actorId(),plan.grantBasis(),current.batchDigest()).equals(digest))

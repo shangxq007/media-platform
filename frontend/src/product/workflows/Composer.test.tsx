@@ -8,6 +8,7 @@ import {
 import { afterEach, expect, it, vi } from 'vitest'
 import { Composer } from './Composer'
 import { palette } from './graph'
+vi.mock('./Process', () => ({ Process: () => null }))
 const http = vi.hoisted(() => vi.fn())
 vi.mock('../../api/app/versionless-api', () => ({
   versionlessApi: { request: http },

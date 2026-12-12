@@ -1,0 +1,59 @@
+package com.example.platform.web.render;
+
+import com.example.platform.workflow.run.WorkflowRunService;
+import java.util.List;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/tenants/{tenant}/projects/{project}/creative-workflows")
+public class CreativeProcessController {
+    private final CreativeProcess process;
+    private final WorkflowRunService runs;
+    private final CreativeWorkflowCatalog catalog;
+    private final TimelineProjectAuthorizationService access;
+    public CreativeProcessController(CreativeProcess process, WorkflowRunService runs, CreativeWorkflowCatalog catalog,
+            TimelineProjectAuthorizationService access) {
+        this.process=process; this.runs=runs; this.catalog=catalog; this.access=access;
+    }
+
+    @GetMapping("/options")
+    public CreativeProcess.Options options(@PathVariable String tenant,@PathVariable String project){
+        return process.options(tenant,project);
+    }
+    @PostMapping("/impact")
+    public CreativeProcess.Impact impact(@PathVariable String tenant,@PathVariable String project,
+            @RequestBody CreativeProcess.Intent intent){
+        return process.impact(tenant,project,intent);
+    }
+    @PostMapping("/runs")
+    public WorkflowRunService.View start(@PathVariable String tenant,@PathVariable String project,
+            @RequestBody CreativeProcess.Intent intent){
+        return process.start(tenant,project,intent);
+    }
+    @GetMapping("/runs")
+    public List<String> runs(@PathVariable String tenant,@PathVariable String project){
+        access.requireRead(tenant,project);
+        return runs.recentCreative(tenant,project);
+    }
+    @GetMapping("/runs/{id}")
+    public CreativeProcess.Detail read(@PathVariable String tenant,@PathVariable String project,@PathVariable String id){
+        return process.detail(tenant,project,id);
+    }
+    public enum Action { PAUSE, RESUME, CANCEL, APPROVE, REJECT }
+    public record Control(Action action,String planDigest,String stepId,String releaseId) {}
+    @PostMapping("/runs/{id}/control")
+    public WorkflowRunService.View control(@PathVariable String tenant,@PathVariable String project,@PathVariable String id,
+            @RequestBody Control control) {
+        var h=catalog.status(tenant,project,id);
+        if(!h.run().workflowPlanDigest().equals(control.planDigest())) throw new IllegalArgumentException("Wrong run version");
+        return switch(control.action()){
+            case PAUSE,RESUME -> runs.pause(tenant,project,id,control.action()==Action.PAUSE);
+            case CANCEL -> runs.cancel(tenant,id);
+            case APPROVE,REJECT -> runs.release(tenant,id,control.stepId(),control.releaseId(),control.action()==Action.APPROVE);
+        };
+    }
+    @PostMapping("/runs/{id}/handoff")
+    public CreativeProcess.Transfer handoff(@PathVariable String tenant,@PathVariable String project,@PathVariable String id){
+        return process.handoff(tenant,project,id);
+    }
+}

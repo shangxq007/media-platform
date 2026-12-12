@@ -1,0 +1,612 @@
+import { useEffect, useState } from 'react'
+import { paths, request, type Scope, type Snapshot } from './graph'
+
+export type Pin = { assetId: string; version: number; contentDigest: string }
+export type Recipe = {
+  recipeId: string
+  version: number
+  contentDigest: string
+  name: string
+  archived: boolean
+  ownerProjectId: string
+}
+type Shot = {
+  board: { boardId: string; version: number }
+  occurrenceId: string
+  candidateId: string
+  candidateVersion: string
+}
+type Options = {
+  context: {
+    revisionId: string
+    contentHash: string
+    targets: { placement: { clipId: string }; start: string; end: string }[]
+    recipes: Recipe[]
+  }
+  marks: {
+    pin: Pin
+    mark: { label: string; decision: string; start: string; end: string }
+  }[]
+  shots: { label: string; shot: Shot; clipId: string; mark: Pin }[]
+}
+type Transfer = { proposalId: string; version: number }
+type Intent = {
+  key: string
+  definitionId: string
+  version: number
+  planDigest: string
+  revisionId: string
+  contentHash: string
+  title: string
+  clipId: string
+  mark: Pin
+  recipe?: Pick<Recipe, 'recipeId' | 'version' | 'contentDigest'>
+  shot?: Shot
+  origin?: string
+  repeat: string
+  maxCalls: number
+  maxCharge: number
+}
+type Impact = {
+  boundDigest: string
+  steps: Record<string, string>
+  decision: string
+  preview?: unknown
+}
+type Step = {
+  step_id: string
+  status: string
+  wait_kind?: string
+  deadline_at?: string
+  result_json?: string
+  approved?: boolean
+}
+type Detail = {
+  snapshot: Snapshot
+  intent: Intent
+  target: unknown
+  evidence: unknown
+  transfer?: Transfer
+  handoff: {
+    cancelRequested: boolean
+    pending: string[]
+    requestDigest: string
+    run: {
+      id: string
+      status: string
+      workflowPlanDigest: string
+      failureCode?: string
+      steps: Step[]
+    }
+  }
+}
+type Review = {
+  reviewDigest: string
+  effective: unknown
+  preview: unknown
+  approvingActor: string
+}
+function Inspect({ name, value }: { name: string; value: unknown }) {
+  return (
+    <details>
+      <summary>{name}</summary>
+      <pre>{JSON.stringify(value, null, 2)}</pre>
+    </details>
+  )
+}
+export function Process({
+  scope,
+  snapshot,
+}: {
+  scope: Scope
+  snapshot?: Snapshot
+}) {
+  const { flows, root } = paths(scope)
+  const endpoint = flows + '/runs'
+  const [ids, recent] = useState<string[]>([]),
+    [detail, show] = useState<Detail>()
+  const [status, say] = useState(
+      'Select a published workflow or reopen a run.',
+    ),
+    [busy, lock] = useState(false)
+  const [options, load] = useState<Options>(),
+    [mark, choose] = useState(''),
+    [clip, place] = useState(''),
+    [recipe, chooseRecipe] = useState(''),
+    [shot, pick] = useState('')
+  const [title, name] = useState(''),
+    [repeat, keep] = useState('ALL')
+  const [prepared, plan] = useState<{ intent: Intent; impact: Impact }>(),
+    [receipt, accepted] = useState('')
+  const [review, inspect] = useState<Review>(),
+    [outcome, result] = useState<unknown>()
+  const d = snapshot?.definition,
+    run = detail?.handoff.run,
+    h = detail?.handoff
+  const origin = run?.id
+  const active =
+    run && ['RUNNING', 'ACCEPTED'].includes(run.status) && !h?.cancelRequested
+  const paused = run?.steps.some(
+    (s) => s.step_id === '@pause' && s.status === 'WAITING',
+  )
+  const proposal = detail?.transfer
+  const url = root + '/creative-proposals/' + proposal?.proposalId
+  const version = url + '/versions/' + proposal?.version
+  const ready =
+    d?.status === 'PUBLISHED' &&
+    snapshot?.editableProfile &&
+    snapshot.planDigest
+  const choice = options?.shots[Number(shot)]
+  const selected = shot
+    ? choice?.mark
+    : options?.marks.find((x) => x.pin.assetId === mark)?.pin
+  const r = options?.context.recipes.find(
+    (x) => x.recipeId + '/' + x.version === recipe,
+  )
+  useEffect(() => {
+    let current = true
+    request<string[]>(endpoint)
+      .then((rows) => {
+        if (current) recent(rows)
+      })
+      .catch(() => {
+        if (current) say('Run history unavailable. Check workflow read access.')
+      })
+    return () => {
+      current = false
+    }
+  }, [endpoint])
+  async function act(task: () => Promise<string>) {
+    lock(true)
+    try {
+      say(await task())
+    } catch (e) {
+      const error = e as {
+        response?: { data?: { detail?: string; message?: string } }
+        message?: string
+      }
+      say(
+        error.response?.data?.detail ??
+          error.response?.data?.message ??
+          error.message ??
+          'Check rights and current pins. Reopen the receipt before retrying.',
+      )
+    } finally {
+      lock(false)
+    }
+  }
+  async function refresh(id: string) {
+    const value = await request<Detail>(endpoint + '/' + id)
+    if (id !== origin) {
+      plan(undefined)
+      keep('ALL')
+    }
+    show(value)
+    inspect(undefined)
+    result(undefined)
+    return 'Run ' + id + ' · ' + value.handoff.run.status
+  }
+  function control(action: string) {
+    if (!run) return
+    void act(async () => {
+      await request(endpoint + '/' + run.id + '/control', 'POST', {
+        action,
+        planDigest: run.workflowPlanDigest,
+        stepId: h?.pending[0],
+        releaseId: crypto.randomUUID(),
+      })
+      return refresh(run.id)
+    })
+  }
+  async function predict() {
+    if (!options || !selected || !d || !snapshot || (!shot && !r))
+      return 'Choose a mark, placement and recipe or an occurrence'
+    const { revisionId, contentHash } = options.context
+    const intent: Intent = {
+      key: crypto.randomUUID(),
+      definitionId: d.definitionId,
+      version: d.versionNumber,
+      planDigest: snapshot.planDigest,
+      revisionId,
+      contentHash,
+      mark: selected,
+      clipId: shot && choice ? choice.clipId : clip,
+      title,
+      recipe:
+        !shot && r
+          ? {
+              recipeId: r.recipeId,
+              version: r.version,
+              contentDigest: r.contentDigest,
+            }
+          : undefined,
+      shot: shot && choice ? choice.shot : undefined,
+      origin: repeat === 'ALL' ? undefined : origin,
+      repeat,
+      maxCalls: 0,
+      maxCharge: 0,
+    }
+    const impact = await request<Impact>(flows + '/impact', 'POST', intent)
+    plan({ intent, impact })
+    return 'Ready to start · ' + impact.decision
+  }
+  return (
+    <section>
+      <h2>Run & review</h2>
+      <p role="status">{status}</p>
+      <fieldset disabled={busy}>
+        <nav>
+          <button
+            onClick={() =>
+              void act(async () => {
+                recent(await request<string[]>(endpoint))
+                return 'Updated history'
+              })
+            }
+          >
+            Refresh history
+          </button>
+          <select
+            aria-label="Run history"
+            value={origin ?? ''}
+            onChange={(e) => {
+              const id = e.target.value
+              if (id) void act(() => refresh(id))
+            }}
+          >
+            <option value="">Reopen a run</option>
+            {ids.map((id) => (
+              <option key={id}>{id}</option>
+            ))}
+          </select>
+          {origin && (
+            <button onClick={() => void act(() => refresh(origin))}>
+              Refresh run
+            </button>
+          )}
+          {receipt && (
+            <button onClick={() => void act(() => refresh(receipt))}>
+              Read receipt {receipt}
+            </button>
+          )}
+        </nav>
+        {ready && (
+          <>
+            <button
+              onClick={() =>
+                void act(async () => {
+                  const v = await request<Options>(flows + '/options')
+                  load(v)
+                  plan(undefined)
+                  pick('')
+                  place('')
+                  choose('')
+                  chooseRecipe('')
+                  name(
+                    d.parameters.find((x) => x.parameterId === 'title')
+                      ?.defaultValueRef ?? '',
+                  )
+                  return !v.marks.length
+                    ? 'Create a source mark first'
+                    : !v.context.targets.length
+                      ? 'Place an original video first'
+                      : 'Bind project inputs'
+                })
+              }
+            >
+              Bind inputs
+            </button>
+            {options && (
+              <>
+                <div className="wf-grid" onChange={() => plan(undefined)}>
+                  <label>
+                    Proposal title
+                    <input
+                      value={title}
+                      onChange={(e) => name(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Shot option
+                    <select value={shot} onChange={(e) => pick(e.target.value)}>
+                      <option value="">Use a recipe</option>
+                      {options.shots.map((v, i) => (
+                        <option key={i} value={i}>
+                          {v.label} · {v.shot.occurrenceId} / {v.clipId}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {shot ? (
+                    <Inspect
+                      name="Occurrence and candidate pins"
+                      value={choice}
+                    />
+                  ) : (
+                    <>
+                      <label>
+                        Mark
+                        <select
+                          value={mark}
+                          onChange={(e) => choose(e.target.value)}
+                        >
+                          <option value="">Select evidence</option>
+                          {options.marks.map(({ pin, mark: m }) => (
+                            <option key={pin.assetId} value={pin.assetId}>
+                              {m.label} · {m.decision} v{pin.version} [{m.start}
+                              , {m.end})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Placement
+                        <select
+                          value={clip}
+                          onChange={(e) => place(e.target.value)}
+                        >
+                          <option value="">Select video</option>
+                          {options.context.targets.map((t) => (
+                            <option
+                              key={t.placement.clipId}
+                              value={t.placement.clipId}
+                            >
+                              {t.placement.clipId} [{t.start}, {t.end})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Animation recipe
+                        <select
+                          value={recipe}
+                          onChange={(e) => chooseRecipe(e.target.value)}
+                        >
+                          <option value="">Select version</option>
+                          {options.context.recipes
+                            .filter((x) => !x.archived)
+                            .map((x) => (
+                              <option
+                                key={x.recipeId + '/' + x.version}
+                                value={x.recipeId + '/' + x.version}
+                              >
+                                {x.name} v{x.version}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    </>
+                  )}
+                  <label>
+                    Rerun policy
+                    <select
+                      disabled={!origin}
+                      value={repeat}
+                      onChange={(e) => keep(e.target.value)}
+                    >
+                      <option value="ALL">Fresh run</option>
+                      <option value="KEEP_MARK">Reuse mark only</option>
+                      <option value="KEEP_TARGET">Reuse target only</option>
+                      <option value="KEEP_BOTH">Reuse unchanged reads</option>
+                    </select>
+                  </label>
+                </div>
+                <p>
+                  Local only · external calls and charges blocked · compute time
+                  unmetered · sound preserved
+                </p>
+                <button onClick={() => void act(predict)}>
+                  Preview impact
+                </button>
+                {prepared && (
+                  <>
+                    <Inspect name="Bound request and impact" value={prepared} />
+                    <p>
+                      {Object.entries(prepared.impact.steps)
+                        .map(([k, v]) => k + ' · ' + v)
+                        .join(' / ')}
+                    </p>
+                    <button
+                      onClick={() =>
+                        void act(async () => {
+                          const a = await request<{ id: string }>(
+                            endpoint,
+                            'POST',
+                            prepared.intent,
+                          )
+                          accepted(a.id)
+                          recent([a.id, ...ids.filter((x) => x !== a.id)])
+                          plan(undefined)
+                          return refresh(a.id)
+                        })
+                      }
+                    >
+                      Start workflow
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </>
+        )}
+        {detail && h && run && (
+          <>
+            <h3>
+              Read only · {detail.snapshot.definition.name} v
+              {h.run.workflowPlanDigest === detail.snapshot.planDigest
+                ? detail.snapshot.definition.versionNumber
+                : '?'}{' '}
+              · {run.status}
+            </h3>
+            <p>
+              {run.failureCode}{' '}
+              {h.cancelRequested
+                ? 'Cancellation requested'
+                : paused
+                  ? 'Paused at activity boundary'
+                  : h.pending.length
+                    ? 'Waiting for a person with approval rights'
+                    : 'No pending review'}
+            </p>
+            <Inspect
+              name="Pinned run graph and order"
+              value={detail.snapshot}
+            />
+            <Inspect
+              name="Original window, candidate and target"
+              value={{
+                evidence: detail.evidence,
+                target: detail.target,
+                intent: detail.intent,
+                requestDigest: h.requestDigest,
+              }}
+            />
+            {run.steps.map((s) => (
+              <div key={s.step_id}>
+                <strong>{s.step_id.split(':')[0]}</strong> · {s.status}{' '}
+                {s.wait_kind} {s.deadline_at}{' '}
+                {s.approved === true
+                  ? 'Approved'
+                  : s.approved === false
+                    ? 'Rejected'
+                    : ''}
+                {s.result_json && (
+                  <Inspect
+                    name={
+                      JSON.parse(s.result_json).reusedFrom
+                        ? 'Reused result'
+                        : 'Executed result'
+                    }
+                    value={JSON.parse(s.result_json)}
+                  />
+                )}
+              </div>
+            ))}
+            {active && (
+              <nav>
+                <button onClick={() => control(paused ? 'RESUME' : 'PAUSE')}>
+                  {paused ? 'Resume' : 'Pause'}
+                </button>
+                <button onClick={() => control('CANCEL')}>
+                  Request cancel
+                </button>
+                {h.pending.length > 0 && !paused && (
+                  <>
+                    <button onClick={() => control('APPROVE')}>
+                      Approve preparation
+                    </button>
+                    <button onClick={() => control('REJECT')}>Reject</button>
+                  </>
+                )}
+              </nav>
+            )}
+            {run.status === 'SUCCEEDED' &&
+              !proposal &&
+              run.steps.some(
+                (s) =>
+                  s.result_json &&
+                  JSON.parse(s.result_json).action === 'PREPARE_PROPOSAL',
+              ) && (
+                <button
+                  onClick={() =>
+                    void act(async () => {
+                      await request(
+                        endpoint + '/' + run.id + '/handoff',
+                        'POST',
+                      )
+                      return refresh(run.id)
+                    })
+                  }
+                >
+                  Save shared proposal
+                </button>
+              )}
+            {proposal && (
+              <>
+                <Inspect name="Proposal receipt" value={proposal} />
+                <nav>
+                  <button
+                    onClick={() =>
+                      void act(async () => {
+                        inspect(
+                          await request<Review>(version + '/preview', 'POST'),
+                        )
+                        return 'Personal preview saved. Check each operation before confirming.'
+                      })
+                    }
+                  >
+                    Preview as me
+                  </button>
+                  <button
+                    onClick={() =>
+                      void act(async () => {
+                        result(await request(url + '/outcome'))
+                        return 'Read recorded outcome'
+                      })
+                    }
+                  >
+                    Read outcome
+                  </button>
+                </nav>
+                {review && (
+                  <>
+                    <p>
+                      Reviewer {review.approvingActor} · {review.reviewDigest}
+                    </p>
+                    <pre>{JSON.stringify(review.effective, null, 2)}</pre>
+                    <Inspect name="Candidate preview" value={review.preview} />
+                    <button
+                      onClick={() =>
+                        void act(async () => {
+                          result(
+                            await request(
+                              version + '/confirm',
+                              'POST',
+                              undefined,
+                              { 'If-Match': '"' + review.reviewDigest + '"' },
+                            ),
+                          )
+                          return 'Confirmed'
+                        })
+                      }
+                    >
+                      Confirm timeline change
+                    </button>
+                  </>
+                )}
+                {outcome != null && (
+                  <Inspect name="Recorded outcome" value={outcome} />
+                )}
+              </>
+            )}
+          </>
+        )}
+        <p>
+          <a
+            href={
+              '/w/' +
+              encodeURIComponent(scope.workspace) +
+              '/projects/' +
+              encodeURIComponent(scope.project) +
+              '/storyboard'
+            }
+          >
+            Source browser & storyboard
+          </a>{' '}
+          ·{' '}
+          <a
+            href={
+              '/w/' +
+              encodeURIComponent(scope.workspace) +
+              '/projects/' +
+              encodeURIComponent(scope.project) +
+              '/edit'
+            }
+          >
+            Timeline & proposals
+          </a>
+        </p>
+      </fieldset>
+    </section>
+  )
+}
