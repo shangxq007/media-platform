@@ -32,7 +32,9 @@ const setup = async () => {
   click('Connect compatible ports')
   click('Disconnect review → gate')
   click('Check connections')
-  expect(screen.getByRole('status').textContent).toContain('Connect review')
+  expect(screen.getByRole('status', { name: 'Editor' }).textContent).toContain(
+    'Connect review',
+  )
   click('Undo local edit')
 }
 afterEach(() => {
@@ -98,7 +100,9 @@ it('retains the acknowledgement on refresh failure and the local losing edit on 
   })
   click('Save draft')
   await waitFor(() =>
-    expect(screen.getByRole('status').textContent).toContain('Stale token'),
+    expect(
+      screen.getByRole('status', { name: 'Editor' }).textContent,
+    ).toContain('Stale token'),
   )
   expect(screen.getByDisplayValue('Losing edit')).toBeTruthy()
   expect(http.mock.calls[3][0].data.optimisticVersion).toBe(4)

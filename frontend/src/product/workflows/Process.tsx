@@ -233,7 +233,9 @@ export function Process({
   return (
     <section>
       <h2>Run & review</h2>
-      <p role="status">{status}</p>
+      <p role="status" aria-label="Run">
+        {status}
+      </p>
       <fieldset disabled={busy}>
         <nav>
           <button

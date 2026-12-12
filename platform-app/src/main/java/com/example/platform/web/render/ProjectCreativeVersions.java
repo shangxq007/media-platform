@@ -19,7 +19,7 @@ import static com.example.platform.typedschema.jooq.generated.timeline.Tables.CR
 @Service
 @Transactional
 public class ProjectCreativeVersions {
-    public enum Kind { SURFACE_SCENE, SURFACE_MESH, SURFACE_MATERIAL, SOURCE_MARK, SOURCE_OBSERVATION, WORKFLOW_LAYOUT }
+    public enum Kind { SURFACE_SCENE, SURFACE_MESH, SURFACE_MATERIAL, SOURCE_MARK, SOURCE_OBSERVATION, WORKFLOW_LAYOUT, WORKFLOW_TEMPLATE, WORKFLOW_INSTANCE }
     @io.swagger.v3.oas.annotations.media.Schema(name="ProjectCreativeVersionPin",requiredProperties={"assetId","version","contentDigest"})
     public record Pin(UUID assetId, int version, String contentDigest) {
         public Pin {

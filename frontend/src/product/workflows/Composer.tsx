@@ -18,6 +18,7 @@ import {
   type Canvas,
 } from './graph'
 import './composer.css'
+import { Packages } from './Packages'
 import { Process } from './Process'
 
 export function ComposerPage() {
@@ -277,7 +278,9 @@ export function Composer(scope: Scope) {
           <strong>
             {d ? 'v' + d.versionNumber + ' · ' + d.status : 'New draft'}
           </strong>
-          <p role="status">{notice}</p>
+          <p role="status" aria-label="Editor">
+            {notice}
+          </p>
         </div>
       </header>
       <fieldset disabled={busy}>
@@ -792,6 +795,14 @@ export function Composer(scope: Scope) {
           </>
         )}
       </fieldset>
+      <Packages
+        scope={scope}
+        snapshot={dirty ? undefined : snapshot}
+        opened={(v) => {
+          list((rows) => [v, ...rows])
+          if (confirmDiscard()) void run((live) => open(v, live))
+        }}
+      />
       <Process scope={scope} snapshot={dirty ? undefined : snapshot} />
     </section>
   )

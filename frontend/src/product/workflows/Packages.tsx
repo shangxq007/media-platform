@@ -1,0 +1,356 @@
+import { useState } from 'react'
+import {
+  paths,
+  request,
+  type Definition,
+  type Scope,
+  type Snapshot,
+} from './graph'
+import type { Pin, Recipe } from './Process'
+type FilePin = {
+  pin: Pin
+  manifest: {
+    contract: {
+      dependencies: { identity: string; version: number; digest: string }[]
+    }
+    digest: string
+  }
+}
+type Inspection = {
+  manifest: FilePin['manifest']
+  recipeAvailable: boolean
+  missing: string[]
+}
+type Instance = {
+  instanceId: string
+  generation: number
+  file: FilePin
+  definitionId: string
+  font: { digest: string; family: string }
+}
+const ref = (f: FilePin) => f.pin.assetId + '/' + f.pin.version
+function download(f: FilePin) {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(f, null, 2)], { type: 'application/json' }),
+  )
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'workflow-' + f.pin.assetId + '-v' + f.pin.version + '.json'
+  a.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 3000)
+}
+async function binding(file: File) {
+  if (file.size > 3000000) throw Error('Choose a font under 3 MB')
+  const bytes = await file.arrayBuffer()
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+  const fontDigest = Array.from(hash, (x) =>
+    x.toString(16).padStart(2, '0'),
+  ).join('')
+  const preview = await new FontFace('PrivateTitle', bytes).load()
+  if (preview.status !== 'loaded') throw Error('Incompatible title font')
+  const fontBase64 = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = reject
+    reader.onload = () => resolve(String(reader.result).split(',')[1])
+    reader.readAsDataURL(file)
+  })
+  return { fontDigest, fontBase64 }
+}
+export function Packages({
+  scope,
+  snapshot,
+  opened,
+}: {
+  scope: Scope
+  snapshot?: Snapshot
+  opened: (d: Definition) => void
+}) {
+  const { root, flows } = paths(scope),
+    url = flows + '/packages'
+  const [files, setFiles] = useState<FilePin[]>([]),
+    [instances, setInstances] = useState<Instance[]>([])
+  const [recipes, setRecipes] = useState<Recipe[]>([]),
+    [selected, select] = useState(''),
+    [dest, to] = useState('')
+  const [source, from] = useState(''),
+    [manifest, set] = useState(''),
+    [font, supply] = useState<File>()
+  const [inspection, show] = useState<Inspection>(),
+    [instance, upgrade] = useState('')
+  const [status, say] = useState(''),
+    [busy, lock] = useState(false),
+    [local, budget] = useState(false),
+    [rights, accept] = useState(false)
+  const d = snapshot?.definition
+  const latest = files
+    .filter(
+      (f) => f.manifest.contract.dependencies[0].identity === d?.definitionId,
+    )
+    .sort((a, b) => b.pin.version - a.pin.version)[0]
+  const recipe = recipes.find((r) => r.recipeId + '/' + r.version === selected)
+  const current = instances.filter(
+    (x) =>
+      !instances.some(
+        (v) => v.instanceId === x.instanceId && v.generation > x.generation,
+      ),
+  )
+  const prior = current.find((v) => v.instanceId === instance)
+  async function act(f: () => Promise<string>) {
+    lock(true)
+    try {
+      say(await f())
+    } catch (e) {
+      say(
+        (e as Error).message +
+          ' · check the file, font, version, project rights and recipe grant.',
+      )
+    } finally {
+      lock(false)
+    }
+  }
+  async function list() {
+    const [all, installed, choices] = await Promise.all([
+      request<FilePin[]>(url),
+      request<Instance[]>(url + '/instances'),
+      request<Recipe[]>(root + '/creative-recipes'),
+    ])
+    setFiles(all)
+    setInstances(installed)
+    setRecipes(
+      choices.filter((r) => !r.archived && r.ownerProjectId === scope.project),
+    )
+    return 'Library refreshed'
+  }
+  const selection = () =>
+    '{"sourceProject":' + JSON.stringify(source) + ',"file":' + manifest + '}'
+  return (
+    <details>
+      <summary>Portable templates & instances</summary>
+      <fieldset disabled={busy}>
+        <p role="status" aria-label="Templates">
+          {status}
+        </p>
+        <button onClick={() => void act(list)}>Refresh library</button>
+        {snapshot?.editableProfile && d?.status === 'PUBLISHED' && (
+          <>
+            <h3>Reference this published version</h3>
+            <label>
+              Owned animated recipe
+              <select value={selected} onChange={(e) => select(e.target.value)}>
+                <option value="">Choose an animation</option>
+                {recipes.map((r) => (
+                  <option
+                    key={r.recipeId + '/' + r.version}
+                    value={r.recipeId + '/' + r.version}
+                  >
+                    {r.name} v{r.version}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p>
+              Private inspection, use and adaptation only. Exports include role
+              labels and defaults. Do not include private text.
+            </p>
+            <button
+              disabled={!recipe}
+              onClick={() =>
+                void act(async () => {
+                  if (!recipe) return 'Select recipe'
+                  const { recipeId, version, contentDigest } = recipe
+                  const file = await request<FilePin>(url, 'POST', {
+                    definitionId: d.definitionId,
+                    version: d.versionNumber,
+                    recipe: { recipeId, version, contentDigest },
+                    templateId: latest?.pin.assetId ?? crypto.randomUUID(),
+                    prior: latest?.pin.version ?? 0,
+                  })
+                  setFiles([...files, file])
+                  return 'Template v' + file.pin.version + ' saved'
+                })
+              }
+            >
+              Publish template
+            </button>
+            <label>
+              Receiving project ID
+              <input value={dest} onChange={(e) => to(e.target.value)} />
+            </label>
+            <button
+              disabled={!recipe || !dest}
+              onClick={() =>
+                void act(async () => {
+                  await request(
+                    root +
+                      '/creative-recipes/' +
+                      encodeURIComponent(recipe!.recipeId) +
+                      '/grants/' +
+                      encodeURIComponent(dest),
+                    'PUT',
+                  )
+                  return 'Recipe access granted for this project. Execution still requires local permission.'
+                })
+              }
+            >
+              Share recipe with project
+            </button>
+          </>
+        )}
+        {files.map((f) => (
+          <div key={ref(f)}>
+            <button onClick={() => download(f)}>
+              Download template v{f.pin.version}
+            </button>{' '}
+            {ref(f)} · {f.manifest.digest}
+          </div>
+        ))}
+        <h3>Inspect a private package</h3>
+        <label>
+          Source project ID
+          <input
+            value={source}
+            onChange={(e) => {
+              from(e.target.value)
+              show(undefined)
+            }}
+          />
+        </label>
+        <label>
+          Template file
+          <input
+            type="file"
+            accept=".json"
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              set('')
+              show(undefined)
+              upgrade('')
+              accept(false)
+              budget(false)
+              if (f)
+                void act(async () => {
+                  if (f.size > 80000) throw Error('Template file too large')
+                  const raw = await f.text()
+                  JSON.parse(raw)
+                  set(raw)
+                  return 'File loaded locally'
+                })
+            }}
+          />
+        </label>
+        <button
+          disabled={!manifest || !source}
+          onClick={() =>
+            void act(async () => {
+              const checked = await request<Inspection>(
+                url + '/inspect',
+                'POST',
+                selection(),
+              )
+              show(checked)
+              await list()
+              return 'Missing · ' + checked.missing.join(', ')
+            })
+          }
+        >
+          Inspect dependencies
+        </button>
+        {inspection && (
+          <>
+            <pre>{JSON.stringify(inspection.manifest, null, 2)}</pre>
+            <label>
+              Upgrade selection
+              <select
+                value={instance}
+                onChange={(e) => upgrade(e.target.value)}
+              >
+                <option value="">New independent instance</option>
+                {current.map((x) => (
+                  <option key={x.instanceId} value={x.instanceId}>
+                    {x.instanceId} · v{x.file.pin.version}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {prior && (
+              <p>
+                Only {prior.instanceId} · {prior.file.manifest.digest} →{' '}
+                {inspection.manifest.digest}. The old draft and receipts remain
+                available.
+              </p>
+            )}
+            <label>
+              Local replacement title font
+              <input
+                type="file"
+                accept=".ttf,.otf"
+                onChange={(e) => supply(e.target.files?.[0])}
+              />
+            </label>
+            <p>
+              Font checked locally and on the project server for Basic Latin
+              titles. Only its fingerprint and coverage are stored. No text
+              rendering.
+            </p>
+            <label>
+              <input
+                type="checkbox"
+                checked={rights}
+                onChange={(e) => accept(e.target.checked)}
+              />{' '}
+              I have font rights and accept private use
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={local}
+                onChange={(e) => budget(e.target.checked)}
+              />{' '}
+              Local only, no external calls or charges
+            </label>
+            <button
+              disabled={
+                !font || !rights || !local || !inspection.recipeAvailable
+              }
+              onClick={() =>
+                void act(async () => {
+                  if (!font) return 'Font required'
+                  const install = {
+                    instanceId: prior?.instanceId ?? crypto.randomUUID(),
+                    prior: prior?.generation ?? 0,
+                    ...(await binding(font)),
+                    localOnly: local,
+                    acceptPrivateUse: rights,
+                  }
+                  const saved = await request<{ draft: Definition }>(
+                    url + '/install',
+                    'POST',
+                    '{"selection":' +
+                      selection() +
+                      ',' +
+                      JSON.stringify(install).slice(1),
+                  )
+                  opened(saved.draft)
+                  show(undefined)
+                  upgrade('')
+                  await list()
+                  return 'Installed draft ' + saved.draft.definitionId
+                })
+              }
+            >
+              Install private draft
+            </button>
+          </>
+        )}
+        <h3>Instance history</h3>
+        {instances.map((x) => (
+          <p key={x.instanceId + '/' + x.generation}>
+            Instance {x.instanceId} · generation {x.generation} · template{' '}
+            {ref(x.file)} → definition {x.definitionId} · {x.font.family} /{' '}
+            {x.font.digest}
+          </p>
+        ))}
+      </fieldset>
+    </details>
+  )
+}

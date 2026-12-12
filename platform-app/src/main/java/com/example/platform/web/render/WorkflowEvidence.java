@@ -10,7 +10,9 @@ import org.springframework.stereotype.Service;
 public class WorkflowEvidence {
     private final WorkflowRunStore store;
     private final SourceInterest marks;
-    public WorkflowEvidence(WorkflowRunStore store, SourceInterest marks) {
+    private final WorkflowPackages packages;
+    public WorkflowEvidence(WorkflowRunStore store, SourceInterest marks, WorkflowPackages packages) {
+        this.packages = packages;
         this.store = store;
         this.marks = marks;
     }
@@ -21,6 +23,7 @@ public class WorkflowEvidence {
         store.proposalSource(tenant,project,proposal).ifPresent(run -> {
             var pin = RunJson.read(input(run,"mark").required("pin").toString(),ProjectCreativeVersions.Pin.class);
             marks.current(tenant,project,pin);
+            packages.check(tenant,project,RunJson.read(input(run,"intent").toString(),CreativeProcess.Intent.class));
             var body = input(run,"target").required("body");
             var actual = RunJson.read(RunJson.write(draft),JsonNode.class);
             for (String key : java.util.List.of("recipe","storyboard","baseContentHash","baseRevisionId"))

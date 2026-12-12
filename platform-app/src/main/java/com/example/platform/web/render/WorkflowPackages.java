@@ -1,0 +1,186 @@
+package com.example.platform.web.render;
+
+import static com.example.platform.web.render.ProjectCreativeVersions.Kind.*;
+import static com.example.platform.workflow.authorization.AuthorizationActions.*;
+import static com.example.platform.workflow.run.RunJson.*;
+
+import com.example.platform.workflow.definition.api.dto.UserWorkflowDefinitionDto;
+import com.example.platform.workflow.definition.app.UserWorkflowDefinitionService;
+import com.example.platform.workflow.definition.domain.*;
+import com.example.platform.operation.application.CreativeRecipeDefinition;
+import com.example.platform.web.render.ProjectCreativeVersions.Pin;
+import java.awt.Font;
+import java.io.ByteArrayInputStream;
+import java.util.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Authenticated, private reference packages. File content never supplies code or project permissions. */
+@Service
+@Transactional
+public class WorkflowPackages {
+    private final ProjectCreativeVersions versions;
+    private final CreativeWorkflowCatalog catalog;
+    private final UserWorkflowDefinitionService definitions;
+    private final CreativeRecipeLibrary recipes;
+    private final TimelineProjectAuthorizationService access;
+
+    public WorkflowPackages(ProjectCreativeVersions versions,CreativeWorkflowCatalog catalog,
+            UserWorkflowDefinitionService definitions,CreativeRecipeLibrary recipes,TimelineProjectAuthorizationService access){
+        this.versions=versions; this.catalog=catalog; this.definitions=definitions; this.recipes=recipes; this.access=access;
+    }
+
+    public record Publish(String definitionId,int version,CreativeProcess.Recipe recipe,UUID templateId,int prior) {}
+    public record Descriptor(String type,String identity,int version,String digest,String resolution,List<String> requires) {}
+    public record Contract(String format,UUID templateId,int version,String compatibility,List<Descriptor> dependencies,
+            List<UserWorkflowDefinitionDto.ParameterDto> roles,List<String> outputs,List<String> actions,
+            List<String> rights,String cost,String egress,String disclosure,String lineage) {}
+    public record Manifest(Contract contract,String digest) {}
+    public record PackageFile(Pin pin,Manifest manifest) {}
+    public record Selection(String sourceProject,PackageFile file) {}
+    public record Inspection(Manifest manifest,boolean recipeAvailable,List<String> missing) {}
+    public record Install(Selection selection,UUID instanceId,int prior,String fontBase64,String fontDigest,
+                          boolean acceptPrivateUse,boolean localOnly) {}
+    public record FontBinding(String digest,String family,String coverage) {}
+    public record Instance(UUID instanceId,int generation,String sourceProject,PackageFile file,String definitionId,
+                           FontBinding font,CreativeProcess.Recipe recipe) {}
+    public record Installed(Pin pin,Instance instance,UserWorkflowDefinitionDto draft) {}
+
+    private CreativeRecipeLibrary.Version recipe(String t,String p,CreativeProcess.Recipe r) {
+        if (r==null) throw new IllegalArgumentException("Choose one animation recipe");
+        var rows=recipes.list(t,p).stream().filter(v -> !v.archived() && v.recipeId().equals(r.recipeId())
+                && v.version()==r.version() && v.contentDigest().equals(r.contentDigest())).toList();
+        if(rows.size()!=1) throw new IllegalArgumentException("Recipe missing, revoked or ambiguous");
+        var version=rows.getFirst();
+        var slots=version.definition().slots();
+        if(slots.size()!=1 || slots.getFirst().edits().stream().noneMatch(e->e.primitive()==CreativeRecipeDefinition.Primitive.CHANNELS))
+            throw new IllegalArgumentException("A single animated picture slot is required");
+        return version;
+    }
+
+    private Manifest build(String t,String p,Publish input) {
+        var d=catalog.read(t,p,input.definitionId(),input.version());
+        if (!"PUBLISHED".equals(d.definition().status()) || !d.editableProfile())
+            throw new IllegalArgumentException("Choose a published creative workflow");
+        var r=recipe(t,p,input.recipe());
+        if (!r.ownerProjectId().equals(p)) throw new IllegalArgumentException("No redistribution of shared recipes");
+        var graph=new Descriptor("workflow.node.v2",input.definitionId(),input.version(),d.planDigest(),
+                "authorized-copy",List.of("animation","title-font","mark","target"));
+        var animation=new Descriptor("animation",r.recipeId(),r.version(),"sha256:"+r.contentDigest(),"authorized-reference",List.of("target"));
+        var font=new Descriptor("title-font","sfnt-basic-latin",1,"sha256:"+digest("sfnt-basic-latin.v1"),
+                "user-supplied-replaceable",List.of());
+        var roles=d.definition().parameters();
+        for(var role:roles){
+            for(String label:List.of(role.name(),Objects.toString(role.defaultValueRef(),"Default")))
+                if(!label.matches("[\\p{L}\\p{N} _-]{1,80}"))throw new IllegalArgumentException("Use portable plain role labels");
+        }
+        var c=new Contract("private-creative-package.v1",input.templateId(),input.prior()+1,"definition-2 / plan-1 / creative.v1",
+                List.of(graph,animation,font),roles,List.of("proposal-or-evidence","independent-sound:preserve"),
+                d.definition().nodes().stream().map(n->n.nodeType()).sorted().toList(),
+                List.of("inspect","private-use","private-copy-adapt","no-commercial-use","no-redistribution"),
+                "0 external calls / 0 paid units / compute unmetered","none",
+                "Original mark and one picture placement required in receiving project. Seconds are rational. Sound optional.",
+                "template revision "+input.prior());
+        return new Manifest(c,"sha256:"+digest(write(c)));
+    }
+
+    public PackageFile publish(String t,String p,Publish input) {
+        catalog.authorize(t,p,input.definitionId(),WORKFLOW_DEFINITION_PUBLISH);
+        if(input.templateId()==null||input.prior()<0)throw new IllegalArgumentException("Template identity required");
+        var manifest=build(t,p,input);
+        if(input.prior()>0){
+            var prior=versions.versions(t,p,WORKFLOW_TEMPLATE,input.templateId()).stream().filter(e->e.pin().version()==input.prior())
+                    .findFirst().orElseThrow();
+            var old=versions.read(t,p,WORKFLOW_TEMPLATE,prior.pin(),Manifest.class).contract().dependencies().getFirst();
+            if (!old.identity().equals(input.definitionId()) || old.version()>=input.version())
+                throw new IllegalArgumentException("Publish a newer version in the same workflow lineage");
+        }
+        var pin=versions.save(t,p,WORKFLOW_TEMPLATE,input.templateId(),input.prior(),"Private workflow template",manifest);
+        return new PackageFile(pin,manifest);
+    }
+
+    public List<PackageFile> exports(String t,String p) {
+        catalog.authorize(t,p,null,WORKFLOW_DEFINITION_READ);
+        return versions.allVersions(t,p,WORKFLOW_TEMPLATE).stream().map(e ->
+                new PackageFile(e.pin(),versions.read(t,p,WORKFLOW_TEMPLATE,e.pin(),Manifest.class))).toList();
+    }
+
+    private static CreativeProcess.Recipe recipe(Manifest manifest) {
+        var d=manifest.contract().dependencies().get(1);
+        return new CreativeProcess.Recipe(d.identity(),d.version(),d.digest().substring(7));
+    }
+
+    public Inspection inspect(String t,String p,Selection selection) {
+        access.requireRead(t,p);
+        var source=selection.sourceProject();
+        if(p.equals(source)) throw new IllegalArgumentException("Choose a different source project");
+        var file=selection.file();
+        var trusted=versions.read(t,source,WORKFLOW_TEMPLATE,file.pin(),Manifest.class);
+        if(!trusted.equals(file.manifest()))throw new IllegalArgumentException("Package differs from authorized manifest");
+        var d=trusted.contract().dependencies().getFirst();
+        var r=recipe(trusted);
+        var rebuilt=build(t,source,new Publish(d.identity(),d.version(),r,file.pin().assetId(),file.pin().version()-1));
+        if(!trusted.equals(rebuilt))throw new IllegalArgumentException("Dependency closure changed");
+        boolean available=recipes.list(t,p).stream().anyMatch(v->v.recipeId().equals(r.recipeId()) && v.version()==r.version()
+                && v.contentDigest().equals(r.contentDigest()) && !v.archived());
+        return new Inspection(trusted,available,available?List.of("Local title font","Project mark and placement","Local budget"):
+                List.of("Recipe grant from source owner","Local title font","Project mark and placement","Local budget"));
+    }
+
+    static FontBinding font(String encoded,String digest) {
+        if(encoded==null || encoded.length()>4000000)throw new IllegalArgumentException("Choose a licensed TrueType font under 3 MB");
+        try {
+            byte[] data=Base64.getDecoder().decode(encoded);
+            var hash=HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(data));
+            if(!hash.equals(digest))throw new IllegalArgumentException("Font digest mismatch");
+            var font=Font.createFont(Font.TRUETYPE_FONT,new ByteArrayInputStream(data));
+            for(int c=32;c<=126;c++)if(!font.canDisplay(c))throw new IllegalArgumentException("Missing Basic Latin glyphs");
+            return new FontBinding(hash,font.getFamily(Locale.ROOT),"Basic Latin 32–126");
+        }catch(java.io.IOException|java.awt.FontFormatException|java.security.NoSuchAlgorithmException invalid){
+            throw new IllegalArgumentException("Incompatible title font");
+        }
+    }
+
+    public Installed install(String t,String p,Install command) {
+        var actor=catalog.authorize(t,p,null,WORKFLOW_DEFINITION_EDIT);
+        access.requireWrite(t,p);
+        var selection=command.selection();
+        var inspected=inspect(t,p,selection);
+        if(!command.localOnly() || !command.acceptPrivateUse() || !inspected.recipeAvailable() || command.instanceId()==null)
+            throw new IllegalArgumentException("Private copy consent, local-only budget and recipe grant required");
+        var font=font(command.fontBase64(),command.fontDigest());
+        if(command.prior()>0){
+            var old=instances(t,p).stream().filter(v->v.instanceId().equals(command.instanceId())
+                    && v.generation()==command.prior()).findFirst().orElseThrow();
+            if(!old.sourceProject().equals(selection.sourceProject()) || !old.file().pin().assetId().equals(selection.file().pin().assetId())
+                    || old.file().pin().version()>=selection.file().pin().version())
+                throw new IllegalArgumentException("Upgrade one instance to a newer version of this template");
+        }
+        var ref=inspected.manifest().contract().dependencies().getFirst();
+        var d=catalog.definition(t,selection.sourceProject(),ref.identity(),ref.version());
+        var copy=definitions.create(t,p,d.name()+" · "+selection.file().pin().version(),"Private template instance",
+                d.nodes(),d.edges(),d.parameters(),UserWorkflowTriggerBinding.manual(),2,actor.actorId());
+        var instance=new Instance(command.instanceId(),command.prior()+1,selection.sourceProject(),selection.file(),
+                copy.definitionId().value(),font,recipe(inspected.manifest()));
+        var pin=versions.save(t,p,WORKFLOW_INSTANCE,command.instanceId(),command.prior(),"Private workflow instance",instance);
+        return new Installed(pin,instance,UserWorkflowDefinitionDto.from(copy));
+    }
+
+    public List<Instance> instances(String t,String p){
+        catalog.authorize(t,p,null,WORKFLOW_DEFINITION_READ);
+        return versions.allVersions(t,p,WORKFLOW_INSTANCE).stream()
+                .map(e->versions.read(t,p,WORKFLOW_INSTANCE,e.pin(),Instance.class)).toList();
+    }
+
+    public Optional<Instance> check(String t,String p,CreativeProcess.Intent intent) {
+        var bound=instances(t,p).stream().filter(x->x.definitionId().equals(intent.definitionId())).findFirst();
+        bound.ifPresent(x->{
+            if (!x.recipe().equals(intent.recipe()) || !intent.title().matches("[ -~]{1,100}"))
+                throw new IllegalArgumentException("Use the bound recipe and a title supported by the replacement font");
+            recipe(t,p,x.recipe());
+            if (!inspect(t,p,new Selection(x.sourceProject(),x.file())).recipeAvailable())
+                throw new IllegalArgumentException("Package rights unavailable");
+        });
+        return bound;
+    }
+}

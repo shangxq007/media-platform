@@ -14,6 +14,7 @@ import static com.example.platform.web.render.WorkflowEvidence.input;
 @Service
 @Transactional
 public class CreativeProcess {
+    private final WorkflowPackages packages;
     private final WorkflowRunService runs;
     private final WorkflowRunStore store;
     private final CreativeWorkflowCatalog catalog;
@@ -23,10 +24,10 @@ public class CreativeProcess {
     private final StoryboardUses uses;
     private final TimelineProjectAuthorizationService access;
 
-    public CreativeProcess(WorkflowRunService runs, WorkflowRunStore store, CreativeWorkflowCatalog catalog,
+    public CreativeProcess(WorkflowPackages packages, WorkflowRunService runs, WorkflowRunStore store, CreativeWorkflowCatalog catalog,
             SourceInterest marks, CreativeProposalService proposals, StoryboardLibrary boards,
             StoryboardUses uses, TimelineProjectAuthorizationService access) {
-        this.runs=runs; this.store=store; this.catalog=catalog; this.marks=marks; this.proposals=proposals;
+        this.packages=packages; this.runs=runs; this.store=store; this.catalog=catalog; this.marks=marks; this.proposals=proposals;
         this.boards=boards; this.uses=uses; this.access=access;
     }
 
@@ -116,7 +117,13 @@ public class CreativeProcess {
         body.remove("title");
         var data=new TreeMap<String,Object>();
         data.put("mark",Map.of("decision",m.decision(),"pin",i.mark(),"mark",m));
-        data.put("target",Map.of("body",body,"sound","PRESERVE_INDEPENDENT","clipId",i.clipId()));
+        var target=new TreeMap<String,Object>(Map.of("body",body,"sound","PRESERVE_INDEPENDENT","clipId",i.clipId()));
+        packages.check(t,p,i).ifPresent(instance -> {
+            target.put("font",instance.font());
+            target.put("template",instance.file().pin());
+            target.put("instance",instance.instanceId());
+        });
+        data.put("target",target);
         data.put("title",i.title());
         var inputs=RunJson.inputs(write(data));
         var reuse=new TreeMap<String,Object>();
@@ -183,6 +190,7 @@ public class CreativeProcess {
                 .filter(x->x.action().equals("PREPARE_PROPOSAL") && x.intact()).findFirst()
                 .orElseThrow(()->new IllegalArgumentException("No approved proposal"));
         var i=detail.intent();
+        packages.check(t,p,i);
         var expected=target(t,p,i,marks.current(t,p,i.mark()));
         var draft=read(result.value().required("draft").toString(),CreativeProposalDraft.class);
         if(!expected.equals(draft))throw new IllegalArgumentException("Changed proposal binding");
