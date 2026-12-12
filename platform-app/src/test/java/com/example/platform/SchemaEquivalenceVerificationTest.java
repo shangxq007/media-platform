@@ -399,6 +399,66 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
         assertEquals("1", info.all()[0].getVersion().getVersion());
     }
 
+    @Test
+    @Order(11)
+    void generationLeaseAndCancellationAfterRoleConvergence() throws Exception {
+        String tenant = "generation-test", project = "generation-project";
+        String digest = "a".repeat(64), profile = "b".repeat(64), domain = "c".repeat(64);
+        try (var connection = createDataSource().getConnection();
+             var roles = DatabaseMigration.class.getResourceAsStream("/db/roles/runtime.sql");
+             var statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            try {
+                statement.execute(new String(Objects.requireNonNull(roles).readAllBytes(),
+                        java.nio.charset.StandardCharsets.UTF_8));
+                var db = new org.springframework.jdbc.core.JdbcTemplate(
+                        new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true));
+                assertTrue(db.queryForObject("""
+                        select has_table_privilege('mp_api','workflow.shot_generation_attempt','INSERT')
+                           and has_table_privilege('mp_api','workflow.shot_generation_budget','UPDATE')
+                           and has_column_privilege('mp_api','workflow.shot_generation_domain_lease','acquired_at','UPDATE')
+                           and not has_table_privilege('mp_worker','workflow.shot_generation_attempt','UPDATE')
+                        """, Boolean.class));
+                db.update("insert into identity.tenant(id,name,created_at) values (?, 'Fixture',now())",tenant);
+                db.update("insert into identity.workspace(id,tenant_id,name,created_at,updated_at) values ('generation-workspace',?,'Fixture',now(),now())",tenant);
+                db.update("insert into identity.project(id,tenant_id,workspace_id,name,created_at) values (?,?,'generation-workspace','Fixture',now())",project,tenant);
+                var registry = new com.example.platform.web.artifact.ShotGenerationExecutionRegistry(db);
+                var ids = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+                for (UUID id : ids) {
+                    db.update("""
+                            insert into workflow.workflow_run
+                              (id,tenant_id,workspace_id,project_id,request_key,request_digest,actor_json,definition_id,
+                               definition_version,workflow_plan_digest,plan_json,inputs_json,bindings_json,status)
+                            values (?,?,'generation-workspace',?,?,?,'{}','fixture',1,?,'{}','{}','{}','ACCEPTED')
+                            """,id.toString(),tenant,project,id.toString(),digest,digest);
+                    registry.admit(new com.example.platform.web.artifact.ShotGenerationExecutionRegistry.Admission(
+                            tenant,project,id,id.toString(),digest,profile,domain,"d".repeat(64),3,256,
+                            com.example.platform.web.artifact.ShotGeneration.Modality.IMAGE),"fixture/v1");
+                    registry.reserveDispatch(tenant,project,id,digest,profile,domain);
+                }
+                UUID early=ids.get(0), running=ids.get(1), other=ids.get(2);
+                assertTrue(registry.requestCancellation(tenant,project,early));
+                assertEquals("CANCELLED",registry.status(tenant,project,early,"fixture/v1").state());
+                assertFalse(registry.reserveProviderContact(tenant,project,early,digest,profile,domain).submitAllowed());
+                var contact=registry.reserveProviderContact(tenant,project,running,digest,profile,domain);
+                assertTrue(contact.submitAllowed());
+                assertFalse(registry.reserveProviderContact(tenant,project,running,digest,profile,domain).submitAllowed());
+                assertEquals("RESOURCE_BUSY",registry.reserveProviderContact(tenant,project,other,digest,profile,domain).state());
+                registry.accepted(tenant,project,running,profile,domain,contact.providerJobId());
+                registry.requestCancellation(tenant,project,running);
+                assertEquals("CANCEL_REQUESTED",registry.outcome(tenant,project,running,profile,domain,
+                        contact.providerJobId(),"OUTCOME_UNKNOWN").state());
+                assertEquals("CANCELLED",registry.outcome(tenant,project,running,profile,domain,
+                        contact.providerJobId(),"SUCCEEDED").state());
+                assertFalse(registry.reservePublication(tenant,project,running,profile,domain,digest,1));
+                assertTrue(registry.reserveProviderContact(tenant,project,other,digest,profile,domain).submitAllowed());
+                assertTrue(registry.forWorker(tenant,"other-project",running).isEmpty());
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
     private static int count(Statement statement, String table) throws SQLException {
         try (ResultSet result = statement.executeQuery("SELECT count(*) FROM " + table)) {
             result.next();

@@ -188,7 +188,8 @@ public class ShotGenerationExecutionRegistry {
                     update workflow.shot_generation_attempt set state='OUTCOME_UNKNOWN',updated_at=now()
                      where tenant_id=? and project_id=? and result_id=? and state in ('CONTACTING','ACCEPTED')
                     """, tenant, project, resultId);
-        } else if (next.equals("CANCELLED") && row.state().equals("CANCEL_REQUESTED")) {
+        } else if (row.state().equals("CANCEL_REQUESTED")) {
+            // Any confirmed terminal provider outcome settles a cancellation. Never publish its bytes.
             jdbc.update("""
                     update workflow.shot_generation_attempt set state='CANCELLED',updated_at=now()
                      where tenant_id=? and project_id=? and result_id=? and state='CANCEL_REQUESTED'
@@ -200,7 +201,7 @@ public class ShotGenerationExecutionRegistry {
                     update workflow.shot_generation_attempt set state=?,updated_at=now()
                      where tenant_id=? and project_id=? and result_id=? and state in ('ACCEPTED','OUTCOME_UNKNOWN')
                     """, next, tenant, project, resultId);
-            if (next.equals("SUCCEEDED") || next.equals("FAILED")) releaseDomain(row);
+            releaseDomain(row);
         }
         return workerStatus(requiredRow(tenant, project, resultId));
     }
@@ -210,13 +211,17 @@ public class ShotGenerationExecutionRegistry {
     public boolean requestCancellation(String tenant, String project, UUID resultId) {
         var row = find(tenant, project, resultId, true)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Generation result not found"));
-        if (row.state().equals("PUBLISHING") || row.state().equals("PUBLISHED")) return false;
-        if (!row.state().equals("CANCELLED") && !row.state().equals("FAILED"))
-            jdbc.update("""
-                    update workflow.shot_generation_attempt set state='CANCEL_REQUESTED',
-                        cancellation_requested=true,updated_at=now()
-                     where tenant_id=? and project_id=? and result_id=?
-                    """, tenant, project, resultId);
+        if (java.util.Set.of("PUBLISHING","PUBLISHED","FAILED","CANCELLED").contains(row.state()))
+            return false;
+        // No Worker acknowledgement can arrive if the workflow is stopped before provider contact.
+        // A completed provider result awaiting publication is also safe to cancel immediately.
+        String state = !row.providerContactMayHaveStarted() || row.state().equals("SUCCEEDED")
+                ? "CANCELLED" : "CANCEL_REQUESTED";
+        jdbc.update("""
+                update workflow.shot_generation_attempt set state=?,
+                    cancellation_requested=true,updated_at=now()
+                 where tenant_id=? and project_id=? and result_id=?
+                """, state, tenant, project, resultId);
         return true;
     }
 
