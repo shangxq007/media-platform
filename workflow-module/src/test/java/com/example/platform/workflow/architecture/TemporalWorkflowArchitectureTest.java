@@ -198,6 +198,7 @@ class TemporalWorkflowArchitectureTest {
                 "completeTask", "failPlacement", "failTask");
         contract(MEDIA, "CapabilityExecutionWorkflow", "run");
         contract(MEDIA, "CapabilityExecutionActivities", "locateCapability", "executeCapability", "failCapability");
+        MediaReferenceBoundary.check(ROOT);
         parse(source("media-execution-plan", "execution/binding/BoundGraphReference.java"))
                 .reject("AR-T10", "(?i)Json|byte\\s*\\[|Document|Payload");
     }
