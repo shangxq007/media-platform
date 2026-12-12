@@ -41,7 +41,7 @@ class DualDistributionPluginConformanceTest {
                     allInOneHost.loadAndStart().contributions().getFirst();
 
             assertThat(modularContribution.pluginId()).isEqualTo("media.transcode.ffmpeg");
-            assertThat(modularContribution.pluginVersion()).isEqualTo("1.0.0");
+            assertThat(modularContribution.pluginVersion()).isEqualTo(System.getProperty("distribution.plugin.version"));
             assertThat(embeddedContribution.pluginId()).isEqualTo(modularContribution.pluginId());
             assertThat(embeddedContribution.pluginVersion()).isEqualTo(modularContribution.pluginVersion());
             assertThat(embeddedContribution.pluginDescriptor())
@@ -57,7 +57,7 @@ class DualDistributionPluginConformanceTest {
             assertThat(embeddedContribution.providerBindingPin())
                     .isEqualTo(modularContribution.providerBindingPin());
 
-            Path executable = binary("ffmpeg");
+            Path executable = Path.of(System.getProperty("media.platform.ffmpeg.binary-dir"), "ffmpeg");
             byte[] source = generateInput(executable, temp.resolve("source.mp4"));
             ExternalProviderClosedLoopHarness.Outcome modularOutcome =
                     ExternalProviderClosedLoopHarness.success(
@@ -119,10 +119,10 @@ class DualDistributionPluginConformanceTest {
         assertThat(modular.exitCode()).as(modular.output()).isZero();
         assertThat(embedded.exitCode()).as(embedded.output()).isZero();
         assertThat(modular.output()).contains(
-                "PROVIDER_PLUGIN=media.transcode.ffmpeg@1.0.0",
+                "PROVIDER_PLUGIN=media.transcode.ffmpeg@" + System.getProperty("distribution.plugin.version"),
                 "PROVIDER=ffmpeg", "IMPLEMENTATION=ffmpeg.cpu.native-pull.v1");
         assertThat(embedded.output()).contains(
-                "PROVIDER_PLUGIN=media.transcode.ffmpeg@1.0.0",
+                "PROVIDER_PLUGIN=media.transcode.ffmpeg@" + System.getProperty("distribution.plugin.version"),
                 "PROVIDER=ffmpeg", "IMPLEMENTATION=ffmpeg.cpu.native-pull.v1");
     }
 

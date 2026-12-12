@@ -144,8 +144,15 @@ tasks.test {
     useJUnitPlatform()
     dependsOn(providerJar, stageModularDistribution, allInOneJar)
     systemProperty("distribution.modular.plugin",
-        layout.buildDirectory.file("distributions/modular/plugins/ffmpeg-provider-plugin-1.2.0.jar")
+        layout.buildDirectory.file("distributions/modular/plugins/${providerJar.get().asFile.name}")
             .get().asFile.absolutePath)
+    val runtime = providerProject.tasks.named("stageFfmpegLinuxRuntime")
+    dependsOn(runtime)
+    inputs.files(runtime)
+    systemProperty("media.platform.ffmpeg.binary-dir",
+        providerProject.layout.buildDirectory.dir("ffmpeg-runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl")
+            .get().asFile.absolutePath)
+    systemProperty("distribution.plugin.version", providerProject.version.toString())
     systemProperty("distribution.allinone.jar",
         layout.buildDirectory.file("libs/media-platform-all-in-one.jar").get().asFile.absolutePath)
 }
