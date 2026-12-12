@@ -53,7 +53,7 @@ public class ShotGeneration {
     @io.swagger.v3.oas.annotations.media.Schema(name="ShotGenerationEffective", requiredProperties={"project","modality","cameraManifestDigest","prompt","negative","width","height","frames","control","inputRights","authorizationExpiresAt"})
     public record Effective(String project, Modality modality, String cameraManifestDigest, String prompt, String negative,
                             String referenceDigest, int width, int height, int frames, Framing control, String inputRights,
-                            String executionProfileDigest,Instant authorizationExpiresAt) {}
+                            String executionProfileDigest,String authorizationExpiresAt) {}
     @io.swagger.v3.oas.annotations.media.Schema(name="ShotGenerationPreview", requiredProperties={"effective","requestDigest","eligible","reason","cameraControl","destination","requestedFrames","capabilityVersion","maxOutputBytes","estimatedExternalCostCents","maximumAttempts"})
     public record Preview(Effective effective, String requestDigest, boolean eligible, String reason,
                           String cameraControl, String destination, int requestedFrames, Long seed,
@@ -178,7 +178,7 @@ public class ShotGeneration {
         String profileDigest=profile==null?null:profile.digest();
         var effective=new Effective(project,request.modality(),camera.manifestDigest(),request.prompt(),request.negative(),
                 request.reference()==null?null:request.reference().contentDigest(),request.width(),request.height(),request.frames(),
-                request.control(),request.inputRights(),profileDigest,grant==null?null:grant.expiresAt());
+                request.control(),request.inputRights(),profileDigest,grant==null?null:grant.expiresAt().toString());
         String digest=requestDigest(tenant,project,request,effective,profileDigest);
         boolean legal=request.control()==Framing.APPROXIMATE_FRAMING;
         boolean authorized=profile!=null && grant.requestDigests()!=null && grant.requestDigests().contains(digest)
