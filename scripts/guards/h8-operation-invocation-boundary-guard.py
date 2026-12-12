@@ -176,11 +176,11 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowDispatch.java": "2c0b524b0862ce4ec4143439ed4b32c36bef68a65f34ac1c7a668ea45be2899d",
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunController.java": "ed992218f3fedcf8465b690df136dc1dd0b31991e13e0d3b0c82af043d0bb031",
     "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunService.java": "e20c9f871dcaf01b669029eee33496c34a5b0c6f783c945ccf3cd1fbcc2413e9",
-    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunStore.java": "dcc0783e87362842c0cd3fa9bb7bdf6f552ff4f632b1237ea32ddee46ac5975b",
+    "workflow-module/src/main/java/com/example/platform/workflow/run/WorkflowRunStore.java": "c006e7455e94ccff98cf59adc745f304b8a55db95170196f4b8e9281921a8296",
     "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkActivities.java": "db8b80337946f6be8a34c8acc8cc2d28c13e820ba14ffbb1b22f151047903025",
     "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflow.java": "b13e5687442edfe779607b0c9546214da8632b351d14c6647d9c1f25132e2f96",
     # N93 adds a grant-checked local queue and one attempt for generated pictures.
-    "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflowImpl.java": "5ce8c32a5b3292920861bb603aebf7ce1afffcfb000f0fced9ac70b8eac49b5d",
+    "workflow-module/src/main/java/com/example/platform/workflow/temporal/PlanWalkWorkflowImpl.java": "95b5606eec7b255c7f7ec40e8dd818321a86eb6de8880a7ffe1d9ed4edb7ea1e",
 }
 
 LAW_ORDER = (

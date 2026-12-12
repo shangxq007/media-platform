@@ -250,9 +250,10 @@ if __name__=="__main__":
     parser.add_argument("--grant",type=Path,required=True)
     parser.add_argument("--live-grant",type=Path)
     parser.add_argument("--grant-sha256")
+    parser.add_argument("--request-file",type=Path)
     args=parser.parse_args()
     try:
-        request=json.loads(sys.stdin.buffer.read(4096))
+        request=(_read_private_json(args.request_file,4096) if args.request_file else json.loads(sys.stdin.buffer.read(4096)))
         print(json.dumps(query(args.grant,request,args.live_grant,args.grant_sha256),separators=(",",":"),allow_nan=False))
     except Exception as failure:
         print(json.dumps({"availability":"ANALYSIS_FAILED","error":type(failure).__name__}))

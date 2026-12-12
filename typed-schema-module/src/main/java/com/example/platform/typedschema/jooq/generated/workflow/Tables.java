@@ -5,6 +5,9 @@ package com.example.platform.typedschema.jooq.generated.workflow;
 
 
 import com.example.platform.typedschema.jooq.generated.workflow.tables.Schedules;
+import com.example.platform.typedschema.jooq.generated.workflow.tables.ShotGenerationAttempt;
+import com.example.platform.typedschema.jooq.generated.workflow.tables.ShotGenerationBudget;
+import com.example.platform.typedschema.jooq.generated.workflow.tables.ShotGenerationDomainLease;
 import com.example.platform.typedschema.jooq.generated.workflow.tables.UserWorkflowDefinition;
 import com.example.platform.typedschema.jooq.generated.workflow.tables.UserWorkflowDefinitionEdge;
 import com.example.platform.typedschema.jooq.generated.workflow.tables.UserWorkflowDefinitionNode;
@@ -25,6 +28,21 @@ public class Tables {
      * The table <code>workflow.schedules</code>.
      */
     public static final Schedules SCHEDULES = Schedules.SCHEDULES;
+
+    /**
+     * The table <code>workflow.shot_generation_attempt</code>.
+     */
+    public static final ShotGenerationAttempt SHOT_GENERATION_ATTEMPT = ShotGenerationAttempt.SHOT_GENERATION_ATTEMPT;
+
+    /**
+     * The table <code>workflow.shot_generation_budget</code>.
+     */
+    public static final ShotGenerationBudget SHOT_GENERATION_BUDGET = ShotGenerationBudget.SHOT_GENERATION_BUDGET;
+
+    /**
+     * The table <code>workflow.shot_generation_domain_lease</code>.
+     */
+    public static final ShotGenerationDomainLease SHOT_GENERATION_DOMAIN_LEASE = ShotGenerationDomainLease.SHOT_GENERATION_DOMAIN_LEASE;
 
     /**
      * The table <code>workflow.user_workflow_definition</code>.

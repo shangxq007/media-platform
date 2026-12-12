@@ -5,6 +5,7 @@ package com.example.platform.typedschema.jooq.generated.workflow;
 
 
 import com.example.platform.typedschema.jooq.generated.workflow.tables.Schedules;
+import com.example.platform.typedschema.jooq.generated.workflow.tables.ShotGenerationAttempt;
 import com.example.platform.typedschema.jooq.generated.workflow.tables.WorkflowExecution;
 
 import org.jooq.Index;
@@ -25,5 +26,7 @@ public class Indexes {
 
     public static final Index IX_SCHEDULES_SCHEDULE_CODE = Internal.createIndex(DSL.name("ix_schedules_schedule_code"), Schedules.SCHEDULES, new OrderField[] { Schedules.SCHEDULES.SCHEDULE_CODE }, false);
     public static final Index IX_WORKFLOW_EXECUTION_TENANT_STATUS = Internal.createIndex(DSL.name("ix_workflow_execution_tenant_status"), WorkflowExecution.WORKFLOW_EXECUTION, new OrderField[] { WorkflowExecution.WORKFLOW_EXECUTION.TENANT_ID, WorkflowExecution.WORKFLOW_EXECUTION.STATUS, WorkflowExecution.WORKFLOW_EXECUTION.CREATED_AT.desc() }, false);
+    public static final Index SHOT_GENERATION_ATTEMPT_RECOVERY = Internal.createIndex(DSL.name("shot_generation_attempt_recovery"), ShotGenerationAttempt.SHOT_GENERATION_ATTEMPT, new OrderField[] { ShotGenerationAttempt.SHOT_GENERATION_ATTEMPT.TENANT_ID, ShotGenerationAttempt.SHOT_GENERATION_ATTEMPT.PROJECT_ID, ShotGenerationAttempt.SHOT_GENERATION_ATTEMPT.STATE, ShotGenerationAttempt.SHOT_GENERATION_ATTEMPT.UPDATED_AT }, false);
+    public static final Index SHOT_GENERATION_ATTEMPT_RUN = Internal.createIndex(DSL.name("shot_generation_attempt_run"), ShotGenerationAttempt.SHOT_GENERATION_ATTEMPT, new OrderField[] { ShotGenerationAttempt.SHOT_GENERATION_ATTEMPT.TENANT_ID, ShotGenerationAttempt.SHOT_GENERATION_ATTEMPT.RUN_ID }, false);
     public static final Index UX_WORKFLOW_EXECUTION_IDEMPOTENCY = Internal.createIndex(DSL.name("ux_workflow_execution_idempotency"), WorkflowExecution.WORKFLOW_EXECUTION, new OrderField[] { WorkflowExecution.WORKFLOW_EXECUTION.TENANT_ID, WorkflowExecution.WORKFLOW_EXECUTION.IDEMPOTENCY_KEY }, true);
 }

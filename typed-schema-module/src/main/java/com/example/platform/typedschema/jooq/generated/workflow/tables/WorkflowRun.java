@@ -8,6 +8,7 @@ import com.example.platform.typedschema.contract.InstantConverter;
 import com.example.platform.typedschema.jooq.generated.identity.tables.Project.ProjectPath;
 import com.example.platform.typedschema.jooq.generated.workflow.Keys;
 import com.example.platform.typedschema.jooq.generated.workflow.Workflow;
+import com.example.platform.typedschema.jooq.generated.workflow.tables.ShotGenerationAttempt.ShotGenerationAttemptPath;
 import com.example.platform.typedschema.jooq.generated.workflow.tables.WorkflowOperationReceipt.WorkflowOperationReceiptPath;
 import com.example.platform.typedschema.jooq.generated.workflow.tables.WorkflowRunStep.WorkflowRunStepPath;
 import com.example.platform.typedschema.jooq.generated.workflow.tables.records.WorkflowRunRecord;
@@ -249,6 +250,19 @@ public class WorkflowRun extends TableImpl<WorkflowRunRecord> {
             _project = new ProjectPath(this, Keys.WORKFLOW_RUN__WORKFLOW_RUN_PROJECT_ID_FKEY, null);
 
         return _project;
+    }
+
+    private transient ShotGenerationAttemptPath _shotGenerationAttempt;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>workflow.shot_generation_attempt</code> table
+     */
+    public ShotGenerationAttemptPath shotGenerationAttempt() {
+        if (_shotGenerationAttempt == null)
+            _shotGenerationAttempt = new ShotGenerationAttemptPath(this, null, Keys.SHOT_GENERATION_ATTEMPT__SHOT_GENERATION_ATTEMPT_RUN_ID_FKEY.getInverseKey());
+
+        return _shotGenerationAttempt;
     }
 
     private transient WorkflowOperationReceiptPath _workflowOperationReceipt;

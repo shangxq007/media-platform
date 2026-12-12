@@ -24,6 +24,8 @@ import com.example.platform.typedschema.jooq.generated.timeline.tables.CreativeR
 import com.example.platform.typedschema.jooq.generated.timeline.tables.Storyboard.StoryboardPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineRevision.TimelineRevisionPath;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.TimelineSnapshot.TimelineSnapshotPath;
+import com.example.platform.typedschema.jooq.generated.workflow.tables.ShotGenerationAttempt.ShotGenerationAttemptPath;
+import com.example.platform.typedschema.jooq.generated.workflow.tables.ShotGenerationBudget.ShotGenerationBudgetPath;
 import com.example.platform.typedschema.jooq.generated.workflow.tables.WorkflowRun.WorkflowRunPath;
 
 import java.time.LocalDateTime;
@@ -402,6 +404,32 @@ public class Project extends TableImpl<ProjectRecord> {
             _storyboard = new StoryboardPath(this, null, com.example.platform.typedschema.jooq.generated.timeline.Keys.STORYBOARD__STORYBOARD_TENANT_ID_PROJECT_ID_FKEY.getInverseKey());
 
         return _storyboard;
+    }
+
+    private transient ShotGenerationAttemptPath _shotGenerationAttempt;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>workflow.shot_generation_attempt</code> table
+     */
+    public ShotGenerationAttemptPath shotGenerationAttempt() {
+        if (_shotGenerationAttempt == null)
+            _shotGenerationAttempt = new ShotGenerationAttemptPath(this, null, com.example.platform.typedschema.jooq.generated.workflow.Keys.SHOT_GENERATION_ATTEMPT__SHOT_GENERATION_ATTEMPT_TENANT_ID_PROJECT_ID_FKEY.getInverseKey());
+
+        return _shotGenerationAttempt;
+    }
+
+    private transient ShotGenerationBudgetPath _shotGenerationBudget;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>workflow.shot_generation_budget</code> table
+     */
+    public ShotGenerationBudgetPath shotGenerationBudget() {
+        if (_shotGenerationBudget == null)
+            _shotGenerationBudget = new ShotGenerationBudgetPath(this, null, com.example.platform.typedschema.jooq.generated.workflow.Keys.SHOT_GENERATION_BUDGET__SHOT_GENERATION_BUDGET_TENANT_ID_PROJECT_ID_FKEY.getInverseKey());
+
+        return _shotGenerationBudget;
     }
 
     private transient WorkflowRunPath _workflowRun;

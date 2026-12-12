@@ -405,8 +405,8 @@ podman rm -f "$FLYWAY_RUN_CONTAINER" >/dev/null 2>&1 || true
 
 HISTORY_COUNT="$(podman exec "$PG_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -At -c "select count(*) from flyway_schema_history")"
 HISTORY_SUCCESS="$(podman exec "$PG_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -At -c "select count(*) from flyway_schema_history where success")"
-if [[ "$HISTORY_COUNT" != "9" || "$HISTORY_SUCCESS" != "9" ]]; then
-    echo "FAIL: Flyway history must contain the nine successful versioned migrations" >&2
+if [[ "$HISTORY_COUNT" != "10" || "$HISTORY_SUCCESS" != "10" ]]; then
+    echo "FAIL: Flyway history must contain the ten successful versioned migrations" >&2
     exit 1
 fi
 

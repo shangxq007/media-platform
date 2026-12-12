@@ -320,7 +320,10 @@ public final class PlanWalkWorkflowImpl implements PlanWalkWorkflow {
             case PRODUCE_SHOT_PICTURE -> {
                 boolean generation = inputs.containsKey("localGeneration");
                 String taskQueue = "shot-picture-production-v1";
-                if (generation) {
+                boolean domainBound = generation && Workflow.getVersion("shot-generation-domain-v1",
+                        Workflow.DEFAULT_VERSION, 1) != Workflow.DEFAULT_VERSION;
+                if (generation) taskQueue = "shot-local-generation-v1";
+                if (domainBound) {
                     var reviewedShot = com.example.platform.workflow.run.RunJson.read(
                             inputs.get("shot"), com.fasterxml.jackson.databind.JsonNode.class);
                     String domain = reviewedShot.path("generation").path("dispatchDomainDigest").asText("");
@@ -333,9 +336,9 @@ public final class PlanWalkWorkflowImpl implements PlanWalkWorkflow {
                         .setTaskQueue(taskQueue)
                         .setScheduleToCloseTimeout(Duration.ofMinutes(generation ? 45 : 15))
                         .setStartToCloseTimeout(Duration.ofMinutes(generation ? 35 : 3))
-                        .setRetryOptions(RetryOptions.newBuilder().setMaximumAttempts(generation ? 2 : 3)
+                        .setRetryOptions(RetryOptions.newBuilder().setMaximumAttempts(domainBound ? 2 : generation ? 1 : 3)
                                 .setInitialInterval(Duration.ofSeconds(1)).build());
-                if (generation) activityOptions.setHeartbeatTimeout(Duration.ofSeconds(45));
+                if (domainBound) activityOptions.setHeartbeatTimeout(Duration.ofSeconds(45));
                 var producer = Workflow.newUntypedActivityStub(activityOptions.build());
                 actions.add(Async.procedure(() -> {
                     state.failureStep = frame.stepId;

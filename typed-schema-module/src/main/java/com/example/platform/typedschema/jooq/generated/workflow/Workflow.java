@@ -6,6 +6,9 @@ package com.example.platform.typedschema.jooq.generated.workflow;
 
 import com.example.platform.typedschema.jooq.generated.DefaultCatalog;
 import com.example.platform.typedschema.jooq.generated.workflow.tables.Schedules;
+import com.example.platform.typedschema.jooq.generated.workflow.tables.ShotGenerationAttempt;
+import com.example.platform.typedschema.jooq.generated.workflow.tables.ShotGenerationBudget;
+import com.example.platform.typedschema.jooq.generated.workflow.tables.ShotGenerationDomainLease;
 import com.example.platform.typedschema.jooq.generated.workflow.tables.UserWorkflowDefinition;
 import com.example.platform.typedschema.jooq.generated.workflow.tables.UserWorkflowDefinitionEdge;
 import com.example.platform.typedschema.jooq.generated.workflow.tables.UserWorkflowDefinitionNode;
@@ -41,6 +44,21 @@ public class Workflow extends SchemaImpl {
      * The table <code>workflow.schedules</code>.
      */
     public final Schedules SCHEDULES = Schedules.SCHEDULES;
+
+    /**
+     * The table <code>workflow.shot_generation_attempt</code>.
+     */
+    public final ShotGenerationAttempt SHOT_GENERATION_ATTEMPT = ShotGenerationAttempt.SHOT_GENERATION_ATTEMPT;
+
+    /**
+     * The table <code>workflow.shot_generation_budget</code>.
+     */
+    public final ShotGenerationBudget SHOT_GENERATION_BUDGET = ShotGenerationBudget.SHOT_GENERATION_BUDGET;
+
+    /**
+     * The table <code>workflow.shot_generation_domain_lease</code>.
+     */
+    public final ShotGenerationDomainLease SHOT_GENERATION_DOMAIN_LEASE = ShotGenerationDomainLease.SHOT_GENERATION_DOMAIN_LEASE;
 
     /**
      * The table <code>workflow.user_workflow_definition</code>.
@@ -99,6 +117,9 @@ public class Workflow extends SchemaImpl {
     public final List<Table<?>> getTables() {
         return Arrays.asList(
             Schedules.SCHEDULES,
+            ShotGenerationAttempt.SHOT_GENERATION_ATTEMPT,
+            ShotGenerationBudget.SHOT_GENERATION_BUDGET,
+            ShotGenerationDomainLease.SHOT_GENERATION_DOMAIN_LEASE,
             UserWorkflowDefinition.USER_WORKFLOW_DEFINITION,
             UserWorkflowDefinitionEdge.USER_WORKFLOW_DEFINITION_EDGE,
             UserWorkflowDefinitionNode.USER_WORKFLOW_DEFINITION_NODE,

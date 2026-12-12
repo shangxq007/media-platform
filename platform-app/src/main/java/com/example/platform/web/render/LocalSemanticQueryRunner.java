@@ -14,8 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
+import com.example.platform.sandbox.BubblewrapSandboxCapabilityDetector;
+import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -92,7 +92,7 @@ public class LocalSemanticQueryRunner {
                 ||!Files.isDirectory(scratch,LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(scratch))
             return SemanticSourceSearch.DynamicResult.unavailable();
 
-        Path temporary=null;Process process=null;String phase="BIND";
+        Path temporary=null;String phase="BIND";
         try {
             var binding=bind(grantValue,originalGrant);
             makePrivateCache(binding.cache());
@@ -104,79 +104,24 @@ public class LocalSemanticQueryRunner {
             Files.writeString(workerGrant,RunJson.write(binding.workerGrant()),StandardCharsets.UTF_8,
                     java.nio.file.StandardOpenOption.WRITE);
 
+            Path input=Files.createFile(temporary.resolve("request.json"),PosixFilePermissions.asFileAttribute(PRIVATE_FILE));
+            Files.writeString(input,RunJson.write(Map.of("tenant",tenant,"project",project,"query",query.strip(),"cachedOnly",cachedOnly)));
             phase="CHILD_COMMAND";
-            var command=command(grant,workerGrant,binding);
-            var builder=new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD);
-            var environment=builder.environment();
-            environment.clear();
-            environment.put("PATH","/usr/bin:/bin");
-            environment.put("LANG","C.UTF-8");
-            environment.put("HOME","/tmp");
-            environment.put("PYTHONNOUSERSITE","1");
-            environment.put("PYTHONDONTWRITEBYTECODE","1");
-            environment.put("HF_HUB_OFFLINE","1");
-            environment.put("TRANSFORMERS_OFFLINE","1");
-            environment.put("CUDA_VISIBLE_DEVICES","");
-            phase="PROCESS_START";
-            process=builder.start();
-            var running=process;
-            var output=CompletableFuture.supplyAsync(()->{
-                try (var stream=running.getInputStream(); var captured=new java.io.ByteArrayOutputStream()) {
-                    byte[] buffer=new byte[8192]; int count; boolean overflow=false;
-                    while ((count=stream.read(buffer))!=-1) {
-                        int remaining=2_000_001-captured.size();
-                        if (remaining>0) captured.write(buffer,0,Math.min(count,remaining));
-                        if (count>remaining) overflow=true;
-                    }
-                    if (overflow) captured.write(0);
-                    return captured.toByteArray();
-                } catch(IOException failure) { throw new java.util.concurrent.CompletionException(failure); }
-            });
-            byte[] request=RunJson.write(Map.of("tenant",tenant,"project",project,"query",query.strip(),"cachedOnly",cachedOnly))
-                    .getBytes(StandardCharsets.UTF_8);
-            try(var stdin=process.getOutputStream()) { stdin.write(request); }
-            phase="QUERY_WAIT";
-            long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(120);
-            while(!process.waitFor(200,TimeUnit.MILLISECONDS)) {
-                if(!sameBytes(grant,originalGrant)) {
-                    process.destroy();
-                    if(!process.waitFor(2,TimeUnit.SECONDS)) {
-                        process.destroyForcibly();
-                        process.waitFor(2,TimeUnit.SECONDS);
-                    }
-                    return unauthorized();
-                }
-                if(System.nanoTime()>=deadline) {
-                    process.destroyForcibly();
-                    process.waitFor(2,TimeUnit.SECONDS);
-                    return SemanticSourceSearch.DynamicResult.failed("QUERY_TIMEOUT");
-                }
-            }
-            phase="OUTPUT_READ";
-            byte[] outputBytes=output.get(5,TimeUnit.SECONDS);
-            if(!sameBytes(grant,originalGrant))return unauthorized();
-            if(outputBytes.length>2_000_000)return SemanticSourceSearch.DynamicResult.failed("QUERY_FAILED");
+            var launcher=BubblewrapSandboxCapabilityDetector.detect(sandbox).launcher();
+            if (launcher.isEmpty()) return SemanticSourceSearch.DynamicResult.failed("SANDBOX_UNAVAILABLE");
+            var result=launcher.get().launchPreparedCommand(command(grant,workerGrant,binding),temporary,
+                    Duration.ofSeconds(120),2_000_000,()->!sameBytes(grant,originalGrant)||!grantCurrent(grantValue));
+            if (!sameBytes(grant,originalGrant) || !grantCurrent(grantValue)) return unauthorized();
+            if (result.failure().isPresent() || result.stdout().truncated() || result.exitCode().orElse(-1)!=0)
+                return SemanticSourceSearch.DynamicResult.failed("QUERY_FAILED");
             phase="RESULT_PARSE";
-            var result=RunJson.read(new String(outputBytes,StandardCharsets.UTF_8).trim(),SemanticSourceSearch.DynamicResult.class);
-            if(process.exitValue()!=0&&"ANALYSIS_FAILED".equals(result.availability())) {
-                String code=result.error()!=null&&result.error().matches("[A-Za-z][A-Za-z0-9_]{0,63}")
-                        ?result.error():"UNKNOWN";
-                LOGGER.warn("Local semantic query worker failed with {}",code);
-            }
-            return process.exitValue()!=0&&!"ANALYSIS_FAILED".equals(result.availability())
-                    ?SemanticSourceSearch.DynamicResult.failed("QUERY_FAILED"):result;
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            if(process!=null)process.destroyForcibly();
-            return SemanticSourceSearch.DynamicResult.failed("QUERY_INTERRUPTED");
-        } catch (IOException|java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException|RuntimeException invalid) {
+            return RunJson.read(result.stdout().utf8().trim(),SemanticSourceSearch.DynamicResult.class);
+        } catch (IOException|RuntimeException invalid) {
             LOGGER.warn("Local semantic query could not complete during {} ({})",phase,invalid.getClass().getSimpleName());
-            if(process!=null)process.destroyForcibly();
             return SemanticSourceSearch.DynamicResult.failed("QUERY_UNAVAILABLE");
         } finally {
-            if(process!=null&&process.isAlive())process.destroyForcibly();
             if(temporary!=null) {
-                try { Files.deleteIfExists(temporary.resolve("grant.json")); Files.deleteIfExists(temporary); }
+                try { Files.deleteIfExists(temporary.resolve("request.json")); Files.deleteIfExists(temporary.resolve("grant.json")); Files.deleteIfExists(temporary); }
                 catch(IOException ignored) { /* The private scratch is retained for operator inspection. */ }
             }
         }
@@ -195,6 +140,7 @@ public class LocalSemanticQueryRunner {
             throw new IOException("Pinned local embedding implementation is unavailable");
         args.addAll(List.of("--dir","/worker","--ro-bind",script.toString(),"/worker/query_semantic_index.py",
                 "--ro-bind",encoder.toString(),"/worker/local_clip_encoder.py",
+                "--ro-bind",workerGrant.resolveSibling("request.json").toString(),"/worker/request.json",
                 "--ro-bind",workerGrant.toString(),GRANT_TARGET,"--ro-bind",liveGrant.toString(),LIVE_GRANT_TARGET,
                 "--bind",binding.cache().toString(),CACHE_TARGET,"--dir","/data","--dir",INDEX_DIRECTORY,
                 "--ro-bind",binding.index().toString(),INDEX_DIRECTORY+"/"+binding.index().getFileName(),
@@ -210,6 +156,7 @@ public class LocalSemanticQueryRunner {
         args.add("--");
         args.add("/opt/query-python/bin/python");
         args.add("/worker/query_semantic_index.py");
+        args.add("--request-file");args.add("/worker/request.json");
         args.add("--grant");args.add(GRANT_TARGET);
         args.add("--live-grant");args.add(LIVE_GRANT_TARGET);
         args.add("--grant-sha256");args.add(hex(sha256(binding.originalGrant())));
