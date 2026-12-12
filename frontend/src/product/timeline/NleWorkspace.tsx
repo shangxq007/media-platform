@@ -231,6 +231,10 @@ type EditorNavigateEvent = Event & {
 
 function EditingBranchWorkspace() {
   const project = useProjectContext()
+  if (project.status === 'LOADING') return <p role="status">Verifying project access…</p>
+  if (project.status !== 'RESOLVED' || !project.tenantId) {
+    return <p role="alert">Editor unavailable for this project.</p>
+  }
   return <ProjectEditingBranches key={JSON.stringify([project.tenantId, project.projectId])} />
 }
 

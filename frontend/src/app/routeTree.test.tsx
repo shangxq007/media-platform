@@ -9,6 +9,7 @@ import { surfaceRegistry } from '../foundation/surfaceRegistry'
 import { PublicationSourceProvider } from '../product/publication/PublicationWorkspace'
 import { fixtureAccount, fixtureList, fixturePost, source } from '../product/publication/testing'
 import { implementedRouteInventory, legacyRouteInventory, routeTree } from './routeTree'
+import { assetGateway } from '../api/app/asset.gateway'
 import * as timelineReads from '../api/app/timeline-query.gateway'
 import { contentHash, projectId, revisionId, timelineId } from '../product/timeline/types'
 import { renderReadSource } from '../api/render-jobs'
@@ -92,26 +93,89 @@ describe('runtime route registration and deep-link restoration', () => {
     expect(screen.getByText('project-2')).toBeTruthy()
   })
 
-  it('reaches the post-H7 edit route and loads explicit canonical HEAD authority', async () => {
-    vi.spyOn(platformClient.workspace, 'getHome').mockResolvedValue({
-      workspace: { id: 'workspace-1', name: 'Editorial' }, tenantId: 'tenant-1',
-      recentProjects: [{ id: 'project-1', name: 'Launch film' }],
-    })
-    const readBranch = vi.spyOn(timelineReads, 'readEditingBranch').mockResolvedValue({ ok: true, value: { head: {
-      projectId: projectId('project-1'), timelineId: timelineId('project-1'),
-      revisionId: revisionId('revision-R0'), contentHash: contentHash('A'.repeat(43) + '='),
-    }, history: [] } })
-    vi.spyOn(timelineReads, 'listEditingBranches').mockResolvedValue(['main'])
+  function openEditor() {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const history = createMemoryHistory({ initialEntries: ['/w/workspace-1/projects/project-1/edit'] })
     const router = createRouter({ routeTree, history, context: { queryClient } })
+    vi.spyOn(timelineReads, 'listEditingBranches').mockResolvedValue(['main'])
+    vi.spyOn(assetGateway, 'listSourcePins').mockResolvedValue({ ok: true, value: [] })
     render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>)
-    // Wait for the lazy editor chunk before asserting its canonical HEAD reads.
-    expect(await screen.findByRole('heading', { name: 'Timeline editor' }, { timeout: 4000 })).toBeTruthy()
+    return router
+  }
+
+  function branchHead(project: string, revision: string) {
+    return { ok: true, value: { head: {
+      projectId: projectId(project), timelineId: timelineId(project),
+      revisionId: revisionId(revision), contentHash: contentHash('A'.repeat(43) + '='),
+    }, history: [] } } as const
+  }
+
+  it('reaches the post-H7 edit route and loads explicit canonical HEAD authority', async () => {
+    // The scoped request starts inside the actual lazy route, after the session has mounted.
+    // Synchronize on it under the ordinary test deadline, then retain the default DOM deadline.
+    let release!: (scope: { tenantId: string; name: string }) => void
+    const scope = new Promise<{ tenantId: string; name: string }>(resolve => { release = resolve })
+    let requested!: () => void
+    const mounted = new Promise<void>(resolve => { requested = resolve })
+    const context = vi.spyOn(platformClient.project, 'getContext').mockImplementation(() => {
+      requested()
+      return scope
+    })
+    const readBranch = vi.spyOn(timelineReads, 'readEditingBranch').mockResolvedValue(branchHead('project-1', 'revision-R0'))
+    openEditor()
+    await mounted
+    expect(context).toHaveBeenCalledWith('workspace-1', 'project-1', expect.any(AbortSignal))
+    expect(readBranch).not.toHaveBeenCalled()
+    await act(async () => release({ tenantId: 'tenant-1', name: 'Launch film' }))
+    expect(await screen.findByRole('heading', { name: 'Timeline editor' })).toBeTruthy()
     expect(await screen.findByText('revision-R0')).toBeTruthy()
     expect(readBranch).toHaveBeenCalledWith('project-1', 'main')
+    expect(readBranch).toHaveBeenCalledTimes(1)
     expect(await screen.findByRole('heading', { name: 'Source media' })).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Upload source' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('ignores previous editor HEAD replies after A → B → A, reload and session retirement', async () => {
+    vi.spyOn(platformClient.project, 'getContext').mockResolvedValue({ tenantId: 'tenant-1', name: 'Film' })
+    const pending: Array<(revision: string) => void> = []
+    const read = vi.spyOn(timelineReads, 'readEditingBranch').mockImplementation(project =>
+      new Promise(resolve => { pending.push(revision => resolve(branchHead(project, revision))) }))
+    const router = openEditor()
+    await act(async () => { await vi.dynamicImportSettled() })
+    await waitFor(() => expect(read).toHaveBeenCalledWith('project-1', 'main'))
+    for (const id of ['project-2', 'project-1']) {
+      await act(async () => {
+        await router.navigate({ to: '/w/$workspaceId/projects/$projectId/edit',
+          params: { workspaceId: 'workspace-1', projectId: id } })
+      })
+      await waitFor(() => expect(read).toHaveBeenLastCalledWith(id, 'main'))
+    }
+    expect(pending).toHaveLength(3)
+    await act(async () => { pending[2]('current'); pending[0]('stale-a'); pending[1]('stale-b') })
+    expect(await screen.findByText('current')).toBeTruthy()
+    expect(screen.queryByText(/stale-[ab]/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload HEAD' }))
+    await waitFor(() => expect(pending).toHaveLength(4))
+    act(() => { for (const retire of oidcRetirement.listeners) retire() })
+    await act(async () => pending[3]('stale-reload'))
+    expect(screen.queryByText('current')).toBeNull()
+    expect(screen.queryByText('stale-reload')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Reload HEAD' })).toBeNull()
+  })
+
+  it('withholds editor reads when project verification fails and recovers on fresh entry', async () => {
+    vi.spyOn(platformClient.project, 'getContext').mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ tenantId: 'tenant-1', name: 'Film' })
+    const read = vi.spyOn(timelineReads, 'readEditingBranch').mockResolvedValue(branchHead('project-1', 'recovered'))
+    openEditor()
+    await act(async () => { await vi.dynamicImportSettled() })
+    expect(await screen.findByText('Editor unavailable for this project.')).toBeTruthy()
+    expect(read).not.toHaveBeenCalled()
+    cleanup()
+    vi.mocked(timelineReads.listEditingBranches).mockRestore()
+    vi.mocked(assetGateway.listSourcePins).mockRestore()
+    openEditor()
+    expect(await screen.findByText('recovered')).toBeTruthy()
   })
 
   it('renders the Workspace to Projects entry without synthesizing a Project selection', async () => {

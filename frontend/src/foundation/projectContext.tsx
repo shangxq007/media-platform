@@ -43,12 +43,14 @@ export function ProjectContextProvider({ workspaceId, projectId, resolveProject 
     staleTime: 0,
     gcTime: 0,
   })
+  // An inactive binding can still have cached data while its queries are being removed.
+  const verified = !retired && binding.workspaceId === workspaceId && !scoped.error ? scoped.data : undefined
   const candidate = home.data?.recentProjects.find(project => project.id === projectId)
   const status: ProjectContextStatus = resolveProject
-    ? scoped.data ? 'RESOLVED' : scoped.isLoading ? 'LOADING' : scoped.error ? 'ERROR' : 'BLOCKED'
+    ? verified ? 'RESOLVED' : scoped.isLoading ? 'LOADING' : scoped.error ? 'ERROR' : 'BLOCKED'
     : home.isLoading ? 'LOADING' : home.error ? 'ERROR' : 'BLOCKED'
   const reason = resolveProject
-    ? scoped.data ? 'Workspace and Project scope verified by authenticated server reads.'
+    ? verified ? 'Workspace and Project scope verified by authenticated server reads.'
       : 'Authenticated Workspace and Project scope unavailable.'
     : home.error ? 'Workspace context could not be loaded without disclosing resource existence.'
       : 'Project context is visible as route metadata, but the server cannot yet verify the Workspace-to-Project relationship (FB-GAP-001). Shell-level inferred commands remain disabled; focused gateways must validate every read and operation on the server.'
@@ -56,10 +58,10 @@ export function ProjectContextProvider({ workspaceId, projectId, resolveProject 
   return (
     <ProjectContext.Provider value={{
       workspaceId,
-      tenantId: resolveProject ? scoped.data?.tenantId ?? null : home.data?.tenantId ?? null,
+      tenantId: resolveProject ? verified?.tenantId ?? null : home.data?.tenantId ?? null,
       projectId,
-      project: { kind: 'PROJECT', id: projectId, label: resolveProject ? scoped.data?.name : candidate?.name },
-      projectName: resolveProject ? scoped.data?.name : candidate?.name,
+      project: { kind: 'PROJECT', id: projectId, label: resolveProject ? verified?.name : candidate?.name },
+      projectName: resolveProject ? verified?.name : candidate?.name,
       status,
       reason,
     }}>
