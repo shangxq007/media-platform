@@ -43,6 +43,8 @@ public class WorkflowPackages {
     public record Install(Selection selection,UUID instanceId,int prior,String fontBase64,String fontDigest,
                           boolean acceptPrivateUse,boolean localOnly) {}
     public record FontBinding(String digest,String family,String coverage) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name="PrivateWorkflowInstance",
+            requiredProperties={"instanceId","generation","sourceProject","file","definitionId"})
     public record Instance(UUID instanceId,int generation,String sourceProject,PackageFile file,String definitionId,
                            FontBinding font,CreativeProcess.Recipe recipe) {}
     public record Installed(Pin pin,Instance instance,UserWorkflowDefinitionDto draft) {}
