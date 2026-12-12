@@ -32,6 +32,7 @@ final class MediaReferenceBoundary {
 
     private final JavacTask task;
     private final Set<String> visited = new HashSet<>();
+    private final Set<String> active = new HashSet<>();
 
     private MediaReferenceBoundary(JavacTask task) {
         this.task = task;
@@ -124,11 +125,14 @@ final class MediaReferenceBoundary {
         assertNotNull(Trees.instance(task).getPath(owner), "AR-T10 missing DTO source " + qualified);
         assertEquals(owner.getTypeParameters().size(), declared.getTypeArguments().size(), message);
         if (!visited.add(type.toString())) return;
+        // A recurring declaration with ever-expanding generic arguments has no finite closure.
+        assertTrue(active.add(qualified), "AR-T10 expanding recursive media type " + at);
         assertFalse(owner.getRecordComponents().isEmpty(), message);
         for (var field : owner.getRecordComponents()) {
             var accessor = (javax.lang.model.type.ExecutableType)
                     task.getTypes().asMemberOf(declared, field.getAccessor());
             inspect(accessor.getReturnType(), field.getSimpleName().toString(), at);
         }
+        active.remove(qualified);
     }
 }

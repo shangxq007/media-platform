@@ -235,4 +235,23 @@ class TemporalWorkflowArchitectureTest {
             }
         }
     }
+
+    @Test
+    void mediaBoundaryRejectsMissingRootsAndUnresolvedResults(@org.junit.jupiter.api.io.TempDir Path empty)
+            throws IOException {
+        var wrong = assertThrows(AssertionError.class, () -> MediaReferenceBoundary.check(empty));
+        assertTrue(wrong.getMessage().contains("AR-T10 missing source root"));
+        for (String module : List.of("workflow", "media-execution-plan", "render"))
+            Files.createDirectories(empty.resolve(module + "-module/src/main/java"));
+        var destination = Files.createDirectories(empty.resolve(ROOT.relativize(MEDIA)));
+        try (var sources = Files.list(MEDIA)) {
+            for (var source : sources.filter(p -> p.toString().endsWith(".java")).toList()) {
+                if (!source.endsWith("MediaTaskWorkflowResult.java"))
+                    Files.copy(source, destination.resolve(source.getFileName()));
+            }
+        }
+        var unresolved = assertThrows(AssertionError.class, () -> MediaReferenceBoundary.check(empty));
+        assertTrue(unresolved.getMessage().contains("AR-T10 unresolved media contract"));
+        assertTrue(unresolved.getMessage().contains("MediaTaskWorkflowResult"));
+    }
 }
