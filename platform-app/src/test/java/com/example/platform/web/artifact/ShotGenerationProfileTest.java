@@ -27,6 +27,17 @@ class ShotGenerationProfileTest {
     }
 
     @Test
+    void admissionRequiresTheSpecificReviewedDigest() {
+        String digest="a".repeat(64);
+        ShotGeneration.requireReviewedDigest("\""+digest+"\"",digest);
+        for (String stale : java.util.Arrays.asList(null,"*",digest,"\""+"b".repeat(64)+"\"")) {
+            var rejected=assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> ShotGeneration.requireReviewedDigest(stale,digest));
+            assertEquals(stale==null?428:412,rejected.getStatusCode().value());
+        }
+    }
+
+    @Test
     void selectedModelFileIsPartOfTheReviewedProfileIdentity() {
         assertNotEquals(profile("approved.safetensors").digest(), profile("different.safetensors").digest());
     }

@@ -161,6 +161,10 @@ public class ShotGeneration {
     @PostMapping("/preview")
     public Preview preview(@PathVariable String tenant,@PathVariable String project,@RequestBody Request request) {
         access.requireRead(tenant,project);
+        return resolvePreview(tenant,project,request,grant(tenant,project));
+    }
+
+    private Preview resolvePreview(String tenant,String project,Request request,Grant grant) {
         var camera=cameras.manifest(tenant,project,request.motion());
         if (request.reference()!=null) {
             assets.requireRead(tenant,project);
@@ -170,7 +174,6 @@ public class ShotGeneration {
             if (original.streams().stream().noneMatch(s->s.streamId().equals(ref.mediaStreamId()) && s.stillImage()))
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"Select a pinned still image");
         }
-        var grant=grant(tenant,project);
         var profile=grant==null?null:grant.profiles()==null?null:grant.profiles().get(request.modality());
         String profileDigest=profile==null?null:profile.digest();
         var effective=new Effective(project,request.modality(),camera.manifestDigest(),request.prompt(),request.negative(),
@@ -194,13 +197,15 @@ public class ShotGeneration {
     @PostMapping("/runs")
     @ResponseStatus(HttpStatus.ACCEPTED)
     @Transactional
-    public ShotDeliveries.ShotProductionReceipt start(@PathVariable String tenant,@PathVariable String project,@RequestBody Admission command) {
+    public ShotDeliveries.ShotProductionReceipt start(@PathVariable String tenant,@PathVariable String project,@RequestBody Admission command,
+            @RequestHeader(value="If-Match",required=false) String reviewed) {
         access.requireWrite(tenant,project);
         if (command.request().seed()==null || command.request().seed()!=command.seed())
             throw new ResponseStatusException(HttpStatus.CONFLICT,"Seed must match the reviewed preview");
-        var preview=preview(tenant,project,command.request());
-        if (!preview.eligible()) throw new ResponseStatusException(HttpStatus.FORBIDDEN,preview.reason());
         var grant=grant(tenant,project);
+        var preview=resolvePreview(tenant,project,command.request(),grant);
+        if (!preview.eligible()) throw new ResponseStatusException(HttpStatus.FORBIDDEN,preview.reason());
+        requireReviewedDigest(reviewed,preview.requestDigest());
         var profile=grant.profiles().get(command.request().modality());
         var generation=new Production(command,preview.effective(),preview.requestDigest(),profile.capabilityVersion(),
                 preview.profileDigest(),profile.dispatchDomainDigest(),profile.budgetDigest(),profile.maximumAttempts(),
@@ -213,6 +218,12 @@ public class ShotGeneration {
                 preview.requestDigest(),preview.profileDigest(),profile.dispatchDomainDigest(),profile.budgetDigest(),
                 profile.maximumAttempts(),profile.maxOutputBytes(),command.request().modality()),profile.capabilityVersion());
         return new ShotDeliveries.ShotProductionReceipt(run,ShotDeliveries.Admission.ACCEPTED);
+    }
+
+    static void requireReviewedDigest(String ifMatch,String currentDigest) {
+        if (ifMatch==null) throw new ResponseStatusException(HttpStatus.PRECONDITION_REQUIRED,"Preview this generation before starting it");
+        if (!("\""+currentDigest+"\"").equals(ifMatch))
+            throw new ResponseStatusException(HttpStatus.PRECONDITION_FAILED,"Generation inputs or execution terms changed. Review the current preview");
     }
 
     @GetMapping("/results/{resultId}")

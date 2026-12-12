@@ -43,12 +43,12 @@ export function GenerationPanel({tenant,project,shotId,motion,duration,images,oc
   }
   async function launch(){
     if(!inspection?.eligible)return
-    const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(tenant+'\n'+project+'\n'+key))).slice(0,16)
+    const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(tenant+'\n'+project+'\n'+inspection.requestDigest))).slice(0,16)
     bytes[6]=(bytes[6]&0x0f)|0x50;bytes[8]=(bytes[8]&0x3f)|0x80
     const hex=Array.from(bytes,v=>v.toString(16).padStart(2,'0')).join('')
     const resultId=`${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`
     const r=z.object({runId:z.string()}).parse(await sessionBoundRequest(c=>versionlessApi.post(root+'/shot-generation/runs',
-      {resultId,seed:Number(seed),request},c)))
+      {resultId,seed:Number(seed),request},{...c,headers:{...c.headers,'If-Match':'"'+inspection.requestDigest+'"'}})))
     say('Accepted result '+resultId+' · run '+r.runId)
     await refresh()
   }
