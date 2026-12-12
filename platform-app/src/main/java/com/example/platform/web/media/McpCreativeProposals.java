@@ -183,6 +183,8 @@ public class McpCreativeProposals {
             case "proposal.preview" -> proposals.preview(tenant,project,id,version.intValue());
             case "proposal.confirm" -> {
                 var authorizedRead=proposals.outcome(tenant,project,id);
+                if (proposals.needsPersonalReview(tenant,project,id))
+                    yield Map.of("status","HUMAN_HANDOFF_REQUIRED","proposalId",id,"version",version.intValue());
                 try { yield proposals.confirm(tenant,project,id,version.intValue(),digest); }
                 catch (com.example.platform.identity.api.authorization.AuthorizationDeniedException denied) {
                     yield Map.of("status","AWAITING_AUTHORIZED_APPROVAL","proposalId",authorizedRead.proposalId(),"version",version.intValue());
@@ -191,7 +193,8 @@ public class McpCreativeProposals {
             case "proposal.outcome" -> proposals.outcome(tenant,project,id);
             case "proposal.close" -> proposals.close(tenant,project,id,version.intValue());
             case "proposal.undo_preview" -> proposals.undoReview(tenant,project,id);
-            case "proposal.undo_confirm" -> proposals.undo(tenant,project,id,digest);
+            case "proposal.undo_confirm" -> proposals.needsPersonalReview(tenant,project,id)
+                    ? Map.of("status","HUMAN_HANDOFF_REQUIRED","proposalId",id) : proposals.undo(tenant,project,id,digest);
             default -> throw new IllegalArgumentException("Unknown proposal tool");
         };
     }

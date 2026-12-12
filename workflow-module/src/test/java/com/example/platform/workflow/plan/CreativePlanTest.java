@@ -3,6 +3,7 @@ package com.example.platform.workflow.plan;
 import static com.example.platform.workflow.plan.WorkflowPlan.*;
 import static org.junit.jupiter.api.Assertions.*;
 import java.util.*;
+import com.example.platform.operation.operation.*;
 import org.junit.jupiter.api.Test;
 
 class CreativePlanTest {
@@ -34,6 +35,23 @@ class CreativePlanTest {
                 new ControlEdge("root","m",0),new ControlEdge("root","t",1),new ControlEdge("root","c",2),
                 new ControlEdge("c","positive",0),new ControlEdge("c","out",1),
                 new ControlEdge("positive","w",0),new ControlEdge("positive","p",1)));
+    }
+
+    @Test void userActionsCannotHideTimelineEditsInChildren() {
+        for(String id : List.of("TRIM","MOVE","DELETE","SPLIT","timeline.trim","timeline.move",
+                "timeline.delete","timeline.clip.split","timeline.clip.move","timeline.clip.picture-source.replace")) {
+            var request = new OperationRequest(new OperationDefinitionId(id),OperationDefinitionVersion.V1_0,
+                    new OperationTargetRequest.TimelineTargetRequest("project"),new OperationParameters.NoParameters(),
+                    "revision","hash",null);
+            var action = new Node("action",Kind.OPERATION_INVOCATION,null,null,0,0,null,request,List.of(),
+                    Map.of(),null,null);
+            var child = new WorkflowPlan(1,"child",1,"tenant","project","action",List.of(action),List.of());
+            var call = new Node("call",Kind.SUBWORKFLOW,null,null,0,0,null,null,List.of(),Map.of(),null,
+                    new ChildPin(codec.digest(child),child));
+            var outer = new WorkflowPlan(1,"outer",1,"tenant","project","call",List.of(call),List.of());
+            assertThrows(IllegalArgumentException.class,()->CreativePlan.requireHumanEditing(child));
+            assertThrows(IllegalArgumentException.class,()->CreativePlan.requireHumanEditing(outer));
+        }
     }
 
     @Test void readableAndBound() {

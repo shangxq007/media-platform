@@ -18,6 +18,17 @@ public final class CreativePlan {
         return plan.nodes().stream().anyMatch(n -> leaf(n.kind()));
     }
 
+    /** Applied to new user declarations and admissions, never to historical replay. */
+    public static void requireHumanEditing(WorkflowPlan plan) {
+        for (var n : plan.nodes()) {
+            if (n.childPlan()!=null) requireHumanEditing(n.childPlan().plan());
+            if (n.operation()==null) continue;
+            var action=n.operation().definitionId().value().strip().toLowerCase(Locale.ROOT);
+            if (action.startsWith("timeline.") || Set.of("trim","move","delete","split").contains(action))
+                throw new IllegalArgumentException("Human timeline review required at " + n.id());
+        }
+    }
+
     static void declarations(UserWorkflowDefinition definition) {
         if (!UserWorkflowTriggerBinding.manual().equals(definition.triggerBinding()))
             throw new IllegalArgumentException("Manual start only");

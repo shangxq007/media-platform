@@ -450,6 +450,44 @@ export function Process({
                     ? 'Waiting for a person with approval rights'
                     : 'No pending review'}
             </p>
+            <p>
+              {detail.intent.title} · {detail.intent.clipId} · Mark v
+              {detail.intent.mark.version} ·{' '}
+              {detail.intent.recipe
+                ? 'Recipe v' + detail.intent.recipe.version
+                : 'Shot candidate'}
+            </p>
+            <ol className="wf-trace" aria-label="Pinned workflow connections">
+              {detail.snapshot.definition.nodes.map((node) => {
+                const step = run.steps.find((s) =>
+                  s.step_id.startsWith(node.nodeId + ':'),
+                )
+                const next = detail.snapshot.definition.edges
+                  .filter((e) => e.sourceNodeId === node.nodeId)
+                  .sort((a, b) => a.sortOrder - b.sortOrder)
+                return (
+                  <li key={node.nodeId}>
+                    <strong>{node.name}</strong>
+                    {step && <span> · {step.status}</span>}
+                    {next.map((edge, i) => (
+                      <div key={edge.edgeId}>
+                        {node.nodeType === 'CHOICE'
+                          ? i === 0
+                            ? 'Match'
+                            : 'Otherwise'
+                          : i + 1}{' '}
+                        →{' '}
+                        {
+                          detail.snapshot.definition.nodes.find(
+                            (n) => n.nodeId === edge.targetNodeId,
+                          )?.name
+                        }
+                      </div>
+                    ))}
+                  </li>
+                )
+              })}
+            </ol>
             <Inspect
               name="Pinned run graph and order"
               value={detail.snapshot}

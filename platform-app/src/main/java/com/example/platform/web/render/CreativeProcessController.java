@@ -22,12 +22,18 @@ public class CreativeProcessController {
     }
     @PostMapping("/impact")
     public CreativeProcess.Impact impact(@PathVariable String tenant,@PathVariable String project,
-            @RequestBody CreativeProcess.Intent intent){
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,
+                    content=@io.swagger.v3.oas.annotations.media.Content(schema=@io.swagger.v3.oas.annotations.media.Schema(
+                            implementation=CreativeProcess.Intent.class))) @RequestBody String body){
+        var intent=WorkflowPackageController.decode(body,CreativeProcess.Intent.class);
         return process.impact(tenant,project,intent);
     }
     @PostMapping("/runs")
     public WorkflowRunService.View start(@PathVariable String tenant,@PathVariable String project,
-            @RequestBody CreativeProcess.Intent intent){
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,
+                    content=@io.swagger.v3.oas.annotations.media.Content(schema=@io.swagger.v3.oas.annotations.media.Schema(
+                            implementation=CreativeProcess.Intent.class))) @RequestBody String body){
+        var intent=WorkflowPackageController.decode(body,CreativeProcess.Intent.class);
         return process.start(tenant,project,intent);
     }
     @GetMapping("/runs")
@@ -43,7 +49,11 @@ public class CreativeProcessController {
     public record Control(Action action,String planDigest,String stepId,String releaseId) {}
     @PostMapping("/runs/{id}/control")
     public WorkflowRunService.View control(@PathVariable String tenant,@PathVariable String project,@PathVariable String id,
-            @RequestBody Control control) {
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,
+                    content=@io.swagger.v3.oas.annotations.media.Content(schema=@io.swagger.v3.oas.annotations.media.Schema(
+                            implementation=Control.class))) @RequestBody String body) {
+        var control=WorkflowPackageController.decode(body,Control.class);
+        if(control.action()==null)throw new IllegalArgumentException("Explicit decision required");
         var h=catalog.status(tenant,project,id);
         if(!h.run().workflowPlanDigest().equals(control.planDigest())) throw new IllegalArgumentException("Wrong run version");
         return switch(control.action()){

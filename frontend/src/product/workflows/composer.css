@@ -5,6 +5,22 @@
   font-size: 14px;
   line-height: 1.4;
 }
+.wf h1 {
+  font-size: 22px;
+}
+.wf-trace {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+.wf-trace li {
+  border-inline-start: 3px solid #46b9aa;
+  padding: 8px;
+  background: #85959a12;
+  font-size: 12px;
+}
 .wf fieldset {
   border: 0;
   margin: 0;
@@ -123,7 +139,8 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.wf-node small {
+.wf .wf-node small {
+  font-size: 13px;
   color: #a8dfd6;
 }
 .wf pre {

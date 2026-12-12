@@ -125,6 +125,7 @@ public class WorkflowRunService {
         }
         if (com.example.platform.workflow.plan.CreativePlan.matches(plan) != creative)
             throw new IllegalArgumentException("Use the matching project admission");
+        com.example.platform.workflow.plan.CreativePlan.requireHumanEditing(plan);
         var bindings = admission.preflight(plan, actor, inputs);
         String id = UUID.randomUUID().toString();
         var run =
@@ -239,7 +240,7 @@ public class WorkflowRunService {
     }
 
     @Transactional
-    public View releaseChecked(String tenant, String id, String stepId, String releaseId, boolean approved, String planDigest) {
+    public View releaseChecked(String tenant, String id, String stepId, String releaseId, boolean approved, String expectedWorkflowPlanDigest) {
         if (releaseId == null || releaseId.isBlank() || releaseId.length() > 128)
             throw new IllegalArgumentException("Release identity required");
         var run = require(tenant, id);
@@ -254,7 +255,7 @@ public class WorkflowRunService {
         if (WorkflowRunStore.terminal(run) || run.cancelRequested())
             throw new IllegalArgumentException("Run terminal/cancelling");
         if (com.example.platform.workflow.plan.CreativePlan.matches(codec.decode(run.planJson()))
-                && !run.workflowPlanDigest().equals(planDigest))
+                && !run.workflowPlanDigest().equals(expectedWorkflowPlanDigest))
             throw new IllegalArgumentException("Review the exact creative plan first");
         if ("@pause".equals(stepId) || (com.example.platform.workflow.plan.CreativePlan.matches(codec.decode(run.planJson()))
                 && store.paused(id))) throw new IllegalArgumentException("Resume before releasing");

@@ -51,7 +51,7 @@ public class CreativeProcess {
     private record Prepared(Impact impact, String inputs) {}
     public record Transfer(UUID proposalId, int version, String contentDigest, String run, String stepDigest) {}
     public record Detail(CreativeWorkflowCatalog.Handoff handoff, CreativeWorkflowCatalog.Snapshot snapshot,
-                         Intent intent, JsonNode evidence, JsonNode target, Transfer transfer) {}
+                         Intent intent, Map<String,Object> evidence, Map<String,Object> target, Transfer transfer) {}
 
     public Options options(String t, String p) {
         var context=proposals.discover(t,p);
@@ -170,12 +170,16 @@ public class CreativeProcess {
         return store.receipt(id,"@proposal").stream().findFirst().map(r->read((String)r.get("result_json"),Transfer.class)).orElse(null);
     }
 
+    private static Map<String,Object> fields(WorkflowRunStore.Run run,String name) {
+        return RunJson.MAPPER.convertValue(input(run,name),new com.fasterxml.jackson.core.type.TypeReference<>() {});
+    }
+
     public Detail detail(String t,String p,String id){
         var h=catalog.status(t,p,id);
         var run=store.require(id);
         var snapshot=catalog.read(t,p,h.definitionId(),h.version());
         if(!snapshot.planDigest().equals(run.workflowPlanDigest()))throw new IllegalStateException("Pinned plan mismatch");
-        return new Detail(h,snapshot,read(input(run,"intent").toString(),Intent.class),input(run,"mark"),input(run,"target"),transfer(id));
+        return new Detail(h,snapshot,read(input(run,"intent").toString(),Intent.class),fields(run,"mark"),fields(run,"target"),transfer(id));
     }
 
     public Transfer handoff(String t,String p,String id){

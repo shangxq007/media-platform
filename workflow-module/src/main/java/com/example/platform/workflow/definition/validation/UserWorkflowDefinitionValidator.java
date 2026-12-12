@@ -92,7 +92,10 @@ public final class UserWorkflowDefinitionValidator {
                 if (SECRET_PATTERN.matcher(node.configValues().canonicalJson()).find())
                     issues.add(issue(UserWorkflowValidationCode.CONFIG_SECRET_LIKE_VALUE, "Secret-like value prohibited"));
             }
-            try { new com.example.platform.workflow.plan.WorkflowPlanCompiler().compile(definition); }
+            try {
+                var plan = new com.example.platform.workflow.plan.WorkflowPlanCompiler().compile(definition);
+                com.example.platform.workflow.plan.CreativePlan.requireHumanEditing(plan);
+            }
             catch (IllegalArgumentException invalid) { issues.add(issue(UserWorkflowValidationCode.CONFIG_INVALID_NODE_TYPE, invalid.getMessage())); }
             return new UserWorkflowValidationResult(issues.isEmpty(), issues);
         }

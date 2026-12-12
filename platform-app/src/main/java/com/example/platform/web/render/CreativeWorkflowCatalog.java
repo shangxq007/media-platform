@@ -20,9 +20,14 @@ public class CreativeWorkflowCatalog {
     private final TimelineProjectAuthorizationService access;
     private final WorkflowRunService runs;
     private final WorkflowRunStore store;
+    private final SourceInterest marks;
+    private final CreativeRecipeLibrary recipes;
 
     public CreativeWorkflowCatalog(UserWorkflowDefinitionService definitions, AuthorizationDecisionPort permissions,
-            TimelineProjectAuthorizationService access, WorkflowRunService runs, WorkflowRunStore store) {
+            TimelineProjectAuthorizationService access, WorkflowRunService runs, WorkflowRunStore store,
+            SourceInterest marks, CreativeRecipeLibrary recipes) {
+        this.marks=marks;
+        this.recipes=recipes;
         this.definitions = definitions;
         this.permissions = permissions;
         this.access = access;
@@ -74,6 +79,11 @@ public class CreativeWorkflowCatalog {
         var view = runs.getCreative(tenant, runId);
         authorize(tenant, project, run.definitionId(), AuthorizationActions.WORKFLOW_DEFINITION_READ);
         if (!CreativePlan.matches(new WorkflowPlanCodec().decode(run.planJson()))) throw unavailable();
+        var intent=RunJson.read(WorkflowEvidence.input(run,"intent").toString(),CreativeProcess.Intent.class);
+        marks.read(tenant,project,intent.mark());
+        var recipe=intent.recipe();
+        if (recipe!=null && recipes.list(tenant,project).stream().noneMatch(r->r.recipeId().equals(recipe.recipeId())
+                && r.version()==recipe.version() && r.contentDigest().equals(recipe.contentDigest()))) throw unavailable();
         var pending = view.steps().stream().filter(s -> "WAITING".equals(s.get("status"))
                 && "APPROVAL".equals(s.get("wait_kind")) && s.get("release_id") == null)
                 .map(s -> s.get("step_id").toString()).toList();

@@ -47,7 +47,7 @@ export function Composer(scope: Scope) {
   const [g, set] = useState<Graph>(blank),
     [history, remember] = useState<Graph[]>([])
   const [selected, select] = useState('flow'),
-    [zoom, scale] = useState(1)
+    [zoom, scale] = useState(0.75)
   const [canvas, draw] = useState<Canvas>(empty),
     [view, layout] = useState<Canvas>(empty)
   const [compare, against] = useState<Definition>()

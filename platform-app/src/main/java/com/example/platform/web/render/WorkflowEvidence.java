@@ -19,6 +19,10 @@ public class WorkflowEvidence {
     static JsonNode input(WorkflowRunStore.Run run, String field) {
         return RunJson.read(RunJson.read(run.inputsJson(), JsonNode.class).required(field).textValue(), JsonNode.class);
     }
+    boolean linked(String tenant, String project, UUID id) {
+        return store.proposalSource(tenant,project,id).isPresent();
+    }
+
     void requireCurrent(String tenant, String project, UUID proposal, CreativeProposalDraft draft) {
         store.proposalSource(tenant,project,proposal).ifPresent(run -> {
             var pin = RunJson.read(input(run,"mark").required("pin").toString(),ProjectCreativeVersions.Pin.class);

@@ -196,6 +196,12 @@ public class CreativeProposalService {
         return outcome(tenant,project,id);
     }
     @Transactional(readOnly=true)
+    public boolean needsPersonalReview(String tenant,String project,UUID id) {
+        auth.requireRead(tenant,project);
+        return workflowEvidence.linked(tenant,project,id);
+    }
+
+    @Transactional(readOnly=true)
     public Outcome outcome(String tenant,String project,UUID id) {
         auth.requireRead(tenant,project);
         var row=lineage(tenant,project,id,false);
