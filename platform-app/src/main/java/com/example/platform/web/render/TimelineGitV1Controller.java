@@ -72,7 +72,9 @@ public class TimelineGitV1Controller {
     }
 
     @PostMapping("/products/{productId}/revisions")
-    @Operation(summary = "Create first or new TimelineRevision")
+    @Operation(summary = "Retired direct save endpoint", deprecated = true,
+            responses = @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "410", description = "Use a versioned Timeline Operation"))
     public ResponseEntity<RevisionResponse> saveRevision(
             @PathVariable String productId,
             @RequestBody SaveRevisionRequest request) {
@@ -115,7 +117,9 @@ public class TimelineGitV1Controller {
     }
 
     @PostMapping("/products/{productId}/revisions/{historicalRevisionId}/restore")
-    @Operation(summary = "Restore historical revision as new revision")
+    @Operation(summary = "Retired direct restore endpoint", deprecated = true,
+            responses = @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "410", description = "Use a versioned Timeline Operation"))
     public ResponseEntity<RevisionResponse> restoreRevision(
             @PathVariable String productId,
             @PathVariable String historicalRevisionId,
@@ -163,7 +167,9 @@ public class TimelineGitV1Controller {
     }
 
     @PostMapping("/products/{productId}/patch/apply")
-    @Operation(summary = "Apply patch and create new revision")
+    @Operation(summary = "Retired direct patch endpoint", deprecated = true,
+            responses = @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "410", description = "Use a versioned Timeline Operation"))
     public ResponseEntity<PatchApplyResponse> applyPatch(
             @PathVariable String productId,
             @RequestBody PatchRequest request) {
