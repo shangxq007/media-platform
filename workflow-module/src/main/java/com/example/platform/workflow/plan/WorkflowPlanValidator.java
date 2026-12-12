@@ -11,7 +11,6 @@ public final class WorkflowPlanValidator {
         String identity = plan.tenantId() + "/" + plan.definitionId() + "/" + plan.definitionVersion();
         if (!ancestors.add(identity)) fail("Recursive subworkflow");
         if (plan.nodes().isEmpty() || plan.nodes().size() > 100 || plan.edges().size() > 500) fail("Plan size");
-        if (CreativePlan.matches(plan)) CreativePlan.validate(plan, depth);
         Map<String, Node> nodes = new HashMap<>();
         for (Node n : plan.nodes()) {
             if(!n.id().matches("[A-Za-z0-9_-]{1,64}"))fail("Invalid node identity");
@@ -63,6 +62,7 @@ public final class WorkflowPlanValidator {
             if (n.kind() != Kind.FOREACH && (n.collection() != null || n.concurrency() != 0)) fail("Collection on non-foreach node");
             if (n.kind() != Kind.FOREACH && n.kind() != Kind.LOOP && n.bound() != 0) fail("Bound on non-loop node");
         }
+        if (CreativePlan.matches(plan)) CreativePlan.validate(plan, depth);
     }
     private void visit(String id, Map<String,List<ControlEdge>> edges, Set<String> visited) {
         if (!visited.add(id)) fail("Cycle");

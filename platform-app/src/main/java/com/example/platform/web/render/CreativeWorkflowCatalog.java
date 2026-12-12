@@ -21,11 +21,13 @@ public class CreativeWorkflowCatalog {
     private final WorkflowRunService runs;
     private final WorkflowRunStore store;
     private final SourceInterest marks;
+    private final ProjectCreativeVersions versions;
     private final CreativeRecipeLibrary recipes;
 
     public CreativeWorkflowCatalog(UserWorkflowDefinitionService definitions, AuthorizationDecisionPort permissions,
             TimelineProjectAuthorizationService access, WorkflowRunService runs, WorkflowRunStore store,
-            SourceInterest marks, CreativeRecipeLibrary recipes) {
+            SourceInterest marks, CreativeRecipeLibrary recipes, ProjectCreativeVersions versions) {
+        this.versions = versions;
         this.marks=marks;
         this.recipes=recipes;
         this.definitions = definitions;
@@ -80,7 +82,26 @@ public class CreativeWorkflowCatalog {
         authorize(tenant, project, run.definitionId(), AuthorizationActions.WORKFLOW_DEFINITION_READ);
         if (!CreativePlan.matches(new WorkflowPlanCodec().decode(run.planJson()))) throw unavailable();
         var intent=RunJson.read(WorkflowEvidence.input(run,"intent").toString(),CreativeProcess.Intent.class);
-        marks.read(tenant,project,intent.mark());
+        if (intent.composed()) {
+            intent.sources().values().forEach(pin -> marks.read(tenant,project,pin));
+            var source = WorkflowEvidence.input(run,"target").path("choice").path("sourceMark");
+            if (source.isObject()) marks.read(tenant,project,RunJson.read(source.toString(),ProjectCreativeVersions.Pin.class));
+        } else marks.read(tenant,project,intent.mark());
+        var target = WorkflowEvidence.input(run,"target");
+        if (target.has("instance")) {
+            var instance = RunJson.read(target.required("instance").toString(), UUID.class);
+            var key = ProjectCreativeVersions.Kind.WORKFLOW_INSTANCE;
+            var installed = versions.versions(tenant,project,key,instance).stream()
+                    .map(e -> versions.read(tenant,project,key,e.pin(),WorkflowPackages.Instance.class))
+                    .filter(x -> x.definitionId().equals(run.definitionId())).findFirst().orElseThrow(CreativeWorkflowCatalog::unavailable);
+            var pin = RunJson.read(target.required("template").toString(),ProjectCreativeVersions.Pin.class);
+            if (!pin.equals(installed.file().pin())) throw unavailable();
+            var manifest = versions.read(tenant, installed.sourceProject(), ProjectCreativeVersions.Kind.WORKFLOW_TEMPLATE,
+                    pin, WorkflowPackages.Manifest.class);
+            if (!manifest.equals(installed.file().manifest())) throw unavailable();
+            var dependency = manifest.contract().dependencies().getFirst();
+            definition(tenant,installed.sourceProject(),dependency.identity(),dependency.version());
+        }
         var recipe=intent.recipe();
         if (recipe!=null && recipes.list(tenant,project).stream().noneMatch(r->r.recipeId().equals(recipe.recipeId())
                 && r.version()==recipe.version() && r.contentDigest().equals(recipe.contentDigest()))) throw unavailable();

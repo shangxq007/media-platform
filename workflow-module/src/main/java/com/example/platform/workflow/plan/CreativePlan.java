@@ -29,9 +29,16 @@ public final class CreativePlan {
         }
     }
 
-    static void declarations(UserWorkflowDefinition definition) {
+    static void declarations(UserWorkflowDefinition definition, WorkflowPlan plan) {
         if (!UserWorkflowTriggerBinding.manual().equals(definition.triggerBinding()))
             throw new IllegalArgumentException("Manual start only");
+        for (var n : definition.nodes())
+            if (!n.inputDeclarations().isEmpty() || !n.outputDeclarations().isEmpty() || n.name().length() > 80)
+                throw new IllegalArgumentException("Use fixed creative ports at " + n.nodeId());
+        if (CreativePorts.composed(plan)) {
+            CreativePorts.declarations(definition, plan);
+            return;
+        }
         var types = Map.of("mark", "SourceMark", "target", "CreativeTarget", "title", "Text");
         if (definition.parameters().size() != types.size()) throw new IllegalArgumentException("Three typed inputs required");
         var seen = new HashSet<String>();
@@ -42,9 +49,6 @@ public final class CreativePlan {
                     (!p.parameterId().equals("title") || p.defaultValueRef().isBlank() || p.defaultValueRef().length() > 100)))
                 throw new IllegalArgumentException("Invalid parameter " + p.parameterId());
         }
-        for (var n : definition.nodes())
-            if (!n.inputDeclarations().isEmpty() || !n.outputDeclarations().isEmpty() || n.name().length() > 80)
-                throw new IllegalArgumentException("Use fixed creative ports at " + n.nodeId());
     }
 
     private static List<String> children(WorkflowPlan p, Node n) {
@@ -62,7 +66,18 @@ public final class CreativePlan {
         if (!expected.equals(n.bindings())) throw new IllegalArgumentException("Check typed ports at " + n.id());
     }
 
+    static void requireApproval(Node wait) {
+        if (wait.waitSpec() == null || wait.waitSpec().kind() != WaitKind.APPROVAL
+                || wait.waitSpec().timeoutMillis() < 1000 || wait.waitSpec().timeoutMillis() > 86400000
+                || wait.waitSpec().timeoutMillis() % 1000 != 0)
+            throw new IllegalArgumentException("Approval must be 1–86400 whole seconds at " + wait.id());
+    }
+
     static void validate(WorkflowPlan p, int depth) {
+        if (CreativePorts.composed(p)) {
+            CreativePorts.validate(p, depth);
+            return;
+        }
         if (depth != 1 || p.nodes().size() != 8)
             throw new IllegalArgumentException("Creative steps require a standalone two-branch workflow");
         var mark = one(p, READ_MARK);
@@ -90,10 +105,7 @@ public final class CreativePlan {
         if (!children(p, choice).equals(match ? branches : branches.reversed())
                 || !children(p, positive).equals(List.of(wait.id(), proposal.id())))
             throw new IllegalArgumentException("Only interest after approval may prepare a proposal at " + choice.id());
-        if (wait.waitSpec() == null || wait.waitSpec().kind() != WaitKind.APPROVAL
-                || wait.waitSpec().timeoutMillis() < 1000 || wait.waitSpec().timeoutMillis() > 86400000
-                || wait.waitSpec().timeoutMillis() % 1000 != 0)
-            throw new IllegalArgumentException("Approval must be 1–86400 whole seconds at " + wait.id());
+        requireApproval(wait);
         bindings(mark, Map.of("mark", new ValueRef(Source.INPUT, "mark")));
         bindings(target, Map.of("target", new ValueRef(Source.INPUT, "target")));
         var evidence = new ValueRef(Source.RESULT, mark.id());

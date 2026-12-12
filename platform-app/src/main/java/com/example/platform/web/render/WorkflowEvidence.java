@@ -25,9 +25,13 @@ public class WorkflowEvidence {
 
     void requireCurrent(String tenant, String project, UUID proposal, CreativeProposalDraft draft) {
         store.proposalSource(tenant,project,proposal).ifPresent(run -> {
-            var pin = RunJson.read(input(run,"mark").required("pin").toString(),ProjectCreativeVersions.Pin.class);
-            marks.current(tenant,project,pin);
-            packages.check(tenant,project,RunJson.read(input(run,"intent").toString(),CreativeProcess.Intent.class));
+            var intent = RunJson.read(input(run,"intent").toString(),CreativeProcess.Intent.class);
+            if (intent.composed()) {
+                intent.sources().values().forEach(pin -> marks.current(tenant,project,pin));
+                var source = input(run,"target").path("choice").path("sourceMark");
+                if (source.isObject()) marks.current(tenant,project,RunJson.read(source.toString(),ProjectCreativeVersions.Pin.class));
+            } else marks.current(tenant,project,intent.mark());
+            packages.check(tenant,project,intent);
             var body = input(run,"target").required("body");
             var actual = RunJson.read(RunJson.write(draft),JsonNode.class);
             for (String key : java.util.List.of("recipe","storyboard","baseContentHash","baseRevisionId"))

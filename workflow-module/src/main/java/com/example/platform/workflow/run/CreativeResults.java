@@ -85,18 +85,19 @@ public class CreativeResults extends WorkflowRunProjections implements PlanWalkA
                 }
             }
             case RETURN_MARK -> {
-                value = fields.get("mark");
-                if (!"EXCLUDE".equals(value.path("decision").asText())) throw new IllegalArgumentException("Wrong branch");
+                value = fields.get(CreativePorts.composed(plan) ? "evidence" : "mark");
+                if (!CreativePorts.composed(plan) && !"EXCLUDE".equals(value.path("decision").asText())) throw new IllegalArgumentException("Wrong branch");
             }
             case PREPARE_PROPOSAL -> {
-                if (!"INTEREST".equals(fields.get("mark").path("decision").asText())
+                boolean selection = CreativePorts.composed(plan);
+                if ((!selection && !"INTEREST".equals(fields.get("mark").path("decision").asText()))
                         || rows.stream().noneMatch(r -> "APPROVAL".equals(r.get("wait_kind"))
                         && "COMPLETED".equals(r.get("status")) && Boolean.TRUE.equals(r.get("approved"))
                         && r.get("release_id")!=null))
                     throw new IllegalArgumentException("Recorded approval required");
                 var draft = fields.get("target").required("body").deepCopy();
                 ((com.fasterxml.jackson.databind.node.ObjectNode)draft).put("title",fields.get("title").textValue());
-                value = read(write(Map.of("draft",draft,"evidence",fields.get("mark"),
+                value = read(write(Map.of("draft",draft,"evidence",selection ? fields.get("target").required("choice") : fields.get("mark"),
                         "dependencies",fields.get("target"))),JsonNode.class);
             }
             default -> throw new IllegalArgumentException("Action unavailable");

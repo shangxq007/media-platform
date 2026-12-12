@@ -16,6 +16,24 @@ public class CreativeProcessController {
         this.process=process; this.runs=runs; this.catalog=catalog; this.access=access;
     }
 
+    @GetMapping("/profile")
+    public com.example.platform.workflow.plan.CreativePorts.Profile profile(
+            @PathVariable String tenant,@PathVariable String project) {
+        catalog.authorize(tenant,project,null,
+                com.example.platform.workflow.authorization.AuthorizationActions.WORKFLOW_DEFINITION_READ);
+        return com.example.platform.workflow.plan.CreativePorts.PROFILE;
+    }
+
+    @GetMapping("/evidence")
+    public List<SourceInterest.Match> evidence(@PathVariable String tenant,@PathVariable String project) {
+        return process.evidence(tenant,project);
+    }
+
+    @GetMapping("/placements")
+    public CreativeProcess.Options placements(@PathVariable String tenant,@PathVariable String project) {
+        return process.options(tenant,project,true);
+    }
+
     @GetMapping("/options")
     public CreativeProcess.Options options(@PathVariable String tenant,@PathVariable String project){
         return process.options(tenant,project);
@@ -72,6 +90,11 @@ public class CreativeProcessController {
         if(control.action()==null)throw new IllegalArgumentException("Explicit decision required");
         var h=catalog.status(tenant,project,id);
         if(!h.run().workflowPlanDigest().equals(control.planDigest())) throw new IllegalArgumentException("Wrong run version");
+        // A previous release remains readable. A first approval must still be admissible.
+        if (control.action()==Action.APPROVE && h.pending().contains(control.stepId())) {
+            var intent = process.detail(tenant,project,id).intent();
+            if (intent.composed()) process.impact(tenant,project,intent);
+        }
         return switch(control.action()){
             case PAUSE,RESUME -> runs.pause(tenant,project,id,control.action()==Action.PAUSE);
             case CANCEL -> runs.cancel(tenant,id);

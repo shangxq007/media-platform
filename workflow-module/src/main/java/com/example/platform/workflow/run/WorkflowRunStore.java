@@ -31,7 +31,8 @@ public class WorkflowRunStore {
     public List<String> recentCreative(String tenant, String project) {
         return jdbc.queryForList("""
                 select id from workflow.workflow_run where tenant_id=? and project_id=?
-                  and plan_json::jsonb->'nodes' @> '[{"kind":"READ_MARK"}]'::jsonb
+                  and (plan_json::jsonb->'nodes' @> '[{"kind":"READ_MARK"}]'::jsonb
+                    or plan_json::jsonb->'nodes' @> '[{"kind":"READ_TARGET"}]'::jsonb)
                 order by created_at desc,id limit 50
                 """,String.class,tenant,project);
     }

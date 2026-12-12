@@ -9,6 +9,7 @@ import com.example.platform.workflow.definition.app.UserWorkflowDefinitionServic
 import com.example.platform.workflow.definition.domain.*;
 import com.example.platform.operation.application.CreativeRecipeDefinition;
 import com.example.platform.web.render.ProjectCreativeVersions.Pin;
+import com.example.platform.workflow.plan.CreativePorts;
 import java.awt.Font;
 import java.io.ByteArrayInputStream;
 import java.util.*;
@@ -62,6 +63,26 @@ public class WorkflowPackages {
         var d=catalog.read(t,p,input.definitionId(),input.version());
         if (!"PUBLISHED".equals(d.definition().status()) || !d.editableProfile())
             throw new IllegalArgumentException("Choose a published creative workflow");
+        if (d.definition().parameters().stream().anyMatch(x -> CreativePorts.VERSION.equals(x.schemaRef()))) {
+            if (input.recipe()!=null) throw new IllegalArgumentException("No declared recipe role");
+            var roles = d.definition().parameters();
+            for (var role : roles)
+                if (!role.name().matches("[\\p{L}\\p{N} _-]{1,80}"))
+                    throw new IllegalArgumentException("Use portable plain role labels");
+            var graph = new Descriptor("workflow.node.v2",input.definitionId(),input.version(),d.planDigest(),
+                    "authorized-copy",roles.stream().map(UserWorkflowDefinitionDto.ParameterDto::parameterId).toList());
+            var actions = d.definition().nodes().stream().map(UserWorkflowDefinitionDto.NodeDto::nodeType).sorted().toList();
+            var outputs = new ArrayList<String>();
+            if (actions.contains("RETURN_MARK")) outputs.add("evidence");
+            if (actions.contains("PREPARE_PROPOSAL")) outputs.add("reviewed-proposal");
+            var contract = new Contract("private-creative-package.v2",input.templateId(),input.prior()+1,
+                    "definition-2 / plan-1 / " + CreativePorts.VERSION, List.of(graph),roles,outputs,actions,
+                    List.of("inspect","private-use","private-copy-adapt","no-commercial-use","no-redistribution"),
+                    "0 external calls / 0 paid units / compute unmetered", "none",
+                    "Bind the declared roles with current permissions in the receiving project.",
+                    "template revision "+input.prior());
+            return new Manifest(contract,"sha256:"+digest(write(contract)));
+        }
         var r=recipe(t,p,input.recipe());
         if (!r.ownerProjectId().equals(p)) throw new IllegalArgumentException("No redistribution of shared recipes");
         var graph=new Descriptor("workflow.node.v2",input.definitionId(),input.version(),d.planDigest(),
@@ -105,7 +126,12 @@ public class WorkflowPackages {
                 new PackageFile(e.pin(),versions.read(t,p,WORKFLOW_TEMPLATE,e.pin(),Manifest.class))).toList();
     }
 
+    private static boolean composed(Manifest manifest) {
+        return "private-creative-package.v2".equals(manifest.contract().format());
+    }
+
     private static CreativeProcess.Recipe recipe(Manifest manifest) {
+        if (composed(manifest)) return null;
         var d=manifest.contract().dependencies().get(1);
         return new CreativeProcess.Recipe(d.identity(),d.version(),d.digest().substring(7));
     }
@@ -121,6 +147,10 @@ public class WorkflowPackages {
         var r=recipe(trusted);
         var rebuilt=build(t,source,new Publish(d.identity(),d.version(),r,file.pin().assetId(),file.pin().version()-1));
         if(!trusted.equals(rebuilt))throw new IllegalArgumentException("Dependency closure changed");
+        if (composed(trusted)) {
+            return new Inspection(trusted,true,trusted.contract().roles().stream()
+                    .map(role -> role.name()+" · "+role.type()).toList());
+        }
         boolean available=recipes.list(t,p).stream().anyMatch(v->v.recipeId().equals(r.recipeId()) && v.version()==r.version()
                 && v.contentDigest().equals(r.contentDigest()) && !v.archived());
         return new Inspection(trusted,available,available?List.of("Local title font","Project mark and placement","Local budget"):
@@ -158,7 +188,10 @@ public class WorkflowPackages {
         var inspected=inspect(t,p,selection);
         if(!command.localOnly() || !command.acceptPrivateUse() || !inspected.recipeAvailable() || command.instanceId()==null)
             throw new IllegalArgumentException("Private copy consent, local-only budget and recipe grant required");
-        var font=font(command.fontBase64(),command.fontDigest());
+        boolean needsFont = !composed(inspected.manifest());
+        if (!needsFont && (command.fontBase64()!=null || command.fontDigest()!=null))
+            throw new IllegalArgumentException("Unexpected font dependency");
+        var font = needsFont ? font(command.fontBase64(),command.fontDigest()) : null;
         if(command.prior()<0 || command.prior()==Integer.MAX_VALUE)
             throw new IllegalArgumentException("Invalid instance generation");
         versions.lockInstallation(t,p,command.instanceId());
@@ -168,7 +201,7 @@ public class WorkflowPackages {
             var accepted=receipt(t,p,command.instanceId(),command.prior()+1);
             var old=accepted.instance();
             if(!old.sourceProject().equals(selection.sourceProject()) || !old.file().equals(selection.file())
-                    || !old.font().equals(font) || !old.recipe().equals(recipe(inspected.manifest())))
+                    || !Objects.equals(old.font(),font) || !Objects.equals(old.recipe(),recipe(inspected.manifest())))
                 throw new IllegalArgumentException("Conflicting installation intent");
             return accepted;
         }
@@ -199,9 +232,13 @@ public class WorkflowPackages {
     public Optional<Instance> check(String t,String p,CreativeProcess.Intent intent) {
         var bound=instances(t,p).stream().filter(x->x.definitionId().equals(intent.definitionId())).findFirst();
         bound.ifPresent(x->{
-            if (!x.recipe().equals(intent.recipe()) || !intent.title().matches("[ -~]{1,100}"))
-                throw new IllegalArgumentException("Use the bound recipe and a title supported by the replacement font");
-            recipe(t,p,x.recipe());
+            if (intent.composed() != composed(x.file().manifest()))
+                throw new IllegalArgumentException("Package and workflow profile differ");
+            if (!intent.composed()) {
+                if (!x.recipe().equals(intent.recipe()) || !intent.title().matches("[ -~]{1,100}"))
+                    throw new IllegalArgumentException("Use the bound recipe and a title supported by the replacement font");
+                recipe(t,p,x.recipe());
+            }
             if (!inspect(t,p,new Selection(x.sourceProject(),x.file())).recipeAvailable())
                 throw new IllegalArgumentException("Package rights unavailable");
         });

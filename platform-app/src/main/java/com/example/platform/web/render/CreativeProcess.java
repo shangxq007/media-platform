@@ -36,13 +36,35 @@ public class CreativeProcess {
     public record Shot(StoryboardLibrary.Pin board, UUID occurrenceId, UUID candidateId, String candidateVersion) {}
     public record Intent(UUID key, String definitionId, int version, String planDigest, String revisionId, String contentHash,
             ProjectCreativeVersions.Pin mark, String clipId, Recipe recipe, Shot shot, String title,
-            String origin, Repeat repeat, int maxCalls, int maxCharge) {
+            String origin, Repeat repeat, int maxCalls, int maxCharge,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            Map<String,ProjectCreativeVersions.Pin> sources) {
+        public Intent(UUID key, String definitionId, int version, String planDigest, String revisionId,
+                      String contentHash, ProjectCreativeVersions.Pin mark, String clipId, Recipe recipe, Shot shot,
+                      String title, String origin, Repeat repeat, int maxCalls, int maxCharge) {
+            this(key,definitionId,version,planDigest,revisionId,contentHash,mark,clipId,recipe,shot,title,origin,
+                    repeat,maxCalls,maxCharge,null);
+        }
+
+        public boolean composed() { return sources != null; }
+
         public Intent {
-            if (key==null || definitionId==null || version<1 || planDigest==null || revisionId==null || contentHash==null
-                    || mark==null || clipId==null || (recipe==null)==(shot==null) || title==null || title.isBlank()
-                    || title.length()>100 || repeat==null || (repeat!=Repeat.ALL && origin==null)
-                    || maxCalls!=0 || maxCharge!=0)
+            if (key==null || definitionId==null || version<1 || planDigest==null
+                    || repeat==null || maxCalls!=0 || maxCharge!=0)
                 throw new IllegalArgumentException("Choose exact local inputs, no paid or outbound calls");
+            if (sources != null) {
+                if (sources.size()>CreativePorts.PROFILE.maximumNodes() || mark!=null || recipe!=null
+                        || origin!=null || repeat!=Repeat.ALL || sources.values().stream().anyMatch(Objects::isNull))
+                    throw new IllegalArgumentException("Use the declared local input roles");
+                sources = Map.copyOf(sources);
+                if (shot==null && (revisionId!=null || contentHash!=null || title!=null || clipId!=null))
+                    throw new IllegalArgumentException("Evidence takes no editing target");
+            } else if (mark==null || (recipe==null)==(shot==null) || (repeat!=Repeat.ALL && origin==null)) {
+                throw new IllegalArgumentException("Expected original mark and exactly one target");
+            }
+            if ((sources==null || shot!=null) && (revisionId==null || contentHash==null || clipId==null
+                    || title==null || title.isBlank() || title.length()>100))
+                throw new IllegalArgumentException("Choose an exact placement and proposal title");
         }
     }
     public record Option(Shot shot, ProjectCreativeVersions.Pin mark, String label, String clipId) {}
@@ -54,6 +76,10 @@ public class CreativeProcess {
                          Intent intent, Map<String,Object> evidence, Map<String,Object> target, Transfer transfer) {}
 
     public Options options(String t, String p) {
+        return options(t,p,false);
+    }
+
+    public Options options(String t, String p, boolean includeIndependent) {
         var context=proposals.discover(t,p);
         var placements=uses.at(t,p,context.revisionId());
         var result=new ArrayList<Option>();
@@ -62,12 +88,33 @@ public class CreativeProcess {
             var board=boards.read(t,p,b.boardId(),b.currentVersion());
             var pin=new StoryboardLibrary.Pin(b.boardId(),board.version(),board.contentDigest(),StoryboardLibrary.SelectionMode.CURRENT);
             for(var c:board.draft().candidates()) {
-                if(c.occurrenceId()==null || c.sourceMark()==null) continue;
+                if(c.occurrenceId()==null || (!includeIndependent && c.sourceMark()==null)) continue;
                 for(var u:placements) if(u.board().boardId().equals(b.boardId()) && u.occurrenceId().equals(c.occurrenceId()))
                     result.add(new Option(new Shot(pin,c.occurrenceId(),c.id(),c.version()),c.sourceMark(),b.title()+" / "+c.label(),u.clipId()));
             }
         }
         return new Options(context,marks.search(t,p,""),result);
+    }
+
+    public List<SourceInterest.Match> evidence(String t,String p) {
+        return marks.search(t,p,"");
+    }
+
+    private StoryboardDraft.Candidate selection(String t,String p,Intent i) {
+        var s=i.shot();
+        if (s==null || s.board()==null || s.board().mode()!=StoryboardLibrary.SelectionMode.CURRENT)
+            throw new IllegalArgumentException("Current board pin required");
+        var board=boards.forAdoption(t,p,s.board(),false);
+        var selected=board.draft().candidates().stream().filter(c -> c.id().equals(s.candidateId())
+                && c.version().equals(s.candidateVersion()) && c.occurrenceId()!=null
+                && c.occurrenceId().equals(s.occurrenceId())).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Check candidate version and occurrence"));
+        if (!i.composed() && !i.mark().equals(selected.sourceMark()))
+            throw new IllegalArgumentException("Check candidate mark");
+        if (i.composed() && selected.sourceMark()!=null
+                && marks.current(t,p,selected.sourceMark()).decision()!=SourceInterest.Decision.INTEREST)
+            throw new IllegalArgumentException("Excluded candidate evidence");
+        return selected;
     }
 
     private CreativeProposalDraft target(String t,String p,Intent i,SourceInterest.Mark mark) {
@@ -94,9 +141,7 @@ public class CreativeProcess {
         if (s.board()==null || s.board().mode()!=StoryboardLibrary.SelectionMode.CURRENT)
             throw new IllegalArgumentException("Current board pin required");
         var board=boards.forAdoption(t,p,s.board(),false);
-        var candidate=board.draft().candidates().stream().filter(c->c.id().equals(s.candidateId())
-                && c.version().equals(s.candidateVersion()) && c.occurrenceId()!=null && c.occurrenceId().equals(s.occurrenceId())
-                && i.mark().equals(c.sourceMark())).findFirst().orElseThrow(()->new IllegalArgumentException("Check candidate, mark and occurrence"));
+        var candidate=selection(t,p,i);
         var use=uses.at(t,p,i.revisionId()).stream().filter(u->u.clipId().equals(i.clipId()) && u.occurrenceId().equals(s.occurrenceId())
                 && u.board().boardId().equals(s.board().boardId())).findFirst()
                 .orElseThrow(()->new IllegalArgumentException("Wrong placement for occurrence"));
@@ -110,6 +155,9 @@ public class CreativeProcess {
         var snapshot=catalog.read(t,p,i.definitionId(),i.version());
         if (!snapshot.editableProfile() || !"PUBLISHED".equals(snapshot.definition().status()) || !snapshot.planDigest().equals(i.planDigest()))
             throw new IllegalArgumentException("Choose an exact published creative version");
+        if (i.composed() != snapshot.definition().parameters().stream().anyMatch(x -> CreativePorts.VERSION.equals(x.schemaRef())))
+            throw new IllegalArgumentException("Input profile must match the pinned definition");
+        if (i.composed()) return bind(t,p,i,snapshot);
         var m=marks.current(t,p,i.mark());
         var proposal=target(t,p,i,m);
         proposals.checkDraft(t,p,proposal,i.key());
@@ -157,6 +205,57 @@ public class CreativeProcess {
         return new Prepared(new Impact(bound,impact,m.decision()==SourceInterest.Decision.INTEREST?proposal:null,m.decision().name()),write(data));
     }
 
+    private Prepared bind(String t, String p, Intent i, CreativeWorkflowCatalog.Snapshot snapshot) {
+        var roles = snapshot.definition().parameters();
+        var required = new HashSet<String>();
+        for (var role : roles) if (role.type().equals("SourceMark")) required.add(role.parameterId());
+        boolean editing = roles.stream().anyMatch(r -> r.type().equals("ShotSelection"));
+        if (!required.equals(i.sources().keySet()) || editing != (i.shot()!=null))
+            throw new IllegalArgumentException("Supply exactly the declared sources and placement");
+        var instance = packages.check(t,p,i);
+        var data = new TreeMap<String,Object>();
+        var observations = new TreeMap<String,Object>();
+        for (var key : required) {
+            var pin = i.sources().get(key);
+            var mark = marks.current(t,p,pin);
+            observations.put(key, Map.of("pin",pin,"decision",mark.decision(),"mark",mark));
+        }
+        CreativeProposalDraft preview = null;
+        var target = new TreeMap<String,Object>();
+        if (editing) {
+            var selected = selection(t,p,i);
+            preview = target(t,p,i,null);
+            proposals.checkDraft(t,p,preview,i.key());
+            var body = (com.fasterxml.jackson.databind.node.ObjectNode)read(write(preview), JsonNode.class);
+            body.remove("title");
+            target.put("body",body);
+            target.put("choice",selected);
+            target.put("clipId",i.clipId());
+            target.put("sound","PRESERVE_INDEPENDENT");
+        }
+        instance.ifPresent(x -> {
+            target.put("instance",x.instanceId());
+            target.put("template",x.file().pin());
+        });
+        for (var role : roles) {
+            var key = role.parameterId();
+            data.put(key, switch (role.type()) {
+                case "SourceMark" -> observations.get(key);
+                case "ShotSelection" -> target;
+                case "Text" -> i.title();
+                default -> throw new IllegalArgumentException("Undeclared input type");
+            });
+        }
+        var steps = new TreeMap<String,String>();
+        for (var node : snapshot.definition().nodes()) steps.put(node.nodeId(),node.nodeType());
+        data.put("mark",observations);
+        data.put("target",target);
+        var digest = digest(write(List.of(i.planDigest(),RunJson.inputs(write(data)))));
+        data.put("intent",i);
+        data.put("reuse",Map.of());
+        return new Prepared(new Impact(digest,steps,preview,editing ? "REVIEW" : "EVIDENCE"),write(data));
+    }
+
     public Impact impact(String t,String p,Intent i){return prepare(t,p,i).impact();}
     public WorkflowRunService.View receipt(String t,String p,Intent i){
         access.requireRead(t,p);
@@ -169,7 +268,10 @@ public class CreativeProcess {
     public WorkflowRunService.View start(String t,String p,Intent i){
         access.requireRead(t,p);
         var prior=runs.recover(t,p,i.key().toString(),RunJson.inputs(write(Map.of("intent",i))).get("intent"));
-        if(prior.isPresent())return prior.get();
+        if(prior.isPresent()){
+            catalog.status(t,p,prior.get().id());
+            return prior.get();
+        }
         var prepared=prepare(t,p,i);
         return runs.startCreative(t,new WorkflowRunService.Start(i.definitionId(),i.version(),p,i.key().toString(),prepared.inputs()));
     }
@@ -203,7 +305,8 @@ public class CreativeProcess {
                 .orElseThrow(()->new IllegalArgumentException("No approved proposal"));
         var i=detail.intent();
         packages.check(t,p,i);
-        var expected=target(t,p,i,marks.current(t,p,i.mark()));
+        if (i.composed()) i.sources().values().forEach(pin -> marks.current(t,p,pin));
+        var expected=target(t,p,i,i.composed()?null:marks.current(t,p,i.mark()));
         var draft=read(result.value().required("draft").toString(),CreativeProposalDraft.class);
         if(!expected.equals(draft))throw new IllegalArgumentException("Changed proposal binding");
         var saved=proposals.save(t,p,null,0,CreativeProposalDraft.Origin.MANUAL,draft);
