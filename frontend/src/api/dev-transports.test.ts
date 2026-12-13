@@ -55,6 +55,20 @@ it('preserves the fetch client explicit headers, path, body and non-OIDC error c
   expect(sessionStorage.getItem('oidc_post_login_redirect')).toBeNull()
 })
 
+it('propagates a refused share from both callers without retry or administrative fallback', async () => {
+  vi.spyOn(axios, 'post').mockResolvedValue({ data: { accessToken: 'dev-test-token' } })
+  const paths: string[] = []
+  versionlessApi.defaults.adapter = async config => {
+    paths.push(versionlessApi.getUri(config))
+    throw new axios.AxiosError('Denied', 'ERR_BAD_REQUEST', config, undefined,
+      { status: 403, statusText: 'Forbidden', data: {}, headers: {}, config })
+  }
+  const body = { resourceId: 'p', sharedWithUserId: 'r' }
+  await expect(MeEntitlementAPI.grantSharedResource(body)).rejects.toBeDefined()
+  await expect(SharedResourcesAdminAPI.grantSharedResource({ ...body, tenantId: 't' })).rejects.toBeDefined()
+  expect(paths).toEqual(['/api/me/shared-resources/grants', '/api/me/shared-resources/grants'])
+})
+
 it('uses the installed sharing routes, preserving ordinary omissions and explicit history', async () => {
   vi.spyOn(axios, 'post').mockResolvedValue({ data: { accessToken: 'dev-test-token' } })
   const calls: string[] = []

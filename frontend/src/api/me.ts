@@ -202,6 +202,7 @@ export const MeEntitlementAPI = {
     return data
   },
 
+  /** A current server-side share decision is required even for the default READ. */
   async grantSharedResource(body: {
     resourceType?: string
     resourceId: string

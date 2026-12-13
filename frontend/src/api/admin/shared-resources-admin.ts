@@ -26,7 +26,7 @@ export const SharedResourcesAdminAPI = {
     return data
   },
 
-  /** Uses the same endpoint as MeEntitlementAPI.grantSharedResource; pass tenantId for admin context. */
+  /** Ordinary sharing rules apply here too. tenantId only asserts the authenticated scope. */
   async grantSharedResource(body: {
     tenantId?: string
     resourceType?: string
