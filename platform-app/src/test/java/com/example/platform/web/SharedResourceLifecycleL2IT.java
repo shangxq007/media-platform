@@ -1,9 +1,8 @@
-package com.example.platform.testinfra;
+package com.example.platform.web;
 
 import com.example.platform.audit.app.AdminAuditPublisherImpl;
 import com.example.platform.audit.app.AuditPortAdapter;
 import com.example.platform.audit.app.AuditService;
-import com.example.platform.identity.api.TenantProjectController;
 import com.example.platform.identity.api.authorization.AuthorizationDeniedException;
 import com.example.platform.identity.app.*;
 import com.example.platform.identity.infrastructure.RoleRepository;
@@ -13,14 +12,12 @@ import com.example.platform.identity.infrastructure.WorkspaceRepository;
 import com.example.platform.observability.context.ObservationContext;
 import com.example.platform.render.api.ClientExportController;
 import com.example.platform.render.app.RenderSurfaceAuthorization;
-import com.example.platform.render.app.clientexport.ClientExportService;
-import com.example.platform.render.infrastructure.clientexport.ClientExportSessionRepository;
+import com.example.platform.render.api.ClientExportReadFixture;
 import com.example.platform.security.AdminAuditHelper;
 import com.example.platform.security.RequestAttributesCanonicalActorResolver;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.PlatformException;
 import com.example.platform.shared.web.TenantContext;
-import com.example.platform.web.MeController;
 import com.example.platform.web.collaboration.*;
 import com.example.platform.web.render.CreativeRecipeController;
 import com.example.platform.web.render.CreativeRecipeLibrary;
@@ -70,7 +67,6 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
     private final DriverManagerDataSource source = new DriverManagerDataSource();
     private JdbcTemplate db;
     private MockMvc http;
-    private TenantProjectController projects;
     private CollaborationController ordinary;
     private CreativeRecipeController recipes;
     private ClientExportController sessions;
@@ -97,30 +93,29 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         var store = new SharedResourceJdbcRepository(db);
         spring.registerBean(SharedResourceService.class,
                 () -> new SharedResourceService(Optional.of(store), actors, users, query));
-        spring.refresh();
-        var service = spring.getBean(SharedResourceService.class);
-        assertTrue(org.springframework.aop.support.AopUtils.isAopProxy(service));
         ObservationContext context = () -> new ObservationContext.Snapshot("trace", "request",
                 SecurityContextHolder.getContext().getAuthentication().getName());
         var audit = new AuditPortAdapter(new AuditService(dsl, null), context);
         var publisher = new AdminAuditPublisherImpl(audit, context);
+        ProjectReadMvcFixture.register(spring, query, publisher);
+        spring.refresh();
+        var service = spring.getBean(SharedResourceService.class);
+        assertTrue(org.springframework.aop.support.AopUtils.isAopProxy(service));
         access = new SharedResourceCollaborationAccessAdapter(Optional.of(store));
         management = new SharedResourceAdminController(service, new AdminAuditHelper(publisher));
-        projects = new TenantProjectController(query, publisher);
         var reads = new TimelineProjectAuthorizationService(auth, actors);
         recipes = new CreativeRecipeController(new CreativeRecipeLibrary(dsl, json, reads, null, null, null), reads);
-        sessions = new ClientExportController(
-                new ClientExportService(System.getProperty("java.io.tmpdir"),
-                        new ClientExportSessionRepository(db), null, null),
-                new RenderSurfaceAuthorization(auth, actors));
+        sessions = ClientExportReadFixture.create(db, new RenderSurfaceAuthorization(auth, actors));
         // Only project and recipient projections are asserted. Commercial data and
         // feature flags remain unavailable in this isolated MVC slice.
         var spaces = new WorkspaceService(new WorkspaceRepository(dsl), new WorkspaceMemberRepository(dsl),
                 new WorkspaceGroupRepository(dsl), new RoleRepository(dsl), audit, actors, users);
         var me = new MeController(spaces, query, permissions, null, null, null, audit, service);
         ordinary = new CollaborationController(service);
-        http = MockMvcBuilders.standaloneSetup(ordinary,
-                management, projects, me, recipes, sessions).build();
+        var controllers = new java.util.ArrayList<>(spring.getBeansWithAnnotation(
+                org.springframework.web.bind.annotation.RestController.class).values());
+        controllers.addAll(List.of(ordinary, management, me, recipes, sessions));
+        http = MockMvcBuilders.standaloneSetup(controllers.toArray()).build();
         return spring;
     }
 
@@ -227,7 +222,10 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         } else {
             member("b");
             try {
-                assertThrows(AuthorizationDeniedException.class, () -> projects.getProject("p"));
+                var denied = assertThrows(jakarta.servlet.ServletException.class,
+                        () -> perform("b", get(PROJECT), 200));
+                assertInstanceOf(AuthorizationDeniedException.class, denied.getCause());
+                member("b");
                 assertThrows(AuthorizationDeniedException.class, () -> recipes.list("t", "p"));
                 assertThrows(AuthorizationDeniedException.class, () -> sessions.getSession("e"));
                 System.out.println("F2A b directDecisions=project,recipe,session:denied");
