@@ -7,6 +7,7 @@ import com.example.platform.identity.api.TenantProjectController;
 import com.example.platform.identity.api.authorization.AuthorizationDeniedException;
 import com.example.platform.identity.app.*;
 import com.example.platform.identity.infrastructure.RoleRepository;
+import com.example.platform.identity.infrastructure.WorkspaceGroupRepository;
 import com.example.platform.identity.infrastructure.WorkspaceMemberRepository;
 import com.example.platform.identity.infrastructure.WorkspaceRepository;
 import com.example.platform.observability.context.ObservationContext;
@@ -70,6 +71,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
     private JdbcTemplate db;
     private MockMvc http;
     private TenantProjectController projects;
+    private CollaborationController ordinary;
     private CreativeRecipeController recipes;
     private ClientExportController sessions;
     private SharedResourceAdminController management;
@@ -111,10 +113,13 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
                 new ClientExportService(System.getProperty("java.io.tmpdir"),
                         new ClientExportSessionRepository(db), null, null),
                 new RenderSurfaceAuthorization(auth, actors));
-        // Only personal project/recipient projections are asserted. Billing, tier,
-        // feature flags and workspace selection are outside this MVC slice.
-        var me = new MeController(null, query, permissions, null, null, null, audit, service);
-        http = MockMvcBuilders.standaloneSetup(new CollaborationController(service),
+        // Only project and recipient projections are asserted. Commercial data and
+        // feature flags remain unavailable in this isolated MVC slice.
+        var spaces = new WorkspaceService(new WorkspaceRepository(dsl), new WorkspaceMemberRepository(dsl),
+                new WorkspaceGroupRepository(dsl), new RoleRepository(dsl), audit, actors, users);
+        var me = new MeController(spaces, query, permissions, null, null, null, audit, service);
+        ordinary = new CollaborationController(service);
+        http = MockMvcBuilders.standaloneSetup(ordinary,
                 management, projects, me, recipes, sessions).build();
         return spring;
     }
@@ -182,7 +187,8 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
     }
 
     private int count(String where, Object... args) {
-        // Each observation obtains a new physical connection outside the service transaction.
+        // Outside an active transaction the non-pooling data source opens a fresh
+        // connection for each observation. The rollback control also reads inside its own transaction.
         return new JdbcTemplate(source).queryForObject("select count(*) from " + where, Integer.class, args);
     }
 
@@ -208,6 +214,11 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         int visible = independentRead ? 1 : 0;
         assertEquals(visible, perform("b", get("/api/me/projects"), 200).required("total").asInt());
         assertEquals(visible, perform("b", get("/api/me/dashboard"), 200).required("recentProjects").size());
+        if (!phase.equals("membershipLoss")) {
+            var selected = perform("b", get("/api/me/dashboard").param("workspaceId", "w"), 200);
+            assertEquals("w", selected.required("workspace").required("id").asText());
+            assertEquals(visible, selected.required("recentProjects").size());
+        }
         assertEquals(visible, perform("b", get("/api/identity/tenants/t/projects"), 200).size());
         if (independentRead) {
             assertEquals("p", perform("b", get(PROJECT), 200).required("id").asText());
@@ -253,6 +264,67 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         }
     }
 
+    private void rollbackControl(DataSourceTransactionManager transactions) {
+        int initial = count(TABLE);
+        var actor = member("a");
+        try {
+            new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(tx -> {
+                var receipt = ordinary.grantAccess(new GrantSharedResourceRequest(
+                        null, "project", "p", null, null, "b", "READ"), actor);
+                assertEquals(200, receipt.getStatusCode().value());
+                assertEquals(initial + 1, count(TABLE));
+                tx.setRollbackOnly();
+            });
+        } finally {
+            clear();
+        }
+        assertEquals(initial, count(TABLE));
+        System.out.println("F2A rollback=1 committedNewRows=0");
+    }
+
+    private void grantDuringWithdrawal() throws Exception {
+        String previous = grant("project", "p");
+        var ready = new CyclicBarrier(2);
+        var committed = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var creating = pool.submit(() -> {
+                ready.await(10, TimeUnit.SECONDS);
+                String next = grant("project", "p");
+                committed.countDown();
+                assertTrue(release.await(30, TimeUnit.SECONDS));
+                return next;
+            });
+            var withdrawing = pool.submit(() -> {
+                ready.await(10, TimeUnit.SECONDS);
+                return perform("a", delete(MY + "/grants/" + previous), 200);
+            });
+            try {
+                assertTrue(committed.await(30, TimeUnit.SECONDS));
+                assertEquals(previous, withdrawing.get(30, TimeUnit.SECONDS).required("grantId").asText());
+                // Hold delivery to the caller after commit. A separate reader must
+                // already see the committed set, without replaying the request.
+                assertEquals(1, perform("b", get(MY), 200).required("totalShared").asInt());
+                assertEquals(1, count(TABLE + " where grant_id=? and status='REVOKED'", previous));
+            } finally {
+                release.countDown();
+            }
+            String next = creating.get(30, TimeUnit.SECONDS);
+            assertNotEquals(previous, next);
+            db.update("update identity.workspace_member set status='INACTIVE' where user_id='a'");
+            try {
+                member("a");
+                assertThrows(AuthorizationDeniedException.class, () -> ordinary.revokeMyGrant(next));
+                assertEquals(1, count(TABLE + " where grant_id=? and status='ACTIVE'", next));
+            } finally {
+                clear();
+                db.update("update identity.workspace_member set status='ACTIVE' where user_id='a'");
+            }
+            perform("a", delete(MY + "/grants/" + next), 200);
+            System.out.println("F2A grantAlongsideRevoke=1 delayedCallerVisible=1 changedGrantorDenied=1 restored=1");
+        }
+    }
+
     @Test
     void typedDiscoveryIndependentProjectReadAndWithdrawal() throws Exception {
         source.setUrl(jdbcUrl() + (jdbcUrl().contains("?") ? "&" : "?") + "currentSchema=" + isolatedSchemaName());
@@ -265,6 +337,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         seed();
         int initialOutbox = count("infrastructure.outbox_events");
         try (var spring = wire()) {
+            rollbackControl(spring.getBean(DataSourceTransactionManager.class));
             observe("zero", 0, 0, false);
             int before = count("policy.audit_records");
             String project = grant("project", "p");
@@ -309,14 +382,15 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
             observe("expiredOne", 1, 0, true);
             concurrentWithdraw(other);
             observe("expiredOnly", 0, 0, true);
+            grantDuringWithdrawal();
             assertEquals(initialOutbox, count("infrastructure.outbox_events"));
         } finally {
             clear();
         }
         try (var cold = wire()) {
             observe("coldContext", 0, 0, true);
-            assertEquals(3, count(TABLE + " where status='REVOKED'"));
-            assertEquals(4, count(TABLE));
+            assertEquals(5, count(TABLE + " where status='REVOKED'"));
+            assertEquals(6, count(TABLE));
         } finally {
             clear();
         }
