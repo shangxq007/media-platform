@@ -238,6 +238,46 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
                 count(TABLE + " where status='REVOKED'"), count("policy.audit_records"), count("infrastructure.outbox_events"));
     }
 
+    // Integrity controls only. Normal session and job creation use disjoint ID formats.
+    private void exportIdentity() throws Exception {
+        db.update("""
+                insert into render.client_export_session(id,tenant_id,workspace_id,project_id,user_id)
+                values ('same','t','w','p','a')
+                """);
+        String first = grant("export", "same");
+        assertExportVisible(true);
+        db.update("""
+                insert into render.render_job(id,tenant_id,project_id,timeline_snapshot_id,profile,
+                    status,created_at,initiator_type,initiator_id,initiator_tenant_id)
+                values ('same','t','p','snapshot','test','COMPLETED',now(),'USER','a','t')
+                """);
+        assertExportVisible(false);
+        member("a");
+        try {
+            assertThrows(PlatformException.class, () -> ordinary.revokeMyGrant(first));
+        } finally {
+            clear();
+        }
+
+        // The job was created after this grant. Removing the original cannot
+        // turn it into a job grant, even if the job belongs to the same project.
+        db.update("delete from render.client_export_session where id='same'");
+        assertExportVisible(false);
+        perform("a", delete(MY + "/grants/" + first), 404);
+        assertEquals(1, count(TABLE + " where grant_id=? and status='ACTIVE'", first));
+        String second = grant("export", "same");
+        perform("admin", delete(ADMIN + "/" + first), 200);
+        assertEquals(1, count(TABLE + " where grant_id=? and status='REVOKED'", first));
+        assertExportVisible(true);
+        perform("a", delete(MY + "/grants/" + second), 200);
+        assertExportVisible(false);
+    }
+
+    private void assertExportVisible(boolean visible) throws Exception {
+        assertEquals(visible ? 1 : 0, perform("b", get(MY), 200).required("sharedExports").size());
+        assertEquals(visible, access.hasSharedAccess("t", "b", "export", "same", "read"));
+    }
+
     private void concurrentWithdraw(String id) throws Exception {
         var start = new CyclicBarrier(2);
         try (var pool = Executors.newFixedThreadPool(2)) {
@@ -400,6 +440,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
             assertEquals(1, current.size());
             assertEquals("p", current.get(0).required("id").asText());
             assertEquals(6, perform("admin", get(ADMIN).param("includeRevoked", "true"), 200).size());
+            exportIdentity();
             db.update("update identity.\"user\" set status='INACTIVE' where id='admin'");
             var inactive = member("admin");
             assertThrows(PlatformException.class, () -> management.listGrants(null, false, inactive));
