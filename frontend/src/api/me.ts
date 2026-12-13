@@ -1,4 +1,5 @@
 import api from './index'
+import { versionlessApi } from './app/versionless-api'
 import type {
   MyCapabilities,
   UsageSummary,
@@ -147,7 +148,7 @@ export const MeEntitlementAPI = {
   },
 
   async getCreditTransactions(page = 0, size = 20): Promise<{ transactions: CreditTransaction[]; total: number }> {
-    const { data } = await api.get('/billing/me/credits/transactions', { params: { page, size } })
+    const { data } = await versionlessApi.get('/billing/me/credits/transactions', { params: { page, size } })
     return data
   },
 
@@ -187,17 +188,17 @@ export const MeEntitlementAPI = {
 
   // New /api/v1/me/* endpoints
   async getDashboard(): Promise<DashboardData> {
-    const { data } = await api.get('/me/dashboard')
+    const { data } = await versionlessApi.get('/me/dashboard')
     return data
   },
 
   async getMyProjects(page = 0, size = 20): Promise<{ projects: Project[]; total: number; page: number; size: number }> {
-    const { data } = await api.get('/me/projects', { params: { page, size } })
+    const { data } = await versionlessApi.get('/me/projects', { params: { page, size } })
     return data
   },
 
   async getSharedResources(): Promise<SharedResourcesData> {
-    const { data } = await api.get('/me/shared-resources')
+    const { data } = await versionlessApi.get('/me/shared-resources')
     return data
   },
 
