@@ -27,13 +27,40 @@ public class SharedResourceJdbcRepository {
         this.clock = clock;
     }
 
+    // Count raw tenant-local objects before checking their parents. Even two sources in
+    // the same project, or one invalid parent next to a valid one, are ambiguous.
+    private static final String EXPORT_SOURCES = """
+            SELECT tenant_id, id, project_id, workspace_id, created_at FROM render.client_export_session
+            UNION ALL
+            SELECT tenant_id, id, project_id, NULL, created_at FROM render.render_job
+            """;
+
+    // A later creation cannot be the object of an earlier grant. The legacy record
+    // has no source discriminator: creation time can disprove, never repair, identity.
+    private static final String BOUND_EXPORT = """
+            EXISTS (
+                SELECT 1 FROM (
+                    SELECT s.*, count(*) OVER () AS source_count
+                    FROM (%s) s WHERE s.tenant_id = g.tenant_id AND s.id = g.resource_id
+                ) target
+                JOIN identity.project p ON p.tenant_id = target.tenant_id AND p.id = target.project_id
+                JOIN identity.workspace w ON w.tenant_id = p.tenant_id AND w.id = p.workspace_id
+                WHERE target.source_count = 1 AND target.created_at <= g.created_at
+                  AND (target.workspace_id IS NULL OR target.workspace_id = p.workspace_id)
+                  AND p.status = 'ACTIVE' AND w.status = 'ACTIVE')
+            """.formatted(EXPORT_SOURCES);
+
+    private static final String GRANT_COLUMNS = """
+            (grant_id, tenant_id, resource_type, resource_id, resource_name, resource_description,
+             resource_status, shared_by_user_id, shared_with_user_id, permission, status, created_at, expires_at)
+            """;
+
     public void save(SharedResourceGrant grant) {
         int inserted = jdbc.update("""
-                INSERT INTO entitlement.shared_resource_grant
-                (grant_id, tenant_id, resource_type, resource_id, resource_name, resource_description,
-                 resource_status, shared_by_user_id, shared_with_user_id, permission, status, created_at, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
+                INSERT INTO entitlement.shared_resource_grant %s
+                SELECT g.* FROM (VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS timestamp), CAST(? AS timestamp))) g %s
+                WHERE g.resource_type <> 'export' OR %s
+                """.formatted(GRANT_COLUMNS, GRANT_COLUMNS, BOUND_EXPORT),
                 grant.grantId(),
                 grant.tenantId(),
                 grant.resourceType(),
@@ -52,8 +79,8 @@ public class SharedResourceJdbcRepository {
         }
     }
 
-    // The grant supplies delegated rights. Resource existence is tenant scoped and
-    // independent of the recipient's own workspace discovery permissions.
+    // Discovery and collaboration matching use the same tenant-local object.
+    // Checking the parent is independent of recipient project access.
     private static final String RECIPIENT_GRANTS = """
             SELECT g.* FROM entitlement.shared_resource_grant g
             WHERE g.tenant_id = ? AND g.shared_with_user_id = ? AND g.status = 'ACTIVE'
@@ -64,12 +91,8 @@ public class SharedResourceJdbcRepository {
                         ON w.id = p.workspace_id AND w.tenant_id = p.tenant_id
                       WHERE p.tenant_id = g.tenant_id AND p.id = g.resource_id
                         AND p.status = 'ACTIVE' AND w.status = 'ACTIVE'))
-                OR (g.resource_type = 'export' AND (
-                      EXISTS (SELECT 1 FROM render.render_job j
-                              WHERE j.tenant_id = g.tenant_id AND j.id = g.resource_id)
-                      OR EXISTS (SELECT 1 FROM render.client_export_session e
-                                 WHERE e.tenant_id = g.tenant_id AND e.id = g.resource_id))))
-            """;
+                OR (g.resource_type = 'export' AND %s))
+            """.formatted(BOUND_EXPORT);
 
     private List<SharedResourceGrant> effectiveGrants(String query, Object... parameters) {
         var rows = jdbc.query(query, this::map, parameters);
@@ -107,11 +130,10 @@ public class SharedResourceJdbcRepository {
     // two independent objects carry the same id, even under a single project.
     List<ExportParent> exportParents(String tenantId, String resourceId) {
         return jdbc.query("""
-                SELECT project_id, workspace_id FROM render.client_export_session WHERE tenant_id = ? AND id = ?
-                UNION ALL
-                SELECT project_id, NULL FROM render.render_job WHERE tenant_id = ? AND id = ?
-                """, (row, n) -> new ExportParent(row.getString("project_id"), row.getString("workspace_id")),
-                tenantId, resourceId, tenantId, resourceId);
+                SELECT project_id, workspace_id FROM (%s) s WHERE tenant_id = ? AND id = ?
+                """.formatted(EXPORT_SOURCES),
+                (row, n) -> new ExportParent(row.getString("project_id"), row.getString("workspace_id")),
+                tenantId, resourceId);
     }
 
     List<SharedResourceGrant> lockOwn(String tenantId, String grantorId, String grantId) {
@@ -124,9 +146,10 @@ public class SharedResourceJdbcRepository {
 
     boolean revokeOwn(String tenantId, String grantorId, String grantId) {
         return jdbc.update("""
-                UPDATE entitlement.shared_resource_grant SET status = 'REVOKED'
-                WHERE tenant_id = ? AND shared_by_user_id = ? AND grant_id = ? AND status = 'ACTIVE'
-                """, tenantId, grantorId, grantId) == 1;
+                UPDATE entitlement.shared_resource_grant g SET status = 'REVOKED'
+                WHERE g.tenant_id = ? AND g.shared_by_user_id = ? AND g.grant_id = ? AND g.status = 'ACTIVE'
+                  AND (g.resource_type <> 'export' OR %s)
+                """.formatted(BOUND_EXPORT), tenantId, grantorId, grantId) == 1;
     }
 
     boolean revokeManaged(String tenantId, String grantId) {
