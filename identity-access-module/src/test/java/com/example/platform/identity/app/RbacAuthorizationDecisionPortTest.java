@@ -13,6 +13,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import java.util.Map;
+import java.util.List;
+import java.util.Optional;
+import com.example.platform.identity.domain.Project;
+import com.example.platform.shared.web.PlatformException;
+import com.example.platform.shared.web.TenantContext;
 import java.util.Set;
 
 /**
@@ -26,7 +31,8 @@ class RbacAuthorizationDecisionPortTest {
     private final UserRepository users=mock(UserRepository.class);
     private final com.example.platform.identity.infrastructure.WorkspaceRepository workspaces=mock(com.example.platform.identity.infrastructure.WorkspaceRepository.class);
     private final com.example.platform.identity.infrastructure.WorkspaceMemberRepository members=mock(com.example.platform.identity.infrastructure.WorkspaceMemberRepository.class);
-    private final RbacAuthorizationDecisionPort port=new RbacAuthorizationDecisionPort(permissionService,mock(ProjectRepository.class),workspaces,members,users);
+    private final ProjectRepository projects = mock(ProjectRepository.class);
+    private final RbacAuthorizationDecisionPort port=new RbacAuthorizationDecisionPort(permissionService,projects,workspaces,members,users);
     @org.junit.jupiter.api.BeforeEach void validOwnerState() {
         when(users.isUsableMembership(anyString(),eq("tenant-a"))).thenReturn(true);
         when(workspaces.findById("ws-1")).thenReturn(java.util.Optional.of(new com.example.platform.identity.domain.Workspace("ws-1","tenant-a","Workspace",null,"FREE",com.example.platform.identity.domain.Workspace.WorkspaceStatus.ACTIVE,java.time.Instant.now(),java.time.Instant.now())));
@@ -194,5 +200,32 @@ class RbacAuthorizationDecisionPortTest {
 
     private String decisionReason(RbacAuthorizationDecisionPort port, AuthorizationRequest request) {
         return port.decide(request).reasonCode();
+    }
+
+    @Test
+    void discoveryDistinguishesMissingFromFailedSecondAssociation() {
+        var first = new Project("p1", "tenant-a", "first", "", Project.ProjectStatus.ACTIVE, null, "ws-1");
+        var second = new Project("p2", "tenant-a", "second", "", Project.ProjectStatus.ACTIVE, null, "ws-2");
+        var actor = CanonicalActor.user("alice", "tenant-a", Set.of(), "jwt");
+        var service = new TenantProjectService(null, projects, users, null, () -> Optional.of(actor), port, null);
+        when(projects.findByTenantId("tenant-a")).thenReturn(List.of(first, second));
+        when(projects.findByIdAndTenant("p1","tenant-a")).thenReturn(Optional.of(first));
+        when(projects.findByIdAndTenant("p2","tenant-a")).thenReturn(Optional.of(second));
+        when(permissionService.hasPermission("alice","tenant-a","ws-1","READ")).thenReturn(true);
+        TenantContext.set("tenant-a");
+        try {
+            assertEquals(List.of("p1"), service.listProjects("tenant-a").stream().map(p -> p.id()).toList());
+            when(workspaces.findById("ws-2")).thenThrow(new IllegalArgumentException("unreadable association"));
+            clearInvocations(permissionService, workspaces);
+            var error = assertThrows(PlatformException.class, () -> service.listProjects("tenant-a"));
+            assertFalse(error.getMessage().contains("unreadable association"));
+            var order = inOrder(permissionService, workspaces);
+            order.verify(permissionService).hasPermission("alice","tenant-a","ws-1","READ");
+            order.verify(workspaces).findById("ws-2");
+            when(members.findByWorkspaceIdAndUserId("ws-1","alice")).thenThrow(new java.util.NoSuchElementException());
+            assertThrows(PlatformException.class, () -> service.listProjects("tenant-a"));
+        } finally {
+            TenantContext.clear();
+        }
     }
 }

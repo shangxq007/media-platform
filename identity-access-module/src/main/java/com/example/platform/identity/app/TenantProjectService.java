@@ -79,7 +79,9 @@ public class TenantProjectService implements ProjectReadQuery {
         return projectRepository.findByTenantId(tenantId).stream()
                 .filter(project -> {
                     var decision = authorization.decide(readRequest(actor, tenantId, project.id()));
-                    if ("RBAC_ERROR".equals(decision.reasonCode())) throw new AuthorizationDeniedException(decision);
+                    if ("RBAC_ERROR".equals(decision.reasonCode())) {
+                        throw new PlatformException(CommonErrorCode.INTERNAL_ERROR, "Project discovery unavailable");
+                    }
                     return decision.allowed();
                 })
                 .map(ProjectResponse::from).toList();

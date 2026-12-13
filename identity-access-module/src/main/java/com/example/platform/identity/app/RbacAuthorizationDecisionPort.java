@@ -57,7 +57,13 @@ public class RbacAuthorizationDecisionPort implements AuthorizationDecisionPort 
 
         String workspaceId;
         try { workspaceId = resolveWorkspaceId(request); }
-        catch (RuntimeException invalid) { return AuthorizationDecision.deny("RESOURCE_SCOPE", "IDENTITY", "Resource scope unavailable"); }
+        catch (UnavailableScope denied) {
+            return AuthorizationDecision.deny("RESOURCE_SCOPE", "IDENTITY", "Resource scope unavailable");
+        } catch (RuntimeException failedRead) {
+            // A missing relationship and an unreadable relationship are both fail-closed.
+            // Only the former is a definitive result for discovery.
+            return AuthorizationDecision.deny("RBAC_ERROR", "IDENTITY", "Authorization evaluation failed");
+        }
 
         // SYSTEM is not a universal implicit allow; require explicit policy.
         if (request.actor().isSystem()) {
@@ -102,6 +108,8 @@ public class RbacAuthorizationDecisionPort implements AuthorizationDecisionPort 
         return actorTenant.equals(resourceTenant);
     }
 
+    private static final class UnavailableScope extends RuntimeException {}
+
     /** Resolve actual resource relationships. A missing Workspace is never a tenant/Project alias. */
     private String resolveWorkspaceId(AuthorizationRequest request) {
         String tenant = request.resource().tenantId();
@@ -111,20 +119,20 @@ public class RbacAuthorizationDecisionPort implements AuthorizationDecisionPort 
             project = request.resource().resourceId();
         if(project != null) {
             if(request.resource().resourceType()==com.example.platform.shared.authorization.AuthorizationResourceType.PROJECT
-                    &&request.resource().resourceId()!=null&&!project.equals(request.resource().resourceId()))throw new IllegalArgumentException("Project reference mismatch");
-            var resource=projects.findByIdAndTenant(project,tenant).orElseThrow();
-            if(resource.status()!=com.example.platform.identity.domain.Project.ProjectStatus.ACTIVE || resource.workspaceId()==null)throw new IllegalArgumentException("Project scope unresolved");
-            if(workspace!=null&&!workspace.equals(resource.workspaceId()))throw new IllegalArgumentException("Workspace mismatch");
+                    &&request.resource().resourceId()!=null&&!project.equals(request.resource().resourceId()))throw new UnavailableScope();
+            var resource=projects.findByIdAndTenant(project,tenant).orElseThrow(UnavailableScope::new);
+            if(resource.status()!=com.example.platform.identity.domain.Project.ProjectStatus.ACTIVE || resource.workspaceId()==null)throw new UnavailableScope();
+            if(workspace!=null&&!workspace.equals(resource.workspaceId()))throw new UnavailableScope();
             workspace=resource.workspaceId();
         }
         if(request.actor().actorType()==ActorType.USER) {
-            if(!users.isUsableMembership(request.actor().actorId(),tenant))throw new IllegalArgumentException("Inactive membership");
+            if(!users.isUsableMembership(request.actor().actorId(),tenant))throw new UnavailableScope();
         }
         if(workspace!=null) {
-            workspaces.findById(workspace).filter(w->tenant.equals(w.tenantId())&&w.status()==com.example.platform.identity.domain.Workspace.WorkspaceStatus.ACTIVE).orElseThrow();
+            workspaces.findById(workspace).filter(w->tenant.equals(w.tenantId())&&w.status()==com.example.platform.identity.domain.Workspace.WorkspaceStatus.ACTIVE).orElseThrow(UnavailableScope::new);
             if(request.actor().actorType()==ActorType.USER)
                 members.findByWorkspaceIdAndUserId(workspace,request.actor().actorId())
-                        .filter(m->m.status()==com.example.platform.identity.domain.WorkspaceMember.MemberStatus.ACTIVE).orElseThrow();
+                        .filter(m->m.status()==com.example.platform.identity.domain.WorkspaceMember.MemberStatus.ACTIVE).orElseThrow(UnavailableScope::new);
         }
         return workspace;
     }
