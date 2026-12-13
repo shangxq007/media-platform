@@ -14,6 +14,10 @@ import com.example.platform.entitlement.app.EntitlementPolicyService;
 import com.example.platform.shared.commercial.PrincipalRef;
 import com.example.platform.shared.commercial.PrincipalType;
 import com.example.platform.shared.web.TenantContext;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -119,21 +123,39 @@ public class MeBillingController {
     }
 
     @GetMapping("/credits/transactions")
-    public ResponseEntity<Map<String, Object>> creditTransactions(
-            HttpServletRequest req,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+    @Operation(parameters = {
+            @Parameter(name = "page", in = ParameterIn.QUERY,
+                    schema = @Schema(type = "integer", format = "int32", defaultValue = "0")),
+            @Parameter(name = "size", in = ParameterIn.QUERY,
+                    schema = @Schema(type = "integer", format = "int32", defaultValue = "20"))
+    })
+    public ResponseEntity<Map<String, Object>> creditTransactions(HttpServletRequest req) {
         BillingSubject subject = resolveSubject(req);
+        int page = pageParameter(req, "page", 0, 0, Integer.MAX_VALUE);
+        int size = pageParameter(req, "size", 20, 1, 200);
         CreditWallet wallet = creditWalletService.getWalletByTenant(subject.tenantId(), subject.userId());
-        List<Map<String, Object>> txns = List.of();
-        if (wallet != null) {
-            List<CreditTransaction> all = creditWalletService.getTransactions(
-                    subject.tenantId(), wallet.walletId());
-            int start = Math.min(page * size, all.size());
-            int end = Math.min(start + size, all.size());
-            txns = all.subList(start, end).stream().map(this::transactionToMap).toList();
+        List<CreditTransaction> all = wallet == null ? List.of()
+                : creditWalletService.getTransactions(subject.tenantId(), wallet.walletId());
+        int start = (int) Math.min((long) page * size, all.size());
+        int end = start + Math.min(size, all.size() - start);
+        var txns = all.subList(start, end).stream().map(this::transactionToMap).toList();
+        return ResponseEntity.ok(Map.of("transactions", txns, "total", all.size(), "page", page, "size", size));
+    }
+
+    // Servlet values distinguish an omitted parameter from an empty or repeated one.
+    // Keep this contract local to transaction history, after subject resolution.
+    private static int pageParameter(HttpServletRequest req, String name, int fallback, int min, int max) {
+        String[] values = req.getParameterValues(name);
+        if (values == null) return fallback;
+        if (values.length == 1 && values[0].matches("[0-9]+")) {
+            try {
+                int value = Integer.parseInt(values[0]);
+                if (value >= min && value <= max) return value;
+            } catch (NumberFormatException overflow) {
+                // Use the same client error for values outside int32.
+            }
         }
-        return ResponseEntity.ok(Map.of("transactions", txns, "total", txns.size(), "page", page, "size", size));
+        throw new IllegalArgumentException(name + " must be a single integer from " + min + " to " + max);
     }
 
     @GetMapping("/history")

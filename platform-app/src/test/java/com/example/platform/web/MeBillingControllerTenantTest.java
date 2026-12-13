@@ -144,4 +144,36 @@ class MeBillingControllerTenantTest {
         verify(subscriptionBillingService, never()).getCurrentSubscription(
                 PrincipalRef.tenantScoped("fake-tenant", PrincipalType.ORGANIZATION, "fake-tenant"));
     }
+
+    @Test
+    void validatesTheTransactionPageBeforeCheckingForAnEmptyWallet() {
+        TenantContext.set("t");
+        for (String[] values : new String[][]{{"page", ""}, {"page", "1.2"}, {"page", "-1"},
+                {"page", "2147483648"}, {"size", "0"}, {"size", "201"}, {"size", "x"}}) {
+            var req = new MockHttpServletRequest();
+            req.setAttribute("jwt.subject", "u");
+            req.addParameter(values[0], values[1]);
+            assertThrows(IllegalArgumentException.class, () -> controller.creditTransactions(req));
+        }
+        var duplicate = new MockHttpServletRequest();
+        duplicate.setAttribute("jwt.subject", "u");
+        duplicate.addParameter("size", "1", "2");
+        assertThrows(IllegalArgumentException.class, () -> controller.creditTransactions(duplicate));
+        verifyNoInteractions(creditWalletService);
+    }
+
+    @Test
+    void aLargeOffsetCannotWrapAndTotalIsIndependentOfTheRequestedPage() {
+        TenantContext.set("t");
+        var req = new MockHttpServletRequest();
+        req.setAttribute("jwt.subject", "u");
+        req.addParameter("page", "2147483647");
+        var wallet = mock(com.example.platform.billing.domain.CreditWallet.class);
+        when(wallet.walletId()).thenReturn("w");
+        when(creditWalletService.getWalletByTenant("t", "u")).thenReturn(wallet);
+        when(creditWalletService.getTransactions("t", "w"))
+                .thenReturn(List.of(mock(com.example.platform.billing.domain.CreditTransaction.class)));
+        assertEquals(java.util.Map.of("transactions", List.of(), "total", 1,
+                "page", Integer.MAX_VALUE, "size", 20), controller.creditTransactions(req).getBody());
+    }
 }
