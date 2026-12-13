@@ -19,7 +19,7 @@ class PromptRoutesTest {
         var service = mock(PromptTemplateService.class);
         var policy = mock(PromptSafetyPolicyService.class);
         var mvc = MockMvcBuilders.standaloneSetup(
-                new PromptController(service, policy, mock(IdentityAccessService.class), mock(AuditPort.class)),
+                new PromptController(service, policy, mock(IdentityAccessService.class), mock(AuditPort.class), java.util.Optional::empty),
                 new com.example.platform.prompt.api.PromptController(service, policy)).build();
         for (String path : List.of("/api/prompts/templates", "/api/mcp/prompts/templates")) {
             mvc.perform(get(path)).andExpect(status().isOk());
@@ -32,6 +32,8 @@ class PromptRoutesTest {
         mvc.perform(post("/api/prompts/templates/id/render").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"variables\":{},\"promptVersion\":\"v2\",\"dryRun\":true}")).andExpect(status().isOk());
         verify(service).render("id", "v2", java.util.Map.of(), true);
+        when(service.createTemplate("title", null, "local", null, "member", null))
+                .thenReturn(mock(com.example.platform.prompt.domain.PromptTemplate.class));
         mvc.perform(post("/api/prompts/templates").requestAttr("jwt.subject", "member")
                 .requestAttr("jwt.tenantId", "tenant").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"title\",\"category\":\"local\",\"owner\":\"spoof\"}"))

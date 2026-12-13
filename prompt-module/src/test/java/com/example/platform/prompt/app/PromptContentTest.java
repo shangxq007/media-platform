@@ -1,0 +1,77 @@
+package com.example.platform.prompt.app;
+
+import com.example.platform.auditcontract.api.AuditPort;
+import com.example.platform.prompt.domain.PromptTemplateVersion;
+import com.example.platform.prompt.infrastructure.PromptJdbcRepository;
+import com.example.platform.shared.web.PlatformException;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class PromptContentTest {
+    private final PromptTemplateService service = new PromptTemplateService(null);
+    private final PromptSafetyPolicyService policy = spy(new PromptSafetyPolicyService());
+    private final String id = service.createTemplate("Local", null, "example", List.of(), "actor", "1").templateId();
+
+    private String evaluate(PromptTemplateService subject) {
+        return subject.evaluateCurrentContent(id, "tenant", "actor", policy).action().name();
+    }
+
+    @Test
+    void bindsTheStoredBodyToTheSelectedVersionEvenAfterRollback() {
+        assertThrows(PlatformException.class, () -> evaluate(service));
+        verifyNoInteractions(policy);
+        var first = service.createVersion(id, "  Local sample  ", "{}", "", "actor");
+        assertEquals("ALLOW", evaluate(service));
+        verify(policy).evaluate("  Local sample  ", "tenant", "actor", "production", "example");
+        service.createVersion(id, "Remove test notes in the sample", "{}", "", "actor");
+        assertEquals("WARN", evaluate(service));
+        service.hydrateTemplate(service.getTemplate(id).withCurrentVersion(first.promptVersion()));
+        assertEquals("ALLOW", evaluate(service));
+        verify(policy, times(2)).evaluate(first.templateBody(), "tenant", "actor", "production", "example");
+    }
+
+    @Test
+    void neverFallsBackToACachedOrLatestBody() {
+        var v = service.createVersion(id, "sample", "{}", "", "actor");
+        var template = service.getTemplate(id);
+        var repo = mock(PromptJdbcRepository.class);
+        var audit = mock(AuditPort.class);
+        var reader = new PromptTemplateService(Optional.of(repo), audit);
+        reader.hydrateTemplate(template);
+        reader.hydrateVersion(v);
+        when(repo.findTemplateById(id)).thenReturn(Optional.of(template));
+        when(repo.currentVersions(id, v.promptVersion())).thenReturn(List.of());
+        assertThrows(PlatformException.class, () -> evaluate(reader));
+        for (String body : new String[]{null, "  ", "substituted"}) {
+            var bad = new PromptTemplateVersion(v.versionId(), id, v.promptVersion(), body,
+                    "{}", "", "actor", v.createdAt(), v.checksum(), null, false);
+            when(repo.currentVersions(id, v.promptVersion())).thenReturn(List.of(bad));
+            assertThrows(PlatformException.class, () -> evaluate(reader));
+        }
+        when(repo.currentVersions(id, v.promptVersion())).thenReturn(List.of(v, v));
+        assertThrows(PlatformException.class, () -> evaluate(reader));
+        verifyNoInteractions(policy, audit);
+        when(repo.currentVersions(id, v.promptVersion())).thenReturn(List.of(v));
+        when(repo.findTemplateById(id)).thenReturn(Optional.of(template))
+                .thenReturn(Optional.of(template.withCurrentVersion("changed")));
+        assertThrows(PlatformException.class, () -> evaluate(reader));
+        verify(policy).evaluate("sample", "tenant", "actor", "production", "example");
+        verifyNoInteractions(audit);
+    }
+
+    @Test
+    void persistenceFailurePublishesNeitherSuccessNorCachedOwner() {
+        var repo = mock(PromptJdbcRepository.class);
+        var audit = mock(AuditPort.class);
+        var writer = new PromptTemplateService(Optional.of(repo), audit);
+        doThrow(new IllegalStateException("local failure")).when(repo).insertTemplate(any());
+        assertThrows(IllegalStateException.class, () ->
+                writer.createTemplate("Local", null, null, List.of(), "actor", null));
+        assertTrue(writer.listTemplates().isEmpty());
+        verifyNoInteractions(audit);
+    }
+}

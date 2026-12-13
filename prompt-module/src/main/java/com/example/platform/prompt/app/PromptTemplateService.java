@@ -75,7 +75,7 @@ public class PromptTemplateService {
     // Template CRUD
     // -------------------------------------------------------------------------
 
-    public PromptTemplate createTemplate(String name, String description, String category,
+    public synchronized PromptTemplate createTemplate(String name, String description, String category,
             List<String> tags, String owner, String schemaVersion) {
         String templateId = "pt-" + templateSeq.incrementAndGet();
         String code = generateCode(name);
@@ -90,10 +90,12 @@ public class PromptTemplateService {
         OffsetDateTime now = OffsetDateTime.now();
         PromptTemplate template = new PromptTemplate(templateId, name, description, category,
                 tags != null ? List.copyOf(tags) : List.of(), owner,
-                PromptTemplateStatus.DRAFT, schemaVersion, null, now, now);
-        storeTemplate(template, code);
+                PromptTemplateStatus.DRAFT, schemaVersion == null ? "1.0.0" : schemaVersion, null, now, now);
+        jdbcRepository.ifPresent(r -> r.insertTemplate(template));
+        templatesById.put(templateId, template);
+        templatesByCode.put(code, template);
         versionsByTemplateId.put(templateId, new ArrayList<>());
-        audit("CREATE", templateId, Map.of("name", name, "category", category));
+        audit("CREATE", templateId, Map.of("name", name, "category", Objects.toString(category, "")));
         log.info("PromptTemplateService: created template {} ({})", templateId, code);
         return template;
     }
@@ -208,6 +210,53 @@ public class PromptTemplateService {
 
     public List<PromptTemplateVersion> listVersions(String templateId) {
         return List.copyOf(versionsByTemplateId.getOrDefault(templateId, List.of()));
+    }
+
+    private record Content(PromptTemplate template, PromptTemplateVersion version) {}
+
+    private Content currentContent(String id) {
+        PromptTemplate template = jdbcRepository.isPresent()
+                ? jdbcRepository.get().findTemplateById(id).orElseThrow(() -> notFound(id))
+                : getTemplate(id);
+        String label = template.currentPromptVersion();
+        if (!id.equals(template.templateId()) || label == null || label.isBlank()) {
+            throw unavailableContent();
+        }
+        List<PromptTemplateVersion> matches = jdbcRepository
+                .map(repo -> repo.currentVersions(id, label))
+                .orElseGet(() -> listVersions(id).stream().filter(v -> label.equals(v.promptVersion())).toList());
+        if (matches.size() != 1) throw unavailableContent();
+        PromptTemplateVersion version = matches.getFirst();
+        String body = version.templateBody();
+        if (!id.equals(version.templateId()) || !label.equals(version.promptVersion())
+                || version.versionId() == null || version.versionId().isBlank()
+                || body == null || body.isBlank() || !computeChecksum(body).equals(version.checksum())) {
+            throw unavailableContent();
+        }
+        return new Content(template, version);
+    }
+
+    private PlatformException unavailableContent() {
+        return new PlatformException(
+                new ConfigurableErrorCode("PROMPT-409-001", 409601,
+                        Map.of("en", "Current prompt content unavailable", "zh", "当前提示词内容不可用"),
+                        "prompt", 409),
+                "Current prompt content is absent, inconsistent or changed", Map.of(), "en");
+    }
+
+    public PromptSafetyPolicyService.SafetyPolicyResult evaluateCurrentContent(
+            String id, String tenant, String actor, PromptSafetyPolicyService policy) {
+        Content pin = currentContent(id);
+        PromptTemplateVersion version = pin.version();
+        var decision = policy.evaluate(version.templateBody(), tenant, actor, "production", pin.template().category());
+        // Do not publish an evaluation against a different current version, even after a rollback.
+        if (!pin.equals(currentContent(id))) throw unavailableContent();
+        if (auditPort != null) {
+            auditPort.record(actor, "PROMPT_CONTENT_VALIDATED", "PROMPT", "prompt_template", id,
+                    Map.of("tenantId", tenant, "versionId", version.versionId(),
+                            "version", version.promptVersion(), "decision", decision.action().name()));
+        }
+        return decision;
     }
 
     public PromptTemplateVersion getCurrentVersion(String templateId) {

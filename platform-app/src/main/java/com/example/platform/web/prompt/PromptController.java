@@ -1,6 +1,11 @@
 package com.example.platform.web.prompt;
 
 import com.example.platform.identity.app.IdentityAccessService;
+import com.example.platform.identity.api.authorization.CanonicalActorResolver;
+import com.example.platform.shared.authorization.CanonicalActor;
+import com.example.platform.shared.web.TenantContext;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import com.example.platform.prompt.app.PromptTemplateService;
 import com.example.platform.prompt.app.PromptSafetyPolicyService;
 import com.example.platform.prompt.app.PromptSafetyPolicyService.SafetyPolicyResult;
@@ -30,11 +35,13 @@ public class PromptController {
     private final PromptSafetyPolicyService safetyPolicyService;
     private final IdentityAccessService identityAccessService;
     private final AuditPort auditPort;
+    private final CanonicalActorResolver actors;
 
     public PromptController(PromptTemplateService templateService,
                              PromptSafetyPolicyService safetyPolicyService,
                              IdentityAccessService identityAccessService,
-                             AuditPort auditPort) {
+                             AuditPort auditPort, CanonicalActorResolver actors) {
+        this.actors = actors;
         this.templateService = templateService;
         this.safetyPolicyService = safetyPolicyService;
         this.identityAccessService = identityAccessService;
@@ -52,11 +59,12 @@ public class PromptController {
                 || ctx.tenantId() == null || ctx.tenantId().isBlank())
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.FORBIDDEN, "Authenticated template owner required");
-        auditPromptAction("PROMPT_TEMPLATE_CREATED", request.name(), ctx);
+        if (ctx.isMcp()) verifiedActor(httpReq);
         String owner = ctx.userId();
         PromptTemplate template = templateService.createTemplate(
                 request.name(), request.description(), request.category(),
                 request.tags(), owner, request.schemaVersion());
+        auditPromptAction("PROMPT_TEMPLATE_CREATED", template.templateId(), ctx);
         return ResponseEntity.status(201).body(template);
     }
 
@@ -99,12 +107,23 @@ public class PromptController {
     public ResponseEntity<SafetyPolicyResult> validatePrompt(
             @PathVariable String templateId,
             HttpServletRequest httpReq) {
-        CallerContext ctx = buildCallerContext(httpReq);
-        PromptTemplate template = templateService.getTemplate(templateId);
-        String content = template.currentPromptVersion() != null ? template.currentPromptVersion() : "";
-        SafetyPolicyResult result = safetyPolicyService.evaluate(
-                content, ctx.tenantId(), ctx.userId(), "production", template.category());
-        return ResponseEntity.ok(result);
+        CanonicalActor actor = verifiedActor(httpReq);
+        return ResponseEntity.ok(templateService.evaluateCurrentContent(
+                templateId, actor.tenantId(), actor.actorId(), safetyPolicyService));
+    }
+
+    private CanonicalActor verifiedActor(HttpServletRequest request) {
+        CanonicalActor actor = actors.resolveCurrentActor()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        String tenant = TenantContext.get();
+        String key = request.getHeader("X-API-Key");
+        if (actor.actorId().isBlank() || actor.tenantId() == null || actor.tenantId().isBlank()
+                || (tenant != null && !tenant.equals(actor.tenantId()))
+                || (key != null && (!actor.actorId().equals(identityAccessService.principalOf(key))
+                        || !actor.tenantId().equals(identityAccessService.tenantIdOf(key))))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Inconsistent prompt identity");
+        }
+        return actor;
     }
 
     private CallerContext buildCallerContext(HttpServletRequest req) {
@@ -163,14 +182,14 @@ public class PromptController {
         }
     }
 
-    private void auditPromptAction(String action, String templateName, CallerContext ctx) {
+    private void auditPromptAction(String action, String templateId, CallerContext ctx) {
         try {
             auditPort.record(
                     ctx.userId() != null ? ctx.userId() : "anonymous",
                     action,
                     "PROMPT",
                     "prompt_template",
-                    templateName,
+                    templateId,
                     Map.of(
                             "source", ctx.source(),
                             "authType", ctx.authType(),

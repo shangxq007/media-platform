@@ -49,24 +49,41 @@ public class PromptJdbcRepository {
                 Timestamp.from(template.updatedAt().toInstant()),
                 template.templateId());
         if (updated == 0) {
-            jdbc.update("""
-                    INSERT INTO prompt.prompt_template
-                    (template_id, name, description, category, tags, owner, status,
-                     schema_version, current_prompt_version, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    template.templateId(),
-                    template.name(),
-                    template.description(),
-                    template.category(),
-                    tags,
-                    template.owner(),
-                    template.status().name(),
-                    template.schemaVersion(),
-                    template.currentPromptVersion(),
-                    Timestamp.from(template.createdAt().toInstant()),
-                    Timestamp.from(template.updatedAt().toInstant()));
+            insertTemplate(template);
         }
+    }
+
+    /** A create must never update an existing identity, even across processes. */
+    public void insertTemplate(PromptTemplate template) {
+        String tags = template.tags() == null || template.tags().isEmpty()
+                ? null
+                : String.join(",", template.tags());
+        jdbc.update("""
+                INSERT INTO prompt.prompt_template
+                (template_id, name, description, category, tags, owner, status,
+                 schema_version, current_prompt_version, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                template.templateId(),
+                template.name(),
+                template.description(),
+                template.category(),
+                tags,
+                template.owner(),
+                template.status().name(),
+                template.schemaVersion(),
+                template.currentPromptVersion(),
+                Timestamp.from(template.createdAt().toInstant()),
+                Timestamp.from(template.updatedAt().toInstant()));
+    }
+
+    public List<PromptTemplateVersion> currentVersions(String templateId, String label) {
+        return jdbc.query("""
+                SELECT v.* FROM prompt.prompt_template t
+                JOIN prompt.prompt_template_version v
+                  ON t.template_id = v.template_id AND t.current_prompt_version = v.prompt_version
+                WHERE t.template_id = ? AND t.current_prompt_version = ?
+                """, this::mapVersion, templateId, label);
     }
 
     public void saveVersion(PromptTemplateVersion version) {
