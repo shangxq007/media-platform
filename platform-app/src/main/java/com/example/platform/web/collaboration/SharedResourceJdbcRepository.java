@@ -29,40 +29,27 @@ public class SharedResourceJdbcRepository {
     }
 
     public void save(SharedResourceGrant grant) {
-        int updated = jdbc.update("""
-                UPDATE entitlement.shared_resource_grant SET
-                resource_name = ?, resource_description = ?, resource_status = ?,
-                shared_by_user_id = ?, permission = ?, status = ?, expires_at = ?
-                WHERE grant_id = ?
+        int inserted = jdbc.update("""
+                INSERT INTO entitlement.shared_resource_grant
+                (grant_id, tenant_id, resource_type, resource_id, resource_name, resource_description,
+                 resource_status, shared_by_user_id, shared_with_user_id, permission, status, created_at, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
+                grant.grantId(),
+                grant.tenantId(),
+                grant.resourceType(),
+                grant.resourceId(),
                 grant.resourceName(),
                 grant.resourceDescription(),
                 grant.resourceStatus(),
                 grant.sharedByUserId(),
+                grant.sharedWithUserId(),
                 grant.permission(),
                 grant.status(),
-                grant.expiresAt() != null ? Timestamp.from(grant.expiresAt()) : null,
-                grant.grantId());
-        if (updated == 0) {
-            jdbc.update("""
-                    INSERT INTO entitlement.shared_resource_grant
-                    (grant_id, tenant_id, resource_type, resource_id, resource_name, resource_description,
-                     resource_status, shared_by_user_id, shared_with_user_id, permission, status, created_at, expires_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    grant.grantId(),
-                    grant.tenantId(),
-                    grant.resourceType(),
-                    grant.resourceId(),
-                    grant.resourceName(),
-                    grant.resourceDescription(),
-                    grant.resourceStatus(),
-                    grant.sharedByUserId(),
-                    grant.sharedWithUserId(),
-                    grant.permission(),
-                    grant.status(),
-                    Timestamp.from(grant.createdAt()),
-                    grant.expiresAt() != null ? Timestamp.from(grant.expiresAt()) : null);
+                Timestamp.from(grant.createdAt()),
+                grant.expiresAt() != null ? Timestamp.from(grant.expiresAt()) : null);
+        if (inserted != 1) {
+            throw new IllegalStateException("Sharing record was not persisted");
         }
     }
 

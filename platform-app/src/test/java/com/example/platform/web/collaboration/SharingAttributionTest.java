@@ -1,0 +1,87 @@
+package com.example.platform.web.collaboration;
+
+import com.example.platform.identity.api.authorization.CanonicalActorResolver;
+import com.example.platform.identity.app.UserRepository;
+import com.example.platform.shared.authorization.ActorType;
+import com.example.platform.shared.authorization.CanonicalActor;
+import com.example.platform.shared.web.PlatformException;
+import com.example.platform.shared.web.TenantContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+
+import java.util.Optional;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class SharingAttributionTest {
+    private final CanonicalActorResolver actors = mock(CanonicalActorResolver.class);
+    private final UserRepository users = mock(UserRepository.class);
+    private final SharedResourceJdbcRepository store = mock(SharedResourceJdbcRepository.class);
+    private final MockHttpServletRequest request = new MockHttpServletRequest();
+
+    private SharedResourceService service(Optional<SharedResourceJdbcRepository> storage) {
+        return new SharedResourceService(storage, actors, users);
+    }
+
+    @BeforeEach
+    void member() {
+        TenantContext.set("tenant");
+        when(actors.resolveCurrentActor()).thenReturn(Optional.of(
+                new CanonicalActor("owner", ActorType.USER, "tenant", Set.of("MEMBER"), "test")));
+        when(users.isUsableMembership("recipient", "tenant")).thenReturn(true);
+    }
+
+    @AfterEach
+    void clear() {
+        TenantContext.clear();
+    }
+
+    private GrantSharedResourceRequest read(String tenant, String by) {
+        return new GrantSharedResourceRequest(tenant, null, "project-one", null, by, "recipient", null);
+    }
+
+    @Test
+    void omittedAndMatchingAssertionsPreserveAttributionAndDefaults() {
+        var controller = new CollaborationController(service(Optional.of(store)));
+        assertEquals(200, controller.grantAccess(read(null, null), request).getStatusCode().value());
+        request.addHeader("X-User-ID", "owner");
+        assertEquals(200, controller.grantAccess(read("tenant", "owner"), request).getStatusCode().value());
+        verify(store, times(2)).save(argThat(grant -> "owner".equals(grant.sharedByUserId())
+                && "tenant".equals(grant.tenantId()) && "project".equals(grant.resourceType())
+                && "READ".equals(grant.permission()) && grant.expiresAt() == null));
+    }
+
+    @Test
+    void declaredIdentityIsAnAssertionOnly() {
+        var controller = new CollaborationController(service(Optional.of(store)));
+        assertThrows(PlatformException.class, () -> controller.grantAccess(read(null, "different"), request));
+        assertThrows(PlatformException.class, () -> controller.grantAccess(read("different", null), request));
+        request.addHeader("X-User-ID", "different");
+        assertThrows(PlatformException.class, () -> controller.grantAccess(read(null, "owner"), request));
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void requiresLiveIdentitiesAndCurrentTenant() {
+        var controller = new CollaborationController(service(Optional.of(store)));
+        when(users.isUsableMembership("recipient", "tenant")).thenReturn(false);
+        assertThrows(PlatformException.class, () -> controller.grantAccess(read(null, null), request));
+        verify(users).isUsableMembership("recipient", "tenant");
+        TenantContext.clear();
+        assertThrows(PlatformException.class, () -> controller.grantAccess(read("tenant", null), request));
+        TenantContext.set("tenant");
+        when(actors.resolveCurrentActor()).thenReturn(Optional.empty());
+        assertThrows(PlatformException.class, () -> controller.grantAccess(read("tenant", "owner"), request));
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void aMissingWriterCannotProduceAReceipt() {
+        var controller = new CollaborationController(service(Optional.empty()));
+        assertThrows(PlatformException.class, () -> controller.grantAccess(read(null, null), request));
+    }
+}

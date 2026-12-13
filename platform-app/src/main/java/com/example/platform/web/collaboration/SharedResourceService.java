@@ -1,6 +1,14 @@
 package com.example.platform.web.collaboration;
 
+import com.example.platform.identity.api.authorization.CanonicalActorResolver;
+import com.example.platform.identity.app.UserRepository;
+import com.example.platform.shared.authorization.ActorType;
+import com.example.platform.shared.authorization.CanonicalActor;
+import com.example.platform.shared.web.CommonErrorCode;
+import com.example.platform.shared.web.PlatformException;
+import com.example.platform.shared.web.TenantContext;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -14,8 +22,34 @@ public class SharedResourceService {
 
     private final Optional<SharedResourceJdbcRepository> jdbcRepository;
 
-    public SharedResourceService(Optional<SharedResourceJdbcRepository> jdbcRepository) {
+    private final CanonicalActorResolver actors;
+    private final UserRepository users;
+
+    public SharedResourceService(Optional<SharedResourceJdbcRepository> jdbcRepository,
+                                 CanonicalActorResolver actors, UserRepository users) {
         this.jdbcRepository = jdbcRepository;
+        this.actors = actors;
+        this.users = users;
+    }
+
+    private CanonicalActor currentUser() {
+        var actor = actors.resolveCurrentActor().orElseThrow(() ->
+                new PlatformException(CommonErrorCode.AUTHENTICATION_REQUIRED, "Authenticated member required"));
+        if (actor.actorType() != ActorType.USER || actor.actorId().isBlank()
+                || actor.tenantId() == null || actor.tenantId().isBlank()
+                || !actor.tenantId().equals(TenantContext.get())) {
+            throw denied();
+        }
+        return actor;
+    }
+
+    private static PlatformException denied() {
+        return new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Sharing scope unavailable");
+    }
+
+    private SharedResourceJdbcRepository repository() {
+        return jdbcRepository.orElseThrow(() ->
+                new PlatformException(CommonErrorCode.INTERNAL_ERROR, "Sharing storage unavailable"));
     }
 
     public Map<String, Object> listSharedResources(String tenantId, String userId) {
@@ -41,26 +75,30 @@ public class SharedResourceService {
         return result;
     }
 
+    @Transactional
     public SharedResourceJdbcRepository.SharedResourceGrant grantAccess(
-            String tenantId, String resourceType, String resourceId, String resourceName,
-            String sharedByUserId, String sharedWithUserId, String permission) {
-        String type = resourceType != null ? resourceType : "project";
-        SharedResourceJdbcRepository.SharedResourceGrant grant =
-                new SharedResourceJdbcRepository.SharedResourceGrant(
-                        ("srg_" + java.util.UUID.randomUUID().toString().replace("-", "")),
-                        tenantId,
-                        type,
-                        resourceId,
-                        resourceName,
-                        null,
-                        "ACTIVE",
-                        sharedByUserId,
-                        sharedWithUserId,
-                        permission != null ? permission : "READ",
-                        "ACTIVE",
-                        Instant.now(),
-                        null);
-        jdbcRepository.ifPresent(r -> r.save(grant));
+            GrantSharedResourceRequest request, String declaredActor) {
+        var actor = currentUser();
+        if (request.tenantId() != null && !actor.tenantId().equals(request.tenantId())) {
+            throw denied();
+        }
+        if ((request.sharedByUserId() != null && !actor.actorId().equals(request.sharedByUserId()))
+                || (declaredActor != null && !actor.actorId().equals(declaredActor))) {
+            throw new PlatformException(CommonErrorCode.INVALID_REQUEST, "Inconsistent sharing identity");
+        }
+        var store = repository();
+        if (!users.isUsableMembership(request.sharedWithUserId(), actor.tenantId())) {
+            throw denied();
+        }
+        String type = request.resourceType() == null ? "project" : request.resourceType();
+        var grant = new SharedResourceJdbcRepository.SharedResourceGrant(
+                "srg_" + java.util.UUID.randomUUID().toString().replace("-", ""),
+                actor.tenantId(), type, request.resourceId(),
+                request.resourceName() == null ? request.resourceId() : request.resourceName(),
+                null, "ACTIVE", actor.actorId(), request.sharedWithUserId(),
+                request.permission() == null ? "READ" : request.permission(),
+                "ACTIVE", Instant.now(), null);
+        store.save(grant);
         return grant;
     }
 

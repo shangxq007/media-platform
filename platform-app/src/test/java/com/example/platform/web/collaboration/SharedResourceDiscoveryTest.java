@@ -36,7 +36,8 @@ class SharedResourceDiscoveryTest {
 
     @Test
     void absentProviderHasNeitherProjectsNorAccess() {
-        var service = new SharedResourceService(Optional.empty());
+        var service = new SharedResourceService(Optional.empty(), Optional::empty,
+                mock(com.example.platform.identity.app.UserRepository.class));
         assertEquals(0, service.listSharedResources("t", "user").get("totalShared"));
         assertFalse(new SharedResourceCollaborationAccessAdapter(Optional.empty())
                 .hasSharedAccess("t", "user", "project", "p", "read"));
@@ -46,7 +47,8 @@ class SharedResourceDiscoveryTest {
     void failureOfAnInstalledProviderIsNotAnEmptyShareList() {
         var provider = mock(SharedResourceJdbcRepository.class);
         when(provider.findActiveForRecipient("t", "user")).thenThrow(new IllegalStateException());
-        var service = new SharedResourceService(Optional.of(provider));
+        var service = new SharedResourceService(Optional.of(provider), Optional::empty,
+                mock(com.example.platform.identity.app.UserRepository.class));
         assertThrows(IllegalStateException.class, () -> service.listSharedResources("t", "user"));
     }
 }
