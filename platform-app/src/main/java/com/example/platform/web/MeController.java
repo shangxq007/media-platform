@@ -337,10 +337,22 @@ public class MeController {
         actions.add(Map.of("key", "new_project", "label", "New Project", "icon", "➕", "path", "/project/new", "enabled", true, "visible", true));
         actions.add(Map.of("key", "upload_media", "label", "Upload Media", "icon", "📁", "path", "/", "enabled", true, "visible", true));
         actions.add(Map.of("key", "try_demo", "label", "Try Demo", "icon", "🎬", "path", "/?demo=true", "enabled", true, "visible", true));
-        actions.add(Map.of("key", "invite_team", "label", "Invite Team", "icon", "👥", "path", "/workspace/current/members", "enabled", canAdmin, "visible", true, "disabledReason", canAdmin ? null : "ADMIN_PERMISSION_REQUIRED"));
+        actions.add(adminAction("invite_team", "Invite Team", "👥", "/workspace/current/members", canAdmin));
         actions.add(Map.of("key", "view_reports", "label", "View Reports", "icon", "📊", "path", "/me/reports", "enabled", true, "visible", true));
-        actions.add(Map.of("key", "manage_billing", "label", "Manage Billing", "icon", "💳", "path", "/me/billing", "enabled", canAdmin, "visible", true, "disabledReason", canAdmin ? null : "ADMIN_PERMISSION_REQUIRED"));
+        actions.add(adminAction("manage_billing", "Manage Billing", "💳", "/me/billing", canAdmin));
         return actions;
+    }
+
+    private static Map<String, Object> adminAction(String key, String label, String icon, String path, boolean enabled) {
+        var action = new LinkedHashMap<String, Object>();
+        action.put("key", key);
+        action.put("label", label);
+        action.put("icon", icon);
+        action.put("path", path);
+        action.put("visible", true);
+        action.put("enabled", enabled);
+        if (!enabled) action.put("disabledReason", "ADMIN_PERMISSION_REQUIRED");
+        return Map.copyOf(action);
     }
 
     private Map<String, Object> projectToMap(ProjectResponse p) {

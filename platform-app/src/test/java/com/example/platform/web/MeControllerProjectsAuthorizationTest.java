@@ -160,4 +160,29 @@ class MeControllerProjectsAuthorizationTest {
         }
         verifyNoInteractions(projects);
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "NONE", "READ", "ADMIN", "MEMBER_MANAGE", "ADMIN,MEMBER_MANAGE", "ERROR"
+    })
+    void quickActionsKeepOptionalReasonsAndExistingTenantAuthority(String variant) {
+        if ("ERROR".equals(variant)) {
+            when(permissions.resolveTenantPermissions("alice", "tenant-a")).thenThrow(new IllegalStateException());
+        } else {
+            when(permissions.resolveTenantPermissions("alice", "tenant-a"))
+                    .thenReturn("NONE".equals(variant) ? java.util.Set.of() : java.util.Set.of(variant.split(",")));
+        }
+        var actions = (List<?>) controller.getDashboard(dashboard()).getBody().get("quickActions");
+        assertEquals(List.of("new_project", "upload_media", "try_demo", "invite_team", "view_reports", "manage_billing"),
+                actions.stream().map(item -> ((Map<?, ?>) item).get("key")).toList());
+        for (var item : actions) {
+            var action = (Map<?, ?>) item;
+            boolean restricted = List.of("invite_team", "manage_billing").contains(action.get("key"));
+            boolean enabled = !restricted || List.of("ADMIN", "MEMBER_MANAGE", "ADMIN,MEMBER_MANAGE").contains(variant);
+            assertEquals(true, action.get("visible"));
+            assertEquals(enabled, action.get("enabled"));
+            assertEquals(!enabled, action.containsKey("disabledReason"));
+            if (!enabled) assertEquals("ADMIN_PERMISSION_REQUIRED", action.get("disabledReason"));
+        }
+    }
 }
