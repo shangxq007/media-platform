@@ -4,7 +4,7 @@ import com.example.platform.auditcontract.api.AuditPort;
 import com.example.platform.entitlement.app.EntitlementPolicyService;
 import com.example.platform.entitlement.app.EntitlementService;
 import com.example.platform.identity.app.PermissionService;
-import com.example.platform.identity.app.ProjectRepository;
+import com.example.platform.identity.api.project.ProjectReadQuery;
 import com.example.platform.identity.app.TenantRepository;
 import com.example.platform.policy.featureflag.FeatureFlagService;
 import com.example.platform.shared.web.TenantContext;
@@ -22,7 +22,7 @@ import static org.mockito.Mockito.*;
 
 class MeControllerProjectsAuthorizationTest {
 
-    private final ProjectRepository projects = mock(ProjectRepository.class);
+    private final ProjectReadQuery projects = mock(ProjectReadQuery.class);
     private final MeController controller = new MeController(
             mock(TenantRepository.class), projects, mock(PermissionService.class),
             mock(EntitlementService.class), mock(EntitlementPolicyService.class),
@@ -59,14 +59,14 @@ class MeControllerProjectsAuthorizationTest {
     void authenticatedTenantScopeUsesOnlyServerContext() {
         authenticate("user-a");
         TenantContext.set("tenant-a");
-        when(projects.findByTenantId("tenant-a")).thenReturn(List.of());
+        when(projects.listProjects("tenant-a")).thenReturn(List.of());
 
         var response = controller.getProjects(0, 20);
 
         assertEquals(200, response.getStatusCode().value());
         assertEquals(Map.of("projects", List.of(), "total", 0, "page", 0, "size", 20), response.getBody());
-        verify(projects).findByTenantId("tenant-a");
-        verify(projects, never()).findByTenantId("user-a");
+        verify(projects).listProjects("tenant-a");
+        verify(projects, never()).listProjects("user-a");
     }
 
     @Test
@@ -75,7 +75,7 @@ class MeControllerProjectsAuthorizationTest {
         doAnswer(invocation -> {
             seenTenants.add(invocation.getArgument(0));
             return List.of();
-        }).when(projects).findByTenantId(anyString());
+        }).when(projects).listProjects(anyString());
         var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
         try {
             var first = executor.submit(() -> scopedResult("tenant-a"));
@@ -89,11 +89,20 @@ class MeControllerProjectsAuthorizationTest {
                 java.util.Set.of("tenant-a", "tenant-b"), new java.util.HashSet<>(seenTenants));
     }
 
+    @Test
+    void aBrokenDiscoveryQueryCannotBeReportedAsNoProjects() {
+        authenticate("user-a");
+        TenantContext.set("tenant-a");
+        when(projects.listProjects("tenant-a")).thenThrow(new IllegalStateException("unavailable"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> controller.getProjects(0, 20));
+    }
+
     private String scopedResult(String tenant) {
         try {
             authenticate(tenant + "-user");
             TenantContext.set(tenant);
-            when(projects.findByTenantId(tenant)).thenReturn(List.of());
+            when(projects.listProjects(tenant)).thenReturn(List.of());
             controller.getProjects(0, 20);
             return tenant;
         } finally {

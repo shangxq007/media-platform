@@ -1,9 +1,5 @@
 package com.example.platform.web.collaboration;
 
-import com.example.platform.identity.app.ProjectRepository;
-import com.example.platform.identity.domain.Project;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -16,50 +12,25 @@ import java.util.Optional;
 @Service
 public class SharedResourceService {
 
-    private static final Logger log = LoggerFactory.getLogger(SharedResourceService.class);
-
     private final Optional<SharedResourceJdbcRepository> jdbcRepository;
-    private final ProjectRepository projectRepository;
 
-    public SharedResourceService(Optional<SharedResourceJdbcRepository> jdbcRepository,
-                                 ProjectRepository projectRepository) {
+    public SharedResourceService(Optional<SharedResourceJdbcRepository> jdbcRepository) {
         this.jdbcRepository = jdbcRepository;
-        this.projectRepository = projectRepository;
     }
 
     public Map<String, Object> listSharedResources(String tenantId, String userId) {
         List<Map<String, Object>> sharedProjects = new ArrayList<>();
         List<Map<String, Object>> sharedExports = new ArrayList<>();
 
-        if (jdbcRepository.isPresent() && tenantId != null) {
-            String recipient = userId != null ? userId : "anonymous";
+        if (jdbcRepository.isPresent() && tenantId != null && userId != null) {
             for (SharedResourceJdbcRepository.SharedResourceGrant grant :
-                    jdbcRepository.get().findActiveForRecipient(tenantId, recipient)) {
+                    jdbcRepository.get().findActiveForRecipient(tenantId, userId)) {
                 Map<String, Object> item = grantToMap(grant);
                 if ("project".equalsIgnoreCase(grant.resourceType())) {
                     sharedProjects.add(item);
                 } else if ("export".equalsIgnoreCase(grant.resourceType())) {
                     sharedExports.add(item);
                 }
-            }
-        }
-
-        if (sharedProjects.isEmpty() && tenantId != null) {
-            try {
-                for (Project p : projectRepository.findByTenantId(tenantId)) {
-                    Map<String, Object> proj = new LinkedHashMap<>();
-                    proj.put("id", p.id());
-                    proj.put("name", p.name());
-                    proj.put("description", p.description());
-                    proj.put("status", p.status().name());
-                    proj.put("createdAt", p.createdAt() != null ? p.createdAt().toString() : null);
-                    proj.put("sharedBy", "workspace");
-                    proj.put("permission", "READ");
-                    proj.put("type", "project");
-                    sharedProjects.add(proj);
-                }
-            } catch (Exception e) {
-                log.warn("Failed to load workspace projects as shared fallback: {}", e.getMessage());
             }
         }
 
@@ -117,7 +88,7 @@ public class SharedResourceService {
         item.put("name", grant.resourceName() != null ? grant.resourceName() : grant.resourceId());
         item.put("description", grant.resourceDescription());
         item.put("status", grant.resourceStatus() != null ? grant.resourceStatus() : "ACTIVE");
-        item.put("sharedBy", grant.sharedByUserId() != null ? grant.sharedByUserId() : "workspace");
+        item.put("sharedBy", grant.sharedByUserId());
         item.put("permission", grant.permission());
         item.put("createdAt", grant.createdAt().toString());
         item.put("type", grant.resourceType());

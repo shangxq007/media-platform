@@ -6,18 +6,26 @@ import org.springframework.stereotype.Repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
 @Repository
-
 public class SharedResourceJdbcRepository {
 
     private final JdbcTemplate jdbc;
 
+    private final Clock clock;
+
+    @org.springframework.beans.factory.annotation.Autowired
     public SharedResourceJdbcRepository(JdbcTemplate jdbc) {
+        this(jdbc, Clock.systemUTC());
+    }
+
+    SharedResourceJdbcRepository(JdbcTemplate jdbc, Clock clock) {
         this.jdbc = jdbc;
+        this.clock = clock;
     }
 
     public void save(SharedResourceGrant grant) {
@@ -58,15 +66,33 @@ public class SharedResourceJdbcRepository {
         }
     }
 
+    // The grant supplies delegated rights. Resource existence is tenant scoped and
+    // independent of the recipient's own workspace discovery permissions.
+    private static final String RECIPIENT_GRANTS = """
+            SELECT g.* FROM entitlement.shared_resource_grant g
+            WHERE g.tenant_id = ? AND g.shared_with_user_id = ? AND g.status = 'ACTIVE'
+              AND trim(g.resource_id) <> '' AND upper(g.permission) IN ('READ', 'WRITE', 'ADMIN')
+              AND (g.resource_status IS NULL OR g.resource_status = 'ACTIVE')
+              AND ((g.resource_type = 'project' AND EXISTS (
+                      SELECT 1 FROM identity.project p JOIN identity.workspace w
+                        ON w.id = p.workspace_id AND w.tenant_id = p.tenant_id
+                      WHERE p.tenant_id = g.tenant_id AND p.id = g.resource_id
+                        AND p.status = 'ACTIVE' AND w.status = 'ACTIVE'))
+                OR (g.resource_type = 'export' AND (
+                      EXISTS (SELECT 1 FROM render.render_job j
+                              WHERE j.tenant_id = g.tenant_id AND j.id = g.resource_id)
+                      OR EXISTS (SELECT 1 FROM render.client_export_session e
+                                 WHERE e.tenant_id = g.tenant_id AND e.id = g.resource_id))))
+            """;
+
+    private List<SharedResourceGrant> effectiveGrants(String query, Object... parameters) {
+        var rows = jdbc.query(query, this::map, parameters);
+        Instant now = clock.instant();
+        return rows.stream().filter(g -> g.expiresAt() == null || g.expiresAt().isAfter(now)).toList();
+    }
+
     public List<SharedResourceGrant> findActiveForRecipient(String tenantId, String userId) {
-        return jdbc.query("""
-                SELECT * FROM entitlement.shared_resource_grant
-                WHERE tenant_id = ? AND shared_with_user_id = ? AND status = 'ACTIVE'
-                ORDER BY created_at DESC
-                """,
-                this::map,
-                tenantId,
-                userId);
+        return effectiveGrants(RECIPIENT_GRANTS + " ORDER BY g.created_at DESC, g.grant_id", tenantId, userId);
     }
 
     public List<SharedResourceGrant> findActiveByTenant(String tenantId) {
@@ -105,27 +131,9 @@ public class SharedResourceJdbcRepository {
 
     public boolean hasActiveGrant(String tenantId, String userId, String resourceType,
                                   String resourceId, String requiredPermission) {
-        List<SharedResourceGrant> grants = jdbc.query("""
-                SELECT * FROM entitlement.shared_resource_grant
-                WHERE tenant_id = ? AND shared_with_user_id = ? AND resource_type = ?
-                  AND resource_id = ? AND status = 'ACTIVE'
-                """,
-                this::map,
-                tenantId,
-                userId,
-                resourceType,
-                resourceId);
-        if (grants.isEmpty()) {
-            return false;
-        }
-        for (SharedResourceGrant grant : grants) {
-            if (permissionSatisfies(grant.permission(), requiredPermission)) {
-                if (grant.expiresAt() == null || grant.expiresAt().isAfter(java.time.Instant.now())) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return effectiveGrants(RECIPIENT_GRANTS + " AND g.resource_type = ? AND g.resource_id = ?",
+                tenantId, userId, resourceType, resourceId).stream()
+                .anyMatch(g -> permissionSatisfies(g.permission(), requiredPermission));
     }
 
     private static boolean permissionSatisfies(String grantPermission, String required) {

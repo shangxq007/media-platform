@@ -78,6 +78,18 @@ describe('authenticated recent project browsing route', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); await screen.findByText(/Showing the last successful response/)
     expect(screen.getByRole('button', { name: 'Summary: Alpha' })).toBeTruthy()
   })
+  it('hides the previous list and summary if the server cannot check discovery rights', async () => {
+    const get = vi.spyOn(platformClient.workspace, 'getHome').mockResolvedValue(home())
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: 'Summary: Alpha' }))
+    get.mockRejectedValueOnce({ response: { status: 500 } })
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await screen.findByRole('button', { name: 'Retry' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByText('Alpha')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByRole('button', { name: 'Summary: Alpha' })
+  })
   it('retires superseded refreshes, keeps selection if present and removes summary when absent', async () => {
     const get = vi.spyOn(platformClient.workspace, 'getHome').mockResolvedValue(home())
     mount(); const launcher = await screen.findByRole('button', { name: 'Summary: Alpha' }); fireEvent.click(launcher)

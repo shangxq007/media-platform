@@ -4,9 +4,9 @@ import com.example.platform.audit.app.AuditCategory;
 import com.example.platform.entitlement.app.EntitlementPolicyService;
 import com.example.platform.entitlement.app.EntitlementService;
 import com.example.platform.identity.app.PermissionService;
-import com.example.platform.identity.app.ProjectRepository;
+import com.example.platform.identity.api.project.ProjectReadQuery;
 import com.example.platform.identity.app.TenantRepository;
-import com.example.platform.identity.domain.Project;
+import com.example.platform.identity.api.dto.ProjectResponse;
 import com.example.platform.policy.featureflag.FeatureFlagService;
 import com.example.platform.policy.featureflag.domain.FeatureFlagDefinition;
 import com.example.platform.auditcontract.api.AuditPort;
@@ -31,7 +31,7 @@ public class MeController {
     private static final Logger log = LoggerFactory.getLogger(MeController.class);
 
     private final TenantRepository tenantRepository;
-    private final ProjectRepository projectRepository;
+    private final ProjectReadQuery projectQuery;
     private final PermissionService permissionService;
     private final EntitlementService entitlementService;
     private final EntitlementPolicyService entitlementPolicyService;
@@ -40,7 +40,7 @@ public class MeController {
     private final SharedResourceService sharedResourceService;
 
     public MeController(TenantRepository tenantRepository,
-                        ProjectRepository projectRepository,
+                        ProjectReadQuery projectQuery,
                         PermissionService permissionService,
                         EntitlementService entitlementService,
                         EntitlementPolicyService entitlementPolicyService,
@@ -48,7 +48,7 @@ public class MeController {
                         AuditPort auditPort,
                         SharedResourceService sharedResourceService) {
         this.tenantRepository = tenantRepository;
-        this.projectRepository = projectRepository;
+        this.projectQuery = projectQuery;
         this.permissionService = permissionService;
         this.entitlementService = entitlementService;
         this.entitlementPolicyService = entitlementPolicyService;
@@ -108,17 +108,8 @@ public class MeController {
         }
         dashboard.put("featureFlags", featureFlags);
 
-        List<Map<String, Object>> recentProjects = new ArrayList<>();
-        try {
-            if (tenantId != null) {
-                projectRepository.findByTenantId(tenantId).stream()
-                        .sorted((a, b) -> compareProjectsByDate(a, b))
-                        .limit(5)
-                        .forEach(p -> recentProjects.add(projectToMap(p)));
-            }
-        } catch (Exception e) {
-            log.warn("Failed to load recent projects: {}", e.getMessage());
-        }
+        var recentProjects = visibleProjects(tenantId).stream().limit(5)
+                .map(this::projectToMap).toList();
         dashboard.put("recentProjects", recentProjects);
         dashboard.put("quickActions", buildQuickActions(userId, tenantId));
 
@@ -159,26 +150,21 @@ public class MeController {
                     "title", "Forbidden",
                     "detail", "Authenticated tenant scope is required"));
         }
-        Map<String, Object> result = new LinkedHashMap<>();
-        try {
-            List<Project> allProjects = projectRepository.findByTenantId(tenantId);
-            int total = allProjects.size();
-            int start = Math.min(page * size, total);
-            int end = Math.min(start + size, total);
-            List<Map<String, Object>> projects = new ArrayList<>();
-            for (int i = start; i < end; i++) {
-                projects.add(projectToMap(allProjects.get(i)));
-            }
-            result.put("projects", projects);
-            result.put("total", total);
-            result.put("page", page);
-            result.put("size", size);
-        } catch (Exception e) {
-            log.warn("Failed to load projects: {}", e.getMessage());
-            result.put("projects", Collections.emptyList());
-            result.put("total", 0);
-        }
-        return ResponseEntity.ok(result);
+        if (page < 0 || size <= 0) throw new IllegalArgumentException("Invalid project page or size");
+        var projects = visibleProjects(tenantId);
+        int total = projects.size();
+        int from = (int) Math.min((long) page * size, total);
+        int to = from + Math.min(size, total - from);
+        return ResponseEntity.ok(Map.of(
+                "projects", projects.subList(from, to).stream().map(this::projectToMap).toList(),
+                "total", total, "page", page, "size", size));
+    }
+
+    private List<ProjectResponse> visibleProjects(String tenantId) {
+        return projectQuery.listProjects(tenantId).stream()
+                .sorted(Comparator.comparing(ProjectResponse::createdAt,
+                        Comparator.nullsLast(Comparator.reverseOrder())).thenComparing(ProjectResponse::id))
+                .toList();
     }
 
     @GetMapping("/shared-resources")
@@ -186,6 +172,10 @@ public class MeController {
         CallerContext ctx = buildCallerContext(req);
         String tenantId = ctx.tenantId() != null ? ctx.tenantId() : TenantContext.get();
         String userId = ctx.userId();
+        if (tenantId == null || tenantId.isBlank() || !tenantId.equals(TenantContext.get())
+                || userId == null || userId.isBlank() || "anonymous".equals(userId)) {
+            throw new SecurityException("Authenticated recipient required");
+        }
         return ResponseEntity.ok(sharedResourceService.listSharedResources(tenantId, userId));
     }
 
@@ -320,22 +310,15 @@ public class MeController {
         return actions;
     }
 
-    private Map<String, Object> projectToMap(Project p) {
+    private Map<String, Object> projectToMap(ProjectResponse p) {
         Map<String, Object> proj = new LinkedHashMap<>();
         proj.put("id", p.id());
         proj.put("name", p.name());
         proj.put("description", p.description() != null ? p.description() : "");
         proj.put("tenantId", p.tenantId());
-        proj.put("status", p.status().name());
+        proj.put("status", p.status());
         proj.put("createdAt", p.createdAt() != null ? p.createdAt().toString() : null);
         return proj;
-    }
-
-    private int compareProjectsByDate(Project a, Project b) {
-        if (a.createdAt() == null && b.createdAt() == null) return 0;
-        if (a.createdAt() == null) return 1;
-        if (b.createdAt() == null) return -1;
-        return b.createdAt().compareTo(a.createdAt());
     }
 
     private String maskUserId(String userId) {

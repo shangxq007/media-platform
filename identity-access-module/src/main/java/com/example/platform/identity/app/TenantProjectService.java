@@ -77,7 +77,11 @@ public class TenantProjectService implements ProjectReadQuery {
     public List<ProjectResponse> listProjects(String tenantId) {
         CanonicalActor actor = requireReadActor(tenantId);
         return projectRepository.findByTenantId(tenantId).stream()
-                .filter(project -> authorization.decide(readRequest(actor, tenantId, project.id())).allowed())
+                .filter(project -> {
+                    var decision = authorization.decide(readRequest(actor, tenantId, project.id()));
+                    if ("RBAC_ERROR".equals(decision.reasonCode())) throw new AuthorizationDeniedException(decision);
+                    return decision.allowed();
+                })
                 .map(ProjectResponse::from).toList();
     }
 

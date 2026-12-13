@@ -159,7 +159,10 @@ export function useWorkspaceHome(workspaceId: string, enabled = true) {
     staleTime: 0,
     gcTime: 0,
   })
-  return { ...query, data: available && !isWorkspaceAccessFailure(query.error) ? query.data : undefined,
+  // A failed server-side lookup cannot vouch for an earlier projection.
+  // Keep the existing offline view only when no response was received.
+  const failedRead = (query.error as { response?: unknown } | null)?.response != null
+  return { ...query, data: available && !failedRead && !isWorkspaceAccessFailure(query.error) ? query.data : undefined,
     unavailable: !available || isWorkspaceAccessFailure(query.error) }
 }
 
