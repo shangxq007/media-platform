@@ -55,6 +55,17 @@ public class WorkspaceService implements com.example.platform.identity.api.works
         return WorkspaceResponse.from(workspace);
     }
 
+    /** The caller's own active membership. No other members are projected. */
+    public record Membership(String id, String tenantId, String userId, String name, String status, String role) {}
+
+    public Membership currentMembership(String workspaceId) {
+        var actor = actor();
+        var workspace = workspaceRepository.findById(workspaceId).orElseThrow(WorkspaceService::denied);
+        var member = requireMembership(workspace, actor);
+        return new Membership(workspace.id(), workspace.tenantId(), member.userId(),
+                workspace.name(), workspace.status().name(), member.role());
+    }
+
     public WorkspaceResponse getWorkspace(String workspaceId) {
         Workspace workspace = access(workspaceId, false, false);
         return WorkspaceResponse.from(workspace);
@@ -227,12 +238,17 @@ public class WorkspaceService implements com.example.platform.identity.api.works
         var actor = actor();
         Workspace workspace = (mutate ? workspaceRepository.lockById(workspaceId) : workspaceRepository.findById(workspaceId))
                 .orElseThrow(() -> new IllegalArgumentException("Workspace not found"));
-        activeUser(actor.actorId(), actor.tenantId());
-        if (!actor.tenantId().equals(workspace.tenantId()) || workspace.status() != Workspace.WorkspaceStatus.ACTIVE) throw denied();
-        WorkspaceMember member = workspaceMemberRepository.findByWorkspaceIdAndUserId(workspaceId, actor.actorId())
-                .filter(m -> m.status() == WorkspaceMember.MemberStatus.ACTIVE).orElseThrow(WorkspaceService::denied);
+        var member = requireMembership(workspace, actor);
         if (manage && !List.of("OWNER", "ADMIN").contains(member.role())) throw denied();
         return workspace;
+    }
+
+    private WorkspaceMember requireMembership(Workspace workspace,
+            com.example.platform.shared.authorization.CanonicalActor actor) {
+        activeUser(actor.actorId(), actor.tenantId());
+        if (!actor.tenantId().equals(workspace.tenantId()) || workspace.status() != Workspace.WorkspaceStatus.ACTIVE) throw denied();
+        return workspaceMemberRepository.findByWorkspaceIdAndUserId(workspace.id(), actor.actorId())
+                .filter(m -> m.status() == WorkspaceMember.MemberStatus.ACTIVE).orElseThrow(WorkspaceService::denied);
     }
 
     private void requireOwner(String workspaceId) {

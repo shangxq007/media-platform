@@ -5,7 +5,7 @@ import com.example.platform.entitlement.app.EntitlementPolicyService;
 import com.example.platform.entitlement.app.EntitlementService;
 import com.example.platform.identity.app.PermissionService;
 import com.example.platform.identity.api.project.ProjectReadQuery;
-import com.example.platform.identity.api.workspace.WorkspaceQueries;
+import com.example.platform.identity.app.WorkspaceService;
 import com.example.platform.shared.web.CommonErrorCode;
 import com.example.platform.shared.web.PlatformException;
 import io.swagger.v3.oas.annotations.Operation;
@@ -36,7 +36,7 @@ public class MeController {
 
     private static final Logger log = LoggerFactory.getLogger(MeController.class);
 
-    private final WorkspaceQueries workspaces;
+    private final WorkspaceService workspaces;
     private final ProjectReadQuery projectQuery;
     private final PermissionService permissionService;
     private final EntitlementService entitlementService;
@@ -45,7 +45,7 @@ public class MeController {
     private final AuditPort auditPort;
     private final SharedResourceService sharedResourceService;
 
-    public MeController(WorkspaceQueries workspaces,
+    public MeController(WorkspaceService workspaces,
                         ProjectReadQuery projectQuery,
                         PermissionService permissionService,
                         EntitlementService entitlementService,
@@ -177,19 +177,13 @@ public class MeController {
     }
 
     private Map<String, Object> selectedWorkspace(String tenantId, String userId, String id) {
-        var workspace = workspaces.listWorkspacesForUser(userId).stream()
-                .filter(w -> id.equals(w.id()) && tenantId.equals(w.tenantId()) && "ACTIVE".equals(w.status()))
-                .findFirst().orElseThrow(MeController::unavailable);
-        // The owner rechecks access for the selected workspace. Only project our own membership.
-        var member = workspaces.listMembers(id).stream()
-                .filter(m -> id.equals(m.workspaceId()) && userId.equals(m.userId()) && "ACTIVE".equals(m.status()))
-                .findFirst().orElseThrow(MeController::unavailable);
-        return Map.of("id", workspace.id(), "name", workspace.name(),
-                "status", workspace.status(), "role", member.role());
-    }
-
-    private static PlatformException unavailable() {
-        return new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Workspace unavailable");
+        var membership = workspaces.currentMembership(id);
+        if (!id.equals(membership.id()) || !tenantId.equals(membership.tenantId())
+                || !userId.equals(membership.userId()) || !"ACTIVE".equals(membership.status())) {
+            throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Workspace unavailable");
+        }
+        return Map.of("id", membership.id(), "name", membership.name(),
+                "status", membership.status(), "role", membership.role());
     }
 
     private List<ProjectResponse> visibleProjects(String tenantId, String workspaceId) {

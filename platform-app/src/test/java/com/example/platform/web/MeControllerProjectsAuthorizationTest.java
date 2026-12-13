@@ -5,9 +5,7 @@ import com.example.platform.entitlement.app.EntitlementPolicyService;
 import com.example.platform.entitlement.app.EntitlementService;
 import com.example.platform.identity.app.PermissionService;
 import com.example.platform.identity.api.project.ProjectReadQuery;
-import com.example.platform.identity.api.workspace.WorkspaceQueries;
-import com.example.platform.identity.api.workspace.WorkspaceMemberResponse;
-import com.example.platform.identity.api.workspace.WorkspaceResponse;
+import com.example.platform.identity.app.WorkspaceService;
 import com.example.platform.identity.api.dto.ProjectResponse;
 import com.example.platform.shared.web.PlatformException;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -28,7 +26,7 @@ import static org.mockito.Mockito.*;
 class MeControllerProjectsAuthorizationTest {
 
     private final ProjectReadQuery projects = mock(ProjectReadQuery.class);
-    private final WorkspaceQueries workspaces = mock(WorkspaceQueries.class);
+    private final WorkspaceService workspaces = mock(WorkspaceService.class);
     private final PermissionService permissions = mock(PermissionService.class);
     private final MeController controller = new MeController(
             workspaces, projects, permissions,
@@ -135,10 +133,8 @@ class MeControllerProjectsAuthorizationTest {
 
     @Test
     void personalAndSelectedRecentItemsAreLimitedIndependently() {
-        when(workspaces.listWorkspacesForUser("alice")).thenReturn(List.of(
-                new WorkspaceResponse("other", "tenant-a", "Workspace B", null, null, "ACTIVE", null, null)));
-        when(workspaces.listMembers("other")).thenReturn(List.of(
-                new WorkspaceMemberResponse("membership", "other", "alice", "EDITOR", "ACTIVE", null, null)));
+        when(workspaces.currentMembership("other")).thenReturn(
+                new WorkspaceService.Membership("other", "tenant-a", "alice", "Workspace B", "ACTIVE", "EDITOR"));
         when(projects.listProjects("tenant-a")).thenReturn(java.util.stream.IntStream.range(0, 7)
                 .mapToObj(i -> new ProjectResponse("p" + i, "tenant-a", "sample", "", "ACTIVE",
                         java.time.Instant.EPOCH, i == 6 ? "other" : "first")).toList());
@@ -155,7 +151,11 @@ class MeControllerProjectsAuthorizationTest {
 
     @Test
     void tenantIdAndAmbiguousSelectorsDoNotEstablishWorkspaceAccess() {
-        for (var request : List.of(dashboard("tenant-a"), dashboard("first", "other"), dashboard(""))) {
+        when(workspaces.currentMembership("tenant-a")).thenThrow(new PlatformException(
+                com.example.platform.shared.web.CommonErrorCode.INSUFFICIENT_PERMISSION, "Workspace unavailable"));
+        when(workspaces.currentMembership("other")).thenReturn(
+                new WorkspaceService.Membership("other", "tenant-a", "bob", "Workspace B", "ACTIVE", "OWNER"));
+        for (var request : List.of(dashboard("other"), dashboard("tenant-a"), dashboard("first", "other"), dashboard(""))) {
             org.junit.jupiter.api.Assertions.assertThrows(PlatformException.class, () -> controller.getDashboard(request));
         }
         verifyNoInteractions(projects);
