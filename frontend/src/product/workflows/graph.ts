@@ -210,13 +210,19 @@ export function documentOf(d: Graph): Graph {
   const { name, description, nodes, edges, parameters, trigger } = d
   return { name, description, nodes, edges, parameters, trigger }
 }
-// JSON objects have no order. Keep array order, every binding, pin and policy.
+// Edge execution order is explicit in sortOrder. JDBC can return the same
+// edges in a different sequence. Keep all fields and every other array order.
 export function sameContent(left: Graph, right: Graph) {
   function content(value: Graph) {
     const doc = documentOf(value)
     return JSON.stringify(
       {
         ...doc,
+        edges: [...doc.edges].sort(
+          (a, b) =>
+            a.sortOrder - b.sortOrder ||
+            (a.edgeId < b.edgeId ? -1 : a.edgeId > b.edgeId ? 1 : 0),
+        ),
         trigger: { referenceId: null, referenceVersion: null, ...doc.trigger },
       },
       (_, item) =>

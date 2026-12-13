@@ -8,7 +8,7 @@ import {
 } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Composer } from './Composer'
-import { palette } from './graph'
+import { palette, sameContent, type Graph, type Definition } from './graph'
 vi.mock('./Process', () => ({ Process: () => null }))
 const http = vi.hoisted(() => vi.fn())
 vi.mock('../../api/app/versionless-api', () => ({
@@ -317,7 +317,7 @@ it('retains edits when a peer changes the draft between reconciliation reads', a
   )
 })
 
-async function lostCreation() {
+async function lostCreation(): Promise<Definition> {
   await setup()
   fireEvent.click(document.getElementById('wf-flow')!)
   click('→')
@@ -343,7 +343,24 @@ async function lostCreation() {
 const enabled = (label: string) => !screen.getByText(label).matches(':disabled')
 const identity = { data: { tenantId: 't', actorId: 'member' } }
 it('recovers only a unique own draft and saves moved coordinates explicitly, once', async () => {
-  const definition = await lostCreation()
+  const saved = await lostCreation()
+  const submitted: Graph = saved
+  const definition = { ...saved, edges: [...submitted.edges].reverse() }
+  expect(sameContent(submitted, definition)).toBe(true)
+  expect(
+    sameContent(submitted, {
+      ...definition,
+      edges: definition.edges.map((e, i) =>
+        i === 0 ? { ...e, sortOrder: e.sortOrder + 1 } : e,
+      ),
+    }),
+  ).toBe(false)
+  expect(
+    sameContent(submitted, {
+      ...definition,
+      nodes: [...submitted.nodes].reverse(),
+    }),
+  ).toBe(false)
   for (const rows of [
     [],
     [definition, { ...definition, definitionId: 'two' }],
