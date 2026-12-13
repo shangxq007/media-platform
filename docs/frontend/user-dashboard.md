@@ -200,3 +200,24 @@ All pages use `ErrorState` component with error codes:
 - `COMMON-403-001` — Insufficient permission
 - `COMMON-500-001` — Internal server error
 - `NOTIFICATION-500-001` — Notification-specific errors
+
+### Personal project discovery and credit transaction pages
+
+The packaged application's authenticated routes use the /api prefix. GET /api/me/dashboard
+and GET /api/me/projects use the same current subject and Project READ decisions across
+workspaces. Newest creation first, then ascending project ID. The dashboard returns up to
+five after authorization. GET /api/me/shared-resources lists recipient grants separately.
+There is no membership fallback. An installed provider failure is a failed read.
+An absent optional sharing provider contributes no grants. An expiry equal to the time
+of the decision has already elapsed. Sharing does not substitute for project discovery,
+workflow editing or human approval.
+
+GET /api/billing/me/credits/transactions accepts one unsigned decimal int32 value
+for each of page (zero-based, default 0) and size (1 through 200, default 20).
+The 200-row limit follows AuditRecordQuery and ArtifactApplicationService. The
+personal client requests 20 rows by default. Empty, repeated, malformed and
+out-of-bounds values return the existing 400 invalid request problem after
+authentication, including when there is no wallet. The total covers every eligible
+transaction for the current tenant and user wallet before slicing, ordered by
+creation time and transaction ID ascending. A valid past-end page has no rows
+and retains this total.
