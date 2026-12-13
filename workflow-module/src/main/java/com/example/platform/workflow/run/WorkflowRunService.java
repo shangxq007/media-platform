@@ -236,11 +236,21 @@ public class WorkflowRunService {
     @Transactional
     public View release(
             String tenant, String id, String stepId, String releaseId, boolean approved) {
-        return releaseChecked(tenant, id, stepId, releaseId, approved, null);
+        return releaseChecked(tenant, id, stepId, releaseId, approved, null, null);
+    }
+
+    /**
+     * The application revalidates local creative inputs in this transaction, after the
+     * workflow has distinguished a new approval from a historical receipt.
+     */
+    @FunctionalInterface
+    public interface CreativeReview {
+        void check(boolean firstApproval);
     }
 
     @Transactional
-    public View releaseChecked(String tenant, String id, String stepId, String releaseId, boolean approved, String expectedWorkflowPlanDigest) {
+    public View releaseChecked(String tenant, String id, String stepId, String releaseId,
+            boolean approved, String expectedWorkflowPlanDigest, CreativeReview review) {
         if (releaseId == null || releaseId.isBlank() || releaseId.length() > 128)
             throw new IllegalArgumentException("Release identity required");
         var run = require(tenant, id);
@@ -254,7 +264,7 @@ public class WorkflowRunService {
         run = store.lock(id);
         boolean creative = com.example.platform.workflow.plan.CreativePlan.matches(codec.decode(run.planJson()));
         boolean closed = WorkflowRunStore.terminal(run) || run.cancelRequested();
-        if (creative && !run.workflowPlanDigest().equals(expectedWorkflowPlanDigest))
+        if (creative && (review == null || !run.workflowPlanDigest().equals(expectedWorkflowPlanDigest)))
             throw new IllegalArgumentException("Review the exact creative plan first");
         if ("@pause".equals(stepId)) throw new IllegalArgumentException("Resume before releasing");
         var rows = store.lockWait(id, stepId);
@@ -266,6 +276,11 @@ public class WorkflowRunService {
             if (creative && store.paused(id)) throw new IllegalArgumentException("Resume before releasing");
             if (!"WAITING".equals(row.get("status")) || "TIMER".equals(row.get("wait_kind")))
                 throw new IllegalArgumentException("Not a releasable wait");
+        }
+        if (creative) {
+            review.check(approved && !receipt);
+            // A permission may have been withdrawn while the run or inputs were locked.
+            authorize(actor, tenant, run.projectId(), id, AuthorizationActions.WORKFLOW_EXECUTION_APPROVE);
         }
         if (row.get("release_id") != null) {
             var acceptedActor =

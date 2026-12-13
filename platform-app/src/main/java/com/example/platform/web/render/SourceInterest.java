@@ -128,6 +128,10 @@ public class SourceInterest {
                 CameraMotion.clock(mark.start(),"start"),CameraMotion.clock(mark.end(),"end"),false).isEmpty();
     }
 
+    void lockForReview(String tenant, String project) {
+        versions.lockSourceMarks(tenant, project);
+    }
+
     Mark current(String tenant, String project, ProjectCreativeVersions.Pin pin) {
         var mark = read(tenant, project, pin);
         if (versions.heads(tenant,project,SOURCE_MARK).stream().noneMatch(e -> e.pin().equals(pin))

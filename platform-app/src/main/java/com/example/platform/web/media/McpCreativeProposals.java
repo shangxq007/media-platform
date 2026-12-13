@@ -142,6 +142,11 @@ public class McpCreativeProposals {
             throw new IllegalArgumentException("Unexpected or missing proposal arguments");
         var project=args.path("projectId").textValue();
         if (project==null || project.isBlank()) throw new IllegalArgumentException("Project required");
+        for (String field : List.of("query", "definitionId", "runId", "markId", "proposalId",
+                "assetId", "digest", "revisionId", "boardId", "shotId")) {
+            if (args.has(field) && !args.path(field).isTextual())
+                throw new IllegalArgumentException("Expected text for " + field);
+        }
         var id=args.has("proposalId")?UUID.fromString(args.path("proposalId").asText()):null;
         var version=args.path("expectedVersion");
         if (args.has("expectedVersion") && (!version.isIntegralNumber() || !version.canConvertToInt() || version.intValue()<1))
@@ -156,7 +161,7 @@ public class McpCreativeProposals {
             case "workflow.handoff" -> workflows.status(tenant,project,args.required("runId").textValue());
             case "workflow.prepare" -> Map.of("status","HUMAN_HANDOFF_REQUIRED",
                     "handoff", workflows.status(tenant,project,args.required("runId").textValue()));
-            case "source.semanticSearch" -> semantic.search(tenant,project,args.required("query").asText());
+            case "source.semanticSearch" -> semantic.search(tenant,project,args.required("query").textValue());
             case "source.searchMarks" -> Map.of("items",interest.search(tenant,project,args.required("query").textValue()));
             case "source.saveMark" -> interest.save(tenant,project,UUID.fromString(args.required("markId").textValue()),null,
                     CreativeProposalDraft.decode(args.required("mark").toString(),com.example.platform.web.render.SourceInterest.Mark.class));

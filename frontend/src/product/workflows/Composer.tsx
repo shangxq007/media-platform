@@ -115,10 +115,12 @@ export function Composer(scope: Scope) {
   const loadList = () => request<Definition[]>(listUrl)
   useEffect(() => {
     const turn = ++epoch.current
+    const initial = navigation.current
     request<Definition[]>(listUrl)
       .then((rows) => {
         if (turn === epoch.current) {
           list(rows)
+          if (initial !== navigation.current) return
           say(
             rows.length
               ? 'Choose a workflow or start from blank'
@@ -127,7 +129,7 @@ export function Composer(scope: Scope) {
         }
       })
       .catch(() => {
-        if (turn === epoch.current)
+        if (turn === epoch.current && initial === navigation.current)
           say('Cannot list workflows. Check definition read access.')
       })
     return () => {
@@ -192,7 +194,7 @@ export function Composer(scope: Scope) {
   async function openReceipt(
     v: Definition,
     current: () => boolean,
-    verify: () => Promise<void>,
+    verify: (loaded: Definition) => Promise<void>,
   ) {
     if (busy || uncertain || !confirmDiscard()) return
     const turn = ++navigation.current
@@ -205,7 +207,7 @@ export function Composer(scope: Scope) {
       if (key(loaded) !== key(v) || loaded.projectId !== scope.project)
         throw Error('Unexpected definition')
       // A saved receipt is not authorization to open it after access changes.
-      await verify()
+      await verify(loaded)
       if (!live()) return
       epoch.current++
       list((rows) =>
@@ -231,11 +233,25 @@ export function Composer(scope: Scope) {
         )
     }
   }
-  async function open(v: Definition, live: () => boolean) {
+  async function open(v: Definition, live: () => boolean, matching = false) {
     changeSelection(true)
     try {
       const [s, c] = await readVersion(v)
       if (!live()) return
+      if (
+        key(v) !== key(s.definition) ||
+        s.definition.projectId !== scope.project
+      )
+        throw Error('Unexpected definition')
+      if (
+        matching &&
+        (s.definition.optimisticVersion !== v.optimisticVersion ||
+          changes(s.definition, g).length > 0)
+      ) {
+        against(s.definition)
+        say('Competing save. Compare below, keep a copy or discard and reload.')
+        return
+      }
       apply(s, c)
       say('Opened v' + s.definition.versionNumber + ' · ' + s.definition.status)
     } finally {
@@ -328,7 +344,11 @@ export function Composer(scope: Scope) {
         return
       }
       against(saved)
-      if (changes(saved, g).length === 0) await open(saved, live)
+      if (moved)
+        say(
+          'Local layout kept. Save it or explicitly reload before reconciling.',
+        )
+      else if (changes(saved, g).length === 0) await open(saved, live, true)
       else
         say('Competing save. Compare below, keep a copy or discard and reload.')
     })
@@ -939,6 +959,7 @@ export function Composer(scope: Scope) {
       />
       <Process
         scope={scope}
+        draft={g}
         snapshot={dirty || opening ? undefined : snapshot}
       />
     </section>

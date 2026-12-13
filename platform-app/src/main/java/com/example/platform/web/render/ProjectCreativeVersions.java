@@ -119,12 +119,19 @@ public class ProjectCreativeVersions {
         return append(tenant, project, kind, prior.assetId(), prior.version(), title, definition, true);
     }
 
+    // A row lock on an immutable prior version cannot exclude a new head.
+    void lockSourceMarks(String tenant, String project) {
+        db.fetch("select pg_advisory_xact_lock(hashtextextended(?, 0))",
+                "source-mark:" + tenant + ":" + project);
+    }
+
     private Pin append(String tenant, String project, Kind kind, UUID id, int prior, String title,
                        Object definition, boolean archived) {
         String actor = access.requireWrite(tenant, project).actorId();
         if (id == null || prior < 0 || prior >= Integer.MAX_VALUE || title == null || title.isBlank() || title.length() > 120)
             throw new IllegalArgumentException("An identity, prior version and bounded title are required");
         var t = CREATIVE_ASSET_VERSION;
+        if (kind == Kind.SOURCE_MARK) lockSourceMarks(tenant, project);
         var identity = scope(tenant, project, kind).and(t.ASSET_ID.eq(id));
         if (prior > 0 && !db.fetchExists(t, identity.and(t.VERSION.eq(prior)).and(t.ARCHIVED.isFalse())))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Prior version unavailable");

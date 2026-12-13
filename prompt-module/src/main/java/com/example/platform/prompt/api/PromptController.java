@@ -33,8 +33,8 @@ public class PromptController {
     // Template CRUD
     // -------------------------------------------------------------------------
 
-    @PostMapping("/templates")
-    public PromptTemplate createTemplate(@RequestBody CreateTemplateRequest request) {
+    // HTTP creation belongs to the authenticated Web/MCP adapter, which supplies the owner.
+    public PromptTemplate createTemplate(CreateTemplateRequest request) {
         return templateService.createTemplate(
                 request.name(), request.description(), request.category(),
                 request.tags(), request.owner(), request.schemaVersion());

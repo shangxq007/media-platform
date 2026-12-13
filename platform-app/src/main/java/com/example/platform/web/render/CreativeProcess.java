@@ -301,6 +301,18 @@ public class CreativeProcess {
         return new Detail(h,snapshot,read(input(run,"intent").toString(),Intent.class),fields(run,"mark"),fields(run,"target"),transfer(id));
     }
 
+    void review(String tenant, String project, String id, boolean firstApproval) {
+        if (!firstApproval) {
+            catalog.status(tenant, project, id);
+            return;
+        }
+        var intent = detail(tenant, project, id).intent();
+        if (intent.composed()) {
+            marks.lockForReview(tenant, project);
+            impact(tenant, project, intent);
+        }
+    }
+
     public Transfer handoff(String t,String p,String id){
         access.requireWrite(t,p);
         var detail=detail(t,p,id);

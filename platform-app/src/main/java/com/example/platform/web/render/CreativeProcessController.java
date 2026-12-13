@@ -80,24 +80,33 @@ public class CreativeProcessController {
     }
     public enum Action { PAUSE, RESUME, CANCEL, APPROVE, REJECT }
     public record Control(Action action,String planDigest,String stepId,String releaseId) {}
+    static Control decodeControl(String body) {
+        var fields = WorkflowPackageController.decode(body, com.fasterxml.jackson.databind.JsonNode.class);
+        if (!fields.path("action").isTextual() || !fields.path("planDigest").isTextual())
+            throw new IllegalArgumentException("Explicit decision and plan digest required");
+        for (String field : List.of("releaseId", "stepId")) {
+            if (fields.hasNonNull(field) && !fields.path(field).isTextual())
+                throw new IllegalArgumentException("Text identity required");
+        }
+        var control = WorkflowPackageController.decode(body, Control.class);
+        if (!control.action().name().equals(fields.get("action").textValue()))
+            throw new IllegalArgumentException("Explicit decision required");
+        return control;
+    }
+
     @PostMapping("/runs/{id}/control")
     public WorkflowRunService.View control(@PathVariable String tenant,@PathVariable String project,@PathVariable String id,
             @io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,
                     content=@io.swagger.v3.oas.annotations.media.Content(schema=@io.swagger.v3.oas.annotations.media.Schema(
                             implementation=Control.class))) @RequestBody String body) {
-        var control=WorkflowPackageController.decode(body,Control.class);
-        if(control.action()==null)throw new IllegalArgumentException("Explicit decision required");
+        var control = decodeControl(body);
         var h=catalog.status(tenant,project,id);
         if(!h.run().workflowPlanDigest().equals(control.planDigest())) throw new IllegalArgumentException("Wrong run version");
-        // A previous release remains readable. A first approval must still be admissible.
-        if (control.action()==Action.APPROVE && h.pending().contains(control.stepId())) {
-            var intent = process.detail(tenant,project,id).intent();
-            if (intent.composed()) process.impact(tenant,project,intent);
-        }
         return switch(control.action()){
             case PAUSE,RESUME -> runs.pause(tenant,project,id,control.action()==Action.PAUSE);
             case CANCEL -> runs.cancel(tenant,id);
-            case APPROVE,REJECT -> runs.releaseChecked(tenant,id,control.stepId(),control.releaseId(),control.action()==Action.APPROVE,control.planDigest());
+            case APPROVE,REJECT -> runs.releaseChecked(tenant,id,control.stepId(),control.releaseId(),control.action()==Action.APPROVE,
+                    control.planDigest(), firstApproval -> process.review(tenant, project, id, firstApproval));
         };
     }
     @PostMapping("/runs/{id}/handoff")

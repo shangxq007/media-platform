@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Map;
 
 @RestController("multiPathPromptController")
-@RequestMapping({"/api/prompts", "/api/mcp/prompts"})
+@RequestMapping("/api")
 @Tag(name = "Prompt API", description = "Prompt 模板接口 — Web 端使用 JWT 鉴权，MCP 端使用 API Key 鉴权")
 public class PromptController {
 
@@ -41,23 +41,27 @@ public class PromptController {
         this.auditPort = auditPort;
     }
 
-    @PostMapping("/templates")
+    @PostMapping({"/prompts/templates", "/mcp/prompts/templates"})
     @Operation(summary = "创建 Prompt 模板", description = "Web 端使用 JWT Bearer Token，MCP 端使用 X-API-Key")
     public ResponseEntity<PromptTemplate> createTemplate(
             @RequestBody CreateTemplateRequest request,
             HttpServletRequest httpReq) {
         CallerContext ctx = buildCallerContext(httpReq);
         validateTemplateRequest(request, ctx);
+        if (ctx.userId() == null || ctx.userId().isBlank() || "anonymous".equals(ctx.userId())
+                || ctx.tenantId() == null || ctx.tenantId().isBlank())
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "Authenticated template owner required");
         auditPromptAction("PROMPT_TEMPLATE_CREATED", request.name(), ctx);
-        String owner = ctx.isWeb() ? ctx.userId() : (ctx.userId() != null ? ctx.userId() : request.owner());
+        String owner = ctx.userId();
         PromptTemplate template = templateService.createTemplate(
                 request.name(), request.description(), request.category(),
                 request.tags(), owner, request.schemaVersion());
         return ResponseEntity.status(201).body(template);
     }
 
-    @GetMapping("/templates")
-    @Operation(summary = "列出 Prompt 模板", description = "Web 端使用 JWT Bearer Token，MCP 端使用 X-API-Key")
+    @GetMapping("/mcp/prompts/templates")
+    @Operation(summary = "列出 Prompt 模板", description = "MCP 端使用 X-API-Key")
     public ResponseEntity<List<PromptTemplate>> listTemplates(
             @RequestParam(required = false) String status,
             HttpServletRequest httpReq) {
@@ -69,16 +73,16 @@ public class PromptController {
         return ResponseEntity.ok(templateService.listTemplates());
     }
 
-    @GetMapping("/templates/{templateId}")
-    @Operation(summary = "获取 Prompt 模板", description = "Web 端使用 JWT Bearer Token，MCP 端使用 X-API-Key")
+    @GetMapping("/mcp/prompts/templates/{templateId}")
+    @Operation(summary = "获取 Prompt 模板", description = "MCP 端使用 X-API-Key")
     public ResponseEntity<PromptTemplate> getTemplate(
             @PathVariable String templateId,
             HttpServletRequest httpReq) {
         return ResponseEntity.ok(templateService.getTemplate(templateId));
     }
 
-    @PostMapping("/templates/{templateId}/render")
-    @Operation(summary = "渲染 Prompt", description = "Web 端使用 JWT Bearer Token，MCP 端使用 X-API-Key")
+    @PostMapping("/mcp/prompts/templates/{templateId}/render")
+    @Operation(summary = "渲染 Prompt", description = "MCP 端使用 X-API-Key")
     public ResponseEntity<PromptRenderResult> renderPrompt(
             @PathVariable String templateId,
             @RequestBody RenderPromptRequest request,
@@ -90,8 +94,8 @@ public class PromptController {
         return ResponseEntity.ok(result);
     }
 
-    @PostMapping("/templates/{templateId}/validate")
-    @Operation(summary = "校验 Prompt 安全性", description = "Web 端使用 JWT Bearer Token，MCP 端使用 X-API-Key")
+    @PostMapping("/mcp/prompts/templates/{templateId}/validate")
+    @Operation(summary = "校验 Prompt 安全性", description = "MCP 端使用 X-API-Key")
     public ResponseEntity<SafetyPolicyResult> validatePrompt(
             @PathVariable String templateId,
             HttpServletRequest httpReq) {

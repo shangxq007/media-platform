@@ -109,9 +109,11 @@ function Inspect({ name, value }: { name: string; value: unknown }) {
 export function Process({
   scope,
   snapshot,
+  draft,
 }: {
   scope: Scope
   snapshot?: Snapshot
+  draft?: object
 }) {
   const { flows, root } = paths(scope)
   const endpoint = flows + '/runs'
@@ -139,6 +141,8 @@ export function Process({
   const [pending, remember] = useState<Release>()
   const [decision, decided] = useState<Decision>()
   const generation = useRef(0)
+  const historyRequest = useRef(0)
+  const previewRequest = useRef(0)
   const [review, inspect] = useState<Review>(),
     [outcome, result] = useState<unknown>()
   const d = snapshot?.definition,
@@ -157,6 +161,12 @@ export function Process({
     d?.status === 'PUBLISHED' &&
     snapshot?.editableProfile &&
     snapshot.planDigest
+  useLayoutEffect(() => {
+    inspect(undefined)
+    return () => {
+      previewRequest.current++
+    }
+  }, [endpoint, draft, snapshot, version])
   // The editor can change while requests from this independent inspector are in flight.
   useLayoutEffect(() => {
     plan(undefined)
@@ -201,16 +211,17 @@ export function Process({
     (x) => x.recipeId + '/' + x.version === recipe,
   )
   useEffect(() => {
-    let current = true
+    const turn = ++historyRequest.current
     request<string[]>(endpoint)
       .then((rows) => {
-        if (current) recent(rows)
+        if (turn === historyRequest.current) recent(rows)
       })
       .catch(() => {
-        if (current) say('Run history unavailable. Check workflow read access.')
+        if (turn === historyRequest.current)
+          say('Run history unavailable. Check workflow read access.')
       })
     return () => {
-      current = false
+      historyRequest.current++
     }
   }, [endpoint])
   async function act(task: () => Promise<string>) {
@@ -233,13 +244,14 @@ export function Process({
     }
   }
   async function refresh(id: string) {
+    previewRequest.current++
+    inspect(undefined)
     const value = await request<Detail>(endpoint + '/' + id)
     if (id !== origin) {
       plan(undefined)
       keep('ALL')
     }
     show(value)
-    inspect(undefined)
     result(undefined)
     return 'Run ' + id + ' · ' + value.handoff.run.status
   }
@@ -298,7 +310,8 @@ export function Process({
     )
     accepted(a.id)
     reconcile(undefined)
-    recent([a.id, ...ids.filter((x) => x !== a.id)])
+    historyRequest.current++
+    recent((rows) => [a.id, ...rows.filter((x) => x !== a.id)])
     return refresh(a.id)
   }
   async function predict() {
@@ -382,6 +395,7 @@ export function Process({
           <button
             onClick={() =>
               void act(async () => {
+                historyRequest.current++
                 recent(await request<string[]>(endpoint))
                 return 'Updated history'
               })
@@ -906,9 +920,20 @@ export function Process({
                   <button
                     onClick={() =>
                       void act(async () => {
-                        inspect(
-                          await request<Review>(version + '/preview', 'POST'),
-                        )
+                        inspect(undefined)
+                        const turn = ++previewRequest.current
+                        const stale = 'Selection changed. Preview again.'
+                        try {
+                          const next = await request<Review>(
+                            version + '/preview',
+                            'POST',
+                          )
+                          if (turn !== previewRequest.current) return stale
+                          inspect(next)
+                        } catch (error) {
+                          if (turn !== previewRequest.current) return stale
+                          throw error
+                        }
                         return 'Personal preview saved. Check each operation before confirming.'
                       })
                     }
@@ -936,6 +961,7 @@ export function Process({
                     <button
                       onClick={() =>
                         void act(async () => {
+                          inspect(undefined)
                           result(
                             await request(
                               version + '/confirm',

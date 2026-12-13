@@ -282,3 +282,31 @@ it('builds distinct live input roles and restores their keys on redo', async () 
     body.parameters[1].parameterId,
   )
 })
+
+it('retains edits when a peer changes the draft between reconciliation reads', async () => {
+  await setup()
+  http.mockRejectedValueOnce(Error('reply lost'))
+  click('Save draft')
+  await screen.findByText(/Local work kept/)
+  const saved = {
+    ...http.mock.calls[1][0].data,
+    projectId: 'p',
+    definitionId: 'one',
+    versionNumber: 1,
+    optimisticVersion: 1,
+    status: 'DRAFT',
+  }
+  const other = { ...saved, name: 'Another editor', optimisticVersion: 2 }
+  http
+    .mockResolvedValueOnce({ data: [saved] })
+    .mockResolvedValueOnce({
+      data: { definition: other, editableProfile: true, planDigest: '' },
+    })
+    .mockResolvedValueOnce({ data: { revision: 0, positions: {} } })
+  click('Reconcile')
+  await screen.findByText(/Competing save/)
+  expect(screen.getByDisplayValue('Draft')).toBeTruthy()
+  expect(http.mock.calls.filter(([arg]) => arg.method === 'POST')).toHaveLength(
+    1,
+  )
+})

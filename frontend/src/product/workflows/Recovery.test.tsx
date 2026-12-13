@@ -205,7 +205,11 @@ it('retains one installation identity across transport retries', async () => {
 })
 
 it('sends only declared evidence pins and expires an A to B to A preview', async () => {
-  const pin = (assetId: string) => ({ assetId, version: 2, contentDigest: 'c' })
+  const pin = (assetId: string) => ({
+    assetId,
+    version: 2,
+    contentDigest: 'c',
+  })
   let finish!: () => void
   const reply = new Promise<typeof impact>((resolve) => {
     finish = () => resolve(impact)
@@ -267,4 +271,64 @@ it('sends only declared evidence pins and expires an A to B to A preview', async
   change(role, 'a/2/c')
   await act(async () => finish())
   expect(screen.queryByText('Start workflow')).toBeNull()
+})
+
+it.each(['success', 'error'])(
+  'ignores late history %s after refresh',
+  async (mode) => {
+    let release!: () => void
+    request
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            release = () =>
+              mode === 'success' ? resolve(['old']) : reject(Error('old'))
+          }),
+      )
+      .mockResolvedValueOnce(['new'])
+    render(view(0))
+    click('Refresh history')
+    await screen.findByText('Updated history')
+    await act(async () => release())
+    expect(screen.getByText('Updated history')).toBeTruthy()
+    expect(screen.getByText('new')).toBeTruthy()
+    expect(screen.queryByText('old')).toBeNull()
+  },
+)
+
+it('requires a fresh personal review after a draft edit and undo', async () => {
+  let release!: () => void
+  const old = {}
+  request
+    .mockResolvedValueOnce(['run'])
+    .mockResolvedValueOnce({
+      handoff: {
+        run: { id: 'run', status: 'SUCCEEDED', steps: [] },
+        pending: [],
+      },
+      intent: { sources: {} },
+      snapshot: { definition: { nodes: [], parameters: [], edges: [] } },
+      transfer: { proposalId: 'p', version: 1 },
+    })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ reviewDigest: 'old' })
+        }),
+    )
+    .mockResolvedValueOnce({ reviewDigest: 'fresh' })
+  const editor = (draft: object) => <Process scope={scope} draft={draft} />
+  const { rerender } = render(editor(old))
+  await screen.findByText('run')
+  change('Run history', 'run')
+  await screen.findByText('Preview as me')
+  click('Preview as me')
+  rerender(editor({}))
+  rerender(editor(old))
+  await act(async () => release())
+  expect(screen.queryByText('Confirm timeline change')).toBeNull()
+  click('Preview as me')
+  await screen.findByText('Confirm timeline change')
+  rerender(editor({}))
+  expect(screen.queryByText('Confirm timeline change')).toBeNull()
 })

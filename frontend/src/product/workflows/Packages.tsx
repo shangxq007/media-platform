@@ -79,7 +79,7 @@ export function Packages({
   opened: (
     d: Definition,
     current: () => boolean,
-    verify: () => Promise<void>,
+    verify: (loaded: Definition) => Promise<void>,
   ) => void
   openingDisabled?: boolean
 }) {
@@ -249,12 +249,13 @@ export function Packages({
                 opened(
                   receipt.draft,
                   () => turn === action.current,
-                  async () => {
+                  async (loaded) => {
                     const { instanceId, generation } = receipt.instance
                     const { draft } = await readReceipt(instanceId, generation)
                     if (
                       draft.definitionId !== receipt.draft.definitionId ||
-                      draft.versionNumber !== receipt.draft.versionNumber
+                      draft.versionNumber !== receipt.draft.versionNumber ||
+                      draft.optimisticVersion !== loaded.optimisticVersion
                     )
                       throw Error('Unexpected receipt version')
                   },
