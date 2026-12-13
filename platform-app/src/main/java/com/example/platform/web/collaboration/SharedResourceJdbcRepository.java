@@ -30,14 +30,15 @@ public class SharedResourceJdbcRepository {
     // Count raw tenant-local objects before checking their parents. Even two sources in
     // the same project, or one invalid parent next to a valid one, are ambiguous.
     private static final String EXPORT_SOURCES = """
-            SELECT tenant_id, id, project_id, workspace_id, created_at FROM render.client_export_session
+            SELECT tenant_id, id, project_id, workspace_id, created_at,
+                   'CLIENT_SESSION' AS kind FROM render.client_export_session
             UNION ALL
-            SELECT tenant_id, id, project_id, NULL, created_at FROM render.render_job
+            SELECT tenant_id, id, project_id, NULL, created_at, 'RENDER_JOB' AS kind FROM render.render_job
             """;
 
     // A later creation cannot be the object of an earlier grant. The legacy record
     // has no source discriminator: creation time can disprove, never repair, identity.
-    private static final String BOUND_EXPORT = """
+    private static final String EXPORT_PREDICATE = """
             EXISTS (
                 SELECT 1 FROM (
                     SELECT s.*, count(*) OVER () AS source_count
@@ -47,20 +48,25 @@ public class SharedResourceJdbcRepository {
                 JOIN identity.workspace w ON w.tenant_id = p.tenant_id AND w.id = p.workspace_id
                 WHERE target.source_count = 1 AND target.created_at <= g.created_at
                   AND (target.workspace_id IS NULL OR target.workspace_id = p.workspace_id)
-                  AND p.status = 'ACTIVE' AND w.status = 'ACTIVE')
-            """.formatted(EXPORT_SOURCES);
+                  AND p.status = 'ACTIVE' AND w.status = 'ACTIVE' %s)
+            """;
+    private static final String BOUND_EXPORT = EXPORT_PREDICATE.formatted(EXPORT_SOURCES, "");
+    // Reject visible source changes between scope resolution and this statement.
+    // This observation cannot establish identity across a restore of historical data.
+    private static final String CHECKED_EXPORT = EXPORT_PREDICATE.formatted(EXPORT_SOURCES,
+            "AND target.kind = ? AND target.project_id = ? AND p.workspace_id = ? AND target.created_at = ?");
 
     private static final String GRANT_COLUMNS = """
             (grant_id, tenant_id, resource_type, resource_id, resource_name, resource_description,
              resource_status, shared_by_user_id, shared_with_user_id, permission, status, created_at, expires_at)
             """;
 
-    public void save(SharedResourceGrant grant) {
+    void save(SharedResourceGrant grant, SharingAuthority.Target target) {
         int inserted = jdbc.update("""
                 INSERT INTO entitlement.shared_resource_grant %s
                 SELECT g.* FROM (VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS timestamp), CAST(? AS timestamp))) g %s
                 WHERE g.resource_type <> 'export' OR %s
-                """.formatted(GRANT_COLUMNS, GRANT_COLUMNS, BOUND_EXPORT),
+                """.formatted(GRANT_COLUMNS, GRANT_COLUMNS, CHECKED_EXPORT),
                 grant.grantId(),
                 grant.tenantId(),
                 grant.resourceType(),
@@ -73,7 +79,8 @@ public class SharedResourceJdbcRepository {
                 grant.permission(),
                 grant.status(),
                 Timestamp.from(grant.createdAt()),
-                grant.expiresAt() != null ? Timestamp.from(grant.expiresAt()) : null);
+                grant.expiresAt() != null ? Timestamp.from(grant.expiresAt()) : null,
+                target.kind().name(), target.projectId(), target.workspaceId(), Timestamp.from(target.createdAt()));
         if (inserted != 1) {
             throw new IllegalStateException("Sharing record was not persisted");
         }
@@ -124,15 +131,16 @@ public class SharedResourceJdbcRepository {
         return findActiveByTenant(tenantId);
     }
 
-    record ExportParent(String projectId, String workspaceId) {}
+    record ExportParent(String projectId, String workspaceId, SharingAuthority.Kind kind, Instant createdAt) {}
 
     // Match the two existing discovery sources. UNION ALL retains ambiguity when
     // two independent objects carry the same id, even under a single project.
     List<ExportParent> exportParents(String tenantId, String resourceId) {
         return jdbc.query("""
-                SELECT project_id, workspace_id FROM (%s) s WHERE tenant_id = ? AND id = ?
+                SELECT project_id, workspace_id, kind, created_at FROM (%s) s WHERE tenant_id = ? AND id = ?
                 """.formatted(EXPORT_SOURCES),
-                (row, n) -> new ExportParent(row.getString("project_id"), row.getString("workspace_id")),
+                (row, n) -> new ExportParent(row.getString("project_id"), row.getString("workspace_id"),
+                        SharingAuthority.Kind.valueOf(row.getString("kind")), row.getTimestamp("created_at").toInstant()),
                 tenantId, resourceId);
     }
 
@@ -144,12 +152,13 @@ public class SharedResourceJdbcRepository {
                 """, this::map, tenantId, grantorId, grantId);
     }
 
-    boolean revokeOwn(String tenantId, String grantorId, String grantId) {
+    boolean revokeOwn(String tenantId, String grantorId, String grantId, SharingAuthority.Target target) {
         return jdbc.update("""
                 UPDATE entitlement.shared_resource_grant g SET status = 'REVOKED'
                 WHERE g.tenant_id = ? AND g.shared_by_user_id = ? AND g.grant_id = ? AND g.status = 'ACTIVE'
                   AND (g.resource_type <> 'export' OR %s)
-                """.formatted(BOUND_EXPORT), tenantId, grantorId, grantId) == 1;
+                """.formatted(CHECKED_EXPORT), tenantId, grantorId, grantId,
+                target.kind().name(), target.projectId(), target.workspaceId(), Timestamp.from(target.createdAt())) == 1;
     }
 
     boolean revokeManaged(String tenantId, String grantId) {

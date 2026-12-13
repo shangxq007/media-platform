@@ -77,7 +77,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
     @EnableTransactionManagement
     static class Transactions {}
 
-    private AnnotationConfigApplicationContext wire() {
+    private AnnotationConfigApplicationContext wire(Optional<SharingAuthority> authority) {
         var spring = new AnnotationConfigApplicationContext();
         spring.register(Transactions.class);
         spring.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(source));
@@ -92,7 +92,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         var query = new TenantProjectService(new TenantRepository(dsl), projectStore, users, null, actors, auth, null);
         var store = new SharedResourceJdbcRepository(db);
         spring.registerBean(SharedResourceService.class,
-                () -> new SharedResourceService(Optional.of(store), actors, users, query));
+                () -> new SharedResourceService(Optional.of(store), actors, users, query, authority));
         ObservationContext context = () -> new ObservationContext.Snapshot("trace", "request",
                 SecurityContextHolder.getContext().getAuthentication().getName());
         var audit = new AuditPortAdapter(new AuditService(dsl, null), context);
@@ -374,7 +374,30 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         db = new JdbcTemplate(source);
         seed();
         int initialOutbox = count("infrastructure.outbox_events");
-        try (var spring = wire()) {
+        // Real read scope and no grant option, as in the installed application.
+        try (var installed = wire(Optional.empty())) {
+            readRole("b");
+            assertEquals("p", perform("b", get(PROJECT), 200).required("id").asText());
+            var actor = member("b");
+            try {
+                var denied = assertThrows(PlatformException.class, () -> ordinary.grantAccess(
+                        new GrantSharedResourceRequest(null, "export", "e", null, null, "witness", null),
+                        actor));
+                assertEquals(com.example.platform.shared.web.CommonErrorCode.INSUFFICIENT_PERMISSION,
+                        denied.getErrorCode());
+                assertEquals(0, count(TABLE));
+            } finally {
+                clear();
+            }
+            db.update("delete from identity.user_role_assignment where id='b'");
+        }
+        // Test-only decision for exercising persistence, rollback and competing
+        // transitions. It does not demonstrate a deployed grant option.
+        SharingAuthority fixture = (actor, target, recipient, permission) ->
+                actor.tenantId().equals("t") && actor.actorId().equals("a") && recipient.equals("b")
+                        && target.projectId().equals("p") && target.workspaceId().equals("w")
+                        && List.of("p", "e", "same").contains(target.id()) && permission.equals("READ");
+        try (var spring = wire(Optional.of(fixture))) {
             rollbackControl(spring.getBean(DataSourceTransactionManager.class));
             observe("zero", 0, 0, false);
             int before = count("policy.audit_records");
@@ -425,7 +448,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         } finally {
             clear();
         }
-        try (var cold = wire()) {
+        try (var cold = wire(Optional.of(fixture))) {
             observe("coldContext", 0, 0, true);
             assertEquals(5, count(TABLE + " where status='REVOKED'"));
             assertEquals(6, count(TABLE));

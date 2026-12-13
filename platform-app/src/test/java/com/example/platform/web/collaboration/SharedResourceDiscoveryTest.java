@@ -38,7 +38,7 @@ class SharedResourceDiscoveryTest {
     void absentProviderHasNeitherProjectsNorAccess() {
         var service = new SharedResourceService(Optional.empty(), Optional::empty,
                 mock(com.example.platform.identity.app.UserRepository.class),
-                mock(com.example.platform.identity.api.project.ProjectReadQuery.class));
+                mock(com.example.platform.identity.api.project.ProjectReadQuery.class), Optional.empty());
         assertEquals(0, service.listSharedResources("t", "user").get("totalShared"));
         assertFalse(new SharedResourceCollaborationAccessAdapter(Optional.empty())
                 .hasSharedAccess("t", "user", "project", "p", "read"));
@@ -50,7 +50,7 @@ class SharedResourceDiscoveryTest {
         when(provider.findActiveForRecipient("t", "user")).thenThrow(new IllegalStateException());
         var service = new SharedResourceService(Optional.of(provider), Optional::empty,
                 mock(com.example.platform.identity.app.UserRepository.class),
-                mock(com.example.platform.identity.api.project.ProjectReadQuery.class));
+                mock(com.example.platform.identity.api.project.ProjectReadQuery.class), Optional.empty());
         assertThrows(IllegalStateException.class, () -> service.listSharedResources("t", "user"));
     }
 }

@@ -27,13 +27,16 @@ public class SharedResourceService {
     private final UserRepository users;
     private final ProjectReadQuery projects;
 
+    private final Optional<SharingAuthority> authority;
+
     public SharedResourceService(Optional<SharedResourceJdbcRepository> jdbcRepository,
                                  CanonicalActorResolver actors, UserRepository users,
-                                 ProjectReadQuery projects) {
+                                 ProjectReadQuery projects, Optional<SharingAuthority> authority) {
         this.jdbcRepository = jdbcRepository;
         this.actors = actors;
         this.users = users;
         this.projects = projects;
+        this.authority = authority;
     }
 
     private CanonicalActor currentUser() {
@@ -101,7 +104,11 @@ public class SharedResourceService {
                     || "ADMIN".equalsIgnoreCase(permission))) {
             throw new PlatformException(CommonErrorCode.INVALID_REQUEST, "Unsupported sharing record");
         }
-        requireResourceScope(actor.tenantId(), type, request.resourceId());
+        var target = requireResourceScope(actor.tenantId(), type, request.resourceId());
+        if (authority.isEmpty() || !authority.get().permits(actor, target, request.sharedWithUserId(),
+                permission.toUpperCase(java.util.Locale.ROOT))) {
+            throw denied();
+        }
         var grant = new SharedResourceJdbcRepository.SharedResourceGrant(
                 "srg_" + java.util.UUID.randomUUID().toString().replace("-", ""),
                 actor.tenantId(), type, request.resourceId(),
@@ -109,16 +116,17 @@ public class SharedResourceService {
                 null, "ACTIVE", actor.actorId(), request.sharedWithUserId(),
                 permission,
                 "ACTIVE", Instant.now(), null);
-        store.save(grant);
+        store.save(grant, target);
         return grant;
     }
 
     // The project's canonical scope check is a prerequisite only. A grant is not
     // a source of project membership, project access or delegation authority.
-    private void requireResourceScope(String tenant, String type, String id) {
+    private SharingAuthority.Target requireResourceScope(String tenant, String type, String id) {
         if ("project".equals(type)) {
-            projects.getProject(tenant, id);
-            return;
+            var project = projects.getProject(tenant, id);
+            return new SharingAuthority.Target(SharingAuthority.Kind.PROJECT, id, project.id(),
+                    project.workspaceId(), project.createdAt());
         }
         if (!"export".equals(type)) {
             throw denied();
@@ -132,6 +140,7 @@ public class SharedResourceService {
         if (target.workspaceId() != null && !target.workspaceId().equals(project.workspaceId())) {
             throw denied();
         }
+        return new SharingAuthority.Target(target.kind(), id, project.id(), project.workspaceId(), target.createdAt());
     }
 
     private void requireCurrentAdmin(String tenantId) {
@@ -163,8 +172,8 @@ public class SharedResourceService {
             return false;
         }
         var original = matching.getFirst();
-        requireResourceScope(actor.tenantId(), original.resourceType(), original.resourceId());
-        return repository().revokeOwn(actor.tenantId(), actor.actorId(), grantId);
+        var target = requireResourceScope(actor.tenantId(), original.resourceType(), original.resourceId());
+        return repository().revokeOwn(actor.tenantId(), actor.actorId(), grantId, target);
     }
 
     @Transactional
