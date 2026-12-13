@@ -1,0 +1,312 @@
+package com.example.platform.testinfra;
+
+import com.example.platform.audit.app.AdminAuditPublisherImpl;
+import com.example.platform.audit.app.AuditPortAdapter;
+import com.example.platform.audit.app.AuditService;
+import com.example.platform.identity.api.TenantProjectController;
+import com.example.platform.identity.api.authorization.AuthorizationDeniedException;
+import com.example.platform.identity.app.*;
+import com.example.platform.identity.infrastructure.RoleRepository;
+import com.example.platform.identity.infrastructure.WorkspaceMemberRepository;
+import com.example.platform.identity.infrastructure.WorkspaceRepository;
+import com.example.platform.observability.context.ObservationContext;
+import com.example.platform.security.AdminAuditHelper;
+import com.example.platform.security.RequestAttributesCanonicalActorResolver;
+import com.example.platform.shared.test.PostgresTestContainerSupport;
+import com.example.platform.shared.web.PlatformException;
+import com.example.platform.shared.web.TenantContext;
+import com.example.platform.web.MeController;
+import com.example.platform.web.collaboration.*;
+import com.example.platform.web.render.CreativeRecipeController;
+import com.example.platform.web.render.CreativeRecipeLibrary;
+import com.example.platform.web.render.TimelineProjectAuthorizationService;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.flywaydb.core.Flyway;
+import org.jooq.SQLDialect;
+import org.jooq.impl.DSL;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.*;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+
+/**
+ * Local PG18, real scope, transaction and audit implementations. Authentication is
+ * supplied at the trusted request boundary. Technical outcomes do not define delegation policy.
+ */
+class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
+    private static final String MY = "/api/me/shared-resources";
+    private static final String ADMIN = "/api/admin/shared-resources/grants";
+    private static final String PROJECT = "/api/identity/projects/p";
+    private static final String RECIPES = "/api/tenants/t/projects/p/creative-recipes";
+    private static final String TABLE = "entitlement.shared_resource_grant";
+    private final ObjectMapper json = new ObjectMapper();
+    private final DriverManagerDataSource source = new DriverManagerDataSource();
+    private JdbcTemplate db;
+    private MockMvc http;
+    private TenantProjectController projects;
+    private CreativeRecipeController recipes;
+    private SharedResourceAdminController management;
+    private SharedResourceCollaborationAccessAdapter access;
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableTransactionManagement
+    static class Transactions {}
+
+    private AnnotationConfigApplicationContext wire() {
+        var spring = new AnnotationConfigApplicationContext();
+        spring.register(Transactions.class);
+        spring.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(source));
+        var dsl = DSL.using(new TransactionAwareDataSourceProxy(source), SQLDialect.POSTGRES);
+        var users = new UserRepository(dsl);
+        var members = new AccountMembershipService(db, users, spring.getBeanProvider(WorkspaceService.class));
+        var actors = new RequestAttributesCanonicalActorResolver(members);
+        var permissions = new PermissionService(new RoleRepository(dsl));
+        var projectStore = new ProjectRepository(dsl);
+        var auth = new RbacAuthorizationDecisionPort(permissions, projectStore, new WorkspaceRepository(dsl),
+                new WorkspaceMemberRepository(dsl), users);
+        var query = new TenantProjectService(new TenantRepository(dsl), projectStore, users, null, actors, auth, null);
+        var store = new SharedResourceJdbcRepository(db);
+        spring.registerBean(SharedResourceService.class,
+                () -> new SharedResourceService(Optional.of(store), actors, users, query));
+        spring.refresh();
+        var service = spring.getBean(SharedResourceService.class);
+        assertTrue(org.springframework.aop.support.AopUtils.isAopProxy(service));
+        ObservationContext context = () -> new ObservationContext.Snapshot("trace", "request",
+                SecurityContextHolder.getContext().getAuthentication().getName());
+        var audit = new AuditPortAdapter(new AuditService(dsl, null), context);
+        var publisher = new AdminAuditPublisherImpl(audit, context);
+        access = new SharedResourceCollaborationAccessAdapter(Optional.of(store));
+        management = new SharedResourceAdminController(service, new AdminAuditHelper(publisher));
+        projects = new TenantProjectController(query, publisher);
+        var reads = new TimelineProjectAuthorizationService(auth, actors);
+        recipes = new CreativeRecipeController(new CreativeRecipeLibrary(dsl, json, reads, null, null, null), reads);
+        // Only personal project/recipient projections are asserted. Billing, tier,
+        // feature flags and workspace selection are outside this MVC slice.
+        var me = new MeController(null, query, permissions, null, null, null, audit, service);
+        http = MockMvcBuilders.standaloneSetup(new CollaborationController(service),
+                management, projects, me, recipes).build();
+        return spring;
+    }
+
+    private void seed() {
+        db.update("insert into identity.tenant(id,name,created_at) values ('t','Tenant',now()),('other','Other',now())");
+        db.update("insert into identity.workspace(id,tenant_id,name,created_at,updated_at) values ('w','t','Workspace',now(),now())");
+        db.update("insert into identity.project(id,tenant_id,workspace_id,name,created_at) values ('p','t','w','Project',now())");
+        db.update("insert into render.client_export_session(id,tenant_id,workspace_id,project_id,user_id) values ('e','t','w','p','a')");
+        db.update("insert into identity.role(id,role_key,name,scope,created_at) values ('reader','VIEWER','Viewer','WORKSPACE',now())");
+        db.update("insert into identity.permission(id,permission_key,name,created_at) values ('read','READ','Read',now())");
+        db.update("insert into identity.role_permission(id,role_id,permission_id,created_at) values ('rp','reader','read',now())");
+        for (String id : List.of("a", "b", "admin", "witness")) {
+            db.update("insert into identity.account(id,issuer,subject,status,created_at) values (?,'local',?,'ACTIVE',now())", id, "subject-" + id);
+            db.update("""
+                    insert into identity."user"(id,tenant_id,account_id,username,email,role,created_at)
+                    values (?,'t',?,?,?, ?,now())
+                    """, id, id, id, id + "@example.invalid", id.equals("admin") ? "ADMIN" : "MEMBER");
+            db.update("insert into identity.workspace_member(id,workspace_id,user_id,role,joined_at,updated_at) values (?,'w',?,'MEMBER',now(),now())", id, id);
+        }
+        readRole("a");
+    }
+
+    private void readRole(String member) {
+        db.update("insert into identity.user_role_assignment(id,tenant_id,workspace_id,user_id,role_id,created_at) values (?,'t','w',?,'reader',now())", member, member);
+    }
+
+    private static void clear() {
+        RequestContextHolder.resetRequestAttributes();
+        SecurityContextHolder.clearContext();
+        TenantContext.clear();
+    }
+
+    private MockHttpServletRequest member(String id) {
+        clear();
+        TenantContext.set("t");
+        String role = id.equals("admin") ? "ADMIN" : "MEMBER";
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                id, null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+        var request = new MockHttpServletRequest();
+        request.setAttribute("auth.subject", "subject-" + id);
+        request.setAttribute("jwt.issuer", "local");
+        request.setAttribute("jwt.subject", id);
+        request.setAttribute("jwt.tenantId", "t");
+        request.setAttribute("jwt.roles", List.of(role));
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        return request;
+    }
+
+    private JsonNode perform(String id, MockHttpServletRequestBuilder request, int status) throws Exception {
+        var attrs = member(id);
+        try {
+            for (String key : List.of("auth.subject", "jwt.issuer", "jwt.subject", "jwt.tenantId", "jwt.roles")) {
+                request.requestAttr(key, attrs.getAttribute(key));
+            }
+            var result = http.perform(request).andReturn();
+            var response = result.getResponse();
+            assertEquals(status, response.getStatus(), () -> String.valueOf(result.getHandler()));
+            var handler = (org.springframework.web.method.HandlerMethod) result.getHandler();
+            System.out.printf("F2A mvc=%s actor=%s status=%d%n", handler.getMethod().getName(), id, status);
+            return json.readTree(response.getContentAsByteArray());
+        } finally {
+            clear();
+        }
+    }
+
+    private int count(String where, Object... args) {
+        // Each observation obtains a new physical connection outside the service transaction.
+        return new JdbcTemplate(source).queryForObject("select count(*) from " + where, Integer.class, args);
+    }
+
+    private String grant(String type, String resource) throws Exception {
+        var body = json.createObjectNode().put("resourceType", type).put("resourceId", resource)
+                .put("sharedWithUserId", "b");
+        var result = perform("a", post(MY + "/grants").contentType("application/json").content(body.toString()), 200);
+        String id = result.required("grantId").asText();
+        assertEquals(1, count(TABLE + " where grant_id=? and tenant_id='t' and shared_by_user_id='a' "
+                + "and shared_with_user_id='b' and resource_type=? and resource_id=? and permission='READ' and status='ACTIVE'",
+                id, type, resource));
+        return id;
+    }
+
+    private void observe(String phase, int sharedProjects, int exports, boolean independentRead) throws Exception {
+        var records = perform("b", get(MY), 200);
+        assertEquals(sharedProjects, records.required("sharedProjects").size());
+        assertEquals(exports, records.required("sharedExports").size());
+        assertEquals(0, perform("witness", get(MY), 200).required("totalShared").asInt());
+        assertEquals(sharedProjects > 0, access.hasSharedAccess("t", "b", "project", "p", "read"));
+        assertEquals(exports > 0, access.hasSharedAccess("t", "b", "export", "e", "read"));
+        assertFalse(access.hasSharedAccess("t", "b", "project", "p", "write"));
+        int visible = independentRead ? 1 : 0;
+        assertEquals(visible, perform("b", get("/api/me/projects"), 200).required("total").asInt());
+        assertEquals(visible, perform("b", get("/api/me/dashboard"), 200).required("recentProjects").size());
+        assertEquals(visible, perform("b", get("/api/identity/tenants/t/projects"), 200).size());
+        if (independentRead) {
+            assertEquals("p", perform("b", get(PROJECT), 200).required("id").asText());
+            assertEquals(0, perform("b", get(RECIPES), 200).size());
+        } else {
+            member("b");
+            try {
+                assertThrows(AuthorizationDeniedException.class, () -> projects.getProject("p"));
+                assertThrows(AuthorizationDeniedException.class, () -> recipes.list("t", "p"));
+            } finally {
+                clear();
+            }
+        }
+        System.out.printf("F2A phase=%s projects=%d exports=%d independentRead=%s witness=0 rows=%d revoked=%d audits=%d outbox=%d%n",
+                phase, sharedProjects, exports, independentRead, count(TABLE),
+                count(TABLE + " where status='REVOKED'"), count("policy.audit_records"), count("infrastructure.outbox_events"));
+    }
+
+    private void concurrentWithdraw(String id) throws Exception {
+        var start = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            Callable<Integer> revoke = () -> {
+                var request = member("a");
+                try {
+                    start.await(5, TimeUnit.SECONDS);
+                    return http.perform(delete(MY + "/grants/" + id).with(r -> {
+                        request.getAttributeNames().asIterator().forEachRemaining(k -> r.setAttribute(k, request.getAttribute(k)));
+                        return r;
+                    })).andReturn().getResponse().getStatus();
+                } finally {
+                    clear();
+                }
+            };
+            var first = pool.submit(revoke);
+            var second = pool.submit(revoke);
+            var codes = Stream.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS)).sorted().toList();
+            assertEquals(List.of(200, 404), codes);
+            assertEquals(1, count(TABLE + " where grant_id=? and status='REVOKED'", id));
+            System.out.println("F2A parallelOwn=" + codes + " revokedRows=1");
+        }
+    }
+
+    @Test
+    void typedDiscoveryIndependentProjectReadAndWithdrawal() throws Exception {
+        source.setUrl(jdbcUrl() + (jdbcUrl().contains("?") ? "&" : "?") + "currentSchema=" + isolatedSchemaName());
+        source.setUsername(username());
+        source.setPassword(password());
+        source.setDriverClassName(driverClassName());
+        Flyway.configure().dataSource(source).locations("classpath:db/migration")
+                .schemas("public").defaultSchema("public").createSchemas(true).load().migrate();
+        db = new JdbcTemplate(source);
+        seed();
+        int initialOutbox = count("infrastructure.outbox_events");
+        try (var spring = wire()) {
+            observe("zero", 0, 0, false);
+            int before = count("policy.audit_records");
+            String project = grant("project", "p");
+            assertEquals(before, count("policy.audit_records"));
+            observe("project", 1, 0, false);
+            String export = grant("export", "e");
+            observe("twoTypes", 1, 1, false);
+            readRole("b");
+            observe("independent", 1, 1, true);
+            db.update("update identity.workspace_member set status='INACTIVE' where user_id='b'");
+            observe("membershipLoss", 1, 1, false);
+            db.update("update identity.workspace_member set status='ACTIVE' where user_id='b'");
+            observe("restored", 1, 1, true);
+            perform("a", delete(MY + "/grants/" + project), 200);
+            perform("a", delete(MY + "/grants/" + project), 404);
+            observe("ordinary", 0, 1, true);
+            var list = perform("admin", get(ADMIN), 200);
+            assertEquals(1, list.size());
+            assertEquals(export, list.get(0).required("grantId").asText());
+            assertEquals(2, perform("admin", get(ADMIN).param("tenantId", "t").param("includeRevoked", "true"), 200).size());
+            db.update("update identity.\"user\" set role='MEMBER' where id='admin'");
+            var previouslyAdmin = member("admin");
+            assertThrows(PlatformException.class, () -> management.revokeGrant(export, previouslyAdmin));
+            clear();
+            assertEquals(1, count(TABLE + " where grant_id=? and status='ACTIVE'", export));
+            db.update("update identity.\"user\" set role='ADMIN' where id='admin'");
+            perform("admin", delete(ADMIN + "/" + export), 200);
+            perform("admin", delete(ADMIN + "/" + export), 404);
+            assertEquals(0, perform("admin", get(ADMIN), 200).size());
+            for (String outcome : List.of("DENIED", "SUCCESS", "NOT_FOUND")) {
+                assertEquals(1, count("policy.audit_records where action='ADMIN_REVOKE_SHARED_GRANT' "
+                        + "and actor_id='admin' and resource_id=? and payload like ?", export, "%" + outcome + "%"));
+            }
+            System.out.println("F2A admin actor=admin list=3 revoke=DENIED,SUCCESS,NOT_FOUND");
+            observe("managed", 0, 0, true);
+            String old = grant("project", "p");
+            String other = grant("project", "p");
+            assertNotEquals(old, other);
+            observe("repeatGrant", 2, 0, true);
+            db.update("update " + TABLE + " set expires_at=now()-interval '1 second' where grant_id=?", old);
+            assertEquals(1, count(TABLE + " where grant_id=? and status='ACTIVE' and expires_at<now()", old));
+            observe("expiredOne", 1, 0, true);
+            concurrentWithdraw(other);
+            observe("expiredOnly", 0, 0, true);
+            assertEquals(initialOutbox, count("infrastructure.outbox_events"));
+        } finally {
+            clear();
+        }
+        try (var cold = wire()) {
+            observe("coldContext", 0, 0, true);
+            assertEquals(3, count(TABLE + " where status='REVOKED'"));
+            assertEquals(4, count(TABLE));
+        } finally {
+            clear();
+        }
+    }
+}
