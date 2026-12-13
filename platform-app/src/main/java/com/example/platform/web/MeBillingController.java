@@ -18,6 +18,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -123,11 +125,19 @@ public class MeBillingController {
     }
 
     @GetMapping("/credits/transactions")
-    @Operation(parameters = {
+    @Operation(description = "Authenticated wallet. Each parameter accepts one unsigned decimal integer only. "
+            + "Missing values use defaults. Empty, repeated or invalid values return 400. Total is computed before paging.",
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "OK", useReturnTypeSchema = true),
+                    @ApiResponse(responseCode = "400", description = "COMMON-400-001 Invalid request",
+                            content = @Content(mediaType = "application/problem+json", schema = @Schema(type = "object"))),
+                    @ApiResponse(responseCode = "401", description = "Authentication required", content = @Content),
+                    @ApiResponse(responseCode = "403", description = "Scope denied", content = @Content)
+            }, parameters = {
             @Parameter(name = "page", in = ParameterIn.QUERY,
-                    schema = @Schema(type = "integer", format = "int32", defaultValue = "0")),
+                    schema = @Schema(type = "integer", format = "int32", minimum = "0", maximum = "2147483647", defaultValue = "0")),
             @Parameter(name = "size", in = ParameterIn.QUERY,
-                    schema = @Schema(type = "integer", format = "int32", defaultValue = "20"))
+                    schema = @Schema(type = "integer", format = "int32", minimum = "1", maximum = "200", defaultValue = "20"))
     })
     public ResponseEntity<Map<String, Object>> creditTransactions(HttpServletRequest req) {
         BillingSubject subject = resolveSubject(req);
