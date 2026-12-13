@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 vi.mock('../auth/oidcConfig', () => ({ isOidcEnabled: () => false }))
 import api from './index'
+import { MeEntitlementAPI } from './me'
+import { SharedResourcesAdminAPI } from './admin/shared-resources-admin'
 import { DEV_AUTH_TOKEN_PROXY_PATH } from './dev/dev-auth'
 import { versionlessApi } from './app/versionless-api'
 import { apiRequest } from './core/api-client'
@@ -51,4 +53,33 @@ it('preserves the fetch client explicit headers, path, body and non-OIDC error c
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer explicit-dev', 'X-Request': 'test' },
   })
   expect(sessionStorage.getItem('oidc_post_login_redirect')).toBeNull()
+})
+
+it('uses the installed sharing routes, preserving ordinary omissions and explicit history', async () => {
+  vi.spyOn(axios, 'post').mockResolvedValue({ data: { accessToken: 'dev-test-token' } })
+  const calls: string[] = []
+  const bodies: unknown[] = []
+  for (const client of [api, versionlessApi]) {
+    client.defaults.adapter = async config => {
+      calls.push(config.method + ' ' + client.getUri(config))
+      if (config.data) bodies.push(JSON.parse(config.data))
+      return { status: 200, statusText: 'OK', headers: {}, config, data: {} }
+    }
+  }
+  const body = { resourceId: 'p', sharedWithUserId: 'r' }
+  await MeEntitlementAPI.getSharedResources()
+  await MeEntitlementAPI.grantSharedResource(body)
+  await SharedResourcesAdminAPI.grantSharedResource({ ...body, tenantId: 't' })
+  await SharedResourcesAdminAPI.listGrants()
+  await SharedResourcesAdminAPI.listGrants('t', true)
+  await SharedResourcesAdminAPI.revokeGrant('record')
+  expect(bodies).toEqual([body, { ...body, tenantId: 't' }])
+  expect(calls).toEqual([
+    'get /api/me/shared-resources',
+    'post /api/me/shared-resources/grants',
+    'post /api/me/shared-resources/grants',
+    'get /api/admin/shared-resources/grants?includeRevoked=false',
+    'get /api/admin/shared-resources/grants?tenantId=t&includeRevoked=true',
+    'delete /api/admin/shared-resources/grants/record',
+  ])
 })

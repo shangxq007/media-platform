@@ -209,7 +209,7 @@ export const MeEntitlementAPI = {
     sharedWithUserId: string
     permission?: string
   }): Promise<{ grantId: string; resourceId: string; sharedWithUserId: string; permission: string }> {
-    const { data } = await api.post('/me/shared-resources/grants', body)
+    const { data } = await versionlessApi.post('/me/shared-resources/grants', body)
     return data
   },
 

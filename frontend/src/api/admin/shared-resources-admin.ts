@@ -1,4 +1,4 @@
-import api from '../index'
+import { versionlessApi } from '../app/versionless-api'
 
 export interface SharedResourceGrantRow {
   grantId: string
@@ -15,14 +15,14 @@ export interface SharedResourceGrantRow {
 
 export const SharedResourcesAdminAPI = {
   async listGrants(tenantId?: string, includeRevoked = false): Promise<SharedResourceGrantRow[]> {
-    const { data } = await api.get('/admin/shared-resources/grants', {
+    const { data } = await versionlessApi.get('/admin/shared-resources/grants', {
       params: { tenantId, includeRevoked },
     })
     return data
   },
 
   async revokeGrant(grantId: string): Promise<{ grantId: string; revoked: boolean; status: string }> {
-    const { data } = await api.delete(`/admin/shared-resources/grants/${grantId}`)
+    const { data } = await versionlessApi.delete(`/admin/shared-resources/grants/${grantId}`)
     return data
   },
 
@@ -36,7 +36,7 @@ export const SharedResourcesAdminAPI = {
     permission?: string
     sharedByUserId?: string
   }): Promise<{ grantId: string; resourceId: string; sharedWithUserId: string; permission: string; status: string }> {
-    const { data } = await api.post('/me/shared-resources/grants', body)
+    const { data } = await versionlessApi.post('/me/shared-resources/grants', body)
     return data
   },
 }
