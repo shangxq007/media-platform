@@ -58,6 +58,13 @@ class SharingScopeTest {
     }
 
     @Test
+    void rejectedSelectionIsAttributedOnlyToTheAuthenticatedScope() {
+        assertThrows(SecurityException.class, () -> admin.listGrants("different", false, request));
+        verify(audit).logDenied(request, "ADMIN_LIST_SHARED_GRANTS", "shared_resource", null, "tenant");
+        verifyNoInteractions(store);
+    }
+
+    @Test
     void listNeverReportsSuccessBeforeTheReadCompletes() {
         when(store.findByTenant("tenant", true)).thenThrow(new IllegalStateException("test read"));
         assertThrows(IllegalStateException.class, () -> admin.listGrants("tenant", true, request));

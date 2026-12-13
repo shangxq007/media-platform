@@ -391,6 +391,22 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
             observe("coldContext", 0, 0, true);
             assertEquals(5, count(TABLE + " where status='REVOKED'"));
             assertEquals(6, count(TABLE));
+            // A separate synthetic tenant has a historical record of its own.
+            db.update("""
+                    insert into entitlement.shared_resource_grant
+                        (grant_id,tenant_id,resource_type,resource_id,shared_with_user_id)
+                    values ('other-record','other','project','other-project','other-recipient')
+                    """);
+            var current = perform("admin", get(ADMIN), 200);
+            // The administrative status filter is distinct from expiry on the recipient side.
+            assertEquals(1, current.size());
+            assertEquals("p", current.get(0).required("id").asText());
+            assertEquals(6, perform("admin", get(ADMIN).param("includeRevoked", "true"), 200).size());
+            db.update("update identity.\"user\" set status='INACTIVE' where id='admin'");
+            var inactive = member("admin");
+            assertThrows(PlatformException.class, () -> management.listGrants(null, false, inactive));
+            assertEquals(1, count(TABLE + " where tenant_id='other' and status='ACTIVE'"));
+            System.out.println("F2A managedCurrent=1 managedHistory=6 otherUnchanged=1 inactiveDenied=1");
         } finally {
             clear();
         }

@@ -31,8 +31,7 @@ public class SharedResourceAdminController {
             @RequestParam(required = false) String tenantId,
             @RequestParam(defaultValue = "false") boolean includeRevoked,
             HttpServletRequest request) {
-        requireAdminRole(request, "ADMIN_LIST_SHARED_GRANTS", "shared_resource", null, tenantId);
-        String effectiveTenant = resolveTenantId(tenantId);
+        String effectiveTenant = managedTenant(request, "ADMIN_LIST_SHARED_GRANTS", null, tenantId);
         List<Map<String, Object>> result;
         try {
             result = sharedResourceService.listGrantsForTenant(effectiveTenant, includeRevoked);
@@ -47,8 +46,7 @@ public class SharedResourceAdminController {
     @DeleteMapping("/grants/{grantId}")
     public ResponseEntity<Map<String, Object>> revokeGrant(@PathVariable String grantId,
             HttpServletRequest request) {
-        requireAdminRole(request, "ADMIN_REVOKE_SHARED_GRANT", "shared_resource", grantId, null);
-        String tenant = resolveTenantId(null);
+        String tenant = managedTenant(request, "ADMIN_REVOKE_SHARED_GRANT", grantId, null);
         boolean revoked;
         try {
             revoked = sharedResourceService.revokeManagedGrant(tenant, grantId);
@@ -63,6 +61,17 @@ public class SharedResourceAdminController {
         body.put("revoked", revoked);
         body.put("status", revoked ? "REVOKED" : "NOT_FOUND_OR_ALREADY_REVOKED");
         return revoked ? ResponseEntity.ok(body) : ResponseEntity.notFound().build();
+    }
+
+    private String managedTenant(HttpServletRequest request, String action, String grantId, String requested) {
+        String tenant = TenantContext.get();
+        requireAdminRole(request, action, "shared_resource", grantId, tenant);
+        try {
+            return resolveTenantId(requested);
+        } catch (IllegalArgumentException | SecurityException invalidScope) {
+            auditHelper.logDenied(request, action, "shared_resource", grantId, tenant);
+            throw invalidScope;
+        }
     }
 
     private String resolveTenantId(String requestedTenantId) {
