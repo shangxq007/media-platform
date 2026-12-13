@@ -5,7 +5,12 @@ import com.example.platform.entitlement.app.EntitlementPolicyService;
 import com.example.platform.entitlement.app.EntitlementService;
 import com.example.platform.identity.app.PermissionService;
 import com.example.platform.identity.api.project.ProjectReadQuery;
-import com.example.platform.identity.app.TenantRepository;
+import com.example.platform.identity.api.workspace.WorkspaceQueries;
+import com.example.platform.identity.api.workspace.WorkspaceMemberResponse;
+import com.example.platform.identity.api.workspace.WorkspaceResponse;
+import com.example.platform.identity.api.dto.ProjectResponse;
+import com.example.platform.shared.web.PlatformException;
+import org.springframework.mock.web.MockHttpServletRequest;
 import com.example.platform.policy.featureflag.FeatureFlagService;
 import com.example.platform.shared.web.TenantContext;
 import org.junit.jupiter.api.AfterEach;
@@ -23,8 +28,10 @@ import static org.mockito.Mockito.*;
 class MeControllerProjectsAuthorizationTest {
 
     private final ProjectReadQuery projects = mock(ProjectReadQuery.class);
+    private final WorkspaceQueries workspaces = mock(WorkspaceQueries.class);
+    private final PermissionService permissions = mock(PermissionService.class);
     private final MeController controller = new MeController(
-            mock(TenantRepository.class), projects, mock(PermissionService.class),
+            workspaces, projects, permissions,
             mock(EntitlementService.class), mock(EntitlementPolicyService.class),
             mock(FeatureFlagService.class), mock(AuditPort.class),
             mock(com.example.platform.web.collaboration.SharedResourceService.class));
@@ -114,5 +121,43 @@ class MeControllerProjectsAuthorizationTest {
     private void authenticate(String subject) {
         SecurityContextHolder.getContext().setAuthentication(
                 UsernamePasswordAuthenticationToken.authenticated(subject, null, List.of()));
+    }
+
+    private MockHttpServletRequest dashboard(String... ids) {
+        authenticate("alice");
+        TenantContext.set("tenant-a");
+        var request = new MockHttpServletRequest("GET", "/api/me/dashboard");
+        request.setAttribute("jwt.subject", "alice");
+        request.setAttribute("jwt.tenantId", "tenant-a");
+        if (ids.length > 0) request.addParameter("workspaceId", ids);
+        return request;
+    }
+
+    @Test
+    void personalAndSelectedRecentItemsAreLimitedIndependently() {
+        when(workspaces.listWorkspacesForUser("alice")).thenReturn(List.of(
+                new WorkspaceResponse("other", "tenant-a", "Workspace B", null, null, "ACTIVE", null, null)));
+        when(workspaces.listMembers("other")).thenReturn(List.of(
+                new WorkspaceMemberResponse("membership", "other", "alice", "EDITOR", "ACTIVE", null, null)));
+        when(projects.listProjects("tenant-a")).thenReturn(java.util.stream.IntStream.range(0, 7)
+                .mapToObj(i -> new ProjectResponse("p" + i, "tenant-a", "sample", "", "ACTIVE",
+                        java.time.Instant.EPOCH, i == 6 ? "other" : "first")).toList());
+        var personal = controller.getDashboard(dashboard()).getBody();
+        assertEquals("PERSONAL", personal.get("scope"));
+        assertEquals(5, ((List<?>) personal.get("recentProjects")).size());
+        var scoped = controller.getDashboard(dashboard("other")).getBody();
+        assertEquals("WORKSPACE", scoped.get("scope"));
+        assertEquals("other", ((Map<?, ?>) scoped.get("workspace")).get("id"));
+        var recent = (List<?>) scoped.get("recentProjects");
+        assertEquals(1, recent.size());
+        assertEquals("p6", ((Map<?, ?>) recent.getFirst()).get("id"));
+    }
+
+    @Test
+    void tenantIdAndAmbiguousSelectorsDoNotEstablishWorkspaceAccess() {
+        for (var request : List.of(dashboard("tenant-a"), dashboard("first", "other"), dashboard(""))) {
+            org.junit.jupiter.api.Assertions.assertThrows(PlatformException.class, () -> controller.getDashboard(request));
+        }
+        verifyNoInteractions(projects);
     }
 }

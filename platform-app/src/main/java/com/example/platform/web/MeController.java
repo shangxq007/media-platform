@@ -5,7 +5,13 @@ import com.example.platform.entitlement.app.EntitlementPolicyService;
 import com.example.platform.entitlement.app.EntitlementService;
 import com.example.platform.identity.app.PermissionService;
 import com.example.platform.identity.api.project.ProjectReadQuery;
-import com.example.platform.identity.app.TenantRepository;
+import com.example.platform.identity.api.workspace.WorkspaceQueries;
+import com.example.platform.shared.web.CommonErrorCode;
+import com.example.platform.shared.web.PlatformException;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.example.platform.identity.api.dto.ProjectResponse;
 import com.example.platform.policy.featureflag.FeatureFlagService;
 import com.example.platform.policy.featureflag.domain.FeatureFlagDefinition;
@@ -30,7 +36,7 @@ public class MeController {
 
     private static final Logger log = LoggerFactory.getLogger(MeController.class);
 
-    private final TenantRepository tenantRepository;
+    private final WorkspaceQueries workspaces;
     private final ProjectReadQuery projectQuery;
     private final PermissionService permissionService;
     private final EntitlementService entitlementService;
@@ -39,7 +45,7 @@ public class MeController {
     private final AuditPort auditPort;
     private final SharedResourceService sharedResourceService;
 
-    public MeController(TenantRepository tenantRepository,
+    public MeController(WorkspaceQueries workspaces,
                         ProjectReadQuery projectQuery,
                         PermissionService permissionService,
                         EntitlementService entitlementService,
@@ -47,7 +53,7 @@ public class MeController {
                         FeatureFlagService featureFlagService,
                         AuditPort auditPort,
                         SharedResourceService sharedResourceService) {
-        this.tenantRepository = tenantRepository;
+        this.workspaces = workspaces;
         this.projectQuery = projectQuery;
         this.permissionService = permissionService;
         this.entitlementService = entitlementService;
@@ -58,26 +64,32 @@ public class MeController {
     }
 
     @GetMapping("/dashboard")
+    @Operation(description = "Personal recent projects across authorized workspaces, or a verified workspace selection.",
+            parameters = @Parameter(name = "workspaceId", in = ParameterIn.QUERY,
+                    description = "One active workspace membership. Omit for the personal aggregate.",
+                    schema = @Schema(type = "string", minLength = 1)))
     public ResponseEntity<Map<String, Object>> getDashboard(HttpServletRequest req) {
         CallerContext ctx = buildCallerContext(req);
         String tenantId = ctx.tenantId();
         String userId = ctx.userId();
 
+        if (tenantId == null || !tenantId.equals(TenantContext.get()) || userId == null || "anonymous".equals(userId)) {
+            throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Dashboard unavailable");
+        }
+        String[] selection = req.getParameterValues("workspaceId");
+        if (selection != null && (selection.length != 1 || selection[0].isBlank())) {
+            throw new PlatformException(CommonErrorCode.INVALID_REQUEST, "One workspace is required");
+        }
+        String workspaceId = selection == null ? null : selection[0];
         Map<String, Object> dashboard = new LinkedHashMap<>();
+        dashboard.put("scope", workspaceId == null ? "PERSONAL" : "WORKSPACE");
         dashboard.put("tenantId", tenantId);
         dashboard.put("userId", userId != null ? maskUserId(userId) : "anonymous");
         dashboard.put("timestamp", Instant.now().toString());
 
-        Map<String, Object> workspace = new LinkedHashMap<>();
-        if (tenantId != null) {
-            tenantRepository.findById(tenantId).ifPresent(t -> {
-                workspace.put("id", t.id());
-                workspace.put("name", t.name());
-                workspace.put("status", t.status().name());
-            });
-        }
-        workspace.put("role", resolveUserRole(userId, tenantId));
-        dashboard.put("workspace", workspace);
+        dashboard.put("workspace", workspaceId == null
+                ? Map.of("role", resolveUserRole(userId, tenantId))
+                : selectedWorkspace(tenantId, userId, workspaceId));
 
         Map<String, Object> capabilities = new LinkedHashMap<>();
         try {
@@ -108,8 +120,12 @@ public class MeController {
         }
         dashboard.put("featureFlags", featureFlags);
 
-        var recentProjects = visibleProjects(tenantId).stream().limit(5)
-                .map(this::projectToMap).toList();
+        var recentProjects = visibleProjects(tenantId, workspaceId).stream().limit(5)
+                .map(project -> {
+                    var summary = projectToMap(project);
+                    if (workspaceId != null) summary.put("workspaceId", project.workspaceId());
+                    return summary;
+                }).toList();
         dashboard.put("recentProjects", recentProjects);
         dashboard.put("quickActions", buildQuickActions(userId, tenantId));
 
@@ -151,7 +167,7 @@ public class MeController {
                     "detail", "Authenticated tenant scope is required"));
         }
         if (page < 0 || size <= 0) throw new IllegalArgumentException("Invalid project page or size");
-        var projects = visibleProjects(tenantId);
+        var projects = visibleProjects(tenantId, null);
         int total = projects.size();
         int from = (int) Math.min((long) page * size, total);
         int to = from + Math.min(size, total - from);
@@ -160,8 +176,25 @@ public class MeController {
                 "total", total, "page", page, "size", size));
     }
 
-    private List<ProjectResponse> visibleProjects(String tenantId) {
+    private Map<String, Object> selectedWorkspace(String tenantId, String userId, String id) {
+        var workspace = workspaces.listWorkspacesForUser(userId).stream()
+                .filter(w -> id.equals(w.id()) && tenantId.equals(w.tenantId()) && "ACTIVE".equals(w.status()))
+                .findFirst().orElseThrow(MeController::unavailable);
+        // The owner rechecks access for the selected workspace. Only project our own membership.
+        var member = workspaces.listMembers(id).stream()
+                .filter(m -> id.equals(m.workspaceId()) && userId.equals(m.userId()) && "ACTIVE".equals(m.status()))
+                .findFirst().orElseThrow(MeController::unavailable);
+        return Map.of("id", workspace.id(), "name", workspace.name(),
+                "status", workspace.status(), "role", member.role());
+    }
+
+    private static PlatformException unavailable() {
+        return new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Workspace unavailable");
+    }
+
+    private List<ProjectResponse> visibleProjects(String tenantId, String workspaceId) {
         return projectQuery.listProjects(tenantId).stream()
+                .filter(project -> workspaceId == null || workspaceId.equals(project.workspaceId()))
                 .sorted(Comparator.comparing(ProjectResponse::createdAt,
                         Comparator.nullsLast(Comparator.reverseOrder())).thenComparing(ProjectResponse::id))
                 .toList();
