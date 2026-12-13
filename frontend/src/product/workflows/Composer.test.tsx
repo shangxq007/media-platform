@@ -50,6 +50,8 @@ it('recovers an accepted creation without repeating a lost POST', async () => {
   const definition = {
     ...http.mock.calls[1][0].data,
     definitionId: 'one',
+    tenantId: 't',
+    createdBy: 'member',
     versionNumber: 1,
     optimisticVersion: 1,
     status: 'DRAFT',
@@ -65,6 +67,7 @@ it('recovers an accepted creation without repeating a lost POST', async () => {
   )
   http
     .mockResolvedValueOnce({ data: [definition] })
+    .mockResolvedValueOnce({ data: { tenantId: 't', actorId: 'member' } })
     .mockResolvedValueOnce({
       data: { definition, editableProfile: true, planDigest: 'abc' },
     })
@@ -292,6 +295,8 @@ it('retains edits when a peer changes the draft between reconciliation reads', a
     ...http.mock.calls[1][0].data,
     projectId: 'p',
     definitionId: 'one',
+    tenantId: 't',
+    createdBy: 'member',
     versionNumber: 1,
     optimisticVersion: 1,
     status: 'DRAFT',
@@ -299,6 +304,7 @@ it('retains edits when a peer changes the draft between reconciliation reads', a
   const other = { ...saved, name: 'Another editor', optimisticVersion: 2 }
   http
     .mockResolvedValueOnce({ data: [saved] })
+    .mockResolvedValueOnce({ data: { tenantId: 't', actorId: 'member' } })
     .mockResolvedValueOnce({
       data: { definition: other, editableProfile: true, planDigest: '' },
     })
@@ -309,4 +315,111 @@ it('retains edits when a peer changes the draft between reconciliation reads', a
   expect(http.mock.calls.filter(([arg]) => arg.method === 'POST')).toHaveLength(
     1,
   )
+})
+
+async function lostCreation() {
+  await setup()
+  fireEvent.click(document.getElementById('wf-flow')!)
+  click('→')
+  http.mockRejectedValueOnce(Error('reply lost'))
+  click('Save draft')
+  await screen.findByText(/Local work kept/)
+  return {
+    ...http.mock.calls[1][0].data,
+    tenantId: 't',
+    createdBy: 'member',
+    definitionId: 'one',
+    versionNumber: 1,
+    optimisticVersion: 1,
+    status: 'DRAFT',
+    trigger: {
+      triggerType: 'MANUAL',
+      referenceId: null,
+      referenceVersion: null,
+    },
+  }
+}
+
+const enabled = (label: string) => !screen.getByText(label).matches(':disabled')
+const identity = { data: { tenantId: 't', actorId: 'member' } }
+it('recovers only a unique own draft and saves moved coordinates explicitly, once', async () => {
+  const definition = await lostCreation()
+  for (const rows of [
+    [],
+    [definition, { ...definition, definitionId: 'two' }],
+  ]) {
+    http.mockResolvedValueOnce({ data: rows })
+    click('Reconcile')
+    await screen.findByText(/No matching|Ambiguous/)
+    expect(enabled('Save draft')).toBe(false)
+    expect(enabled('Save layout')).toBe(false)
+  }
+  http
+    .mockResolvedValueOnce({ data: [definition] })
+    .mockResolvedValueOnce({ data: { tenantId: 't', actorId: 'other' } })
+  click('Reconcile')
+  await screen.findByText(/Competing save/)
+  expect(screen.getByText('New draft')).toBeTruthy()
+  const snap = { data: { definition, editableProfile: true } }
+  const zero = { data: { revision: 0, positions: {} } }
+  http
+    .mockResolvedValueOnce({ data: [definition] })
+    .mockResolvedValueOnce(identity)
+    .mockResolvedValueOnce(snap)
+    .mockResolvedValueOnce(zero)
+  click('Reconcile')
+  await screen.findByText(/Opened v1/)
+  expect(enabled('Save layout')).toBe(true)
+  expect(screen.getByText('Unsaved local layout')).toBeTruthy()
+  const positions = { flow: { x: 40, y: 25 } }
+  http.mockRejectedValueOnce(Error('layout reply lost'))
+  click('Save layout')
+  await screen.findByText(/Local work kept/)
+  expect(enabled('Save layout')).toBe(false)
+  http
+    .mockResolvedValueOnce({ data: [definition] })
+    .mockResolvedValueOnce({ data: definition })
+    .mockResolvedValueOnce(snap)
+    .mockResolvedValueOnce({ data: { revision: 1, positions } })
+  click('Reconcile')
+  await screen.findByText(/Opened v1/)
+  expect(screen.queryByText('Unsaved local layout')).toBeNull()
+  expect(http.mock.calls.filter(([arg]) => arg.method === 'POST')).toHaveLength(
+    1,
+  )
+  expect(
+    http.mock.calls
+      .filter(([arg]) => arg.method === 'PUT')
+      .map(([arg]) => arg.data),
+  ).toEqual([{ revision: 0, positions }])
+})
+
+it('expires a delayed reconciliation across edit and Undo and refuses to overwrite peer positions', async () => {
+  const definition = await lostCreation()
+  let complete!: (data: unknown) => void
+  http.mockReturnValueOnce(
+    new Promise((resolve) => {
+      complete = resolve
+    }),
+  )
+  click('Reconcile')
+  fireEvent.change(screen.getByLabelText('Workflow name'), {
+    target: { value: 'new edit' },
+  })
+  click('Undo local edit')
+  await act(async () => complete({ data: [definition] }))
+  expect(screen.getByText('New draft')).toBeTruthy()
+  expect(enabled('Redo local edit')).toBe(true)
+  http
+    .mockResolvedValueOnce({ data: [definition] })
+    .mockResolvedValueOnce(identity)
+    .mockResolvedValueOnce({ data: { definition, editableProfile: true } })
+    .mockResolvedValueOnce({
+      data: { revision: 1, positions: { flow: { x: 60, y: 25 } } },
+    })
+  click('Reconcile')
+  await screen.findByText(/Layout conflict/)
+  expect(enabled('Save layout')).toBe(false)
+  expect(enabled('Redo local edit')).toBe(true)
+  expect(http.mock.calls.some(([arg]) => arg.method === 'PUT')).toBe(false)
 })

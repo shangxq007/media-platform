@@ -63,6 +63,8 @@ export type Graph = {
   trigger: { triggerType: string }
 }
 export type Definition = Graph & {
+  tenantId: string
+  createdBy: string
   definitionId: string
   versionNumber: number
   schemaVersion: number
@@ -208,6 +210,28 @@ export function documentOf(d: Graph): Graph {
   const { name, description, nodes, edges, parameters, trigger } = d
   return { name, description, nodes, edges, parameters, trigger }
 }
+// JSON objects have no order. Keep array order, every binding, pin and policy.
+export function sameContent(left: Graph, right: Graph) {
+  function content(value: Graph) {
+    const doc = documentOf(value)
+    return JSON.stringify(
+      {
+        ...doc,
+        trigger: { referenceId: null, referenceVersion: null, ...doc.trigger },
+      },
+      (_, item) =>
+        item && typeof item === 'object' && !Array.isArray(item)
+          ? Object.fromEntries(
+              Object.keys(item)
+                .sort()
+                .map((key) => [key, item[key]]),
+            )
+          : item,
+    )
+  }
+  return content(left) === content(right)
+}
+
 export function changes(a: Graph, b: Graph) {
   const diff: string[] = []
   if (a.name !== b.name) diff.push(a.name + ' → ' + b.name)

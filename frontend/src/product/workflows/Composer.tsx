@@ -18,6 +18,7 @@ import {
   ports,
   request,
   reversed,
+  sameContent,
   type Graph,
   type Scope,
   type Definition,
@@ -43,7 +44,12 @@ export function ComposerPage() {
     </p>
   )
 }
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const same = (a: Canvas, b: Canvas) =>
+  a.revision === b.revision &&
+  Object.keys(a.positions).length === Object.keys(b.positions).length &&
+  Object.entries(a.positions).every(
+    ([k, p]) => p.x === b.positions[k]?.x && p.y === b.positions[k]?.y,
+  )
 const empty: Canvas = { revision: 0, positions: {} }
 export function Composer(scope: Scope) {
   const { defs, flows } = paths(scope)
@@ -61,6 +67,9 @@ export function Composer(scope: Scope) {
   const [notice, say] = useState('Loading workflows…'),
     [busy, lock] = useState(false)
   const [uncertain, recover] = useState(false)
+  const pending = useRef<Graph | undefined>(undefined)
+  const [pendingLayout, expectLayout] = useState<Canvas>()
+  const [checking, verifying] = useState(false)
   const epoch = useRef(0)
   // Even a round trip (including Undo) expires an earlier discard decision.
   const navigation = useRef(0)
@@ -84,7 +93,7 @@ export function Composer(scope: Scope) {
   const [opening, changeSelection] = useState(false)
   const latest = items.find((x) => x.definitionId === d?.definitionId)
   const dirty = d
-    ? !same(g, documentOf(d))
+    ? !sameContent(g, d)
     : Boolean(g.name || g.nodes.length || history.length)
   const moved = !same(canvas, view)
   const path = (v: Definition) =>
@@ -146,6 +155,8 @@ export function Composer(scope: Scope) {
     edit({ nodes: g.nodes.map((n) => (n === node ? { ...n, ...values } : n)) })
   }
   function apply(s?: Snapshot, c: Canvas = empty, graph = blank()) {
+    pending.current = undefined
+    expectLayout(undefined)
     setSnapshot(s)
     set(s ? documentOf(s.definition) : graph)
     redo([])
@@ -166,6 +177,7 @@ export function Composer(scope: Scope) {
     navigation.current++
     const turn = ++epoch.current,
       live = () => turn === epoch.current
+    verifying(false)
     lock(true)
     say('Checking project…')
     try {
@@ -233,7 +245,7 @@ export function Composer(scope: Scope) {
         )
     }
   }
-  async function open(v: Definition, live: () => boolean, matching = false) {
+  async function open(v: Definition, live: () => boolean) {
     changeSelection(true)
     try {
       const [s, c] = await readVersion(v)
@@ -243,15 +255,6 @@ export function Composer(scope: Scope) {
         s.definition.projectId !== scope.project
       )
         throw Error('Unexpected definition')
-      if (
-        matching &&
-        (s.definition.optimisticVersion !== v.optimisticVersion ||
-          changes(s.definition, g).length > 0)
-      ) {
-        against(s.definition)
-        say('Competing save. Compare below, keep a copy or discard and reload.')
-        return
-      }
       apply(s, c)
       say('Opened v' + s.definition.versionNumber + ' · ' + s.definition.status)
     } finally {
@@ -275,7 +278,11 @@ export function Composer(scope: Scope) {
     if (action === 'save' && !validate()) return
     let receipt: Definition
     if (action === 'save') {
-      if (!d) recover(true)
+      if (!d) {
+        // Graph edits are immutable. Never match a later edit as the submitted POST.
+        pending.current = g
+        recover(true)
+      }
       receipt = d
         ? await request(exact(d), 'PUT', {
             ...g,
@@ -305,6 +312,7 @@ export function Composer(scope: Scope) {
         })
     }
     if (!live()) return
+    pending.current = undefined
     // Keep the acknowledgement even when the subsequent read fails.
     setSnapshot({ definition: receipt, editableProfile: true, planDigest: '' })
     set(documentOf(receipt))
@@ -330,28 +338,103 @@ export function Composer(scope: Scope) {
       say('Saved v' + receipt.versionNumber + ' · ' + receipt.status)
     } else if (live()) say('A newer version exists. Your receipt remains open.')
   }
-  function reconcile() {
-    void run(async (live) => {
+  async function reconcile() {
+    const turn = ++epoch.current
+    const at = ++navigation.current
+    const live = () => turn === epoch.current && navigation.current === at
+    const submitted = pending.current
+    verifying(true)
+    try {
       const rows = await loadList()
       if (!live()) return
       list(rows)
-      const saved = d
-        ? await request<Definition>(exact(d))
-        : rows.find((x) => x.description === g.description)
-      if (!live()) return
-      if (!saved) {
-        say('No matching receipt yet. Refresh before creating a separate copy.')
+      const matches = rows.filter(
+        (x) => x.description === submitted?.description,
+      )
+      if (!d && (!submitted || matches.length !== 1)) {
+        say(
+          matches.length > 1
+            ? 'Ambiguous creation. Local work kept.'
+            : 'No matching receipt yet. Refresh before creating a separate copy.',
+        )
         return
       }
-      against(saved)
-      if (moved)
-        say(
-          'Local layout kept. Save it or explicitly reload before reconciling.',
+      const saved = d ? await request<Definition>(exact(d)) : matches[0]
+      if (!live()) return
+      if (!d && submitted) {
+        const actor = await request<{ tenantId: string; actorId: string }>(
+          '/identity/session',
         )
-      else if (changes(saved, g).length === 0) await open(saved, live, true)
-      else
+        if (!live()) return
+        if (
+          !actor.actorId ||
+          actor.tenantId !== scope.tenant ||
+          saved.createdBy !== actor.actorId ||
+          saved.status !== 'DRAFT' ||
+          saved.versionNumber !== 1 ||
+          saved.optimisticVersion !== 1 ||
+          saved.schemaVersion !== 2 ||
+          !sameContent(saved, submitted)
+        ) {
+          say('Competing save. No unique matching receipt. Local work kept.')
+          return
+        }
+      }
+      if (
+        !saved.definitionId ||
+        saved.tenantId !== scope.tenant ||
+        saved.projectId !== scope.project ||
+        (d && key(saved) !== key(d))
+      )
+        throw Error('Unexpected definition')
+      const [s, c] = await readVersion(saved)
+      if (!live()) return
+      const current = s.definition
+      if (
+        key(current) !== key(saved) ||
+        current.projectId !== scope.project ||
+        current.tenantId !== scope.tenant ||
+        current.createdBy !== saved.createdBy
+      )
+        throw Error('Unexpected scope')
+      if (
+        current.optimisticVersion !== saved.optimisticVersion ||
+        current.status !== saved.status ||
+        current.schemaVersion !== saved.schemaVersion ||
+        !sameContent(current, saved) ||
+        (d && !sameContent(current, g))
+      ) {
+        against(current)
         say('Competing save. Compare below, keep a copy or discard and reload.')
-    })
+        return
+      }
+      // Acknowledge the exact draft only. Keep selection, Undo/Redo and later edits.
+      pending.current = undefined
+      setSnapshot(s)
+      recover(false)
+      against(undefined)
+      const acknowledged =
+        pendingLayout &&
+        c.revision === pendingLayout.revision + 1 &&
+        same(c, { ...pendingLayout, revision: c.revision })
+      if (moved && !same(c, view) && !acknowledged) {
+        // Never rebase local coordinates on a peer's revision.
+        expectLayout(pendingLayout ?? canvas)
+        say(
+          'Layout conflict. Local layout kept. Discard and reload to use the saved layout.',
+        )
+        return
+      }
+      expectLayout(undefined)
+      layout(c)
+      draw(moved ? { ...canvas, revision: c.revision } : c)
+      say('Opened v' + current.versionNumber + ' · ' + current.status)
+    } catch {
+      if (live())
+        say('Cannot verify this version. Check read access. Local work kept.')
+    } finally {
+      if (turn === epoch.current) verifying(false)
+    }
   }
   const coords = (id: string) => {
     const row = palette.find((x) => x[0] === id)
@@ -388,7 +471,7 @@ export function Composer(scope: Scope) {
             {d ? 'v' + d.versionNumber + ' · ' + d.status : 'New draft'}
           </strong>
           <p role="status" aria-label="Editor">
-            {notice}
+            {checking ? 'Checking project…' : notice}
           </p>
         </div>
       </header>
@@ -429,7 +512,9 @@ export function Composer(scope: Scope) {
               </option>
             ))}
           </select>
-          <button onClick={reconcile}>Reconcile</button>
+          <button disabled={checking} onClick={reconcile}>
+            Reconcile
+          </button>
           {(d || compare) && (
             <button
               onClick={() => {
@@ -637,16 +722,25 @@ export function Composer(scope: Scope) {
                       +
                     </button>
                     <button
-                      disabled={!d || dirty || !moved}
+                      disabled={
+                        !d ||
+                        dirty ||
+                        !moved ||
+                        uncertain ||
+                        !!pendingLayout ||
+                        checking
+                      }
                       onClick={() =>
                         void run(async (live) => {
                           if (!d) return
+                          expectLayout(canvas)
                           const c = await request<Canvas>(
                             path(d) + '/layout',
                             'PUT',
                             canvas,
                           )
                           if (live()) {
+                            expectLayout(undefined)
                             draw(c)
                             layout(c)
                             say('Layout saved · plan unchanged')
@@ -656,6 +750,7 @@ export function Composer(scope: Scope) {
                     >
                       Save layout
                     </button>
+                    {moved && <small>Unsaved local layout</small>}
                   </nav>
                   <div
                     className="wf-pan"
