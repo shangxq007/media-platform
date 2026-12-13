@@ -48,8 +48,17 @@ public class PromptController {
         this.auditPort = auditPort;
     }
 
-    @PostMapping({"/prompts/templates", "/mcp/prompts/templates"})
-    @Operation(summary = "创建 Prompt 模板", description = "Web 端使用 JWT Bearer Token，MCP 端使用 X-API-Key")
+    @PostMapping("/mcp/prompts/templates")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(operationId = "createTemplate_1", summary = "创建 Prompt 模板", description = "MCP 端使用 X-API-Key")
+    public ResponseEntity<PromptTemplate> createMcpTemplate(
+            @RequestBody CreateTemplateRequest request, HttpServletRequest httpReq) {
+        return createTemplate(request, httpReq);
+    }
+
+    @PostMapping("/prompts/templates")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(operationId = "createTemplate", summary = "创建 Prompt 模板", description = "Web 端使用 JWT Bearer Token")
     public ResponseEntity<PromptTemplate> createTemplate(
             @RequestBody CreateTemplateRequest request,
             HttpServletRequest httpReq) {
@@ -69,7 +78,7 @@ public class PromptController {
     }
 
     @GetMapping("/mcp/prompts/templates")
-    @Operation(summary = "列出 Prompt 模板", description = "MCP 端使用 X-API-Key")
+    @Operation(operationId = "listTemplates_1", summary = "列出 Prompt 模板", description = "MCP 端使用 X-API-Key")
     public ResponseEntity<List<PromptTemplate>> listTemplates(
             @RequestParam(required = false) String status,
             HttpServletRequest httpReq) {

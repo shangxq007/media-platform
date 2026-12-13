@@ -1,14 +1,15 @@
 import api from './index'
+import { versionlessApi } from './app/versionless-api'
 
 export const PromptAPI = {
   async listTemplates(status?: string) {
     const params = status ? { status } : {}
-    const { data } = await api.get('/prompts/templates', { params })
+    const { data } = await versionlessApi.get('/prompts/templates', { params })
     return data
   },
 
   async getTemplate(templateId: string) {
-    const { data } = await api.get(`/prompts/templates/${templateId}`)
+    const { data } = await versionlessApi.get(`/prompts/templates/${templateId}`)
     return data
   },
 
@@ -20,7 +21,7 @@ export const PromptAPI = {
     owner?: string
     schemaVersion?: string
   }) {
-    const { data } = await api.post('/prompts/templates', template)
+    const { data } = await versionlessApi.post('/prompts/templates', template)
     return data
   },
 
@@ -30,12 +31,12 @@ export const PromptAPI = {
     category?: string
     tags?: string[]
   }) {
-    const { data } = await api.put(`/prompts/templates/${templateId}`, updates)
+    const { data } = await versionlessApi.put(`/prompts/templates/${templateId}`, updates)
     return data
   },
 
   async getVersions(templateId: string) {
-    const { data } = await api.get(`/prompts/templates/${templateId}/versions`)
+    const { data } = await versionlessApi.get(`/prompts/templates/${templateId}/versions`)
     return data
   },
 
@@ -45,17 +46,17 @@ export const PromptAPI = {
     changelog?: string
     createdBy?: string
   }) {
-    const { data } = await api.post(`/prompts/templates/${templateId}/versions`, version)
+    const { data } = await versionlessApi.post(`/prompts/templates/${templateId}/versions`, version)
     return data
   },
 
   async rollback(templateId: string, targetVersion: string) {
-    const { data } = await api.post(`/prompts/templates/${templateId}/rollback`, { targetVersion })
+    const { data } = await versionlessApi.post(`/prompts/templates/${templateId}/rollback`, { targetVersion })
     return data
   },
 
   async deprecateTemplate(templateId: string) {
-    const { data } = await api.post(`/prompts/templates/${templateId}/deprecate`)
+    const { data } = await versionlessApi.post(`/prompts/templates/${templateId}/deprecate`)
     return data
   },
 
@@ -64,12 +65,12 @@ export const PromptAPI = {
     variables?: Record<string, unknown>
     dryRun?: boolean
   }) {
-    const { data } = await api.post(`/prompts/templates/${templateId}/render`, request)
+    const { data } = await versionlessApi.post(`/prompts/templates/${templateId}/render`, request)
     return data
   },
 
   async validate(templateId: string) {
-    const { data } = await api.post(`/prompts/templates/${templateId}/validate`)
+    const { data } = await versionlessApi.post(`/prompts/templates/${templateId}/validate`)
     return data
   },
 
@@ -137,7 +138,7 @@ export const PromptAPI = {
   },
 
   async archiveTemplate(templateId: string) {
-    const { data } = await api.post(`/prompts/templates/${templateId}/archive`)
+    const { data } = await versionlessApi.post(`/prompts/templates/${templateId}/archive`)
     return data
   },
 
