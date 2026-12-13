@@ -51,7 +51,16 @@ public class CreativeWorkflowCatalog {
 
     UserWorkflowDefinition definition(String tenant, String project, String id, int version) {
         authorize(tenant, project, id, AuthorizationActions.WORKFLOW_DEFINITION_READ);
-        var d = definitions.getVersion(tenant, UserWorkflowDefinitionId.of(id), UserWorkflowDefinitionVersion.of(version));
+        var identity = UserWorkflowDefinitionId.of(id);
+        var pin = UserWorkflowDefinitionVersion.of(version);
+        UserWorkflowDefinition d;
+        try {
+            d = definitions.getVersion(tenant, identity, pin);
+        } catch (UserWorkflowDefinition.UserWorkflowException missing) {
+            // Exact lookup reports VERSION_NOT_FOUND. Keep missing and out-of-project
+            // versions indistinguishable, without exposing the stored identifier.
+            throw unavailable();
+        }
         if (!project.equals(d.projectId())) throw unavailable();
         return d;
     }
