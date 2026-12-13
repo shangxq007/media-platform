@@ -13,6 +13,9 @@ import com.example.platform.prompt.domain.*;
 import com.example.platform.auditcontract.api.AuditPort;
 import com.example.platform.web.CallerContext;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -50,6 +53,10 @@ public class PromptController {
 
     @PostMapping("/mcp/prompts/templates")
     @ResponseStatus(HttpStatus.CREATED)
+    @ApiResponse(responseCode = "200", description = "保留原契约的成功响应解码结构，当前创建成功只返回 201",
+            content = @Content(mediaType = "*/*", schema = @Schema(implementation = PromptTemplate.class)))
+    @ApiResponse(responseCode = "201", description = "模板已创建",
+            content = @Content(mediaType = "*/*", schema = @Schema(implementation = PromptTemplate.class)))
     @Operation(operationId = "createTemplate_1", summary = "创建 Prompt 模板", description = "MCP 端使用 X-API-Key")
     public ResponseEntity<PromptTemplate> createMcpTemplate(
             @RequestBody CreateTemplateRequest request, HttpServletRequest httpReq) {
@@ -58,6 +65,10 @@ public class PromptController {
 
     @PostMapping("/prompts/templates")
     @ResponseStatus(HttpStatus.CREATED)
+    @ApiResponse(responseCode = "200", description = "保留原契约的成功响应解码结构，当前创建成功只返回 201",
+            content = @Content(mediaType = "*/*", schema = @Schema(implementation = PromptTemplate.class)))
+    @ApiResponse(responseCode = "201", description = "模板已创建",
+            content = @Content(mediaType = "*/*", schema = @Schema(implementation = PromptTemplate.class)))
     @Operation(operationId = "createTemplate", summary = "创建 Prompt 模板", description = "Web 端使用 JWT Bearer Token")
     public ResponseEntity<PromptTemplate> createTemplate(
             @RequestBody CreateTemplateRequest request,
