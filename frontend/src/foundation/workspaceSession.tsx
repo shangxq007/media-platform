@@ -12,6 +12,7 @@ function createBinding(workspaceId: string) {
   const listeners = new Set<() => void>()
   return {
     workspaceId,
+    verifiedTenant: undefined as string | undefined,
     id: ++nextBinding,
     browsing: defaultProjectBrowsing() as ProjectBrowsing,
     publicationBrowsing: null as PublicationBrowsing | null,
@@ -22,6 +23,7 @@ function createBinding(workspaceId: string) {
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
     retire() {
       retired = true
+      this.verifiedTenant = undefined
       this.browsing = defaultProjectBrowsing()
       this.canvasView = null
       this.publicationBrowsing = null

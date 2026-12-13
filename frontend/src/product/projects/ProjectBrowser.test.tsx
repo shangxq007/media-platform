@@ -9,10 +9,15 @@ import { platformClient, type WorkspaceHomeProjection } from '../../foundation/p
 
 const retirement = vi.hoisted(() => ({ listeners: new Set<() => void>() }))
 vi.mock('../../auth/oidcClient', async original => ({ ...await original<typeof import('../../auth/oidcClient')>(), subscribeOidcSessionRetirement: (listener: () => void) => { retirement.listeners.add(listener); return () => retirement.listeners.delete(listener) } }))
-const home = (workspaceId = 'w'): WorkspaceHomeProjection => ({ workspace: { id: workspaceId, name: 'Workspace' }, tenantId: workspaceId, recentProjects: [
+const home = (workspaceId = 'w'): WorkspaceHomeProjection => ({ workspace: { id: workspaceId, name: 'Workspace' }, tenantId: 'tenant-distinct', recentProjects: [
   { id: 'a', name: 'Alpha', description: 'Alpha description', status: 'ACTIVE', createdAt: '2026-01-01' },
   { id: 'b', name: 'Beta', status: 'ARCHIVED', createdAt: null },
 ] })
+const transportHome = () => ({
+  ...home(), scope: 'WORKSPACE', workspace: { ...home().workspace, status: 'ACTIVE' },
+  recentProjects: home().recentProjects.map(p => ({ ...p, workspaceId: 'w', tenantId: 'tenant-distinct' })),
+})
+const offline = () => Object.assign(new Error('offline'), { isAxiosError: true, code: 'ERR_NETWORK', request: { status: 0 } })
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (reason: unknown) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no }); return { promise, resolve, reject } }
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -24,10 +29,10 @@ afterEach(() => { cleanup(); retirement.listeners.clear(); vi.restoreAllMocks() 
 
 describe('authenticated recent project browsing route', () => {
   it('uses getHome through the real shared transport; accepts nullable createdAt and rejects Workspace mismatch', async () => {
-    const get = vi.spyOn(api, 'get').mockResolvedValue({ data: { ...home(), timestamp: 'now' } })
+    const get = vi.spyOn(api, 'get').mockResolvedValue({ data: { ...transportHome(), timestamp: 'now' } })
     mount()
     await screen.findByRole('button', { name: 'Summary: Alpha' })
-    expect(get).toHaveBeenCalledWith('/api/me/dashboard', { baseURL: '', signal: expect.any(AbortSignal) })
+    expect(get).toHaveBeenCalledWith('/api/me/dashboard', expect.objectContaining({ baseURL: '', params: { workspaceId: 'w' }, signal: expect.any(AbortSignal) }))
     expect(screen.getByText(/up to 5/)).toBeTruthy()
     expect(screen.getAllByRole('button', { name: 'Open project' }).every(button => (button as HTMLButtonElement).disabled)).toBe(true)
     await expect(platformClient.workspace.getHome('another')).rejects.toMatchObject({ name: 'WORKSPACE_SCOPE_NOT_AVAILABLE' })
@@ -69,12 +74,12 @@ describe('authenticated recent project browsing route', () => {
     await waitFor(() => expect(screen.getByRole('main').scrollTop).toBe(50))
   })
   it('shows initial failure and retry, then refresh failure without losing the last view', async () => {
-    const get = vi.spyOn(platformClient.workspace, 'getHome').mockRejectedValue(new Error('offline'))
+    const get = vi.spyOn(platformClient.workspace, 'getHome').mockRejectedValue(offline())
     mount(); await screen.findByRole('button', { name: 'Retry' })
     expect(screen.queryByText('No recent projects')).toBeNull()
     get.mockResolvedValue(home())
     fireEvent.click(screen.getByRole('button', { name: 'Retry' })); await screen.findByRole('button', { name: 'Summary: Alpha' })
-    get.mockRejectedValueOnce(new Error('offline'))
+    get.mockRejectedValueOnce(offline())
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); await screen.findByText(/Showing the last successful response/)
     expect(screen.getByRole('button', { name: 'Summary: Alpha' })).toBeTruthy()
   })
@@ -141,5 +146,51 @@ describe('authenticated recent project browsing route', () => {
     expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('')
     expect(screen.queryByRole('button', { name: 'Summary: Alpha' })).toBeNull()
     expect(within(screen.getByRole('main')).queryByText('Alpha description')).toBeNull()
+  })
+
+  it.each(['schema', 'json', 'server', 'unknown'])('quarantines %s failure through offline retry and recovery', async kind => {
+    const apiRead = vi.spyOn(api, 'get').mockResolvedValue({ data: transportHome() })
+    const { client } = mount()
+    fireEvent.click(await screen.findByRole('button', { name: 'Summary: Alpha' }))
+    if (kind === 'schema') apiRead.mockResolvedValueOnce({ data: { ...transportHome(), recentProjects: {} } })
+    else if (kind === 'json') apiRead.mockResolvedValueOnce({ data: '{"truncated":' })
+    else apiRead.mockRejectedValueOnce(kind === 'server' ? { response: { status: 500 } } : new Error('failed'))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await screen.findByRole('button', { name: 'Retry' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(JSON.stringify(client.getQueriesData({ queryKey: ['platform', 'workspace'] }))).not.toContain('Alpha')
+    apiRead.mockRejectedValueOnce(offline())
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(screen.queryByRole('button', { name: 'Summary: Alpha' })).toBeNull()
+    expect(screen.queryByText(/last successful/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByRole('button', { name: 'Summary: Alpha' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull()
+  })
+
+  it('ignores a late success after a superseding denial of the current read', async () => {
+    const read = vi.spyOn(platformClient.workspace, 'getHome').mockResolvedValue(home())
+    mount()
+    await screen.findByRole('button', { name: 'Summary: Alpha' })
+    const pending = deferred<WorkspaceHomeProjection>()
+    read.mockReturnValueOnce(pending.promise).mockRejectedValueOnce({ response: { status: 500 } })
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await screen.findByText('Refreshing recent projects…')
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await screen.findByRole('button', { name: 'Retry' })
+    await act(async () => { pending.resolve(home()) })
+    expect(screen.queryByRole('button', { name: 'Summary: Alpha' })).toBeNull()
+  })
+
+  it('requires reentry when the tenant changes at the same workspace URL', async () => {
+    const read = vi.spyOn(platformClient.workspace, 'getHome').mockResolvedValue(home())
+    mount()
+    await screen.findByRole('button', { name: 'Summary: Alpha' })
+    read.mockResolvedValueOnce({ ...home(), tenantId: 'different-tenant' })
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await screen.findByText('Workspace access unavailable')
+    expect(screen.queryByRole('button', { name: 'Summary: Alpha' })).toBeNull()
   })
 })

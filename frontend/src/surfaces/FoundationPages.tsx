@@ -33,8 +33,10 @@ export function WorkspaceHomePage() {
     <ProductAppShell surfaceId="workspace" workspaceId={workspaceId}>
       <div className="ff-page">
         <PageHeading eyebrow="Workspace" title={home.data?.workspace.name ?? 'Workspace home'} description="Projects, recent work, and creation entry points from server-authoritative projections." actions={<Button disabled={createAccess.status !== 'AVAILABLE'} title={createAccess.explanation}>Create</Button>} />
+        {home.data && !home.error ? <Button onClick={() => void home.refetch({ cancelRefetch: true })}>Refresh</Button> : null}
+        {home.data && home.isFetching ? <p role="status">Refreshing recent projects…</p> : null}
         {home.isLoading ? <Skeleton label="Loading Workspace home" /> : null}
-        {home.error || home.unavailable ? <AsyncStatePanel state={home.unavailable ? "UNAVAILABLE" : "ERROR"} title="Workspace unavailable"><p>{home.unavailable ? "Reopen the Workspace after signing in with current access." : classifyPlatformError(home.error).message}</p>{!home.unavailable ? <Button onClick={() => void home.refetch()}>Retry</Button> : null}</AsyncStatePanel> : null}
+        {home.error || home.unavailable ? <AsyncStatePanel state={home.unavailable ? "UNAVAILABLE" : "ERROR"} title={home.data ? "Refresh failed" : "Workspace unavailable"}><p>{home.data ? "Showing the last successful response. Refresh failed." : home.unavailable ? "Reopen the Workspace after signing in with current access." : classifyPlatformError(home.error).message}</p>{!home.unavailable ? <Button onClick={() => void home.refetch()}>Retry</Button> : null}</AsyncStatePanel> : null}
         {home.data ? <>
           <AccessStatus entry={createAccess} />
           <section className="ff-dashboard-grid" aria-label="Workspace summary">

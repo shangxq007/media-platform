@@ -52,15 +52,16 @@ function BrowserSession({ workspaceId }: { workspaceId: string }) {
     }
   }, [home.data, home.dataUpdatedAt, browsing.query, browsing.status, browsing.order, binding])
   useEffect(() => {
-    if (home.data && browsing.selectedId && !selected) {
+    if ((home.data || home.error) && browsing.selectedId && !selected) {
       update({ selectedId: null })
       setSummaryOpen(false)
       search.current?.querySelector('input')?.focus({ preventScroll: true })
     }
-  }, [home.data, browsing.selectedId, selected])
+  }, [home.data, home.error, browsing.selectedId, selected])
 
   if (home.unavailable) return <AsyncStatePanel state="UNAVAILABLE" title="Workspace access unavailable"><p>Reopen this Workspace after signing in with current access. Previous project information has been cleared.</p></AsyncStatePanel>
   return <div ref={root}>
+    {home.data ? <p>Workspace: {home.data.workspace.name}</p> : null}
     <p>Search and filters apply only to returned recent projects (up to 5), not all Workspace projects.</p>
     <div className="ff-table-toolbar">
       <div ref={search}><Search label="Search recent projects" placeholder="Search recent projects" value={browsing.query} onChange={event => update({ query: event.target.value, scrollTop: 0 })} /></div>
