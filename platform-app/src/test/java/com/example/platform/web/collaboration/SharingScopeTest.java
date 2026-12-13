@@ -1,6 +1,7 @@
 package com.example.platform.web.collaboration;
 
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
+import com.example.platform.identity.api.project.ProjectReadQuery;
 import com.example.platform.identity.app.UserRepository;
 import com.example.platform.security.AdminAuditHelper;
 import com.example.platform.shared.authorization.ActorType;
@@ -23,7 +24,7 @@ class SharingScopeTest {
     private final SharedResourceJdbcRepository store = mock(SharedResourceJdbcRepository.class);
     private final CanonicalActorResolver actors = mock(CanonicalActorResolver.class);
     private final SharedResourceService service =
-            new SharedResourceService(Optional.of(store), actors, mock(UserRepository.class));
+            new SharedResourceService(Optional.of(store), actors, mock(UserRepository.class), mock(ProjectReadQuery.class));
     private final AdminAuditHelper audit = mock(AdminAuditHelper.class);
     private final SharedResourceAdminController admin = new SharedResourceAdminController(service, audit);
     private final MockHttpServletRequest request = new MockHttpServletRequest();
@@ -65,14 +66,19 @@ class SharingScopeTest {
 
     @Test
     void ordinaryAndAdministrativeWithdrawalAreDifferentCommands() {
-        when(store.revokeOwn("tenant", "member", "mine")).thenReturn(true, false);
+        var original = mock(SharedResourceJdbcRepository.SharedResourceGrant.class);
+        when(original.resourceType()).thenReturn("project");
+        when(original.resourceId()).thenReturn("p");
+        when(store.lockOwn("tenant", "member", "mine")).thenReturn(List.of(original)).thenReturn(List.of());
+        when(store.revokeOwn("tenant", "member", "mine")).thenReturn(true);
         var ordinary = new CollaborationController(service);
         assertEquals(200, ordinary.revokeMyGrant("mine").getStatusCode().value());
         assertEquals(404, ordinary.revokeMyGrant("mine").getStatusCode().value());
         when(store.revokeManaged("tenant", "managed")).thenReturn(true, false);
         assertEquals(200, admin.revokeGrant("managed", request).getStatusCode().value());
         assertEquals(404, admin.revokeGrant("managed", request).getStatusCode().value());
-        verify(store, times(2)).revokeOwn("tenant", "member", "mine");
+        verify(store, times(2)).lockOwn("tenant", "member", "mine");
+        verify(store).revokeOwn("tenant", "member", "mine");
         verify(store, times(2)).revokeManaged("tenant", "managed");
         verifyNoMoreInteractions(store);
     }

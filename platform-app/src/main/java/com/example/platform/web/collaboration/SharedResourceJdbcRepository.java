@@ -101,6 +101,27 @@ public class SharedResourceJdbcRepository {
         return findActiveByTenant(tenantId);
     }
 
+    record ExportParent(String projectId, String workspaceId) {}
+
+    // Match the two existing discovery sources. UNION ALL retains ambiguity when
+    // two independent objects carry the same id, even under a single project.
+    List<ExportParent> exportParents(String tenantId, String resourceId) {
+        return jdbc.query("""
+                SELECT project_id, workspace_id FROM render.client_export_session WHERE tenant_id = ? AND id = ?
+                UNION ALL
+                SELECT project_id, NULL FROM render.render_job WHERE tenant_id = ? AND id = ?
+                """, (row, n) -> new ExportParent(row.getString("project_id"), row.getString("workspace_id")),
+                tenantId, resourceId, tenantId, resourceId);
+    }
+
+    List<SharedResourceGrant> lockOwn(String tenantId, String grantorId, String grantId) {
+        return jdbc.query("""
+                SELECT * FROM entitlement.shared_resource_grant
+                WHERE tenant_id = ? AND shared_by_user_id = ? AND grant_id = ? AND status = 'ACTIVE'
+                FOR UPDATE
+                """, this::map, tenantId, grantorId, grantId);
+    }
+
     boolean revokeOwn(String tenantId, String grantorId, String grantId) {
         return jdbc.update("""
                 UPDATE entitlement.shared_resource_grant SET status = 'REVOKED'

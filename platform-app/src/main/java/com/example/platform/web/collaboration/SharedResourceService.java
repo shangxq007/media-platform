@@ -1,6 +1,7 @@
 package com.example.platform.web.collaboration;
 
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
+import com.example.platform.identity.api.project.ProjectReadQuery;
 import com.example.platform.identity.app.UserRepository;
 import com.example.platform.shared.authorization.ActorType;
 import com.example.platform.shared.authorization.CanonicalActor;
@@ -24,12 +25,15 @@ public class SharedResourceService {
 
     private final CanonicalActorResolver actors;
     private final UserRepository users;
+    private final ProjectReadQuery projects;
 
     public SharedResourceService(Optional<SharedResourceJdbcRepository> jdbcRepository,
-                                 CanonicalActorResolver actors, UserRepository users) {
+                                 CanonicalActorResolver actors, UserRepository users,
+                                 ProjectReadQuery projects) {
         this.jdbcRepository = jdbcRepository;
         this.actors = actors;
         this.users = users;
+        this.projects = projects;
     }
 
     private CanonicalActor currentUser() {
@@ -91,15 +95,43 @@ public class SharedResourceService {
             throw denied();
         }
         String type = request.resourceType() == null ? "project" : request.resourceType();
+        String permission = request.permission() == null ? "READ" : request.permission();
+        if (!("project".equals(type) || "export".equals(type))
+                || !("READ".equalsIgnoreCase(permission) || "WRITE".equalsIgnoreCase(permission)
+                    || "ADMIN".equalsIgnoreCase(permission))) {
+            throw new PlatformException(CommonErrorCode.INVALID_REQUEST, "Unsupported sharing record");
+        }
+        requireResourceScope(actor.tenantId(), type, request.resourceId());
         var grant = new SharedResourceJdbcRepository.SharedResourceGrant(
                 "srg_" + java.util.UUID.randomUUID().toString().replace("-", ""),
                 actor.tenantId(), type, request.resourceId(),
                 request.resourceName() == null ? request.resourceId() : request.resourceName(),
                 null, "ACTIVE", actor.actorId(), request.sharedWithUserId(),
-                request.permission() == null ? "READ" : request.permission(),
+                permission,
                 "ACTIVE", Instant.now(), null);
         store.save(grant);
         return grant;
+    }
+
+    // The project's canonical scope check is a prerequisite only. A grant is not
+    // a source of project membership, project access or delegation authority.
+    private void requireResourceScope(String tenant, String type, String id) {
+        if ("project".equals(type)) {
+            projects.getProject(tenant, id);
+            return;
+        }
+        if (!"export".equals(type)) {
+            throw denied();
+        }
+        var targets = repository().exportParents(tenant, id);
+        if (targets.size() != 1) {
+            throw denied();
+        }
+        var target = targets.getFirst();
+        var project = projects.getProject(tenant, target.projectId());
+        if (target.workspaceId() != null && !target.workspaceId().equals(project.workspaceId())) {
+            throw denied();
+        }
     }
 
     private void requireCurrentAdmin(String tenantId) {
@@ -126,6 +158,12 @@ public class SharedResourceService {
     @Transactional
     public boolean revokeOwnGrant(String grantId) {
         var actor = currentUser();
+        var matching = repository().lockOwn(actor.tenantId(), actor.actorId(), grantId);
+        if (matching.isEmpty()) {
+            return false;
+        }
+        var original = matching.getFirst();
+        requireResourceScope(actor.tenantId(), original.resourceType(), original.resourceId());
         return repository().revokeOwn(actor.tenantId(), actor.actorId(), grantId);
     }
 

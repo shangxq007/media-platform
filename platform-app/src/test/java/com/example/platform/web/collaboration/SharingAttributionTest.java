@@ -1,6 +1,7 @@
 package com.example.platform.web.collaboration;
 
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
+import com.example.platform.identity.api.project.ProjectReadQuery;
 import com.example.platform.identity.app.UserRepository;
 import com.example.platform.shared.authorization.ActorType;
 import com.example.platform.shared.authorization.CanonicalActor;
@@ -21,10 +22,11 @@ class SharingAttributionTest {
     private final CanonicalActorResolver actors = mock(CanonicalActorResolver.class);
     private final UserRepository users = mock(UserRepository.class);
     private final SharedResourceJdbcRepository store = mock(SharedResourceJdbcRepository.class);
+    private final ProjectReadQuery projects = mock(ProjectReadQuery.class);
     private final MockHttpServletRequest request = new MockHttpServletRequest();
 
     private SharedResourceService service(Optional<SharedResourceJdbcRepository> storage) {
-        return new SharedResourceService(storage, actors, users);
+        return new SharedResourceService(storage, actors, users, projects);
     }
 
     @BeforeEach
@@ -77,6 +79,23 @@ class SharingAttributionTest {
         when(actors.resolveCurrentActor()).thenReturn(Optional.empty());
         assertThrows(PlatformException.class, () -> controller.grantAccess(read("tenant", "owner"), request));
         verifyNoInteractions(store);
+    }
+
+    @Test
+    void checksExistingObjectAndRecipientWithoutConferringProjectRights() {
+        var controller = new CollaborationController(service(Optional.of(store)));
+        var parent = new SharedResourceJdbcRepository.ExportParent("project-one", "ws");
+        var export = new GrantSharedResourceRequest(null, "export", "export-one", null, null, "recipient", "READ");
+        when(store.exportParents("tenant", "export-one")).thenReturn(java.util.List.of(parent, parent));
+        assertThrows(PlatformException.class, () -> controller.grantAccess(export, request));
+        when(store.exportParents("tenant", "export-one")).thenReturn(java.util.List.of(parent));
+        when(projects.getProject("tenant", "project-one")).thenReturn(
+                new com.example.platform.identity.api.dto.ProjectResponse(
+                        "project-one", "tenant", "name", "", "ACTIVE", java.time.Instant.EPOCH, "ws-other"));
+        assertThrows(PlatformException.class, () -> controller.grantAccess(export, request));
+        var unknown = new GrantSharedResourceRequest(null, "project", "project-one", null, null, "recipient", "unknown");
+        assertThrows(PlatformException.class, () -> controller.grantAccess(unknown, request));
+        verify(store, never()).save(any());
     }
 
     @Test
