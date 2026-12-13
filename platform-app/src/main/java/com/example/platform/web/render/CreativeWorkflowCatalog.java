@@ -1,6 +1,6 @@
 package com.example.platform.web.render;
 
-import com.example.platform.workflow.definition.app.UserWorkflowDefinitionService;
+import com.example.platform.workflow.CreativeDefinitions;
 import com.example.platform.workflow.definition.api.dto.UserWorkflowDefinitionDto;
 import com.example.platform.workflow.definition.domain.*;
 import com.example.platform.workflow.authorization.AuthorizationActions;
@@ -15,7 +15,7 @@ import java.util.*;
 
 @Service
 public class CreativeWorkflowCatalog {
-    private final UserWorkflowDefinitionService definitions;
+    private final CreativeDefinitions definitions;
     private final AuthorizationDecisionPort permissions;
     private final TimelineProjectAuthorizationService access;
     private final WorkflowRunService runs;
@@ -24,7 +24,7 @@ public class CreativeWorkflowCatalog {
     private final ProjectCreativeVersions versions;
     private final CreativeRecipeLibrary recipes;
 
-    public CreativeWorkflowCatalog(UserWorkflowDefinitionService definitions, AuthorizationDecisionPort permissions,
+    public CreativeWorkflowCatalog(CreativeDefinitions definitions, AuthorizationDecisionPort permissions,
             TimelineProjectAuthorizationService access, WorkflowRunService runs, WorkflowRunStore store,
             SourceInterest marks, CreativeRecipeLibrary recipes, ProjectCreativeVersions versions) {
         this.versions = versions;
@@ -51,18 +51,8 @@ public class CreativeWorkflowCatalog {
 
     UserWorkflowDefinition definition(String tenant, String project, String id, int version) {
         authorize(tenant, project, id, AuthorizationActions.WORKFLOW_DEFINITION_READ);
-        var identity = UserWorkflowDefinitionId.of(id);
-        var pin = UserWorkflowDefinitionVersion.of(version);
-        UserWorkflowDefinition d;
-        try {
-            d = definitions.getVersion(tenant, identity, pin);
-        } catch (UserWorkflowDefinition.UserWorkflowException missing) {
-            // Exact lookup reports VERSION_NOT_FOUND. Keep missing and out-of-project
-            // versions indistinguishable, without exposing the stored identifier.
-            throw unavailable();
-        }
-        if (!project.equals(d.projectId())) throw unavailable();
-        return d;
+        return definitions.find(tenant, project, id, version)
+                .orElseThrow(CreativeWorkflowCatalog::unavailable);
     }
 
     public record Snapshot(UserWorkflowDefinitionDto definition, String planDigest, boolean editableProfile) {
@@ -83,7 +73,7 @@ public class CreativeWorkflowCatalog {
 
     public List<UserWorkflowDefinitionDto> list(String tenant, String project) {
         requireDefinitionRead(tenant, project);
-        return definitions.list(tenant, project).stream().filter(d -> project.equals(d.projectId()))
+        return definitions.list(tenant, project).stream()
                 .map(UserWorkflowDefinitionDto::from).toList();
     }
 

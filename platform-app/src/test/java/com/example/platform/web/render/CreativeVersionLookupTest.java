@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
 import com.example.platform.shared.authorization.ActorType;
 import com.example.platform.shared.authorization.CanonicalActor;
+import com.example.platform.workflow.CreativeDefinitions;
 import com.example.platform.workflow.definition.app.UserWorkflowDefinitionService;
 import com.example.platform.workflow.definition.domain.UserWorkflowDefinition;
 import java.util.Set;
@@ -20,7 +21,8 @@ class CreativeVersionLookupTest {
         var access = mock(TimelineProjectAuthorizationService.class);
         when(access.requireRead("tenant", "project")).thenReturn(
                 new CanonicalActor("owner", ActorType.USER, "tenant", Set.of(), "jwt", "account"));
-        var catalog = new CreativeWorkflowCatalog(versions, auth, access, null, null, null, null, null);
+        var catalog = new CreativeWorkflowCatalog(
+                new CreativeDefinitions(versions), auth, access, null, null, null, null, null);
         var elsewhere = mock(UserWorkflowDefinition.class);
         when(elsewhere.projectId()).thenReturn("another");
         var failure = new IllegalStateException("storage unavailable");
