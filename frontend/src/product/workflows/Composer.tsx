@@ -6,6 +6,7 @@ import {
   checkSteps,
 } from './Composition'
 import { useEffect, useLayoutEffect, useState, useRef } from 'react'
+import { useBlocker } from '@tanstack/react-router'
 import { useProjectContext } from '../../foundation/projectContext'
 import {
   blank,
@@ -34,6 +35,7 @@ export function ComposerPage() {
   return tenantId && status === 'RESOLVED' ? (
     <Composer
       key={JSON.stringify([tenantId, workspaceId, projectId])}
+      guardNavigation
       tenant={tenantId}
       project={projectId}
       workspace={workspaceId}
@@ -51,7 +53,19 @@ const same = (a: Canvas, b: Canvas) =>
     ([k, p]) => p.x === b.positions[k]?.x && p.y === b.positions[k]?.y,
   )
 const empty: Canvas = { revision: 0, positions: {} }
-export function Composer(scope: Scope) {
+type LayoutSubmission = { path: string; token: number; sent: Canvas }
+const matchesSubmission = (received: Canvas, sent: Canvas) =>
+  same(received, { ...sent, revision: sent.revision + 1 })
+
+function LayoutNavigationGuard() {
+  useBlocker({
+    shouldBlockFn: () => !window.confirm('Discard local layout and leave this workflow?'),
+    enableBeforeUnload: true,
+  })
+  return null
+}
+
+export function Composer(scope: Scope & { guardNavigation?: boolean }) {
   const { defs, flows } = paths(scope)
   const listUrl = defs + '?projectId=' + encodeURIComponent(scope.project)
   const [items, list] = useState<Definition[]>([])
@@ -68,7 +82,7 @@ export function Composer(scope: Scope) {
     [busy, lock] = useState(false)
   const [uncertain, recover] = useState(false)
   const pending = useRef<Graph | undefined>(undefined)
-  const [pendingLayout, expectLayout] = useState<Canvas>()
+  const [pendingLayout, expectLayout] = useState<LayoutSubmission | 'conflict'>()
   const [checking, verifying] = useState(false)
   const epoch = useRef(0)
   // Even a round trip (including Undo) expires an earlier discard decision.
@@ -88,6 +102,7 @@ export function Composer(scope: Scope) {
       view,
       selected,
       uncertain,
+      pendingLayout,
     ],
   )
   const [opening, changeSelection] = useState(false)
@@ -169,7 +184,7 @@ export function Composer(scope: Scope) {
   }
   function confirmDiscard() {
     return (
-      !(dirty || moved || uncertain) ||
+      !(dirty || moved || uncertain || pendingLayout) ||
       window.confirm('Discard local changes and open another version?')
     )
   }
@@ -402,6 +417,10 @@ export function Composer(scope: Scope) {
         current.status !== saved.status ||
         current.schemaVersion !== saved.schemaVersion ||
         !sameContent(current, saved) ||
+        (pendingLayout &&
+          pendingLayout !== 'conflict' &&
+          (path(current) !== pendingLayout.path ||
+            current.optimisticVersion !== pendingLayout.token)) ||
         (d && !sameContent(current, g))
       ) {
         against(current)
@@ -415,11 +434,11 @@ export function Composer(scope: Scope) {
       against(undefined)
       const acknowledged =
         pendingLayout &&
-        c.revision === pendingLayout.revision + 1 &&
-        same(c, { ...pendingLayout, revision: c.revision })
-      if (moved && !same(c, view) && !acknowledged) {
-        // Never rebase local coordinates on a peer's revision.
-        expectLayout(pendingLayout ?? canvas)
+        pendingLayout !== 'conflict' &&
+        matchesSubmission(c, pendingLayout.sent)
+      if ((moved || pendingLayout) && !same(c, view) && !acknowledged) {
+        // A peer revision cannot become our receipt on a later read.
+        expectLayout(pendingLayout ?? 'conflict')
         say(
           'Layout conflict. Local layout kept. Discard and reload to use the saved layout.',
         )
@@ -427,7 +446,9 @@ export function Composer(scope: Scope) {
       }
       expectLayout(undefined)
       layout(c)
-      draw(moved ? { ...canvas, revision: c.revision } : c)
+      // An edit back to the old view is still an edit relative to the PUT.
+      // Reconcile only the revision. The live canvas is the user's intent.
+      draw(moved || pendingLayout ? { ...canvas, revision: c.revision } : c)
       say('Opened v' + current.versionNumber + ' · ' + current.status)
     } catch {
       if (live())
@@ -453,7 +474,7 @@ export function Composer(scope: Scope) {
   }
   const action = (name: string, title: string, disabled = false) => (
     <button
-      disabled={disabled}
+      disabled={disabled || !!pendingLayout}
       onClick={() => void run((live) => commit(name, live))}
     >
       {title}
@@ -461,6 +482,9 @@ export function Composer(scope: Scope) {
   )
   return (
     <section className="wf">
+      {scope.guardNavigation && d && (moved || pendingLayout) && (
+        <LayoutNavigationGuard />
+      )}
       <header>
         <div>
           <small>WORKFLOW / {scope.project}</small>
@@ -528,6 +552,7 @@ export function Composer(scope: Scope) {
           <button
             disabled={!g.nodes.length || !!advanced}
             onClick={() => {
+              if ((pendingLayout || moved) && !confirmDiscard()) return
               apply(undefined, empty, {
                 ...g,
                 description: typed
@@ -733,13 +758,19 @@ export function Composer(scope: Scope) {
                       onClick={() =>
                         void run(async (live) => {
                           if (!d) return
-                          expectLayout(canvas)
+                          expectLayout({
+                            path: path(d),
+                            token: d.optimisticVersion,
+                            sent: canvas,
+                          })
                           const c = await request<Canvas>(
                             path(d) + '/layout',
                             'PUT',
                             canvas,
                           )
                           if (live()) {
+                            if (!matchesSubmission(c, canvas))
+                              throw Error('Unexpected layout receipt')
                             expectLayout(undefined)
                             draw(c)
                             layout(c)
@@ -750,6 +781,7 @@ export function Composer(scope: Scope) {
                     >
                       Save layout
                     </button>
+                    {pendingLayout && <small>Pending layout · reconcile before saving</small>}
                     {moved && <small>Unsaved local layout</small>}
                   </nav>
                   <div

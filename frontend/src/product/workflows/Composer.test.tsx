@@ -440,3 +440,58 @@ it('expires a delayed reconciliation across edit and Undo and refuses to overwri
   expect(enabled('Redo local edit')).toBe(true)
   expect(http.mock.calls.some(([arg]) => arg.method === 'PUT')).toBe(false)
 })
+
+it.each([
+  ['back to the previous position', '←', 40, true],
+  ['another move', '→', 80, true],
+  ['no further edit', '', 60, false],
+  ['no commit', '←', 40, false],
+  ['competing revision', '←', 40, false],
+] as const)('reconciles a lost layout reply with %s', async (mode, move, x, dirty) => {
+  const definition = await lostCreation()
+  const snap = { data: { definition, editableProfile: true } }
+  const layout = (revision: number, left: number) => ({
+    revision, positions: { flow: { x: left, y: 25 } },
+  })
+  http
+    .mockResolvedValueOnce({ data: [definition] })
+    .mockResolvedValueOnce(identity)
+    .mockResolvedValueOnce(snap)
+    .mockResolvedValueOnce({ data: { revision: 0, positions: {} } })
+  click('Reconcile')
+  await screen.findByText(/Opened v1/)
+  http.mockResolvedValueOnce({ data: layout(1, 40) })
+  click('Save layout')
+  await screen.findByText(/Layout saved/)
+  click('→')
+  http.mockRejectedValueOnce(Error('no reply'))
+  click('Save layout')
+  await screen.findByText(/Local work kept/)
+  if (move) click(move)
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  click('Discard and reload')
+  expect(confirm).toHaveBeenCalledOnce()
+  confirm.mockRestore()
+  const conflict = mode === 'competing revision'
+  const stored = mode === 'no commit' ? layout(1, 40) : layout(conflict ? 3 : 2, 60)
+  for (let i = 0; i < 2; i++) {
+    http
+      .mockResolvedValueOnce({ data: [definition] })
+      .mockResolvedValueOnce({ data: definition })
+      .mockResolvedValueOnce(snap)
+      .mockResolvedValueOnce({ data: stored })
+    click('Reconcile')
+    await screen.findByText(conflict ? /Layout conflict/ : /Opened v1/)
+    expect(enabled('Save layout')).toBe(dirty)
+    expect(document.querySelector<HTMLElement>('.wf-node')?.style.left).toBe(x + 'px')
+  }
+  const writes = () => http.mock.calls.filter(([arg]) => arg.method === 'PUT').map(([arg]) => arg.data)
+  expect(writes()).toEqual([layout(0, 40), layout(1, 60)])
+  if (dirty) {
+    http.mockResolvedValueOnce({ data: layout(3, x) })
+    click('Save layout')
+    await screen.findByText(/Layout saved/)
+    expect(writes()).toEqual([layout(0, 40), layout(1, 60), layout(2, x)])
+    expect(enabled('Save layout')).toBe(false)
+  }
+})
