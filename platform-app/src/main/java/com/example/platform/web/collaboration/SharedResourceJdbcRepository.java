@@ -9,7 +9,6 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 
 @Repository
 public class SharedResourceJdbcRepository {
@@ -92,14 +91,6 @@ public class SharedResourceJdbcRepository {
                 tenantId);
     }
 
-    public Optional<SharedResourceGrant> findByGrantId(String grantId) {
-        List<SharedResourceGrant> rows = jdbc.query(
-                "SELECT * FROM entitlement.shared_resource_grant WHERE grant_id = ?",
-                this::map,
-                grantId);
-        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
-    }
-
     public List<SharedResourceGrant> findByTenant(String tenantId, boolean includeRevoked) {
         if (includeRevoked) {
             return jdbc.query(
@@ -110,10 +101,18 @@ public class SharedResourceJdbcRepository {
         return findActiveByTenant(tenantId);
     }
 
-    public boolean revoke(String grantId) {
-        return jdbc.update(
-                "UPDATE entitlement.shared_resource_grant SET status = 'REVOKED' WHERE grant_id = ? AND status = 'ACTIVE'",
-                grantId) > 0;
+    boolean revokeOwn(String tenantId, String grantorId, String grantId) {
+        return jdbc.update("""
+                UPDATE entitlement.shared_resource_grant SET status = 'REVOKED'
+                WHERE tenant_id = ? AND shared_by_user_id = ? AND grant_id = ? AND status = 'ACTIVE'
+                """, tenantId, grantorId, grantId) == 1;
+    }
+
+    boolean revokeManaged(String tenantId, String grantId) {
+        return jdbc.update("""
+                UPDATE entitlement.shared_resource_grant SET status = 'REVOKED'
+                WHERE tenant_id = ? AND grant_id = ? AND status = 'ACTIVE'
+                """, tenantId, grantId) == 1;
     }
 
     public boolean hasActiveGrant(String tenantId, String userId, String resourceType,

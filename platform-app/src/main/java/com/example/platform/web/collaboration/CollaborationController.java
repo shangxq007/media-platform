@@ -40,7 +40,7 @@ public class CollaborationController {
 
     @DeleteMapping("/grants/{grantId}")
     public ResponseEntity<Map<String, Object>> revokeMyGrant(@PathVariable String grantId) {
-        boolean revoked = sharedResourceService.revokeGrant(grantId);
+        boolean revoked = sharedResourceService.revokeOwnGrant(grantId);
         if (!revoked) {
             return ResponseEntity.notFound().build();
         }

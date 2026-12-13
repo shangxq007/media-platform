@@ -102,22 +102,37 @@ public class SharedResourceService {
         return grant;
     }
 
+    private void requireCurrentAdmin(String tenantId) {
+        var actor = currentUser();
+        if (!actor.tenantId().equals(tenantId) || !actor.roles().contains("ADMIN")) {
+            throw denied();
+        }
+    }
+
+    @Transactional(readOnly = true)
     public List<Map<String, Object>> listGrantsForTenant(String tenantId, boolean includeRevoked) {
+        requireCurrentAdmin(tenantId);
         List<Map<String, Object>> items = new ArrayList<>();
-        jdbcRepository.ifPresent(r -> {
-            for (SharedResourceJdbcRepository.SharedResourceGrant grant : r.findByTenant(tenantId, includeRevoked)) {
-                Map<String, Object> item = grantToMap(grant);
-                item.put("grantId", grant.grantId());
-                item.put("sharedWithUserId", grant.sharedWithUserId());
-                item.put("grantStatus", grant.status());
-                items.add(item);
-            }
-        });
+        for (var grant : repository().findByTenant(tenantId, includeRevoked)) {
+            Map<String, Object> item = grantToMap(grant);
+            item.put("grantId", grant.grantId());
+            item.put("sharedWithUserId", grant.sharedWithUserId());
+            item.put("grantStatus", grant.status());
+            items.add(item);
+        }
         return items;
     }
 
-    public boolean revokeGrant(String grantId) {
-        return jdbcRepository.map(r -> r.revoke(grantId)).orElse(false);
+    @Transactional
+    public boolean revokeOwnGrant(String grantId) {
+        var actor = currentUser();
+        return repository().revokeOwn(actor.tenantId(), actor.actorId(), grantId);
+    }
+
+    @Transactional
+    public boolean revokeManagedGrant(String tenantId, String grantId) {
+        requireCurrentAdmin(tenantId);
+        return repository().revokeManaged(tenantId, grantId);
     }
 
     private Map<String, Object> grantToMap(SharedResourceJdbcRepository.SharedResourceGrant grant) {

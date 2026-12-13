@@ -1,6 +1,8 @@
 package com.example.platform.web.collaboration;
 
 import com.example.platform.security.AdminAuditHelper;
+import com.example.platform.shared.web.CommonErrorCode;
+import com.example.platform.shared.web.PlatformException;
 import com.example.platform.shared.web.TenantContext;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
@@ -31,16 +33,30 @@ public class SharedResourceAdminController {
             HttpServletRequest request) {
         requireAdminRole(request, "ADMIN_LIST_SHARED_GRANTS", "shared_resource", null, tenantId);
         String effectiveTenant = resolveTenantId(tenantId);
+        List<Map<String, Object>> result;
+        try {
+            result = sharedResourceService.listGrantsForTenant(effectiveTenant, includeRevoked);
+        } catch (RuntimeException failure) {
+            failed(request, "ADMIN_LIST_SHARED_GRANTS", null, effectiveTenant, failure);
+            throw failure;
+        }
         auditHelper.log(request, "ADMIN_LIST_SHARED_GRANTS", "shared_resource", null, effectiveTenant, "SUCCESS");
-        return sharedResourceService.listGrantsForTenant(effectiveTenant, includeRevoked);
+        return result;
     }
 
     @DeleteMapping("/grants/{grantId}")
     public ResponseEntity<Map<String, Object>> revokeGrant(@PathVariable String grantId,
             HttpServletRequest request) {
         requireAdminRole(request, "ADMIN_REVOKE_SHARED_GRANT", "shared_resource", grantId, null);
-        boolean revoked = sharedResourceService.revokeGrant(grantId);
-        auditHelper.log(request, "ADMIN_REVOKE_SHARED_GRANT", "shared_resource", grantId, null,
+        String tenant = resolveTenantId(null);
+        boolean revoked;
+        try {
+            revoked = sharedResourceService.revokeManagedGrant(tenant, grantId);
+        } catch (RuntimeException failure) {
+            failed(request, "ADMIN_REVOKE_SHARED_GRANT", grantId, tenant, failure);
+            throw failure;
+        }
+        auditHelper.log(request, "ADMIN_REVOKE_SHARED_GRANT", "shared_resource", grantId, tenant,
                 revoked ? "SUCCESS" : "NOT_FOUND");
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("grantId", grantId);
@@ -61,8 +77,15 @@ public class SharedResourceAdminController {
         return contextTenant;
     }
 
-    private void requireAdminRole(HttpServletRequest request) {
-        requireAdminRole(request, "ADMIN_SHARED_RESOURCE", "shared_resource", null, null);
+    private void failed(HttpServletRequest request, String action, String grantId,
+                        String tenant, RuntimeException failure) {
+        if (failure instanceof PlatformException denied
+                && (denied.getErrorCode() == CommonErrorCode.INSUFFICIENT_PERMISSION
+                    || denied.getErrorCode() == CommonErrorCode.AUTHENTICATION_REQUIRED)) {
+            auditHelper.logDenied(request, action, "shared_resource", grantId, tenant);
+        } else {
+            auditHelper.log(request, action, "shared_resource", grantId, tenant, "ERROR");
+        }
     }
 
     private void requireAdminRole(HttpServletRequest request, String action,
