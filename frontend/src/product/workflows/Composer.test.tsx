@@ -470,7 +470,8 @@ it.each([
   if (move) click(move)
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   click('Discard and reload')
-  expect(confirm).toHaveBeenCalledOnce()
+  click('Duplicate')
+  expect(confirm).toHaveBeenCalledTimes(2)
   confirm.mockRestore()
   const conflict = mode === 'competing revision'
   const stored = mode === 'no commit' ? layout(1, 40) : layout(conflict ? 3 : 2, 60)

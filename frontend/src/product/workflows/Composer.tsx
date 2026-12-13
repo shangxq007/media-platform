@@ -552,7 +552,7 @@ export function Composer(scope: Scope & { guardNavigation?: boolean }) {
           <button
             disabled={!g.nodes.length || !!advanced}
             onClick={() => {
-              if ((pendingLayout || moved) && !confirmDiscard()) return
+              if (pendingLayout && !confirmDiscard()) return
               apply(undefined, empty, {
                 ...g,
                 description: typed
