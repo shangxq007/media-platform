@@ -9,6 +9,7 @@ import com.example.platform.prompt.app.PromptTemplateService;
 import com.example.platform.prompt.domain.*;
 import com.example.platform.shared.web.PlatformException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.*;
 
@@ -56,16 +57,18 @@ public class PromptController {
     }
 
     @GetMapping("/templates/{templateId}")
-    public PromptTemplate getTemplate(@PathVariable String templateId) {
-        return templateService.getTemplate(templateId);
+    public ResponseEntity<PromptTemplate> getTemplate(@PathVariable String templateId) {
+        var view = templateService.snapshot(templateId);
+        return ResponseEntity.ok().header(TemplateSnapshot.HEADER, view.revision()).body(view.template());
     }
 
     @PutMapping("/templates/{templateId}")
     public PromptTemplate updateTemplate(@PathVariable String templateId,
+            @RequestHeader(value = TemplateSnapshot.HEADER, required = false) String revision,
             @RequestBody UpdateTemplateRequest request) {
-        versions.requireEditor(templateId);
+        var editor = versions.requireEditor(templateId);
         return templateService.updateTemplate(templateId,
-                request.name(), request.description(), request.category(), request.tags());
+                request.name(), request.description(), request.category(), request.tags(), editor.actorId(), revision);
     }
 
     // -------------------------------------------------------------------------
@@ -90,24 +93,27 @@ public class PromptController {
 
     @PostMapping("/templates/{templateId}/versions")
     public PromptTemplateVersion createVersion(@PathVariable String templateId,
+            @RequestHeader(value = TemplateSnapshot.HEADER, required = false) String revision,
             @RequestBody CreateVersionRequest request) {
         // createdBy is a legacy transport hint. Ownership is independent of this edit.
         var editor = versions.requireEditor(templateId);
         return templateService.createVersion(templateId, request.templateBody(),
-                request.variableSchemaJson(), request.changelog(), editor.actorId());
+                request.variableSchemaJson(), request.changelog(), editor.actorId(), revision);
     }
 
     @PostMapping("/templates/{templateId}/rollback")
     public PromptTemplateVersion rollback(@PathVariable String templateId,
+            @RequestHeader(value = TemplateSnapshot.HEADER, required = false) String revision,
             @RequestBody RollbackRequest request) {
         var editor = versions.requireEditor(templateId);
-        return templateService.rollbackToVersion(templateId, request.targetVersion(), editor.actorId());
+        return templateService.rollbackToVersion(templateId, request.targetVersion(), editor.actorId(), revision);
     }
 
     @PostMapping("/templates/{templateId}/deprecate")
-    public PromptTemplate deprecateTemplate(@PathVariable String templateId) {
-        versions.requireEditor(templateId);
-        return templateService.deprecateTemplate(templateId);
+    public PromptTemplate deprecateTemplate(@PathVariable String templateId,
+            @RequestHeader(value = TemplateSnapshot.HEADER, required = false) String revision) {
+        var editor = versions.requireEditor(templateId);
+        return templateService.deprecateTemplate(templateId, editor.actorId(), revision);
     }
 
     // -------------------------------------------------------------------------
@@ -205,9 +211,10 @@ public class PromptController {
     }
 
     @PostMapping("/templates/{templateId}/archive")
-    public PromptTemplate archiveTemplate(@PathVariable String templateId) {
-        versions.requireEditor(templateId);
-        return templateService.archiveTemplate(templateId);
+    public PromptTemplate archiveTemplate(@PathVariable String templateId,
+            @RequestHeader(value = TemplateSnapshot.HEADER, required = false) String revision) {
+        var editor = versions.requireEditor(templateId);
+        return templateService.archiveTemplate(templateId, editor.actorId(), revision);
     }
 
     // -------------------------------------------------------------------------

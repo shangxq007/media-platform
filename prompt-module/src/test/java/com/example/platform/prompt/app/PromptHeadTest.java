@@ -19,7 +19,7 @@ class PromptHeadTest {
     private static final OffsetDateTime TIME = OffsetDateTime.parse("2026-12-14T00:00:00Z");
 
     private PromptTemplateVersion write(String text) {
-        return catalog.createVersion(id, text, null, null, "editor");
+        return catalog.createVersion(id, text, null, null, "editor", catalog.snapshot(id).revision());
     }
 
     private PromptTemplateVersion restored(PromptTemplateVersion v, String parent, OffsetDateTime time) {
@@ -44,11 +44,11 @@ class PromptHeadTest {
         assertEquals("1.0." + patch, reader.getCurrentVersion(id).promptVersion());
         assertEquals("Body-version", reader.render(id, null, Map.of(), true).renderedPrompt());
         assertEquals("Body-pointer", reader.render(id, unused.promptVersion(), Map.of(), true).renderedPrompt());
-        conflict(() -> reader.createVersion(id, "next", null, null, "another"));
+        conflict(() -> reader.createVersion(id, "next", null, null, "another", reader.snapshot(id).revision()));
         assertEquals(current, reader.getCurrentVersion(id));
         assertEquals(history, reader.listVersions(id));
         var other = reader.createTemplate("Other", null, null, List.of(), "another", "1");
-        var first = reader.createVersion(other.templateId(), "independent", null, null, "another");
+        var first = reader.createVersion(other.templateId(), "independent", null, null, "another", reader.snapshot(other.templateId()).revision());
         assertNotEquals(unused.versionId(), first.versionId());
         assertEquals(unused, reader.getVersion(unused.versionId()));
     }
@@ -88,7 +88,7 @@ class PromptHeadTest {
         assertEquals("first", catalog.render(id, first.promptVersion(), Map.of(), true).renderedPrompt());
         catalog.restoreCatalogEntry(pinned, List.of(first, first));
         conflict(() -> catalog.getCurrentVersion(id));
-        conflict(() -> catalog.rollbackToVersion(id, first.promptVersion()));
+        conflict(() -> catalog.rollbackToVersion(id, first.promptVersion(), "editor", catalog.snapshot(id).revision()));
         conflict(() -> write("unsafe"));
     }
 

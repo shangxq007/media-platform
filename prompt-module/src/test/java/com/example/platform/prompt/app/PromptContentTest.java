@@ -14,9 +14,9 @@ import static org.mockito.Mockito.*;
 class PromptContentTest {
     @Test
     void selectionBeforeExecutionAndBothValidatorsUseOnlyThePinnedBody() {
-        var head = service.createVersion(id, "approved", null, "", "one");
+        var head = service.createVersion(id, "approved", null, "", "one", service.snapshot(id).revision());
         var pinned = service.getTemplate(id);
-        var other = service.createVersion(id, "secret: marker", null, "", "two");
+        var other = service.createVersion(id, "secret: marker", null, "", "two", service.snapshot(id).revision());
         service.hydrateTemplate(pinned);
         assertEquals(head, service.selectVersion(id, null));
         assertEquals(other, service.selectVersion(id, other.promptVersion()));
@@ -31,7 +31,7 @@ class PromptContentTest {
 
     @Test
     void foreignCurrentRowCannotSupplyContentOrAParent() {
-        var v = service.createVersion(id, "same text", null, "", "one");
+        var v = service.createVersion(id, "same text", null, "", "one", service.snapshot(id).revision());
         var foreign = new PromptTemplateVersion(v.versionId(), "other", v.promptVersion(), v.templateBody(),
                 null, null, v.createdBy(), v.createdAt(), v.checksum(), null, false);
         var repo = mock(PromptJdbcRepository.class);
@@ -40,8 +40,8 @@ class PromptContentTest {
         when(repo.findTemplateById(id)).thenReturn(Optional.of(service.getTemplate(id)));
         when(repo.currentVersions(id, v.promptVersion())).thenReturn(List.of(foreign));
         assertThrows(PlatformException.class, () -> reader.selectVersion(id, null));
-        assertThrows(PlatformException.class, () -> reader.createVersion(id, "blocked", null, "", "one"));
-        verify(repo, never()).appendVersion(any(), any(), anyBoolean(), any());
+        assertThrows(PlatformException.class, () -> reader.createVersion(id, "blocked", null, "", "one", service.snapshot(id).revision()));
+        verify(repo, never()).appendVersion(any(), any(), anyBoolean(), any(), any());
     }
 
     @Test
@@ -50,10 +50,11 @@ class PromptContentTest {
         var audit = mock(AuditPort.class);
         var writer = new PromptTemplateService(Optional.of(repo), audit);
         writer.hydrateTemplate(service.getTemplate(id));
+        when(repo.loadAllTemplates()).thenReturn(List.of(service.getTemplate(id)));
         when(repo.findTemplateById(id)).thenReturn(Optional.of(service.getTemplate(id)));
         doThrow(new IllegalStateException("save failure")).when(repo)
-                .appendVersion(any(), any(), anyBoolean(), any());
-        assertThrows(IllegalStateException.class, () -> writer.createVersion(id, "one", "{}", "", "author"));
+                .appendVersion(any(), any(), anyBoolean(), any(), any());
+        assertThrows(IllegalStateException.class, () -> writer.createVersion(id, "one", "{}", "", "author", service.snapshot(id).revision()));
         assertNull(writer.getTemplate(id).currentPromptVersion());
         assertTrue(writer.listVersions(id).isEmpty());
         assertThrows(PlatformException.class, () -> writer.getVersion("pv-1"));
@@ -64,11 +65,11 @@ class PromptContentTest {
 
     @Test
     void rollbackCopiesContentWithoutChangingAuthorshipOrPriorSnapshots() {
-        assertThrows(IllegalArgumentException.class, () -> service.createVersion(id, "  ", null, "", "one"));
-        var first = service.createVersion(id, "first", "opaque", "", "one");
+        assertThrows(IllegalArgumentException.class, () -> service.createVersion(id, "  ", null, "", "one", service.snapshot(id).revision()));
+        var first = service.createVersion(id, "first", "opaque", "", "one", service.snapshot(id).revision());
         var snapshot = service.listVersions(id);
-        var second = service.createVersion(id, "second", null, "", "two");
-        var restored = service.rollbackToVersion(id, first.promptVersion(), "three");
+        var second = service.createVersion(id, "second", null, "", "two", service.snapshot(id).revision());
+        var restored = service.rollbackToVersion(id, first.promptVersion(), "three", service.snapshot(id).revision());
         assertEquals("three", restored.createdBy());
         assertEquals(first.checksum(), restored.checksum());
         assertEquals(second.promptVersion(), restored.previousVersion());
@@ -88,10 +89,10 @@ class PromptContentTest {
     void bindsTheStoredBodyToTheSelectedVersionEvenAfterRollback() {
         assertThrows(PlatformException.class, () -> evaluate(service));
         verifyNoInteractions(policy);
-        var first = service.createVersion(id, "  Local sample  ", "{}", "", "actor");
+        var first = service.createVersion(id, "  Local sample  ", "{}", "", "actor", service.snapshot(id).revision());
         assertEquals("ALLOW", evaluate(service));
         verify(policy).evaluate("  Local sample  ", "tenant", "actor", "production", "example");
-        service.createVersion(id, "Remove test notes in the sample", "{}", "", "actor");
+        service.createVersion(id, "Remove test notes in the sample", "{}", "", "actor", service.snapshot(id).revision());
         assertEquals("WARN", evaluate(service));
         service.hydrateTemplate(service.getTemplate(id).withCurrentVersion(first.promptVersion()));
         assertEquals("ALLOW", evaluate(service));
@@ -100,7 +101,7 @@ class PromptContentTest {
 
     @Test
     void neverFallsBackToACachedOrLatestBody() {
-        var v = service.createVersion(id, "sample", "{}", "", "actor");
+        var v = service.createVersion(id, "sample", "{}", "", "actor", service.snapshot(id).revision());
         var template = service.getTemplate(id);
         var repo = mock(PromptJdbcRepository.class);
         var audit = mock(AuditPort.class);

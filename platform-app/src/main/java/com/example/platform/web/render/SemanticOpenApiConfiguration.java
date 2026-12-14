@@ -9,6 +9,40 @@ import java.util.Set;
 @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
 class SemanticOpenApiConfiguration {
     @org.springframework.context.annotation.Bean
+    org.springdoc.core.customizers.GlobalOpenApiCustomizer templateRevisions() {
+        return api -> {
+            if (api.getPaths() == null) return;
+            String header = "X-Template-Revision";
+            String base = "/api/prompts/templates/{templateId}";
+            for (var prefix : java.util.List.of(base, "/api/mcp/prompts/templates/{templateId}")) {
+                var item = api.getPaths().get(prefix);
+                if (item == null || item.getGet() == null) continue;
+                var response = item.getGet().getResponses().get("200");
+                if (response != null) response.addHeaderObject(header, new io.swagger.v3.oas.models.headers.Header()
+                        .description("Opaque edit revision for this representation")
+                        .schema(new io.swagger.v3.oas.models.media.StringSchema().pattern("^[0-9a-f]{64}$")));
+            }
+            for (String suffix : java.util.List.of("", "/archive", "/deprecate", "/versions", "/rollback")) {
+                var item = api.getPaths().get(base + suffix);
+                if (item == null) continue;
+                var operation = suffix.isEmpty() ? item.getPut() : item.getPost();
+                if (operation == null) continue;
+                for (var p : operation.getParameters()) {
+                    if ("header".equals(p.getIn()) && header.equalsIgnoreCase(p.getName())) {
+                        p.required(true).description("Revision from the detail the editor confirmed. Read again after success.")
+                                .schema(new io.swagger.v3.oas.models.media.StringSchema().pattern("^[0-9a-f]{64}$"));
+                    }
+                }
+                var failures = java.util.Map.of("400", "Invalid input or missing edit revision",
+                        "403", "Edit denied", "404", "Template or version unavailable",
+                        "409", "Conflict. For PROMPT-409-002 compare the new detail with the draft before confirming again.");
+                failures.forEach((code, message) -> operation.getResponses().putIfAbsent(code,
+                        new io.swagger.v3.oas.models.responses.ApiResponse().description(message)));
+            }
+        };
+    }
+
+    @org.springframework.context.annotation.Bean
     org.springdoc.core.customizers.GlobalOpenApiCustomizer proposalResponses() {
         return api -> {
             if (api.getPaths() == null) return;

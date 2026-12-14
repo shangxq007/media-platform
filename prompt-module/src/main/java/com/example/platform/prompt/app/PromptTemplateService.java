@@ -112,28 +112,29 @@ public class PromptTemplateService {
     }
 
     public synchronized PromptTemplate updateTemplate(String templateId, String name, String description,
-            String category, List<String> tags) {
-        var updated = storeTemplate(templateId, current -> {
+            String category, List<String> tags, String author, String expected) {
+        return storeTemplate(templateId, expected, "UPDATE", author, current -> {
             String effectiveName = name == null ? current.name() : name;
             PromptTemplate.checkMetadata(effectiveName, category, current.schemaVersion(), tags);
             return current.withUpdatedFields(effectiveName, description, category,
                     tags == null ? current.tags() : List.copyOf(tags));
         });
-        audit("UPDATE", templateId, Map.of("name", updated.name()));
-        return updated;
     }
 
     public synchronized PromptTemplate getTemplate(String templateId) {
         return findTemplateById(templateId).orElseThrow(() -> notFound(templateId));
     }
 
-    private PromptTemplate cachedTemplate(String templateId) {
-        PromptTemplate template = templatesById.get(templateId);
-        if (template == null) throw notFound(templateId);
-        return template;
+    public synchronized TemplateSnapshot snapshot(String id) {
+        if (jdbcRepository.isPresent()) return jdbcRepository.get().snapshot(id);
+        var template = getTemplate(id);
+        return new TemplateSnapshot(template, computeChecksum(template.toString() + listVersions(id)));
     }
 
     public Optional<PromptTemplate> findTemplateByCode(String code) {
+        if (jdbcRepository.isPresent()) {
+            return listTemplates().stream().filter(t -> t.lookupCodes().contains(code)).findFirst();
+        }
         return Optional.ofNullable(templatesByCode.get(code));
     }
 
@@ -143,31 +144,29 @@ public class PromptTemplateService {
     }
 
     public List<PromptTemplate> listTemplates() {
-        return List.copyOf(templatesById.values());
+        return jdbcRepository.map(PromptJdbcRepository::loadAllTemplates)
+                .orElseGet(() -> List.copyOf(templatesById.values()));
     }
 
     public List<PromptTemplate> listTemplatesByStatus(PromptTemplateStatus status) {
-        return templatesById.values().stream()
+        return listTemplates().stream()
                 .filter(t -> t.status() == status)
                 .toList();
     }
 
-    public synchronized PromptTemplate activateTemplate(String templateId) {
-        var activated = storeTemplate(templateId, current -> current.withStatus(PromptTemplateStatus.ACTIVE));
-        audit("ACTIVATE", templateId, Map.of());
-        return activated;
+    public synchronized PromptTemplate activateTemplate(String templateId, String author, String expected) {
+        return storeTemplate(templateId, expected, "ACTIVATE", author,
+                current -> current.withStatus(PromptTemplateStatus.ACTIVE));
     }
 
-    public synchronized PromptTemplate deprecateTemplate(String templateId) {
-        var deprecated = storeTemplate(templateId, current -> current.withStatus(PromptTemplateStatus.DEPRECATED));
-        audit("DEPRECATE", templateId, Map.of());
-        return deprecated;
+    public synchronized PromptTemplate deprecateTemplate(String templateId, String author, String expected) {
+        return storeTemplate(templateId, expected, "DEPRECATE", author,
+                current -> current.withStatus(PromptTemplateStatus.DEPRECATED));
     }
 
-    public synchronized PromptTemplate archiveTemplate(String templateId) {
-        var archived = storeTemplate(templateId, current -> current.withStatus(PromptTemplateStatus.ARCHIVED));
-        audit("ARCHIVE", templateId, Map.of());
-        return archived;
+    public synchronized PromptTemplate archiveTemplate(String templateId, String author, String expected) {
+        return storeTemplate(templateId, expected, "ARCHIVE", author,
+                current -> current.withStatus(PromptTemplateStatus.ARCHIVED));
     }
 
     // -------------------------------------------------------------------------
@@ -175,13 +174,15 @@ public class PromptTemplateService {
     // -------------------------------------------------------------------------
 
     public synchronized PromptTemplateVersion createVersion(String templateId, String templateBody,
-            String variableSchemaJson, String changelog, String createdBy) {
-        return append(cachedTemplate(templateId), templateBody, variableSchemaJson, changelog, createdBy, "USER", null);
+            String variableSchemaJson, String changelog, String createdBy, String expected) {
+        TemplateSnapshot.checkFormat(expected);
+        return append(getTemplate(templateId), templateBody, variableSchemaJson, changelog, createdBy,
+                "USER", null, expected);
     }
 
     // Serialize label assignment through publication. JDBC also checks the persisted predecessor.
     private PromptTemplateVersion append(PromptTemplate template, String body, String schema, String change,
-                                         String author, String actorType, String importedFile) {
+                                         String author, String actorType, String importedFile, String expected) {
         boolean importing = importedFile != null;
         if (body == null || body.isBlank()) {
             throw new IllegalArgumentException("Prompt version body is required");
@@ -214,8 +215,9 @@ public class PromptTemplateService {
             }
         };
         if (jdbcRepository.isPresent()) {
-            jdbcRepository.get().appendVersion(updated, version, importing, record);
+            jdbcRepository.get().appendVersion(updated, version, importing, expected, record);
         } else {
+            if (!importing) snapshot(id).require(expected);
             record.run();
         }
         // The JDBC proxy has committed. Publish an immutable snapshot, never a pending list entry.
@@ -350,16 +352,9 @@ public class PromptTemplateService {
     // Rollback
     // -------------------------------------------------------------------------
 
-    public PromptTemplateVersion rollbackToVersion(String templateId, String targetVersion) {
-        return rollbackToVersion(templateId, targetVersion, "system", "system");
-    }
-
-    public PromptTemplateVersion rollbackToVersion(String templateId, String targetVersion, String author) {
-        return rollbackToVersion(templateId, targetVersion, author, "USER");
-    }
-
-    private synchronized PromptTemplateVersion rollbackToVersion(String templateId, String targetVersion,
-                                                                  String author, String actorType) {
+    public synchronized PromptTemplateVersion rollbackToVersion(String templateId, String targetVersion,
+                                                                 String author, String expected) {
+        TemplateSnapshot.checkFormat(expected);
         PromptTemplateVersion target = historicalVersion(templateId, targetVersion)
                 .orElseThrow(() -> new PlatformException(
                         new ConfigurableErrorCode("PROMPT-404-001", 404601,
@@ -369,8 +364,8 @@ public class PromptTemplateService {
                         Map.of("templateId", templateId, "version", targetVersion), "en"));
 
         // Create new version with old content
-        return append(cachedTemplate(templateId), target.templateBody(), target.variableSchemaJson(),
-                "Rollback to version " + targetVersion, author, actorType, null);
+        return append(getTemplate(templateId), target.templateBody(), target.variableSchemaJson(),
+                "Rollback to version " + targetVersion, author, "USER", null, expected);
     }
 
     // -------------------------------------------------------------------------
@@ -687,7 +682,7 @@ public class PromptTemplateService {
         var template = new PromptTemplate(id, metadata.name(), metadata.description(), metadata.category(),
                 metadata.tags(), owner, PromptTemplateStatus.ACTIVE, metadata.schemaVersion(), null, now, now);
         append(template, metadata.body(), metadata.variableSchemaJson(), "Imported from " + fileName,
-                owner, "USER", fileName);
+                owner, "USER", fileName, null);
         return getTemplate(id);
     }
 
@@ -695,19 +690,28 @@ public class PromptTemplateService {
     // Helpers
     // -------------------------------------------------------------------------
 
-    private PromptTemplate storeTemplate(String id, UnaryOperator<PromptTemplate> edit) {
-        var snapshot = cachedTemplate(id);
+    private PromptTemplate storeTemplate(String id, String expected, String action, String author,
+                                         UnaryOperator<PromptTemplate> edit) {
+        TemplateSnapshot.checkFormat(expected);
+        Runnable record = () -> {
+            if (auditPort != null) {
+                auditPort.record("USER", action, "PROMPT", "prompt_template", id, Map.of("author", author));
+            }
+        };
         PromptTemplate saved;
         if (jdbcRepository.isPresent()) {
-            saved = jdbcRepository.get().updateTemplate(id, snapshot.currentPromptVersion(), edit);
+            saved = jdbcRepository.get().updateTemplate(id, expected, edit, record);
         } else {
-            saved = edit.apply(snapshot);
+            var current = snapshot(id);
+            current.require(expected);
+            saved = edit.apply(current.template());
             for (String code : saved.lookupCodes()) {
                 var previous = templatesByCode.get(code);
                 if (previous != null && !id.equals(previous.templateId())) {
                     throw PromptJdbcRepository.duplicateCode(code);
                 }
             }
+            record.run();
         }
         // Publish only the snapshot returned after the JDBC proxy commits.
         hydrateTemplate(saved);
@@ -729,10 +733,8 @@ public class PromptTemplateService {
     }
 
     private boolean codeExists(String code) {
-        if (templatesByCode.containsKey(code)) {
-            return true;
-        }
-        return jdbcRepository.map(r -> r.existsByDerivedCode(code)).orElse(false);
+        return jdbcRepository.map(r -> r.existsByDerivedCode(code))
+                .orElseGet(() -> templatesByCode.containsKey(code));
     }
 
     private static void bumpSeq(String id, String prefix, AtomicLong seq) {

@@ -62,36 +62,57 @@ public class PromptJdbcRepository {
         }
     }
 
-    private record StoredTemplate(PromptTemplate value, String rawTags) {}
+    // One MVCC read covers both raw metadata (including undecoded tags) and the exact
+    // immutable version. An unrelated template cannot invalidate this snapshot.
+    private static final String SNAPSHOT = """
+            SELECT t.*, encode(sha256(convert_to(jsonb_build_array(t, v)::text, 'UTF8')), 'hex') AS revision
+            FROM prompt.prompt_template t
+            LEFT JOIN prompt.prompt_template_version v
+              ON v.template_id = t.template_id AND v.prompt_version = t.current_prompt_version
+            WHERE t.template_id = ?
+            """;
 
-    /** Apply the caller's edit to the committed row, under the same catalog lock as creation.
-     * The row lock also orders us against version publication, which doesn't rename templates. */
-    @Transactional
-    public PromptTemplate updateTemplate(String id, String expectedHead, UnaryOperator<PromptTemplate> edit) {
-        lockCatalog();
-        var rows = jdbc.query("SELECT * FROM prompt.prompt_template WHERE template_id = ? FOR UPDATE",
-                (rs, n) -> new StoredTemplate(mapTemplate(rs, n), rs.getString("tags")), id);
+    private record StoredTemplate(TemplateSnapshot snapshot, String rawTags) {}
+
+    public TemplateSnapshot snapshot(String id) {
+        return read(id, false).snapshot();
+    }
+
+    private StoredTemplate read(String id, boolean lock) {
+        var rows = jdbc.query(lock ? SNAPSHOT + " FOR UPDATE OF t" : SNAPSHOT,
+                (rs, n) -> new StoredTemplate(new TemplateSnapshot(mapTemplate(rs, n),
+                        rs.getString("revision")), rs.getString("tags")), id);
         if (rows.isEmpty()) {
             throw new PlatformException(CommonErrorCode.RESOURCE_NOT_FOUND, "Prompt template not found");
         }
-        var stored = rows.getFirst();
-        var current = stored.value();
-        if (!Objects.equals(expectedHead, current.currentPromptVersion())) {
-            throw new PlatformException(CommonErrorCode.CONFLICT, "Prompt version changed");
-        }
+        return rows.getFirst();
+    }
 
+    // Advance at least one database tick on every accepted edit, even with a stalled
+    // clock or restoration of all visible values. Both writers hold the same row lock.
+    private static final String NEXT_TICK =
+            "GREATEST(updated_at + INTERVAL '1 microsecond', clock_timestamp() AT TIME ZONE 'UTC')";
+
+    @Transactional
+    public PromptTemplate updateTemplate(String id, String expected, UnaryOperator<PromptTemplate> edit,
+                                         Runnable recordSuccess) {
+        lockCatalog();
+        var stored = read(id, true);
+        stored.snapshot().require(expected);
+        var current = stored.snapshot().template();
         var next = edit.apply(current);
         if (!current.name().equals(next.name())) checkCodes(next);
         // An old column can decode to a list that cannot be encoded back in isolation.
         String tags = current.tags().equals(next.tags()) ? stored.rawTags() : encodeTags(next);
         int changed = jdbc.update("""
                 UPDATE prompt.prompt_template SET
-                name = ?, description = ?, category = ?, tags = ?, status = ?, updated_at = ?
-                WHERE template_id = ? AND current_prompt_version IS NOT DISTINCT FROM ?
-                """, next.name(), next.description(), next.category(), tags, next.status().name(),
-                Timestamp.from(next.updatedAt().toInstant()), id, expectedHead);
+                name = ?, description = ?, category = ?, tags = ?, status = ?, updated_at = %s
+                WHERE template_id = ?
+                """.formatted(NEXT_TICK), next.name(), next.description(), next.category(), tags,
+                next.status().name(), id);
         if (changed != 1) throw new PlatformException(CommonErrorCode.CONFLICT, "Prompt version changed");
-        return next;
+        recordSuccess.run();
+        return snapshot(id).template();
     }
 
     /** A create must never update an existing identity, even across processes. */
@@ -131,14 +152,18 @@ public class PromptJdbcRepository {
     /** A label is immutable. A stale head must not silently overwrite another writer. */
     @Transactional
     public void appendVersion(PromptTemplate next, PromptTemplateVersion version, boolean importing,
-                              Runnable recordSuccess) {
+                              String expected, Runnable recordSuccess) {
         try {
-            if (importing) insertTemplate(next);
+            if (importing) {
+                insertTemplate(next);
+            } else {
+                read(version.templateId(), true).snapshot().require(expected);
+            }
             saveVersion(version);
             if (!importing && jdbc.update("""
-                    UPDATE prompt.prompt_template SET current_prompt_version = ?, updated_at = ?
+                    UPDATE prompt.prompt_template SET current_prompt_version = ?, updated_at = %s
                     WHERE template_id = ? AND current_prompt_version IS NOT DISTINCT FROM ?
-                    """, version.promptVersion(), Timestamp.from(next.updatedAt().toInstant()),
+                    """.formatted(NEXT_TICK), version.promptVersion(),
                     version.templateId(), version.previousVersion()) != 1) {
                 throw new PlatformException(CommonErrorCode.CONFLICT, "Prompt version changed");
             }

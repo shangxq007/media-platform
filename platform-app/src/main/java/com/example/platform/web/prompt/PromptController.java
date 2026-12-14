@@ -124,7 +124,9 @@ public class PromptController {
             @PathVariable String templateId,
             HttpServletRequest httpReq) {
         verifiedActor(httpReq);
-        return ResponseEntity.ok(templateService.getTemplate(templateId));
+        var view = templateService.snapshot(templateId);
+        return ResponseEntity.ok().header(com.example.platform.prompt.domain.TemplateSnapshot.HEADER,
+                view.revision()).body(view.template());
     }
 
     @PostMapping("/mcp/prompts/templates/{templateId}/render")

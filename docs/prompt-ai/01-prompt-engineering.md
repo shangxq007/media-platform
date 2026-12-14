@@ -9,6 +9,14 @@
 
 The prompt engineering platform manages prompt templates with lifecycle management, versioning, variable substitution, rendering, and safety governance.
 
+## Editing an existing template
+
+Read `GET /api/prompts/templates/{templateId}` and keep its `X-Template-Revision` response header with the form. The corresponding MCP REST detail returns the same revision under its existing identity requirements. When displaying content, request the specific immutable version named by `currentPromptVersion`. Keep the original form and local draft separate.
+
+Send the confirmed header on PUT and on POST to `versions`, `rollback`, `archive` or `deprecate`. A successful edit invalidates the submitted revision. Read detail again before another edit. Creation and new file imports have no prior revision. The token conveys no permissions. PUT retains the existing tag list for omitted or null tags and clears it for an empty list. Omitted description and category become null.
+
+Missing or malformed headers return 400 for authorized callers. A stale edit returns 409 with problem title `PROMPT-409-002`. Preserve the draft, read the current representation, compare it with the original and proposed change, and obtain explicit confirmation before resubmitting. A further edit can cause another conflict. Other conflicts such as name collisions require their own resolution. Stop on denial or missing resources. After an uncertain response check committed detail and history before making any new decision. Legacy clients must upgrade before editing. Never fill a missing precondition or retry a write automatically.
+
 ## Architecture
 
 ```mermaid

@@ -33,7 +33,7 @@ class TemplateIdentityTest {
         var other = add("Other");
         assertThrows(PlatformException.class, () -> add("INTRO-ONE"));
         assertThrows(PlatformException.class, () -> catalog.updateTemplate(
-                other.templateId(), "intro one", null, "demo", null));
+                other.templateId(), "intro one", null, "demo", null, "editor", catalog.snapshot(other.templateId()).revision()));
         var restored = new PromptTemplateService(null);
         restored.hydrateTemplate(one);
         assertEquals(one, restored.findTemplateByCode("intro-one").orElseThrow());
@@ -41,7 +41,7 @@ class TemplateIdentityTest {
                 one.status(), "1", null, one.createdAt(), one.updatedAt());
         restored.hydrateTemplate(legacy);
         assertEquals(legacy, restored.findTemplateByCode("demo").orElseThrow());
-        catalog.updateTemplate(other.templateId(), "Renamed", null, "demo", null);
+        catalog.updateTemplate(other.templateId(), "Renamed", null, "demo", null, "editor", catalog.snapshot(other.templateId()).revision());
         assertTrue(catalog.findTemplateByCode("other").isEmpty());
         assertEquals(other.templateId(), catalog.findTemplateByCode("renamed").orElseThrow().templateId());
     }

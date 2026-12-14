@@ -40,7 +40,7 @@ class PromptTemplateServiceTest {
     void shouldCreateVersion() {
         PromptTemplate template = service.createTemplate("Test", "Desc", "cat", List.of(), "user-1", "1.0.0");
         PromptTemplateVersion version = service.createVersion(template.templateId(),
-                "Hello {{name}}", "{\"type\":\"object\"}", "Initial version", "user-1");
+                "Hello {{name}}", "{\"type\":\"object\"}", "Initial version", "user-1", service.snapshot(template.templateId()).revision());
         assertNotNull(version);
         assertEquals("1.0.0", version.promptVersion());
         assertEquals("Hello {{name}}", version.templateBody());
@@ -50,15 +50,15 @@ class PromptTemplateServiceTest {
     @Test
     void shouldIncrementVersion() {
         PromptTemplate template = service.createTemplate("Test", "Desc", "cat", List.of(), "user-1", "1.0.0");
-        service.createVersion(template.templateId(), "V1", "{}", "V1", "user-1");
-        PromptTemplateVersion v2 = service.createVersion(template.templateId(), "V2", "{}", "V2", "user-1");
+        service.createVersion(template.templateId(), "V1", "{}", "V1", "user-1", service.snapshot(template.templateId()).revision());
+        PromptTemplateVersion v2 = service.createVersion(template.templateId(), "V2", "{}", "V2", "user-1", service.snapshot(template.templateId()).revision());
         assertEquals("1.0.1", v2.promptVersion());
     }
 
     @Test
     void shouldRenderTemplate() {
         PromptTemplate template = service.createTemplate("Test", "Desc", "cat", List.of(), "user-1", "1.0.0");
-        service.createVersion(template.templateId(), "Hello {{name}}!", "{}", "V1", "user-1");
+        service.createVersion(template.templateId(), "Hello {{name}}!", "{}", "V1", "user-1", service.snapshot(template.templateId()).revision());
         PromptRenderResult result = service.render(template.templateId(), null,
                 Map.of("name", "World"), false);
         assertEquals("Hello World!", result.renderedPrompt());
@@ -68,7 +68,7 @@ class PromptTemplateServiceTest {
     @Test
     void shouldDetectMissingVariables() {
         PromptTemplate template = service.createTemplate("Test", "Desc", "cat", List.of(), "user-1", "1.0.0");
-        service.createVersion(template.templateId(), "Hello {{name}} from {{place}}!", "{}", "V1", "user-1");
+        service.createVersion(template.templateId(), "Hello {{name}} from {{place}}!", "{}", "V1", "user-1", service.snapshot(template.templateId()).revision());
         PromptRenderResult result = service.render(template.templateId(), null,
                 Map.of("name", "World"), false);
         assertTrue(result.missingVariables().contains("place"));
@@ -77,7 +77,7 @@ class PromptTemplateServiceTest {
     @Test
     void shouldRedactSensitiveVariables() {
         PromptTemplate template = service.createTemplate("Test", "Desc", "cat", List.of(), "user-1", "1.0.0");
-        service.createVersion(template.templateId(), "API: {{api_key}}", "{}", "V1", "user-1");
+        service.createVersion(template.templateId(), "API: {{api_key}}", "{}", "V1", "user-1", service.snapshot(template.templateId()).revision());
         PromptRenderResult result = service.render(template.templateId(), null,
                 Map.of("api_key", "secret123"), false);
         assertTrue(result.redactedPrompt().contains("[REDACTED]"));
@@ -87,7 +87,7 @@ class PromptTemplateServiceTest {
     @Test
     void shouldValidateTemplate() {
         PromptTemplate template = service.createTemplate("Test", "Desc", "cat", List.of(), "user-1", "1.0.0");
-        service.createVersion(template.templateId(), "Valid body", "{}", "V1", "user-1");
+        service.createVersion(template.templateId(), "Valid body", "{}", "V1", "user-1", service.snapshot(template.templateId()).revision());
         PromptValidationResult result = service.validateTemplate(template.templateId());
         assertTrue(result.valid());
     }
@@ -103,8 +103,8 @@ class PromptTemplateServiceTest {
     @Test
     void shouldDiffVersions() {
         PromptTemplate template = service.createTemplate("Test", "Desc", "cat", List.of(), "user-1", "1.0.0");
-        PromptTemplateVersion v1 = service.createVersion(template.templateId(), "Version 1", "{}", "V1", "user-1");
-        PromptTemplateVersion v2 = service.createVersion(template.templateId(), "Version 2", "{}", "V2", "user-1");
+        PromptTemplateVersion v1 = service.createVersion(template.templateId(), "Version 1", "{}", "V1", "user-1", service.snapshot(template.templateId()).revision());
+        PromptTemplateVersion v2 = service.createVersion(template.templateId(), "Version 2", "{}", "V2", "user-1", service.snapshot(template.templateId()).revision());
         PromptTemplateService.PromptVersionDiff diff = service.diffVersions(v1.versionId(), v2.versionId());
         assertNotNull(diff.bodyDiff());
         assertTrue(diff.bodyDiff().contains("- Version 1"));
@@ -114,9 +114,9 @@ class PromptTemplateServiceTest {
     @Test
     void shouldRollbackVersion() {
         PromptTemplate template = service.createTemplate("Test", "Desc", "cat", List.of(), "user-1", "1.0.0");
-        service.createVersion(template.templateId(), "Version 1", "{}", "V1", "user-1");
-        service.createVersion(template.templateId(), "Version 2", "{}", "V2", "user-1");
-        PromptTemplateVersion rolled = service.rollbackToVersion(template.templateId(), "1.0.0");
+        service.createVersion(template.templateId(), "Version 1", "{}", "V1", "user-1", service.snapshot(template.templateId()).revision());
+        service.createVersion(template.templateId(), "Version 2", "{}", "V2", "user-1", service.snapshot(template.templateId()).revision());
+        PromptTemplateVersion rolled = service.rollbackToVersion(template.templateId(), "1.0.0", "editor", service.snapshot(template.templateId()).revision());
         assertNotNull(rolled);
         assertTrue(rolled.templateBody().contains("Version 1"));
     }
@@ -124,22 +124,22 @@ class PromptTemplateServiceTest {
     @Test
     void shouldActivateTemplate() {
         PromptTemplate template = service.createTemplate("Test", "Desc", "cat", List.of(), "user-1", "1.0.0");
-        PromptTemplate activated = service.activateTemplate(template.templateId());
+        PromptTemplate activated = service.activateTemplate(template.templateId(), "editor", service.snapshot(template.templateId()).revision());
         assertEquals(PromptTemplateStatus.ACTIVE, activated.status());
     }
 
     @Test
     void shouldDeprecateTemplate() {
         PromptTemplate template = service.createTemplate("Test", "Desc", "cat", List.of(), "user-1", "1.0.0");
-        PromptTemplate deprecated = service.deprecateTemplate(template.templateId());
+        PromptTemplate deprecated = service.deprecateTemplate(template.templateId(), "editor", service.snapshot(template.templateId()).revision());
         assertEquals(PromptTemplateStatus.DEPRECATED, deprecated.status());
     }
 
     @Test
     void shouldStartExecution() {
         PromptTemplate template = service.createTemplate("Test", "Desc", "cat", List.of(), "user-1", "1.0.0");
-        service.createVersion(template.templateId(), "Hello {{name}}", "{}", "V1", "user-1");
-        service.activateTemplate(template.templateId());
+        service.createVersion(template.templateId(), "Hello {{name}}", "{}", "V1", "user-1", service.snapshot(template.templateId()).revision());
+        service.activateTemplate(template.templateId(), "editor", service.snapshot(template.templateId()).revision());
         PromptExecutionRun run = service.startExecution(template.templateId(), null,
                 "tenant-1", "user-1", "openai", "gpt-4",
                 Map.of("name", "World"), null, null);
@@ -152,8 +152,8 @@ class PromptTemplateServiceTest {
     @Test
     void shouldCompleteExecution() {
         PromptTemplate template = service.createTemplate("Test", "Desc", "cat", List.of(), "user-1", "1.0.0");
-        service.createVersion(template.templateId(), "Hello", "{}", "V1", "user-1");
-        service.activateTemplate(template.templateId());
+        service.createVersion(template.templateId(), "Hello", "{}", "V1", "user-1", service.snapshot(template.templateId()).revision());
+        service.activateTemplate(template.templateId(), "editor", service.snapshot(template.templateId()).revision());
         PromptExecutionRun run = service.startExecution(template.templateId(), null,
                 "tenant-1", "user-1", "openai", "gpt-4", Map.of(), null, null);
         PromptExecutionRun completed = service.completeExecution(run.executionId(), "Success");
@@ -201,8 +201,8 @@ class PromptTemplateServiceTest {
     @Test
     void shouldEvaluateExecution() {
         PromptTemplate template = service.createTemplate("Test", "Desc", "cat", List.of(), "user-1", "1.0.0");
-        service.createVersion(template.templateId(), "Hello", "{}", "V1", "user-1");
-        service.activateTemplate(template.templateId());
+        service.createVersion(template.templateId(), "Hello", "{}", "V1", "user-1", service.snapshot(template.templateId()).revision());
+        service.activateTemplate(template.templateId(), "editor", service.snapshot(template.templateId()).revision());
         PromptExecutionRun run = service.startExecution(template.templateId(), null,
                 "tenant-1", "user-1", "openai", "gpt-4", Map.of(), null, null);
         PromptEvaluationResult result = service.evaluateExecution(run.executionId(), "reviewer-1",

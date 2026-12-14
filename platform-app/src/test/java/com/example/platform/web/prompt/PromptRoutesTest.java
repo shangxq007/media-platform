@@ -52,14 +52,16 @@ class PromptRoutesTest {
         });
         try {
             TenantContext.set("t");
-            mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+            mvc.perform(post(path).header("X-Template-Revision", service.snapshot(id).revision())
+                    .contentType(MediaType.APPLICATION_JSON)
                     .content("""
                             {"templateBody":"v1","createdBy":"creator"}
                             """)).andExpect(status().isOk());
             assertEquals("editor", service.getCurrentVersion(id).createdBy());
             assertEquals("creator", service.getTemplate(id).owner());
             doReturn(AuthorizationDecision.deny("RBAC_DENY", "RBAC")).when(port).decide(any());
-            mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+            mvc.perform(post(path).header("X-Template-Revision", service.snapshot(id).revision())
+                    .contentType(MediaType.APPLICATION_JSON)
                     .content("""
                             {"templateBody":"v2"}
                             """)).andExpect(status().isForbidden());
@@ -102,11 +104,13 @@ class PromptRoutesTest {
         when(access.requireEditor("prompt-catalog")).thenReturn(member);
         var mvc = routes(service, policy, access);
         mvc.perform(get("/api/prompts/templates")).andExpect(status().isOk());
+        when(service.snapshot("id")).thenReturn(new com.example.platform.prompt.domain.TemplateSnapshot(
+                mock(com.example.platform.prompt.domain.PromptTemplate.class), "a".repeat(64)));
         mvc.perform(get("/api/prompts/templates/id")).andExpect(status().isOk());
         mvc.perform(get("/api/mcp/prompts/templates").header("X-API-Key", "same")).andExpect(status().isOk());
         mvc.perform(get("/api/mcp/prompts/templates/id").header("X-API-Key", "same")).andExpect(status().isOk());
         verify(service, times(2)).listTemplates();
-        verify(service, times(2)).getTemplate("id");
+        verify(service, times(2)).snapshot("id");
         mvc.perform(post("/api/prompts/templates/id/validate")).andExpect(status().isOk());
         verify(service).validateTemplate("id");
         mvc.perform(post("/api/prompts/templates/id/render").contentType(MediaType.APPLICATION_JSON)
