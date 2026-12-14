@@ -1,6 +1,7 @@
 package com.example.platform.prompt;
 
 import com.example.platform.prompt.app.PromptTemplateService;
+import com.example.platform.prompt.domain.PromptTemplateVersion;
 import com.example.platform.prompt.infrastructure.PromptJdbcRepository;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.PlatformException;
@@ -43,6 +44,9 @@ class PromptVersionL2IT extends PostgresTestContainerSupport {
             var first = writer.createVersion(id, "original", null, "", "editor");
             assertThrows(PlatformException.class, () -> stale.createVersion(id, "collision", null, "", "other"));
             assertEquals("editor", repo.loadVersionsForTemplate(id).getFirst().createdBy());
+            assertEquals(first.promptVersion(), stale.getTemplate(id).currentPromptVersion());
+            assertEquals(first.versionId(), stale.getCurrentVersion(id).versionId());
+            assertTrue(stale.listVersions(id).isEmpty(), "A rejected edit must not publish to the local cache");
             db.update("update prompt.prompt_template set current_prompt_version = null where template_id = ?", id);
             assertThrows(PlatformException.class, () -> writer.createVersion(id, "stale", null, "", "other"));
             assertEquals(1, repo.loadVersionsForTemplate(id).size());
@@ -52,6 +56,30 @@ class PromptVersionL2IT extends PostgresTestContainerSupport {
             var next = writer.createVersion(id, "retry", null, "", "other");
             assertEquals(first.promptVersion(), next.previousVersion());
             assertEquals(2, repo.loadVersionsForTemplate(id).size());
+
+            // Exercise the repository CAS itself: both ID and label are free, only the parent is stale.
+            var before = repo.loadVersionsForTemplate(id);
+            var staleEdit = new PromptTemplateVersion(
+                    "pv-501", id, "1.0.2", next.templateBody(), null, null, "other", next.createdAt(),
+                    next.checksum(), first.promptVersion(), false);
+            var proposed = template.withCurrentVersion("1.0.2");
+            var conflict = assertThrows(PlatformException.class, () ->
+                    repo.appendVersion(proposed, staleEdit, false, () -> fail("stale success audit")));
+            assertEquals(409, conflict.getErrorCode().status());
+            assertEquals(before, repo.loadVersionsForTemplate(id));
+            assertEquals(next.promptVersion(), repo.findTemplateById(id).orElseThrow().currentPromptVersion());
+
+            var duplicate = new PromptTemplateVersion(
+                    "pv-502", id, first.promptVersion(), next.templateBody(), null, null, "other", next.createdAt(),
+                    next.checksum(), next.promptVersion(), false);
+            assertEquals(409, assertThrows(PlatformException.class, () ->
+                    repo.appendVersion(proposed, duplicate, false, () -> fail("duplicate success audit")))
+                    .getErrorCode().status());
+            assertEquals(before, repo.loadVersionsForTemplate(id));
+            var retry = writer.createVersion(id, "third", null, "", "editor");
+            assertEquals("1.0.2", retry.promptVersion());
+            assertEquals(next.promptVersion(), retry.previousVersion());
+            assertEquals("third", writer.getCurrentVersion(id).templateBody());
         }
     }
 }

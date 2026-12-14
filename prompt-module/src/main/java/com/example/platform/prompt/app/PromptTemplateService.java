@@ -25,6 +25,7 @@ import java.util.regex.Pattern;
 public class PromptTemplateService {
 
     private static final Logger log = LoggerFactory.getLogger(PromptTemplateService.class);
+    private static final Pattern VERSION_LABEL = Pattern.compile("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)");
     private static final Pattern VARIABLE_PATTERN = Pattern.compile("\\{\\{([^}]+)}}");
 
     private final Map<String, PromptTemplate> templatesById = new ConcurrentHashMap<>();
@@ -126,6 +127,10 @@ public class PromptTemplateService {
     }
 
     public synchronized PromptTemplate getTemplate(String templateId) {
+        return findTemplateById(templateId).orElseThrow(() -> notFound(templateId));
+    }
+
+    private PromptTemplate cachedTemplate(String templateId) {
         PromptTemplate template = templatesById.get(templateId);
         if (template == null) throw notFound(templateId);
         return template;
@@ -136,6 +141,7 @@ public class PromptTemplateService {
     }
 
     public Optional<PromptTemplate> findTemplateById(String templateId) {
+        if (jdbcRepository.isPresent()) return jdbcRepository.get().findTemplateById(templateId);
         return Optional.ofNullable(templatesById.get(templateId));
     }
 
@@ -182,7 +188,7 @@ public class PromptTemplateService {
 
     public synchronized PromptTemplateVersion createVersion(String templateId, String templateBody,
             String variableSchemaJson, String changelog, String createdBy) {
-        return append(getTemplate(templateId), templateBody, variableSchemaJson, changelog, createdBy, "USER", null);
+        return append(cachedTemplate(templateId), templateBody, variableSchemaJson, changelog, createdBy, "USER", null);
     }
 
     // Serialize label assignment through publication. JDBC also checks the persisted predecessor.
@@ -193,15 +199,16 @@ public class PromptTemplateService {
             throw new IllegalArgumentException("Prompt version body is required");
         }
         String id = template.templateId();
-        List<PromptTemplateVersion> history = listVersions(id);
-        String previous = history.isEmpty() ? null : history.getLast().promptVersion();
+        // A newly imported template is inserted by the same transaction as its first version.
+        Content pin = importing ? new Content(template, null) : resolveCurrent(id);
+        String previous = pin.template().currentPromptVersion();
         if (!Objects.equals(previous, template.currentPromptVersion())) {
             throw new PlatformException(CommonErrorCode.CONFLICT, "Prompt version changed");
         }
-        String label = incrementVersion(history);
+        String label = nextLabel(pin);
         var version = new PromptTemplateVersion("pv-" + versionSeq.incrementAndGet(), id, label, body,
                 schema, change, author, OffsetDateTime.now(), computeChecksum(body), previous, false);
-        var updated = template.withCurrentVersion(label);
+        var updated = pin.template().withCurrentVersion(label);
         Runnable record = () -> {
             if (auditPort != null) {
                 if (importing) {
@@ -249,25 +256,42 @@ public class PromptTemplateService {
     private record Content(PromptTemplate template, PromptTemplateVersion version) {}
 
     private Content currentContent(String id) {
-        PromptTemplate template = jdbcRepository.isPresent()
-                ? jdbcRepository.get().findTemplateById(id).orElseThrow(() -> notFound(id))
-                : getTemplate(id);
+        Content current = resolveCurrent(id);
+        if (current.version() == null) throw unavailableContent();
+        return current;
+    }
+
+    // Only a genuinely empty draft has no current content. Never infer a head from display order.
+    private synchronized Content resolveCurrent(String id) {
+        PromptTemplate template = getTemplate(id);
         String label = template.currentPromptVersion();
-        if (!id.equals(template.templateId()) || label == null || label.isBlank()) {
-            throw unavailableContent();
+        if (!id.equals(template.templateId())) throw unavailableContent();
+        if (label == null && template.status() == PromptTemplateStatus.DRAFT && history(id).isEmpty()) {
+            return new Content(template, null);
         }
+        if (label == null || label.isBlank()) throw unavailableContent();
         List<PromptTemplateVersion> matches = jdbcRepository
                 .map(repo -> repo.currentVersions(id, label))
                 .orElseGet(() -> listVersions(id).stream().filter(v -> label.equals(v.promptVersion())).toList());
         if (matches.size() != 1) throw unavailableContent();
-        PromptTemplateVersion version = matches.getFirst();
+        var version = matches.getFirst();
+        checkVersion(id, label, version, true);
+        return new Content(template, version);
+    }
+
+    private List<PromptTemplateVersion> history(String id) {
+        return jdbcRepository.map(repo -> repo.loadVersionsForTemplate(id)).orElseGet(() -> listVersions(id));
+    }
+
+    private void checkVersion(String id, String label, PromptTemplateVersion version, boolean current) {
         String body = version.templateBody();
+        // Pre-checksum ancestors remain addressable. The current body always needs a verified digest.
         if (!id.equals(version.templateId()) || !label.equals(version.promptVersion())
                 || version.versionId() == null || version.versionId().isBlank()
-                || body == null || body.isBlank() || !computeChecksum(body).equals(version.checksum())) {
+                || body == null || body.isBlank()
+                || ((current || version.checksum() != null) && !computeChecksum(body).equals(version.checksum()))) {
             throw unavailableContent();
         }
-        return new Content(template, version);
     }
 
     private PlatformException unavailableContent() {
@@ -294,9 +318,26 @@ public class PromptTemplateService {
     }
 
     public synchronized PromptTemplateVersion getCurrentVersion(String templateId) {
-        List<PromptTemplateVersion> versions = versionsByTemplateId.getOrDefault(templateId, List.of());
-        if (versions.isEmpty()) return null;
-        return versions.get(versions.size() - 1);
+        return resolveCurrent(templateId).version();
+    }
+
+    // Shared selection boundary for inert rendering and execution, before any execution state exists.
+    synchronized PromptTemplateVersion selectVersion(String id, String label) {
+        if (label == null) {
+            var current = getCurrentVersion(id);
+            if (current == null) throw notFound(id);
+            return current;
+        }
+        return historicalVersion(id, label).orElseThrow(() -> notFound(id));
+    }
+
+    private Optional<PromptTemplateVersion> historicalVersion(String id, String label) {
+        var matches = history(id).stream().filter(v -> Objects.equals(label, v.promptVersion())).toList();
+        if (matches.size() > 1 || label == null) throw unavailableContent();
+        if (matches.isEmpty()) return Optional.empty();
+        var match = matches.getFirst();
+        checkVersion(id, label, match, false);
+        return Optional.of(match);
     }
 
     // -------------------------------------------------------------------------
@@ -326,10 +367,7 @@ public class PromptTemplateService {
 
     private synchronized PromptTemplateVersion rollbackToVersion(String templateId, String targetVersion,
                                                                   String author, String actorType) {
-        List<PromptTemplateVersion> versions = versionsByTemplateId.getOrDefault(templateId, List.of());
-        PromptTemplateVersion target = versions.stream()
-                .filter(v -> v.promptVersion().equals(targetVersion))
-                .findFirst()
+        PromptTemplateVersion target = historicalVersion(templateId, targetVersion)
                 .orElseThrow(() -> new PlatformException(
                         new ConfigurableErrorCode("PROMPT-404-001", 404601,
                                 Map.of("en", "Target version not found", "zh", "目标版本不存在"),
@@ -338,7 +376,7 @@ public class PromptTemplateService {
                         Map.of("templateId", templateId, "version", targetVersion), "en"));
 
         // Create new version with old content
-        return append(getTemplate(templateId), target.templateBody(), target.variableSchemaJson(),
+        return append(cachedTemplate(templateId), target.templateBody(), target.variableSchemaJson(),
                 "Rollback to version " + targetVersion, author, actorType, null);
     }
 
@@ -348,16 +386,7 @@ public class PromptTemplateService {
 
     public PromptRenderResult render(String templateId, String promptVersion,
             Map<String, Object> variables, boolean dryRun) {
-        PromptTemplateVersion version;
-        if (promptVersion != null) {
-            version = versionsByTemplateId.getOrDefault(templateId, List.of()).stream()
-                    .filter(v -> v.promptVersion().equals(promptVersion))
-                    .findFirst()
-                    .orElseThrow(() -> notFound(templateId));
-        } else {
-            version = getCurrentVersion(templateId);
-            if (version == null) throw notFound(templateId);
-        }
+        PromptTemplateVersion version = selectVersion(templateId, promptVersion);
 
         String templateBody = version.templateBody();
         List<String> missingVars = new ArrayList<>();
@@ -410,8 +439,9 @@ public class PromptTemplateService {
     // -------------------------------------------------------------------------
 
     public PromptValidationResult validateTemplate(String templateId) {
-        PromptTemplate template = templatesById.get(templateId);
-        if (template == null) return PromptValidationResult.error(List.of("Template not found"));
+        if (!templatesById.containsKey(templateId)) return PromptValidationResult.error(List.of("Template not found"));
+        Content selected = resolveCurrent(templateId);
+        PromptTemplate template = selected.template();
 
         List<String> errors = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
@@ -423,7 +453,7 @@ public class PromptTemplateService {
             warnings.add("Schema version not set, defaulting to 1.0.0");
         }
 
-        PromptTemplateVersion currentVersion = getCurrentVersion(templateId);
+        PromptTemplateVersion currentVersion = selected.version();
         if (currentVersion == null) {
             warnings.add("No versions defined for template");
         } else {
@@ -448,13 +478,7 @@ public class PromptTemplateService {
             String tenantId, String userId, String modelProvider, String modelName,
             Map<String, Object> inputVariables, String relatedPromptFile,
             String relatedManifestEntry) {
-        PromptTemplateVersion version = promptVersion != null
-                ? versionsByTemplateId.getOrDefault(templateId, List.of()).stream()
-                        .filter(v -> v.promptVersion().equals(promptVersion))
-                        .findFirst().orElse(null)
-                : getCurrentVersion(templateId);
-
-        if (version == null) throw notFound(templateId);
+        PromptTemplateVersion version = selectVersion(templateId, promptVersion);
 
         String executionId = "pe-" + executionSeq.incrementAndGet();
         String renderedPromptHash = computeChecksum(version.templateBody());
@@ -723,15 +747,47 @@ public class PromptTemplateService {
                 .replaceAll("^-|-$", "");
     }
 
-    private String incrementVersion(List<PromptTemplateVersion> versions) {
-        if (versions.isEmpty()) return "1.0.0";
-        String lastVersion = versions.get(versions.size() - 1).promptVersion();
-        String[] parts = lastVersion.split("\\.");
-        int major = Integer.parseInt(parts[0]);
-        int minor = Integer.parseInt(parts[1]);
-        int patch = Integer.parseInt(parts[2]);
-        patch++;
-        return major + "." + minor + "." + patch;
+    // Reading the confirmed body needs only its own integrity. Extending it needs a complete chain.
+    private String nextLabel(Content pin) {
+        if (pin.version() == null) return "1.0.0";
+        String id = pin.template().templateId();
+        String label = pin.version().promptVersion();
+        String next = incrementVersion(label);
+        Map<String, PromptTemplateVersion> byLabel = new HashMap<>();
+        Set<String> ambiguous = new HashSet<>();
+        for (var row : history(id)) {
+            if (next.equals(row.promptVersion())) {
+                throw new PlatformException(CommonErrorCode.CONFLICT, "Prompt version already exists");
+            }
+            if (byLabel.put(row.promptVersion(), row) != null) ambiguous.add(row.promptVersion());
+        }
+        if (!pin.version().equals(byLabel.get(label))) throw unavailableContent();
+        while (true) {
+            var row = byLabel.get(label);
+            if (row == null || ambiguous.contains(label)) throw unavailableContent();
+            checkVersion(id, label, row, false);
+            String parent = row.previousVersion();
+            if (parent == null) {
+                if (!label.endsWith(".0")) throw unavailableContent();
+                return next;
+            }
+            // Strictly decreasing patch numbers also preclude cycles.
+            if (!incrementVersion(parent).equals(label)) throw unavailableContent();
+            label = parent;
+        }
+    }
+
+    private String incrementVersion(String label) {
+        var parts = VERSION_LABEL.matcher(label);
+        if (!parts.matches()) throw unavailableContent();
+        try {
+            int major = Integer.parseInt(parts.group(1));
+            int minor = Integer.parseInt(parts.group(2));
+            int patch = Math.incrementExact(Integer.parseInt(parts.group(3)));
+            return major + "." + minor + "." + patch;
+        } catch (NumberFormatException | ArithmeticException invalid) {
+            throw unavailableContent();
+        }
     }
 
     private String computeChecksum(String content) {

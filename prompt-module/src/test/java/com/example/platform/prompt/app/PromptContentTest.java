@@ -13,11 +13,44 @@ import static org.mockito.Mockito.*;
 
 class PromptContentTest {
     @Test
+    void selectionBeforeExecutionAndBothValidatorsUseOnlyThePinnedBody() {
+        var head = service.createVersion(id, "approved", null, "", "one");
+        var pinned = service.getTemplate(id);
+        var other = service.createVersion(id, "secret: marker", null, "", "two");
+        service.hydrateTemplate(pinned);
+        assertEquals(head, service.selectVersion(id, null));
+        assertEquals(other, service.selectVersion(id, other.promptVersion()));
+        assertEquals("approved", service.render(id, null, java.util.Map.of(), true).renderedPrompt());
+        assertTrue(service.validateTemplate(id).valid());
+        assertEquals("ALLOW", evaluate(service));
+        verify(policy).evaluate("approved", "tenant", "actor", "production", "example");
+        service.hydrateTemplate(pinned.withCurrentVersion(other.promptVersion()));
+        assertFalse(service.validateTemplate(id).valid());
+        assertTrue(service.listExecutions(id).isEmpty());
+    }
+
+    @Test
+    void foreignCurrentRowCannotSupplyContentOrAParent() {
+        var v = service.createVersion(id, "same text", null, "", "one");
+        var foreign = new PromptTemplateVersion(v.versionId(), "other", v.promptVersion(), v.templateBody(),
+                null, null, v.createdBy(), v.createdAt(), v.checksum(), null, false);
+        var repo = mock(PromptJdbcRepository.class);
+        var reader = new PromptTemplateService(Optional.of(repo), null);
+        reader.restoreCatalogEntry(service.getTemplate(id), List.of(v));
+        when(repo.findTemplateById(id)).thenReturn(Optional.of(service.getTemplate(id)));
+        when(repo.currentVersions(id, v.promptVersion())).thenReturn(List.of(foreign));
+        assertThrows(PlatformException.class, () -> reader.selectVersion(id, null));
+        assertThrows(PlatformException.class, () -> reader.createVersion(id, "blocked", null, "", "one"));
+        verify(repo, never()).appendVersion(any(), any(), anyBoolean(), any());
+    }
+
+    @Test
     void appendFailureNeverPublishesAnUncommittedVersionOrPointer() {
         var repo = mock(PromptJdbcRepository.class);
         var audit = mock(AuditPort.class);
         var writer = new PromptTemplateService(Optional.of(repo), audit);
         writer.hydrateTemplate(service.getTemplate(id));
+        when(repo.findTemplateById(id)).thenReturn(Optional.of(service.getTemplate(id)));
         doThrow(new IllegalStateException("save failure")).when(repo)
                 .appendVersion(any(), any(), anyBoolean(), any());
         assertThrows(IllegalStateException.class, () -> writer.createVersion(id, "one", "{}", "", "author"));
