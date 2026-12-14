@@ -33,7 +33,8 @@ class CanonicalSharingDecisionTest {
     private final UserRepository users = mock(UserRepository.class);
     private final SharedResourceJdbcRepository db = mock(SharedResourceJdbcRepository.class);
     private final ProjectReadQuery query = mock(ProjectReadQuery.class);
-    private final SharedResourceService service = new SharedResourceService(Optional.of(db), actors, users, query, deny);
+    private final SharedResourceService service = new SharedResourceService(Optional.of(db), actors, users, query, deny,
+                mock(com.example.platform.auditcontract.api.AuditPort.class));
     private final ShareTarget target = new ShareTarget(ShareTarget.Kind.PROJECT, "p", "p", "w",
             UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
 
@@ -69,6 +70,16 @@ class CanonicalSharingDecisionTest {
         verify(db, times(3)).resolve("t", target.kind(), "p");
         verify(db, times(2)).lockOwn("t", "a", "g");
         verifyNoMoreInteractions(db);
+    }
+
+    @Test
+    void receiptsAndReplayRequireCurrentInitiatorDecisionBeforeAnyStorageRead() {
+        var grant = new GrantSharedResourceRequest(null, "project", "p", null, null, "b", "READ");
+        assertThrows(PlatformException.class, () -> service.outcome("key"));
+        assertThrows(PlatformException.class, () -> service.createOnce("key", grant, null));
+        assertThrows(PlatformException.class, () -> service.withdrawOnce("key", "g"));
+        assertEquals(List.of(ShareOperation.OUTCOME, ShareOperation.OUTCOME, ShareOperation.OUTCOME), requests);
+        verifyNoInteractions(db);
     }
 
     @Test

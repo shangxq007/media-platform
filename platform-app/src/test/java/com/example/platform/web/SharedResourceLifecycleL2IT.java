@@ -91,11 +91,11 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         var auth = new RbacAuthorizationDecisionPort(permissions, projectStore, new WorkspaceRepository(dsl),
                 new WorkspaceMemberRepository(dsl), users, store);
         var query = new TenantProjectService(new TenantRepository(dsl), projectStore, users, null, actors, auth, null);
-        spring.registerBean(SharedResourceService.class,
-                () -> new SharedResourceService(Optional.of(store), actors, users, query, auth));
         ObservationContext context = () -> new ObservationContext.Snapshot("trace", "request",
                 SecurityContextHolder.getContext().getAuthentication().getName());
         var audit = new AuditPortAdapter(new AuditService(dsl, null), context);
+        spring.registerBean(SharedResourceService.class,
+                () -> new SharedResourceService(Optional.of(store), actors, users, query, auth, audit));
         var publisher = new AdminAuditPublisherImpl(audit, context);
         ProjectReadMvcFixture.register(spring, query, publisher);
         spring.refresh();
@@ -266,7 +266,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         assertExportVisible(false);
         member("a");
         try {
-            assertThrows(PlatformException.class, () -> ordinary.revokeMyGrant(first));
+            assertThrows(PlatformException.class, () -> ordinary.revokeMyGrant(first, null));
         } finally {
             clear();
         }
@@ -314,6 +314,41 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
             assertEquals(1, count(TABLE + " where grant_id=? and status='REVOKED'", id));
             System.out.println("F2A parallelOwn=" + codes + " revokedRows=1");
         }
+    }
+
+    private void boundReceipts(DataSourceTransactionManager transactions, SharedResourceService service) {
+        String key = System.currentTimeMillis() + "-" + java.util.UUID.randomUUID();
+        String exit = System.currentTimeMillis() + "-" + java.util.UUID.randomUUID();
+        var body = new GrantSharedResourceRequest(null, null, "p", null, null, "b", null);
+        int initial = count(TABLE);
+        member("a");
+        try {
+            new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(tx -> {
+                var receipt = service.createOnce(key, body, null);
+                assertEquals(receipt, service.createOnce(key, body, null));
+                assertEquals(receipt, service.outcome(key).orElseThrow());
+                assertEquals(initial + 1, count(TABLE));
+                db.update("update identity.user_role_assignment set scope_unresolved=true where id='a'");
+                db.update("update identity.user_role_assignment set scope_unresolved=false where id='a'");
+                clear();
+                member("b");
+                assertTrue(service.outcome(key).isEmpty());
+                assertFalse(access.hasSharedAccess("t", "b", "project", "p", "read"));
+                clear();
+                member("a");
+                service.reviewOwnGrant(receipt.grantId());
+                var revoked = service.withdrawOnce(exit, receipt.grantId());
+                assertEquals(revoked, service.withdrawOnce(exit, receipt.grantId()));
+                assertEquals(receipt, service.createOnce(key, body, null));
+                assertEquals(initial + 1, count(TABLE));
+                assertEquals(2, count("entitlement.share_operation_result"));
+                tx.setRollbackOnly();
+            });
+        } finally {
+            clear();
+        }
+        assertEquals(initial, count(TABLE));
+        assertEquals(0, count("entitlement.share_operation_result"));
     }
 
     private void rollbackControl(DataSourceTransactionManager transactions) {
@@ -366,7 +401,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
             db.update("update identity.workspace_member set status='INACTIVE' where user_id='a'");
             try {
                 member("a");
-                assertThrows(AuthorizationDeniedException.class, () -> ordinary.revokeMyGrant(next));
+                assertThrows(AuthorizationDeniedException.class, () -> ordinary.revokeMyGrant(next, null));
                 assertEquals(1, count(TABLE + " where grant_id=? and status='ACTIVE'", next));
             } finally {
                 clear();
@@ -407,6 +442,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         }
         try (var spring = wire()) {
             rollbackControl(spring.getBean(DataSourceTransactionManager.class));
+            boundReceipts(spring.getBean(DataSourceTransactionManager.class), spring.getBean(SharedResourceService.class));
             observe("zero", 0, 0, false);
             int before = count("policy.audit_records");
             String project = grant("project", "p");
@@ -471,6 +507,15 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
             assertEquals(1, current.size());
             assertEquals("p", current.get(0).required("id").asText());
             assertEquals(6, perform("admin", get(ADMIN).param("includeRevoked", "true"), 200).size());
+            // HISTORY retains past rows after losing CURRENT, never the live one.
+            db.update("delete from identity.role_permission where id in ('SHARE_CURRENT','SHARE_CUSTODY_CURRENT')");
+            var past = perform("admin", get(ADMIN).param("includeRevoked", "true"), 200);
+            assertEquals(5, past.size());
+            past.forEach(row -> assertEquals("REVOKED", row.required("grantStatus").asText()));
+            for (String key : List.of("SHARE_CURRENT", "SHARE_CUSTODY_CURRENT")) {
+                db.update("insert into identity.role_permission(id,role_id,permission_id,created_at) values (?,'manage',?,now())",
+                        key, key);
+            }
             exportIdentity();
             db.update("update identity.\"user\" set status='INACTIVE' where id='admin'");
             var inactive = member("admin");

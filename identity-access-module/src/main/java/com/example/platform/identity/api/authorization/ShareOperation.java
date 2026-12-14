@@ -17,7 +17,7 @@ import java.util.UUID;
  * operations, not assignable grants. Only the identity service interprets them.
  */
 public enum ShareOperation {
-    CREATE, REVIEW, WITHDRAW, DISCOVER, MATCH, ISSUE, CANCEL, TRANSFER, CURRENT, HISTORY, REVOKE;
+    CREATE, REVIEW, WITHDRAW, DISCOVER, MATCH, ISSUE, CANCEL, TRANSFER, CURRENT, HISTORY, REVOKE, OUTCOME;
 
     private final AuthorizationAction action = new AuthorizationAction(
             "sharing." + name(), AuthorizationResourceType.GENERIC, "Sharing " + name());

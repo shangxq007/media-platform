@@ -142,17 +142,20 @@ final class SharingFacts {
     // Administrative reach is recalculated for the requested action, including
     // on UPDATE. Unknown or replaced instances require tenant custody.
     static final String MANAGEMENT = TARGETS + IDENTIFIED + """
-            , scopes AS (
-                SELECT r.* FROM roles r JOIN members u ON u.tenant_id=r.tenant_id AND u.id=r.user_id
+            , modes(state,ordinary,custody,enabled) AS (
+                VALUES ('ACTIVE',?::text,?::text,?::boolean),('REVOKED',?::text,?::text,?::boolean)
+            ), scopes AS (
+                SELECT r.*,m.state,m.custody FROM roles r
+                JOIN members u ON u.tenant_id=r.tenant_id AND u.id=r.user_id
+                JOIN modes m ON m.enabled AND (r.permission_key=m.ordinary
+                    OR (r.permission_key=m.custody AND r.project_id IS NULL AND r.workspace_id IS NULL))
                 WHERE u.id=? AND u.tenant_id=? AND u.role='ADMIN'
-                  AND ((r.permission_key=?)
-                    OR (r.permission_key=? AND r.project_id IS NULL AND r.workspace_id IS NULL))
             ), managed AS (
-                SELECT g.grant_id FROM entitlement.shared_resource_grant g
+                SELECT g.grant_id,obj.id AS project_id,obj.workspace_id FROM entitlement.shared_resource_grant g
                 LEFT JOIN identified obj ON obj.grant_id=g.grant_id
-                WHERE EXISTS (SELECT 1 FROM scopes s WHERE s.tenant_id=g.tenant_id
-                  AND CASE WHEN obj.id IS NULL THEN s.permission_key=?
-                      ELSE s.permission_key=? AND (
+                WHERE EXISTS (SELECT 1 FROM scopes s WHERE s.tenant_id=g.tenant_id AND s.state=g.status
+                  AND CASE WHEN obj.id IS NULL THEN s.permission_key=s.custody
+                      ELSE s.permission_key<>s.custody AND (
                           (s.project_id IS NULL AND s.workspace_id IS NULL)
                           OR ((s.project_id=obj.id AND s.workspace_id IS NULL
                               OR s.workspace_id=obj.workspace_id AND s.project_id IS NULL)

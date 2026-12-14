@@ -26,6 +26,8 @@ public class SharedResourceAdminController {
         this.auditHelper = auditHelper;
     }
 
+    @io.swagger.v3.oas.annotations.Operation(description = "Default requires CURRENT. includeRevoked requires "
+            + "HISTORY and combines only independently authorized rows for each status.")
     @GetMapping("/grants")
     public List<Map<String, Object>> listGrants(
             @RequestParam(required = false) String tenantId,
@@ -43,6 +45,8 @@ public class SharedResourceAdminController {
         return result;
     }
 
+    @io.swagger.v3.oas.annotations.Operation(description = "Require REVOKE for this relation. "
+            + "503 SHARE_AUDIT_UNAVAILABLE means rolled back and retryable, the share may remain active.")
     @DeleteMapping("/grants/{grantId}")
     public ResponseEntity<Map<String, Object>> revokeGrant(@PathVariable String grantId,
             HttpServletRequest request) {
@@ -50,12 +54,17 @@ public class SharedResourceAdminController {
         boolean revoked;
         try {
             revoked = sharedResourceService.revokeManagedGrant(tenant, grantId);
+        } catch (SharedResourceService.AuditUnavailable unavailable) {
+            return ResponseEntity.status(503).body(Map.of(
+                    "code", "SHARE_AUDIT_UNAVAILABLE", "revoked", false, "retryable", true,
+                    "message", "Withdrawal rolled back. The share may still be active."));
         } catch (RuntimeException failure) {
             failed(request, "ADMIN_REVOKE_SHARED_GRANT", grantId, tenant, failure);
             throw failure;
         }
-        auditHelper.log(request, "ADMIN_REVOKE_SHARED_GRANT", "shared_resource", grantId, tenant,
-                revoked ? "SUCCESS" : "NOT_FOUND");
+        if (!revoked) {
+            auditHelper.log(request, "ADMIN_REVOKE_SHARED_GRANT", "shared_resource", grantId, tenant, "NOT_FOUND");
+        }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("grantId", grantId);
         body.put("revoked", revoked);

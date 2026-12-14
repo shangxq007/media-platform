@@ -141,6 +141,9 @@ public class RbacAuthorizationDecisionPort implements AuthorizationDecisionPort 
             return relationships.activePermissions(tenant, user, type, id).stream().anyMatch("READ"::equalsIgnoreCase)
                     ? AuthorizationDecision.allow("SHARING_BOUND_READ") : refused();
         }
+        if (operation == ShareOperation.OUTCOME) {
+            return user.equals(id) ? AuthorizationDecision.allow("SHARING_INITIATOR") : refused();
+        }
         if (operation == ShareOperation.DISCOVER) {
             return user.equals(id) ? AuthorizationDecision.allow("SHARING_RECIPIENT") : refused();
         }

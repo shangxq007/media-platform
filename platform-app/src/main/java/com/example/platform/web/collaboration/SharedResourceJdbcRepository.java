@@ -20,6 +20,16 @@ public class SharedResourceJdbcRepository implements SharingRelationships {
     private final JdbcTemplate jdbc;
 
     private final Clock clock;
+    private final ShareOutcomes outcomes;
+
+    ShareOutcomes outcomes() {
+        return outcomes;
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelayString = "PT10M", initialDelayString = "PT10M")
+    public void expireSharingOutcomes() {
+        outcomes.purgeExpired();
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     public SharedResourceJdbcRepository(JdbcTemplate jdbc) {
@@ -29,6 +39,7 @@ public class SharedResourceJdbcRepository implements SharingRelationships {
     SharedResourceJdbcRepository(JdbcTemplate jdbc, Clock clock) {
         this.jdbc = jdbc;
         this.clock = clock;
+        this.outcomes = new ShareOutcomes(jdbc, clock);
     }
 
     private static final String RECIPIENT_GRANTS = SharingFacts.RECIPIENT;
@@ -120,13 +131,14 @@ public class SharedResourceJdbcRepository implements SharingRelationships {
         return effectiveGrants(RECIPIENT_GRANTS + " ORDER BY g.created_at DESC, g.grant_id", tenantId, userId);
     }
 
-    List<SharedResourceGrant> findManaged(String tenant, String actor, boolean history) {
-        var action = history ? ShareOperation.HISTORY : ShareOperation.CURRENT;
+    List<SharedResourceGrant> findManaged(String tenant, String actor, boolean current, boolean history) {
+        var live = ShareOperation.CURRENT;
+        var past = ShareOperation.HISTORY;
         return jdbc.query(SharingFacts.MANAGEMENT + """
                 SELECT g.* FROM entitlement.shared_resource_grant g JOIN managed m ON m.grant_id=g.grant_id
-                WHERE g.tenant_id=? AND (? OR g.status='ACTIVE') ORDER BY g.created_at DESC, g.grant_id
-                """, this::map, actor, tenant, action.managementPermission(), action.custodyPermission(), action.custodyPermission(),
-                action.managementPermission(), tenant, history);
+                WHERE g.tenant_id=? ORDER BY g.created_at DESC, g.grant_id
+                """, this::map, live.managementPermission(), live.custodyPermission(), current,
+                past.managementPermission(), past.custodyPermission(), history, actor, tenant, tenant);
     }
 
     record ExportParent(String projectId, String workspaceId, ShareTarget.Kind kind, java.util.UUID instance) {}
@@ -158,14 +170,15 @@ public class SharedResourceJdbcRepository implements SharingRelationships {
                 """, tenantId, grantorId, grantId, target.instance(), target.projectInstance()) == 1;
     }
 
-    boolean revokeManaged(String tenant, String actor, String grantId) {
+    Optional<ManagedObject> revokeManaged(String tenant, String actor, String grantId) {
         var action = ShareOperation.REVOKE;
-        return jdbc.update(SharingFacts.MANAGEMENT + """
+        return jdbc.query(SharingFacts.MANAGEMENT + """
                 UPDATE entitlement.shared_resource_grant g SET status='REVOKED'
-                WHERE g.tenant_id=? AND g.grant_id=? AND g.status='ACTIVE'
-                  AND EXISTS (SELECT 1 FROM managed m WHERE m.grant_id=g.grant_id)
-                """, actor, tenant, action.managementPermission(), action.custodyPermission(), action.custodyPermission(), action.managementPermission(),
-                tenant, grantId) == 1;
+                FROM managed m WHERE m.grant_id=g.grant_id AND g.tenant_id=? AND g.grant_id=? AND g.status='ACTIVE'
+                RETURNING m.project_id,m.workspace_id
+                """, (r, n) -> new ManagedObject(r.getString(1), r.getString(2)),
+                action.managementPermission(), action.custodyPermission(), true, null, null, false,
+                actor, tenant, tenant, grantId).stream().findFirst();
     }
 
     @Override

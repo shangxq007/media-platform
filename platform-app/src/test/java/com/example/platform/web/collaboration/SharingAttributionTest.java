@@ -30,7 +30,8 @@ class SharingAttributionTest {
     private final MockHttpServletRequest request = new MockHttpServletRequest();
 
     private SharedResourceService service(Optional<SharedResourceJdbcRepository> storage) {
-        return new SharedResourceService(storage, actors, users, projects, request -> AuthorizationDecision.deny("DENY", "test"));
+        return new SharedResourceService(storage, actors, users, projects, request -> AuthorizationDecision.deny("DENY", "test"),
+                mock(com.example.platform.auditcontract.api.AuditPort.class));
     }
 
     @BeforeEach
@@ -81,7 +82,8 @@ class SharingAttributionTest {
     void rechecksEachExactRequestAndDoesNotConvertAuthorityFailuresIntoDenials() {
         readable();
         var authority = mock(AuthorizationDecisionPort.class);
-        var service = new SharedResourceService(Optional.of(store), actors, users, projects, authority);
+        var service = new SharedResourceService(Optional.of(store), actors, users, projects, authority,
+                mock(com.example.platform.auditcontract.api.AuditPort.class));
         var target = projectTarget;
         var actor = actors.resolveCurrentActor().orElseThrow();
         var deny = AuthorizationDecision.deny("DENY", "test");
@@ -107,7 +109,8 @@ class SharingAttributionTest {
         when(approval.decide(ShareOperation.CREATE.on(actors.resolveCurrentActor().orElseThrow(),
                 projectTarget, "recipient", null, null))).thenReturn(AuthorizationDecision.allow("test"));
         var controller = new CollaborationController(new SharedResourceService(
-                Optional.of(store), actors, users, projects, approval));
+                Optional.of(store), actors, users, projects, approval,
+                mock(com.example.platform.auditcontract.api.AuditPort.class)));
         assertEquals(200, controller.grantAccess(read(null, null), request).getStatusCode().value());
         request.addHeader("X-User-ID", "owner");
         assertEquals(200, controller.grantAccess(read("tenant", "owner"), request).getStatusCode().value());

@@ -29,7 +29,8 @@ class SharingScopeTest {
     private final ProjectReadQuery projects = mock(ProjectReadQuery.class);
     private final AuthorizationDecisionPort decisions = mock(AuthorizationDecisionPort.class);
     private final SharedResourceService service =
-            new SharedResourceService(Optional.of(store), actors, mock(UserRepository.class), projects, decisions);
+            new SharedResourceService(Optional.of(store), actors, mock(UserRepository.class), projects, decisions,
+                mock(com.example.platform.auditcontract.api.AuditPort.class));
     private final AdminAuditHelper audit = mock(AdminAuditHelper.class);
     private final SharedResourceAdminController admin = new SharedResourceAdminController(service, audit);
     private final MockHttpServletRequest request = new MockHttpServletRequest();
@@ -54,11 +55,11 @@ class SharingScopeTest {
 
     @Test
     void adminListAndRevokeResolveCurrentMembershipSeparately() {
-        when(store.findManaged("tenant", "member", false)).thenReturn(List.of());
+        when(store.findManaged("tenant", "member", true, false)).thenReturn(List.of());
         assertTrue(admin.listGrants(null, false, request).isEmpty());
         role("MEMBER");
         assertThrows(PlatformException.class, () -> admin.revokeGrant("record", request));
-        verify(store).findManaged("tenant", "member", false);
+        verify(store).findManaged("tenant", "member", true, false);
         verifyNoMoreInteractions(store);
         verify(audit).logDenied(request, "ADMIN_REVOKE_SHARED_GRANT", "shared_resource", "record", "tenant");
     }
@@ -72,7 +73,7 @@ class SharingScopeTest {
 
     @Test
     void listNeverReportsSuccessBeforeTheReadCompletes() {
-        when(store.findManaged("tenant", "member", true)).thenThrow(new IllegalStateException("test read"));
+        when(store.findManaged("tenant", "member", true, true)).thenThrow(new IllegalStateException("test read"));
         assertThrows(IllegalStateException.class, () -> admin.listGrants("tenant", true, request));
         verify(audit, never()).log(request, "ADMIN_LIST_SHARED_GRANTS", "shared_resource", null, "tenant", "SUCCESS");
     }
@@ -92,9 +93,11 @@ class SharingScopeTest {
         when(store.lockOwn("tenant", "member", "mine")).thenReturn(List.of(original)).thenReturn(List.of());
         when(store.revokeOwn("tenant", "member", "mine", target)).thenReturn(true);
         var ordinary = new CollaborationController(service);
-        assertEquals(200, ordinary.revokeMyGrant("mine").getStatusCode().value());
-        assertEquals(404, ordinary.revokeMyGrant("mine").getStatusCode().value());
-        when(store.revokeManaged("tenant", "member", "managed")).thenReturn(true, false);
+        assertEquals(200, ordinary.revokeMyGrant("mine", null).getStatusCode().value());
+        assertEquals(404, ordinary.revokeMyGrant("mine", null).getStatusCode().value());
+        when(store.revokeManaged("tenant", "member", "managed")).thenReturn(
+                Optional.of(new com.example.platform.identity.api.authorization.SharingRelationships.ManagedObject(
+                        "p", "ws")), Optional.empty());
         assertEquals(200, admin.revokeGrant("managed", request).getStatusCode().value());
         assertEquals(404, admin.revokeGrant("managed", request).getStatusCode().value());
         verify(store, times(2)).lockOwn("tenant", "member", "mine");

@@ -42,7 +42,8 @@ class SharedResourceDiscoveryTest {
         var service = new SharedResourceService(Optional.empty(), Optional::empty,
                 mock(com.example.platform.identity.app.UserRepository.class),
                 mock(com.example.platform.identity.api.project.ProjectReadQuery.class),
-                request -> AuthorizationDecision.allow("discovery-test"));
+                request -> AuthorizationDecision.allow("discovery-test"),
+                mock(com.example.platform.auditcontract.api.AuditPort.class));
         assertEquals(0, service.listSharedResources("t", "user").get("totalShared"));
         assertFalse(new SharedResourceCollaborationAccessAdapter(Optional::empty, request -> fail("anonymous"))
                 .hasSharedAccess("t", "user", "project", "p", "read"));
@@ -56,7 +57,8 @@ class SharedResourceDiscoveryTest {
                 () -> Optional.of(CanonicalActor.user("user", "t", java.util.Set.of("MEMBER"), "test")),
                 mock(com.example.platform.identity.app.UserRepository.class),
                 mock(com.example.platform.identity.api.project.ProjectReadQuery.class),
-                request -> AuthorizationDecision.allow("discovery-test"));
+                request -> AuthorizationDecision.allow("discovery-test"),
+                mock(com.example.platform.auditcontract.api.AuditPort.class));
         TenantContext.set("t");
         try {
             assertThrows(IllegalStateException.class, () -> service.listSharedResources("t", "user"));

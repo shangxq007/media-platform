@@ -1,5 +1,6 @@
 package com.example.platform.web.collaboration;
 
+import com.example.platform.auditcontract.api.AuditPort;
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
 import com.example.platform.shared.authorization.AuthorizationDecision;
 import com.example.platform.identity.api.authorization.ShareTarget;
@@ -31,11 +32,15 @@ public class SharedResourceService {
     private final UserRepository users;
     private final ProjectReadQuery projects;
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SharedResourceService.class);
     private final AuthorizationDecisionPort authorization;
+    private final AuditPort audit;
 
     public SharedResourceService(Optional<SharedResourceJdbcRepository> jdbcRepository,
                                  CanonicalActorResolver actors, UserRepository users,
-                                 ProjectReadQuery projects, AuthorizationDecisionPort authorization) {
+                                 ProjectReadQuery projects, AuthorizationDecisionPort authorization,
+                                 AuditPort audit) {
+        this.audit = java.util.Objects.requireNonNull(audit);
         this.jdbcRepository = jdbcRepository;
         this.actors = actors;
         this.users = users;
@@ -101,6 +106,48 @@ public class SharedResourceService {
     public SharedResourceJdbcRepository.SharedResourceGrant grantAccess(
             GrantSharedResourceRequest request, String declaredActor) {
         var actor = currentUser();
+        checkDeclarations(actor, request, declaredActor);
+        return create(actor, request);
+    }
+
+    @io.swagger.v3.oas.annotations.media.Schema(name = "SharingOperationReceipt")
+    public record Receipt(String action, String result, String grantId, Instant completedAt) {}
+
+    private CanonicalActor initiator() {
+        var actor = currentUser();
+        require(authorization.decide(ShareOperation.OUTCOME.scoped(actor, actor.tenantId(), actor.actorId())));
+        return actor;
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Receipt> outcome(String key) {
+        var actor = initiator();
+        return repository().outcomes().read(actor, key);
+    }
+
+    @Transactional
+    public Receipt createOnce(String key, GrantSharedResourceRequest request, String declaredActor) {
+        var actor = initiator();
+        checkDeclarations(actor, request, declaredActor);
+        return repository().outcomes().commit(actor, key, "CREATE", () -> create(actor, request).grantId(),
+                request.resourceType() == null ? "project" : request.resourceType(),
+                request.resourceId(), request.resourceName() == null ? request.resourceId() : request.resourceName(),
+                request.sharedWithUserId(), request.permission() == null ? "READ"
+                        : request.permission().toUpperCase(java.util.Locale.ROOT));
+    }
+
+    @Transactional
+    public Receipt withdrawOnce(String key, String grantId) {
+        var actor = initiator();
+        return repository().outcomes().commit(actor, key, "WITHDRAW", () -> {
+            if (!withdraw(actor, grantId)) {
+                throw new PlatformException(CommonErrorCode.RESOURCE_NOT_FOUND, "Sharing relation unavailable");
+            }
+            return grantId;
+        }, grantId);
+    }
+
+    private static void checkDeclarations(CanonicalActor actor, GrantSharedResourceRequest request, String declaredActor) {
         if (request.tenantId() != null && !actor.tenantId().equals(request.tenantId())) {
             throw denied();
         }
@@ -108,6 +155,10 @@ public class SharedResourceService {
                 || (declaredActor != null && !actor.actorId().equals(declaredActor))) {
             throw new PlatformException(CommonErrorCode.INVALID_REQUEST, "Inconsistent sharing identity");
         }
+    }
+
+    private SharedResourceJdbcRepository.SharedResourceGrant create(CanonicalActor actor,
+                                                                   GrantSharedResourceRequest request) {
         var store = repository();
         if (!users.isUsableMembership(request.sharedWithUserId(), actor.tenantId())) {
             throw denied();
@@ -190,8 +241,14 @@ public class SharedResourceService {
         var admin = requireCurrentAdmin(tenantId);
         var operation = includeRevoked ? ShareOperation.HISTORY : ShareOperation.CURRENT;
         require(authorization.decide(operation.scoped(admin, tenantId, null)));
+        boolean current = true;
+        if (includeRevoked) {
+            var live = authorization.decide(ShareOperation.CURRENT.scoped(admin, tenantId, null));
+            if ("RBAC_ERROR".equals(live.reasonCode())) require(live);
+            current = live.allowed();
+        }
         List<Map<String, Object>> items = new ArrayList<>();
-        for (var grant : repository().findManaged(tenantId, admin.actorId(), includeRevoked)) {
+        for (var grant : repository().findManaged(tenantId, admin.actorId(), current, includeRevoked)) {
             Map<String, Object> item = grantToMap(grant);
             item.put("grantId", grant.grantId());
             item.put("sharedWithUserId", grant.sharedWithUserId());
@@ -203,7 +260,10 @@ public class SharedResourceService {
 
     @Transactional
     public boolean revokeOwnGrant(String grantId) {
-        var actor = currentUser();
+        return withdraw(currentUser(), grantId);
+    }
+
+    private boolean withdraw(CanonicalActor actor, String grantId) {
         var matching = repository().lockOwn(actor.tenantId(), actor.actorId(), grantId);
         if (matching.isEmpty()) {
             return false;
@@ -223,8 +283,31 @@ public class SharedResourceService {
         var decision = authorization.decide(ShareOperation.REVOKE.scoped(admin, tenantId, grantId));
         if (!decision.allowed() && "SHARING_NOT_FOUND".equals(decision.reasonCode())) return false;
         require(decision);
-        return repository().revokeManaged(tenantId, admin.actorId(), grantId);
+        var scope = repository().revokeManaged(tenantId, admin.actorId(), grantId);
+        if (scope.isEmpty()) return false;
+
+        // The canonical audit record is the final local destination. A failure
+        // must escape this transaction, unlike best-effort controller logging.
+        var operation = java.util.UUID.randomUUID().toString();
+        var details = new LinkedHashMap<String, Object>();
+        details.put("operationId", operation);
+        details.put("actorId", admin.actorId());
+        details.put("targetTenantId", tenantId);
+        details.put("scope", scope.get().orphan() ? "CUSTODY" : "BOUND");
+        details.put("workspaceId", scope.get().workspaceId());
+        details.put("projectId", scope.get().projectId());
+        details.put("result", "SUCCESS");
+        try {
+            audit.record("ADMIN", "ADMIN_REVOKE_SHARED_GRANT", "ADMIN_AUDIT",
+                    "shared_resource", grantId, details);
+        } catch (RuntimeException unavailable) {
+            log.error("Management audit unavailable, rolling back shared withdrawal operation={}", operation);
+            throw new AuditUnavailable();
+        }
+        return true;
     }
+
+    static final class AuditUnavailable extends RuntimeException {}
 
     private Map<String, Object> grantToMap(SharedResourceJdbcRepository.SharedResourceGrant grant) {
         Map<String, Object> item = new LinkedHashMap<>();
