@@ -51,6 +51,14 @@ public class PermissionService {
                 .anyMatch(p->p.permissionKey().equals(permissionKey));
     }
 
+    // Collection admission only. Never authorizes an object without a scope check.
+    boolean hasAssignedPermission(String user, String tenant, String key) {
+        return roleRepository.findUserRoleAssignmentsByUserId(user).stream()
+                .filter(a -> tenant.equals(a.tenantId()))
+                .flatMap(a -> roleRepository.findPermissionsByRoleId(a.roleId()).stream())
+                .anyMatch(permission -> key.equals(permission.permissionKey()));
+    }
+
     public boolean hasTenantPermission(String userId, String tenantId, String permissionKey) {
         return resolveTenantPermissions(userId, tenantId).contains(permissionKey);
     }

@@ -1,5 +1,8 @@
 package com.example.platform.web.collaboration;
 
+import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
+import com.example.platform.shared.authorization.AuthorizationDecision;
+import com.example.platform.identity.api.authorization.ShareTarget;
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.identity.api.project.ProjectReadQuery;
 import com.example.platform.identity.app.UserRepository;
@@ -24,8 +27,9 @@ class SharingScopeTest {
     private final SharedResourceJdbcRepository store = mock(SharedResourceJdbcRepository.class);
     private final CanonicalActorResolver actors = mock(CanonicalActorResolver.class);
     private final ProjectReadQuery projects = mock(ProjectReadQuery.class);
+    private final AuthorizationDecisionPort decisions = mock(AuthorizationDecisionPort.class);
     private final SharedResourceService service =
-            new SharedResourceService(Optional.of(store), actors, mock(UserRepository.class), projects, Optional.empty());
+            new SharedResourceService(Optional.of(store), actors, mock(UserRepository.class), projects, decisions);
     private final AdminAuditHelper audit = mock(AdminAuditHelper.class);
     private final SharedResourceAdminController admin = new SharedResourceAdminController(service, audit);
     private final MockHttpServletRequest request = new MockHttpServletRequest();
@@ -39,6 +43,7 @@ class SharingScopeTest {
     void setup() {
         TenantContext.set("tenant");
         request.addUserRole("ADMIN");
+        when(decisions.decide(any())).thenReturn(AuthorizationDecision.allow("test"));
         role("ADMIN");
     }
 
@@ -77,10 +82,11 @@ class SharingScopeTest {
         when(projects.getProject("tenant", "p")).thenReturn(
                 new com.example.platform.identity.api.dto.ProjectResponse(
                         "p", "tenant", "name", "", "ACTIVE", java.time.Instant.EPOCH, "ws"));
-        var target = new SharingAuthority.Target(SharingAuthority.Kind.PROJECT, "p", "p", "ws",
+        var target = new ShareTarget(ShareTarget.Kind.PROJECT, "p", "p", "ws",
                 java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), java.util.UUID.randomUUID());
-        when(store.resolve("tenant", SharingAuthority.Kind.PROJECT, "p")).thenReturn(target);
+        when(store.resolve("tenant", ShareTarget.Kind.PROJECT, "p")).thenReturn(target);
         var original = mock(SharedResourceJdbcRepository.SharedResourceGrant.class);
+        when(original.sharedWithUserId()).thenReturn("recipient");
         when(original.resourceType()).thenReturn("project");
         when(original.resourceId()).thenReturn("p");
         when(store.lockOwn("tenant", "member", "mine")).thenReturn(List.of(original)).thenReturn(List.of());
@@ -92,7 +98,7 @@ class SharingScopeTest {
         assertEquals(200, admin.revokeGrant("managed", request).getStatusCode().value());
         assertEquals(404, admin.revokeGrant("managed", request).getStatusCode().value());
         verify(store, times(2)).lockOwn("tenant", "member", "mine");
-        verify(store).resolve("tenant", SharingAuthority.Kind.PROJECT, "p");
+        verify(store).resolve("tenant", ShareTarget.Kind.PROJECT, "p");
         verify(store).revokeOwn("tenant", "member", "mine", target);
         verify(store, times(2)).revokeManaged("tenant", "member", "managed");
         verifyNoMoreInteractions(store);

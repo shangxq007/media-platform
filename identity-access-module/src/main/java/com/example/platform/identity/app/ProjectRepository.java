@@ -27,6 +27,12 @@ public class ProjectRepository {
         return saveOwned(project, null);
     }
 
+    boolean ownedBy(String tenant, String id, String actor) {
+        return dsl.fetchExists(dsl.selectOne().from(PROJECT)
+                .where(PROJECT.TENANT_ID.eq(tenant)).and(PROJECT.ID.eq(id))
+                .and(PROJECT.STATUS.eq("ACTIVE")).and(PROJECT.SHARE_OWNER_ID.eq(actor)));
+    }
+
     boolean transfer(String tenant, String id, String original, String successor) {
         var member = com.example.platform.typedschema.jooq.generated.identity.tables.WorkspaceMember.WORKSPACE_MEMBER;
         return !original.equals(successor) && dsl.update(PROJECT).set(PROJECT.SHARE_OWNER_ID, successor)

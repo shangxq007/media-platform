@@ -1,5 +1,8 @@
 package com.example.platform.identity.app;
 
+import com.example.platform.identity.api.authorization.SharingRelationships;
+import com.example.platform.identity.api.authorization.ShareTarget;
+import com.example.platform.identity.api.authorization.ShareOperation;
 import com.example.platform.shared.authorization.ActorType;
 import com.example.platform.shared.authorization.AuthorizationContext;
 import com.example.platform.shared.authorization.AuthorizationDecision;
@@ -32,7 +35,8 @@ class RbacAuthorizationDecisionPortTest {
     private final com.example.platform.identity.infrastructure.WorkspaceRepository workspaces=mock(com.example.platform.identity.infrastructure.WorkspaceRepository.class);
     private final com.example.platform.identity.infrastructure.WorkspaceMemberRepository members=mock(com.example.platform.identity.infrastructure.WorkspaceMemberRepository.class);
     private final ProjectRepository projects = mock(ProjectRepository.class);
-    private final RbacAuthorizationDecisionPort port=new RbacAuthorizationDecisionPort(permissionService,projects,workspaces,members,users);
+    private final SharingRelationships relations = mock(SharingRelationships.class);
+    private final RbacAuthorizationDecisionPort port=new RbacAuthorizationDecisionPort(permissionService,projects,workspaces,members,users,relations);
     @org.junit.jupiter.api.BeforeEach void validOwnerState() {
         when(users.isUsableMembership(anyString(),eq("tenant-a"))).thenReturn(true);
         when(workspaces.findById("ws-1")).thenReturn(java.util.Optional.of(new com.example.platform.identity.domain.Workspace("ws-1","tenant-a","Workspace",null,"FREE",com.example.platform.identity.domain.Workspace.WorkspaceStatus.ACTIVE,java.time.Instant.now(),java.time.Instant.now())));
@@ -227,5 +231,62 @@ class RbacAuthorizationDecisionPortTest {
         } finally {
             TenantContext.clear();
         }
+    }
+
+    @Test
+    void roleNamesAndAdvisorySignalsCannotSupplyTheSharingBasis() {
+        var actor = CanonicalActor.user("alice", "tenant-a", Set.of("OWNER", "ADMIN"), "jwt");
+        var p = new Project("p1", "tenant-a", "first", "", Project.ProjectStatus.ACTIVE, null, "ws-1");
+        var target = new ShareTarget(ShareTarget.Kind.PROJECT, "p1", "p1", "ws-1",
+                java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), java.util.UUID.randomUUID());
+        when(projects.findByIdAndTenant("p1", "tenant-a")).thenReturn(Optional.of(p));
+        when(permissionService.hasPermission("alice", "tenant-a", "ws-1", "READ")).thenReturn(true);
+        when(relations.target("tenant-a", target.kind(), "p1")).thenReturn(Optional.of(target));
+        var plain = ShareOperation.CREATE.on(actor, target, "bob", null, null);
+        var hints = new java.util.HashMap<>(plain.context().additionalReadOnlySignals());
+        hints.put("owner", "alice");
+        hints.put("delegate", "alice");
+        hints.put("option", "live");
+        var request = new AuthorizationRequest(actor, plain.action(), plain.resource(),
+                new AuthorizationContext("approval", "ws-1", hints));
+        when(relations.basis("tenant-a", target, "alice", "bob"))
+                .thenReturn(Optional.of(new SharingRelationships.Basis("other", null)))
+                .thenThrow(new IllegalStateException("failed read"));
+        assertEquals("SHARING_DENY", port.decide(request).reasonCode());
+        assertEquals("RBAC_ERROR", port.decide(request).reasonCode());
+        when(users.isUsableMembership("bob", "tenant-a")).thenReturn(false);
+        assertEquals("SHARING_DENY", port.decide(request).reasonCode());
+        verify(relations, times(2)).basis("tenant-a", target, "alice", "bob");
+    }
+
+    @Test
+    void untypedKeysAndSystemActorsCannotFallBackToGeneralRbac() {
+        var actor = CanonicalActor.user("alice", "tenant-a", Set.of("ADMIN"), "jwt");
+        for (String key : List.of("SHARE_CURRENT", "SHARE_ISSUE", "sharing.other", "sharing.CREATE")) {
+            var request = new AuthorizationRequest(actor,
+                    new com.example.platform.shared.authorization.AuthorizationAction(key, AuthorizationResourceType.GENERIC, "raw"),
+                    new AuthorizableResourceRef(AuthorizationResourceType.GENERIC, "item", "tenant-a"),
+                    new AuthorizationContext("web"));
+            assertFalse(port.decide(request).allowed());
+        }
+        assertFalse(port.decide(ShareOperation.CURRENT.scoped(
+                CanonicalActor.system("system:admin", "tenant-a"), "tenant-a", null)).allowed());
+        verifyNoInteractions(permissionService, relations);
+    }
+
+    @Test
+    void matchingRequiresTheCurrentRecipientAndReadOnly() {
+        var actor = CanonicalActor.user("alice", "tenant-a", Set.of("ADMIN"), "jwt");
+        for (String action : List.of("write", "edit", "admin", "download", "")) {
+            assertFalse(port.decide(ShareOperation.match(actor, "tenant-a", "alice", "project", "p", action)).allowed());
+        }
+        assertFalse(port.decide(ShareOperation.match(actor, "tenant-a", "bob", "project", "p", "read")).allowed());
+        verifyNoInteractions(relations);
+        var request = ShareOperation.match(actor, "tenant-a", "alice", "project", "p", "read");
+        when(relations.activePermissions("tenant-a", "alice", "project", "p"))
+                .thenReturn(List.of("WRITE")).thenReturn(List.of()).thenThrow(new IllegalStateException());
+        assertFalse(port.decide(request).allowed());
+        assertFalse(port.decide(request).allowed());
+        assertEquals("RBAC_ERROR", port.decide(request).reasonCode());
     }
 }

@@ -1,5 +1,9 @@
 package com.example.platform.web.collaboration;
 
+import java.util.Optional;
+import com.example.platform.identity.api.authorization.SharingRelationships;
+import com.example.platform.identity.api.authorization.ShareTarget;
+import com.example.platform.identity.api.authorization.ShareOperation;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -11,7 +15,7 @@ import java.time.Instant;
 import java.util.List;
 
 @Repository
-public class SharedResourceJdbcRepository {
+public class SharedResourceJdbcRepository implements SharingRelationships {
 
     private final JdbcTemplate jdbc;
 
@@ -29,17 +33,63 @@ public class SharedResourceJdbcRepository {
 
     private static final String RECIPIENT_GRANTS = SharingFacts.RECIPIENT;
 
-    SharingAuthority.Target resolve(String tenant, SharingAuthority.Kind kind, String id) {
+    @Override
+    public Optional<ShareTarget> target(String tenant, ShareTarget.Kind kind, String id) {
         return jdbc.query(SharingFacts.TARGETS + """
                 SELECT t.* FROM targets t WHERE t.tenant_id=? AND t.kind=? AND t.resource_id=?
-                """, (r, n) -> new SharingAuthority.Target(kind, id, r.getString("id"), r.getString("workspace_id"),
+                """, (r, n) -> new ShareTarget(kind, id, r.getString("id"), r.getString("workspace_id"),
                         r.getObject("source_instance", java.util.UUID.class),
                         r.getObject("share_instance", java.util.UUID.class),
                         r.getObject("share_epoch", java.util.UUID.class)), tenant, kind.name(), id)
-                .stream().findFirst().orElseThrow(SharedResourceService::denied);
+                .stream().findFirst();
     }
 
-    void save(SharedResourceGrant grant, SharingAuthority.Target target) {
+    @Override
+    public Optional<Basis> basis(String tenant, ShareTarget target, String grantor, String recipient) {
+        return jdbc.query(SharingFacts.RELATIONSHIPS + """
+                SELECT share_owner_id, option_id FROM relationships t WHERE
+                """ + SharingFacts.EXACT + """
+                  AND t.grantor_id=? AND t.recipient_id=? ORDER BY option_id NULLS LAST LIMIT 1
+                """, (r, n) -> new Basis(r.getString(1), r.getString(2)),
+                tenant, target.projectId(), target.workspaceId(), target.kind().name(), target.id(),
+                target.instance(), target.projectInstance(), target.epoch(), grantor, recipient)
+                .stream().findFirst();
+    }
+
+    @Override
+    public Optional<String> optionIssuer(String tenant, String project, String optionId) {
+        return jdbc.query("""
+                SELECT issuer_id FROM identity.share_option
+                WHERE tenant_id=? AND project_id=? AND option_id=? AND withdrawn_at IS NULL
+                """, (r, n) -> r.getString(1), tenant, project, optionId).stream().findFirst();
+    }
+
+    @Override
+    public Optional<String> originalRecipient(String tenant, String actor, String grantId, ShareTarget target) {
+        return jdbc.query(SharingFacts.TARGETS + """
+                SELECT b.recipient_id FROM entitlement.shared_resource_grant g
+                """ + SharingFacts.BOUND + " JOIN targets t ON " + SharingFacts.SAME + """
+                WHERE g.grant_id=? AND g.status='ACTIVE' AND g.shared_by_user_id=? AND
+                """ + SharingFacts.EXACT, (r, n) -> r.getString(1),
+                grantId, actor, tenant, target.projectId(), target.workspaceId(), target.kind().name(),
+                target.id(), target.instance(), target.projectInstance(), target.epoch()).stream().findFirst();
+    }
+
+    @Override
+    public Optional<ManagedObject> managedObject(String tenant, String grantId) {
+        return jdbc.query(SharingFacts.TARGETS + SharingFacts.IDENTIFIED + """
+                SELECT obj.id, obj.workspace_id FROM entitlement.shared_resource_grant g
+                LEFT JOIN identified obj ON obj.grant_id=g.grant_id
+                WHERE g.tenant_id=? AND g.grant_id=? AND g.status='ACTIVE'
+                """, (r, n) -> new ManagedObject(r.getString(1), r.getString(2)), tenant, grantId)
+                .stream().findFirst();
+    }
+
+    ShareTarget resolve(String tenant, ShareTarget.Kind kind, String id) {
+        return target(tenant, kind, id).orElseThrow(SharedResourceService::denied);
+    }
+
+    void save(SharedResourceGrant grant, ShareTarget target) {
         jdbc.update("""
                 INSERT INTO entitlement.shared_resource_grant
                 (grant_id,tenant_id,resource_type,resource_id,resource_name,resource_status,
@@ -50,7 +100,7 @@ public class SharedResourceJdbcRepository {
         confirm(grant, target);
     }
 
-    void confirm(SharedResourceGrant grant, SharingAuthority.Target target) {
+    void confirm(SharedResourceGrant grant, ShareTarget target) {
         // The final statement re-evaluates the whole proof against a single
         // statement snapshot. Losing the predicate rolls back the insert.
         if (jdbc.update(SharingFacts.CONFIRM, grant.grantId(), grant.tenantId(), target.projectId(),
@@ -58,14 +108,6 @@ public class SharedResourceJdbcRepository {
                 target.projectInstance(), target.epoch(), grant.sharedByUserId(), grant.sharedWithUserId()) != 1) {
             throw SharedResourceService.denied();
         }
-    }
-
-    boolean sameInstance(String grantId, SharingAuthority.Target target) {
-        return Boolean.TRUE.equals(jdbc.queryForObject(SharingFacts.TARGETS + """
-                SELECT EXISTS (SELECT 1 FROM entitlement.shared_resource_grant g
-                """ + SharingFacts.BOUND + " JOIN targets t ON " + SharingFacts.SAME
-                + " WHERE g.grant_id=? AND t.source_instance=? AND t.share_instance=?)",
-                Boolean.class, grantId, target.instance(), target.projectInstance()));
     }
 
     private List<SharedResourceGrant> effectiveGrants(String query, Object... parameters) {
@@ -78,41 +120,21 @@ public class SharedResourceJdbcRepository {
         return effectiveGrants(RECIPIENT_GRANTS + " ORDER BY g.created_at DESC, g.grant_id", tenantId, userId);
     }
 
-    enum Management {
-        CURRENT, HISTORY, REVOKE;
-
-        String key() { return "SHARE_" + name(); }
-        String custody() { return "SHARE_CUSTODY_" + name(); }
-    }
-
-    private void requireScope(String tenant, String actor, Management action) {
-        if (!Boolean.TRUE.equals(jdbc.queryForObject(SharingFacts.TARGETS + """
-                SELECT EXISTS (
-                    SELECT 1 FROM roles r JOIN members m ON m.tenant_id=r.tenant_id AND m.id=r.user_id
-                    WHERE m.role='ADMIN' AND m.tenant_id=? AND m.id=?
-                      AND (r.permission_key=? OR
-                       (r.permission_key=? AND r.project_id IS NULL AND r.workspace_id IS NULL)))
-                """, Boolean.class, tenant, actor, action.key(), action.custody()))) {
-            throw SharedResourceService.denied();
-        }
-    }
-
     List<SharedResourceGrant> findManaged(String tenant, String actor, boolean history) {
-        var action = history ? Management.HISTORY : Management.CURRENT;
-        requireScope(tenant, actor, action);
+        var action = history ? ShareOperation.HISTORY : ShareOperation.CURRENT;
         return jdbc.query(SharingFacts.MANAGEMENT + """
                 SELECT g.* FROM entitlement.shared_resource_grant g JOIN managed m ON m.grant_id=g.grant_id
                 WHERE g.tenant_id=? AND (? OR g.status='ACTIVE') ORDER BY g.created_at DESC, g.grant_id
-                """, this::map, actor, tenant, action.key(), action.custody(), action.custody(),
-                action.key(), tenant, history);
+                """, this::map, actor, tenant, action.managementPermission(), action.custodyPermission(), action.custodyPermission(),
+                action.managementPermission(), tenant, history);
     }
 
-    record ExportParent(String projectId, String workspaceId, SharingAuthority.Kind kind, java.util.UUID instance) {}
+    record ExportParent(String projectId, String workspaceId, ShareTarget.Kind kind, java.util.UUID instance) {}
 
     List<ExportParent> exportParents(String tenantId, String resourceId) {
         return jdbc.query("SELECT * FROM (" + SharingFacts.EXPORTS + ") s WHERE tenant_id=? AND id=?",
                 (row, n) -> new ExportParent(row.getString("project_id"), row.getString("workspace_id"),
-                        SharingAuthority.Kind.valueOf(row.getString("kind")),
+                        ShareTarget.Kind.valueOf(row.getString("kind")),
                         row.getObject("share_instance", java.util.UUID.class)), tenantId, resourceId);
     }
 
@@ -124,7 +146,7 @@ public class SharedResourceJdbcRepository {
                 """, this::map, tenantId, grantorId, grantId);
     }
 
-    boolean revokeOwn(String tenantId, String grantorId, String grantId, SharingAuthority.Target target) {
+    boolean revokeOwn(String tenantId, String grantorId, String grantId, ShareTarget target) {
         return jdbc.update(SharingFacts.TARGETS + """
                 UPDATE entitlement.shared_resource_grant x SET status='REVOKED'
                 WHERE x.tenant_id=? AND x.shared_by_user_id=? AND x.grant_id=? AND x.status='ACTIVE'
@@ -137,34 +159,19 @@ public class SharedResourceJdbcRepository {
     }
 
     boolean revokeManaged(String tenant, String actor, String grantId) {
-        var action = Management.REVOKE;
-        requireScope(tenant, actor, action);
+        var action = ShareOperation.REVOKE;
         return jdbc.update(SharingFacts.MANAGEMENT + """
                 UPDATE entitlement.shared_resource_grant g SET status='REVOKED'
                 WHERE g.tenant_id=? AND g.grant_id=? AND g.status='ACTIVE'
                   AND EXISTS (SELECT 1 FROM managed m WHERE m.grant_id=g.grant_id)
-                """, actor, tenant, action.key(), action.custody(), action.custody(), action.key(),
+                """, actor, tenant, action.managementPermission(), action.custodyPermission(), action.custodyPermission(), action.managementPermission(),
                 tenant, grantId) == 1;
     }
 
-    public boolean hasActiveGrant(String tenantId, String userId, String resourceType,
-                                  String resourceId, String requiredPermission) {
+    @Override
+    public List<String> activePermissions(String tenantId, String userId, String resourceType, String resourceId) {
         return effectiveGrants(RECIPIENT_GRANTS + " AND g.resource_type = ? AND g.resource_id = ?",
-                tenantId, userId, resourceType, resourceId).stream()
-                .anyMatch(g -> permissionSatisfies(g.permission(), requiredPermission));
-    }
-
-    private static boolean permissionSatisfies(String grantPermission, String required) {
-        if (required == null || required.isBlank() || "read".equalsIgnoreCase(required)) {
-            return true;
-        }
-        if ("write".equalsIgnoreCase(required) || "edit".equalsIgnoreCase(required)) {
-            return "WRITE".equalsIgnoreCase(grantPermission) || "ADMIN".equalsIgnoreCase(grantPermission);
-        }
-        if ("admin".equalsIgnoreCase(required)) {
-            return "ADMIN".equalsIgnoreCase(grantPermission);
-        }
-        return grantPermission != null && grantPermission.equalsIgnoreCase(required);
+                tenantId, userId, resourceType, resourceId).stream().map(SharedResourceGrant::permission).toList();
     }
 
     private SharedResourceGrant map(ResultSet rs, int rowNum) throws SQLException {

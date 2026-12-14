@@ -87,12 +87,12 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         var actors = new RequestAttributesCanonicalActorResolver(members);
         var permissions = new PermissionService(new RoleRepository(dsl));
         var projectStore = new ProjectRepository(dsl);
-        var auth = new RbacAuthorizationDecisionPort(permissions, projectStore, new WorkspaceRepository(dsl),
-                new WorkspaceMemberRepository(dsl), users);
-        var query = new TenantProjectService(new TenantRepository(dsl), projectStore, users, null, actors, auth, null);
         var store = new SharedResourceJdbcRepository(db);
+        var auth = new RbacAuthorizationDecisionPort(permissions, projectStore, new WorkspaceRepository(dsl),
+                new WorkspaceMemberRepository(dsl), users, store);
+        var query = new TenantProjectService(new TenantRepository(dsl), projectStore, users, null, actors, auth, null);
         spring.registerBean(SharedResourceService.class,
-                () -> new SharedResourceService(Optional.of(store), actors, users, query, Optional.of(new BoundedSharing(db, actors, auth))));
+                () -> new SharedResourceService(Optional.of(store), actors, users, query, auth));
         ObservationContext context = () -> new ObservationContext.Snapshot("trace", "request",
                 SecurityContextHolder.getContext().getAuthentication().getName());
         var audit = new AuditPortAdapter(new AuditService(dsl, null), context);
@@ -101,7 +101,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         spring.refresh();
         var service = spring.getBean(SharedResourceService.class);
         assertTrue(org.springframework.aop.support.AopUtils.isAopProxy(service));
-        access = new SharedResourceCollaborationAccessAdapter(Optional.of(store));
+        access = new SharedResourceCollaborationAccessAdapter(actors, auth);
         management = new SharedResourceAdminController(service, new AdminAuditHelper(publisher));
         var reads = new TimelineProjectAuthorizationService(auth, actors);
         recipes = new CreativeRecipeController(new CreativeRecipeLibrary(dsl, json, reads, null, null, null), reads);
@@ -213,9 +213,11 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         assertEquals(sharedProjects, records.required("sharedProjects").size());
         assertEquals(exports, records.required("sharedExports").size());
         assertEquals(0, perform("witness", get(MY), 200).required("totalShared").asInt());
+        member("b");
         assertEquals(sharedProjects > 0, access.hasSharedAccess("t", "b", "project", "p", "read"));
         assertEquals(exports > 0, access.hasSharedAccess("t", "b", "export", "e", "read"));
         assertFalse(access.hasSharedAccess("t", "b", "project", "p", "write"));
+        clear();
         int visible = independentRead ? 1 : 0;
         assertEquals(visible, perform("b", get("/api/me/projects"), 200).required("total").asInt());
         assertEquals(visible, perform("b", get("/api/me/dashboard"), 200).required("recentProjects").size());
@@ -285,7 +287,9 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
 
     private void assertExportVisible(boolean visible) throws Exception {
         assertEquals(visible ? 1 : 0, perform("b", get(MY), 200).required("sharedExports").size());
+        member("b");
         assertEquals(visible, access.hasSharedAccess("t", "b", "export", "same", "read"));
+        clear();
     }
 
     private void concurrentWithdraw(String id) throws Exception {

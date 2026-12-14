@@ -1,5 +1,9 @@
 package com.example.platform.web.collaboration;
 
+import com.example.platform.identity.api.authorization.ShareOperation;
+import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
+import com.example.platform.shared.authorization.AuthorizationDecision;
+import com.example.platform.identity.api.authorization.ShareTarget;
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.identity.api.project.ProjectReadQuery;
 import com.example.platform.identity.app.UserRepository;
@@ -26,7 +30,7 @@ class SharingAttributionTest {
     private final MockHttpServletRequest request = new MockHttpServletRequest();
 
     private SharedResourceService service(Optional<SharedResourceJdbcRepository> storage) {
-        return new SharedResourceService(storage, actors, users, projects, Optional.empty());
+        return new SharedResourceService(storage, actors, users, projects, request -> AuthorizationDecision.deny("DENY", "test"));
     }
 
     @BeforeEach
@@ -46,12 +50,12 @@ class SharingAttributionTest {
         return new GrantSharedResourceRequest(tenant, null, "project-one", null, by, "recipient", null);
     }
 
-    private final SharingAuthority.Target projectTarget = new SharingAuthority.Target(
-            SharingAuthority.Kind.PROJECT, "project-one", "project-one", "ws",
+    private final ShareTarget projectTarget = new ShareTarget(
+            ShareTarget.Kind.PROJECT, "project-one", "project-one", "ws",
             java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), java.util.UUID.randomUUID());
 
     private void readable() {
-        when(store.resolve("tenant", SharingAuthority.Kind.PROJECT, "project-one")).thenReturn(projectTarget);
+        when(store.resolve("tenant", ShareTarget.Kind.PROJECT, "project-one")).thenReturn(projectTarget);
         when(projects.getProject("tenant", "project-one")).thenReturn(
                 new com.example.platform.identity.api.dto.ProjectResponse(
                         "project-one", "tenant", "name", "", "ACTIVE", java.time.Instant.EPOCH, "ws"));
@@ -76,11 +80,14 @@ class SharingAttributionTest {
     @Test
     void rechecksEachExactRequestAndDoesNotConvertAuthorityFailuresIntoDenials() {
         readable();
-        var authority = mock(SharingAuthority.class);
-        var service = new SharedResourceService(Optional.of(store), actors, users, projects, Optional.of(authority));
+        var authority = mock(AuthorizationDecisionPort.class);
+        var service = new SharedResourceService(Optional.of(store), actors, users, projects, authority);
         var target = projectTarget;
-        when(authority.permits(actors.resolveCurrentActor().orElseThrow(), target, "recipient", "READ"))
-                .thenReturn(true, false).thenThrow(new IllegalStateException("authority unavailable"));
+        var actor = actors.resolveCurrentActor().orElseThrow();
+        var deny = AuthorizationDecision.deny("DENY", "test");
+        when(authority.decide(ShareOperation.CREATE.on(actor, target, "other", null, null))).thenReturn(deny);
+        when(authority.decide(ShareOperation.CREATE.on(actor, target, "recipient", null, null)))
+                .thenReturn(AuthorizationDecision.allow("test"), deny).thenThrow(new IllegalStateException("authority unavailable"));
         var grant = read(null, null);
         assertEquals("READ", service.grantAccess(grant, null).permission());
         var over = new GrantSharedResourceRequest(null, null, "project-one", null, null, "recipient", "WRITE");
@@ -96,10 +103,11 @@ class SharingAttributionTest {
     @Test
     void omittedAndMatchingAssertionsPreserveAttributionAndDefaults() {
         readable();
-        SharingAuthority approval = (actor, target, recipient, permission) ->
-                "project-one".equals(target.id()) && "READ".equals(permission) && "recipient".equals(recipient);
+        var approval = mock(AuthorizationDecisionPort.class);
+        when(approval.decide(ShareOperation.CREATE.on(actors.resolveCurrentActor().orElseThrow(),
+                projectTarget, "recipient", null, null))).thenReturn(AuthorizationDecision.allow("test"));
         var controller = new CollaborationController(new SharedResourceService(
-                Optional.of(store), actors, users, projects, Optional.of(approval)));
+                Optional.of(store), actors, users, projects, approval));
         assertEquals(200, controller.grantAccess(read(null, null), request).getStatusCode().value());
         request.addHeader("X-User-ID", "owner");
         assertEquals(200, controller.grantAccess(read("tenant", "owner"), request).getStatusCode().value());
@@ -136,7 +144,7 @@ class SharingAttributionTest {
     void checksExistingObjectAndRecipientWithoutConferringProjectRights() {
         var controller = new CollaborationController(service(Optional.of(store)));
         var parent = new SharedResourceJdbcRepository.ExportParent("project-one", "ws",
-                SharingAuthority.Kind.CLIENT_SESSION, java.util.UUID.randomUUID());
+                ShareTarget.Kind.CLIENT_SESSION, java.util.UUID.randomUUID());
         var export = new GrantSharedResourceRequest(null, "export", "export-one", null, null, "recipient", "READ");
         when(store.exportParents("tenant", "export-one")).thenReturn(java.util.List.of(parent, parent));
         assertThrows(PlatformException.class, () -> controller.grantAccess(export, request));

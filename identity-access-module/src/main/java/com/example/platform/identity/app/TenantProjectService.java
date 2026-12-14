@@ -1,5 +1,6 @@
 package com.example.platform.identity.app;
 
+import com.example.platform.identity.api.authorization.ShareOperation;
 import com.example.platform.identity.api.dto.*;
 import com.example.platform.identity.domain.*;
 import com.example.platform.shared.web.TenantContext;
@@ -103,17 +104,16 @@ public class TenantProjectService implements ProjectReadQuery {
 
     // No HTTP surface. A transfer is an explicit act by a qualified current owner,
     // never a claim on an unassigned historical project.
-    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.transaction.annotation.Transactional(
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public void transferOwnership(String projectId, String successor) {
         var tenant = TenantContext.get();
         var actor = requireReadActor(tenant);
-        var project = getProject(tenant, projectId);
-        authorization.requireAuthorized(new AuthorizationRequest(actor,
-                new AuthorizationAction("SHARE_TRANSFER", AuthorizationResourceType.PROJECT, "Transfer project ownership"),
-                new AuthorizableResourceRef(AuthorizationResourceType.PROJECT, projectId, tenant, projectId, null),
-                new AuthorizationContext("transfer-project", project.workspaceId(), Map.of())));
-        if (!userRepository.isUsableMembership(successor, tenant)
-                || !projectRepository.transfer(tenant, projectId, actor.actorId(), successor)) {
+        var decision = authorization.decide(ShareOperation.TRANSFER.inProject(actor, projectId, successor));
+        if ("RBAC_ERROR".equals(decision.reasonCode())) {
+            throw new PlatformException(CommonErrorCode.INTERNAL_ERROR, "Authorization unavailable");
+        }
+        if (!decision.allowed() || !projectRepository.transfer(tenant, projectId, actor.actorId(), successor)) {
             throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Transfer unavailable");
         }
     }

@@ -1,5 +1,8 @@
 package com.example.platform.web.collaboration;
 
+import com.example.platform.shared.authorization.AuthorizationDecision;
+import com.example.platform.shared.authorization.CanonicalActor;
+import com.example.platform.shared.web.TenantContext;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -29,8 +32,8 @@ class SharedResourceDiscoveryTest {
                     .<RowMapper<SharedResourceJdbcRepository.SharedResourceGrant>>any(), any(Object[].class)))
                     .thenReturn(List.of(row));
             assertEquals(offset > 0, !grants.findActiveForRecipient("t", "recipient").isEmpty());
-            assertEquals(offset > 0, grants.hasActiveGrant("t", "recipient", "project", "p", "edit"));
-            assertFalse(grants.hasActiveGrant("t", "recipient", "project", "p", "admin"));
+            assertEquals(offset > 0 ? List.of("WRITE") : List.of(),
+                    grants.activePermissions("t", "recipient", "project", "p"));
         }
     }
 
@@ -38,9 +41,10 @@ class SharedResourceDiscoveryTest {
     void absentProviderHasNeitherProjectsNorAccess() {
         var service = new SharedResourceService(Optional.empty(), Optional::empty,
                 mock(com.example.platform.identity.app.UserRepository.class),
-                mock(com.example.platform.identity.api.project.ProjectReadQuery.class), Optional.empty());
+                mock(com.example.platform.identity.api.project.ProjectReadQuery.class),
+                request -> AuthorizationDecision.allow("discovery-test"));
         assertEquals(0, service.listSharedResources("t", "user").get("totalShared"));
-        assertFalse(new SharedResourceCollaborationAccessAdapter(Optional.empty())
+        assertFalse(new SharedResourceCollaborationAccessAdapter(Optional::empty, request -> fail("anonymous"))
                 .hasSharedAccess("t", "user", "project", "p", "read"));
     }
 
@@ -48,9 +52,16 @@ class SharedResourceDiscoveryTest {
     void failureOfAnInstalledProviderIsNotAnEmptyShareList() {
         var provider = mock(SharedResourceJdbcRepository.class);
         when(provider.findActiveForRecipient("t", "user")).thenThrow(new IllegalStateException());
-        var service = new SharedResourceService(Optional.of(provider), Optional::empty,
+        var service = new SharedResourceService(Optional.of(provider),
+                () -> Optional.of(CanonicalActor.user("user", "t", java.util.Set.of("MEMBER"), "test")),
                 mock(com.example.platform.identity.app.UserRepository.class),
-                mock(com.example.platform.identity.api.project.ProjectReadQuery.class), Optional.empty());
-        assertThrows(IllegalStateException.class, () -> service.listSharedResources("t", "user"));
+                mock(com.example.platform.identity.api.project.ProjectReadQuery.class),
+                request -> AuthorizationDecision.allow("discovery-test"));
+        TenantContext.set("t");
+        try {
+            assertThrows(IllegalStateException.class, () -> service.listSharedResources("t", "user"));
+        } finally {
+            TenantContext.clear();
+        }
     }
 }
