@@ -1,6 +1,14 @@
 import api from './index'
 import { versionlessApi } from './app/versionless-api'
 
+// Match the explicit Web/MCP name and Web category character set without altering the input.
+function hasTemplateText(value: unknown): value is string {
+  return typeof value === 'string' && Array.from(value).some(ch => {
+    const cp = ch.codePointAt(0)!
+    return !(cp >= 0x1c && cp <= 0x1f) && ch.trim().length > 0
+  })
+}
+
 export const PromptAPI = {
   async listTemplates(status?: string) {
     const params = status ? { status } : {}
@@ -21,7 +29,7 @@ export const PromptAPI = {
     owner?: string
     schemaVersion?: string
   }) {
-    if (!template.name?.trim() || !template.category?.trim()) {
+    if (!hasTemplateText(template.name) || !hasTemplateText(template.category)) {
       throw new TypeError('请输入模板名称和分类')
     }
     const { data } = await versionlessApi.post('/prompts/templates', template)

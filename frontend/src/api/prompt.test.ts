@@ -20,3 +20,19 @@ it('keeps valid creation on the Web route and returns the authenticated result',
   await expect(PromptAPI.createTemplate(input)).resolves.toEqual(saved)
   expect(post).toHaveBeenCalledExactlyOnceWith('/prompts/templates', input)
 })
+
+it('uses the same Unicode blank boundary as both creation contracts and preserves meaningful text', async () => {
+  const post = vi.spyOn(versionlessApi, 'post').mockResolvedValue({ data: {} })
+  const blanks = [' ', '\u3000', '\u00a0', '\u2007', '\u202f', '\ufeff', '\u001c']
+  for (const ch of [...blanks, blanks.join('')]) {
+    for (const field of ['name', 'category']) {
+      const value = { name: '花展', category: '剪辑', [field]: ch }
+      await expect(PromptAPI.createTemplate(value)).rejects.toThrow(TypeError)
+      expect(post).not.toHaveBeenCalled()
+      const real = { ...value, [field]: ch + '字' + ch, tags: ['花展,开幕', ''] }
+      await PromptAPI.createTemplate(real)
+      expect(post).toHaveBeenCalledExactlyOnceWith('/prompts/templates', real)
+      post.mockClear()
+    }
+  }
+})
