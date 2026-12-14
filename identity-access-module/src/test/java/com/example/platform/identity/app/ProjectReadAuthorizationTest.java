@@ -2,6 +2,8 @@ package com.example.platform.identity.app;
 
 import com.example.platform.identity.api.authorization.*;
 import com.example.platform.identity.domain.Project;
+import com.example.platform.identity.api.workspace.WorkspaceQueries;
+import com.example.platform.identity.api.workspace.WorkspaceResponse;
 import com.example.platform.shared.authorization.*;
 import com.example.platform.shared.web.TenantContext;
 import com.example.platform.shared.web.PlatformException;
@@ -16,9 +18,28 @@ class ProjectReadAuthorizationTest {
     final ProjectRepository projects = mock(ProjectRepository.class);
     final CanonicalActorResolver actors = mock(CanonicalActorResolver.class);
     final AuthorizationDecisionPort authorization = mock(AuthorizationDecisionPort.class, CALLS_REAL_METHODS);
+    final WorkspaceQueries workspaces = mock(WorkspaceQueries.class);
     final TenantProjectService service = new TenantProjectService(mock(TenantRepository.class), projects,
-            mock(UserRepository.class), mock(IdentityAccessService.class), actors, authorization, org.mockito.Mockito.mock(com.example.platform.identity.api.workspace.WorkspaceQueries.class));
+            mock(UserRepository.class), mock(IdentityAccessService.class), actors, authorization, workspaces);
     final CanonicalActor actor = CanonicalActor.user("reader", "tenant", Set.of(), "test");
+    @Test void explicitSelectionIntersectsWorkspaceAndCurrentReadPermission() {
+        TenantContext.set("tenant");
+        when(actors.resolveCurrentActor()).thenReturn(Optional.of(actor));
+        when(workspaces.getWorkspace("w")).thenReturn(
+                new WorkspaceResponse("w", "tenant", "Workspace", null, null, "ACTIVE", Instant.EPOCH, Instant.EPOCH));
+        var local = new Project("local", "tenant", "Local", "", Project.ProjectStatus.ACTIVE, Instant.EPOCH, "w");
+        var other = new Project("other", "tenant", "Other", "", Project.ProjectStatus.ACTIVE, Instant.EPOCH, "w2");
+        when(projects.findByTenantId("tenant")).thenReturn(List.of(local, other));
+        when(projects.findByIdAndTenant("other", "tenant")).thenReturn(Optional.of(other));
+        when(authorization.decide(any())).thenReturn(AuthorizationDecision.allow("test"));
+        assertEquals(2, service.listProjects("tenant").size());
+        assertEquals(List.of("local"), service.listProjects("tenant", "w").stream().map(p -> p.id()).toList());
+        assertThrows(PlatformException.class, () -> service.getProject("tenant", "other", "w"));
+        assertThrows(PlatformException.class, () -> service.listProjects("tenant", " "));
+        doReturn(AuthorizationDecision.deny("REVOKED", "test")).when(authorization).decide(any());
+        assertTrue(service.listProjects("tenant", "w").isEmpty());
+    }
+
     @AfterEach void clear() { TenantContext.clear(); }
 
     @Test void missingActorOrAmbientContextCannotReachProjectStorage() {

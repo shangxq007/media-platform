@@ -3,7 +3,7 @@ import { versionlessApi } from './app/versionless-api'
 import type { Project, UserBehaviorEvent, ErrorResponse, EffectPack } from '@/types'
 import { getErrorMessage } from '@/utils/i18n'
 import { isOidcEnabled } from '@/auth/oidcConfig'
-import { bindOidcRequest, expectOidcRequestBinding, handleOidcResponseError } from './oidc-transport'
+import { sessionBoundRequest, bindOidcRequest, expectOidcRequestBinding, handleOidcResponseError } from './oidc-transport'
 import { getOidcRequestBinding, subscribeOidcSessionRetirement } from '@/auth/oidcClient'
 import { DEV_AUTH_TOKEN_PROXY_PATH } from './dev/dev-auth'
 
@@ -69,14 +69,39 @@ api.interceptors.response.use(
   }
 )
 
+type ProjectSelectionScope = Readonly<{ tenantId: string; workspaceId: string }>
+type SelectableProject = Omit<Project, 'description'> & { workspaceId: string; description?: string | null }
+
+function requireProjectScope(scope: ProjectSelectionScope) {
+  if (!scope?.tenantId?.trim() || !scope.workspaceId?.trim()) throw new Error('Select a workspace first')
+}
+
+function matchesProject(project: SelectableProject, tenant: string, workspace: string) {
+  return project?.tenantId === tenant && project.workspaceId === workspace && Boolean(project.id)
+}
+
 export const ProjectAPI = {
-  async list(): Promise<Project[]> {
-    const { data } = await api.get('/projects')
-    return data
+  async list(scope: ProjectSelectionScope, signal?: AbortSignal): Promise<SelectableProject[]> {
+    requireProjectScope(scope)
+    const { tenantId, workspaceId } = scope
+    const projects = await sessionBoundRequest<SelectableProject[]>(config =>
+      versionlessApi.get(`/identity/tenants/${encodeURIComponent(tenantId)}/projects`, {
+        ...config, params: { workspaceId },
+      }), signal)
+    if (!Array.isArray(projects) || projects.some(project => !matchesProject(project, tenantId, workspaceId))) {
+      throw new Error('Project list does not match the active workspace')
+    }
+    return projects
   },
-  async get(id: string): Promise<Project> {
-    const { data } = await api.get(`/projects/${id}`)
-    return data
+  async get(id: string, scope: ProjectSelectionScope, signal?: AbortSignal): Promise<SelectableProject> {
+    requireProjectScope(scope)
+    const { tenantId, workspaceId } = scope
+    const project = await sessionBoundRequest<SelectableProject>(config =>
+      versionlessApi.get(`/identity/projects/${encodeURIComponent(id)}`, { ...config, params: { workspaceId } }), signal)
+    if (!matchesProject(project, tenantId, workspaceId) || project.id !== id) {
+      throw new Error('Project does not match the active workspace')
+    }
+    return project
   },
   async create(name: string, description?: string): Promise<Project> {
     const { data } = await api.post('/projects', { name, description })

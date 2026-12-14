@@ -39,13 +39,15 @@ public class TenantProjectController {
     }
 
     @GetMapping("/tenants/{tenantId}/projects")
-    public List<ProjectResponse> listProjects(@PathVariable String tenantId) {
-        return service.listProjects(tenantId);
+    public List<ProjectResponse> listProjects(@PathVariable String tenantId,
+            @RequestParam(required = false) String workspaceId) {
+        return service.listProjects(tenantId, workspaceId);
     }
 
     @GetMapping("/projects/{projectId}")
-    public ProjectResponse getProject(@PathVariable String projectId) {
-        return service.getProject(com.example.platform.shared.web.TenantContext.get(), projectId);
+    public ProjectResponse getProject(@PathVariable String projectId,
+            @RequestParam(required = false) String workspaceId) {
+        return service.getProject(com.example.platform.shared.web.TenantContext.get(), projectId, workspaceId);
     }
 
     @PostMapping("/tenants/{tenantId}/users")

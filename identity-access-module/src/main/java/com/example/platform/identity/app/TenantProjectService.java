@@ -76,8 +76,14 @@ public class TenantProjectService implements ProjectReadQuery {
 
     @Override
     public List<ProjectResponse> listProjects(String tenantId) {
+        return listProjects(tenantId, null);
+    }
+
+    public List<ProjectResponse> listProjects(String tenantId, String workspaceId) {
         CanonicalActor actor = requireReadActor(tenantId);
+        checkWorkspace(tenantId, workspaceId);
         return projectRepository.findByTenantId(tenantId).stream()
+                .filter(project -> workspaceId == null || workspaceId.equals(project.workspaceId()))
                 .filter(project -> {
                     var decision = authorization.decide(readRequest(actor, tenantId, project.id()));
                     if ("RBAC_ERROR".equals(decision.reasonCode())) {
@@ -90,7 +96,24 @@ public class TenantProjectService implements ProjectReadQuery {
 
     @Override
     public ProjectResponse getProject(String tenantId, String projectId) {
+        return getProject(tenantId, projectId, null);
+    }
+
+    // An explicit selector narrows discovery. The personal list keeps its own scope.
+    private void checkWorkspace(String tenantId, String workspaceId) {
+        if (workspaceId == null) return;
+        if (workspaceId.isBlank()) {
+            throw new PlatformException(CommonErrorCode.INVALID_REQUEST, "Workspace required");
+        }
+        var workspace = workspaces.getWorkspace(workspaceId);
+        if (!workspaceId.equals(workspace.id()) || !tenantId.equals(workspace.tenantId())) {
+            throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Workspace unavailable");
+        }
+    }
+
+    public ProjectResponse getProject(String tenantId, String projectId, String workspaceId) {
         CanonicalActor actor = requireReadActor(tenantId);
+        checkWorkspace(tenantId, workspaceId);
         if (projectId == null || projectId.isBlank()) throw new PlatformException(CommonErrorCode.RESOURCE_NOT_FOUND, "Resource not found");
         var decision = authorization.decide(readRequest(actor, tenantId, projectId));
         if ("RBAC_ERROR".equals(decision.reasonCode())) {
@@ -98,6 +121,7 @@ public class TenantProjectService implements ProjectReadQuery {
         }
         if (!decision.allowed()) throw new AuthorizationDeniedException(decision);
         Project project = projectRepository.findByIdAndTenant(projectId, tenantId)
+                .filter(row -> workspaceId == null || workspaceId.equals(row.workspaceId()))
                 .orElseThrow(() -> new PlatformException(CommonErrorCode.RESOURCE_NOT_FOUND, "Resource not found"));
         return ProjectResponse.from(project);
     }
