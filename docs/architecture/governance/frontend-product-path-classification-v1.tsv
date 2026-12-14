@@ -96,6 +96,7 @@ frontend/src/components/app-shell/AppShell.test.tsx	REUSE	SHARED_SHELL_ACCESSIBI
 frontend/src/components/app-shell/AppShell.tsx	REUSE	TYPED_PRESENTATION_ONLY_APPLICATION_SHELL
 frontend/src/components/design-system/index.tsx	REUSE	SEMANTIC_ACCESSIBLE_DESIGN_SYSTEM_PRIMITIVES
 frontend/src/components/error/ContractErrorFallback.tsx	REUSE	VIABLE_FRONTEND_FOUNDATION
+frontend/src/components/prompt/PromptEditReview.tsx	REUSE	PROMPT_TEMPLATE_CONFLICT_REVIEW_AND_EXPLICIT_RECONFIRMATION
 frontend/src/components/render-jobs/JobDetail.tsx	MIGRATE	REHOME_CANONICAL_RENDER_PROJECTION
 frontend/src/components/render-jobs/JobList.tsx	MIGRATE	REHOME_CANONICAL_RENDER_PROJECTION
 frontend/src/contracts/app/artifact.test.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
