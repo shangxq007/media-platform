@@ -40,7 +40,8 @@ public class GlobalExceptionHandler {
         this.sentryMonitoringService = sentryMonitoringService;
     }
 
-    @ExceptionHandler({NoHandlerFoundException.class, org.springframework.web.servlet.resource.NoResourceFoundException.class})
+    @ExceptionHandler({NoHandlerFoundException.class, org.springframework.web.servlet.resource.NoResourceFoundException.class,
+            org.springdoc.api.OpenApiResourceNotFoundException.class})
     public ProblemDetail handleNoHandler(Exception ex, HttpServletRequest request) {
         var problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Resource not found");
         problem.setTitle("Not Found");
@@ -108,6 +109,14 @@ public class GlobalExceptionHandler {
         problem.setProperty("traceId", MDC.get("traceId"));
         problem.setProperty("timestamp", OffsetDateTime.now().toString());
         return problem;
+    }
+
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    public ProblemDetail handleInvalidParameter(
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException ex,
+            HttpServletRequest request) {
+        // Request conversion errors are caller input. Keep converter internals out of the response.
+        return handleValidation(new IllegalArgumentException("Invalid parameter: " + ex.getName()), request);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

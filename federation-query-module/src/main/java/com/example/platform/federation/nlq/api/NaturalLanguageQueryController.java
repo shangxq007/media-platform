@@ -213,7 +213,8 @@ public class NaturalLanguageQueryController {
         String tenantId = TenantContext.get();
 
         QueryDataset dataset = queryCatalogService.getDataset(datasetKey)
-            .orElseThrow(() -> new RuntimeException("Dataset not found: " + datasetKey));
+            .orElseThrow(() -> new PlatformException(
+                    com.example.platform.shared.web.CommonErrorCode.RESOURCE_NOT_FOUND, "Dataset not found"));
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("dataset", dataset);

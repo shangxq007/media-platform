@@ -3,6 +3,8 @@ package com.example.platform.composition.app;
 import com.example.platform.composition.domain.CompositionModels.*;
 import org.springframework.stereotype.Service;
 import java.util.*;
+import com.example.platform.shared.web.PlatformException;
+import com.example.platform.shared.web.CommonErrorCode;
 import com.example.platform.composition.app.CompositionRepository.Kind;
 
 @Service
@@ -19,8 +21,28 @@ public class CompositionService {
     public Optional<Application> application(String tenant,String workspace,String id){return repository.draft(Kind.APPLICATION,tenant,workspace,id,Application.class);}
     public Optional<TemplateWorkflow> workflowVersion(String tenant,String workspace,String id,String version){return repository.version(Kind.WORKFLOW,tenant,workspace,id,version,TemplateWorkflow.class);}
     public Optional<Application> applicationVersion(String tenant,String workspace,String id,String version){return repository.version(Kind.APPLICATION,tenant,workspace,id,version,Application.class);}
-    public Map<String,Object> compareWorkflowVersions(String tenant,String workspace,String id,String left,String right){var a=workflowVersion(tenant,workspace,id,left).orElseThrow();var b=workflowVersion(tenant,workspace,id,right).orElseThrow();return Map.of("left",left,"right",right,"sameSteps",a.steps().equals(b.steps()),"sameParameters",a.parameters().equals(b.parameters()),"sameExecutionModes",a.executionModes().equals(b.executionModes()));}
-    public Map<String,Object> compareApplicationVersions(String tenant,String workspace,String id,String left,String right){var a=applicationVersion(tenant,workspace,id,left).orElseThrow();var b=applicationVersion(tenant,workspace,id,right).orElseThrow();return Map.of("left",left,"right",right,"sameWorkflows",a.workflowIds().equals(b.workflowIds()),"sameCapabilities",a.requiredCapabilities().equals(b.requiredCapabilities()),"sameEntitlements",a.entitlements().equals(b.entitlements()));}
+    private static PlatformException missingVersion() {
+        return new PlatformException(CommonErrorCode.RESOURCE_NOT_FOUND, "Composition version not found");
+    }
+
+    public Map<String, Object> compareWorkflowVersions(String tenant, String workspace, String id,
+                                                       String left, String right) {
+        var a = workflowVersion(tenant, workspace, id, left).orElseThrow(CompositionService::missingVersion);
+        var b = workflowVersion(tenant, workspace, id, right).orElseThrow(CompositionService::missingVersion);
+        return Map.of("left", left, "right", right,
+                "sameSteps", a.steps().equals(b.steps()),
+                "sameParameters", a.parameters().equals(b.parameters()),
+                "sameExecutionModes", a.executionModes().equals(b.executionModes()));
+    }
+    public Map<String, Object> compareApplicationVersions(String tenant, String workspace, String id,
+                                                       String left, String right) {
+        var a = applicationVersion(tenant, workspace, id, left).orElseThrow(CompositionService::missingVersion);
+        var b = applicationVersion(tenant, workspace, id, right).orElseThrow(CompositionService::missingVersion);
+        return Map.of("left", left, "right", right,
+                "sameWorkflows", a.workflowIds().equals(b.workflowIds()),
+                "sameCapabilities", a.requiredCapabilities().equals(b.requiredCapabilities()),
+                "sameEntitlements", a.entitlements().equals(b.entitlements()));
+    }
     public ValidationResult validateWorkflow(TemplateWorkflow w, String tenant, Set<String> ignored){var scope=access.resolve(w.workspaceId()); var check=resources.resolve(scope.tenantId(),scope.workspaceId(),scope.actorId(),w.id(),w.requiredAssets(),Set.of(),w.estimate().quotaUnits()); var r=CompositionValidator.validate(w,registry,check.availableAssets(),check.grantedEntitlements()); r=withResourceIssues(r,check.issues()); repository.snapshot(scope.tenantId(),scope.workspaceId(),w.id(),r); return r;}
     public ValidationResult validateApplication(Application a,String tenant,Set<String> ignoredAssets,Set<String> ignoredEntitlements){var scope=access.resolve(a.workspaceId()); List<TemplateWorkflow> ws=a.workflowIds().stream().map(id->workflow(scope.tenantId(),scope.workspaceId(),id)).flatMap(Optional::stream).toList(); Set<String> assets=new HashSet<>(a.requiredAssets()); ws.forEach(w->assets.addAll(w.requiredAssets())); var check=resources.resolve(scope.tenantId(),scope.workspaceId(),scope.actorId(),a.id(),assets,a.entitlements(),ws.stream().map(w->w.estimate().quotaUnits()).reduce(java.math.BigDecimal.ZERO,java.math.BigDecimal::add)); var r=CompositionValidator.validateApplication(a,ws,registry,check.availableAssets(),check.grantedEntitlements()); r=withResourceIssues(r,check.issues()); repository.snapshot(scope.tenantId(),scope.workspaceId(),a.id(),r); return r;}
     public TemplateWorkflow publishWorkflow(String tenant,String workspace,String id){var w=workflow(tenant,workspace,id).orElseThrow(); var r=validateWorkflow(w,tenant,Set.of()); if(!r.ready()) throw new ValidationException(r); var p=workflowCopy(w,Lifecycle.PUBLISHED,w.revision()+1); repository.publish(Kind.WORKFLOW,tenant,workspace,id,w.version(),w.revision(),p); return p;}

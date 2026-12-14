@@ -1,5 +1,6 @@
 package com.example.platform.federation.nlq.api;
 
+import com.example.platform.shared.web.PlatformException;
 import com.example.platform.federation.nlq.api.dto.ReportCreateRequest;
 import com.example.platform.federation.nlq.api.dto.ReportUpdateRequest;
 import com.example.platform.federation.nlq.domain.ReportDefinition;
@@ -86,8 +87,11 @@ public class ReportController {
     public Map<String, Object> getReport(@PathVariable String reportId) {
         log.info("ReportController: get reportId={}", reportId);
 
+        String tenant = resolveTenantId(null);
         ReportDefinition report = reportDefinitionService.getById(reportId)
-            .orElseThrow(() -> new RuntimeException("Report not found: " + reportId));
+            .filter(item -> tenant.equals(item.tenantId()))
+            .orElseThrow(() -> new PlatformException(
+                    com.example.platform.shared.web.CommonErrorCode.RESOURCE_NOT_FOUND, "Report not found"));
         return toResponse(report);
     }
 
