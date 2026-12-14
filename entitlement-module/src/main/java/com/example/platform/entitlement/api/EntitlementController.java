@@ -43,17 +43,20 @@ public class EntitlementController {
 
     @GetMapping("/entitlements/me/capabilities")
     public Map<String, Object> getMyCapabilities(
-            @RequestHeader(value = "X-User-ID", required = false) String userId) {
+            @RequestAttribute(name = "jwt.subject", required = false) String userId) {
         String effectiveTenant = com.example.platform.shared.web.TenantContext.get();
         if (effectiveTenant == null || effectiveTenant.isBlank()) {
             throw new IllegalArgumentException("Tenant context is required");
         }
-        String effectiveUser = userId != null ? userId : "user-1";
+        if (userId == null || userId.isBlank()) {
+            throw new com.example.platform.shared.web.PlatformException(
+                    com.example.platform.shared.web.CommonErrorCode.AUTHENTICATION_REQUIRED);
+        }
         PrincipalRef principal = PrincipalRef.tenantScoped(
-                effectiveTenant, PrincipalType.USER, effectiveUser);
+                effectiveTenant, PrincipalType.USER, userId);
         return Map.of(
                 "tenantId", effectiveTenant,
-                "userId", effectiveUser,
+                "userId", userId,
                 "commercialTierMetadata", entitlementPolicyService.getTier(effectiveTenant),
                 "entitlements", entitlementService.getSnapshot(principal)
         );

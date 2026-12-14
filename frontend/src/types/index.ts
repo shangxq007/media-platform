@@ -257,11 +257,13 @@ export interface FeatureFlag {
 export interface MyCapabilities {
   tenantId: string
   userId: string
-  tier: string
-  entitlementPolicy: EntitlementPolicy
-  exportCapabilities: ExportCapabilityPolicy
-  providerAccess: ProviderAccessPolicy
-  featureFlags: FeatureFlag[]
+  commercialTierMetadata: string
+  entitlements: {
+    subjectId: string
+    featureCodes: string[]
+    quotaProfileCode: string | null
+    expiresAt: string | null
+  }
 }
 
 export type RenderLocation = 'CLIENT' | 'SERVER'

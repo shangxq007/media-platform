@@ -42,3 +42,10 @@ it('uses registered reads and preserves empty responses', async () => {
   await MeEntitlementAPI.getMyCapabilities()
   expect(get.mock.calls.map(([path]) => path)).toEqual(['/me/routes', '/effect-packs', '/entitlements/me/capabilities'])
 })
+
+it('requests a bounded inbox and keeps the returned list', async () => {
+  const items = [{ id: 'msg' }]
+  const get = vi.spyOn(versionlessApi, 'get').mockResolvedValue({ data: items })
+  await expect(MeEntitlementAPI.getNotificationInbox(3)).resolves.toBe(items)
+  expect(get).toHaveBeenCalledWith('/me/notifications/inbox', { params: { limit: 3 } })
+})

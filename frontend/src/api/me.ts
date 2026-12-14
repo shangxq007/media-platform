@@ -288,8 +288,8 @@ export const MeEntitlementAPI = {
     return data
   },
   // Notification inbox
-  async getNotificationInbox(page = 0, size = 20): Promise<{ items: NotificationInboxItem[]; total: number; page: number; size: number; unreadCount: number }> {
-    const { data } = await versionlessApi.get('/me/notifications/inbox', { params: { page, size } })
+  async getNotificationInbox(limit = 20): Promise<NotificationInboxItem[]> {
+    const { data } = await versionlessApi.get('/me/notifications/inbox', { params: { limit } })
     return data
   },
   async markInboxNotificationRead(id: string): Promise<void> {
@@ -333,9 +333,7 @@ export interface NotificationSubscription {
 }
 
 export interface NotificationPreference {
-  preferenceId: string
-  tenantId: string
-  userId: string
+  eventEnabled: Record<string, boolean>
   globalEnabled: boolean
   channelEnabled: Record<string, boolean>
   quietHoursStart?: string
@@ -348,18 +346,19 @@ export interface NotificationPreference {
 export interface NotificationInboxItem {
   id: string
   tenantId: string
+  workspaceId: string | null
   userId: string
   eventKey: string
   type: 'INFO' | 'WARNING' | 'ERROR' | 'SUCCESS'
   title: string
   message: string
   read: boolean
-  link?: string
-  actorId?: string
-  resourceType?: string
-  resourceId?: string
+  link?: string | null
+  actorId?: string | null
+  resourceType?: string | null
+  resourceId?: string | null
   createdAt: string
-  readAt?: string
+  readAt?: string | null
 }
 
 export interface NotificationEventCatalogItem {
