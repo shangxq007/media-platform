@@ -1,6 +1,8 @@
 package com.example.platform.identity.api;
 
 import com.example.platform.identity.app.IdentityAccessService;
+import com.example.platform.identity.api.authorization.CanonicalActorResolver;
+import com.example.platform.shared.web.TenantContext;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -13,8 +15,10 @@ import java.util.Map;
 @RequestMapping("/api/identity/access")
 public class IdentityController {
     private final IdentityAccessService service;
+    private final CanonicalActorResolver actors;
 
-    public IdentityController(IdentityAccessService service) {
+    public IdentityController(IdentityAccessService service, CanonicalActorResolver actors) {
+        this.actors = actors;
         this.service = service;
     }
 
@@ -30,10 +34,13 @@ public class IdentityController {
 
     @GetMapping("/validate")
     public Map<String, Object> validate(@RequestHeader(value = "X-API-Key", required = false) String apiKey) {
-        boolean valid = service.validateApiKey(apiKey);
-        return Map.of(
-                "valid", valid,
-                "principal", valid ? service.principalOf(apiKey) : null
-        );
+        String principal = actors.resolveCurrentActor()
+                .filter(actor -> actor.tenantId() != null && actor.tenantId().equals(TenantContext.get()))
+                .flatMap(actor -> service.matchingPrincipal(apiKey, actor.tenantId(), actor.actorId()))
+                .orElse(null);
+        Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("valid", principal != null);
+        result.put("principal", principal);
+        return result;
     }
 }

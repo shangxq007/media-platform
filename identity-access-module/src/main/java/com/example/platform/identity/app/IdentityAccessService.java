@@ -78,6 +78,16 @@ public class IdentityAccessService {
                 .orElse(false);
     }
 
+    /** Validation is a read of one live key for the authenticated caller, never a login. */
+    public java.util.Optional<String> matchingPrincipal(String apiKey, String tenantId, String actorId) {
+        if (apiKey == null || apiKey.isBlank() || tenantId == null || tenantId.isBlank()
+                || actorId == null || actorId.isBlank()) return java.util.Optional.empty();
+        return apiKeyRepository.findByHashedKey(hashApiKey(apiKey))
+                .filter(key -> !key.isRevoked() && tenantId.equals(key.tenantId()))
+                .map(ApiKeyRecord::principal)
+                .filter(actorId::equals);
+    }
+
     public String principalOf(String apiKey) {
         if (apiKey == null) {
             return null;
