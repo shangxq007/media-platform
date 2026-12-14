@@ -72,7 +72,8 @@ public record PromptTemplate(
     }
 
     public static void checkMetadata(String name, String category, String schemaVersion, List<String> tags) {
-        if (!hasText(name) || tooLong(name, 255) || tooLong(category, 128)
+        // Internal drafts may be incomplete. The REST creation boundary requires text.
+        if (name == null || tooLong(name, 255) || tooLong(category, 128)
                 || tooLong(schemaVersion, 32) || (tags != null && tags.stream()
                 .anyMatch(tag -> tag == null || !StandardCharsets.UTF_8.newEncoder().canEncode(tag)))) {
             throw new IllegalArgumentException("Invalid prompt template metadata");

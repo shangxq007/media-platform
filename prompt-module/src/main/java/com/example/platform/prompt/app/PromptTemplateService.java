@@ -449,7 +449,7 @@ public class PromptTemplateService {
         List<String> errors = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
 
-        if (template.name() == null || template.name().isBlank()) {
+        if (!PromptTemplate.hasText(template.name())) {
             errors.add("Template name is required");
         }
         if (template.schemaVersion() == null || template.schemaVersion().isBlank()) {
