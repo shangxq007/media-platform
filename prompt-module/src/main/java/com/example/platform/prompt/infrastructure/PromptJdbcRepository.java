@@ -15,6 +15,10 @@ import java.sql.Timestamp;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.example.platform.shared.web.ConfigurableErrorCode;
+import java.util.Map;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -32,15 +36,43 @@ public class PromptJdbcRepository {
         this.jdbc = jdbc;
     }
 
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    public static PlatformException duplicateCode(String code) {
+        return new PlatformException(new ConfigurableErrorCode("PROMPT-409-001", 409601,
+                Map.of("en", "Prompt template code already exists", "zh", "提示词模板编码已存在"),
+                "prompt", 409), "Template code already exists: " + code, Map.of("code", code), "en");
+    }
+
+    // There is no persisted code column. Serialize catalog writers, then compare in a fresh
+    // READ COMMITTED statement. This also covers the insert inside appendVersion on import.
+    private void checkCodes(PromptTemplate template) {
+        jdbc.execute("SELECT pg_advisory_xact_lock(hashtextextended('prompt.prompt_template.codes', 0))");
+        var codes = template.lookupCodes();
+        for (var row : loadAllTemplates()) {
+            if (row.templateId().equals(template.templateId())) continue;
+            for (String code : codes) {
+                if (row.lookupCodes().contains(code)) throw duplicateCode(code);
+            }
+        }
+    }
+
+    @Transactional
     public void saveTemplate(PromptTemplate template) {
-        String tags = template.tags() == null || template.tags().isEmpty()
-                ? null
-                : String.join(",", template.tags());
+        checkCodes(template);
+        String tags = encodeTags(template);
+        if (!PromptTemplate.hasArrayTags(template.templateId())) {
+            var stored = jdbc.query("SELECT tags FROM prompt.prompt_template WHERE template_id = ?",
+                    (rs, n) -> rs.getString(1), template.templateId());
+            if (!stored.isEmpty() && legacyTags(stored.getFirst()).equals(template.tags())) {
+                tags = stored.getFirst(); // Metadata-only changes must not canonicalize old text.
+            }
+        }
         int updated = jdbc.update("""
                 UPDATE prompt.prompt_template SET
                 name = ?, description = ?, category = ?, tags = ?, owner = ?, status = ?,
                 schema_version = ?, current_prompt_version = ?, updated_at = ?
-                WHERE template_id = ?
+                WHERE template_id = ? AND current_prompt_version IS NOT DISTINCT FROM ?
                 """,
                 template.name(),
                 template.description(),
@@ -51,17 +83,21 @@ public class PromptJdbcRepository {
                 template.schemaVersion(),
                 template.currentPromptVersion(),
                 Timestamp.from(template.updatedAt().toInstant()),
-                template.templateId());
+                template.templateId(),
+                template.currentPromptVersion());
         if (updated == 0) {
+            if (findTemplateById(template.templateId()).isPresent()) {
+                throw new PlatformException(CommonErrorCode.CONFLICT, "Prompt version changed");
+            }
             insertTemplate(template);
         }
     }
 
     /** A create must never update an existing identity, even across processes. */
+    @Transactional
     public void insertTemplate(PromptTemplate template) {
-        String tags = template.tags() == null || template.tags().isEmpty()
-                ? null
-                : String.join(",", template.tags());
+        checkCodes(template);
+        String tags = encodeTags(template);
         jdbc.update("""
                 INSERT INTO prompt.prompt_template
                 (template_id, name, description, category, tags, owner, status,
@@ -182,7 +218,7 @@ public class PromptJdbcRepository {
 
     public boolean existsByDerivedCode(String code) {
         List<PromptTemplate> all = loadAllTemplates();
-        return all.stream().anyMatch(t -> derivedCode(t.name()).equals(code));
+        return all.stream().anyMatch(t -> t.lookupCodes().contains(code));
     }
 
     public List<PromptTemplate> loadAllTemplates() {
@@ -213,9 +249,8 @@ public class PromptJdbcRepository {
 
     private PromptTemplate mapTemplate(ResultSet rs, int rowNum) throws SQLException {
         String tagsRaw = rs.getString("tags");
-        List<String> tags = tagsRaw == null || tagsRaw.isBlank()
-                ? List.of()
-                : Arrays.stream(tagsRaw.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+        List<String> tags = PromptTemplate.hasArrayTags(rs.getString("template_id"))
+                ? decodeArray(tagsRaw) : legacyTags(tagsRaw);
         return new PromptTemplate(
                 rs.getString("template_id"),
                 rs.getString("name"),
@@ -278,9 +313,44 @@ public class PromptJdbcRepository {
         return ts.toInstant().atOffset(ZoneOffset.UTC);
     }
 
+    private static List<String> legacyTags(String text) {
+        if (text == null || text.isBlank()) return List.of();
+        return Arrays.stream(text.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+    }
+
+    private static String encodeTags(PromptTemplate template) {
+        List<String> values = template.tags() == null ? List.of() : List.copyOf(template.tags());
+        if (!PromptTemplate.hasArrayTags(template.templateId())) {
+            String text = values.isEmpty() ? null : String.join(",", values);
+            if (!legacyTags(text).equals(values)) {
+                throw new IllegalArgumentException("These tags cannot be stored losslessly on a legacy template");
+            }
+            return text;
+        }
+        try {
+            return JSON.writeValueAsString(values);
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalArgumentException("Invalid prompt tags", invalid);
+        }
+    }
+
+    private static List<String> decodeArray(String text) {
+        try {
+            var array = JSON.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readTree(text);
+            if (array == null || !array.isArray()) throw new IllegalStateException("Missing prompt tag array");
+            var values = new ArrayList<String>();
+            for (var item : array) {
+                if (!item.isTextual()) throw new IllegalStateException("Invalid stored prompt tag");
+                values.add(item.textValue());
+            }
+            return List.copyOf(values);
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalStateException("Invalid stored prompt tags", invalid);
+        }
+    }
+
     public static String derivedCode(String name) {
-        return name.toLowerCase()
-                .replaceAll("[^a-z0-9]+", "-")
-                .replaceAll("^-|-$", "");
+        return PromptTemplate.businessCode(name);
     }
 }

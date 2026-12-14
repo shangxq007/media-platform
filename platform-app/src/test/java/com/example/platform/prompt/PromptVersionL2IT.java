@@ -82,4 +82,74 @@ class PromptVersionL2IT extends PostgresTestContainerSupport {
             assertEquals("third", writer.getCurrentVersion(id).templateBody());
         }
     }
+
+    @Test
+    void concurrentCatalogWritersAndTagFormatsSurviveColdReads() throws Exception {
+        var source = new DriverManagerDataSource(jdbcUrl(), username(), password());
+        source.setDriverClassName(driverClassName());
+        Flyway.configure().dataSource(source).locations("classpath:db/migration")
+                .schemas("public").defaultSchema("public").createSchemas(true).load().migrate();
+        var db = new JdbcTemplate(source);
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.register(Transactions.class);
+            context.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(source));
+            context.registerBean(PromptJdbcRepository.class, () -> new PromptJdbcRepository(db));
+            context.refresh();
+            var repo = context.getBean(PromptJdbcRepository.class);
+            var values = List.of("花展,开幕", "", "  ", "a", "a", "\"", "\\", "🌻", "end,");
+            var fresh = new PromptTemplateService(Optional.of(repo), null);
+            var template = fresh.createTemplate("片头1", null, null, values, "editor", null);
+            String id = template.templateId();
+            assertEquals(values, repo.findTemplateById(id).orElseThrow().tags());
+            fresh.updateTemplate(id, "片头1", "edit", null, List.of("花展", "开幕"));
+            assertEquals(List.of("花展", "开幕"), repo.findTemplateById(id).orElseThrow().tags());
+            String sameBytes = db.queryForObject("select tags from prompt.prompt_template where template_id=?",
+                    String.class, id);
+            db.update("insert into prompt.prompt_template(template_id,name,tags) values(?,?,?)",
+                    "pt-887", "Legacy entry", sameBytes);
+            var legacy = repo.findTemplateById("pt-887").orElseThrow();
+            assertEquals(List.of("[\"花展\"", "\"开幕\"]"), legacy.tags());
+            fresh.hydrateTemplate(legacy);
+            fresh.updateTemplate("pt-887", "Legacy entry", "change", null, null);
+            assertEquals(sameBytes, db.queryForObject(
+                    "select tags from prompt.prompt_template where template_id='pt-887'", String.class));
+            assertThrows(IllegalArgumentException.class, () ->
+                    fresh.updateTemplate("pt-887", "Legacy entry", null, null, List.of("a,b")));
+            assertEquals(legacy.tags(), fresh.findTemplateByCode("legacy-entry").orElseThrow().tags());
+
+            var tx = new org.springframework.transaction.support.TransactionTemplate(
+                    context.getBean(DataSourceTransactionManager.class));
+            var proposed = new com.example.platform.prompt.domain.PromptTemplate(
+                    "pt-888", "Rollback witness", null, null, List.of("test"), "editor", template.status(),
+                    "1", null, template.createdAt(), template.updatedAt());
+            assertThrows(IllegalStateException.class, () -> tx.executeWithoutResult(status -> {
+                repo.insertTemplate(proposed);
+                throw new IllegalStateException("controlled abort");
+            }));
+            assertTrue(repo.findTemplateById("pt-888").isEmpty());
+            repo.insertTemplate(proposed);
+            assertEquals("Rollback witness", repo.findTemplateById("pt-888").orElseThrow().name());
+
+            for (var names : List.of(List.of("花展开场", "花展开场"), List.of("片尾1", "片中1"))) {
+                var barrier = new java.util.concurrent.CyclicBarrier(2);
+                try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+                    var futures = names.stream().map(name -> pool.submit(() -> {
+                        var service = new PromptTemplateService(Optional.of(repo), null);
+                        barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                        try {
+                            var result = service.createTemplate(name, null, null, values, "user", null);
+                            assertEquals(name, repo.findTemplateById(result.templateId()).orElseThrow().name());
+                            return 1;
+                        } catch (PlatformException conflict) {
+                            assertEquals("PROMPT-409-001", conflict.getErrorCode().code());
+                            return 0;
+                        }
+                    })).toList();
+                    int expected = (int) names.stream().distinct().count();
+                    assertEquals(expected, futures.getFirst().get() + futures.getLast().get());
+                    assertEquals(expected, repo.loadAllTemplates().stream().filter(t -> names.contains(t.name())).count());
+                }
+            }
+        }
+    }
 }

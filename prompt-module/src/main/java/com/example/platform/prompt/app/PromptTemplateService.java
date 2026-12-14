@@ -33,7 +33,6 @@ public class PromptTemplateService {
     private final Map<String, PromptTemplateVersion> versionsById = new ConcurrentHashMap<>();
     private final Map<String, List<PromptTemplateVersion>> versionsByTemplateId = new ConcurrentHashMap<>();
     private final Map<String, PromptExecutionRun> executionsById = new ConcurrentHashMap<>();
-    private final AtomicLong templateSeq = new AtomicLong(0);
     private final AtomicLong versionSeq = new AtomicLong(0);
     private final AtomicLong executionSeq = new AtomicLong(0);
     private final Optional<PromptJdbcRepository> jdbcRepository;
@@ -52,10 +51,10 @@ public class PromptTemplateService {
 
     /** Restores state from JDBC on application startup. */
     public synchronized void hydrateTemplate(PromptTemplate template) {
-        templatesById.put(template.templateId(), template);
-        templatesByCode.put(generateCode(template.name()), template);
+        var prior = templatesById.put(template.templateId(), template);
+        if (prior != null) prior.lookupCodes().forEach(code -> templatesByCode.remove(code, prior));
+        template.lookupCodes().forEach(code -> templatesByCode.put(code, template));
         versionsByTemplateId.putIfAbsent(template.templateId(), List.of());
-        bumpSeq(template.templateId(), "pt-", templateSeq);
     }
 
     public synchronized void restoreCatalogEntry(PromptTemplate template, List<PromptTemplateVersion> history) {
@@ -91,24 +90,19 @@ public class PromptTemplateService {
 
     public synchronized PromptTemplate createTemplate(String name, String description, String category,
             List<String> tags, String owner, String schemaVersion) {
-        String templateId = "pt-" + templateSeq.incrementAndGet();
-        String code = generateCode(name);
-        if (codeExists(code)) {
-            throw new PlatformException(
-                    new ConfigurableErrorCode("PROMPT-409-001", 409601,
-                            Map.of("en", "Prompt template code already exists", "zh", "提示词模板编码已存在"),
-                            "prompt", 409),
-                    "Template code already exists: " + code,
-                    Map.of("code", code), "en");
+        PromptTemplate.checkMetadata(name, category, schemaVersion, tags);
+        if (description != null && description.indexOf(0) >= 0) {
+            throw new IllegalArgumentException("Invalid template description");
         }
+        String templateId = PromptTemplate.newId();
+        String code = PromptTemplate.businessCode(name);
+        if (codeExists(code)) throw PromptJdbcRepository.duplicateCode(code);
         OffsetDateTime now = OffsetDateTime.now();
         PromptTemplate template = new PromptTemplate(templateId, name, description, category,
                 tags != null ? List.copyOf(tags) : List.of(), owner,
                 PromptTemplateStatus.DRAFT, schemaVersion == null ? "1.0.0" : schemaVersion, null, now, now);
         jdbcRepository.ifPresent(r -> r.insertTemplate(template));
-        templatesById.put(templateId, template);
-        templatesByCode.put(code, template);
-        versionsByTemplateId.put(templateId, List.of());
+        hydrateTemplate(template);
         audit("CREATE", templateId, Map.of("name", name, "category", Objects.toString(category, "")));
         log.info("PromptTemplateService: created template {} ({})", templateId, code);
         return template;
@@ -120,8 +114,17 @@ public class PromptTemplateService {
         if (existing == null) {
             throw notFound(templateId);
         }
-        PromptTemplate updated = existing.withUpdatedFields(name, description, category, tags);
-        storeTemplate(updated, generateCode(name));
+        if (name == null) name = existing.name();
+        PromptTemplate.checkMetadata(name, category, existing.schemaVersion(), tags);
+        PromptTemplate updated = existing.withUpdatedFields(name, description, category,
+                tags == null ? existing.tags() : List.copyOf(tags));
+        for (String code : updated.lookupCodes()) {
+            PromptTemplate previous = templatesByCode.get(code);
+            if (previous != null && !templateId.equals(previous.templateId())) {
+                throw PromptJdbcRepository.duplicateCode(code);
+            }
+        }
+        storeTemplate(updated);
         audit("UPDATE", templateId, Map.of("name", name));
         return updated;
     }
@@ -159,7 +162,7 @@ public class PromptTemplateService {
         PromptTemplate existing = templatesById.get(templateId);
         if (existing == null) throw notFound(templateId);
         PromptTemplate activated = existing.withStatus(PromptTemplateStatus.ACTIVE);
-        storeTemplate(activated, generateCode(activated.name()));
+        storeTemplate(activated);
         audit("ACTIVATE", templateId, Map.of());
         return activated;
     }
@@ -168,7 +171,7 @@ public class PromptTemplateService {
         PromptTemplate existing = templatesById.get(templateId);
         if (existing == null) throw notFound(templateId);
         PromptTemplate deprecated = existing.withStatus(PromptTemplateStatus.DEPRECATED);
-        storeTemplate(deprecated, generateCode(deprecated.name()));
+        storeTemplate(deprecated);
         audit("DEPRECATE", templateId, Map.of());
         return deprecated;
     }
@@ -177,7 +180,7 @@ public class PromptTemplateService {
         PromptTemplate existing = templatesById.get(templateId);
         if (existing == null) throw notFound(templateId);
         PromptTemplate archived = existing.withStatus(PromptTemplateStatus.ARCHIVED);
-        storeTemplate(archived, generateCode(archived.name()));
+        storeTemplate(archived);
         audit("ARCHIVE", templateId, Map.of());
         return archived;
     }
@@ -661,7 +664,7 @@ public class PromptTemplateService {
                     skipped++;
                     continue;
                 }
-                if (templatesByCode.containsKey(metadata.code())) {
+                if (importConflict(metadata)) {
                     conflicts++;
                     errors.add("Conflict: " + metadata.code() + " already exists from " + fileName);
                 } else {
@@ -686,16 +689,10 @@ public class PromptTemplateService {
                     "Could not parse prompt file: " + fileName,
                     Map.of("fileName", fileName), "en");
         }
-        if (templatesByCode.containsKey(metadata.code()) || codeExists(generateCode(metadata.name()))) {
-            throw new PlatformException(
-                    new ConfigurableErrorCode("PROMPT-409-001", 409601,
-                            Map.of("en", "Prompt template code already exists", "zh", "提示词模板编码已存在"),
-                            "prompt", 409),
-                    "Template code already exists: " + metadata.code(),
-                    Map.of("code", metadata.code()), "en");
-        }
+        if (importConflict(metadata)) throw PromptJdbcRepository.duplicateCode(metadata.code());
 
-        String id = "pt-" + templateSeq.incrementAndGet();
+        PromptTemplate.checkMetadata(metadata.name(), metadata.category(), metadata.schemaVersion(), metadata.tags());
+        String id = PromptTemplate.newId();
         var now = OffsetDateTime.now();
         var template = new PromptTemplate(id, metadata.name(), metadata.description(), metadata.category(),
                 metadata.tags(), owner, PromptTemplateStatus.ACTIVE, metadata.schemaVersion(), null, now, now);
@@ -708,10 +705,9 @@ public class PromptTemplateService {
     // Helpers
     // -------------------------------------------------------------------------
 
-    private void storeTemplate(PromptTemplate template, String code) {
-        templatesById.put(template.templateId(), template);
-        templatesByCode.put(code, template);
+    private void storeTemplate(PromptTemplate template) {
         jdbcRepository.ifPresent(r -> r.saveTemplate(template));
+        hydrateTemplate(template);
     }
 
     private void storeExecution(PromptExecutionRun run) {
@@ -721,6 +717,11 @@ public class PromptTemplateService {
 
     public void saveExecution(PromptExecutionRun run) {
         storeExecution(run);
+    }
+
+    private boolean importConflict(PromptFileMetadata metadata) {
+        String code = PromptTemplate.businessCode(metadata.name());
+        return codeExists(code) || (!code.equals(metadata.code()) && codeExists(metadata.code()));
     }
 
     private boolean codeExists(String code) {
@@ -741,11 +742,6 @@ public class PromptTemplateService {
         }
     }
 
-    private String generateCode(String name) {
-        return name.toLowerCase()
-                .replaceAll("[^a-z0-9]+", "-")
-                .replaceAll("^-|-$", "");
-    }
 
     // Reading the confirmed body needs only its own integrity. Extending it needs a complete chain.
     private String nextLabel(Content pin) {
@@ -871,7 +867,7 @@ public class PromptTemplateService {
 
         // Extract metadata from markdown prompt files
         String name = fileName.replace(".md", "").replace("-", " ");
-        String code = generateCode(name);
+        String code = null;
         String description = "";
         String category = "general";
         List<String> tags = List.of();
@@ -897,10 +893,25 @@ public class PromptTemplateService {
             }
         }
 
-        return new PromptFileMetadata(name, code, description, category, tags, schemaVersion, variableSchemaJson, body);
+        return new PromptFileMetadata(name, code == null ? PromptTemplate.businessCode(name) : code, description, category, tags, schemaVersion, variableSchemaJson, body);
     }
 
     private List<String> parseTags(String tagsStr) {
+        // Quoted JSON lists preserve embedded commas. Keep plain frontmatter comma lists as-is.
+        if (tagsStr.matches("\\[\\s*\".*")) {
+            try {
+                var values = new com.fasterxml.jackson.databind.ObjectMapper().readTree(tagsStr);
+                if (!values.isArray()) throw new IllegalArgumentException("Expected tag list");
+                var tags = new ArrayList<String>();
+                for (var value : values) {
+                    if (!value.isTextual()) throw new IllegalArgumentException("Expected text tag");
+                    tags.add(value.textValue());
+                }
+                return List.copyOf(tags);
+            } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                throw new IllegalArgumentException("Invalid tag list", e);
+            }
+        }
         if (tagsStr.startsWith("[") && tagsStr.endsWith("]")) {
             tagsStr = tagsStr.substring(1, tagsStr.length() - 1);
         }
