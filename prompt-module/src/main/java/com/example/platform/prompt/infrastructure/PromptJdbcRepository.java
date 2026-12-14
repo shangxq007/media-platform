@@ -23,6 +23,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 /**
@@ -147,6 +148,14 @@ public class PromptJdbcRepository {
                   ON t.template_id = v.template_id AND t.current_prompt_version = v.prompt_version
                 WHERE t.template_id = ? AND t.current_prompt_version = ?
                 """, this::mapVersion, templateId, label);
+    }
+
+    /** Lock before reading a rollback source, head or history. Keep the editor's
+     * original precondition through allocation, insert, pointer update and audit. */
+    @Transactional
+    public PromptTemplateVersion appendConfirmed(String id, String expected, Supplier<PromptTemplateVersion> edit) {
+        read(id, true).snapshot().require(expected);
+        return edit.get();
     }
 
     /** A label is immutable. A stale head must not silently overwrite another writer. */

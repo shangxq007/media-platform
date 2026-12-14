@@ -9,12 +9,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.OffsetDateTime;
 import com.example.platform.shared.web.CommonErrorCode;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -176,8 +179,13 @@ public class PromptTemplateService {
     public synchronized PromptTemplateVersion createVersion(String templateId, String templateBody,
             String variableSchemaJson, String changelog, String createdBy, String expected) {
         TemplateSnapshot.checkFormat(expected);
-        return append(getTemplate(templateId), templateBody, variableSchemaJson, changelog, createdBy,
-                "USER", null, expected);
+        return editVersion(templateId, expected, () -> append(getTemplate(templateId), templateBody,
+                variableSchemaJson, changelog, createdBy, "USER", null, expected));
+    }
+
+    private PromptTemplateVersion editVersion(String id, String expected, Supplier<PromptTemplateVersion> edit) {
+        if (jdbcRepository.isEmpty()) return edit.get();
+        return jdbcRepository.get().appendConfirmed(id, expected, edit);
     }
 
     // Serialize label assignment through publication. JDBC also checks the persisted predecessor.
@@ -220,10 +228,22 @@ public class PromptTemplateService {
             if (!importing) snapshot(id).require(expected);
             record.run();
         }
-        // The JDBC proxy has committed. Publish an immutable snapshot, never a pending list entry.
-        hydrateVersion(version);
-        hydrateTemplate(updated);
+        // A surrounding edit transaction can still roll back after the repository returns.
+        if (jdbcRepository.isPresent() && TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() {
+                    publishVersion(updated, version);
+                }
+            });
+        } else {
+            publishVersion(updated, version);
+        }
         return version;
+    }
+
+    private synchronized void publishVersion(PromptTemplate template, PromptTemplateVersion version) {
+        hydrateVersion(version);
+        hydrateTemplate(template);
     }
 
     public synchronized PromptTemplateVersion getVersion(String versionId) {
@@ -355,6 +375,11 @@ public class PromptTemplateService {
     public synchronized PromptTemplateVersion rollbackToVersion(String templateId, String targetVersion,
                                                                  String author, String expected) {
         TemplateSnapshot.checkFormat(expected);
+        return editVersion(templateId, expected, () -> appendRollback(templateId, targetVersion, author, expected));
+    }
+
+    private PromptTemplateVersion appendRollback(String templateId, String targetVersion,
+                                                  String author, String expected) {
         PromptTemplateVersion target = historicalVersion(templateId, targetVersion)
                 .orElseThrow(() -> new PlatformException(
                         new ConfigurableErrorCode("PROMPT-404-001", 404601,

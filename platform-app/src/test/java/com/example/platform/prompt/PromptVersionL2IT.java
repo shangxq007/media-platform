@@ -362,4 +362,37 @@ class PromptVersionL2IT extends PostgresTestContainerSupport {
             assertEquals(1, a.committedVersions(id).size());
         }
     }
+
+    @Test
+    void revisionCheckPrecedesHistoryAndFailedCommitCannotPublish() {
+        var jdbc = catalogDb();
+        try (var context = writerContext(jdbc)) {
+            var service = reload(context);
+            String id = service.createTemplate("Atomic recovery", null, "demo", List.of(), "a", null).templateId();
+            var first = service.createVersion(id, "first", null, "", "a", service.snapshot(id).revision());
+            String stale = service.snapshot(id).revision();
+            var head = service.createVersion(id, "head", null, "", "b", stale);
+            // A stale edit cannot resolve even a missing historical label before the row lock.
+            assertEquals("PROMPT-409-002", assertThrows(PlatformException.class,
+                    () -> service.rollbackToVersion(id, "1.0.99", "a", stale)).getErrorCode().code());
+            String confirmed = service.snapshot(id).revision();
+            var tx = new org.springframework.transaction.support.TransactionTemplate(
+                    context.getBean(DataSourceTransactionManager.class));
+            var aborted = tx.execute(status -> {
+                var pending = service.rollbackToVersion(id, first.promptVersion(), "a", confirmed);
+                assertThrows(PlatformException.class, () -> service.getVersion(pending.versionId()));
+                status.setRollbackOnly();
+                return pending;
+            });
+            assertEquals(confirmed, service.snapshot(id).revision());
+            assertThrows(PlatformException.class, () -> service.getVersion(aborted.versionId()));
+            assertEquals(2, service.committedVersions(id).size());
+            var restored = service.rollbackToVersion(id, first.promptVersion(), "a", confirmed);
+            assertEquals(aborted.promptVersion(), restored.promptVersion());
+            assertEquals(head.promptVersion(), restored.previousVersion());
+            assertEquals("first", restored.templateBody());
+            assertEquals(restored, service.getVersion(restored.versionId()));
+            assertEquals(3, reload(context).committedVersions(id).size());
+        }
+    }
 }

@@ -35,6 +35,10 @@ class PromptContentTest {
         var foreign = new PromptTemplateVersion(v.versionId(), "other", v.promptVersion(), v.templateBody(),
                 null, null, v.createdBy(), v.createdAt(), v.checksum(), null, false);
         var repo = mock(PromptJdbcRepository.class);
+        when(repo.appendConfirmed(anyString(), anyString(), any())).thenAnswer(invocation -> {
+            java.util.function.Supplier<PromptTemplateVersion> edit = invocation.getArgument(2);
+            return edit.get();
+        });
         var reader = new PromptTemplateService(Optional.of(repo), null);
         reader.restoreCatalogEntry(service.getTemplate(id), List.of(v));
         when(repo.findTemplateById(id)).thenReturn(Optional.of(service.getTemplate(id)));
@@ -47,6 +51,10 @@ class PromptContentTest {
     @Test
     void appendFailureNeverPublishesAnUncommittedVersionOrPointer() {
         var repo = mock(PromptJdbcRepository.class);
+        when(repo.appendConfirmed(anyString(), anyString(), any())).thenAnswer(invocation -> {
+            java.util.function.Supplier<PromptTemplateVersion> edit = invocation.getArgument(2);
+            return edit.get();
+        });
         var audit = mock(AuditPort.class);
         var writer = new PromptTemplateService(Optional.of(repo), audit);
         writer.hydrateTemplate(service.getTemplate(id));
