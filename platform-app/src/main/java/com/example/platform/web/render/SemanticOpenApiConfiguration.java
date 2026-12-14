@@ -42,6 +42,13 @@ class SemanticOpenApiConfiguration {
     @org.springframework.context.annotation.Bean
     org.springdoc.core.customizers.GlobalOpenApiCustomizer nullableBatchResults() {
         return api -> {
+            // Prompt catalog replies include explicit nulls before the first version and
+            // for absent metadata. Omitting tags or supplying null both create an empty list.
+            for (String field : java.util.List.of("description", "category", "currentPromptVersion", "owner")) {
+                allowNull(api, "PromptTemplate", field);
+            }
+            allowNull(api, "CreateTemplateRequest", "tags");
+            allowNull(api, "WebCreateTemplateRequest", "tags");
             allowNull(api, "BatchStepDescriptor", "input");
             // A completed no-op has a receipt but creates no revision.
             allowNull(api, "BatchCommitResult", "newRevisionId");

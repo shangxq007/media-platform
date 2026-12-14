@@ -253,6 +253,9 @@ public class PromptController {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ProblemDetail invalidVersionPayload(HttpMessageNotReadableException error, HandlerMethod handler) {
+        if ("updateTemplate".equals(handler.getMethod().getName())) {
+            return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid template update");
+        }
         if (!List.of("createVersion", "rollback", "importFile").contains(handler.getMethod().getName())) {
             throw error;
         }
@@ -287,7 +290,9 @@ public class PromptController {
             List<String> tags, String owner, String schemaVersion) {}
 
     public record UpdateTemplateRequest(
-            String name, String description, String category, List<String> tags) {}
+            String name, String description, String category,
+            @tools.jackson.databind.annotation.JsonDeserialize(contentUsing = com.example.platform.prompt.TemplateText.class)
+            List<String> tags) {}
 
     public record CreateVersionRequest(
             String templateBody, String variableSchemaJson,

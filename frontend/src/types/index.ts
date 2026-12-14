@@ -335,10 +335,10 @@ export interface CostEstimate {
 export interface PromptTemplate {
   templateId: string
   name: string
-  description: string
-  category: string
+  description: string | null
+  category: string | null
   tags: string[]
-  owner: string
+  owner: string | null
   status: 'DRAFT' | 'ACTIVE' | 'DEPRECATED' | 'ARCHIVED'
   schemaVersion: string
   currentPromptVersion: string | null

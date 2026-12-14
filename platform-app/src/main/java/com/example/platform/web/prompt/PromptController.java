@@ -8,10 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.method.HandlerMethod;
-import tools.jackson.core.JsonParser;
-import tools.jackson.core.JsonToken;
-import tools.jackson.databind.DeserializationContext;
-import tools.jackson.databind.ValueDeserializer;
+import com.example.platform.prompt.TemplateText;
 import tools.jackson.databind.annotation.JsonDeserialize;
 import org.springframework.web.server.ResponseStatusException;
 import com.example.platform.prompt.app.PromptTemplateService;
@@ -205,14 +202,14 @@ public class PromptController {
     }
 
     private void validateTemplateRequest(CreateTemplateRequest request, CallerContext ctx) {
-        if (request.name() == null || request.name().isBlank()) {
+        if (!PromptTemplate.hasText(request.name())) {
             throw new IllegalArgumentException("模板名称不能为空");
         }
         if (request.tags() != null && request.tags().stream().anyMatch(java.util.Objects::isNull)) {
             throw new IllegalArgumentException("标签不能为 null");
         }
         if (ctx.isWeb()) {
-            if (request.category() == null || request.category().isBlank()) {
+            if (!PromptTemplate.hasText(request.category())) {
                 throw new IllegalArgumentException("Web 请求必须指定 category");
             }
         }
@@ -247,32 +244,23 @@ public class PromptController {
         }
     }
 
-    // Scope strict JSON text decoding to these inputs. Numeric values must not become names or tags.
-    public static final class TemplateText extends ValueDeserializer<String> {
-        @Override
-        public String deserialize(JsonParser parser, DeserializationContext context) {
-            if (parser.hasToken(JsonToken.VALUE_STRING)) return parser.getString();
-            return context.reportInputMismatch(this, "Expected template text");
-        }
-    }
-
     public record CreateTemplateRequest(
-            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, pattern = ".*\\S.*")
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, pattern = PromptTemplate.TEXT_PATTERN, maxLength = 255)
             @JsonDeserialize(using = TemplateText.class) String name,
-            String description,
-            @Schema(types = {"string", "null"}, description = "MCP 可省略分类")
+            @Schema(types = {"string", "null"}) String description,
+            @Schema(types = {"string", "null"}, maxLength = 128, description = "MCP 可省略分类")
             @JsonDeserialize(using = TemplateText.class) String category,
             @JsonDeserialize(contentUsing = TemplateText.class) List<String> tags,
-            String owner, String schemaVersion) {}
+            String owner, @Schema(types = {"string", "null"}, maxLength = 32) String schemaVersion) {}
 
     public record WebCreateTemplateRequest(
-            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, pattern = ".*\\S.*")
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, pattern = PromptTemplate.TEXT_PATTERN, maxLength = 255)
             @JsonDeserialize(using = TemplateText.class) String name,
-            String description,
-            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, pattern = ".*\\S.*")
+            @Schema(types = {"string", "null"}) String description,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, pattern = PromptTemplate.TEXT_PATTERN, maxLength = 128)
             @JsonDeserialize(using = TemplateText.class) String category,
             @JsonDeserialize(contentUsing = TemplateText.class) List<String> tags,
-            String owner, String schemaVersion) {}
+            String owner, @Schema(types = {"string", "null"}, maxLength = 32) String schemaVersion) {}
     public record RenderPromptRequest(Map<String, Object> variables) {
         public RenderPromptRequest {
             if (variables == null) {

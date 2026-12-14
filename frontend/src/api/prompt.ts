@@ -1,23 +1,26 @@
+import type { PromptTemplate } from '../types'
 import api from './index'
 import { versionlessApi } from './app/versionless-api'
 
 // Match the explicit Web/MCP name and Web category character set without altering the input.
 function hasTemplateText(value: unknown): value is string {
   return typeof value === 'string' && Array.from(value).some(ch => {
-    const cp = ch.codePointAt(0)!
-    return !(cp >= 0x1c && cp <= 0x1f) && ch.trim().length > 0
+    const cp = ch.charCodeAt(0)
+    return !((cp >= 9 && cp <= 13) || (cp >= 0x1c && cp <= 0x20) ||
+      (cp >= 0x2000 && cp <= 0x200a) ||
+      [0xa0, 0x1680, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff].includes(cp))
   })
 }
 
 export const PromptAPI = {
   async listTemplates(status?: string) {
     const params = status ? { status } : {}
-    const { data } = await versionlessApi.get('/prompts/templates', { params })
+    const { data } = await versionlessApi.get<PromptTemplate[]>('/prompts/templates', { params })
     return data
   },
 
   async getTemplate(templateId: string) {
-    const { data } = await versionlessApi.get(`/prompts/templates/${templateId}`)
+    const { data } = await versionlessApi.get<PromptTemplate>(`/prompts/templates/${templateId}`)
     return data
   },
 
@@ -32,7 +35,7 @@ export const PromptAPI = {
     if (!hasTemplateText(template.name) || !hasTemplateText(template.category)) {
       throw new TypeError('请输入模板名称和分类')
     }
-    const { data } = await versionlessApi.post('/prompts/templates', template)
+    const { data } = await versionlessApi.post<PromptTemplate>('/prompts/templates', template)
     return data
   },
 
@@ -42,7 +45,7 @@ export const PromptAPI = {
     category?: string
     tags?: string[]
   }) {
-    const { data } = await versionlessApi.put(`/prompts/templates/${templateId}`, updates)
+    const { data } = await versionlessApi.put<PromptTemplate>(`/prompts/templates/${templateId}`, updates)
     return data
   },
 

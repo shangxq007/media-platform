@@ -112,4 +112,26 @@ class PromptRoutesTest {
                 .andExpect(status().isCreated());
         verify(service).createTemplate("title", null, "local", null, "member", null);
     }
+
+    @Test
+    void requiredTextRejectsUnicodeSpacesAndSeparatorsWithoutTrimmingValidText() throws Exception {
+        var service = mock(PromptTemplateService.class);
+        var mvc = routes(service, mock(PromptSafetyPolicyService.class),
+                mock(com.example.platform.prompt.PromptVersionAccess.class));
+        for (String blank : List.of(" ", "　", "\u00a0", "\u2007", "\u202f", "\ufeff", "\u001c")) {
+            for (String path : List.of("/api/prompts/templates", "/api/mcp/prompts/templates")) {
+                var fields = new java.util.HashMap<>(java.util.Map.of("name", "value", "category", "value"));
+                for (String key : path.contains("/mcp/") ? List.of("name") : List.of("name", "category")) {
+                    fields.put(key, blank);
+                    String json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(fields);
+                    var failure = assertThrows(jakarta.servlet.ServletException.class, () -> mvc.perform(post(path)
+                            .requestAttr("jwt.subject", "member").requestAttr("jwt.tenantId", "tenant")
+                            .contentType(MediaType.APPLICATION_JSON).content(json)));
+                    assertInstanceOf(IllegalArgumentException.class, failure.getCause());
+                    fields.put(key, "value");
+                }
+            }
+        }
+        verifyNoInteractions(service);
+    }
 }
