@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { versionlessApi } from './app/versionless-api'
 import type { Project, UserBehaviorEvent, ErrorResponse, EffectPack } from '@/types'
 import { getErrorMessage } from '@/utils/i18n'
 import { isOidcEnabled } from '@/auth/oidcConfig'
@@ -118,7 +119,7 @@ export const AnalyticsAPI = {
 
 export const EffectPackAPI = {
   async list(): Promise<EffectPack[]> {
-    const { data } = await api.get('/effect-packs')
+    const { data } = await versionlessApi.get('/effect-packs')
     return data
   },
   async get(packId: string, version: string): Promise<EffectPack> {

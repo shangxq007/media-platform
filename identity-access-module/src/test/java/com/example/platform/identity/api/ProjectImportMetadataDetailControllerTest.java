@@ -69,6 +69,7 @@ class ProjectImportMetadataDetailControllerTest {
 
         // Then
         assertEquals(404, response.getStatusCode().value());
+        assertEquals("absent", response.getHeaders().getFirst("X-Import-Metadata"));
     }
 
     @Test

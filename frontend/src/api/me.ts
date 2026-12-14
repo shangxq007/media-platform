@@ -118,7 +118,7 @@ export interface FeedbackItem {
 
 export const MeEntitlementAPI = {
   async getMyCapabilities(): Promise<MyCapabilities> {
-    const { data } = await api.get('/entitlements/me/capabilities')
+    const { data } = await versionlessApi.get('/entitlements/me/capabilities')
     return data
   },
 
@@ -221,12 +221,12 @@ export const MeEntitlementAPI = {
   },
 
   async getMyReports(page = 0, size = 20): Promise<{ reports: unknown[]; total: number; page: number; size: number }> {
-    const { data } = await api.get('/me/reports', { params: { page, size } })
+    const { data } = await versionlessApi.get('/me/reports', { params: { page, size } })
     return data
   },
 
   async getMyNotifications(page = 0, size = 20, status?: string): Promise<{ notifications: NotificationItem[]; total: number; page: number; size: number; unreadCount: number }> {
-    const { data } = await api.get('/me/notifications', { params: { page, size, status } })
+    const { data } = await versionlessApi.get('/me/notifications', { params: { page, size, status } })
     return data
   },
 
@@ -235,7 +235,7 @@ export const MeEntitlementAPI = {
   },
 
   async getMyFeedback(page = 0, size = 20): Promise<{ feedback: FeedbackItem[]; total: number; page: number; size: number }> {
-    const { data } = await api.get('/me/feedback', { params: { page, size } })
+    const { data } = await versionlessApi.get('/me/feedback', { params: { page, size } })
     return data
   },
 
@@ -246,7 +246,7 @@ export const MeEntitlementAPI = {
 
   // Notification channel bindings
   async getNotificationChannels(): Promise<NotificationChannelBinding[]> {
-    const { data } = await api.get('/me/notification-channels')
+    const { data } = await versionlessApi.get('/me/notification-channels')
     return data
   },
   async bindNotificationChannel(channelType: string, destination: string, webhookSecret?: string): Promise<NotificationChannelBinding> {
@@ -280,7 +280,7 @@ export const MeEntitlementAPI = {
   },
   // Notification preferences
   async getNotificationPreferences(): Promise<NotificationPreference> {
-    const { data } = await api.get('/me/notification-preferences')
+    const { data } = await versionlessApi.get('/me/notification-preferences')
     return data
   },
   async updateNotificationPreferences(prefs: Partial<NotificationPreference>): Promise<NotificationPreference> {
@@ -289,7 +289,7 @@ export const MeEntitlementAPI = {
   },
   // Notification inbox
   async getNotificationInbox(page = 0, size = 20): Promise<{ items: NotificationInboxItem[]; total: number; page: number; size: number; unreadCount: number }> {
-    const { data } = await api.get('/me/notifications/inbox', { params: { page, size } })
+    const { data } = await versionlessApi.get('/me/notifications/inbox', { params: { page, size } })
     return data
   },
   async markInboxNotificationRead(id: string): Promise<void> {
@@ -300,7 +300,7 @@ export const MeEntitlementAPI = {
   },
   // Notification event catalog
   async getNotificationEventCatalog(): Promise<NotificationEventCatalogItem[]> {
-    const { data } = await api.get('/notifications/events')
+    const { data } = await versionlessApi.get('/notifications/events')
     return data
   }
 }

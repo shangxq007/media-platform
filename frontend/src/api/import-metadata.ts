@@ -1,4 +1,12 @@
-import api from './index'
+import { versionlessApi } from './app/versionless-api'
+import { isAxiosError } from 'axios'
+
+// Only the authorized lookup can attest that the optional record is absent.
+// Routing failures (including an empty 404 from a gateway) must reach the caller.
+function absent(error: unknown) {
+  return isAxiosError(error) && error.response?.status === 404 &&
+    error.response.headers?.['x-import-metadata'] === 'absent'
+}
 
 export interface ProjectImportedMetadataSummaryDto {
   importId: string
@@ -41,15 +49,12 @@ export const ImportMetadataAPI = {
     projectId: string
   ): Promise<ProjectImportedMetadataSummaryDto | null> {
     try {
-      const { data } = await api.get(
+      const { data } = await versionlessApi.get(
         `/identity/tenants/${tenantId}/projects/${projectId}/import-metadata`
       )
       return data
     } catch (e: unknown) {
-      if (e instanceof Error && 'response' in e) {
-        const resp = (e as { response?: { status: number } }).response
-        if (resp?.status === 404) return null
-      }
+      if (absent(e)) return null
       throw e
     }
   },
@@ -59,15 +64,12 @@ export const ImportMetadataAPI = {
     projectId: string
   ): Promise<ProjectImportedMetadataDetailDto | null> {
     try {
-      const { data } = await api.get(
+      const { data } = await versionlessApi.get(
         `/identity/tenants/${tenantId}/projects/${projectId}/import-metadata/detail`
       )
       return data
     } catch (e: unknown) {
-      if (e instanceof Error && 'response' in e) {
-        const resp = (e as { response?: { status: number } }).response
-        if (resp?.status === 404) return null
-      }
+      if (absent(e)) return null
       throw e
     }
   },
@@ -77,15 +79,12 @@ export const ImportMetadataAPI = {
     importId: string
   ): Promise<ProjectImportedMetadataSummaryDto | null> {
     try {
-      const { data } = await api.get(
+      const { data } = await versionlessApi.get(
         `/identity/tenants/${tenantId}/project-imports/${importId}/metadata`
       )
       return data
     } catch (e: unknown) {
-      if (e instanceof Error && 'response' in e) {
-        const resp = (e as { response?: { status: number } }).response
-        if (resp?.status === 404) return null
-      }
+      if (absent(e)) return null
       throw e
     }
   },
@@ -95,15 +94,12 @@ export const ImportMetadataAPI = {
     importId: string
   ): Promise<ProjectImportedMetadataDetailDto | null> {
     try {
-      const { data } = await api.get(
+      const { data } = await versionlessApi.get(
         `/identity/tenants/${tenantId}/project-imports/${importId}/metadata/detail`
       )
       return data
     } catch (e: unknown) {
-      if (e instanceof Error && 'response' in e) {
-        const resp = (e as { response?: { status: number } }).response
-        if (resp?.status === 404) return null
-      }
+      if (absent(e)) return null
       throw e
     }
   }

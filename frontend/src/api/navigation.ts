@@ -1,4 +1,5 @@
 import api from './index'
+import { versionlessApi } from './app/versionless-api'
 import type {
   NavigationProfile,
   RouteVisibilityDecision,
@@ -11,23 +12,13 @@ import type {
 
 export const NavigationClient = {
   async getNavigation(): Promise<NavigationProfile> {
-    try {
-      const { data } = await api.get('/me/navigation')
-      return data
-    } catch (err) {
-      console.warn('[NavigationClient] Failed to fetch navigation, using fallback:', err)
-      return { routes: [], menuGroups: {} }
-    }
+    const { data } = await versionlessApi.get('/me/navigation')
+    return data
   },
 
   async getRoutes(): Promise<RouteVisibilityDecision[]> {
-    try {
-      const { data } = await api.get('/me/routes')
-      return data
-    } catch (err) {
-      console.warn('[NavigationClient] Failed to fetch routes, using fallback:', err)
-      return []
-    }
+    const { data } = await versionlessApi.get('/me/routes')
+    return data
   },
 
   async previewNavigation(request: NavigationPreviewRequest): Promise<NavigationProfile> {

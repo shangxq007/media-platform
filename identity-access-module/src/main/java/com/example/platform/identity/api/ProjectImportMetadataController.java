@@ -55,7 +55,7 @@ public class ProjectImportMetadataController {
                 readService.findLatestByProject(tenantId, projectId);
 
         if (summary.isEmpty()) {
-            return ResponseEntity.notFound().build();
+            return ResponseEntity.notFound().header("X-Import-Metadata", "absent").build();
         }
 
         return ResponseEntity.ok(summary.get());
@@ -79,7 +79,7 @@ public class ProjectImportMetadataController {
                 readService.findByImportId(tenantId, importId);
 
         if (summary.isEmpty()) {
-            return ResponseEntity.notFound().build();
+            return ResponseEntity.notFound().header("X-Import-Metadata", "absent").build();
         }
 
         return ResponseEntity.ok(summary.get());
@@ -103,7 +103,7 @@ public class ProjectImportMetadataController {
                 readService.findLatestDetailByProject(tenantId, projectId);
 
         if (detail.isEmpty()) {
-            return ResponseEntity.notFound().build();
+            return ResponseEntity.notFound().header("X-Import-Metadata", "absent").build();
         }
 
         return ResponseEntity.ok(detail.get());
@@ -127,7 +127,7 @@ public class ProjectImportMetadataController {
                 readService.findDetailByImportId(tenantId, importId);
 
         if (detail.isEmpty()) {
-            return ResponseEntity.notFound().build();
+            return ResponseEntity.notFound().header("X-Import-Metadata", "absent").build();
         }
 
         return ResponseEntity.ok(detail.get());
