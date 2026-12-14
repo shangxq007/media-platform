@@ -8,7 +8,9 @@ The platform uses a dual-layer access control model:
 - **RBAC** (Role-Based Access Control) via `identity-access-module`
 - **ABAC** (Attribute-Based Access Control) via `policy-governance-module`
 
-Both are consulted by the `AccessDecisionService` in the `entitlement-module` before granting access to any feature.
+Operation authorization is enforced on the server for each action. In the sharing flow, identity resolves the authenticated member and project permissions. Collaboration checks the exact object instance, current owner or scoped delegation, recipient and validity. Issuance and the three administrative actions have separate checks. A policy example, entitlement match, quota or visible navigation item supplies no share authority.
+
+An effective READ grant can appear in discovery and match an object entitlement. Project details and export status each retain their own access checks. See [sharing lifecycle](billing-access/11-multi-user-collaboration.md).
 
 ## RBAC Model
 
@@ -264,12 +266,12 @@ public record AccessDecision(
 )
 ```
 
-### AccessDecisionService Flow
+### AccessDecisionService Flow (entitlement and quota only)
 
 ```
 AccessCheckRequest
   -> EntitlementDecisionService.evaluate()
-     [checks: override -> member grant -> pool -> grant -> tier -> deny]
+     [commercial checks and applicable object-level collaboration match]
   -> if DENY: return AccessDecision (denied)
   -> if ALLOW && requestedQuota > 0:
      QuotaDecisionService.evaluate()

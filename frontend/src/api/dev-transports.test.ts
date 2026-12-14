@@ -69,6 +69,20 @@ it('propagates a refused share from both callers without retry or administrative
   expect(paths).toEqual(['/api/me/shared-resources/grants', '/api/me/shared-resources/grants'])
 })
 
+it('leaves unknown sharing outcomes with the caller without retrying', async () => {
+  vi.spyOn(axios, 'post').mockResolvedValue({ data: { accessToken: 'dev-test-token' } })
+  let attempts = 0
+  versionlessApi.defaults.adapter = async () => {
+    attempts++
+    throw new axios.AxiosError('No reply', 'ECONNABORTED')
+  }
+  const body = { resourceId: 'p', sharedWithUserId: 'r', permission: 'READ' as const }
+  for (const client of [MeEntitlementAPI, SharedResourcesAdminAPI]) {
+    await expect(client.grantSharedResource(body)).rejects.toMatchObject({ code: 'ECONNABORTED' })
+  }
+  expect(attempts).toBe(2)
+})
+
 it('uses the installed sharing routes, preserving ordinary omissions and explicit history', async () => {
   vi.spyOn(axios, 'post').mockResolvedValue({ data: { accessToken: 'dev-test-token' } })
   const calls: string[] = []

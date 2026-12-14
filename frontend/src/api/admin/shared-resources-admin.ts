@@ -33,7 +33,8 @@ export const SharedResourcesAdminAPI = {
     resourceId: string
     resourceName?: string
     sharedWithUserId: string
-    permission?: string
+    /** Omission requests READ. Reconcile an unknown response before retrying. */
+    permission?: 'READ'
     sharedByUserId?: string
   }): Promise<{ grantId: string; resourceId: string; sharedWithUserId: string; permission: string; status: string }> {
     const { data } = await versionlessApi.post('/me/shared-resources/grants', body)
