@@ -278,4 +278,46 @@ class PromptVersionL2IT extends PostgresTestContainerSupport {
             assertThrows(PlatformException.class, () -> b.importPromptFile(file, "example.md", "author"));
         }
     }
+
+    @Test
+    void twoWritersCanAppendOnIndependentTemplatesWithoutReusingAVersionId() {
+        var db = catalogDb();
+        try (var left = writerContext(db); var right = writerContext(new JdbcTemplate(db.getDataSource()))) {
+            var a = reload(left);
+            var first = a.createTemplate("Independent A", null, "test", List.of(), "a", null);
+            var second = a.createTemplate("Independent B", null, "test", List.of(), "a", null);
+            var b = reload(right);
+            var one = a.createVersion(first.templateId(), "one", null, "", "a");
+            var two = b.createVersion(second.templateId(), "two", null, "", "b");
+            assertNotEquals(one.versionId(), two.versionId());
+            assertEquals("1.0.0", two.promptVersion());
+            assertEquals("two", reload(left).getCurrentVersion(second.templateId()).templateBody());
+        }
+    }
+
+    @Test
+    void readingCommittedHistoryDoesNotAcknowledgeANewHeadForAWarmWriter() {
+        var db = catalogDb();
+        try (var left = writerContext(db); var right = writerContext(new JdbcTemplate(db.getDataSource()))) {
+            var a = reload(left);
+            String id = a.createTemplate("Warm history", null, "test", List.of(), "a", null).templateId();
+            a.createVersion(id, "old", null, "", "a");
+            var b = reload(right);
+            var latest = a.createVersion(id, "revised", null, "", "a");
+            var access = new com.example.platform.prompt.PromptVersionAccess() {
+                public com.example.platform.shared.authorization.CanonicalActor requireReader() {
+                    return com.example.platform.shared.authorization.CanonicalActor.user("b", "t", java.util.Set.of(), "oidc");
+                }
+                public com.example.platform.shared.authorization.CanonicalActor requireEditor(String ignored) {
+                    throw new AssertionError("read only");
+                }
+            };
+            var reads = new com.example.platform.prompt.api.PromptController(b, null, access);
+            assertEquals(2, reads.listVersions(id).size());
+            assertEquals("revised", reads.getVersion(id, latest.promptVersion()).templateBody());
+            assertThrows(PlatformException.class, () -> b.archiveTemplate(id));
+            assertThrows(PlatformException.class, () -> b.createVersion(id, "stale", null, "", "b"));
+            assertEquals(2, reads.listVersions(id).size());
+        }
+    }
 }

@@ -75,14 +75,14 @@ public class PromptController {
     @GetMapping("/templates/{templateId}/versions")
     public List<PromptTemplateVersion> listVersions(@PathVariable String templateId) {
         versions.requireReader();
-        return templateService.listVersions(templateId);
+        return templateService.committedVersions(templateId);
     }
 
     @GetMapping("/templates/{templateId}/versions/{promptVersion}")
     public PromptTemplateVersion getVersion(@PathVariable String templateId,
             @PathVariable String promptVersion) {
         versions.requireReader();
-        return templateService.listVersions(templateId).stream()
+        return templateService.committedVersions(templateId).stream()
                 .filter(v -> v.promptVersion().equals(promptVersion))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Version not found: " + promptVersion));

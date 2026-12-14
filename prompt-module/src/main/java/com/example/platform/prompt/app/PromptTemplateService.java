@@ -39,7 +39,6 @@ public class PromptTemplateService {
     private final Map<String, PromptTemplateVersion> versionsById = new ConcurrentHashMap<>();
     private final Map<String, List<PromptTemplateVersion>> versionsByTemplateId = new ConcurrentHashMap<>();
     private final Map<String, PromptExecutionRun> executionsById = new ConcurrentHashMap<>();
-    private final AtomicLong versionSeq = new AtomicLong(0);
     private final AtomicLong executionSeq = new AtomicLong(0);
     private final Optional<PromptJdbcRepository> jdbcRepository;
     private final AuditPort auditPort;
@@ -70,7 +69,6 @@ public class PromptTemplateService {
                 throw new IllegalStateException("Mismatched prompt version history");
             }
             versionsById.put(version.versionId(), version);
-            bumpSeq(version.versionId(), "pv-", versionSeq);
         }
         versionsByTemplateId.put(template.templateId(), List.copyOf(history));
     }
@@ -82,7 +80,6 @@ public class PromptTemplateService {
             versions.add(version);
             versionsByTemplateId.put(version.templateId(), List.copyOf(versions));
         }
-        bumpSeq(version.versionId(), "pv-", versionSeq);
     }
 
     public void hydrateExecution(PromptExecutionRun run) {
@@ -197,7 +194,7 @@ public class PromptTemplateService {
             throw new PlatformException(CommonErrorCode.CONFLICT, "Prompt version changed");
         }
         String label = nextLabel(pin);
-        var version = new PromptTemplateVersion("pv-" + versionSeq.incrementAndGet(), id, label, body,
+        var version = new PromptTemplateVersion("pv-" + UUID.randomUUID(), id, label, body,
                 schema, change, author, OffsetDateTime.now(), computeChecksum(body), previous, false);
         var updated = pin.template().withCurrentVersion(label);
         Runnable record = () -> {
@@ -268,6 +265,11 @@ public class PromptTemplateService {
         var version = matches.getFirst();
         checkVersion(id, label, version, true);
         return new Content(template, version);
+    }
+
+    /** A committed read must not move this writer's cached precondition. */
+    public synchronized List<PromptTemplateVersion> committedVersions(String id) {
+        return List.copyOf(history(id));
     }
 
     private List<PromptTemplateVersion> history(String id) {
