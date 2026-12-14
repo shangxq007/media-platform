@@ -342,3 +342,6 @@ frontend/src/product/workflows/Process.tsx	REUSE	RUN_REVIEW_AND_SHARED_PROPOSAL_
 frontend/src/product/workflows/Recovery.test.tsx	REUSE	RECEIPT_AND_PREVIEW_ORDERING_EVIDENCE
 frontend/src/product/workflows/composer.css	REUSE	WORKFLOW_EDITOR_LAYOUT
 frontend/src/product/workflows/graph.ts	REUSE	LEGACY_CREATIVE_PROFILE_AND_GRAPH_TYPES
+frontend/src/api/shareOperations.test.ts	REUSE	OIDC_RECEIPT_SESSION_AND_REPLAY_REGRESSION_TEST
+frontend/src/api/shareOperations.ts	REUSE	AUTHENTICATED_CALLER_SCOPED_SHARING_OPERATIONS
+frontend/src/surfaces/ShareOperations.tsx	REUSE	WORKSPACE_SINGLE_SHARING_OUTCOME_AND_RECOVERY
