@@ -1,4 +1,4 @@
-import type { PromptTemplate } from '../types'
+import type { PromptTemplate, PromptTemplateVersion } from '../types'
 import api from './index'
 import { versionlessApi } from './app/versionless-api'
 
@@ -12,6 +12,19 @@ function hasTemplateText(value: unknown): value is string {
   })
 }
 
+function condition(revision: string) {
+  if (typeof revision !== 'string' || !/^[0-9a-f]{64}$/.test(revision)) {
+    throw new TypeError('缺少有效的模板修订，请读取模板并核对草稿后再提交')
+  }
+  return { headers: { 'X-Template-Revision': revision } }
+}
+
+export interface TemplateView {
+  template: PromptTemplate
+  revision: string
+  body: string | null
+}
+
 export const PromptAPI = {
   async listTemplates(status?: string) {
     const params = status ? { status } : {}
@@ -22,6 +35,21 @@ export const PromptAPI = {
   async getTemplate(templateId: string) {
     const { data } = await versionlessApi.get<PromptTemplate>(`/prompts/templates/${templateId}`)
     return data
+  },
+
+  async readForEdit(templateId: string): Promise<TemplateView> {
+    const { data: template, headers } = await versionlessApi.get<PromptTemplate>(`/prompts/templates/${templateId}`)
+    const revision = headers['x-template-revision']
+    condition(revision)
+    if (template.templateId !== templateId) throw new Error('读取的模板不匹配')
+    const head = template.currentPromptVersion
+    if (head === null) return { template, revision, body: null }
+    // History is immutable. Never attach a later default body to this revision.
+    const { data: version } = await versionlessApi.get<PromptTemplateVersion>(
+      `/prompts/templates/${templateId}/versions/${encodeURIComponent(head)}`,
+    )
+    if (version.templateId !== templateId || version.promptVersion !== head) throw new Error('正文版本不匹配')
+    return { template, revision, body: version.templateBody }
   },
 
   async createTemplate(template: {
@@ -44,8 +72,8 @@ export const PromptAPI = {
     description?: string
     category?: string
     tags?: string[]
-  }) {
-    const { data } = await versionlessApi.put<PromptTemplate>(`/prompts/templates/${templateId}`, updates)
+  }, revision: string) {
+    const { data } = await versionlessApi.put<PromptTemplate>(`/prompts/templates/${templateId}`, updates, condition(revision))
     return data
   },
 
@@ -59,18 +87,18 @@ export const PromptAPI = {
     variableSchemaJson?: string
     changelog?: string
     createdBy?: string
-  }) {
-    const { data } = await versionlessApi.post(`/prompts/templates/${templateId}/versions`, version)
+  }, revision: string) {
+    const { data } = await versionlessApi.post(`/prompts/templates/${templateId}/versions`, version, condition(revision))
     return data
   },
 
-  async rollback(templateId: string, targetVersion: string) {
-    const { data } = await versionlessApi.post(`/prompts/templates/${templateId}/rollback`, { targetVersion })
+  async rollback(templateId: string, targetVersion: string, revision: string) {
+    const { data } = await versionlessApi.post(`/prompts/templates/${templateId}/rollback`, { targetVersion }, condition(revision))
     return data
   },
 
-  async deprecateTemplate(templateId: string) {
-    const { data } = await versionlessApi.post(`/prompts/templates/${templateId}/deprecate`)
+  async deprecateTemplate(templateId: string, revision: string) {
+    const { data } = await versionlessApi.post(`/prompts/templates/${templateId}/deprecate`, undefined, condition(revision))
     return data
   },
 
@@ -151,8 +179,8 @@ export const PromptAPI = {
     return data
   },
 
-  async archiveTemplate(templateId: string) {
-    const { data } = await versionlessApi.post(`/prompts/templates/${templateId}/archive`)
+  async archiveTemplate(templateId: string, revision: string) {
+    const { data } = await versionlessApi.post(`/prompts/templates/${templateId}/archive`, undefined, condition(revision))
     return data
   },
 

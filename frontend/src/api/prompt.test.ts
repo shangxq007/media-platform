@@ -48,3 +48,37 @@ it('sends scan and import to the same unversioned prompt API as templates', asyn
     ['/prompts/files/import', { content, fileName, owner: 'editor' }],
   ])
 })
+
+it('uses the viewed revision exactly once and never refreshes an old edit implicitly', async () => {
+  const get = vi.spyOn(versionlessApi, 'get')
+  const error = { response: { status: 409 } }
+  const post = vi.spyOn(versionlessApi, 'post').mockRejectedValue(error)
+  const put = vi.spyOn(versionlessApi, 'put').mockRejectedValue(error)
+  const revision = 'f'.repeat(64)
+  const options = { headers: { 'X-Template-Revision': revision } }
+  await expect(PromptAPI.archiveTemplate('id', '')).rejects.toThrow(TypeError)
+  expect(post).not.toHaveBeenCalled()
+  await expect(PromptAPI.archiveTemplate('id', revision)).rejects.toBe(error)
+  await expect(PromptAPI.deprecateTemplate('id', revision)).rejects.toBe(error)
+  await expect(PromptAPI.rollback('id', '1.0.0', revision)).rejects.toBe(error)
+  await expect(PromptAPI.createVersion('id', { templateBody: 'draft' }, revision)).rejects.toBe(error)
+  await expect(PromptAPI.updateTemplate('id', { tags: [] }, revision)).rejects.toBe(error)
+  expect(post.mock.calls).toEqual([
+    ['/prompts/templates/id/archive', undefined, options],
+    ['/prompts/templates/id/deprecate', undefined, options],
+    ['/prompts/templates/id/rollback', { targetVersion: '1.0.0' }, options],
+    ['/prompts/templates/id/versions', { templateBody: 'draft' }, options],
+  ])
+  expect(put.mock.calls).toEqual([['/prompts/templates/id', { tags: [] }, options]])
+  expect(get).not.toHaveBeenCalled()
+})
+
+it('reads an immutable body pin and rejects a mismatched object', async () => {
+  const template = { templateId: 'id', currentPromptVersion: '1.0.3' }
+  const revision = 'a'.repeat(64)
+  const get = vi.spyOn(versionlessApi, 'get')
+    .mockResolvedValueOnce({ data: template, headers: { 'x-template-revision': revision } })
+    .mockResolvedValueOnce({ data: { templateId: 'other', promptVersion: '1.0.3', templateBody: 'x' } })
+  await expect(PromptAPI.readForEdit('id')).rejects.toThrow('正文版本不匹配')
+  expect(get.mock.calls.map(call => call[0])).toEqual(['/prompts/templates/id', '/prompts/templates/id/versions/1.0.3'])
+})
