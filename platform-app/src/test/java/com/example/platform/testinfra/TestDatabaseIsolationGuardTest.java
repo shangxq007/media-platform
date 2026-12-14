@@ -71,7 +71,7 @@ class TestDatabaseIsolationGuardTest extends PostgresTestContainerSupport {
             }
         }
 
-        assertEquals(java.util.List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"), versions,
+        assertEquals(java.util.List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"), versions,
                 "Unexpected applied migration inventory in the shared runtime, got: " + versions);
         assertEquals("1", versions.get(0), "first applied migration must be version 1");
         assertEquals("V1__baseline.sql", scripts.get(0),

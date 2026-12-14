@@ -69,7 +69,7 @@ public class TenantProjectService implements ProjectReadQuery {
         Project project = new Project(id, tenantId, request.name(),
                 request.description() != null ? request.description() : "",
                 Project.ProjectStatus.ACTIVE, Instant.now(), request.workspaceId());
-        projectRepository.save(project);
+        projectRepository.saveOwned(project, actor.actorId());
         return ProjectResponse.from(project);
     }
 
@@ -91,10 +91,31 @@ public class TenantProjectService implements ProjectReadQuery {
     public ProjectResponse getProject(String tenantId, String projectId) {
         CanonicalActor actor = requireReadActor(tenantId);
         if (projectId == null || projectId.isBlank()) throw new PlatformException(CommonErrorCode.RESOURCE_NOT_FOUND, "Resource not found");
-        authorization.requireAuthorized(readRequest(actor, tenantId, projectId));
+        var decision = authorization.decide(readRequest(actor, tenantId, projectId));
+        if ("RBAC_ERROR".equals(decision.reasonCode())) {
+            throw new PlatformException(CommonErrorCode.INTERNAL_ERROR, "Project authority unavailable");
+        }
+        if (!decision.allowed()) throw new AuthorizationDeniedException(decision);
         Project project = projectRepository.findByIdAndTenant(projectId, tenantId)
                 .orElseThrow(() -> new PlatformException(CommonErrorCode.RESOURCE_NOT_FOUND, "Resource not found"));
         return ProjectResponse.from(project);
+    }
+
+    // No HTTP surface. A transfer is an explicit act by a qualified current owner,
+    // never a claim on an unassigned historical project.
+    @org.springframework.transaction.annotation.Transactional
+    public void transferOwnership(String projectId, String successor) {
+        var tenant = TenantContext.get();
+        var actor = requireReadActor(tenant);
+        var project = getProject(tenant, projectId);
+        authorization.requireAuthorized(new AuthorizationRequest(actor,
+                new AuthorizationAction("SHARE_TRANSFER", AuthorizationResourceType.PROJECT, "Transfer project ownership"),
+                new AuthorizableResourceRef(AuthorizationResourceType.PROJECT, projectId, tenant, projectId, null),
+                new AuthorizationContext("transfer-project", project.workspaceId(), Map.of())));
+        if (!userRepository.isUsableMembership(successor, tenant)
+                || !projectRepository.transfer(tenant, projectId, actor.actorId(), successor)) {
+            throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Transfer unavailable");
+        }
     }
 
     private CanonicalActor requireReadActor(String tenantId) {

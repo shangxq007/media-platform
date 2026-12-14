@@ -27,79 +27,46 @@ public class SharedResourceJdbcRepository {
         this.clock = clock;
     }
 
-    // Count raw tenant-local objects before checking their parents. Even two sources in
-    // the same project, or one invalid parent next to a valid one, are ambiguous.
-    private static final String EXPORT_SOURCES = """
-            SELECT tenant_id, id, project_id, workspace_id, created_at,
-                   'CLIENT_SESSION' AS kind FROM render.client_export_session
-            UNION ALL
-            SELECT tenant_id, id, project_id, NULL, created_at, 'RENDER_JOB' AS kind FROM render.render_job
-            """;
+    private static final String RECIPIENT_GRANTS = SharingFacts.RECIPIENT;
 
-    // A later creation cannot be the object of an earlier grant. The legacy record
-    // has no source discriminator: creation time can disprove, never repair, identity.
-    private static final String EXPORT_PREDICATE = """
-            EXISTS (
-                SELECT 1 FROM (
-                    SELECT s.*, count(*) OVER () AS source_count
-                    FROM (%s) s WHERE s.tenant_id = g.tenant_id AND s.id = g.resource_id
-                ) target
-                JOIN identity.project p ON p.tenant_id = target.tenant_id AND p.id = target.project_id
-                JOIN identity.workspace w ON w.tenant_id = p.tenant_id AND w.id = p.workspace_id
-                WHERE target.source_count = 1 AND target.created_at <= g.created_at
-                  AND (target.workspace_id IS NULL OR target.workspace_id = p.workspace_id)
-                  AND p.status = 'ACTIVE' AND w.status = 'ACTIVE' %s)
-            """;
-    private static final String BOUND_EXPORT = EXPORT_PREDICATE.formatted(EXPORT_SOURCES, "");
-    // Reject visible source changes between scope resolution and this statement.
-    // This observation cannot establish identity across a restore of historical data.
-    private static final String CHECKED_EXPORT = EXPORT_PREDICATE.formatted(EXPORT_SOURCES,
-            "AND target.kind = ? AND target.project_id = ? AND p.workspace_id = ? AND target.created_at = ?");
-
-    private static final String GRANT_COLUMNS = """
-            (grant_id, tenant_id, resource_type, resource_id, resource_name, resource_description,
-             resource_status, shared_by_user_id, shared_with_user_id, permission, status, created_at, expires_at)
-            """;
+    SharingAuthority.Target resolve(String tenant, SharingAuthority.Kind kind, String id) {
+        return jdbc.query(SharingFacts.TARGETS + """
+                SELECT t.* FROM targets t WHERE t.tenant_id=? AND t.kind=? AND t.resource_id=?
+                """, (r, n) -> new SharingAuthority.Target(kind, id, r.getString("id"), r.getString("workspace_id"),
+                        r.getObject("source_instance", java.util.UUID.class),
+                        r.getObject("share_instance", java.util.UUID.class),
+                        r.getObject("share_epoch", java.util.UUID.class)), tenant, kind.name(), id)
+                .stream().findFirst().orElseThrow(SharedResourceService::denied);
+    }
 
     void save(SharedResourceGrant grant, SharingAuthority.Target target) {
-        int inserted = jdbc.update("""
-                INSERT INTO entitlement.shared_resource_grant %s
-                SELECT g.* FROM (VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS timestamp), CAST(? AS timestamp))) g %s
-                WHERE g.resource_type <> 'export' OR %s
-                """.formatted(GRANT_COLUMNS, GRANT_COLUMNS, CHECKED_EXPORT),
-                grant.grantId(),
-                grant.tenantId(),
-                grant.resourceType(),
-                grant.resourceId(),
-                grant.resourceName(),
-                grant.resourceDescription(),
-                grant.resourceStatus(),
-                grant.sharedByUserId(),
-                grant.sharedWithUserId(),
-                grant.permission(),
-                grant.status(),
-                Timestamp.from(grant.createdAt()),
-                grant.expiresAt() != null ? Timestamp.from(grant.expiresAt()) : null,
-                target.kind().name(), target.projectId(), target.workspaceId(), Timestamp.from(target.createdAt()));
-        if (inserted != 1) {
-            throw new IllegalStateException("Sharing record was not persisted");
+        jdbc.update("""
+                INSERT INTO entitlement.shared_resource_grant
+                (grant_id,tenant_id,resource_type,resource_id,resource_name,resource_status,
+                 shared_by_user_id,shared_with_user_id,permission,status,created_at)
+                VALUES (?,?,?,?,?,'ACTIVE',?,?,'READ','ACTIVE',?)
+                """, grant.grantId(), grant.tenantId(), grant.resourceType(), grant.resourceId(),
+                grant.resourceName(), grant.sharedByUserId(), grant.sharedWithUserId(), Timestamp.from(grant.createdAt()));
+        confirm(grant, target);
+    }
+
+    void confirm(SharedResourceGrant grant, SharingAuthority.Target target) {
+        // The final statement re-evaluates the whole proof against a single
+        // statement snapshot. Losing the predicate rolls back the insert.
+        if (jdbc.update(SharingFacts.CONFIRM, grant.grantId(), grant.tenantId(), target.projectId(),
+                target.workspaceId(), target.kind().name(), target.id(), target.instance(),
+                target.projectInstance(), target.epoch(), grant.sharedByUserId(), grant.sharedWithUserId()) != 1) {
+            throw SharedResourceService.denied();
         }
     }
 
-    // Discovery and collaboration matching use the same tenant-local object.
-    // Checking the parent is independent of recipient project access.
-    private static final String RECIPIENT_GRANTS = """
-            SELECT g.* FROM entitlement.shared_resource_grant g
-            WHERE g.tenant_id = ? AND g.shared_with_user_id = ? AND g.status = 'ACTIVE'
-              AND trim(g.resource_id) <> '' AND upper(g.permission) IN ('READ', 'WRITE', 'ADMIN')
-              AND (g.resource_status IS NULL OR g.resource_status = 'ACTIVE')
-              AND ((g.resource_type = 'project' AND EXISTS (
-                      SELECT 1 FROM identity.project p JOIN identity.workspace w
-                        ON w.id = p.workspace_id AND w.tenant_id = p.tenant_id
-                      WHERE p.tenant_id = g.tenant_id AND p.id = g.resource_id
-                        AND p.status = 'ACTIVE' AND w.status = 'ACTIVE'))
-                OR (g.resource_type = 'export' AND %s))
-            """.formatted(BOUND_EXPORT);
+    boolean sameInstance(String grantId, SharingAuthority.Target target) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(SharingFacts.TARGETS + """
+                SELECT EXISTS (SELECT 1 FROM entitlement.shared_resource_grant g
+                """ + SharingFacts.BOUND + " JOIN targets t ON " + SharingFacts.SAME
+                + " WHERE g.grant_id=? AND t.source_instance=? AND t.share_instance=?)",
+                Boolean.class, grantId, target.instance(), target.projectInstance()));
+    }
 
     private List<SharedResourceGrant> effectiveGrants(String query, Object... parameters) {
         var rows = jdbc.query(query, this::map, parameters);
@@ -111,37 +78,42 @@ public class SharedResourceJdbcRepository {
         return effectiveGrants(RECIPIENT_GRANTS + " ORDER BY g.created_at DESC, g.grant_id", tenantId, userId);
     }
 
-    public List<SharedResourceGrant> findActiveByTenant(String tenantId) {
-        return jdbc.query("""
-                SELECT * FROM entitlement.shared_resource_grant
-                WHERE tenant_id = ? AND status = 'ACTIVE'
-                ORDER BY created_at DESC
-                """,
-                this::map,
-                tenantId);
+    enum Management {
+        CURRENT, HISTORY, REVOKE;
+
+        String key() { return "SHARE_" + name(); }
+        String custody() { return "SHARE_CUSTODY_" + name(); }
     }
 
-    public List<SharedResourceGrant> findByTenant(String tenantId, boolean includeRevoked) {
-        if (includeRevoked) {
-            return jdbc.query(
-                    "SELECT * FROM entitlement.shared_resource_grant WHERE tenant_id = ? ORDER BY created_at DESC",
-                    this::map,
-                    tenantId);
+    private void requireScope(String tenant, String actor, Management action) {
+        if (!Boolean.TRUE.equals(jdbc.queryForObject(SharingFacts.TARGETS + """
+                SELECT EXISTS (
+                    SELECT 1 FROM roles r JOIN members m ON m.tenant_id=r.tenant_id AND m.id=r.user_id
+                    WHERE m.role='ADMIN' AND m.tenant_id=? AND m.id=?
+                      AND (r.permission_key=? OR
+                       (r.permission_key=? AND r.project_id IS NULL AND r.workspace_id IS NULL)))
+                """, Boolean.class, tenant, actor, action.key(), action.custody()))) {
+            throw SharedResourceService.denied();
         }
-        return findActiveByTenant(tenantId);
     }
 
-    record ExportParent(String projectId, String workspaceId, SharingAuthority.Kind kind, Instant createdAt) {}
+    List<SharedResourceGrant> findManaged(String tenant, String actor, boolean history) {
+        var action = history ? Management.HISTORY : Management.CURRENT;
+        requireScope(tenant, actor, action);
+        return jdbc.query(SharingFacts.MANAGEMENT + """
+                SELECT g.* FROM entitlement.shared_resource_grant g JOIN managed m ON m.grant_id=g.grant_id
+                WHERE g.tenant_id=? AND (? OR g.status='ACTIVE') ORDER BY g.created_at DESC, g.grant_id
+                """, this::map, actor, tenant, action.key(), action.custody(), action.custody(),
+                action.key(), tenant, history);
+    }
 
-    // Match the two existing discovery sources. UNION ALL retains ambiguity when
-    // two independent objects carry the same id, even under a single project.
+    record ExportParent(String projectId, String workspaceId, SharingAuthority.Kind kind, java.util.UUID instance) {}
+
     List<ExportParent> exportParents(String tenantId, String resourceId) {
-        return jdbc.query("""
-                SELECT project_id, workspace_id, kind, created_at FROM (%s) s WHERE tenant_id = ? AND id = ?
-                """.formatted(EXPORT_SOURCES),
+        return jdbc.query("SELECT * FROM (" + SharingFacts.EXPORTS + ") s WHERE tenant_id=? AND id=?",
                 (row, n) -> new ExportParent(row.getString("project_id"), row.getString("workspace_id"),
-                        SharingAuthority.Kind.valueOf(row.getString("kind")), row.getTimestamp("created_at").toInstant()),
-                tenantId, resourceId);
+                        SharingAuthority.Kind.valueOf(row.getString("kind")),
+                        row.getObject("share_instance", java.util.UUID.class)), tenantId, resourceId);
     }
 
     List<SharedResourceGrant> lockOwn(String tenantId, String grantorId, String grantId) {
@@ -153,19 +125,26 @@ public class SharedResourceJdbcRepository {
     }
 
     boolean revokeOwn(String tenantId, String grantorId, String grantId, SharingAuthority.Target target) {
-        return jdbc.update("""
-                UPDATE entitlement.shared_resource_grant g SET status = 'REVOKED'
-                WHERE g.tenant_id = ? AND g.shared_by_user_id = ? AND g.grant_id = ? AND g.status = 'ACTIVE'
-                  AND (g.resource_type <> 'export' OR %s)
-                """.formatted(CHECKED_EXPORT), tenantId, grantorId, grantId,
-                target.kind().name(), target.projectId(), target.workspaceId(), Timestamp.from(target.createdAt())) == 1;
+        return jdbc.update(SharingFacts.TARGETS + """
+                UPDATE entitlement.shared_resource_grant x SET status='REVOKED'
+                WHERE x.tenant_id=? AND x.shared_by_user_id=? AND x.grant_id=? AND x.status='ACTIVE'
+                  AND EXISTS (SELECT 1 FROM entitlement.shared_resource_grant g
+                """ + SharingFacts.BOUND + " JOIN targets t ON " + SharingFacts.SAME + """
+                  WHERE g.grant_id=x.grant_id AND t.source_instance=? AND t.share_instance=?
+                    AND EXISTS (SELECT 1 FROM qualified q WHERE q.user_id=x.shared_by_user_id
+                     AND q.project_id=t.id AND q.tenant_id=t.tenant_id AND q.permission_key='READ'))
+                """, tenantId, grantorId, grantId, target.instance(), target.projectInstance()) == 1;
     }
 
-    boolean revokeManaged(String tenantId, String grantId) {
-        return jdbc.update("""
-                UPDATE entitlement.shared_resource_grant SET status = 'REVOKED'
-                WHERE tenant_id = ? AND grant_id = ? AND status = 'ACTIVE'
-                """, tenantId, grantId) == 1;
+    boolean revokeManaged(String tenant, String actor, String grantId) {
+        var action = Management.REVOKE;
+        requireScope(tenant, actor, action);
+        return jdbc.update(SharingFacts.MANAGEMENT + """
+                UPDATE entitlement.shared_resource_grant g SET status='REVOKED'
+                WHERE g.tenant_id=? AND g.grant_id=? AND g.status='ACTIVE'
+                  AND EXISTS (SELECT 1 FROM managed m WHERE m.grant_id=g.grant_id)
+                """, actor, tenant, action.key(), action.custody(), action.custody(), action.key(),
+                tenant, grantId) == 1;
     }
 
     public boolean hasActiveGrant(String tenantId, String userId, String resourceType,

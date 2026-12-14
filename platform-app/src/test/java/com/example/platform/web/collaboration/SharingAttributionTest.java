@@ -46,7 +46,12 @@ class SharingAttributionTest {
         return new GrantSharedResourceRequest(tenant, null, "project-one", null, by, "recipient", null);
     }
 
+    private final SharingAuthority.Target projectTarget = new SharingAuthority.Target(
+            SharingAuthority.Kind.PROJECT, "project-one", "project-one", "ws",
+            java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), java.util.UUID.randomUUID());
+
     private void readable() {
+        when(store.resolve("tenant", SharingAuthority.Kind.PROJECT, "project-one")).thenReturn(projectTarget);
         when(projects.getProject("tenant", "project-one")).thenReturn(
                 new com.example.platform.identity.api.dto.ProjectResponse(
                         "project-one", "tenant", "name", "", "ACTIVE", java.time.Instant.EPOCH, "ws"));
@@ -65,7 +70,7 @@ class SharingAttributionTest {
                 assertEquals(com.example.platform.shared.web.CommonErrorCode.INSUFFICIENT_PERMISSION, error.getErrorCode());
             }
         }
-        verifyNoInteractions(store);
+        verify(store, never()).save(any(), any());
     }
 
     @Test
@@ -73,8 +78,7 @@ class SharingAttributionTest {
         readable();
         var authority = mock(SharingAuthority.class);
         var service = new SharedResourceService(Optional.of(store), actors, users, projects, Optional.of(authority));
-        var target = new SharingAuthority.Target(SharingAuthority.Kind.PROJECT, "project-one", "project-one",
-                "ws", java.time.Instant.EPOCH);
+        var target = projectTarget;
         when(authority.permits(actors.resolveCurrentActor().orElseThrow(), target, "recipient", "READ"))
                 .thenReturn(true, false).thenThrow(new IllegalStateException("authority unavailable"));
         var grant = read(null, null);
@@ -132,7 +136,7 @@ class SharingAttributionTest {
     void checksExistingObjectAndRecipientWithoutConferringProjectRights() {
         var controller = new CollaborationController(service(Optional.of(store)));
         var parent = new SharedResourceJdbcRepository.ExportParent("project-one", "ws",
-                SharingAuthority.Kind.CLIENT_SESSION, java.time.Instant.EPOCH);
+                SharingAuthority.Kind.CLIENT_SESSION, java.util.UUID.randomUUID());
         var export = new GrantSharedResourceRequest(null, "export", "export-one", null, null, "recipient", "READ");
         when(store.exportParents("tenant", "export-one")).thenReturn(java.util.List.of(parent, parent));
         assertThrows(PlatformException.class, () -> controller.grantAccess(export, request));

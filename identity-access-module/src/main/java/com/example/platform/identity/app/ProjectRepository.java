@@ -24,11 +24,25 @@ public class ProjectRepository {
     }
 
     public Project save(Project project) {
+        return saveOwned(project, null);
+    }
+
+    boolean transfer(String tenant, String id, String original, String successor) {
+        var member = com.example.platform.typedschema.jooq.generated.identity.tables.WorkspaceMember.WORKSPACE_MEMBER;
+        return !original.equals(successor) && dsl.update(PROJECT).set(PROJECT.SHARE_OWNER_ID, successor)
+                .where(PROJECT.TENANT_ID.eq(tenant)).and(PROJECT.ID.eq(id))
+                .and(PROJECT.STATUS.eq("ACTIVE")).and(PROJECT.SHARE_OWNER_ID.eq(original))
+                .andExists(dsl.selectOne().from(member).where(member.WORKSPACE_ID.eq(PROJECT.WORKSPACE_ID))
+                        .and(member.USER_ID.eq(successor)).and(member.STATUS.eq("ACTIVE")))
+                .execute() == 1;
+    }
+
+    Project saveOwned(Project project, String owner) {
         dsl.insertInto(PROJECT)
                 .columns(PROJECT.ID, PROJECT.TENANT_ID, PROJECT.NAME,
-                        PROJECT.DESCRIPTION, PROJECT.STATUS, PROJECT.CREATED_AT, PROJECT.WORKSPACE_ID)
+                        PROJECT.DESCRIPTION, PROJECT.STATUS, PROJECT.CREATED_AT, PROJECT.WORKSPACE_ID, PROJECT.SHARE_OWNER_ID)
                 .values(project.id(), project.tenantId(), project.name(),
-                        project.description(), project.status().name(), LocalDateTime.ofInstant(project.createdAt(), ZoneOffset.UTC), project.workspaceId())
+                        project.description(), project.status().name(), LocalDateTime.ofInstant(project.createdAt(), ZoneOffset.UTC), project.workspaceId(), owner)
                 .execute();
         return project;
     }

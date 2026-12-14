@@ -50,7 +50,7 @@ public class SharedResourceService {
         return actor;
     }
 
-    private static PlatformException denied() {
+    static PlatformException denied() {
         return new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Sharing scope unavailable");
     }
 
@@ -104,6 +104,7 @@ public class SharedResourceService {
                     || "ADMIN".equalsIgnoreCase(permission))) {
             throw new PlatformException(CommonErrorCode.INVALID_REQUEST, "Unsupported sharing record");
         }
+        if (!"READ".equalsIgnoreCase(permission)) throw denied();
         var target = requireResourceScope(actor.tenantId(), type, request.resourceId());
         if (authority.isEmpty() || !authority.get().permits(actor, target, request.sharedWithUserId(),
                 permission.toUpperCase(java.util.Locale.ROOT))) {
@@ -114,7 +115,7 @@ public class SharedResourceService {
                 actor.tenantId(), type, request.resourceId(),
                 request.resourceName() == null ? request.resourceId() : request.resourceName(),
                 null, "ACTIVE", actor.actorId(), request.sharedWithUserId(),
-                permission,
+                "READ",
                 "ACTIVE", Instant.now(), null);
         store.save(grant, target);
         return grant;
@@ -125,8 +126,9 @@ public class SharedResourceService {
     private SharingAuthority.Target requireResourceScope(String tenant, String type, String id) {
         if ("project".equals(type)) {
             var project = projects.getProject(tenant, id);
-            return new SharingAuthority.Target(SharingAuthority.Kind.PROJECT, id, project.id(),
-                    project.workspaceId(), project.createdAt());
+            var resolved = repository().resolve(tenant, SharingAuthority.Kind.PROJECT, id);
+            if (!resolved.workspaceId().equals(project.workspaceId())) throw denied();
+            return resolved;
         }
         if (!"export".equals(type)) {
             throw denied();
@@ -140,21 +142,41 @@ public class SharedResourceService {
         if (target.workspaceId() != null && !target.workspaceId().equals(project.workspaceId())) {
             throw denied();
         }
-        return new SharingAuthority.Target(target.kind(), id, project.id(), project.workspaceId(), target.createdAt());
+        var resolved = repository().resolve(tenant, target.kind(), id);
+        if (!resolved.instance().equals(target.instance()) || !resolved.projectId().equals(project.id())
+                || !resolved.workspaceId().equals(project.workspaceId())) throw denied();
+        return resolved;
     }
 
-    private void requireCurrentAdmin(String tenantId) {
+    private String requireCurrentAdmin(String tenantId) {
         var actor = currentUser();
         if (!actor.tenantId().equals(tenantId) || !actor.roles().contains("ADMIN")) {
             throw denied();
         }
+        return actor.actorId();
+    }
+
+    // Reconfirmation is explicit and versioned. It cannot bind an unknown
+    // legacy row, change a recipient or transfer a grant to another instance.
+    @Transactional
+    public void reviewOwnGrant(String grantId) {
+        var actor = currentUser();
+        var store = repository();
+        var original = store.lockOwn(actor.tenantId(), actor.actorId(), grantId).stream()
+                .findFirst().orElseThrow(SharedResourceService::denied);
+        var target = requireResourceScope(actor.tenantId(), original.resourceType(), original.resourceId());
+        if (!store.sameInstance(grantId, target)
+                || (original.expiresAt() != null && !original.expiresAt().isAfter(Instant.now()))
+                || !authority.orElseThrow(SharedResourceService::denied).permits(
+                        actor, target, original.sharedWithUserId(), original.permission())) throw denied();
+        store.confirm(original, target);
     }
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listGrantsForTenant(String tenantId, boolean includeRevoked) {
-        requireCurrentAdmin(tenantId);
+        String admin = requireCurrentAdmin(tenantId);
         List<Map<String, Object>> items = new ArrayList<>();
-        for (var grant : repository().findByTenant(tenantId, includeRevoked)) {
+        for (var grant : repository().findManaged(tenantId, admin, includeRevoked)) {
             Map<String, Object> item = grantToMap(grant);
             item.put("grantId", grant.grantId());
             item.put("sharedWithUserId", grant.sharedWithUserId());
@@ -178,8 +200,8 @@ public class SharedResourceService {
 
     @Transactional
     public boolean revokeManagedGrant(String tenantId, String grantId) {
-        requireCurrentAdmin(tenantId);
-        return repository().revokeManaged(tenantId, grantId);
+        String admin = requireCurrentAdmin(tenantId);
+        return repository().revokeManaged(tenantId, admin, grantId);
     }
 
     private Map<String, Object> grantToMap(SharedResourceJdbcRepository.SharedResourceGrant grant) {

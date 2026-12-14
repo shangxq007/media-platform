@@ -77,7 +77,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
     @EnableTransactionManagement
     static class Transactions {}
 
-    private AnnotationConfigApplicationContext wire(Optional<SharingAuthority> authority) {
+    private AnnotationConfigApplicationContext wire() {
         var spring = new AnnotationConfigApplicationContext();
         spring.register(Transactions.class);
         spring.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(source));
@@ -92,7 +92,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         var query = new TenantProjectService(new TenantRepository(dsl), projectStore, users, null, actors, auth, null);
         var store = new SharedResourceJdbcRepository(db);
         spring.registerBean(SharedResourceService.class,
-                () -> new SharedResourceService(Optional.of(store), actors, users, query, authority));
+                () -> new SharedResourceService(Optional.of(store), actors, users, query, Optional.of(new BoundedSharing(db, actors, auth))));
         ObservationContext context = () -> new ObservationContext.Snapshot("trace", "request",
                 SecurityContextHolder.getContext().getAuthentication().getName());
         var audit = new AuditPortAdapter(new AuditService(dsl, null), context);
@@ -135,6 +135,16 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
                     """, id, id, id, id + "@example.invalid", id.equals("admin") ? "ADMIN" : "MEMBER");
             db.update("insert into identity.workspace_member(id,workspace_id,user_id,role,joined_at,updated_at) values (?,'w',?,'MEMBER',now(),now())", id, id);
         }
+        db.update("update identity.project set share_owner_id='a' where id='p'");
+        db.update("insert into identity.role(id,role_key,name,scope,created_at) values ('manage','MANAGE','Manage','TENANT',now())");
+        for (String permission : List.of("SHARE_CURRENT", "SHARE_HISTORY", "SHARE_REVOKE",
+                "SHARE_CUSTODY_CURRENT", "SHARE_CUSTODY_HISTORY", "SHARE_CUSTODY_REVOKE")) {
+            db.update("insert into identity.permission(id,permission_key,name,created_at) values (?,?,?,now())",
+                    permission, permission, permission);
+            db.update("insert into identity.role_permission(id,role_id,permission_id,created_at) values (?,'manage',?,now())",
+                    permission, permission);
+        }
+        db.update("insert into identity.user_role_assignment(id,tenant_id,user_id,role_id,created_at) values ('manager','t','admin','manage',now())");
         readRole("a");
     }
 
@@ -375,7 +385,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         seed();
         int initialOutbox = count("infrastructure.outbox_events");
         // Real read scope and no grant option, as in the installed application.
-        try (var installed = wire(Optional.empty())) {
+        try (var installed = wire()) {
             readRole("b");
             assertEquals("p", perform("b", get(PROJECT), 200).required("id").asText());
             var actor = member("b");
@@ -391,13 +401,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
             }
             db.update("delete from identity.user_role_assignment where id='b'");
         }
-        // Test-only decision for exercising persistence, rollback and competing
-        // transitions. It does not demonstrate a deployed grant option.
-        SharingAuthority fixture = (actor, target, recipient, permission) ->
-                actor.tenantId().equals("t") && actor.actorId().equals("a") && recipient.equals("b")
-                        && target.projectId().equals("p") && target.workspaceId().equals("w")
-                        && List.of("p", "e", "same").contains(target.id()) && permission.equals("READ");
-        try (var spring = wire(Optional.of(fixture))) {
+        try (var spring = wire()) {
             rollbackControl(spring.getBean(DataSourceTransactionManager.class));
             observe("zero", 0, 0, false);
             int before = count("policy.audit_records");
@@ -448,7 +452,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         } finally {
             clear();
         }
-        try (var cold = wire(Optional.of(fixture))) {
+        try (var cold = wire()) {
             observe("coldContext", 0, 0, true);
             assertEquals(5, count(TABLE + " where status='REVOKED'"));
             assertEquals(6, count(TABLE));
