@@ -1,17 +1,22 @@
 import api from './index'
+import { versionlessApi } from './app/versionless-api'
+import { sessionBoundRequest } from './oidc-transport'
 
 export interface CatalogProduct {
   productCode: string
   purchaseMode: string
   lineType: string
   displayName: string
-  planKey?: string
-  tierKey?: string
-  bundleKey?: string
+  featureBundleCode?: string | null
+  quotaProfileCode?: string | null
+  planKey?: string | null
+  tierKey?: string | null
+  bundleKey?: string | null
+  seatFeatureKey?: string | null
   priceMinor: number
   currencyCode: string
-  creditAmountMinor?: number
-  includedSeats?: number
+  creditAmountMinor?: number | null
+  includedSeats?: number | null
 }
 
 export interface CheckoutSession {
@@ -30,9 +35,10 @@ export interface CommerceCart {
 }
 
 export const CommerceAPI = {
-  async listProducts(): Promise<CatalogProduct[]> {
-    const { data } = await api.get('/commerce/products')
-    return data
+  async listProducts(tenantId: string, market = 'GLOBAL', signal?: AbortSignal): Promise<CatalogProduct[]> {
+    if (!tenantId?.trim() || tenantId === 'GLOBAL' || !market.trim()) throw new Error('Select a catalog scope')
+    return sessionBoundRequest(config =>
+      versionlessApi.get('/commerce/products', { ...config, params: { tenantId, market } }), signal)
   },
 
   async createCheckoutSession(payload: {

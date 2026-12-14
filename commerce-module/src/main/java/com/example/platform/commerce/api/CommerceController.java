@@ -7,6 +7,9 @@ import com.example.platform.commerce.api.dto.CheckoutSessionResponse;
 import com.example.platform.commerce.domain.CanonicalProduct;
 import com.example.platform.commerce.domain.PurchaseOrderCreatedEvent;
 import com.example.platform.commerce.app.CheckoutOrchestrator;
+import com.example.platform.shared.web.CommonErrorCode;
+import com.example.platform.shared.web.PlatformException;
+import com.example.platform.shared.web.TenantContext;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -23,7 +26,14 @@ public class CommerceController {
     @GetMapping("/products")
     public List<CanonicalProductResponse> listProducts(@RequestParam String tenantId,
             @RequestParam(defaultValue = "GLOBAL") String market) {
-        return checkoutOrchestrator.listCatalogProducts(tenantId, market).stream()
+        if (tenantId.isBlank() || "GLOBAL".equals(tenantId) || market.isBlank()) {
+            throw new PlatformException(CommonErrorCode.INVALID_REQUEST, "Concrete catalog scope required");
+        }
+        String current = TenantContext.get();
+        if (!tenantId.equals(current)) {
+            throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Catalog scope unavailable");
+        }
+        return checkoutOrchestrator.listCatalogProducts(current, market).stream()
                 .map(CommerceController::toProductResponse)
                 .toList();
     }
