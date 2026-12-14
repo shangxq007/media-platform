@@ -20,6 +20,14 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class PromptRoutesTest {
+    private org.springframework.test.web.servlet.MockMvc routes(PromptTemplateService service,
+            PromptSafetyPolicyService policy, com.example.platform.prompt.PromptVersionAccess access) {
+        return MockMvcBuilders.standaloneSetup(
+                new PromptController(service, policy, mock(IdentityAccessService.class), mock(AuditPort.class),
+                        java.util.Optional::empty),
+                new com.example.platform.prompt.api.PromptController(service, policy, access)).build();
+    }
+
     @Test
     void versionAuthorshipUsesTheVerifiedEditorAndRechecksEachWrite() throws Exception {
         var service = new PromptTemplateService(null);
@@ -27,8 +35,7 @@ class PromptRoutesTest {
         var actor = CanonicalActor.user("editor", "t", Set.of("MEMBER"), "verified-issuer-subject");
         var port = mock(AuthorizationDecisionPort.class);
         var access = new AuthenticatedPromptVersions(() -> Optional.of(actor), port);
-        var mvc = MockMvcBuilders.standaloneSetup(new com.example.platform.prompt.api.PromptController(
-                service, mock(PromptSafetyPolicyService.class), access)).build();
+        var mvc = routes(service, mock(PromptSafetyPolicyService.class), access);
         var path = "/api/prompts/templates/" + id + "/versions";
         when(port.decide(any())).thenAnswer(invocation -> {
             AuthorizationRequest request = invocation.getArgument(0);
@@ -68,10 +75,7 @@ class PromptRoutesTest {
     void webAndMcpOwnersAreUnambiguousAndCreationUsesTheAuthenticatedActor() throws Exception {
         var service = mock(PromptTemplateService.class);
         var policy = mock(PromptSafetyPolicyService.class);
-        var mvc = MockMvcBuilders.standaloneSetup(
-                new PromptController(service, policy, mock(IdentityAccessService.class), mock(AuditPort.class), java.util.Optional::empty),
-                new com.example.platform.prompt.api.PromptController(service, policy,
-                        mock(com.example.platform.prompt.PromptVersionAccess.class))).build();
+        var mvc = routes(service, policy, mock(com.example.platform.prompt.PromptVersionAccess.class));
         for (String path : List.of("/api/prompts/templates", "/api/mcp/prompts/templates")) {
             mvc.perform(get(path)).andExpect(status().isOk());
             mvc.perform(get(path + "/id")).andExpect(status().isOk());

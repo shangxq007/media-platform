@@ -1,4 +1,4 @@
-package com.example.platform.web.prompt;
+package com.example.platform.prompt;
 
 import com.example.platform.prompt.app.PromptTemplateService;
 import com.example.platform.prompt.infrastructure.PromptJdbcRepository;
