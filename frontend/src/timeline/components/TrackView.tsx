@@ -20,8 +20,10 @@ interface TrackViewProps {
 }
 
 export function TrackView({ track, layout, pixelsPerSecond, onTrimStart }: TrackViewProps) {
-  const { selectedClipId, setSelectedClip, selectedTrackId, setSelectedTrack } = useTimelineStore()
-  const clips = useTimelineStore((state) => state.getTrackClips(track.id))
+  const { selectedClipId, setSelectedClip, selectedTrackId, setSelectedTrack, getTrackClips } = useTimelineStore()
+  // Derive from the subscribed store during render. A selector allocating an
+  // array on every snapshot never stabilizes, even with no store updates.
+  const clips = getTrackClips(track.id)
   const isSelected = selectedTrackId === track.id
   const trackColor = TRACK_TYPE_COLORS[track.type]
 

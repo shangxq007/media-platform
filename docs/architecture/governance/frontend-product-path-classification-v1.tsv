@@ -263,6 +263,7 @@ frontend/src/styles/theme.css	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/styles/tokens.css	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/surfaces/FoundationPages.tsx	REUSE	ROUTED_FAIL_CLOSED_WORKSPACE_CREATIVE_AND_MANAGEMENT_SHELLS
 frontend/src/test-setup.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
+frontend/src/timeline/canvas/TimelineCanvas.test.tsx	REUSE	TIMELINE_CANVAS_SNAPSHOT_REGRESSION
 frontend/src/timeline/canvas/TimelineCanvas.tsx	REUSE	PRESENTATION_MECHANICS
 frontend/src/timeline/commands/commandEngine.ts	MIGRATE	LOWER_THROUGH_CANONICAL_OPERATION_SEMANTICS
 frontend/src/timeline/commands/commands/AddClipCommand.ts	MIGRATE	LOWER_THROUGH_CANONICAL_OPERATION_SEMANTICS
