@@ -97,6 +97,7 @@ export function ClipBlock({
       {(isSelected || isHovered) && width > 20 && (
         <div
           className="absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize hover:bg-white/30 rounded-l transition-colors z-10"
+          onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => handleTrimStart('start', e)}
           role="slider"
           aria-label={`Trim start of ${clip.name}`}
@@ -122,6 +123,7 @@ export function ClipBlock({
       {(isSelected || isHovered) && width > 20 && (
         <div
           className="absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize hover:bg-white/30 rounded-r transition-colors z-10"
+          onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => handleTrimStart('end', e)}
           role="slider"
           aria-label={`Trim end of ${clip.name}`}

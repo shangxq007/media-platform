@@ -24,5 +24,15 @@ it('renders an arriving track and adjacent clips without committing a selection'
   expect(useTimelineStore.getState().selectedClipId).toBe('one')
   fireEvent.click(screen.getByText('Second clip'))
   expect(useTimelineStore.getState().selectedClipId).toBe('two')
-  expect(useTimelineStore.getState().commandHistory.totalExecuted).toBe(history)
+  const trim = screen.getByLabelText('Trim end of Second clip')
+  for (const event of ['escape', 'pointercancel', 'blur', 'click']) {
+    fireEvent.mouseDown(trim, { clientX: 100 })
+    if (event !== 'click') fireEvent.mouseMove(window, { clientX: 80 })
+    if (event === 'escape') fireEvent.keyDown(window, { key: 'Escape' })
+    if (event === 'pointercancel') fireEvent.pointerCancel(window)
+    if (event === 'blur') fireEvent.blur(window)
+    fireEvent.mouseUp(window)
+    expect(useTimelineStore.getState().timeline.clips.two.timing.end).toBe(6)
+    expect(useTimelineStore.getState().commandHistory.totalExecuted).toBe(history)
+  }
 })

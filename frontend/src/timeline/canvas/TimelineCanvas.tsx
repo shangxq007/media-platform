@@ -52,7 +52,7 @@ export function TimelineCanvas({ height = 400 }: TimelineCanvasProps) {
   const { dragState, handlers: dragHandlers } = useClipDrag(pixelsPerSecond)
 
   // Trim
-  const { trimState, startTrim, updateTrim, endTrim } = useClipTrim(pixelsPerSecond)
+  const { trimState, startTrim, updateTrim, endTrim, cancelTrim } = useClipTrim(pixelsPerSecond)
 
   // Configure sensors
   const sensors = useSensors(
@@ -83,14 +83,23 @@ export function TimelineCanvas({ height = 400 }: TimelineCanvasProps) {
   // Add global mouse event listeners for trim
   useEffect(() => {
     if (trimState.isTrimming) {
+      const escape = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') cancelTrim()
+      }
+      window.addEventListener('keydown', escape)
+      window.addEventListener('blur', cancelTrim)
+      window.addEventListener('pointercancel', cancelTrim)
       window.addEventListener('mousemove', handleMouseMove)
       window.addEventListener('mouseup', handleMouseUp)
       return () => {
+        window.removeEventListener('keydown', escape)
+        window.removeEventListener('blur', cancelTrim)
+        window.removeEventListener('pointercancel', cancelTrim)
         window.removeEventListener('mousemove', handleMouseMove)
         window.removeEventListener('mouseup', handleMouseUp)
       }
     }
-  }, [trimState.isTrimming, handleMouseMove, handleMouseUp])
+  }, [trimState.isTrimming, handleMouseMove, handleMouseUp, cancelTrim])
 
   const handleCanvasClick = (e: React.MouseEvent) => {
     if (e.target === e.currentTarget) {

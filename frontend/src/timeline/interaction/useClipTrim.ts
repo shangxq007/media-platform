@@ -83,6 +83,10 @@ export function useClipTrim(pixelsPerSecond: number) {
 
     // Calculate the new time based on mouse position
     const deltaX = trimState.currentX - trimState.startX
+    if (deltaX === 0) {
+      setTrimState(INITIAL_TRIM_STATE)
+      return
+    }
     const deltaSeconds = deltaX / pixelsPerSecond
     const newTime = trimState.originalTime + deltaSeconds
 
