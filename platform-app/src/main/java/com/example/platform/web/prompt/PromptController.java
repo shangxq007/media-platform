@@ -5,6 +5,14 @@ import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.shared.authorization.CanonicalActor;
 import com.example.platform.shared.web.TenantContext;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.method.HandlerMethod;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.annotation.JsonDeserialize;
 import org.springframework.web.server.ResponseStatusException;
 import com.example.platform.prompt.app.PromptTemplateService;
 import com.example.platform.prompt.app.PromptSafetyPolicyService;
@@ -57,10 +65,11 @@ public class PromptController {
             content = @Content(mediaType = "*/*", schema = @Schema(implementation = PromptTemplate.class)))
     @ApiResponse(responseCode = "201", description = "模板已创建",
             content = @Content(mediaType = "*/*", schema = @Schema(implementation = PromptTemplate.class)))
-    @Operation(operationId = "createTemplate_1", summary = "创建 Prompt 模板", description = "MCP 端使用 X-API-Key")
+    @Operation(operationId = "createTemplate_1", summary = "创建 Prompt 模板",
+            description = "需登录身份和同一主体、租户的 X-API-Key。分类可省略，也可为 null、空串或空白。归属取自认证主体。")
     public ResponseEntity<PromptTemplate> createMcpTemplate(
             @RequestBody CreateTemplateRequest request, HttpServletRequest httpReq) {
-        return createTemplate(request, httpReq);
+        return create(request, httpReq);
     }
 
     @PostMapping("/prompts/templates")
@@ -69,10 +78,23 @@ public class PromptController {
             content = @Content(mediaType = "*/*", schema = @Schema(implementation = PromptTemplate.class)))
     @ApiResponse(responseCode = "201", description = "模板已创建",
             content = @Content(mediaType = "*/*", schema = @Schema(implementation = PromptTemplate.class)))
-    @Operation(operationId = "createTemplate", summary = "创建 Prompt 模板", description = "Web 端使用 JWT Bearer Token")
+    @Operation(operationId = "createTemplate", summary = "创建 Prompt 模板",
+            description = "Web 使用登录身份。名称和分类均须非空且不能全为空白，归属取自认证主体。")
     public ResponseEntity<PromptTemplate> createTemplate(
-            @RequestBody CreateTemplateRequest request,
-            HttpServletRequest httpReq) {
+            @RequestBody WebCreateTemplateRequest request, HttpServletRequest httpReq) {
+        return create(new CreateTemplateRequest(request.name(), request.description(), request.category(),
+                request.tags(), request.owner(), request.schemaVersion()), httpReq);
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ProblemDetail invalidCreation(HttpMessageNotReadableException failure, HandlerMethod handler) {
+        if (!List.of("createTemplate", "createMcpTemplate").contains(handler.getMethod().getName())) {
+            throw failure;
+        }
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid template request");
+    }
+
+    private ResponseEntity<PromptTemplate> create(CreateTemplateRequest request, HttpServletRequest httpReq) {
         CallerContext ctx = buildCallerContext(httpReq);
         validateTemplateRequest(request, ctx);
         if (ctx.userId() == null || ctx.userId().isBlank() || "anonymous".equals(ctx.userId())
@@ -186,6 +208,9 @@ public class PromptController {
         if (request.name() == null || request.name().isBlank()) {
             throw new IllegalArgumentException("模板名称不能为空");
         }
+        if (request.tags() != null && request.tags().stream().anyMatch(java.util.Objects::isNull)) {
+            throw new IllegalArgumentException("标签不能为 null");
+        }
         if (ctx.isWeb()) {
             if (request.category() == null || request.category().isBlank()) {
                 throw new IllegalArgumentException("Web 请求必须指定 category");
@@ -222,8 +247,32 @@ public class PromptController {
         }
     }
 
-    public record CreateTemplateRequest(String name, String description, String category,
-                                         List<String> tags, String owner, String schemaVersion) {}
+    // Scope strict JSON text decoding to these inputs. Numeric values must not become names or tags.
+    public static final class TemplateText extends ValueDeserializer<String> {
+        @Override
+        public String deserialize(JsonParser parser, DeserializationContext context) {
+            if (parser.hasToken(JsonToken.VALUE_STRING)) return parser.getString();
+            return context.reportInputMismatch(this, "Expected template text");
+        }
+    }
+
+    public record CreateTemplateRequest(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, pattern = ".*\\S.*")
+            @JsonDeserialize(using = TemplateText.class) String name,
+            String description,
+            @Schema(types = {"string", "null"}, description = "MCP 可省略分类")
+            @JsonDeserialize(using = TemplateText.class) String category,
+            @JsonDeserialize(contentUsing = TemplateText.class) List<String> tags,
+            String owner, String schemaVersion) {}
+
+    public record WebCreateTemplateRequest(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, pattern = ".*\\S.*")
+            @JsonDeserialize(using = TemplateText.class) String name,
+            String description,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, pattern = ".*\\S.*")
+            @JsonDeserialize(using = TemplateText.class) String category,
+            @JsonDeserialize(contentUsing = TemplateText.class) List<String> tags,
+            String owner, String schemaVersion) {}
     public record RenderPromptRequest(Map<String, Object> variables) {
         public RenderPromptRequest {
             if (variables == null) {

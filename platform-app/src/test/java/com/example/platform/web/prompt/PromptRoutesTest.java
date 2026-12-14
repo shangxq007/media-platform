@@ -72,6 +72,23 @@ class PromptRoutesTest {
     }
 
     @Test
+    void createRejectsMalformedAndCoercedTextBeforePersistence() throws Exception {
+        var service = mock(PromptTemplateService.class);
+        var mvc = routes(service, mock(PromptSafetyPolicyService.class),
+                mock(com.example.platform.prompt.PromptVersionAccess.class));
+        for (var path : List.of("/api/prompts/templates", "/api/mcp/prompts/templates")) {
+            for (var invalid : List.of("{", "null", "{\"name\":42,\"category\":\"local\"}",
+                    "{\"name\":\"title\",\"category\":{}}",
+                    "{\"name\":\"title\",\"category\":\"local\",\"tags\":[12]}")) {
+                mvc.perform(post(path).requestAttr("jwt.subject", "member")
+                        .requestAttr("jwt.tenantId", "tenant").contentType(MediaType.APPLICATION_JSON)
+                        .content(invalid)).andExpect(status().isBadRequest());
+            }
+        }
+        verifyNoInteractions(service);
+    }
+
+    @Test
     void webAndMcpOwnersAreUnambiguousAndCreationUsesTheAuthenticatedActor() throws Exception {
         var service = mock(PromptTemplateService.class);
         var policy = mock(PromptSafetyPolicyService.class);

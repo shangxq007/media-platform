@@ -16,11 +16,14 @@ export const PromptAPI = {
   async createTemplate(template: {
     name: string
     description?: string
-    category?: string
+    category: string
     tags?: string[]
     owner?: string
     schemaVersion?: string
   }) {
+    if (!template.name?.trim() || !template.category?.trim()) {
+      throw new TypeError('请输入模板名称和分类')
+    }
     const { data } = await versionlessApi.post('/prompts/templates', template)
     return data
   },
