@@ -157,12 +157,12 @@ export const PromptAPI = {
   },
 
   async scanFiles(fileContents: string[], fileNames: string[]) {
-    const { data } = await api.post('/prompts/files/scan', { fileContents, fileNames })
+    const { data } = await versionlessApi.post('/prompts/files/scan', { fileContents, fileNames })
     return data
   },
 
   async importFile(content: string, fileName: string, owner: string) {
-    const { data } = await api.post('/prompts/files/import', { content, fileName, owner })
+    const { data } = await versionlessApi.post('/prompts/files/import', { content, fileName, owner })
     return data
   },
 

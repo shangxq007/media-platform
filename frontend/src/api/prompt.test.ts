@@ -36,3 +36,15 @@ it('uses the same Unicode blank boundary as both creation contracts and preserve
     }
   }
 })
+
+it('sends scan and import to the same unversioned prompt API as templates', async () => {
+  const post = vi.spyOn(versionlessApi, 'post').mockResolvedValue({ data: {} })
+  const fileName = 'local.md'
+  const content = '---\nname: 前---后\ntags: ["花展,开幕","甲\u2028乙"]\n---\nHello'
+  await PromptAPI.scanFiles([content], [fileName])
+  await PromptAPI.importFile(content, fileName, 'editor')
+  expect(post.mock.calls).toEqual([
+    ['/prompts/files/scan', { fileContents: [content], fileNames: [fileName] }],
+    ['/prompts/files/import', { content, fileName, owner: 'editor' }],
+  ])
+})
