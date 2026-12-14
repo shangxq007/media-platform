@@ -11,6 +11,18 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.platform.shared.authorization.CanonicalActor;
+import com.example.platform.shared.web.CommonErrorCode;
+import com.example.platform.shared.web.PlatformException;
+import com.example.platform.shared.web.TenantContext;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+
+import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.List;
 import java.util.Map;
 
@@ -19,8 +31,17 @@ import java.util.Map;
 public class AuditController {
     private final AuditService service;
 
-    public AuditController(AuditService service) {
+    private final Supplier<Optional<CanonicalActor>> caller;
+
+    public AuditController(AuditService service,
+            @Qualifier("auditRequestActor") Supplier<Optional<CanonicalActor>> caller) {
         this.service = service;
+        this.caller = caller;
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ProblemDetail invalidRecord() {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid compliance record");
     }
 
     @GetMapping("/overview")
@@ -30,9 +51,16 @@ public class AuditController {
 
     @PostMapping("/records")
     public Map<String, String> create(@RequestBody CreateAuditRecordRequest request) {
+        CanonicalActor actor = caller.get().orElseThrow(() ->
+                new PlatformException(CommonErrorCode.AUTHENTICATION_REQUIRED, "Authentication required"));
+        if (actor.tenantId() == null || !actor.tenantId().equals(TenantContext.get())
+                || !actor.actorId().equals(request.actorId())
+                || !actor.actorType().name().equals(request.actorType())) {
+            throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Invalid audit attribution");
+        }
         String id = service.record(
-                request.actorType(),
-                request.actorId(),
+                actor.actorType().name(),
+                actor.actorId(),
                 request.action(),
                 request.resourceType(),
                 request.resourceId(),
