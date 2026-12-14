@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { sharingSession, type ShareIntent, type ShareReceipt } from '../api/shareOperations'
+import { sharingFeedback, sharingSession, validOperationId, type ShareIntent, type ShareReceipt } from '../api/shareOperations'
 import { Button, Input, Panel } from '../components/design-system'
 
 export function ShareOperations() {
@@ -10,6 +10,7 @@ export function ShareOperations() {
   const [locked, setLocked] = useState(false)
   const [receipt, setReceipt] = useState<ShareReceipt>()
   const [message, setMessage] = useState('')
+  const [correctable, setCorrectable] = useState(false)
   const [busy, setBusy] = useState(false)
   const [mode, setMode] = useState<'project' | 'export' | 'withdraw'>('project')
   const [target, setTarget] = useState('')
@@ -17,6 +18,7 @@ export function ShareOperations() {
 
   function reset() {
     sequence.current++
+    setCorrectable(false)
     setLocked(false)
     setOperation('')
     setTarget('')
@@ -48,6 +50,11 @@ export function ShareOperations() {
   async function run(intent?: ShareIntent) {
     const client = session.current
     if (!client || busy) return
+    if (!intent && !validOperationId(operation)) {
+      setMessage('操作号格式不正确，请粘贴完整的原操作号后再核对。')
+      return
+    }
+    setCorrectable(false)
     const serial = ++sequence.current
     setReceipt(undefined)
     setMessage('')
@@ -58,8 +65,12 @@ export function ShareOperations() {
       setOperation(next.key)
       const result = await next.result
       if (serial === sequence.current) setReceipt(result)
-    } catch {
-      if (serial === sequence.current) setMessage('暂时无法确认。请用原操作号重试核对，勿重复提交。')
+    } catch (error) {
+      if (serial === sequence.current) {
+        const feedback = sharingFeedback(error, intent?.action)
+        setMessage(feedback.message)
+        setCorrectable(feedback.correctable)
+      }
     } finally {
       if (serial === sequence.current) setBusy(false)
     }
@@ -87,8 +98,16 @@ export function ShareOperations() {
         </Button>
       </>}
       <label>操作号<Input value={operation} readOnly={locked}
-        onChange={e => setOperation(e.target.value.trim())} /></label>
+        aria-invalid={Boolean(message && !validOperationId(operation))}
+        onChange={e => { setMessage(''); setOperation(e.target.value.trim()) }} /></label>
       <Button disabled={!operation} onClick={() => void run()}>核对原操作</Button>
+      {correctable && <Button onClick={() => {
+        session.current?.clear()
+        setOperation('')
+        setLocked(false)
+        setCorrectable(false)
+        setMessage('请更正输入。再次确认将发起新的操作。')
+      }}>更正本次输入</Button>}
       {operation && <Button onClick={() => { session.current?.clear(); reset() }}>清除本页记录</Button>}
     </fieldset>
     <div role="status" aria-live="polite">

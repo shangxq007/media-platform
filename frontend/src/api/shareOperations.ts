@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios'
 import { getOidcRequestBinding, getOidcSessionKey, subscribeOidcSessionRetirement } from '../auth/oidcClient'
 import { expectOidcRequestBinding } from './oidc-transport'
 import { versionlessApi } from './app/versionless-api'
@@ -16,6 +17,33 @@ export interface ShareReceipt {
 const slot = 'sharing.pending.v1'
 const endpoint = '/me/shared-resources/'
 const keyFormat = /^\d{13}-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+
+export function validOperationId(key: string) {
+  return keyFormat.test(key)
+}
+
+// Only an identified write response can explain this attempt. A lookup cannot
+// establish whether a previous mutation was committed.
+export function sharingFeedback(error: unknown, action?: ShareIntent['action']) {
+  const unknown = { message: '暂时无法确认。请用原操作号重试核对，勿重复提交。', correctable: false }
+  if (!action || !isAxiosError(error) || !error.response) return unknown
+  const { config, status, data } = error.response
+  const creating = action === 'CREATE'
+  if (config?.method !== (creating ? 'post' : 'delete')) return unknown
+  const url = config.url ?? ''
+  if (creating ? url !== endpoint + 'grants' : !url.startsWith(endpoint + 'grants/')) return unknown
+  if (status === 400 && ((data?.status === 400 && data.errorCode === 'COMMON-400-001')
+      || (creating && data?.error === 'resourceId and sharedWithUserId are required'))) {
+    return { message: '本次请求参数有误，请更正输入。此前操作的结果请按原号核对。', correctable: true }
+  }
+  if (status === 403 && data?.status === 403 && data.errorCode === 'COMMON-403-001') {
+    return { message: '本次请求权限不足，请核对操作范围。此前操作的结果请按原号核对。', correctable: true }
+  }
+  if (status === 409 && data?.status === 409 && data.errorCode === 'COMMON-409-001') {
+    return { message: '操作号与本次内容冲突或已超出可重试期限。请保留原号核对，勿重复提交。', correctable: false }
+  }
+  return unknown
+}
 
 // One explicitly acknowledged operation per tab. Keep no request, receipt,
 // credential, subject or grant in browser storage.
@@ -43,13 +71,13 @@ export function sharingSession(retire: () => void) {
     const saved = sessionStorage.getItem(slot)
     if (!saved) return null
     const [scope, key] = saved.split('/')
-    if (scope === owner && keyFormat.test(key)) return key
+    if (scope === owner && validOperationId(key)) return key
     sessionStorage.removeItem(slot)
     return null
   }
   async function request(id: string, intent?: ShareIntent, replay = false): Promise<ShareReceipt> {
     const rev = ++revision
-    if (!keyFormat.test(id)) throw Error('Invalid sharing operation ID')
+    if (!validOperationId(id)) throw Error('Invalid sharing operation ID')
     const owner = await identity()
     const binding = await getOidcRequestBinding()
     if (binding.retired || !binding.accessToken || owner !== await identity()) throw Error('Session changed')
@@ -73,7 +101,10 @@ export function sharingSession(retire: () => void) {
     }
     const receipt = response.data
     if (owner !== await identity() || receipt.result !== 'COMMITTED'
-        || !['CREATE', 'WITHDRAW'].includes(receipt.action) || !receipt.grantId || !receipt.completedAt
+        || !['CREATE', 'WITHDRAW'].includes(receipt.action)
+        || typeof receipt.grantId !== 'string' || !receipt.grantId.trim()
+        || typeof receipt.completedAt !== 'string' || !Number.isFinite(Date.parse(receipt.completedAt))
+        || (intent?.action === 'WITHDRAW' && receipt.grantId !== intent.grantId)
         || (intent && receipt.action !== intent.action)) throw Error('Unconfirmed sharing operation')
     current(rev)
     return receipt

@@ -1,6 +1,6 @@
 import { webcrypto } from 'node:crypto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { sharingSession } from './shareOperations'
+import { sharingFeedback, sharingSession, validOperationId } from './shareOperations'
 
 const fake = vi.hoisted(() => ({
   owner: 'one',
@@ -74,4 +74,31 @@ it('replays only a confirmed intent with the exact original headers and body', a
   expect(await sent.replay()).toEqual(data)
   expect(fake.post.mock.calls[1]).toEqual(fake.post.mock.calls[0])
   client.close()
+})
+
+it('keeps an existing pending key intact when a manual lookup has invalid format', async () => {
+  const client = sharingSession(vi.fn())
+  fake.post.mockRejectedValueOnce(new Error('lost'))
+  const sent = client.submit(body)
+  await expect(sent.result).rejects.toThrow()
+  expect(validOperationId(sent.key)).toBe(true)
+  expect(validOperationId('broken')).toBe(false)
+  await expect(client.check('broken')).rejects.toThrow()
+  expect(fake.get).not.toHaveBeenCalled()
+  expect(await client.resume()).toBe(sent.key)
+  client.close()
+})
+
+it.each([400, 403, 409, 503])('only explains verified write errors, HTTP %i', status => {
+  const data = { status, errorCode: 'COMMON-' + status + '-001' }
+  const response = { status, data, config: { url: '/me/shared-resources/grants', method: 'post' } }
+  const error = { isAxiosError: true, response }
+  expect(sharingFeedback(error, 'CREATE').correctable).toBe(status === 400 || status === 403)
+  expect(sharingFeedback(error, 'CREATE').message).toContain(
+    status === 409 ? '冲突' : status === 403 ? '权限不足' : status === 400 ? '参数' : '无法确认')
+  expect(sharingFeedback(error).message).toContain('无法确认')
+  expect(sharingFeedback(error, 'WITHDRAW').message).toContain('无法确认')
+  expect(sharingFeedback({ response }, 'CREATE').message).toContain('无法确认')
+  response.config = { method: 'delete', url: '/me/shared-resources/grants/id' }
+  expect(sharingFeedback(error, 'WITHDRAW').correctable).toBe(status === 400 || status === 403)
 })
