@@ -17,6 +17,7 @@ import com.example.platform.typedschema.jooq.generated.entitlement.tables.QuotaP
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.QuotaUsage;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.QuotaUsageOperation;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.ShareConfirmation;
+import com.example.platform.typedschema.jooq.generated.entitlement.tables.ShareOperationResult;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.SharedResourceGrant;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.TenantEntitlementTier;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.WorkspaceEntitlementPool;
@@ -106,6 +107,11 @@ public class Entitlement extends SchemaImpl {
     public final ShareConfirmation SHARE_CONFIRMATION = ShareConfirmation.SHARE_CONFIRMATION;
 
     /**
+     * The table <code>entitlement.share_operation_result</code>.
+     */
+    public final ShareOperationResult SHARE_OPERATION_RESULT = ShareOperationResult.SHARE_OPERATION_RESULT;
+
+    /**
      * The table <code>entitlement.shared_resource_grant</code>.
      */
     public final SharedResourceGrant SHARED_RESOURCE_GRANT = SharedResourceGrant.SHARED_RESOURCE_GRANT;
@@ -158,6 +164,7 @@ public class Entitlement extends SchemaImpl {
             QuotaUsage.QUOTA_USAGE,
             QuotaUsageOperation.QUOTA_USAGE_OPERATION,
             ShareConfirmation.SHARE_CONFIRMATION,
+            ShareOperationResult.SHARE_OPERATION_RESULT,
             SharedResourceGrant.SHARED_RESOURCE_GRANT,
             TenantEntitlementTier.TENANT_ENTITLEMENT_TIER,
             WorkspaceEntitlementPool.WORKSPACE_ENTITLEMENT_POOL,

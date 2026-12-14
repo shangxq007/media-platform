@@ -12,6 +12,7 @@ import com.example.platform.typedschema.jooq.generated.entitlement.tables.QuotaP
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.QuotaUsage;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.QuotaUsageOperation;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.ShareConfirmation;
+import com.example.platform.typedschema.jooq.generated.entitlement.tables.ShareOperationResult;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.SharedResourceGrant;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.TenantEntitlementTier;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.WorkspaceEntitlementPool;
@@ -55,4 +56,5 @@ public class Indexes {
     public static final Index IX_WORKSPACE_QUOTA_ALLOC_MEMBER_ID = Internal.createIndex(DSL.name("ix_workspace_quota_alloc_member_id"), WorkspaceQuotaAllocation.WORKSPACE_QUOTA_ALLOCATION, new OrderField[] { WorkspaceQuotaAllocation.WORKSPACE_QUOTA_ALLOCATION.MEMBER_ID }, false);
     public static final Index IX_WORKSPACE_QUOTA_ALLOC_WORKSPACE_ID = Internal.createIndex(DSL.name("ix_workspace_quota_alloc_workspace_id"), WorkspaceQuotaAllocation.WORKSPACE_QUOTA_ALLOCATION, new OrderField[] { WorkspaceQuotaAllocation.WORKSPACE_QUOTA_ALLOCATION.WORKSPACE_ID }, false);
     public static final Index SHARE_CONFIRMATION_CURRENT = Internal.createIndex(DSL.name("share_confirmation_current"), ShareConfirmation.SHARE_CONFIRMATION, new OrderField[] { ShareConfirmation.SHARE_CONFIRMATION.GRANT_ID, ShareConfirmation.SHARE_CONFIRMATION.REVISION.desc() }, false);
+    public static final Index SHARE_OPERATION_EXPIRY = Internal.createIndex(DSL.name("share_operation_expiry"), ShareOperationResult.SHARE_OPERATION_RESULT, new OrderField[] { ShareOperationResult.SHARE_OPERATION_RESULT.COMPLETED_AT }, false);
 }

@@ -157,6 +157,9 @@ GRANT SELECT, INSERT, UPDATE ON TABLE
 GRANT USAGE ON SCHEMA entitlement TO mp_readonly, mp_api, mp_worker;
 GRANT SELECT, INSERT ON TABLE entitlement.share_confirmation TO mp_api;
 GRANT SELECT ON ALL TABLES IN SCHEMA entitlement TO mp_readonly;
+-- The API may append and age out receipts, never amend a completed intent.
+REVOKE SELECT ON TABLE entitlement.share_operation_result FROM mp_readonly;
+GRANT SELECT, INSERT, DELETE ON TABLE entitlement.share_operation_result TO mp_api;
 GRANT SELECT ON ALL SEQUENCES IN SCHEMA entitlement TO mp_readonly;
 ALTER DEFAULT PRIVILEGES IN SCHEMA entitlement GRANT SELECT ON TABLES TO mp_readonly;
 ALTER DEFAULT PRIVILEGES IN SCHEMA entitlement GRANT SELECT ON SEQUENCES TO mp_readonly;

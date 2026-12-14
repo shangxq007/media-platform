@@ -16,6 +16,7 @@ import com.example.platform.typedschema.jooq.generated.entitlement.tables.QuotaP
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.QuotaUsage;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.QuotaUsageOperation;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.ShareConfirmation;
+import com.example.platform.typedschema.jooq.generated.entitlement.tables.ShareOperationResult;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.SharedResourceGrant;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.TenantEntitlementTier;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.WorkspaceEntitlementPool;
@@ -33,6 +34,7 @@ import com.example.platform.typedschema.jooq.generated.entitlement.tables.record
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.records.QuotaUsageOperationRecord;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.records.QuotaUsageRecord;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.records.ShareConfirmationRecord;
+import com.example.platform.typedschema.jooq.generated.entitlement.tables.records.ShareOperationResultRecord;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.records.SharedResourceGrantRecord;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.records.TenantEntitlementTierRecord;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.records.WorkspaceEntitlementPoolRecord;
@@ -80,6 +82,7 @@ public class Keys {
     public static final UniqueKey<QuotaUsageOperationRecord> QUOTA_USAGE_OPERATION_PKEY = Internal.createUniqueKey(QuotaUsageOperation.QUOTA_USAGE_OPERATION, DSL.name("quota_usage_operation_pkey"), new TableField[] { QuotaUsageOperation.QUOTA_USAGE_OPERATION.ID }, true);
     public static final UniqueKey<QuotaUsageOperationRecord> UQ_QUOTA_USAGE_OPERATION_IDEMPOTENCY = Internal.createUniqueKey(QuotaUsageOperation.QUOTA_USAGE_OPERATION, DSL.name("uq_quota_usage_operation_idempotency"), new TableField[] { QuotaUsageOperation.QUOTA_USAGE_OPERATION.TENANT_ID, QuotaUsageOperation.QUOTA_USAGE_OPERATION.PRINCIPAL_TYPE, QuotaUsageOperation.QUOTA_USAGE_OPERATION.PRINCIPAL_ID, QuotaUsageOperation.QUOTA_USAGE_OPERATION.WORKSPACE_SCOPE, QuotaUsageOperation.QUOTA_USAGE_OPERATION.ORGANIZATION_SCOPE, QuotaUsageOperation.QUOTA_USAGE_OPERATION.IDEMPOTENCY_KEY }, true);
     public static final UniqueKey<ShareConfirmationRecord> SHARE_CONFIRMATION_PKEY = Internal.createUniqueKey(ShareConfirmation.SHARE_CONFIRMATION, DSL.name("share_confirmation_pkey"), new TableField[] { ShareConfirmation.SHARE_CONFIRMATION.REVISION }, true);
+    public static final UniqueKey<ShareOperationResultRecord> SHARE_OPERATION_RESULT_PKEY = Internal.createUniqueKey(ShareOperationResult.SHARE_OPERATION_RESULT, DSL.name("share_operation_result_pkey"), new TableField[] { ShareOperationResult.SHARE_OPERATION_RESULT.TENANT_ID, ShareOperationResult.SHARE_OPERATION_RESULT.ACTOR_ID, ShareOperationResult.SHARE_OPERATION_RESULT.OPERATION_ID }, true);
     public static final UniqueKey<SharedResourceGrantRecord> SHARED_RESOURCE_GRANT_PKEY = Internal.createUniqueKey(SharedResourceGrant.SHARED_RESOURCE_GRANT, DSL.name("shared_resource_grant_pkey"), new TableField[] { SharedResourceGrant.SHARED_RESOURCE_GRANT.GRANT_ID }, true);
     public static final UniqueKey<TenantEntitlementTierRecord> TENANT_ENTITLEMENT_TIER_PKEY = Internal.createUniqueKey(TenantEntitlementTier.TENANT_ENTITLEMENT_TIER, DSL.name("tenant_entitlement_tier_pkey"), new TableField[] { TenantEntitlementTier.TENANT_ENTITLEMENT_TIER.TENANT_ID }, true);
     public static final UniqueKey<WorkspaceEntitlementPoolRecord> WORKSPACE_ENTITLEMENT_POOL_PKEY = Internal.createUniqueKey(WorkspaceEntitlementPool.WORKSPACE_ENTITLEMENT_POOL, DSL.name("workspace_entitlement_pool_pkey"), new TableField[] { WorkspaceEntitlementPool.WORKSPACE_ENTITLEMENT_POOL.ID }, true);

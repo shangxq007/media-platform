@@ -16,6 +16,7 @@ import com.example.platform.typedschema.jooq.generated.entitlement.tables.QuotaP
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.QuotaUsage;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.QuotaUsageOperation;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.ShareConfirmation;
+import com.example.platform.typedschema.jooq.generated.entitlement.tables.ShareOperationResult;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.SharedResourceGrant;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.TenantEntitlementTier;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.WorkspaceEntitlementPool;
@@ -88,6 +89,11 @@ public class Tables {
      * The table <code>entitlement.share_confirmation</code>.
      */
     public static final ShareConfirmation SHARE_CONFIRMATION = ShareConfirmation.SHARE_CONFIRMATION;
+
+    /**
+     * The table <code>entitlement.share_operation_result</code>.
+     */
+    public static final ShareOperationResult SHARE_OPERATION_RESULT = ShareOperationResult.SHARE_OPERATION_RESULT;
 
     /**
      * The table <code>entitlement.shared_resource_grant</code>.
