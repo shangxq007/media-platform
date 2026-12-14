@@ -8,6 +8,9 @@ import com.example.platform.ai.app.AiGatewayService;
 import jakarta.validation.Valid;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -21,8 +24,17 @@ public class AiController {
 
     @ExceptionHandler(AiCapabilityUnavailable.class)
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
-    public Map<String, String> unavailable() {
-        return Map.of("code", AiCapabilityUnavailable.CODE);
+    public Map<String, String> unavailable(AiCapabilityUnavailable failure) {
+        return failure.outcomeUnknown()
+                ? Map.of("code", AiCapabilityUnavailable.CODE, "outcome", "UNKNOWN")
+                : Map.of("code", AiCapabilityUnavailable.CODE);
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ProblemDetail malformedChat(HttpMessageNotReadableException failure, HandlerMethod handler) {
+        if (!handler.getMethod().getName().equals("chat")) throw failure;
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, "Invalid chat request");
     }
 
     @PostMapping("/chat")

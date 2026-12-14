@@ -44,7 +44,7 @@ public class AiGatewayService implements AiGatewayPort {
 
     @Override
     public ChatResult chat(String capability, String prompt) {
-        return invokeRouted(capability, prompt);
+        return invokeRouted(capability, prompt, false);
     }
 
     /**
@@ -66,7 +66,7 @@ public class AiGatewayService implements AiGatewayPort {
     public AiScriptResult generateScript(String prompt, String profile, String tenantId) {
         log.info("AiGatewayService: generating script for profile={}", profile);
         long start = System.currentTimeMillis();
-        ChatResult result = invokeRouted("script-generation", prompt);
+        ChatResult result = invokeRouted("script-generation", prompt, true);
         long elapsed = System.currentTimeMillis() - start;
         int tokensUsed = prompt.length() / 4 + result.content().length() / 4;
         log.info("AiGatewayService: script generated in {}ms, tokensUsed={}", elapsed, tokensUsed);
@@ -120,7 +120,7 @@ public class AiGatewayService implements AiGatewayPort {
         }
     }
 
-    private ChatResult invokeRouted(String capability, String prompt) {
+    private ChatResult invokeRouted(String capability, String prompt, boolean allowFallbackAfterCall) {
         RoutePlan plan = router.routePlan(capability);
         for (RouteTarget target : plan.targets()) {
             // Old configuration profiles can still name the former simulation bean.
@@ -131,6 +131,8 @@ public class AiGatewayService implements AiGatewayPort {
                 return provider.chat(new ChatRequest(capability, prompt, target.model()));
             } catch (RuntimeException ex) {
                 log.warn("AI route failed for capability={} ({})", capability, ex.getClass().getSimpleName());
+                // The provider SPI cannot certify non-acceptance after dispatch.
+                if (!allowFallbackAfterCall) throw new AiCapabilityUnavailable(true);
             }
         }
         throw new AiCapabilityUnavailable();
