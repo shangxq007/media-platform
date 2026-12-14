@@ -15,7 +15,7 @@ it('requires a nonblank Web category before sending a create request', async () 
 
 it('keeps valid creation on the Web route and returns the authenticated result', async () => {
   const input = { name: 'demo', category: 'story' }
-  const saved = { ...input, owner: 'editor', templateId: 'pt-1' }
+  const saved = { ...input, owner: 'editor', templateId: 'template-demo' }
   const post = vi.spyOn(versionlessApi, 'post').mockResolvedValue({ data: saved })
   await expect(PromptAPI.createTemplate(input)).resolves.toEqual(saved)
   expect(post).toHaveBeenCalledExactlyOnceWith('/prompts/templates', input)
