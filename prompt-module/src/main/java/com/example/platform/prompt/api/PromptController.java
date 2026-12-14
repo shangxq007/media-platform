@@ -63,6 +63,7 @@ public class PromptController {
     @PutMapping("/templates/{templateId}")
     public PromptTemplate updateTemplate(@PathVariable String templateId,
             @RequestBody UpdateTemplateRequest request) {
+        versions.requireEditor(templateId);
         return templateService.updateTemplate(templateId,
                 request.name(), request.description(), request.category(), request.tags());
     }
@@ -105,6 +106,7 @@ public class PromptController {
 
     @PostMapping("/templates/{templateId}/deprecate")
     public PromptTemplate deprecateTemplate(@PathVariable String templateId) {
+        versions.requireEditor(templateId);
         return templateService.deprecateTemplate(templateId);
     }
 
@@ -204,6 +206,7 @@ public class PromptController {
 
     @PostMapping("/templates/{templateId}/archive")
     public PromptTemplate archiveTemplate(@PathVariable String templateId) {
+        versions.requireEditor(templateId);
         return templateService.archiveTemplate(templateId);
     }
 

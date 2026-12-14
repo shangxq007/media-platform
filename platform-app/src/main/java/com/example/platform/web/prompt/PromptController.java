@@ -1,9 +1,8 @@
 package com.example.platform.web.prompt;
 
 import com.example.platform.identity.app.IdentityAccessService;
-import com.example.platform.identity.api.authorization.CanonicalActorResolver;
+import com.example.platform.prompt.PromptVersionAccess;
 import com.example.platform.shared.authorization.CanonicalActor;
-import com.example.platform.shared.web.TenantContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -43,13 +42,13 @@ public class PromptController {
     private final PromptSafetyPolicyService safetyPolicyService;
     private final IdentityAccessService identityAccessService;
     private final AuditPort auditPort;
-    private final CanonicalActorResolver actors;
+    private final PromptVersionAccess access;
 
     public PromptController(PromptTemplateService templateService,
                              PromptSafetyPolicyService safetyPolicyService,
                              IdentityAccessService identityAccessService,
-                             AuditPort auditPort, CanonicalActorResolver actors) {
-        this.actors = actors;
+                             AuditPort auditPort, PromptVersionAccess access) {
+        this.access = access;
         this.templateService = templateService;
         this.safetyPolicyService = safetyPolicyService;
         this.identityAccessService = identityAccessService;
@@ -66,7 +65,7 @@ public class PromptController {
             description = "需登录身份和同一主体、租户的 X-API-Key。分类可省略，也可为 null、空串或空白。归属取自认证主体。")
     public ResponseEntity<PromptTemplate> createMcpTemplate(
             @RequestBody CreateTemplateRequest request, HttpServletRequest httpReq) {
-        return create(request, httpReq);
+        return create(request, httpReq, true);
     }
 
     @PostMapping("/prompts/templates")
@@ -80,7 +79,7 @@ public class PromptController {
     public ResponseEntity<PromptTemplate> createTemplate(
             @RequestBody WebCreateTemplateRequest request, HttpServletRequest httpReq) {
         return create(new CreateTemplateRequest(request.name(), request.description(), request.category(),
-                request.tags(), request.owner(), request.schemaVersion()), httpReq);
+                request.tags(), request.owner(), request.schemaVersion()), httpReq, false);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -91,15 +90,14 @@ public class PromptController {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid template request");
     }
 
-    private ResponseEntity<PromptTemplate> create(CreateTemplateRequest request, HttpServletRequest httpReq) {
-        CallerContext ctx = buildCallerContext(httpReq);
-        validateTemplateRequest(request, ctx);
-        if (ctx.userId() == null || ctx.userId().isBlank() || "anonymous".equals(ctx.userId())
-                || ctx.tenantId() == null || ctx.tenantId().isBlank())
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.FORBIDDEN, "Authenticated template owner required");
-        if (ctx.isMcp()) verifiedActor(httpReq);
-        String owner = ctx.userId();
+    private ResponseEntity<PromptTemplate> create(CreateTemplateRequest request, HttpServletRequest httpReq,
+                                                   boolean mcp) {
+        validateTemplateRequest(request, mcp);
+        CanonicalActor editor = access.requireEditor("prompt-catalog");
+        if (mcp) requireMatchingKey(httpReq, editor);
+        String owner = editor.actorId();
+        var ctx = new CallerContext(mcp ? CallerContext.SOURCE_MCP : CallerContext.SOURCE_WEB,
+                owner, editor.tenantId(), mcp ? CallerContext.AUTH_API_KEY : CallerContext.AUTH_JWT, MDC.get("traceId"));
         PromptTemplate template = templateService.createTemplate(
                 request.name(), request.description(), request.category(),
                 request.tags(), owner, request.schemaVersion());
@@ -112,7 +110,7 @@ public class PromptController {
     public ResponseEntity<List<PromptTemplate>> listTemplates(
             @RequestParam(required = false) String status,
             HttpServletRequest httpReq) {
-        CallerContext ctx = buildCallerContext(httpReq);
+        verifiedActor(httpReq);
         if (status != null) {
             return ResponseEntity.ok(templateService.listTemplatesByStatus(
                     PromptTemplateStatus.valueOf(status.toUpperCase())));
@@ -125,6 +123,7 @@ public class PromptController {
     public ResponseEntity<PromptTemplate> getTemplate(
             @PathVariable String templateId,
             HttpServletRequest httpReq) {
+        verifiedActor(httpReq);
         return ResponseEntity.ok(templateService.getTemplate(templateId));
     }
 
@@ -134,8 +133,8 @@ public class PromptController {
             @PathVariable String templateId,
             @RequestBody RenderPromptRequest request,
             HttpServletRequest httpReq) {
-        CallerContext ctx = buildCallerContext(httpReq);
-        validateRenderRequest(request, ctx);
+        verifiedActor(httpReq);
+        validateRenderRequest(request);
         PromptRenderResult result = templateService.render(
                 templateId, null, request.variables(), false);
         return ResponseEntity.ok(result);
@@ -152,74 +151,38 @@ public class PromptController {
     }
 
     private CanonicalActor verifiedActor(HttpServletRequest request) {
-        CanonicalActor actor = actors.resolveCurrentActor()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-        String tenant = TenantContext.get();
-        String key = request.getHeader("X-API-Key");
-        if (actor.actorId().isBlank() || actor.tenantId() == null || actor.tenantId().isBlank()
-                || (tenant != null && !tenant.equals(actor.tenantId()))
-                || (key != null && (!actor.actorId().equals(identityAccessService.principalOf(key))
-                        || !actor.tenantId().equals(identityAccessService.tenantIdOf(key))))) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Inconsistent prompt identity");
-        }
+        CanonicalActor actor = access.requireReader();
+        requireMatchingKey(request, actor);
         return actor;
     }
 
-    private CallerContext buildCallerContext(HttpServletRequest req) {
-        String path = req.getRequestURI();
-        String source = path.startsWith("/api/mcp/") ? CallerContext.SOURCE_MCP : CallerContext.SOURCE_WEB;
-        String authType = source.equals(CallerContext.SOURCE_MCP) ? CallerContext.AUTH_API_KEY : CallerContext.AUTH_JWT;
-        String userId = getUserId(req, source);
-        String tenantId = getTenantId(req, source);
-        String traceId = MDC.get("traceId");
-        return new CallerContext(source, userId, tenantId, authType, traceId);
-    }
-
-    private String getUserId(HttpServletRequest req, String source) {
-        if (CallerContext.SOURCE_MCP.equals(source)) {
-            String apiKey = req.getHeader("X-API-Key");
-            if (apiKey != null) {
-                String principal = identityAccessService.principalOf(apiKey);
-                if (principal != null) return principal;
-            }
-            return "anonymous";
+    private void requireMatchingKey(HttpServletRequest request, CanonicalActor actor) {
+        String key = request.getHeader("X-API-Key");
+        if (key == null || key.isBlank() || !actor.actorId().equals(identityAccessService.principalOf(key))
+                || !actor.tenantId().equals(identityAccessService.tenantIdOf(key))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Inconsistent prompt identity");
         }
-        Object subject = req.getAttribute("jwt.subject");
-        return subject != null ? subject.toString() : "anonymous";
     }
 
-    private String getTenantId(HttpServletRequest req, String source) {
-        if (CallerContext.SOURCE_MCP.equals(source)) {
-            String apiKey = req.getHeader("X-API-Key");
-            if (apiKey != null) {
-                String tenantId = identityAccessService.tenantIdOf(apiKey);
-                if (tenantId != null) return tenantId;
-            }
-            return null;
-        }
-        Object tenantId = req.getAttribute("jwt.tenantId");
-        return tenantId != null ? tenantId.toString() : null;
-    }
-
-    private void validateTemplateRequest(CreateTemplateRequest request, CallerContext ctx) {
+    private void validateTemplateRequest(CreateTemplateRequest request, boolean mcp) {
         if (!PromptTemplate.hasText(request.name())) {
             throw new IllegalArgumentException("模板名称不能为空");
         }
         if (request.tags() != null && request.tags().stream().anyMatch(java.util.Objects::isNull)) {
             throw new IllegalArgumentException("标签不能为 null");
         }
-        if (ctx.isWeb()) {
+        if (!mcp) {
             if (!PromptTemplate.hasText(request.category())) {
                 throw new IllegalArgumentException("Web 请求必须指定 category");
             }
         }
     }
 
-    private void validateRenderRequest(RenderPromptRequest request, CallerContext ctx) {
+    private void validateRenderRequest(RenderPromptRequest request) {
         if (request.variables() == null) {
             throw new IllegalArgumentException("variables 不能为 null");
         }
-        if (ctx.isMcp() && request.variables().size() > 100) {
+        if (request.variables().size() > 100) {
             throw new IllegalArgumentException("MCP 请求 variables 数量不能超过 100");
         }
     }

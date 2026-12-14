@@ -22,9 +22,13 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class PromptRoutesTest {
     private org.springframework.test.web.servlet.MockMvc routes(PromptTemplateService service,
             PromptSafetyPolicyService policy, com.example.platform.prompt.PromptVersionAccess access) {
+        var keys = mock(IdentityAccessService.class);
+        when(keys.principalOf("same")).thenReturn("member");
+        when(keys.tenantIdOf("same")).thenReturn("tenant");
+        when(keys.principalOf("different")).thenReturn("other");
+        when(keys.tenantIdOf("different")).thenReturn("tenant");
         return MockMvcBuilders.standaloneSetup(
-                new PromptController(service, policy, mock(IdentityAccessService.class), mock(AuditPort.class),
-                        java.util.Optional::empty),
+                new PromptController(service, policy, keys, mock(AuditPort.class), access),
                 new com.example.platform.prompt.api.PromptController(service, policy, access)).build();
     }
 
@@ -92,11 +96,15 @@ class PromptRoutesTest {
     void webAndMcpOwnersAreUnambiguousAndCreationUsesTheAuthenticatedActor() throws Exception {
         var service = mock(PromptTemplateService.class);
         var policy = mock(PromptSafetyPolicyService.class);
-        var mvc = routes(service, policy, mock(com.example.platform.prompt.PromptVersionAccess.class));
-        for (String path : List.of("/api/prompts/templates", "/api/mcp/prompts/templates")) {
-            mvc.perform(get(path)).andExpect(status().isOk());
-            mvc.perform(get(path + "/id")).andExpect(status().isOk());
-        }
+        var access = mock(com.example.platform.prompt.PromptVersionAccess.class);
+        var member = CanonicalActor.user("member", "tenant", Set.of("MEMBER"), "oidc");
+        when(access.requireReader()).thenReturn(member);
+        when(access.requireEditor("prompt-catalog")).thenReturn(member);
+        var mvc = routes(service, policy, access);
+        mvc.perform(get("/api/prompts/templates")).andExpect(status().isOk());
+        mvc.perform(get("/api/prompts/templates/id")).andExpect(status().isOk());
+        mvc.perform(get("/api/mcp/prompts/templates").header("X-API-Key", "same")).andExpect(status().isOk());
+        mvc.perform(get("/api/mcp/prompts/templates/id").header("X-API-Key", "same")).andExpect(status().isOk());
         verify(service, times(2)).listTemplates();
         verify(service, times(2)).getTemplate("id");
         mvc.perform(post("/api/prompts/templates/id/validate")).andExpect(status().isOk());
@@ -131,6 +139,48 @@ class PromptRoutesTest {
                     fields.put(key, "value");
                 }
             }
+        }
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void catalogMutationsRequireTheEditorBeforeAnyEffect() throws Exception {
+        var service = mock(PromptTemplateService.class);
+        var access = mock(com.example.platform.prompt.PromptVersionAccess.class);
+        when(access.requireEditor(anyString())).thenThrow(new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN));
+        var mvc = routes(service, mock(PromptSafetyPolicyService.class), access);
+        var path = "/api/prompts/templates";
+        mvc.perform(post(path).requestAttr("jwt.subject", "member").requestAttr("jwt.tenantId", "tenant")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"p\",\"category\":\"general\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(path + "/id").contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"edit\"}"))
+                .andExpect(status().isForbidden());
+        for (var op : List.of("archive", "deprecate")) {
+            mvc.perform(post(path + "/id/" + op)).andExpect(status().isForbidden());
+        }
+        mvc.perform(post("/api/mcp/prompts/templates").header("X-API-Key", "same")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"test\"}"))
+                .andExpect(status().isForbidden());
+        verify(access, times(2)).requireEditor("prompt-catalog");
+        verify(access, times(3)).requireEditor("id");
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void mcpRequiresTheMatchingKeyEvenForCatalogReads() throws Exception {
+        var service = mock(PromptTemplateService.class);
+        var access = mock(com.example.platform.prompt.PromptVersionAccess.class);
+        when(access.requireReader()).thenReturn(CanonicalActor.user("member", "tenant", Set.of(), "oidc"));
+        var mvc = routes(service, mock(PromptSafetyPolicyService.class), access);
+        var path = "/api/mcp/prompts/templates";
+        for (var resource : List.of(path, path + "/id")) {
+            mvc.perform(get(resource)).andExpect(status().isForbidden());
+            mvc.perform(get(resource).header("X-API-Key", "different")).andExpect(status().isForbidden());
+        }
+        for (var operation : List.of("render", "validate")) {
+            mvc.perform(post(path + "/id/" + operation).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"variables\":{}}")).andExpect(status().isForbidden());
         }
         verifyNoInteractions(service);
     }
