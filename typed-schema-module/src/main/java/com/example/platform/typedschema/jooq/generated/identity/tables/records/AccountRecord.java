@@ -7,6 +7,7 @@ package com.example.platform.typedschema.jooq.generated.identity.tables.records;
 import com.example.platform.typedschema.jooq.generated.identity.tables.Account;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 import org.jooq.Record1;
 import org.jooq.impl.UpdatableRecordImpl;
@@ -104,6 +105,20 @@ public class AccountRecord extends UpdatableRecordImpl<AccountRecord> {
         return (LocalDateTime) get(5);
     }
 
+    /**
+     * Setter for <code>identity.account.share_epoch</code>.
+     */
+    public void setShareEpoch(UUID value) {
+        set(6, value);
+    }
+
+    /**
+     * Getter for <code>identity.account.share_epoch</code>.
+     */
+    public UUID getShareEpoch() {
+        return (UUID) get(6);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -127,7 +142,7 @@ public class AccountRecord extends UpdatableRecordImpl<AccountRecord> {
     /**
      * Create a detached, initialised AccountRecord
      */
-    public AccountRecord(String id, String issuer, String subject, Boolean platformAdmin, String status, LocalDateTime createdAt) {
+    public AccountRecord(String id, String issuer, String subject, Boolean platformAdmin, String status, LocalDateTime createdAt, UUID shareEpoch) {
         super(Account.ACCOUNT);
 
         setId(id);
@@ -136,6 +151,7 @@ public class AccountRecord extends UpdatableRecordImpl<AccountRecord> {
         setPlatformAdmin(platformAdmin);
         setStatus(status);
         setCreatedAt(createdAt);
+        setShareEpoch(shareEpoch);
         resetTouchedOnNotNull();
     }
 }

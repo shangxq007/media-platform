@@ -7,6 +7,7 @@ package com.example.platform.typedschema.jooq.generated.identity.tables.records;
 import com.example.platform.typedschema.jooq.generated.identity.tables.RolePermission;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 import org.jooq.Record1;
 import org.jooq.impl.UpdatableRecordImpl;
@@ -76,6 +77,20 @@ public class RolePermissionRecord extends UpdatableRecordImpl<RolePermissionReco
         return (LocalDateTime) get(3);
     }
 
+    /**
+     * Setter for <code>identity.role_permission.share_epoch</code>.
+     */
+    public void setShareEpoch(UUID value) {
+        set(4, value);
+    }
+
+    /**
+     * Getter for <code>identity.role_permission.share_epoch</code>.
+     */
+    public UUID getShareEpoch() {
+        return (UUID) get(4);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -99,13 +114,14 @@ public class RolePermissionRecord extends UpdatableRecordImpl<RolePermissionReco
     /**
      * Create a detached, initialised RolePermissionRecord
      */
-    public RolePermissionRecord(String id, String roleId, String permissionId, LocalDateTime createdAt) {
+    public RolePermissionRecord(String id, String roleId, String permissionId, LocalDateTime createdAt, UUID shareEpoch) {
         super(RolePermission.ROLE_PERMISSION);
 
         setId(id);
         setRoleId(roleId);
         setPermissionId(permissionId);
         setCreatedAt(createdAt);
+        setShareEpoch(shareEpoch);
         resetTouchedOnNotNull();
     }
 }

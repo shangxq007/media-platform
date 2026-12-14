@@ -155,6 +155,7 @@ GRANT SELECT, INSERT, UPDATE ON TABLE
     composition."composition_template_workflow_draft" TO mp_api;
 
 GRANT USAGE ON SCHEMA entitlement TO mp_readonly, mp_api, mp_worker;
+GRANT SELECT, INSERT ON TABLE entitlement.share_confirmation TO mp_api;
 GRANT SELECT ON ALL TABLES IN SCHEMA entitlement TO mp_readonly;
 GRANT SELECT ON ALL SEQUENCES IN SCHEMA entitlement TO mp_readonly;
 ALTER DEFAULT PRIVILEGES IN SCHEMA entitlement GRANT SELECT ON TABLES TO mp_readonly;
@@ -205,6 +206,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA extension GRANT SELECT ON SEQUENCES TO mp_rea
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA extension FROM PUBLIC;
 
 GRANT USAGE ON SCHEMA identity TO mp_readonly, mp_api, mp_worker;
+GRANT SELECT, INSERT, UPDATE ON TABLE identity.share_option TO mp_api;
 GRANT SELECT ON ALL TABLES IN SCHEMA identity TO mp_readonly;
 GRANT SELECT ON ALL SEQUENCES IN SCHEMA identity TO mp_readonly;
 ALTER DEFAULT PRIVILEGES IN SCHEMA identity GRANT SELECT ON TABLES TO mp_readonly;

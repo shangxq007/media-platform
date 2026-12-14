@@ -7,6 +7,7 @@ package com.example.platform.typedschema.jooq.generated.entitlement.tables;
 import com.example.platform.typedschema.jooq.generated.entitlement.Entitlement;
 import com.example.platform.typedschema.jooq.generated.entitlement.Indexes;
 import com.example.platform.typedschema.jooq.generated.entitlement.Keys;
+import com.example.platform.typedschema.jooq.generated.entitlement.tables.ShareConfirmation.ShareConfirmationPath;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.records.SharedResourceGrantRecord;
 
 import java.time.LocalDateTime;
@@ -16,10 +17,14 @@ import java.util.List;
 
 import org.jooq.Condition;
 import org.jooq.Field;
+import org.jooq.ForeignKey;
 import org.jooq.Index;
+import org.jooq.InverseForeignKey;
 import org.jooq.Name;
+import org.jooq.Path;
 import org.jooq.PlainSQL;
 import org.jooq.QueryPart;
+import org.jooq.Record;
 import org.jooq.SQL;
 import org.jooq.Schema;
 import org.jooq.Stringly;
@@ -155,6 +160,39 @@ public class SharedResourceGrant extends TableImpl<SharedResourceGrantRecord> {
         this(DSL.name("shared_resource_grant"), null);
     }
 
+    public <O extends Record> SharedResourceGrant(Table<O> path, ForeignKey<O, SharedResourceGrantRecord> childPath, InverseForeignKey<O, SharedResourceGrantRecord> parentPath) {
+        super(path, childPath, parentPath, SHARED_RESOURCE_GRANT);
+    }
+
+    /**
+     * A subtype implementing {@link Path} for simplified path-based joins.
+     */
+    public static class SharedResourceGrantPath extends SharedResourceGrant implements Path<SharedResourceGrantRecord> {
+
+        private static final long serialVersionUID = 1L;
+        public <O extends Record> SharedResourceGrantPath(Table<O> path, ForeignKey<O, SharedResourceGrantRecord> childPath, InverseForeignKey<O, SharedResourceGrantRecord> parentPath) {
+            super(path, childPath, parentPath);
+        }
+        private SharedResourceGrantPath(Name alias, Table<SharedResourceGrantRecord> aliased) {
+            super(alias, aliased);
+        }
+
+        @Override
+        public SharedResourceGrantPath as(String alias) {
+            return new SharedResourceGrantPath(DSL.name(alias), this);
+        }
+
+        @Override
+        public SharedResourceGrantPath as(Name alias) {
+            return new SharedResourceGrantPath(alias, this);
+        }
+
+        @Override
+        public SharedResourceGrantPath as(Table<?> alias) {
+            return new SharedResourceGrantPath(alias.getQualifiedName(), this);
+        }
+    }
+
     @Override
     public Schema getSchema() {
         return aliased() ? null : Entitlement.ENTITLEMENT;
@@ -168,6 +206,19 @@ public class SharedResourceGrant extends TableImpl<SharedResourceGrantRecord> {
     @Override
     public UniqueKey<SharedResourceGrantRecord> getPrimaryKey() {
         return Keys.SHARED_RESOURCE_GRANT_PKEY;
+    }
+
+    private transient ShareConfirmationPath _shareConfirmation;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>entitlement.share_confirmation</code> table
+     */
+    public ShareConfirmationPath shareConfirmation() {
+        if (_shareConfirmation == null)
+            _shareConfirmation = new ShareConfirmationPath(this, null, Keys.SHARE_CONFIRMATION__SHARE_CONFIRMATION_GRANT_ID_FKEY.getInverseKey());
+
+        return _shareConfirmation;
     }
 
     @Override

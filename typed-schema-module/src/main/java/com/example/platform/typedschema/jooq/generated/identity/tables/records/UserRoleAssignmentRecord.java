@@ -7,6 +7,7 @@ package com.example.platform.typedschema.jooq.generated.identity.tables.records;
 import com.example.platform.typedschema.jooq.generated.identity.tables.UserRoleAssignment;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 import org.jooq.Record1;
 import org.jooq.impl.UpdatableRecordImpl;
@@ -146,6 +147,20 @@ public class UserRoleAssignmentRecord extends UpdatableRecordImpl<UserRoleAssign
         return (Boolean) get(8);
     }
 
+    /**
+     * Setter for <code>identity.user_role_assignment.share_epoch</code>.
+     */
+    public void setShareEpoch(UUID value) {
+        set(9, value);
+    }
+
+    /**
+     * Getter for <code>identity.user_role_assignment.share_epoch</code>.
+     */
+    public UUID getShareEpoch() {
+        return (UUID) get(9);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -169,7 +184,7 @@ public class UserRoleAssignmentRecord extends UpdatableRecordImpl<UserRoleAssign
     /**
      * Create a detached, initialised UserRoleAssignmentRecord
      */
-    public UserRoleAssignmentRecord(String id, String tenantId, String workspaceId, String userId, String roleId, String assignedBy, LocalDateTime createdAt, String projectId, Boolean scopeUnresolved) {
+    public UserRoleAssignmentRecord(String id, String tenantId, String workspaceId, String userId, String roleId, String assignedBy, LocalDateTime createdAt, String projectId, Boolean scopeUnresolved, UUID shareEpoch) {
         super(UserRoleAssignment.USER_ROLE_ASSIGNMENT);
 
         setId(id);
@@ -181,6 +196,7 @@ public class UserRoleAssignmentRecord extends UpdatableRecordImpl<UserRoleAssign
         setCreatedAt(createdAt);
         setProjectId(projectId);
         setScopeUnresolved(scopeUnresolved);
+        setShareEpoch(shareEpoch);
         resetTouchedOnNotNull();
     }
 }

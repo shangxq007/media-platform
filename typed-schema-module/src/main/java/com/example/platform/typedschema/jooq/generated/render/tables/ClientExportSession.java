@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.UUID;
 
 import org.jooq.Condition;
 import org.jooq.Field;
@@ -180,6 +181,11 @@ public class ClientExportSession extends TableImpl<ClientExportSessionRecord> {
      * The column <code>render.client_export_session.expires_at</code>.
      */
     public final TableField<ClientExportSessionRecord, LocalDateTime> EXPIRES_AT = createField(DSL.name("expires_at"), SQLDataType.LOCALDATETIME(6), this, "");
+
+    /**
+     * The column <code>render.client_export_session.share_instance</code>.
+     */
+    public final TableField<ClientExportSessionRecord, UUID> SHARE_INSTANCE = createField(DSL.name("share_instance"), SQLDataType.UUID.nullable(false).defaultValue(DSL.field(DSL.raw("gen_random_uuid()"), SQLDataType.UUID)), this, "");
 
     private ClientExportSession(Name alias, Table<ClientExportSessionRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);

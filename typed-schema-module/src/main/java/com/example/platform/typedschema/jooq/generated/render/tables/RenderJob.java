@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.UUID;
 
 import org.jooq.Check;
 import org.jooq.Condition;
@@ -149,6 +150,11 @@ public class RenderJob extends TableImpl<RenderJobRecord> {
      * The column <code>render.render_job.updated_at</code>.
      */
     public final TableField<RenderJobRecord, Instant> UPDATED_AT = createField(DSL.name("updated_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "", new InstantConverter());
+
+    /**
+     * The column <code>render.render_job.share_instance</code>.
+     */
+    public final TableField<RenderJobRecord, UUID> SHARE_INSTANCE = createField(DSL.name("share_instance"), SQLDataType.UUID.nullable(false).defaultValue(DSL.field(DSL.raw("gen_random_uuid()"), SQLDataType.UUID)), this, "");
 
     private RenderJob(Name alias, Table<RenderJobRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);

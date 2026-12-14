@@ -14,6 +14,7 @@ import com.example.platform.typedschema.jooq.generated.identity.tables.ProjectIm
 import com.example.platform.typedschema.jooq.generated.identity.tables.Role;
 import com.example.platform.typedschema.jooq.generated.identity.tables.RolePermission;
 import com.example.platform.typedschema.jooq.generated.identity.tables.ServiceAccount;
+import com.example.platform.typedschema.jooq.generated.identity.tables.ShareOption;
 import com.example.platform.typedschema.jooq.generated.identity.tables.Tenant;
 import com.example.platform.typedschema.jooq.generated.identity.tables.User;
 import com.example.platform.typedschema.jooq.generated.identity.tables.UserRoleAssignment;
@@ -31,6 +32,7 @@ import com.example.platform.typedschema.jooq.generated.identity.tables.records.P
 import com.example.platform.typedschema.jooq.generated.identity.tables.records.RolePermissionRecord;
 import com.example.platform.typedschema.jooq.generated.identity.tables.records.RoleRecord;
 import com.example.platform.typedschema.jooq.generated.identity.tables.records.ServiceAccountRecord;
+import com.example.platform.typedschema.jooq.generated.identity.tables.records.ShareOptionRecord;
 import com.example.platform.typedschema.jooq.generated.identity.tables.records.TenantRecord;
 import com.example.platform.typedschema.jooq.generated.identity.tables.records.UserRecord;
 import com.example.platform.typedschema.jooq.generated.identity.tables.records.UserRoleAssignmentRecord;
@@ -75,6 +77,7 @@ public class Keys {
     public static final UniqueKey<RoleRecord> ROLE_ROLE_KEY_KEY = Internal.createUniqueKey(Role.ROLE, DSL.name("role_role_key_key"), new TableField[] { Role.ROLE.ROLE_KEY }, true);
     public static final UniqueKey<RolePermissionRecord> ROLE_PERMISSION_PKEY = Internal.createUniqueKey(RolePermission.ROLE_PERMISSION, DSL.name("role_permission_pkey"), new TableField[] { RolePermission.ROLE_PERMISSION.ID }, true);
     public static final UniqueKey<ServiceAccountRecord> SERVICE_ACCOUNT_PKEY = Internal.createUniqueKey(ServiceAccount.SERVICE_ACCOUNT, DSL.name("service_account_pkey"), new TableField[] { ServiceAccount.SERVICE_ACCOUNT.ID }, true);
+    public static final UniqueKey<ShareOptionRecord> SHARE_OPTION_PKEY = Internal.createUniqueKey(ShareOption.SHARE_OPTION, DSL.name("share_option_pkey"), new TableField[] { ShareOption.SHARE_OPTION.OPTION_ID }, true);
     public static final UniqueKey<TenantRecord> TENANT_PKEY = Internal.createUniqueKey(Tenant.TENANT, DSL.name("tenant_pkey"), new TableField[] { Tenant.TENANT.ID }, true);
     public static final UniqueKey<UserRecord> USER_PKEY = Internal.createUniqueKey(User.USER, DSL.name("user_pkey"), new TableField[] { User.USER.ID }, true);
     public static final UniqueKey<UserRoleAssignmentRecord> USER_ROLE_ASSIGNMENT_PKEY = Internal.createUniqueKey(UserRoleAssignment.USER_ROLE_ASSIGNMENT, DSL.name("user_role_assignment_pkey"), new TableField[] { UserRoleAssignment.USER_ROLE_ASSIGNMENT.ID }, true);

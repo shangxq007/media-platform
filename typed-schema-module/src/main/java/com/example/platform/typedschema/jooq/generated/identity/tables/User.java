@@ -14,6 +14,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.UUID;
 
 import org.jooq.Condition;
 import org.jooq.Field;
@@ -99,6 +100,11 @@ public class User extends TableImpl<UserRecord> {
      * The column <code>identity.user.account_id</code>.
      */
     public final TableField<UserRecord, String> ACCOUNT_ID = createField(DSL.name("account_id"), SQLDataType.VARCHAR(64), this, "");
+
+    /**
+     * The column <code>identity.user.share_epoch</code>.
+     */
+    public final TableField<UserRecord, UUID> SHARE_EPOCH = createField(DSL.name("share_epoch"), SQLDataType.UUID.nullable(false).defaultValue(DSL.field(DSL.raw("gen_random_uuid()"), SQLDataType.UUID)), this, "");
 
     private User(Name alias, Table<UserRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);

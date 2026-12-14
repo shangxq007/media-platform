@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.UUID;
 
 import org.jooq.Check;
 import org.jooq.Condition;
@@ -100,6 +101,11 @@ public class UserRoleAssignment extends TableImpl<UserRoleAssignmentRecord> {
      * The column <code>identity.user_role_assignment.scope_unresolved</code>.
      */
     public final TableField<UserRoleAssignmentRecord, Boolean> SCOPE_UNRESOLVED = createField(DSL.name("scope_unresolved"), SQLDataType.BOOLEAN.nullable(false).defaultValue(DSL.field(DSL.raw("false"), SQLDataType.BOOLEAN)), this, "");
+
+    /**
+     * The column <code>identity.user_role_assignment.share_epoch</code>.
+     */
+    public final TableField<UserRoleAssignmentRecord, UUID> SHARE_EPOCH = createField(DSL.name("share_epoch"), SQLDataType.UUID.nullable(false).defaultValue(DSL.field(DSL.raw("gen_random_uuid()"), SQLDataType.UUID)), this, "");
 
     private UserRoleAssignment(Name alias, Table<UserRoleAssignmentRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);

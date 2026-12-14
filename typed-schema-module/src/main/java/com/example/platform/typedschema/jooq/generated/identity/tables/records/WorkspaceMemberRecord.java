@@ -7,6 +7,7 @@ package com.example.platform.typedschema.jooq.generated.identity.tables.records;
 import com.example.platform.typedschema.jooq.generated.identity.tables.WorkspaceMember;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 import org.jooq.Record1;
 import org.jooq.impl.UpdatableRecordImpl;
@@ -118,6 +119,20 @@ public class WorkspaceMemberRecord extends UpdatableRecordImpl<WorkspaceMemberRe
         return (LocalDateTime) get(6);
     }
 
+    /**
+     * Setter for <code>identity.workspace_member.share_epoch</code>.
+     */
+    public void setShareEpoch(UUID value) {
+        set(7, value);
+    }
+
+    /**
+     * Getter for <code>identity.workspace_member.share_epoch</code>.
+     */
+    public UUID getShareEpoch() {
+        return (UUID) get(7);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -141,7 +156,7 @@ public class WorkspaceMemberRecord extends UpdatableRecordImpl<WorkspaceMemberRe
     /**
      * Create a detached, initialised WorkspaceMemberRecord
      */
-    public WorkspaceMemberRecord(String id, String workspaceId, String userId, String role, String status, LocalDateTime joinedAt, LocalDateTime updatedAt) {
+    public WorkspaceMemberRecord(String id, String workspaceId, String userId, String role, String status, LocalDateTime joinedAt, LocalDateTime updatedAt, UUID shareEpoch) {
         super(WorkspaceMember.WORKSPACE_MEMBER);
 
         setId(id);
@@ -151,6 +166,7 @@ public class WorkspaceMemberRecord extends UpdatableRecordImpl<WorkspaceMemberRe
         setStatus(status);
         setJoinedAt(joinedAt);
         setUpdatedAt(updatedAt);
+        setShareEpoch(shareEpoch);
         resetTouchedOnNotNull();
     }
 }

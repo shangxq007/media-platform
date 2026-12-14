@@ -109,11 +109,11 @@ case "${1:-}" in
                 if [[ "$FAKE_PODMAN_FAIL_ON" == "failed-migration" ]]; then
                     echo "10"
                 else
-                    echo "11"
+                    echo "12"
                 fi
                 ;;
             *"select count(*) from flyway_schema_history"*)
-                echo "11"
+                echo "12"
                 ;;
             *"pg_isready"*)
                 exit 0
@@ -180,7 +180,7 @@ prepare_case() {
         V1__baseline V2__domain_schemas V3__revision_shot_labels \
         V4__versioned_revision_shot_labels V5__creative_recipe_library \
         V6__creative_proposals V7__native_worker_administration V8__storyboard_versions \
-        V9__creative_asset_versions V10__durable_shot_generation_attempts V11__generation_contact_proof; do
+        V9__creative_asset_versions V10__durable_shot_generation_attempts V11__generation_contact_proof V12__bounded_read_sharing; do
         touch "$migration_dir/$migration.sql"
     done
     printf '%s\n' "sentinel" > "$CASE_ROOT/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/Sentinel.java"

@@ -7,6 +7,7 @@ package com.example.platform.typedschema.jooq.generated.identity.tables.records;
 import com.example.platform.typedschema.jooq.generated.identity.tables.Tenant;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 import org.jooq.Record1;
 import org.jooq.impl.UpdatableRecordImpl;
@@ -76,6 +77,20 @@ public class TenantRecord extends UpdatableRecordImpl<TenantRecord> {
         return (LocalDateTime) get(3);
     }
 
+    /**
+     * Setter for <code>identity.tenant.share_epoch</code>.
+     */
+    public void setShareEpoch(UUID value) {
+        set(4, value);
+    }
+
+    /**
+     * Getter for <code>identity.tenant.share_epoch</code>.
+     */
+    public UUID getShareEpoch() {
+        return (UUID) get(4);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -99,13 +114,14 @@ public class TenantRecord extends UpdatableRecordImpl<TenantRecord> {
     /**
      * Create a detached, initialised TenantRecord
      */
-    public TenantRecord(String id, String name, String status, LocalDateTime createdAt) {
+    public TenantRecord(String id, String name, String status, LocalDateTime createdAt, UUID shareEpoch) {
         super(Tenant.TENANT);
 
         setId(id);
         setName(name);
         setStatus(status);
         setCreatedAt(createdAt);
+        setShareEpoch(shareEpoch);
         resetTouchedOnNotNull();
     }
 }

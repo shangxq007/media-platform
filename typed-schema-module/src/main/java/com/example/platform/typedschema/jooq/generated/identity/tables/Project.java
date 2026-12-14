@@ -32,6 +32,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.UUID;
 
 import org.jooq.Condition;
 import org.jooq.Field;
@@ -112,6 +113,21 @@ public class Project extends TableImpl<ProjectRecord> {
      * The column <code>identity.project.workspace_id</code>.
      */
     public final TableField<ProjectRecord, String> WORKSPACE_ID = createField(DSL.name("workspace_id"), SQLDataType.VARCHAR(64), this, "");
+
+    /**
+     * The column <code>identity.project.share_owner_id</code>.
+     */
+    public final TableField<ProjectRecord, String> SHARE_OWNER_ID = createField(DSL.name("share_owner_id"), SQLDataType.VARCHAR(64), this, "");
+
+    /**
+     * The column <code>identity.project.share_instance</code>.
+     */
+    public final TableField<ProjectRecord, UUID> SHARE_INSTANCE = createField(DSL.name("share_instance"), SQLDataType.UUID.nullable(false).defaultValue(DSL.field(DSL.raw("gen_random_uuid()"), SQLDataType.UUID)), this, "");
+
+    /**
+     * The column <code>identity.project.share_epoch</code>.
+     */
+    public final TableField<ProjectRecord, UUID> SHARE_EPOCH = createField(DSL.name("share_epoch"), SQLDataType.UUID.nullable(false).defaultValue(DSL.field(DSL.raw("gen_random_uuid()"), SQLDataType.UUID)), this, "");
 
     private Project(Name alias, Table<ProjectRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);

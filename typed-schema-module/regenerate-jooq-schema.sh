@@ -201,8 +201,8 @@ if [[ ! -f "$SCHEMA_FILE" ]]; then
 fi
 
 mapfile -t migrations < <(find "$MIGRATION_DIR" -maxdepth 1 -type f -name 'V*__*.sql' -printf '%f\n' | sort -V)
-if [[ "${migrations[*]}" != "V1__baseline.sql V2__domain_schemas.sql V3__revision_shot_labels.sql V4__versioned_revision_shot_labels.sql V5__creative_recipe_library.sql V6__creative_proposals.sql V7__native_worker_administration.sql V8__storyboard_versions.sql V9__creative_asset_versions.sql V10__durable_shot_generation_attempts.sql V11__generation_contact_proof.sql" ]]; then
-    echo "FAIL: active migration inventory must match the approved V1–V11 inventory" >&2
+if [[ "${migrations[*]}" != "V1__baseline.sql V2__domain_schemas.sql V3__revision_shot_labels.sql V4__versioned_revision_shot_labels.sql V5__creative_recipe_library.sql V6__creative_proposals.sql V7__native_worker_administration.sql V8__storyboard_versions.sql V9__creative_asset_versions.sql V10__durable_shot_generation_attempts.sql V11__generation_contact_proof.sql V12__bounded_read_sharing.sql" ]]; then
+    echo "FAIL: active migration inventory must match the approved V1–V12 inventory" >&2
     printf '  found: %s\n' "${migrations[@]}" >&2
     exit 1
 fi
@@ -351,7 +351,7 @@ public class FlywayRunner {
         for (var info : applied) {
             System.out.println("FLYWAY_APPLIED=" + info.getVersion() + "|" + info.getScript() + "|" + info.getState());
         }
-        if (result.migrationsExecuted != 11 || applied.length != 11
+        if (result.migrationsExecuted != 12 || applied.length != 12
                 || !"1".equals(applied[0].getVersion().getVersion())
                 || !"V1__baseline.sql".equals(applied[0].getScript())
                 || !"2".equals(applied[1].getVersion().getVersion())
@@ -373,7 +373,9 @@ public class FlywayRunner {
                 || !"10".equals(applied[9].getVersion().getVersion())
                 || !"V10__durable_shot_generation_attempts.sql".equals(applied[9].getScript())
                 || !"11".equals(applied[10].getVersion().getVersion())
-                || !"V11__generation_contact_proof.sql".equals(applied[10].getScript())) {
+                || !"V11__generation_contact_proof.sql".equals(applied[10].getScript())
+                || !"12".equals(applied[11].getVersion().getVersion())
+                || !"V12__bounded_read_sharing.sql".equals(applied[11].getScript())) {
             throw new IllegalStateException("Unexpected Flyway result");
         }
     }
@@ -407,8 +409,8 @@ podman rm -f "$FLYWAY_RUN_CONTAINER" >/dev/null 2>&1 || true
 
 HISTORY_COUNT="$(podman exec "$PG_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -At -c "select count(*) from flyway_schema_history")"
 HISTORY_SUCCESS="$(podman exec "$PG_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -At -c "select count(*) from flyway_schema_history where success")"
-if [[ "$HISTORY_COUNT" != "11" || "$HISTORY_SUCCESS" != "11" ]]; then
-    echo "FAIL: Flyway history must contain the eleven successful versioned migrations" >&2
+if [[ "$HISTORY_COUNT" != "12" || "$HISTORY_SUCCESS" != "12" ]]; then
+    echo "FAIL: Flyway history must contain the twelve successful versioned migrations" >&2
     exit 1
 fi
 

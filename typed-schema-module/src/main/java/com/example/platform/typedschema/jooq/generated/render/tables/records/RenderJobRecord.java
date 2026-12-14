@@ -8,6 +8,7 @@ import com.example.platform.typedschema.jooq.generated.render.tables.RenderJob;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 import org.jooq.Record1;
 import org.jooq.impl.UpdatableRecordImpl;
@@ -245,6 +246,20 @@ public class RenderJobRecord extends UpdatableRecordImpl<RenderJobRecord> {
         return (Instant) get(15);
     }
 
+    /**
+     * Setter for <code>render.render_job.share_instance</code>.
+     */
+    public void setShareInstance(UUID value) {
+        set(16, value);
+    }
+
+    /**
+     * Getter for <code>render.render_job.share_instance</code>.
+     */
+    public UUID getShareInstance() {
+        return (UUID) get(16);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -268,7 +283,7 @@ public class RenderJobRecord extends UpdatableRecordImpl<RenderJobRecord> {
     /**
      * Create a detached, initialised RenderJobRecord
      */
-    public RenderJobRecord(String id, String projectId, String timelineSnapshotId, String profile, String status, LocalDateTime createdAt, String errorMessage, String tenantId, String graphPreparationStage, Instant graphPreparationDeadline, String incrementalReferenceJobId, String initiatorType, String initiatorId, String initiatorTenantId, String timelineRevisionId, Instant updatedAt) {
+    public RenderJobRecord(String id, String projectId, String timelineSnapshotId, String profile, String status, LocalDateTime createdAt, String errorMessage, String tenantId, String graphPreparationStage, Instant graphPreparationDeadline, String incrementalReferenceJobId, String initiatorType, String initiatorId, String initiatorTenantId, String timelineRevisionId, Instant updatedAt, UUID shareInstance) {
         super(RenderJob.RENDER_JOB);
 
         setId(id);
@@ -287,6 +302,7 @@ public class RenderJobRecord extends UpdatableRecordImpl<RenderJobRecord> {
         setInitiatorTenantId(initiatorTenantId);
         setTimelineRevisionId(timelineRevisionId);
         setUpdatedAt(updatedAt);
+        setShareInstance(shareInstance);
         resetTouchedOnNotNull();
     }
 }

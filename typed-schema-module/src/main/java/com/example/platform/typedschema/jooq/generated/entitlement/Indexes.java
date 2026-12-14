@@ -11,6 +11,7 @@ import com.example.platform.typedschema.jooq.generated.entitlement.tables.Featur
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.QuotaProfile;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.QuotaUsage;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.QuotaUsageOperation;
+import com.example.platform.typedschema.jooq.generated.entitlement.tables.ShareConfirmation;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.SharedResourceGrant;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.TenantEntitlementTier;
 import com.example.platform.typedschema.jooq.generated.entitlement.tables.WorkspaceEntitlementPool;
@@ -53,4 +54,5 @@ public class Indexes {
     public static final Index IX_WORKSPACE_MEMBER_GRANT_WORKSPACE_ID = Internal.createIndex(DSL.name("ix_workspace_member_grant_workspace_id"), WorkspaceMemberEntitlementGrant.WORKSPACE_MEMBER_ENTITLEMENT_GRANT, new OrderField[] { WorkspaceMemberEntitlementGrant.WORKSPACE_MEMBER_ENTITLEMENT_GRANT.TENANT_ID, WorkspaceMemberEntitlementGrant.WORKSPACE_MEMBER_ENTITLEMENT_GRANT.WORKSPACE_ID }, false);
     public static final Index IX_WORKSPACE_QUOTA_ALLOC_MEMBER_ID = Internal.createIndex(DSL.name("ix_workspace_quota_alloc_member_id"), WorkspaceQuotaAllocation.WORKSPACE_QUOTA_ALLOCATION, new OrderField[] { WorkspaceQuotaAllocation.WORKSPACE_QUOTA_ALLOCATION.MEMBER_ID }, false);
     public static final Index IX_WORKSPACE_QUOTA_ALLOC_WORKSPACE_ID = Internal.createIndex(DSL.name("ix_workspace_quota_alloc_workspace_id"), WorkspaceQuotaAllocation.WORKSPACE_QUOTA_ALLOCATION, new OrderField[] { WorkspaceQuotaAllocation.WORKSPACE_QUOTA_ALLOCATION.WORKSPACE_ID }, false);
+    public static final Index SHARE_CONFIRMATION_CURRENT = Internal.createIndex(DSL.name("share_confirmation_current"), ShareConfirmation.SHARE_CONFIRMATION, new OrderField[] { ShareConfirmation.SHARE_CONFIRMATION.GRANT_ID, ShareConfirmation.SHARE_CONFIRMATION.REVISION.desc() }, false);
 }

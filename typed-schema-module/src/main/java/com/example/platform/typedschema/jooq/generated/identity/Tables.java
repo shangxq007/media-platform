@@ -14,6 +14,7 @@ import com.example.platform.typedschema.jooq.generated.identity.tables.ProjectIm
 import com.example.platform.typedschema.jooq.generated.identity.tables.Role;
 import com.example.platform.typedschema.jooq.generated.identity.tables.RolePermission;
 import com.example.platform.typedschema.jooq.generated.identity.tables.ServiceAccount;
+import com.example.platform.typedschema.jooq.generated.identity.tables.ShareOption;
 import com.example.platform.typedschema.jooq.generated.identity.tables.Tenant;
 import com.example.platform.typedschema.jooq.generated.identity.tables.User;
 import com.example.platform.typedschema.jooq.generated.identity.tables.UserRoleAssignment;
@@ -78,6 +79,11 @@ public class Tables {
      * The table <code>identity.service_account</code>.
      */
     public static final ServiceAccount SERVICE_ACCOUNT = ServiceAccount.SERVICE_ACCOUNT;
+
+    /**
+     * The table <code>identity.share_option</code>.
+     */
+    public static final ShareOption SHARE_OPTION = ShareOption.SHARE_OPTION;
 
     /**
      * The table <code>identity.tenant</code>.

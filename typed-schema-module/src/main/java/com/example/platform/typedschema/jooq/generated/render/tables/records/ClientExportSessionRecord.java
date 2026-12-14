@@ -7,6 +7,7 @@ package com.example.platform.typedschema.jooq.generated.render.tables.records;
 import com.example.platform.typedschema.jooq.generated.render.tables.ClientExportSession;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 import org.jooq.Record1;
 import org.jooq.impl.UpdatableRecordImpl;
@@ -372,6 +373,20 @@ public class ClientExportSessionRecord extends UpdatableRecordImpl<ClientExportS
         return (LocalDateTime) get(24);
     }
 
+    /**
+     * Setter for <code>render.client_export_session.share_instance</code>.
+     */
+    public void setShareInstance(UUID value) {
+        set(25, value);
+    }
+
+    /**
+     * Getter for <code>render.client_export_session.share_instance</code>.
+     */
+    public UUID getShareInstance() {
+        return (UUID) get(25);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -395,7 +410,7 @@ public class ClientExportSessionRecord extends UpdatableRecordImpl<ClientExportS
     /**
      * Create a detached, initialised ClientExportSessionRecord
      */
-    public ClientExportSessionRecord(String id, String tenantId, String workspaceId, String projectId, String userId, String timelineSnapshotId, String exportType, String preset, String status, Integer progress, String resolution, Integer fps, String format, Boolean watermarkEnabled, Integer videoBitrate, Integer audioBitrate, Integer maxDurationSec, String outputUri, String artifactId, String downloadPath, String errorCode, String errorMessage, LocalDateTime createdAt, LocalDateTime updatedAt, LocalDateTime expiresAt) {
+    public ClientExportSessionRecord(String id, String tenantId, String workspaceId, String projectId, String userId, String timelineSnapshotId, String exportType, String preset, String status, Integer progress, String resolution, Integer fps, String format, Boolean watermarkEnabled, Integer videoBitrate, Integer audioBitrate, Integer maxDurationSec, String outputUri, String artifactId, String downloadPath, String errorCode, String errorMessage, LocalDateTime createdAt, LocalDateTime updatedAt, LocalDateTime expiresAt, UUID shareInstance) {
         super(ClientExportSession.CLIENT_EXPORT_SESSION);
 
         setId(id);
@@ -423,6 +438,7 @@ public class ClientExportSessionRecord extends UpdatableRecordImpl<ClientExportS
         setCreatedAt(createdAt);
         setUpdatedAt(updatedAt);
         setExpiresAt(expiresAt);
+        setShareInstance(shareInstance);
         resetTouchedOnNotNull();
     }
 }

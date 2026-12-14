@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.UUID;
 
 import org.jooq.Condition;
 import org.jooq.Field;
@@ -89,6 +90,11 @@ public class WorkspaceMember extends TableImpl<WorkspaceMemberRecord> {
      * The column <code>identity.workspace_member.updated_at</code>.
      */
     public final TableField<WorkspaceMemberRecord, LocalDateTime> UPDATED_AT = createField(DSL.name("updated_at"), SQLDataType.LOCALDATETIME(6).nullable(false), this, "");
+
+    /**
+     * The column <code>identity.workspace_member.share_epoch</code>.
+     */
+    public final TableField<WorkspaceMemberRecord, UUID> SHARE_EPOCH = createField(DSL.name("share_epoch"), SQLDataType.UUID.nullable(false).defaultValue(DSL.field(DSL.raw("gen_random_uuid()"), SQLDataType.UUID)), this, "");
 
     private WorkspaceMember(Name alias, Table<WorkspaceMemberRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);

@@ -7,6 +7,7 @@ package com.example.platform.typedschema.jooq.generated.identity.tables.records;
 import com.example.platform.typedschema.jooq.generated.identity.tables.User;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 import org.jooq.Record1;
 import org.jooq.impl.UpdatableRecordImpl;
@@ -132,6 +133,20 @@ public class UserRecord extends UpdatableRecordImpl<UserRecord> {
         return (String) get(7);
     }
 
+    /**
+     * Setter for <code>identity.user.share_epoch</code>.
+     */
+    public void setShareEpoch(UUID value) {
+        set(8, value);
+    }
+
+    /**
+     * Getter for <code>identity.user.share_epoch</code>.
+     */
+    public UUID getShareEpoch() {
+        return (UUID) get(8);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -155,7 +170,7 @@ public class UserRecord extends UpdatableRecordImpl<UserRecord> {
     /**
      * Create a detached, initialised UserRecord
      */
-    public UserRecord(String id, String tenantId, String username, String email, String role, String status, LocalDateTime createdAt, String accountId) {
+    public UserRecord(String id, String tenantId, String username, String email, String role, String status, LocalDateTime createdAt, String accountId, UUID shareEpoch) {
         super(User.USER);
 
         setId(id);
@@ -166,6 +181,7 @@ public class UserRecord extends UpdatableRecordImpl<UserRecord> {
         setStatus(status);
         setCreatedAt(createdAt);
         setAccountId(accountId);
+        setShareEpoch(shareEpoch);
         resetTouchedOnNotNull();
     }
 }

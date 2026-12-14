@@ -7,6 +7,7 @@ package com.example.platform.typedschema.jooq.generated.identity.tables.records;
 import com.example.platform.typedschema.jooq.generated.identity.tables.Project;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 import org.jooq.Record1;
 import org.jooq.impl.UpdatableRecordImpl;
@@ -118,6 +119,48 @@ public class ProjectRecord extends UpdatableRecordImpl<ProjectRecord> {
         return (String) get(6);
     }
 
+    /**
+     * Setter for <code>identity.project.share_owner_id</code>.
+     */
+    public void setShareOwnerId(String value) {
+        set(7, value);
+    }
+
+    /**
+     * Getter for <code>identity.project.share_owner_id</code>.
+     */
+    public String getShareOwnerId() {
+        return (String) get(7);
+    }
+
+    /**
+     * Setter for <code>identity.project.share_instance</code>.
+     */
+    public void setShareInstance(UUID value) {
+        set(8, value);
+    }
+
+    /**
+     * Getter for <code>identity.project.share_instance</code>.
+     */
+    public UUID getShareInstance() {
+        return (UUID) get(8);
+    }
+
+    /**
+     * Setter for <code>identity.project.share_epoch</code>.
+     */
+    public void setShareEpoch(UUID value) {
+        set(9, value);
+    }
+
+    /**
+     * Getter for <code>identity.project.share_epoch</code>.
+     */
+    public UUID getShareEpoch() {
+        return (UUID) get(9);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -141,7 +184,7 @@ public class ProjectRecord extends UpdatableRecordImpl<ProjectRecord> {
     /**
      * Create a detached, initialised ProjectRecord
      */
-    public ProjectRecord(String id, String tenantId, String name, String description, String status, LocalDateTime createdAt, String workspaceId) {
+    public ProjectRecord(String id, String tenantId, String name, String description, String status, LocalDateTime createdAt, String workspaceId, String shareOwnerId, UUID shareInstance, UUID shareEpoch) {
         super(Project.PROJECT);
 
         setId(id);
@@ -151,6 +194,9 @@ public class ProjectRecord extends UpdatableRecordImpl<ProjectRecord> {
         setStatus(status);
         setCreatedAt(createdAt);
         setWorkspaceId(workspaceId);
+        setShareOwnerId(shareOwnerId);
+        setShareInstance(shareInstance);
+        setShareEpoch(shareEpoch);
         resetTouchedOnNotNull();
     }
 }

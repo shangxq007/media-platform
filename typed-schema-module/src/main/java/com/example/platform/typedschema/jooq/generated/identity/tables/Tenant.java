@@ -11,6 +11,7 @@ import com.example.platform.typedschema.jooq.generated.identity.tables.records.T
 
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.UUID;
 
 import org.jooq.Condition;
 import org.jooq.Field;
@@ -75,6 +76,11 @@ public class Tenant extends TableImpl<TenantRecord> {
      * The column <code>identity.tenant.created_at</code>.
      */
     public final TableField<TenantRecord, LocalDateTime> CREATED_AT = createField(DSL.name("created_at"), SQLDataType.LOCALDATETIME(6).nullable(false), this, "");
+
+    /**
+     * The column <code>identity.tenant.share_epoch</code>.
+     */
+    public final TableField<TenantRecord, UUID> SHARE_EPOCH = createField(DSL.name("share_epoch"), SQLDataType.UUID.nullable(false).defaultValue(DSL.field(DSL.raw("gen_random_uuid()"), SQLDataType.UUID)), this, "");
 
     private Tenant(Name alias, Table<TenantRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);

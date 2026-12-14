@@ -11,6 +11,7 @@ import com.example.platform.typedschema.jooq.generated.identity.tables.Project;
 import com.example.platform.typedschema.jooq.generated.identity.tables.ProjectImportMetadata;
 import com.example.platform.typedschema.jooq.generated.identity.tables.RolePermission;
 import com.example.platform.typedschema.jooq.generated.identity.tables.ServiceAccount;
+import com.example.platform.typedschema.jooq.generated.identity.tables.ShareOption;
 import com.example.platform.typedschema.jooq.generated.identity.tables.User;
 import com.example.platform.typedschema.jooq.generated.identity.tables.UserRoleAssignment;
 import com.example.platform.typedschema.jooq.generated.identity.tables.Workspace;
@@ -53,5 +54,6 @@ public class Indexes {
     public static final Index IX_WORKSPACE_MEMBER_USER_ID = Internal.createIndex(DSL.name("ix_workspace_member_user_id"), WorkspaceMember.WORKSPACE_MEMBER, new OrderField[] { WorkspaceMember.WORKSPACE_MEMBER.USER_ID }, false);
     public static final Index IX_WORKSPACE_MEMBER_WORKSPACE_ID = Internal.createIndex(DSL.name("ix_workspace_member_workspace_id"), WorkspaceMember.WORKSPACE_MEMBER, new OrderField[] { WorkspaceMember.WORKSPACE_MEMBER.WORKSPACE_ID }, false);
     public static final Index IX_WORKSPACE_TENANT_ID = Internal.createIndex(DSL.name("ix_workspace_tenant_id"), Workspace.WORKSPACE, new OrderField[] { Workspace.WORKSPACE.TENANT_ID }, false);
+    public static final Index SHARE_OPTION_LOOKUP = Internal.createIndex(DSL.name("share_option_lookup"), ShareOption.SHARE_OPTION, new OrderField[] { ShareOption.SHARE_OPTION.TENANT_ID, ShareOption.SHARE_OPTION.DELEGATE_ID, ShareOption.SHARE_OPTION.PROJECT_ID, ShareOption.SHARE_OPTION.SOURCE_INSTANCE, ShareOption.SHARE_OPTION.RECIPIENT_ID }, false);
     public static final Index UX_USER_ACCOUNT_TENANT = Internal.createIndex(DSL.name("ux_user_account_tenant"), User.USER, new OrderField[] { User.USER.ACCOUNT_ID, User.USER.TENANT_ID }, true);
 }
