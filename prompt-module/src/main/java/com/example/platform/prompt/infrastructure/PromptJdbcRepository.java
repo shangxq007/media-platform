@@ -21,7 +21,9 @@ import com.example.platform.shared.web.ConfigurableErrorCode;
 import java.util.Map;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 /**
  * JDBC persistence for prompt templates, versions, and execution runs (Flyway V3).
@@ -46,8 +48,11 @@ public class PromptJdbcRepository {
 
     // There is no persisted code column. Serialize catalog writers, then compare in a fresh
     // READ COMMITTED statement. This also covers the insert inside appendVersion on import.
-    private void checkCodes(PromptTemplate template) {
+    private void lockCatalog() {
         jdbc.execute("SELECT pg_advisory_xact_lock(hashtextextended('prompt.prompt_template.codes', 0))");
+    }
+
+    private void checkCodes(PromptTemplate template) {
         var codes = template.lookupCodes();
         for (var row : loadAllTemplates()) {
             if (row.templateId().equals(template.templateId())) continue;
@@ -57,45 +62,42 @@ public class PromptJdbcRepository {
         }
     }
 
+    private record StoredTemplate(PromptTemplate value, String rawTags) {}
+
+    /** Apply the caller's edit to the committed row, under the same catalog lock as creation.
+     * The row lock also orders us against version publication, which doesn't rename templates. */
     @Transactional
-    public void saveTemplate(PromptTemplate template) {
-        checkCodes(template);
-        String tags = encodeTags(template);
-        if (!PromptTemplate.hasArrayTags(template.templateId())) {
-            var stored = jdbc.query("SELECT tags FROM prompt.prompt_template WHERE template_id = ?",
-                    (rs, n) -> rs.getString(1), template.templateId());
-            if (!stored.isEmpty() && legacyTags(stored.getFirst()).equals(template.tags())) {
-                tags = stored.getFirst(); // Metadata-only changes must not canonicalize old text.
-            }
+    public PromptTemplate updateTemplate(String id, String expectedHead, UnaryOperator<PromptTemplate> edit) {
+        lockCatalog();
+        var rows = jdbc.query("SELECT * FROM prompt.prompt_template WHERE template_id = ? FOR UPDATE",
+                (rs, n) -> new StoredTemplate(mapTemplate(rs, n), rs.getString("tags")), id);
+        if (rows.isEmpty()) {
+            throw new PlatformException(CommonErrorCode.RESOURCE_NOT_FOUND, "Prompt template not found");
         }
-        int updated = jdbc.update("""
+        var stored = rows.getFirst();
+        var current = stored.value();
+        if (!Objects.equals(expectedHead, current.currentPromptVersion())) {
+            throw new PlatformException(CommonErrorCode.CONFLICT, "Prompt version changed");
+        }
+
+        var next = edit.apply(current);
+        if (!current.name().equals(next.name())) checkCodes(next);
+        // An old column can decode to a list that cannot be encoded back in isolation.
+        String tags = current.tags().equals(next.tags()) ? stored.rawTags() : encodeTags(next);
+        int changed = jdbc.update("""
                 UPDATE prompt.prompt_template SET
-                name = ?, description = ?, category = ?, tags = ?, owner = ?, status = ?,
-                schema_version = ?, current_prompt_version = ?, updated_at = ?
+                name = ?, description = ?, category = ?, tags = ?, status = ?, updated_at = ?
                 WHERE template_id = ? AND current_prompt_version IS NOT DISTINCT FROM ?
-                """,
-                template.name(),
-                template.description(),
-                template.category(),
-                tags,
-                template.owner(),
-                template.status().name(),
-                template.schemaVersion(),
-                template.currentPromptVersion(),
-                Timestamp.from(template.updatedAt().toInstant()),
-                template.templateId(),
-                template.currentPromptVersion());
-        if (updated == 0) {
-            if (findTemplateById(template.templateId()).isPresent()) {
-                throw new PlatformException(CommonErrorCode.CONFLICT, "Prompt version changed");
-            }
-            insertTemplate(template);
-        }
+                """, next.name(), next.description(), next.category(), tags, next.status().name(),
+                Timestamp.from(next.updatedAt().toInstant()), id, expectedHead);
+        if (changed != 1) throw new PlatformException(CommonErrorCode.CONFLICT, "Prompt version changed");
+        return next;
     }
 
     /** A create must never update an existing identity, even across processes. */
     @Transactional
     public void insertTemplate(PromptTemplate template) {
+        lockCatalog();
         checkCodes(template);
         String tags = encodeTags(template);
         jdbc.update("""

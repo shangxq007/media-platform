@@ -152,4 +152,130 @@ class PromptVersionL2IT extends PostgresTestContainerSupport {
             }
         }
     }
+
+    private AnnotationConfigApplicationContext writerContext(JdbcTemplate jdbc) {
+        var context = new AnnotationConfigApplicationContext();
+        context.register(Transactions.class);
+        context.registerBean(DataSourceTransactionManager.class,
+                () -> new DataSourceTransactionManager(jdbc.getDataSource()));
+        context.registerBean(PromptJdbcRepository.class, () -> new PromptJdbcRepository(jdbc));
+        context.refresh();
+        assertTrue(org.springframework.aop.support.AopUtils.isAopProxy(context.getBean(PromptJdbcRepository.class)));
+        return context;
+    }
+
+    private JdbcTemplate catalogDb() {
+        var source = new DriverManagerDataSource(jdbcUrl(), username(), password());
+        source.setDriverClassName(driverClassName());
+        Flyway.configure().dataSource(source).locations("classpath:db/migration")
+                .schemas("public").defaultSchema("public").createSchemas(true).load().migrate();
+        return new JdbcTemplate(source);
+    }
+
+    private PromptTemplateService reload(AnnotationConfigApplicationContext context) {
+        var repo = context.getBean(PromptJdbcRepository.class);
+        var catalog = new PromptTemplateService(Optional.of(repo), null);
+        repo.loadAllTemplates().forEach(t -> catalog.restoreCatalogEntry(t, repo.loadVersionsForTemplate(t.templateId())));
+        return catalog;
+    }
+
+    @Test
+    void staleStatusAndOmittedTagsUseTheCommittedRow() {
+        var db = catalogDb();
+        try (var left = writerContext(db); var right = writerContext(new JdbcTemplate(db.getDataSource()))) {
+            var a = reload(left);
+            for (boolean headed : List.of(false, true)) {
+                for (String op : List.of("archive", "deprecate", "activate", "update")) {
+                    String key = op + "-" + headed;
+                    String id = a.createTemplate("before-" + key, "desc", "demo", List.of("old"), "owner", null).templateId();
+                    if (headed) a.createVersion(id, "inert", null, "", "author");
+                    var b = reload(right);
+                    var edited = a.updateTemplate(id, "after-" + key, "changed", "revised", List.of("new,value"));
+                    var saved = switch (op) {
+                        case "archive" -> b.archiveTemplate(id);
+                        case "deprecate" -> b.deprecateTemplate(id);
+                        case "activate" -> b.activateTemplate(id);
+                        default -> b.updateTemplate(id, null, null, null, null);
+                    };
+                    assertEquals(edited.name(), saved.name());
+                    assertEquals(edited.tags(), saved.tags());
+                    assertEquals("owner", saved.owner());
+                    assertEquals(edited.currentPromptVersion(), saved.currentPromptVersion());
+                    assertEquals(op.equals("update") ? null : "revised", saved.category());
+                    assertEquals(op.equals("update") ? null : "changed", saved.description());
+                    for (var reader : List.of(b, reload(right))) {
+                        assertEquals(saved.tags(), reader.getTemplate(id).tags());
+                        assertTrue(reader.findTemplateByCode("before-" + key).isEmpty());
+                        assertEquals(id, reader.findTemplateByCode("after-" + key).orElseThrow().templateId());
+                        if (headed) assertEquals("inert", reader.getCurrentVersion(id).templateBody());
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void keepRawLegacyTextBeforeCheckingRepresentability() {
+        var db = catalogDb();
+        try (var context = writerContext(db)) {
+            db.update("insert into prompt.prompt_template(template_id,name,tags) values(?,?,?)",
+                    "pt-889", "Legacy witness", "\u2003,");
+            var svc = reload(context);
+            assertEquals(List.of("\u2003"), svc.archiveTemplate("pt-889").tags());
+            svc.updateTemplate("pt-889", null, "note", null, List.of("\u2003"));
+            assertEquals("\u2003,", db.queryForObject(
+                    "select tags from prompt.prompt_template where template_id='pt-889'", String.class));
+            svc.updateTemplate("pt-889", null, "clear", null, List.of());
+            assertThrows(IllegalArgumentException.class, () ->
+                    svc.updateTemplate("pt-889", "lost", null, null, List.of("\u2003")));
+            assertTrue(reload(context).getTemplate("pt-889").tags().isEmpty());
+            assertTrue(svc.findTemplateByCode("lost").isEmpty());
+        }
+    }
+
+    @Test
+    void rollbackAndMissingRowsCannotPublishEditsOrRecreateTemplates() {
+        var db = catalogDb();
+        var abort = new JdbcTemplate(db.getDataSource()) {
+            @Override public int update(String sql, Object... args) {
+                int n = super.update(sql, args);
+                if (sql.stripLeading().startsWith("UPDATE prompt.prompt_template")) {
+                    assertEquals(1, n);
+                    throw new IllegalStateException("abort after update");
+                }
+                return n;
+            }
+        };
+        try (var good = writerContext(db); var bad = writerContext(abort)) {
+            var a = reload(good);
+            String id = a.createTemplate("rollback-source", "", null, List.of(), "owner", null).templateId();
+            var b = reload(bad);
+            var before = a.getTemplate(id);
+            assertEquals("abort after update", assertThrows(IllegalStateException.class, () ->
+                    b.updateTemplate(id, "ghost", "", "test", List.of("trial"))).getMessage());
+            assertEquals(before, a.getTemplate(id));
+            assertTrue(b.findTemplateByCode("ghost").isEmpty());
+            assertEquals(before, b.findTemplateByCode("rollback-source").orElseThrow());
+            assertEquals("retry", a.updateTemplate(id, "retry", "", "test", null).name());
+            db.update("delete from prompt.prompt_template where template_id=?", id);
+            assertThrows(PlatformException.class, () -> a.archiveTemplate(id));
+            assertTrue(a.findTemplateById(id).isEmpty());
+        }
+    }
+
+    @Test
+    void importedNamesResolveExactlyAfterColdRestore() {
+        try (var context = writerContext(catalogDb())) {
+            var a = reload(context);
+            String file = "---\nname: 前---后\ntags: [\"花展,开幕\",\"甲\u2028乙\"]\n---\nHello";
+            var t = a.importPromptFile(file, "example.md", "author");
+            var other = a.createTemplate("前", "", null, List.of(), "author", null);
+            var b = reload(context);
+            assertEquals(t.templateId(), b.findTemplateByCode(PromptJdbcRepository.derivedCode("前---后")).orElseThrow().templateId());
+            assertEquals(other.templateId(), b.findTemplateByCode(PromptJdbcRepository.derivedCode("前")).orElseThrow().templateId());
+            assertEquals(List.of("花展,开幕", "甲\u2028乙"), b.getTemplate(t.templateId()).tags());
+            assertEquals("Hello", b.getCurrentVersion(t.templateId()).templateBody());
+            assertThrows(PlatformException.class, () -> b.importPromptFile(file, "example.md", "author"));
+        }
+    }
 }

@@ -48,7 +48,7 @@ class PromptJdbcRepositoryTest extends PostgresTestContainerSupport {
         PromptTemplate template = new PromptTemplate(
                 "pt-1", "Demo", "desc", "general", List.of("a"),
                 "owner", PromptTemplateStatus.DRAFT, "1.0.0", null, now, now);
-        repository.saveTemplate(template);
+        repository.insertTemplate(template);
 
         PromptTemplateVersion version = new PromptTemplateVersion(
                 "pv-1", "pt-1", "1.0.0", "Hello {{name}}", "{}",

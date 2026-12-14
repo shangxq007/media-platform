@@ -15,6 +15,7 @@ import com.example.platform.shared.web.CommonErrorCode;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -26,6 +27,11 @@ public class PromptTemplateService {
 
     private static final Logger log = LoggerFactory.getLogger(PromptTemplateService.class);
     private static final Pattern VERSION_LABEL = Pattern.compile("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)");
+    private static final Pattern FRONTMATTER_END = Pattern.compile("\\n---[ \\t]*(?=\\r?\\n|\\z)");
+    private static final Pattern QUOTED_ITEM = Pattern.compile("(?:^\\[|,)\\s*\"");
+    private static final com.fasterxml.jackson.databind.ObjectReader TAG_READER =
+            new com.fasterxml.jackson.databind.ObjectMapper().reader()
+                    .with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private static final Pattern VARIABLE_PATTERN = Pattern.compile("\\{\\{([^}]+)}}");
 
     private final Map<String, PromptTemplate> templatesById = new ConcurrentHashMap<>();
@@ -110,22 +116,13 @@ public class PromptTemplateService {
 
     public synchronized PromptTemplate updateTemplate(String templateId, String name, String description,
             String category, List<String> tags) {
-        PromptTemplate existing = templatesById.get(templateId);
-        if (existing == null) {
-            throw notFound(templateId);
-        }
-        if (name == null) name = existing.name();
-        PromptTemplate.checkMetadata(name, category, existing.schemaVersion(), tags);
-        PromptTemplate updated = existing.withUpdatedFields(name, description, category,
-                tags == null ? existing.tags() : List.copyOf(tags));
-        for (String code : updated.lookupCodes()) {
-            PromptTemplate previous = templatesByCode.get(code);
-            if (previous != null && !templateId.equals(previous.templateId())) {
-                throw PromptJdbcRepository.duplicateCode(code);
-            }
-        }
-        storeTemplate(updated);
-        audit("UPDATE", templateId, Map.of("name", name));
+        var updated = storeTemplate(templateId, current -> {
+            String effectiveName = name == null ? current.name() : name;
+            PromptTemplate.checkMetadata(effectiveName, category, current.schemaVersion(), tags);
+            return current.withUpdatedFields(effectiveName, description, category,
+                    tags == null ? current.tags() : List.copyOf(tags));
+        });
+        audit("UPDATE", templateId, Map.of("name", updated.name()));
         return updated;
     }
 
@@ -159,28 +156,19 @@ public class PromptTemplateService {
     }
 
     public synchronized PromptTemplate activateTemplate(String templateId) {
-        PromptTemplate existing = templatesById.get(templateId);
-        if (existing == null) throw notFound(templateId);
-        PromptTemplate activated = existing.withStatus(PromptTemplateStatus.ACTIVE);
-        storeTemplate(activated);
+        var activated = storeTemplate(templateId, current -> current.withStatus(PromptTemplateStatus.ACTIVE));
         audit("ACTIVATE", templateId, Map.of());
         return activated;
     }
 
     public synchronized PromptTemplate deprecateTemplate(String templateId) {
-        PromptTemplate existing = templatesById.get(templateId);
-        if (existing == null) throw notFound(templateId);
-        PromptTemplate deprecated = existing.withStatus(PromptTemplateStatus.DEPRECATED);
-        storeTemplate(deprecated);
+        var deprecated = storeTemplate(templateId, current -> current.withStatus(PromptTemplateStatus.DEPRECATED));
         audit("DEPRECATE", templateId, Map.of());
         return deprecated;
     }
 
     public synchronized PromptTemplate archiveTemplate(String templateId) {
-        PromptTemplate existing = templatesById.get(templateId);
-        if (existing == null) throw notFound(templateId);
-        PromptTemplate archived = existing.withStatus(PromptTemplateStatus.ARCHIVED);
-        storeTemplate(archived);
+        var archived = storeTemplate(templateId, current -> current.withStatus(PromptTemplateStatus.ARCHIVED));
         audit("ARCHIVE", templateId, Map.of());
         return archived;
     }
@@ -705,9 +693,23 @@ public class PromptTemplateService {
     // Helpers
     // -------------------------------------------------------------------------
 
-    private void storeTemplate(PromptTemplate template) {
-        jdbcRepository.ifPresent(r -> r.saveTemplate(template));
-        hydrateTemplate(template);
+    private PromptTemplate storeTemplate(String id, UnaryOperator<PromptTemplate> edit) {
+        var snapshot = cachedTemplate(id);
+        PromptTemplate saved;
+        if (jdbcRepository.isPresent()) {
+            saved = jdbcRepository.get().updateTemplate(id, snapshot.currentPromptVersion(), edit);
+        } else {
+            saved = edit.apply(snapshot);
+            for (String code : saved.lookupCodes()) {
+                var previous = templatesByCode.get(code);
+                if (previous != null && !id.equals(previous.templateId())) {
+                    throw PromptJdbcRepository.duplicateCode(code);
+                }
+            }
+        }
+        // Publish only the snapshot returned after the JDBC proxy commits.
+        hydrateTemplate(saved);
+        return saved;
     }
 
     private void storeExecution(PromptExecutionRun run) {
@@ -877,10 +879,10 @@ public class PromptTemplateService {
 
         // Parse frontmatter if present
         if (content.startsWith("---")) {
-            int endIdx = content.indexOf("---", 3);
-            if (endIdx > 0) {
-                String frontmatter = content.substring(3, endIdx);
-                body = content.substring(endIdx + 3).trim();
+            Matcher end = FRONTMATTER_END.matcher(content);
+            if (end.find(3)) {
+                String frontmatter = content.substring(3, end.start());
+                body = content.substring(end.end()).trim();
                 for (String line : frontmatter.split("\n")) {
                     line = line.trim();
                     if (line.startsWith("name:")) name = line.substring(5).trim();
@@ -898,9 +900,9 @@ public class PromptTemplateService {
 
     private List<String> parseTags(String tagsStr) {
         // Quoted JSON lists preserve embedded commas. Keep plain frontmatter comma lists as-is.
-        if (tagsStr.matches("\\[\\s*\".*")) {
+        if (tagsStr.startsWith("[") && QUOTED_ITEM.matcher(tagsStr).find()) {
             try {
-                var values = new com.fasterxml.jackson.databind.ObjectMapper().readTree(tagsStr);
+                var values = TAG_READER.readTree(tagsStr);
                 if (!values.isArray()) throw new IllegalArgumentException("Expected tag list");
                 var tags = new ArrayList<String>();
                 for (var value : values) {

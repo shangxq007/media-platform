@@ -64,4 +64,54 @@ class TemplateIdentityTest {
         assertEquals("🌻".repeat(255), add("🌻".repeat(255)).name());
         assertThrows(IllegalArgumentException.class, () -> add("花".repeat(256)));
     }
+
+    @Test
+    void literalAndEscapedSeparatorsAreDataInsideJsonStrings() {
+        for (String hex : List.of("0085", "2028", "2029")) {
+            String literal = Character.toString(Integer.parseInt(hex, 16));
+            for (String input : List.of(literal, "\\u" + hex)) {
+                String name = "Tag " + hex + (input.equals(literal) ? " literal" : " escaped");
+                String file = "---\nname: " + name + "\ntags: [\"花展,开幕\",\"甲" + input + "乙\"]\n---\ninert";
+                var imported = catalog.importPromptFile(file, "synthetic.md", "editor");
+                assertEquals(List.of("花展,开幕", "甲" + literal + "乙"), imported.tags());
+            }
+        }
+    }
+
+    @Test
+    void onlyClosingLinesEndFrontmatter() {
+        for (String nl : List.of("\n", "\r\n")) {
+            String name = nl.length() == 1 ? "前---后" : "片头---镜头";
+            String body = "Body---inside" + nl + "---" + nl + "Keep me";
+            String file = String.join(nl, "---", "name: " + name, "tags: [\"---\",\"a---b\", \"\", \"a\", \"a\"]", "---", body);
+            var result = catalog.scanPromptFiles(List.of(file), List.of("a.md"));
+            assertEquals(1, result.imported());
+            assertTrue(catalog.findTemplateByCode(PromptTemplate.businessCode(name)).isEmpty());
+            var imported = catalog.importPromptFile(file, "a.md", "editor");
+            assertEquals(name, imported.name());
+            assertEquals(imported, catalog.findTemplateByCode(PromptTemplate.businessCode(name)).orElseThrow());
+            assertEquals(List.of("---", "a---b", "", "a", "a"), imported.tags());
+            assertEquals(body, catalog.getCurrentVersion(imported.templateId()).templateBody());
+            assertThrows(PlatformException.class, () -> catalog.importPromptFile(file, "a.md", "editor"));
+        }
+        add("前");
+    }
+
+    @Test
+    void malformedQuotedArraysAreNotLegacyLists() {
+        for (String value : List.of("[\"a\"] [\"b\"]", "[\"a\"] trailing", "[\"a\"", "[\"a\",1]",
+                "[\"a\",null]", "[\"a\",false]", "[\"a\",{}]", "[\"a\",[]]", "[1,\"b\"]")) {
+            String file = "---\nname: Bad\ntags: " + value + "\n---\ninert";
+            var result = catalog.scanPromptFiles(List.of(file), List.of("bad.md"));
+            assertEquals(0, result.imported(), value);
+            assertEquals(1, result.errors().size());
+            assertThrows(IllegalArgumentException.class, () -> catalog.importPromptFile(file, "bad.md", "editor"));
+            assertTrue(catalog.listTemplates().isEmpty());
+        }
+        for (String tags : List.of("alpha, beta", "[alpha, beta]")) {
+            var file = "---\ntags: " + tags + "\n---\ninert";
+            assertEquals(List.of("alpha", "beta"), catalog.importPromptFile(file,
+                    "ordinary" + tags.length() + ".md", "editor").tags());
+        }
+    }
 }
