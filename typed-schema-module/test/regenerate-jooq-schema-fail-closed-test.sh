@@ -107,7 +107,7 @@ case "${1:-}" in
                 ;;
             *"where success"*)
                 if [[ "$FAKE_PODMAN_FAIL_ON" == "failed-migration" ]]; then
-                    echo "10"
+                    echo "11"
                 else
                     echo "12"
                 fi
@@ -455,11 +455,11 @@ grep -Fq "active migration inventory must match" "$STDERR_FILE" || fail "$CASE_I
 [[ ! -s "$PODMAN_LOG" ]] || fail "$CASE_ID reached podman"
 print_result
 
-# Eleven history entries with only ten successes cannot authorize code generation.
+# Twelve history entries with only eleven successes cannot authorize code generation.
 prepare_case "failed-migration"
 run_script "1" "$CASE_ROOT/flyway" "failed-migration" "$TEST_ROOT/stage-$CASE_ID"
 assert_case_common "$RUN_EXIT"
-grep -Fq "Flyway history must contain the eleven successful" "$STDERR_FILE" || fail "$CASE_ID history check missing"
+grep -Fq "Flyway history must contain the twelve successful" "$STDERR_FILE" || fail "$CASE_ID history check missing"
 ! grep -q "GenerationTool" "$PODMAN_LOG" || fail "$CASE_ID reached generation"
 grep -q "pod rm" "$PODMAN_LOG" || fail "$CASE_ID failed cleanup"
 print_result
