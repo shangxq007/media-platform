@@ -4,6 +4,10 @@ import com.example.platform.prompt.domain.*;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.dao.DuplicateKeyException;
+import com.example.platform.shared.web.CommonErrorCode;
+import com.example.platform.shared.web.PlatformException;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -86,40 +90,44 @@ public class PromptJdbcRepository {
                 """, this::mapVersion, templateId, label);
     }
 
+    /** A label is immutable. A stale head must not silently overwrite another writer. */
+    @Transactional
+    public void appendVersion(PromptTemplate next, PromptTemplateVersion version, boolean importing,
+                              Runnable recordSuccess) {
+        try {
+            if (importing) insertTemplate(next);
+            saveVersion(version);
+            if (!importing && jdbc.update("""
+                    UPDATE prompt.prompt_template SET current_prompt_version = ?, updated_at = ?
+                    WHERE template_id = ? AND current_prompt_version IS NOT DISTINCT FROM ?
+                    """, version.promptVersion(), Timestamp.from(next.updatedAt().toInstant()),
+                    version.templateId(), version.previousVersion()) != 1) {
+                throw new PlatformException(CommonErrorCode.CONFLICT, "Prompt version changed");
+            }
+        } catch (DuplicateKeyException conflict) {
+            throw new PlatformException(CommonErrorCode.CONFLICT, "Prompt version already exists");
+        }
+        recordSuccess.run();
+    }
+
     public void saveVersion(PromptTemplateVersion version) {
-        int updated = jdbc.update("""
-                UPDATE prompt.prompt_template_version SET
-                template_body = ?, variable_schema_json = ?, changelog = ?, created_by = ?,
-                checksum = ?, previous_version = ?, deprecated = ?
-                WHERE version_id = ?
+        jdbc.update("""
+                INSERT INTO prompt.prompt_template_version
+                (version_id, template_id, prompt_version, template_body, variable_schema_json,
+                 changelog, created_by, created_at, checksum, previous_version, deprecated)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
+                version.versionId(),
+                version.templateId(),
+                version.promptVersion(),
                 version.templateBody(),
                 version.variableSchemaJson(),
                 version.changelog(),
                 version.createdBy(),
+                Timestamp.from(version.createdAt().toInstant()),
                 version.checksum(),
                 version.previousVersion(),
-                version.deprecated(),
-                version.versionId());
-        if (updated == 0) {
-            jdbc.update("""
-                    INSERT INTO prompt.prompt_template_version
-                    (version_id, template_id, prompt_version, template_body, variable_schema_json,
-                     changelog, created_by, created_at, checksum, previous_version, deprecated)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    version.versionId(),
-                    version.templateId(),
-                    version.promptVersion(),
-                    version.templateBody(),
-                    version.variableSchemaJson(),
-                    version.changelog(),
-                    version.createdBy(),
-                    Timestamp.from(version.createdAt().toInstant()),
-                    version.checksum(),
-                    version.previousVersion(),
-                    version.deprecated());
-        }
+                version.deprecated());
     }
 
     public void saveExecution(PromptExecutionRun run) {
@@ -183,7 +191,10 @@ public class PromptJdbcRepository {
 
     public List<PromptTemplateVersion> loadVersionsForTemplate(String templateId) {
         return jdbc.query(
-                "SELECT * FROM prompt.prompt_template_version WHERE template_id = ? ORDER BY created_at",
+                """
+                SELECT * FROM prompt.prompt_template_version WHERE template_id = ?
+                ORDER BY created_at, length(prompt_version), prompt_version, version_id
+                """,
                 this::mapVersion,
                 templateId);
     }

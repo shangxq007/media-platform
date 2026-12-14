@@ -1,5 +1,8 @@
 package com.example.platform.prompt.api;
 
+import com.example.platform.prompt.PromptVersionAccess;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.method.HandlerMethod;
 import com.example.platform.prompt.app.PromptSafetyPolicyService;
 import com.example.platform.prompt.app.PromptSafetyPolicyService.SafetyPolicyResult;
 import com.example.platform.prompt.app.PromptTemplateService;
@@ -23,8 +26,11 @@ public class PromptController {
     private final PromptTemplateService templateService;
     private final PromptSafetyPolicyService safetyPolicyService;
 
+    private final PromptVersionAccess versions;
+
     public PromptController(PromptTemplateService templateService,
-            PromptSafetyPolicyService safetyPolicyService) {
+            PromptSafetyPolicyService safetyPolicyService, PromptVersionAccess versions) {
+        this.versions = versions;
         this.templateService = templateService;
         this.safetyPolicyService = safetyPolicyService;
     }
@@ -67,12 +73,14 @@ public class PromptController {
 
     @GetMapping("/templates/{templateId}/versions")
     public List<PromptTemplateVersion> listVersions(@PathVariable String templateId) {
+        versions.requireReader();
         return templateService.listVersions(templateId);
     }
 
     @GetMapping("/templates/{templateId}/versions/{promptVersion}")
     public PromptTemplateVersion getVersion(@PathVariable String templateId,
             @PathVariable String promptVersion) {
+        versions.requireReader();
         return templateService.listVersions(templateId).stream()
                 .filter(v -> v.promptVersion().equals(promptVersion))
                 .findFirst()
@@ -82,14 +90,17 @@ public class PromptController {
     @PostMapping("/templates/{templateId}/versions")
     public PromptTemplateVersion createVersion(@PathVariable String templateId,
             @RequestBody CreateVersionRequest request) {
+        // createdBy is a legacy transport hint. Ownership is independent of this edit.
+        var editor = versions.requireEditor(templateId);
         return templateService.createVersion(templateId, request.templateBody(),
-                request.variableSchemaJson(), request.changelog(), request.createdBy());
+                request.variableSchemaJson(), request.changelog(), editor.actorId());
     }
 
     @PostMapping("/templates/{templateId}/rollback")
     public PromptTemplateVersion rollback(@PathVariable String templateId,
             @RequestBody RollbackRequest request) {
-        return templateService.rollbackToVersion(templateId, request.targetVersion());
+        var editor = versions.requireEditor(templateId);
+        return templateService.rollbackToVersion(templateId, request.targetVersion(), editor.actorId());
     }
 
     @PostMapping("/templates/{templateId}/deprecate")
@@ -207,7 +218,8 @@ public class PromptController {
 
     @PostMapping("/files/import")
     public PromptTemplate importFile(@RequestBody ImportFileRequest request) {
-        return templateService.importPromptFile(request.content(), request.fileName(), request.owner());
+        var editor = versions.requireEditor("prompt-catalog");
+        return templateService.importPromptFile(request.content(), request.fileName(), editor.actorId());
     }
 
     @PostMapping("/manifest/validate")
@@ -238,6 +250,14 @@ public class PromptController {
     // -------------------------------------------------------------------------
     // Exception Handling
     // -------------------------------------------------------------------------
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ProblemDetail invalidVersionPayload(HttpMessageNotReadableException error, HandlerMethod handler) {
+        if (!List.of("createVersion", "rollback", "importFile").contains(handler.getMethod().getName())) {
+            throw error;
+        }
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid prompt version request");
+    }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ProblemDetail handleBadRequest(IllegalArgumentException ex) {

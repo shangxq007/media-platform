@@ -12,6 +12,37 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class PromptContentTest {
+    @Test
+    void appendFailureNeverPublishesAnUncommittedVersionOrPointer() {
+        var repo = mock(PromptJdbcRepository.class);
+        var audit = mock(AuditPort.class);
+        var writer = new PromptTemplateService(Optional.of(repo), audit);
+        writer.hydrateTemplate(service.getTemplate(id));
+        doThrow(new IllegalStateException("save failure")).when(repo)
+                .appendVersion(any(), any(), anyBoolean(), any());
+        assertThrows(IllegalStateException.class, () -> writer.createVersion(id, "one", "{}", "", "author"));
+        assertNull(writer.getTemplate(id).currentPromptVersion());
+        assertTrue(writer.listVersions(id).isEmpty());
+        assertThrows(PlatformException.class, () -> writer.getVersion("pv-1"));
+        assertThrows(IllegalStateException.class, () -> writer.importPromptFile("text", "import.md", "author"));
+        assertEquals(1, writer.listTemplates().size());
+        verifyNoInteractions(audit);
+    }
+
+    @Test
+    void rollbackCopiesContentWithoutChangingAuthorshipOrPriorSnapshots() {
+        assertThrows(IllegalArgumentException.class, () -> service.createVersion(id, "  ", null, "", "one"));
+        var first = service.createVersion(id, "first", "opaque", "", "one");
+        var snapshot = service.listVersions(id);
+        var second = service.createVersion(id, "second", null, "", "two");
+        var restored = service.rollbackToVersion(id, first.promptVersion(), "three");
+        assertEquals("three", restored.createdBy());
+        assertEquals(first.checksum(), restored.checksum());
+        assertEquals(second.promptVersion(), restored.previousVersion());
+        assertEquals(List.of(first), snapshot);
+        assertEquals(List.of(first, second, restored), service.listVersions(id));
+    }
+
     private final PromptTemplateService service = new PromptTemplateService(null);
     private final PromptSafetyPolicyService policy = spy(new PromptSafetyPolicyService());
     private final String id = service.createTemplate("Local", null, "example", List.of(), "actor", "1").templateId();

@@ -8,19 +8,70 @@ import com.example.platform.auditcontract.api.AuditPort;
 import com.example.platform.identity.app.IdentityAccessService;
 import com.example.platform.prompt.app.PromptSafetyPolicyService;
 import com.example.platform.prompt.app.PromptTemplateService;
+import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
+import com.example.platform.shared.authorization.*;
+import com.example.platform.shared.web.TenantContext;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class PromptRoutesTest {
     @Test
+    void versionAuthorshipUsesTheVerifiedEditorAndRechecksEachWrite() throws Exception {
+        var service = new PromptTemplateService(null);
+        String id = service.createTemplate("Local", null, "general", List.of(), "creator", null).templateId();
+        var actor = CanonicalActor.user("editor", "t", Set.of("MEMBER"), "verified-issuer-subject");
+        var port = mock(AuthorizationDecisionPort.class);
+        var access = new AuthenticatedPromptVersions(() -> Optional.of(actor), port);
+        var mvc = MockMvcBuilders.standaloneSetup(new com.example.platform.prompt.api.PromptController(
+                service, mock(PromptSafetyPolicyService.class), access)).build();
+        var path = "/api/prompts/templates/" + id + "/versions";
+        when(port.decide(any())).thenAnswer(invocation -> {
+            AuthorizationRequest request = invocation.getArgument(0);
+            assertEquals("prompt.template.manage", request.action().permissionKey());
+            assertEquals(id, request.resource().resourceId());
+            assertEquals("t", request.resource().tenantId());
+            assertNull(request.context().workspaceId());
+            assertEquals(actor, request.actor());
+            return AuthorizationDecision.allow("RBAC");
+        });
+        try {
+            TenantContext.set("t");
+            mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                            {"templateBody":"v1","createdBy":"creator"}
+                            """)).andExpect(status().isOk());
+            assertEquals("editor", service.getCurrentVersion(id).createdBy());
+            assertEquals("creator", service.getTemplate(id).owner());
+            doReturn(AuthorizationDecision.deny("RBAC_DENY", "RBAC")).when(port).decide(any());
+            mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                            {"templateBody":"v2"}
+                            """)).andExpect(status().isForbidden());
+            mvc.perform(get(path)).andExpect(status().isOk());
+            mvc.perform(get(path + "/1.0.0")).andExpect(status().isOk());
+            TenantContext.set("other");
+            mvc.perform(get(path)).andExpect(status().isForbidden());
+            mvc.perform(get(path + "/1.0.0")).andExpect(status().isForbidden());
+            assertEquals(1, service.listVersions(id).size());
+            verify(port, times(2)).decide(any());
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    @Test
     void webAndMcpOwnersAreUnambiguousAndCreationUsesTheAuthenticatedActor() throws Exception {
         var service = mock(PromptTemplateService.class);
         var policy = mock(PromptSafetyPolicyService.class);
         var mvc = MockMvcBuilders.standaloneSetup(
                 new PromptController(service, policy, mock(IdentityAccessService.class), mock(AuditPort.class), java.util.Optional::empty),
-                new com.example.platform.prompt.api.PromptController(service, policy)).build();
+                new com.example.platform.prompt.api.PromptController(service, policy,
+                        mock(com.example.platform.prompt.PromptVersionAccess.class))).build();
         for (String path : List.of("/api/prompts/templates", "/api/mcp/prompts/templates")) {
             mvc.perform(get(path)).andExpect(status().isOk());
             mvc.perform(get(path + "/id")).andExpect(status().isOk());

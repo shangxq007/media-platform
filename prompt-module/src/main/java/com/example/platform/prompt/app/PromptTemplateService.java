@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
+import com.example.platform.shared.web.CommonErrorCode;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -49,19 +50,31 @@ public class PromptTemplateService {
     }
 
     /** Restores state from JDBC on application startup. */
-    public void hydrateTemplate(PromptTemplate template) {
+    public synchronized void hydrateTemplate(PromptTemplate template) {
         templatesById.put(template.templateId(), template);
         templatesByCode.put(generateCode(template.name()), template);
-        versionsByTemplateId.putIfAbsent(template.templateId(), new ArrayList<>());
+        versionsByTemplateId.putIfAbsent(template.templateId(), List.of());
         bumpSeq(template.templateId(), "pt-", templateSeq);
     }
 
-    public void hydrateVersion(PromptTemplateVersion version) {
+    public synchronized void restoreCatalogEntry(PromptTemplate template, List<PromptTemplateVersion> history) {
+        hydrateTemplate(template);
+        for (var version : history) {
+            if (!template.templateId().equals(version.templateId())) {
+                throw new IllegalStateException("Mismatched prompt version history");
+            }
+            versionsById.put(version.versionId(), version);
+            bumpSeq(version.versionId(), "pv-", versionSeq);
+        }
+        versionsByTemplateId.put(template.templateId(), List.copyOf(history));
+    }
+
+    public synchronized void hydrateVersion(PromptTemplateVersion version) {
         versionsById.put(version.versionId(), version);
-        List<PromptTemplateVersion> versions = versionsByTemplateId.computeIfAbsent(
-                version.templateId(), id -> new ArrayList<>());
+        List<PromptTemplateVersion> versions = new ArrayList<>(listVersions(version.templateId()));
         if (versions.stream().noneMatch(v -> v.versionId().equals(version.versionId()))) {
             versions.add(version);
+            versionsByTemplateId.put(version.templateId(), List.copyOf(versions));
         }
         bumpSeq(version.versionId(), "pv-", versionSeq);
     }
@@ -94,13 +107,13 @@ public class PromptTemplateService {
         jdbcRepository.ifPresent(r -> r.insertTemplate(template));
         templatesById.put(templateId, template);
         templatesByCode.put(code, template);
-        versionsByTemplateId.put(templateId, new ArrayList<>());
+        versionsByTemplateId.put(templateId, List.of());
         audit("CREATE", templateId, Map.of("name", name, "category", Objects.toString(category, "")));
         log.info("PromptTemplateService: created template {} ({})", templateId, code);
         return template;
     }
 
-    public PromptTemplate updateTemplate(String templateId, String name, String description,
+    public synchronized PromptTemplate updateTemplate(String templateId, String name, String description,
             String category, List<String> tags) {
         PromptTemplate existing = templatesById.get(templateId);
         if (existing == null) {
@@ -112,7 +125,7 @@ public class PromptTemplateService {
         return updated;
     }
 
-    public PromptTemplate getTemplate(String templateId) {
+    public synchronized PromptTemplate getTemplate(String templateId) {
         PromptTemplate template = templatesById.get(templateId);
         if (template == null) throw notFound(templateId);
         return template;
@@ -136,7 +149,7 @@ public class PromptTemplateService {
                 .toList();
     }
 
-    public PromptTemplate activateTemplate(String templateId) {
+    public synchronized PromptTemplate activateTemplate(String templateId) {
         PromptTemplate existing = templatesById.get(templateId);
         if (existing == null) throw notFound(templateId);
         PromptTemplate activated = existing.withStatus(PromptTemplateStatus.ACTIVE);
@@ -145,7 +158,7 @@ public class PromptTemplateService {
         return activated;
     }
 
-    public PromptTemplate deprecateTemplate(String templateId) {
+    public synchronized PromptTemplate deprecateTemplate(String templateId) {
         PromptTemplate existing = templatesById.get(templateId);
         if (existing == null) throw notFound(templateId);
         PromptTemplate deprecated = existing.withStatus(PromptTemplateStatus.DEPRECATED);
@@ -154,7 +167,7 @@ public class PromptTemplateService {
         return deprecated;
     }
 
-    public PromptTemplate archiveTemplate(String templateId) {
+    public synchronized PromptTemplate archiveTemplate(String templateId) {
         PromptTemplate existing = templatesById.get(templateId);
         if (existing == null) throw notFound(templateId);
         PromptTemplate archived = existing.withStatus(PromptTemplateStatus.ARCHIVED);
@@ -167,35 +180,56 @@ public class PromptTemplateService {
     // Version Management
     // -------------------------------------------------------------------------
 
-    public PromptTemplateVersion createVersion(String templateId, String templateBody,
+    public synchronized PromptTemplateVersion createVersion(String templateId, String templateBody,
             String variableSchemaJson, String changelog, String createdBy) {
-        PromptTemplate template = templatesById.get(templateId);
-        if (template == null) throw notFound(templateId);
+        return append(getTemplate(templateId), templateBody, variableSchemaJson, changelog, createdBy, "USER", null);
+    }
 
-        List<PromptTemplateVersion> versions = versionsByTemplateId.getOrDefault(templateId, new ArrayList<>());
-        String newVersion = incrementVersion(versions);
-        String versionId = "pv-" + versionSeq.incrementAndGet();
-        String previousVersion = versions.isEmpty() ? null : versions.get(versions.size() - 1).promptVersion();
-        String checksum = computeChecksum(templateBody);
-
-        PromptTemplateVersion version = new PromptTemplateVersion(
-                versionId, templateId, newVersion, templateBody, variableSchemaJson,
-                changelog, createdBy, OffsetDateTime.now(), checksum, previousVersion, false);
-        versions.add(version);
-        versionsById.put(versionId, version);
-        versionsByTemplateId.put(templateId, versions);
-        jdbcRepository.ifPresent(r -> r.saveVersion(version));
-
-        // Update template's current version
-        PromptTemplate updated = template.withCurrentVersion(newVersion);
-        storeTemplate(updated, generateCode(updated.name()));
-
-        audit("CREATE_VERSION", templateId, Map.of("version", newVersion));
-        log.info("PromptTemplateService: created version {} for template {}", newVersion, templateId);
+    // Serialize label assignment through publication. JDBC also checks the persisted predecessor.
+    private PromptTemplateVersion append(PromptTemplate template, String body, String schema, String change,
+                                         String author, String actorType, String importedFile) {
+        boolean importing = importedFile != null;
+        if (body == null || body.isBlank()) {
+            throw new IllegalArgumentException("Prompt version body is required");
+        }
+        String id = template.templateId();
+        List<PromptTemplateVersion> history = listVersions(id);
+        String previous = history.isEmpty() ? null : history.getLast().promptVersion();
+        if (!Objects.equals(previous, template.currentPromptVersion())) {
+            throw new PlatformException(CommonErrorCode.CONFLICT, "Prompt version changed");
+        }
+        String label = incrementVersion(history);
+        var version = new PromptTemplateVersion("pv-" + versionSeq.incrementAndGet(), id, label, body,
+                schema, change, author, OffsetDateTime.now(), computeChecksum(body), previous, false);
+        var updated = template.withCurrentVersion(label);
+        Runnable record = () -> {
+            if (auditPort != null) {
+                if (importing) {
+                    auditPort.record(actorType, "CREATE", "PROMPT", "prompt_template", id,
+                            Map.of("name", template.name(), "category", Objects.toString(template.category(), "")));
+                }
+                auditPort.record(actorType, "CREATE_VERSION", "PROMPT",
+                        "prompt_template", id, Map.of("version", label, "versionId", version.versionId(),
+                                "author", Objects.toString(author, "")));
+                if (importing) {
+                    auditPort.record(actorType, "ACTIVATE", "PROMPT", "prompt_template", id, Map.of());
+                    auditPort.record(actorType, "IMPORT", "PROMPT", "prompt_template", id,
+                            Map.of("fileName", importedFile));
+                }
+            }
+        };
+        if (jdbcRepository.isPresent()) {
+            jdbcRepository.get().appendVersion(updated, version, importing, record);
+        } else {
+            record.run();
+        }
+        // The JDBC proxy has committed. Publish an immutable snapshot, never a pending list entry.
+        hydrateVersion(version);
+        hydrateTemplate(updated);
         return version;
     }
 
-    public PromptTemplateVersion getVersion(String versionId) {
+    public synchronized PromptTemplateVersion getVersion(String versionId) {
         PromptTemplateVersion version = versionsById.get(versionId);
         if (version == null) {
             throw new PlatformException(
@@ -208,8 +242,8 @@ public class PromptTemplateService {
         return version;
     }
 
-    public List<PromptTemplateVersion> listVersions(String templateId) {
-        return List.copyOf(versionsByTemplateId.getOrDefault(templateId, List.of()));
+    public synchronized List<PromptTemplateVersion> listVersions(String templateId) {
+        return versionsByTemplateId.getOrDefault(templateId, List.of());
     }
 
     private record Content(PromptTemplate template, PromptTemplateVersion version) {}
@@ -259,7 +293,7 @@ public class PromptTemplateService {
         return decision;
     }
 
-    public PromptTemplateVersion getCurrentVersion(String templateId) {
+    public synchronized PromptTemplateVersion getCurrentVersion(String templateId) {
         List<PromptTemplateVersion> versions = versionsByTemplateId.getOrDefault(templateId, List.of());
         if (versions.isEmpty()) return null;
         return versions.get(versions.size() - 1);
@@ -283,6 +317,15 @@ public class PromptTemplateService {
     // -------------------------------------------------------------------------
 
     public PromptTemplateVersion rollbackToVersion(String templateId, String targetVersion) {
+        return rollbackToVersion(templateId, targetVersion, "system", "system");
+    }
+
+    public PromptTemplateVersion rollbackToVersion(String templateId, String targetVersion, String author) {
+        return rollbackToVersion(templateId, targetVersion, author, "USER");
+    }
+
+    private synchronized PromptTemplateVersion rollbackToVersion(String templateId, String targetVersion,
+                                                                  String author, String actorType) {
         List<PromptTemplateVersion> versions = versionsByTemplateId.getOrDefault(templateId, List.of());
         PromptTemplateVersion target = versions.stream()
                 .filter(v -> v.promptVersion().equals(targetVersion))
@@ -295,8 +338,8 @@ public class PromptTemplateService {
                         Map.of("templateId", templateId, "version", targetVersion), "en"));
 
         // Create new version with old content
-        return createVersion(templateId, target.templateBody(), target.variableSchemaJson(),
-                "Rollback to version " + targetVersion, "system");
+        return append(getTemplate(templateId), target.templateBody(), target.variableSchemaJson(),
+                "Rollback to version " + targetVersion, author, actorType, null);
     }
 
     // -------------------------------------------------------------------------
@@ -608,7 +651,8 @@ public class PromptTemplateService {
         return new PromptFileScanResult(imported, conflicts, skipped, errors);
     }
 
-    public PromptTemplate importPromptFile(String content, String fileName, String owner) {
+    public synchronized PromptTemplate importPromptFile(String content, String fileName, String owner) {
+        if (fileName == null || fileName.isBlank()) throw new IllegalArgumentException("File name is required");
         PromptFileMetadata metadata = parsePromptFile(content, fileName);
         if (metadata == null) {
             throw new PlatformException(
@@ -618,7 +662,7 @@ public class PromptTemplateService {
                     "Could not parse prompt file: " + fileName,
                     Map.of("fileName", fileName), "en");
         }
-        if (templatesByCode.containsKey(metadata.code())) {
+        if (templatesByCode.containsKey(metadata.code()) || codeExists(generateCode(metadata.name()))) {
             throw new PlatformException(
                     new ConfigurableErrorCode("PROMPT-409-001", 409601,
                             Map.of("en", "Prompt template code already exists", "zh", "提示词模板编码已存在"),
@@ -627,14 +671,13 @@ public class PromptTemplateService {
                     Map.of("code", metadata.code()), "en");
         }
 
-        PromptTemplate template = createTemplate(metadata.name(), metadata.description(),
-                metadata.category(), metadata.tags(), owner, metadata.schemaVersion());
-        createVersion(template.templateId(), metadata.body(), metadata.variableSchemaJson(),
-                "Imported from " + fileName, owner);
-        activateTemplate(template.templateId());
-
-        audit("IMPORT", template.templateId(), Map.of("fileName", fileName));
-        return template;
+        String id = "pt-" + templateSeq.incrementAndGet();
+        var now = OffsetDateTime.now();
+        var template = new PromptTemplate(id, metadata.name(), metadata.description(), metadata.category(),
+                metadata.tags(), owner, PromptTemplateStatus.ACTIVE, metadata.schemaVersion(), null, now, now);
+        append(template, metadata.body(), metadata.variableSchemaJson(), "Imported from " + fileName,
+                owner, "USER", fileName);
+        return getTemplate(id);
     }
 
     // -------------------------------------------------------------------------
