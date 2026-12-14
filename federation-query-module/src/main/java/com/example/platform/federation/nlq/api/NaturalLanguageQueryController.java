@@ -6,6 +6,11 @@ import com.example.platform.federation.nlq.domain.*;
 import com.example.platform.policy.featureflag.FeatureFlagService;
 import com.example.platform.shared.web.PlatformException;
 import com.example.platform.shared.web.TenantContext;
+import com.example.platform.shared.web.CommonErrorCode;
+import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
+import com.example.platform.identity.api.authorization.CanonicalActorResolver;
+import com.example.platform.identity.api.workspace.WorkspaceQueries;
+import com.example.platform.shared.authorization.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.*;
@@ -28,13 +33,20 @@ public class NaturalLanguageQueryController {
     private final QueryAuditService queryAuditService;
     private final ChartSuggestionService chartSuggestionService;
     private final FeatureFlagService featureFlagService;
+    private final CanonicalActorResolver actors;
+    private final AuthorizationDecisionPort authorization;
+    private final WorkspaceQueries workspaces;
 
     public NaturalLanguageQueryController(SqlGenerationService sqlGenerationService,
             SqlSafetyValidator sqlSafetyValidator, SqlScopeInjector sqlScopeInjector,
             SqlCostEstimator sqlCostEstimator, QueryExecutionService queryExecutionService,
             QueryCatalogService queryCatalogService, QueryHistoryService queryHistoryService,
             QueryAuditService queryAuditService, ChartSuggestionService chartSuggestionService,
-            FeatureFlagService featureFlagService) {
+            FeatureFlagService featureFlagService, CanonicalActorResolver actors,
+            AuthorizationDecisionPort authorization, WorkspaceQueries workspaces) {
+        this.actors = actors;
+        this.authorization = authorization;
+        this.workspaces = workspaces;
         this.sqlGenerationService = sqlGenerationService;
         this.sqlSafetyValidator = sqlSafetyValidator;
         this.sqlScopeInjector = sqlScopeInjector;
@@ -191,34 +203,60 @@ public class NaturalLanguageQueryController {
             @RequestParam(required = false) String workspaceId,
             @RequestParam(required = false) List<String> roles,
             @RequestParam(required = false) List<String> permissions) {
-        String tenantId = TenantContext.get();
-        String effectiveUserId = userId != null ? userId : "anonymous";
-
-        List<QueryDataset> datasets = queryCatalogService.listDatasets(
-            effectiveUserId, tenantId, workspaceId,
-            roles != null ? roles : List.of(),
-            permissions != null ? permissions : List.of(),
-            List.of(), List.of());
-
-        queryAuditService.auditDatasetListed(effectiveUserId, tenantId, datasets.size());
-
-        Map<String, Object> response = new LinkedHashMap<>();
-        response.put("datasets", datasets);
-        response.put("total", datasets.size());
-        return response;
+        var actor = catalogActor(workspaceId);
+        if (userId != null && !userId.equals(actor.actorId())) {
+            throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Dataset scope unavailable");
+        }
+        // Historical query arguments are filters only. They cannot supply credentials.
+        var datasets = visibleDatasets(actor, workspaceId, roles, permissions);
+        queryAuditService.auditDatasetListed(actor.actorId(), actor.tenantId(), datasets.size());
+        return Map.of("datasets", datasets, "total", datasets.size());
     }
 
     @GetMapping("/datasets/{datasetKey}")
-    public Map<String, Object> getDataset(@PathVariable String datasetKey) {
-        String tenantId = TenantContext.get();
+    public Map<String, Object> getDataset(@PathVariable String datasetKey,
+            @RequestParam(required = false) String workspaceId) {
+        var actor = catalogActor(workspaceId);
+        var dataset = visibleDatasets(actor, workspaceId, null, null).stream()
+                .filter(item -> datasetKey.equals(item.datasetKey()))
+                .findFirst().orElseThrow(() -> new PlatformException(
+                        CommonErrorCode.RESOURCE_NOT_FOUND, "Dataset not found"));
+        return Map.of("dataset", dataset);
+    }
 
-        QueryDataset dataset = queryCatalogService.getDataset(datasetKey)
-            .orElseThrow(() -> new PlatformException(
-                    com.example.platform.shared.web.CommonErrorCode.RESOURCE_NOT_FOUND, "Dataset not found"));
+    private CanonicalActor catalogActor(String workspaceId) {
+        var actor = actors.resolveCurrentActor().orElseThrow(() ->
+                new PlatformException(CommonErrorCode.AUTHENTICATION_REQUIRED, "Authentication required"));
+        if (actor.tenantId() == null || !actor.tenantId().equals(TenantContext.get())
+                || workspaceId != null && (workspaceId.isBlank()
+                    || !actor.tenantId().equals(workspaces.getWorkspace(workspaceId).tenantId()))) {
+            throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Dataset scope unavailable");
+        }
+        return actor;
+    }
 
-        Map<String, Object> response = new LinkedHashMap<>();
-        response.put("dataset", dataset);
-        return response;
+    private List<QueryDataset> visibleDatasets(CanonicalActor actor, String workspaceId,
+            List<String> roleFilter, List<String> permissionFilter) {
+        var roles = actor.roles().stream().map(role -> role.toLowerCase(Locale.ROOT))
+                .filter(role -> roleFilter == null || roleFilter.contains(role)).toList();
+        var type = workspaceId == null ? AuthorizationResourceType.TENANT : AuthorizationResourceType.WORKSPACE;
+        var resource = new AuthorizableResourceRef(type, workspaceId == null ? actor.tenantId() : workspaceId, actor.tenantId());
+        var context = new AuthorizationContext("dataset-discovery", workspaceId, Map.of());
+        var permissions = queryCatalogService.listDatasets().stream()
+                .filter(QueryDataset::enabled)
+                .filter(item -> item.allowedRoles().stream().anyMatch(roles::contains))
+                .flatMap(item -> item.allowedPermissions().stream()).distinct()
+                .filter(key -> permissionFilter == null || permissionFilter.contains(key))
+                .filter(key -> {
+                    var decision = authorization.decide(new AuthorizationRequest(actor,
+                            new AuthorizationAction(key, type, "Read dataset catalog"), resource, context));
+                    if ("RBAC_ERROR".equals(decision.reasonCode())) {
+                        throw new PlatformException(CommonErrorCode.INTERNAL_ERROR, "Catalog authority unavailable");
+                    }
+                    return decision.allowed();
+                }).toList();
+        return queryCatalogService.listDatasets(actor.actorId(), actor.tenantId(), workspaceId,
+                roles, permissions, List.of(), List.of());
     }
 
     @PostMapping("/chart-suggestions")

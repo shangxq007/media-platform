@@ -1,4 +1,6 @@
 import api from './index'
+import { versionlessApi } from './app/versionless-api'
+import { sessionBoundRequest } from './oidc-transport'
 
 export interface NlqPreviewResponse {
   previewId: string
@@ -116,13 +118,13 @@ export const NlqAPI = {
     const params: Record<string, string> = {}
     if (workspaceId) params.workspaceId = workspaceId
     if (userId) params.userId = userId
-    const { data } = await api.get('/analytics/nlq/datasets', { params })
-    return data
+    return sessionBoundRequest(config => versionlessApi.get('/analytics/nlq/datasets', { ...config, params }))
   },
 
-  async getDataset(datasetKey: string): Promise<{ dataset: DatasetInfo }> {
-    const { data } = await api.get(`/analytics/nlq/datasets/${datasetKey}`)
-    return data
+  async getDataset(datasetKey: string, workspaceId?: string): Promise<{ dataset: DatasetInfo }> {
+    return sessionBoundRequest(config => versionlessApi.get(`/analytics/nlq/datasets/${encodeURIComponent(datasetKey)}`, {
+      ...config, params: { workspaceId },
+    }))
   },
 }
 
@@ -136,13 +138,11 @@ export const ReportAPI = {
     const params: Record<string, string> = {}
     if (tenantId) params.tenantId = tenantId
     if (workspaceId) params.workspaceId = workspaceId
-    const { data } = await api.get('/analytics/reports', { params })
-    return data
+    return sessionBoundRequest(config => versionlessApi.get('/analytics/reports', { ...config, params }))
   },
 
   async getReport(reportId: string): Promise<ReportInfo> {
-    const { data } = await api.get(`/analytics/reports/${reportId}`)
-    return data
+    return sessionBoundRequest(config => versionlessApi.get(`/analytics/reports/${encodeURIComponent(reportId)}`, config))
   },
 
   async updateReport(reportId: string, updates: Partial<ReportInfo>): Promise<ReportInfo> {

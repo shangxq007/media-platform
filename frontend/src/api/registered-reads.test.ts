@@ -3,7 +3,9 @@ import { versionlessApi } from './app/versionless-api'
 import { ImportMetadataAPI } from './import-metadata'
 import { NavigationClient } from './navigation'
 import { MeEntitlementAPI } from './me'
-import { EffectPackAPI } from './index'
+import { EffectPackAPI, ProjectAPI } from './index'
+import { CommerceAPI } from './commerce'
+import { NlqAPI, ReportAPI } from './analytics'
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -48,4 +50,41 @@ it('requests a bounded inbox and keeps the returned list', async () => {
   const get = vi.spyOn(versionlessApi, 'get').mockResolvedValue({ data: items })
   await expect(MeEntitlementAPI.getNotificationInbox(3)).resolves.toBe(items)
   expect(get).toHaveBeenCalledWith('/me/notifications/inbox', { params: { limit: 3 } })
+})
+
+it('binds the editor and discards retired workspace results', async () => {
+  const get = vi.spyOn(versionlessApi, 'get')
+  const scope = { tenantId: 't', workspaceId: 'w' }
+  const project = { id: 'p', ...scope }
+  get.mockResolvedValueOnce({ data: [project] })
+  await expect(ProjectAPI.list(scope)).resolves.toEqual([project])
+  expect(get).toHaveBeenCalledWith('/identity/tenants/t/projects', expect.objectContaining({ params: { workspaceId: 'w' } }))
+  get.mockResolvedValueOnce({ data: { ...project, workspaceId: 'other' } })
+  await expect(ProjectAPI.get('p', scope)).rejects.toThrow('active workspace')
+  const binding = new AbortController()
+  let finish!: () => void
+  get.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ data: [project] })
+  }))
+  const pending = ProjectAPI.list(scope, binding.signal)
+  binding.abort()
+  finish()
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  await expect(ProjectAPI.list({ ...scope, workspaceId: '' })).rejects.toThrow('Select a workspace')
+  expect(get).toHaveBeenCalledTimes(3)
+})
+
+it('uses registered scoped lists and propagates read failures', async () => {
+  const get = vi.spyOn(versionlessApi, 'get')
+  get.mockResolvedValueOnce({ data: [] })
+  await expect(CommerceAPI.listProducts('t')).resolves.toEqual([])
+  expect(get).toHaveBeenCalledWith('/commerce/products', expect.objectContaining({ params: { tenantId: 't', market: 'GLOBAL' } }))
+  for (const read of [() => NlqAPI.listDatasets('w'), () => ReportAPI.listReports('t', 'w'),
+    () => CommerceAPI.listProducts('t'), () => ProjectAPI.list({ tenantId: 't', workspaceId: 'w' })]) {
+    for (const status of [403, 404, 500, undefined]) {
+      const error = { response: status ? { status } : undefined }
+      get.mockRejectedValueOnce(error)
+      await expect(read()).rejects.toBe(error)
+    }
+  }
 })

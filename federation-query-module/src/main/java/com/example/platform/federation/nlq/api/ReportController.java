@@ -1,6 +1,9 @@
 package com.example.platform.federation.nlq.api;
 
 import com.example.platform.shared.web.PlatformException;
+import com.example.platform.identity.api.authorization.CanonicalActorResolver;
+import com.example.platform.identity.api.workspace.WorkspaceQueries;
+import com.example.platform.shared.web.CommonErrorCode;
 import com.example.platform.federation.nlq.api.dto.ReportCreateRequest;
 import com.example.platform.federation.nlq.api.dto.ReportUpdateRequest;
 import com.example.platform.federation.nlq.domain.ReportDefinition;
@@ -24,10 +27,14 @@ public class ReportController {
     private final ReportDefinitionService reportDefinitionService;
     private final ReportExecutionService reportExecutionService;
     private final AdminAuditPublisher auditPublisher;
+    private final CanonicalActorResolver actors;
+    private final WorkspaceQueries workspaces;
 
     public ReportController(ReportDefinitionService reportDefinitionService,
             ReportExecutionService reportExecutionService,
-            AdminAuditPublisher auditPublisher) {
+            AdminAuditPublisher auditPublisher, CanonicalActorResolver actors, WorkspaceQueries workspaces) {
+        this.actors = actors;
+        this.workspaces = workspaces;
         this.reportDefinitionService = reportDefinitionService;
         this.reportExecutionService = reportExecutionService;
         this.auditPublisher = auditPublisher;
@@ -63,14 +70,16 @@ public class ReportController {
             effectiveTenant = resolveTenantId(null);
         }
 
-        List<ReportDefinition> reports;
-        if (workspaceId != null) {
-            reports = reportDefinitionService.listByWorkspace(workspaceId);
-        } else {
-            reports = reportDefinitionService.listByTenant(effectiveTenant);
+        if (workspaceId != null && !isCrossTenantQuery) {
+            if (workspaceId.isBlank() || !effectiveTenant.equals(workspaces.getWorkspace(workspaceId).tenantId())) {
+                throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Report scope unavailable");
+            }
         }
-
-        List<Map<String, Object>> items = reports.stream().map(this::toResponse).toList();
+        var actor = reportActor();
+        List<Map<String, Object>> items = reportDefinitionService.listByTenant(effectiveTenant).stream()
+                .filter(row -> workspaceId == null || workspaceId.equals(row.workspaceId()))
+                .filter(row -> visible(row, actor))
+                .map(this::toResponse).toList();
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("reports", items);
         response.put("total", items.size());
@@ -83,13 +92,28 @@ public class ReportController {
         return response;
     }
 
+    private String reportActor() {
+        String tenant = resolveTenantId(null);
+        return actors.resolveCurrentActor().filter(actor -> tenant.equals(actor.tenantId()))
+                .orElseThrow(() -> new PlatformException(CommonErrorCode.AUTHENTICATION_REQUIRED, "Authentication required"))
+                .actorId();
+    }
+
+    private boolean visible(ReportDefinition row, String actor) {
+        if ("PRIVATE".equalsIgnoreCase(row.visibility())) {
+            return actor.equals(row.createdBy()) && row.tenantId().equals(resolveTenantId(null));
+        }
+        return true;
+    }
+
     @GetMapping("/{reportId}")
     public Map<String, Object> getReport(@PathVariable String reportId) {
         log.info("ReportController: get reportId={}", reportId);
 
         String tenant = resolveTenantId(null);
+        String actor = reportActor();
         ReportDefinition report = reportDefinitionService.getById(reportId)
-            .filter(item -> tenant.equals(item.tenantId()))
+            .filter(item -> tenant.equals(item.tenantId()) && visible(item, actor))
             .orElseThrow(() -> new PlatformException(
                     com.example.platform.shared.web.CommonErrorCode.RESOURCE_NOT_FOUND, "Report not found"));
         return toResponse(report);
