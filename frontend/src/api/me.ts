@@ -202,7 +202,7 @@ export const MeEntitlementAPI = {
     return data
   },
 
-  /** A current server-side share decision is required even for the default READ. */
+  /** Legacy unkeyed call. Use sharingSession for durable creation and own withdrawal receipts. */
   async grantSharedResource(body: {
     resourceType?: string
     resourceId: string

@@ -1,3 +1,4 @@
+import { ShareOperations } from './ShareOperations'
 import { ComposerPage } from '../product/workflows/Composer'
 import { ProjectBrowser } from '../product/projects/ProjectBrowser'
 import { useState, type ReactNode } from 'react'
@@ -39,6 +40,7 @@ export function WorkspaceHomePage() {
         {home.error || home.unavailable ? <AsyncStatePanel state={home.unavailable ? "UNAVAILABLE" : "ERROR"} title={home.data ? "Refresh failed" : "Workspace unavailable"}><p>{home.data ? "Showing the last successful response. Refresh failed." : home.unavailable ? "Reopen the Workspace after signing in with current access." : classifyPlatformError(home.error).message}</p>{!home.unavailable ? <Button onClick={() => void home.refetch()}>Retry</Button> : null}</AsyncStatePanel> : null}
         {home.data ? <>
           <AccessStatus entry={createAccess} />
+          <ShareOperations />
           <section className="ff-dashboard-grid" aria-label="Workspace summary">
             <Panel title="Recent projects">
               {home.data.recentProjects.length ? <ul className="ff-project-list">{home.data.recentProjects.map(project => <li key={project.id}><div><strong>{project.name}</strong><span>{project.status ?? 'Status not projected'}</span></div><Button disabled title="Workspace-to-Project resolution is not integrated (FB-GAP-001).">Open</Button></li>)}</ul> : <EmptyState title="No recent projects" description="The accepted dashboard projection returned no recent Projects." />}

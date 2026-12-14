@@ -14,6 +14,7 @@ export interface SharedResourceGrantRow {
 }
 
 export const SharedResourcesAdminAPI = {
+  /** HISTORY adds only permitted revoked rows. An empty list can be a valid result. */
   async listGrants(tenantId?: string, includeRevoked = false): Promise<SharedResourceGrantRow[]> {
     const { data } = await versionlessApi.get('/admin/shared-resources/grants', {
       params: { tenantId, includeRevoked },
@@ -21,6 +22,7 @@ export const SharedResourcesAdminAPI = {
     return data
   },
 
+  /** SHARE_AUDIT_UNAVAILABLE means rollback. On transport loss, recheck before retrying. */
   async revokeGrant(grantId: string): Promise<{ grantId: string; revoked: boolean; status: string }> {
     const { data } = await versionlessApi.delete(`/admin/shared-resources/grants/${grantId}`)
     return data
