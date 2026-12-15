@@ -7,6 +7,7 @@ package com.example.platform.typedschema.jooq.generated.notification.tables;
 import com.example.platform.typedschema.jooq.generated.notification.Indexes;
 import com.example.platform.typedschema.jooq.generated.notification.Keys;
 import com.example.platform.typedschema.jooq.generated.notification.Notification;
+import com.example.platform.typedschema.jooq.generated.notification.tables.NotificationEvent.NotificationEventPath;
 import com.example.platform.typedschema.jooq.generated.notification.tables.records.NotificationDeliveryRecord;
 
 import java.time.LocalDateTime;
@@ -14,12 +15,17 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 
+import org.jooq.Check;
 import org.jooq.Condition;
 import org.jooq.Field;
+import org.jooq.ForeignKey;
 import org.jooq.Index;
+import org.jooq.InverseForeignKey;
 import org.jooq.Name;
+import org.jooq.Path;
 import org.jooq.PlainSQL;
 import org.jooq.QueryPart;
+import org.jooq.Record;
 import org.jooq.SQL;
 import org.jooq.Schema;
 import org.jooq.Stringly;
@@ -102,10 +108,15 @@ public class NotificationDelivery extends TableImpl<NotificationDeliveryRecord> 
      */
     public final TableField<NotificationDeliveryRecord, LocalDateTime> CREATED_AT = createField(DSL.name("created_at"), SQLDataType.LOCALDATETIME(6).nullable(false), this, "");
 
+    /**
+     * The column <code>notification.notification_delivery.event_tenant</code>.
+     */
     public final TableField<NotificationDeliveryRecord, String> EVENT_TENANT = createField(DSL.name("event_tenant"), SQLDataType.VARCHAR(128), this, "");
 
+    /**
+     * The column <code>notification.notification_delivery.event_scope</code>.
+     */
     public final TableField<NotificationDeliveryRecord, String> EVENT_SCOPE = createField(DSL.name("event_scope"), SQLDataType.VARCHAR(8), this, "");
-
 
     private NotificationDelivery(Name alias, Table<NotificationDeliveryRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
@@ -138,6 +149,39 @@ public class NotificationDelivery extends TableImpl<NotificationDeliveryRecord> 
         this(DSL.name("notification_delivery"), null);
     }
 
+    public <O extends Record> NotificationDelivery(Table<O> path, ForeignKey<O, NotificationDeliveryRecord> childPath, InverseForeignKey<O, NotificationDeliveryRecord> parentPath) {
+        super(path, childPath, parentPath, NOTIFICATION_DELIVERY);
+    }
+
+    /**
+     * A subtype implementing {@link Path} for simplified path-based joins.
+     */
+    public static class NotificationDeliveryPath extends NotificationDelivery implements Path<NotificationDeliveryRecord> {
+
+        private static final long serialVersionUID = 1L;
+        public <O extends Record> NotificationDeliveryPath(Table<O> path, ForeignKey<O, NotificationDeliveryRecord> childPath, InverseForeignKey<O, NotificationDeliveryRecord> parentPath) {
+            super(path, childPath, parentPath);
+        }
+        private NotificationDeliveryPath(Name alias, Table<NotificationDeliveryRecord> aliased) {
+            super(alias, aliased);
+        }
+
+        @Override
+        public NotificationDeliveryPath as(String alias) {
+            return new NotificationDeliveryPath(DSL.name(alias), this);
+        }
+
+        @Override
+        public NotificationDeliveryPath as(Name alias) {
+            return new NotificationDeliveryPath(alias, this);
+        }
+
+        @Override
+        public NotificationDeliveryPath as(Table<?> alias) {
+            return new NotificationDeliveryPath(alias.getQualifiedName(), this);
+        }
+    }
+
     @Override
     public Schema getSchema() {
         return aliased() ? null : Notification.NOTIFICATION;
@@ -145,12 +189,37 @@ public class NotificationDelivery extends TableImpl<NotificationDeliveryRecord> 
 
     @Override
     public List<Index> getIndexes() {
-        return Arrays.asList(Indexes.IX_NOTIFICATION_DELIVERY_EVENT_ID, Indexes.IX_NOTIFICATION_DELIVERY_STATUS);
+        return Arrays.asList(Indexes.IX_NOTIFICATION_DELIVERY_EVENT_ID, Indexes.IX_NOTIFICATION_DELIVERY_STATUS, Indexes.NOTIFICATION_DELIVERY_EVENT_TENANT_CREATED_AT_IDX);
     }
 
     @Override
     public UniqueKey<NotificationDeliveryRecord> getPrimaryKey() {
         return Keys.NOTIFICATION_DELIVERY_PKEY;
+    }
+
+    @Override
+    public List<ForeignKey<NotificationDeliveryRecord, ?>> getReferences() {
+        return Arrays.asList(Keys.NOTIFICATION_DELIVERY__NOTIFICATION_DELIVERY_EVENT_ID_EVENT_TENANT_FKEY);
+    }
+
+    private transient NotificationEventPath _notificationEvent;
+
+    /**
+     * Get the implicit join path to the
+     * <code>notification.notification_event</code> table.
+     */
+    public NotificationEventPath notificationEvent() {
+        if (_notificationEvent == null)
+            _notificationEvent = new NotificationEventPath(this, Keys.NOTIFICATION_DELIVERY__NOTIFICATION_DELIVERY_EVENT_ID_EVENT_TENANT_FKEY, null);
+
+        return _notificationEvent;
+    }
+
+    @Override
+    public List<Check<NotificationDeliveryRecord>> getChecks() {
+        return Arrays.asList(
+            Internal.createCheck(this, DSL.name("notification_delivery_check"), "(\nCASE\n    WHEN ((event_scope IS NULL) OR ((event_scope)::text = 'SYSTEM'::text)) THEN (event_tenant IS NULL)\n    ELSE (((event_scope)::text = 'TENANT'::text) AND (event_tenant IS NOT NULL) AND (btrim((event_tenant)::text) <> ''::text))\nEND)", true)
+        );
     }
 
     @Override

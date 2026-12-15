@@ -26,6 +26,7 @@ public class Indexes {
     // INDEX definitions
     // -------------------------------------------------------------------------
 
+    public static final Index AUDIT_RECORDS_EVENT_TENANT_CREATED_AT_IDX = Internal.createIndex(DSL.name("audit_records_event_tenant_created_at_idx"), AuditRecords.AUDIT_RECORDS, new OrderField[] { AuditRecords.AUDIT_RECORDS.EVENT_TENANT, AuditRecords.AUDIT_RECORDS.CREATED_AT.desc() }, false);
     public static final Index IDX_PROBLEMATIC_DATA_DETECTED_AT = Internal.createIndex(DSL.name("idx_problematic_data_detected_at"), ProblematicDataRecord.PROBLEMATIC_DATA_RECORD, new OrderField[] { ProblematicDataRecord.PROBLEMATIC_DATA_RECORD.DETECTED_AT }, false);
     public static final Index IDX_PROBLEMATIC_DATA_HUMAN_REVIEW = Internal.createIndex(DSL.name("idx_problematic_data_human_review"), ProblematicDataRecord.PROBLEMATIC_DATA_RECORD, new OrderField[] { ProblematicDataRecord.PROBLEMATIC_DATA_RECORD.REQUIRES_HUMAN_REVIEW, ProblematicDataRecord.PROBLEMATIC_DATA_RECORD.STATUS }, false);
     public static final Index IDX_PROBLEMATIC_DATA_PROMPT_EXEC = Internal.createIndex(DSL.name("idx_problematic_data_prompt_exec"), ProblematicDataRecord.PROBLEMATIC_DATA_RECORD, new OrderField[] { ProblematicDataRecord.PROBLEMATIC_DATA_RECORD.PROMPT_EXECUTION_ID }, false);

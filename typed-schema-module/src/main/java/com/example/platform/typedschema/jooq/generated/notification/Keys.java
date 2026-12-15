@@ -24,10 +24,12 @@ import com.example.platform.typedschema.jooq.generated.notification.tables.recor
 import com.example.platform.typedschema.jooq.generated.notification.tables.records.NotificationTemplateRecord;
 import com.example.platform.typedschema.jooq.generated.notification.tables.records.NotificationUserInboxRecord;
 
+import org.jooq.ForeignKey;
 import org.jooq.TableField;
 import org.jooq.UniqueKey;
 import org.jooq.impl.DSL;
 import org.jooq.impl.Internal;
+import org.jooq.impl.QOM.ForeignKeyRule;
 
 
 /**
@@ -44,6 +46,7 @@ public class Keys {
     public static final UniqueKey<NotificationChannelBindingRecord> NOTIFICATION_CHANNEL_BINDING_PKEY = Internal.createUniqueKey(NotificationChannelBinding.NOTIFICATION_CHANNEL_BINDING, DSL.name("notification_channel_binding_pkey"), new TableField[] { NotificationChannelBinding.NOTIFICATION_CHANNEL_BINDING.ID }, true);
     public static final UniqueKey<NotificationDeliveryRecord> NOTIFICATION_DELIVERY_PKEY = Internal.createUniqueKey(NotificationDelivery.NOTIFICATION_DELIVERY, DSL.name("notification_delivery_pkey"), new TableField[] { NotificationDelivery.NOTIFICATION_DELIVERY.ID }, true);
     public static final UniqueKey<NotificationDeliveryRecordRecord> NOTIFICATION_DELIVERY_RECORD_PKEY = Internal.createUniqueKey(com.example.platform.typedschema.jooq.generated.notification.tables.NotificationDeliveryRecord.NOTIFICATION_DELIVERY_RECORD, DSL.name("notification_delivery_record_pkey"), new TableField[] { com.example.platform.typedschema.jooq.generated.notification.tables.NotificationDeliveryRecord.NOTIFICATION_DELIVERY_RECORD.ID }, true);
+    public static final UniqueKey<NotificationEventRecord> NOTIFICATION_EVENT_ID_EVENT_TENANT_KEY = Internal.createUniqueKey(NotificationEvent.NOTIFICATION_EVENT, DSL.name("notification_event_id_event_tenant_key"), new TableField[] { NotificationEvent.NOTIFICATION_EVENT.ID, NotificationEvent.NOTIFICATION_EVENT.EVENT_TENANT }, true);
     public static final UniqueKey<NotificationEventRecord> NOTIFICATION_EVENT_PKEY = Internal.createUniqueKey(NotificationEvent.NOTIFICATION_EVENT, DSL.name("notification_event_pkey"), new TableField[] { NotificationEvent.NOTIFICATION_EVENT.ID }, true);
     public static final UniqueKey<NotificationEventDefinitionRecord> NOTIFICATION_EVENT_DEFINITION_EVENT_KEY_KEY = Internal.createUniqueKey(NotificationEventDefinition.NOTIFICATION_EVENT_DEFINITION, DSL.name("notification_event_definition_event_key_key"), new TableField[] { NotificationEventDefinition.NOTIFICATION_EVENT_DEFINITION.EVENT_KEY }, true);
     public static final UniqueKey<NotificationEventDefinitionRecord> NOTIFICATION_EVENT_DEFINITION_PKEY = Internal.createUniqueKey(NotificationEventDefinition.NOTIFICATION_EVENT_DEFINITION, DSL.name("notification_event_definition_pkey"), new TableField[] { NotificationEventDefinition.NOTIFICATION_EVENT_DEFINITION.ID }, true);
@@ -54,4 +57,11 @@ public class Keys {
     public static final UniqueKey<NotificationTemplateRecord> NOTIFICATION_TEMPLATE_PKEY = Internal.createUniqueKey(NotificationTemplate.NOTIFICATION_TEMPLATE, DSL.name("notification_template_pkey"), new TableField[] { NotificationTemplate.NOTIFICATION_TEMPLATE.ID }, true);
     public static final UniqueKey<NotificationTemplateRecord> NOTIFICATION_TEMPLATE_TEMPLATE_CODE_CHANNEL_LOCALE_VERSION_KEY = Internal.createUniqueKey(NotificationTemplate.NOTIFICATION_TEMPLATE, DSL.name("notification_template_template_code_channel_locale_version_key"), new TableField[] { NotificationTemplate.NOTIFICATION_TEMPLATE.TEMPLATE_CODE, NotificationTemplate.NOTIFICATION_TEMPLATE.CHANNEL, NotificationTemplate.NOTIFICATION_TEMPLATE.LOCALE, NotificationTemplate.NOTIFICATION_TEMPLATE.VERSION }, true);
     public static final UniqueKey<NotificationUserInboxRecord> NOTIFICATION_USER_INBOX_PKEY = Internal.createUniqueKey(NotificationUserInbox.NOTIFICATION_USER_INBOX, DSL.name("notification_user_inbox_pkey"), new TableField[] { NotificationUserInbox.NOTIFICATION_USER_INBOX.ID }, true);
+
+    // -------------------------------------------------------------------------
+    // FOREIGN KEY definitions
+    // -------------------------------------------------------------------------
+
+    public static final ForeignKey<NotificationDeliveryRecord, NotificationEventRecord> NOTIFICATION_DELIVERY__NOTIFICATION_DELIVERY_EVENT_ID_EVENT_TENANT_FKEY = Internal.createForeignKey(NotificationDelivery.NOTIFICATION_DELIVERY, DSL.name("notification_delivery_event_id_event_tenant_fkey"), new TableField[] { NotificationDelivery.NOTIFICATION_DELIVERY.EVENT_ID, NotificationDelivery.NOTIFICATION_DELIVERY.EVENT_TENANT }, Keys.NOTIFICATION_EVENT_ID_EVENT_TENANT_KEY, new TableField[] { NotificationEvent.NOTIFICATION_EVENT.ID, NotificationEvent.NOTIFICATION_EVENT.EVENT_TENANT }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
+    public static final ForeignKey<NotificationDeliveryRecordRecord, NotificationEventRecord> NOTIFICATION_DELIVERY_RECORD__NOTIFICATION_DELIVERY_RECORD_EVENT_ID_TENANT_ID_FKEY = Internal.createForeignKey(com.example.platform.typedschema.jooq.generated.notification.tables.NotificationDeliveryRecord.NOTIFICATION_DELIVERY_RECORD, DSL.name("notification_delivery_record_event_id_tenant_id_fkey"), new TableField[] { com.example.platform.typedschema.jooq.generated.notification.tables.NotificationDeliveryRecord.NOTIFICATION_DELIVERY_RECORD.EVENT_ID, com.example.platform.typedschema.jooq.generated.notification.tables.NotificationDeliveryRecord.NOTIFICATION_DELIVERY_RECORD.TENANT_ID }, Keys.NOTIFICATION_EVENT_ID_EVENT_TENANT_KEY, new TableField[] { NotificationEvent.NOTIFICATION_EVENT.ID, NotificationEvent.NOTIFICATION_EVENT.EVENT_TENANT }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
 }

@@ -224,6 +224,22 @@ public class NotificationDeliveryRecordRecord extends UpdatableRecordImpl<Notifi
         return (LocalDateTime) get(12);
     }
 
+    /**
+     * Setter for
+     * <code>notification.notification_delivery_record.event_id</code>.
+     */
+    public void setEventId(String value) {
+        set(13, value);
+    }
+
+    /**
+     * Getter for
+     * <code>notification.notification_delivery_record.event_id</code>.
+     */
+    public String getEventId() {
+        return (String) get(13);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -247,7 +263,7 @@ public class NotificationDeliveryRecordRecord extends UpdatableRecordImpl<Notifi
     /**
      * Create a detached, initialised NotificationDeliveryRecordRecord
      */
-    public NotificationDeliveryRecordRecord(String id, String eventKey, String tenantId, String userId, String channelType, String status, Integer attempts, String payloadRedacted, String providerMessageId, String errorCode, LocalDateTime sentAt, LocalDateTime failedAt, LocalDateTime createdAt) {
+    public NotificationDeliveryRecordRecord(String id, String eventKey, String tenantId, String userId, String channelType, String status, Integer attempts, String payloadRedacted, String providerMessageId, String errorCode, LocalDateTime sentAt, LocalDateTime failedAt, LocalDateTime createdAt, String eventId) {
         super(NotificationDeliveryRecord.NOTIFICATION_DELIVERY_RECORD);
 
         setId(id);
@@ -263,8 +279,7 @@ public class NotificationDeliveryRecordRecord extends UpdatableRecordImpl<Notifi
         setSentAt(sentAt);
         setFailedAt(failedAt);
         setCreatedAt(createdAt);
+        setEventId(eventId);
         resetTouchedOnNotNull();
     }
-    public String getEventId() { return (String) get(13); }
-    public void setEventId(String value) { set(13, value); }
 }

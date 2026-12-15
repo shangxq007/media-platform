@@ -14,6 +14,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 
+import org.jooq.Check;
 import org.jooq.Condition;
 import org.jooq.Field;
 import org.jooq.Index;
@@ -100,10 +101,15 @@ public class AuditRecords extends TableImpl<AuditRecordsRecord> {
      */
     public final TableField<AuditRecordsRecord, String> CATEGORY = createField(DSL.name("category"), SQLDataType.VARCHAR(50), this, "");
 
+    /**
+     * The column <code>policy.audit_records.event_tenant</code>.
+     */
     public final TableField<AuditRecordsRecord, String> EVENT_TENANT = createField(DSL.name("event_tenant"), SQLDataType.VARCHAR(128), this, "");
 
+    /**
+     * The column <code>policy.audit_records.event_scope</code>.
+     */
     public final TableField<AuditRecordsRecord, String> EVENT_SCOPE = createField(DSL.name("event_scope"), SQLDataType.VARCHAR(8), this, "");
-
 
     private AuditRecords(Name alias, Table<AuditRecordsRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
@@ -141,12 +147,19 @@ public class AuditRecords extends TableImpl<AuditRecordsRecord> {
 
     @Override
     public List<Index> getIndexes() {
-        return Arrays.asList(Indexes.IX_AUDIT_RECORDS_ACTOR_ID, Indexes.IX_AUDIT_RECORDS_CREATED_AT, Indexes.IX_AUDIT_RECORDS_RESOURCE);
+        return Arrays.asList(Indexes.AUDIT_RECORDS_EVENT_TENANT_CREATED_AT_IDX, Indexes.IX_AUDIT_RECORDS_ACTOR_ID, Indexes.IX_AUDIT_RECORDS_CREATED_AT, Indexes.IX_AUDIT_RECORDS_RESOURCE);
     }
 
     @Override
     public UniqueKey<AuditRecordsRecord> getPrimaryKey() {
         return Keys.AUDIT_RECORDS_PKEY;
+    }
+
+    @Override
+    public List<Check<AuditRecordsRecord>> getChecks() {
+        return Arrays.asList(
+            Internal.createCheck(this, DSL.name("audit_records_check"), "(\nCASE\n    WHEN ((event_scope IS NULL) OR ((event_scope)::text = 'SYSTEM'::text)) THEN (event_tenant IS NULL)\n    ELSE (((event_scope)::text = 'TENANT'::text) AND (event_tenant IS NOT NULL) AND (btrim((event_tenant)::text) <> ''::text))\nEND)", true)
+        );
     }
 
     @Override

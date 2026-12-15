@@ -150,6 +150,34 @@ public class NotificationDeliveryRecord extends UpdatableRecordImpl<Notification
         return (LocalDateTime) get(8);
     }
 
+    /**
+     * Setter for <code>notification.notification_delivery.event_tenant</code>.
+     */
+    public void setEventTenant(String value) {
+        set(9, value);
+    }
+
+    /**
+     * Getter for <code>notification.notification_delivery.event_tenant</code>.
+     */
+    public String getEventTenant() {
+        return (String) get(9);
+    }
+
+    /**
+     * Setter for <code>notification.notification_delivery.event_scope</code>.
+     */
+    public void setEventScope(String value) {
+        set(10, value);
+    }
+
+    /**
+     * Getter for <code>notification.notification_delivery.event_scope</code>.
+     */
+    public String getEventScope() {
+        return (String) get(10);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -173,7 +201,7 @@ public class NotificationDeliveryRecord extends UpdatableRecordImpl<Notification
     /**
      * Create a detached, initialised NotificationDeliveryRecord
      */
-    public NotificationDeliveryRecord(String id, String eventId, String channel, String providerCode, String status, String requestPayload, String responsePayload, Integer attemptCount, LocalDateTime createdAt) {
+    public NotificationDeliveryRecord(String id, String eventId, String channel, String providerCode, String status, String requestPayload, String responsePayload, Integer attemptCount, LocalDateTime createdAt, String eventTenant, String eventScope) {
         super(NotificationDelivery.NOTIFICATION_DELIVERY);
 
         setId(id);
@@ -185,10 +213,8 @@ public class NotificationDeliveryRecord extends UpdatableRecordImpl<Notification
         setResponsePayload(responsePayload);
         setAttemptCount(attemptCount);
         setCreatedAt(createdAt);
+        setEventTenant(eventTenant);
+        setEventScope(eventScope);
         resetTouchedOnNotNull();
     }
-    public String getEventTenant() { return (String) get(9); }
-    public void setEventTenant(String value) { set(9, value); }
-    public String getEventScope() { return (String) get(10); }
-    public void setEventScope(String value) { set(10, value); }
 }

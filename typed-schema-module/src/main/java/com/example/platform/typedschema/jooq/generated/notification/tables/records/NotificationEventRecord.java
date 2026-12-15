@@ -90,6 +90,34 @@ public class NotificationEventRecord extends UpdatableRecordImpl<NotificationEve
         return (LocalDateTime) get(4);
     }
 
+    /**
+     * Setter for <code>notification.notification_event.event_tenant</code>.
+     */
+    public void setEventTenant(String value) {
+        set(5, value);
+    }
+
+    /**
+     * Getter for <code>notification.notification_event.event_tenant</code>.
+     */
+    public String getEventTenant() {
+        return (String) get(5);
+    }
+
+    /**
+     * Setter for <code>notification.notification_event.event_scope</code>.
+     */
+    public void setEventScope(String value) {
+        set(6, value);
+    }
+
+    /**
+     * Getter for <code>notification.notification_event.event_scope</code>.
+     */
+    public String getEventScope() {
+        return (String) get(6);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -113,7 +141,7 @@ public class NotificationEventRecord extends UpdatableRecordImpl<NotificationEve
     /**
      * Create a detached, initialised NotificationEventRecord
      */
-    public NotificationEventRecord(String id, String eventType, String subjectId, String payload, LocalDateTime createdAt) {
+    public NotificationEventRecord(String id, String eventType, String subjectId, String payload, LocalDateTime createdAt, String eventTenant, String eventScope) {
         super(NotificationEvent.NOTIFICATION_EVENT);
 
         setId(id);
@@ -121,10 +149,8 @@ public class NotificationEventRecord extends UpdatableRecordImpl<NotificationEve
         setSubjectId(subjectId);
         setPayload(payload);
         setCreatedAt(createdAt);
+        setEventTenant(eventTenant);
+        setEventScope(eventScope);
         resetTouchedOnNotNull();
     }
-    public String getEventTenant() { return (String) get(5); }
-    public void setEventTenant(String value) { set(5, value); }
-    public String getEventScope() { return (String) get(6); }
-    public void setEventScope(String value) { set(6, value); }
 }

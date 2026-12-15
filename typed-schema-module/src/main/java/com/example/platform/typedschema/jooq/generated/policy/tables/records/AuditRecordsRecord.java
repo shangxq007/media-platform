@@ -146,6 +146,34 @@ public class AuditRecordsRecord extends UpdatableRecordImpl<AuditRecordsRecord> 
         return (String) get(8);
     }
 
+    /**
+     * Setter for <code>policy.audit_records.event_tenant</code>.
+     */
+    public void setEventTenant(String value) {
+        set(9, value);
+    }
+
+    /**
+     * Getter for <code>policy.audit_records.event_tenant</code>.
+     */
+    public String getEventTenant() {
+        return (String) get(9);
+    }
+
+    /**
+     * Setter for <code>policy.audit_records.event_scope</code>.
+     */
+    public void setEventScope(String value) {
+        set(10, value);
+    }
+
+    /**
+     * Getter for <code>policy.audit_records.event_scope</code>.
+     */
+    public String getEventScope() {
+        return (String) get(10);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -169,7 +197,7 @@ public class AuditRecordsRecord extends UpdatableRecordImpl<AuditRecordsRecord> 
     /**
      * Create a detached, initialised AuditRecordsRecord
      */
-    public AuditRecordsRecord(String id, String actorType, String actorId, String action, String resourceType, String resourceId, String payload, LocalDateTime createdAt, String category) {
+    public AuditRecordsRecord(String id, String actorType, String actorId, String action, String resourceType, String resourceId, String payload, LocalDateTime createdAt, String category, String eventTenant, String eventScope) {
         super(AuditRecords.AUDIT_RECORDS);
 
         setId(id);
@@ -181,10 +209,8 @@ public class AuditRecordsRecord extends UpdatableRecordImpl<AuditRecordsRecord> 
         setPayload(payload);
         setCreatedAt(createdAt);
         setCategory(category);
+        setEventTenant(eventTenant);
+        setEventScope(eventScope);
         resetTouchedOnNotNull();
     }
-    public String getEventTenant() { return (String) get(9); }
-    public void setEventTenant(String value) { set(9, value); }
-    public String getEventScope() { return (String) get(10); }
-    public void setEventScope(String value) { set(10, value); }
 }

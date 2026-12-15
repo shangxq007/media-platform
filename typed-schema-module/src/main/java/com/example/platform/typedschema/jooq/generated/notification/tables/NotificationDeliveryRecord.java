@@ -7,6 +7,7 @@ package com.example.platform.typedschema.jooq.generated.notification.tables;
 import com.example.platform.typedschema.jooq.generated.notification.Indexes;
 import com.example.platform.typedschema.jooq.generated.notification.Keys;
 import com.example.platform.typedschema.jooq.generated.notification.Notification;
+import com.example.platform.typedschema.jooq.generated.notification.tables.NotificationEvent.NotificationEventPath;
 import com.example.platform.typedschema.jooq.generated.notification.tables.records.NotificationDeliveryRecordRecord;
 
 import java.time.LocalDateTime;
@@ -16,10 +17,14 @@ import java.util.List;
 
 import org.jooq.Condition;
 import org.jooq.Field;
+import org.jooq.ForeignKey;
 import org.jooq.Index;
+import org.jooq.InverseForeignKey;
 import org.jooq.Name;
+import org.jooq.Path;
 import org.jooq.PlainSQL;
 import org.jooq.QueryPart;
+import org.jooq.Record;
 import org.jooq.SQL;
 import org.jooq.Schema;
 import org.jooq.Stringly;
@@ -132,8 +137,11 @@ public class NotificationDeliveryRecord extends TableImpl<NotificationDeliveryRe
      */
     public final TableField<NotificationDeliveryRecordRecord, LocalDateTime> CREATED_AT = createField(DSL.name("created_at"), SQLDataType.LOCALDATETIME(6).nullable(false), this, "");
 
+    /**
+     * The column
+     * <code>notification.notification_delivery_record.event_id</code>.
+     */
     public final TableField<NotificationDeliveryRecordRecord, String> EVENT_ID = createField(DSL.name("event_id"), SQLDataType.VARCHAR(64), this, "");
-
 
     private NotificationDeliveryRecord(Name alias, Table<NotificationDeliveryRecordRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
@@ -167,6 +175,39 @@ public class NotificationDeliveryRecord extends TableImpl<NotificationDeliveryRe
         this(DSL.name("notification_delivery_record"), null);
     }
 
+    public <O extends Record> NotificationDeliveryRecord(Table<O> path, ForeignKey<O, NotificationDeliveryRecordRecord> childPath, InverseForeignKey<O, NotificationDeliveryRecordRecord> parentPath) {
+        super(path, childPath, parentPath, NOTIFICATION_DELIVERY_RECORD);
+    }
+
+    /**
+     * A subtype implementing {@link Path} for simplified path-based joins.
+     */
+    public static class NotificationDeliveryRecordPath extends NotificationDeliveryRecord implements Path<NotificationDeliveryRecordRecord> {
+
+        private static final long serialVersionUID = 1L;
+        public <O extends Record> NotificationDeliveryRecordPath(Table<O> path, ForeignKey<O, NotificationDeliveryRecordRecord> childPath, InverseForeignKey<O, NotificationDeliveryRecordRecord> parentPath) {
+            super(path, childPath, parentPath);
+        }
+        private NotificationDeliveryRecordPath(Name alias, Table<NotificationDeliveryRecordRecord> aliased) {
+            super(alias, aliased);
+        }
+
+        @Override
+        public NotificationDeliveryRecordPath as(String alias) {
+            return new NotificationDeliveryRecordPath(DSL.name(alias), this);
+        }
+
+        @Override
+        public NotificationDeliveryRecordPath as(Name alias) {
+            return new NotificationDeliveryRecordPath(alias, this);
+        }
+
+        @Override
+        public NotificationDeliveryRecordPath as(Table<?> alias) {
+            return new NotificationDeliveryRecordPath(alias.getQualifiedName(), this);
+        }
+    }
+
     @Override
     public Schema getSchema() {
         return aliased() ? null : Notification.NOTIFICATION;
@@ -180,6 +221,24 @@ public class NotificationDeliveryRecord extends TableImpl<NotificationDeliveryRe
     @Override
     public UniqueKey<NotificationDeliveryRecordRecord> getPrimaryKey() {
         return Keys.NOTIFICATION_DELIVERY_RECORD_PKEY;
+    }
+
+    @Override
+    public List<ForeignKey<NotificationDeliveryRecordRecord, ?>> getReferences() {
+        return Arrays.asList(Keys.NOTIFICATION_DELIVERY_RECORD__NOTIFICATION_DELIVERY_RECORD_EVENT_ID_TENANT_ID_FKEY);
+    }
+
+    private transient NotificationEventPath _notificationEvent;
+
+    /**
+     * Get the implicit join path to the
+     * <code>notification.notification_event</code> table.
+     */
+    public NotificationEventPath notificationEvent() {
+        if (_notificationEvent == null)
+            _notificationEvent = new NotificationEventPath(this, Keys.NOTIFICATION_DELIVERY_RECORD__NOTIFICATION_DELIVERY_RECORD_EVENT_ID_TENANT_ID_FKEY, null);
+
+        return _notificationEvent;
     }
 
     @Override
