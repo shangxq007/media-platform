@@ -195,7 +195,11 @@ jobs:
         run: python3 scripts/guards/h7-v2-architecture-guard.py
 
       - name: Run Artifact authorization guards
-        run: ./gradlew --no-daemon :artifact-module:test --tests '*ArtifactAuthorizationEnforcementTest'
+        # Keep Gradle's mutable outputs outside the controlled launcher's
+        # before/after source manifest. Use one build root for both steps.
+        run: |
+          ./gradlew --no-daemon --project-cache-dir "$RUNNER_TEMP/pg-project-cache" \
+            -PbuildRoot="$RUNNER_TEMP/artifact-build" :artifact-module:test --tests '*ArtifactAuthorizationEnforcementTest'
 
       - name: Run CrossProjectIsolationTest on controlled PG18
         run: |
@@ -206,7 +210,7 @@ jobs:
           sudo update-alternatives --set java "$JAVA_HOME/bin/java"
           export ISOLATION_CP="$RUNNER_TEMP/artifact-classpath"
           build="$RUNNER_TEMP/artifact-build"
-          ./gradlew --no-daemon -I scripts/ci/artifact-classpath.gradle -PbuildRoot="$build" :platform-app:artifactIsolationClasspath
+          ./gradlew --no-daemon --project-cache-dir "$RUNNER_TEMP/pg-project-cache" -I scripts/ci/artifact-classpath.gradle -PbuildRoot="$build" :platform-app:artifactIsolationClasspath
           python3 -I -B scripts/ci/artifact-isolation.py "$RUNNER_TEMP/pg18" "$ISOLATION_CP" \
             "$build" "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
 
@@ -219,13 +223,18 @@ jobs:
       - name: Require completed authorization suites without skipped cases
         run: |
           python3 -I - <<'PYTHON'
+          import os
           from pathlib import Path
           from xml.etree import ElementTree
 
           for suite in ('ArtifactAuthorizationEnforcementTest', 'AuthPermissionVocabularyConsistencyTest',
                         'EffectiveAccessFactorVocabularyConsistencyTest', 'EffectiveCapabilityProjectorTest',
                         'EffectiveCapabilityArchitectureTest', 'CommercialAuthorityDecisionAdapterTest'):
-              report, = Path('.').glob('*/build/test-results/test/TEST-*.' + suite + '.xml')
+              pattern = 'test-results/test/TEST-*.' + suite + '.xml'
+              if suite == 'ArtifactAuthorizationEnforcementTest':
+                  report, = (Path(os.environ['RUNNER_TEMP']) / 'artifact-build/_artifact-module').glob(pattern)
+              else:
+                  report, = Path('.').glob('*/build/' + pattern)
               root = ElementTree.parse(report).getroot()
               count = int(root.attrib['tests'])
               if count < 1 or len(root.findall('testcase')) != count or any(

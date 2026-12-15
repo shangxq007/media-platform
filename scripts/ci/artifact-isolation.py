@@ -279,7 +279,29 @@ try:
         admin,
         input="CREATE ROLE mp_combined NOLOGIN; CREATE ROLE mp_worker NOLOGIN; CREATE ROLE mp_readonly NOLOGIN; CREATE ROLE mp_api NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;",
     )
-    passed = run_postgres_suite(root, source, binding, admin, env, command, [target])
+    try:
+        passed = run_postgres_suite(root, source, binding, admin, env, command, [target])
+    except RuntimeError:
+        # Preserve the rejection. Report only controller fields and fixed
+        # diagnostics, never the child streams, command line or binding.
+        for result in (root / "04-tests/pg18").glob("s*/result.json"):
+            evidence = json.loads(result.read_text())
+            print("PG18", {k: evidence.get(k) for k in
+                  ("state", "executor_closed", "source_unchanged", "error_type")}, flush=True)
+            print("PG18 lifecycle", sorted({row[0] for row in evidence["trace"]}), flush=True)
+            markers = ("bwrap:", "nsenter:", "Operation not permitted", "Permission denied",
+                       "No such file or directory", "CONTROLLED_READY", "CONTROLLED_REJECT",
+                       "Could not find or load main class", "Error occurred during initialization",
+                       "os,container", "EXECUTOR_FAILURE", "UnsupportedClassVersionError",
+                       "user namespace", "network namespace", "mount", "setns", "unshare",
+                       "Failed to", "CREDENTIAL_DESCRIPTOR", "FileNotFoundException", "pidfd",
+                       "CREDENTIAL_FRAME_MISSING", "SecurityException", "Exception in thread")
+            for name in ("stdout.log", "stderr.log"):
+                log = result.parent / name
+                if log.is_file():
+                    text = log.read_text()
+                    print("PG18", name, [m for m in markers if m in text], flush=True)
+        raise
     (out,) = (root / "04-tests/pg18").glob("s*/stdout.log")
     stdout = out.read_text()
     for line in stdout.splitlines():
