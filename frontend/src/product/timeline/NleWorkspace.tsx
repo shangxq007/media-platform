@@ -377,7 +377,11 @@ export function NleWorkspace({
   const [revealPreview, setRevealPreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "reveal" } | null>(null)
   const [holdPreview, setHoldPreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "hold" } | null>(null)
   const [rateConflict, setRateConflict] = useState<RateConflict | null>(null)
-  useEffect(() => subscribeOidcSessionRetirement(() => setRateConflict(null)), [])
+  const [editorSession, setEditorSession] = useState(0)
+  useEffect(() => subscribeOidcSessionRetirement(() => {
+    setRateConflict(null)
+    setEditorSession(previous => previous + 1)
+  }), [])
   const [ratePreview, setRatePreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "rate" } | null>(null)
   type EditorCommand = 'shared proposal' | 'creative recipe' | 'spatial transform' | 'freeze frame' | 'constant rate' | 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'picture layer' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
   const issuedCommand = useRef<EditorCommand | null>(null)
@@ -1011,9 +1015,9 @@ export function NleWorkspace({
               framingCanvas.current?.pause()
               framingCanvas.current?.seek(clip.time)
             }} />}
-          {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <CreativeProposalPanel
-            drawCandidate={setRecipePreview} key={'shared-proposals:' + project.projectId} head={editingHead} tenant={project.tenantId} timeline={verifiedSuggestionProjection.timeline}
-            disabled={clipWriteLocked || state.phase.kind === 'Unavailable'} access={commandAccess('shared proposal')}
+          {defaultBranch && !historyRevision && editingHead && project.tenantId && <CreativeProposalPanel
+            drawCandidate={setRecipePreview} key={JSON.stringify(['shared-proposals',cutScope,editorSession])} head={editingHead} tenant={project.tenantId} timeline={verifiedSuggestionProjection?.timeline ?? null}
+            disabled={!verifiedSuggestionProjection || clipWriteLocked || state.phase.kind === 'Unavailable'} access={commandAccess('shared proposal')}
             readback={() => loadHead('CREATIVE_RECIPE_READBACK')}
             accepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'shared proposal')} />}
           {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <CreativeRecipePanel

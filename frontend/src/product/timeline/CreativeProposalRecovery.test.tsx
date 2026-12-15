@@ -30,11 +30,13 @@ async function mount(draft:service.ProposalDraft) {
   const ask = vi.fn<ReturnType<typeof service.proposalLibrary>['ask']>(async () => ({status:'SUGGESTED',message:'Suggested feather',expectedVersion:1,proposalId:'p',draft:{...draft,adjustments:[feather(210000)]}}))
   vi.spyOn(service,'proposalLibrary').mockReturnValue({...service.proposalLibrary('t','p'),list,history,save,ask,
     outcome:async()=>({proposalId:'p',currentVersion:db[0].version,closed:false})})
-  render(<CreativeProposalPanel head={head} tenant="tenant" timeline={timeline} disabled={false}
-    access={{blocked:false,canStart:()=>true,claim:()=>true,release:vi.fn()}} accepted={vi.fn()} readback={vi.fn()} drawCandidate={vi.fn()}/>)
+  const panel = (basis: CanonicalHeadReference, projection: TimelineProjection | null) =>
+    <CreativeProposalPanel head={basis} tenant="tenant" timeline={projection} disabled={!projection}
+    access={{blocked:false,canStart:()=>true,claim:()=>true,release:vi.fn()}} accepted={vi.fn()} readback={vi.fn()} drawCandidate={vi.fn()}/>
+  const view = render(panel(head,timeline))
   click('Shared proposals'); await screen.findByRole('option',{name:'Study · v1'})
   change('Project proposal','p'); await screen.findByLabelText('Proposal version')
-  return {db,list,history,save,ask}
+  return {db,list,history,save,ask,refresh:(basis:CanonicalHeadReference,projection:TimelineProjection|null)=>view.rerender(panel(basis,projection))}
 }
 it('binds review and save to the visible split including blank, invalid and unstaged fields',async () => {
   const {save}=await mount(split)
@@ -86,4 +88,23 @@ it('ignores late list and history responses after a newer refresh',async () => {
   click('Refresh proposals'); const old=[...db];db.unshift(version({...recipe,title:'Winner'},2))
   click('Refresh proposals');await waitFor(()=>expect((screen.getByLabelText('Proposal version') as HTMLSelectElement).value).toBe('2'))
   await act(async()=>release(old));expect((screen.getByLabelText('Proposal version') as HTMLSelectElement).value).toBe('2')
+})
+
+it('holds a pinned proposal across a refresh and only rebinds compatible placements explicitly', async () => {
+  const {refresh,save}=await mount(recipe)
+  change('Horizontal position (composition micros)','12345')
+  click('Stage position')
+  const winner={...head,revisionId:'winner',contentHash:'new'} as CanonicalHeadReference
+  refresh(winner,null)
+  expect(screen.getByText(/Waiting for a verified timeline/)).toBeTruthy()
+  refresh(winner,{...timeline,tracks:[]})
+  expect(button('Rebind draft to current timeline').disabled).toBe(true)
+  refresh(winner,timeline)
+  expect(screen.getByText('winner')).toBeTruthy()
+  expect(button('Save proposal version').disabled).toBe(true)
+  click('Rebind draft to current timeline')
+  click('Save proposal version')
+  await waitFor(()=>expect(save).toHaveBeenCalledTimes(1))
+  expect(save.mock.calls[0][0]).toMatchObject({baseRevisionId:'winner',baseContentHash:'new',recipe:recipe.recipe,
+    adjustments:[{clipId:'A',value:12345}]})
 })
