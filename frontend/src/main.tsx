@@ -1,3 +1,6 @@
+import { getOidcSettings, isOidcEnabled } from './auth/oidcConfig'
+import { handleOAuthCallback } from './auth/oidcClient'
+import { returnPath } from './auth/returnPath'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -26,10 +29,28 @@ declare module '@tanstack/react-router' {
   }
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
-  </StrictMode>
-)
+async function start() {
+  if (isOidcEnabled()) {
+    const callback = new URL(getOidcSettings().redirectUri, location.origin)
+    const query = new URLSearchParams(location.search)
+    if (location.origin === callback.origin && location.pathname === callback.pathname
+        && query.has('state') && (query.has('code') || query.has('error'))) {
+      await handleOAuthCallback()
+      const target = returnPath(sessionStorage.getItem('oidc_post_login_redirect'), location.origin)
+      sessionStorage.removeItem('oidc_post_login_redirect')
+      location.replace(target)
+      return
+    }
+  }
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </StrictMode>
+  )
+}
+
+void start().catch(() => {
+  document.getElementById('root')!.textContent = 'Sign-in could not be completed. Open your project to try again.'
+})

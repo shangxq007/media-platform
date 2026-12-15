@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cancelThumbnail, getThumbnail, readThumbnailImage, retryThumbnail, thumbnailExecutionSchema } from './thumbnail'
-import api from './index'
-vi.mock('./index', () => ({ default: { get: vi.fn() } }))
+import api from './versioned-client'
+vi.mock('./versioned-client', () => ({ default: { get: vi.fn() } }))
 vi.mock('../auth/oidcConfig', () => ({ isOidcEnabled: () => false }))
 const handle = { executionId: 'exe_123', generation: 2, state: 'COMPLETED', artifactId: 'artifact-1', failureCode: null, retryBlocked: false }
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })

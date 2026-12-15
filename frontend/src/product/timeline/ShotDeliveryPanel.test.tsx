@@ -31,7 +31,11 @@ it('retains the admission receipt after retry and a forbidden delivery refresh',
   expect(await screen.findByText('Could not load project deliveries.')).toBeTruthy()
   expect(screen.getByText(new RegExp(receipt.runId))).toBeTruthy()
   expect(post.mock.calls).toHaveLength(2)
-  expect(post.mock.calls[1]).toEqual(post.mock.calls[0])
+  const [first, retry] = post.mock.calls
+  expect(retry.slice(0, 2)).toEqual(first.slice(0, 2))
+  expect(retry[2]?.headers).toEqual(first[2]?.headers)
+  expect(first[2]?.headers?.["Idempotency-Key"]).toBeTruthy()
+  expect(retry[2]?.signal).not.toBe(first[2]?.signal)
 })
 
 it('preserves an explicit source interval and prevents admission when a new outgoing transition needs more picture', async () => {
