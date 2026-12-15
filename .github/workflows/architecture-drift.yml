@@ -206,12 +206,18 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends podman uidmap crun
-          sudo update-alternatives --install /usr/bin/java java "$JAVA_HOME/bin/java" 2500
-          sudo update-alternatives --set java "$JAVA_HOME/bin/java"
           export ISOLATION_CP="$RUNNER_TEMP/artifact-classpath"
           build="$RUNNER_TEMP/artifact-build"
           ./gradlew --no-daemon --project-cache-dir "$RUNNER_TEMP/pg-project-cache" -I scripts/ci/artifact-classpath.gradle -PbuildRoot="$build" :platform-app:artifactIsolationClasspath
-          python3 -I -B scripts/ci/artifact-isolation.py "$RUNNER_TEMP/pg18" "$ISOLATION_CP" \
+          # The fixed launcher resolves /usr/bin/java inside the read-only
+          # /usr mount. Keep the exact setup-java distribution in that tree.
+          jdk=/usr/lib/jvm/ci-temurin-25
+          test ! -e "$jdk"
+          sudo cp -a "$(realpath "$JAVA_HOME")" "$jdk"
+          cmp "$JAVA_HOME/bin/java" "$jdk/bin/java"
+          sudo update-alternatives --install /usr/bin/java java "$jdk/bin/java" 2500
+          sudo update-alternatives --set java "$jdk/bin/java"
+          JAVA_HOME="$jdk" python3 -I -B scripts/ci/artifact-isolation.py "$RUNNER_TEMP/pg18" "$ISOLATION_CP" \
             "$build" "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
 
       - name: Run permission-vocabulary consistency guard

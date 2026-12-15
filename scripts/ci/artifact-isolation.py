@@ -98,6 +98,7 @@ vol = False
 sys.path.insert(0, str(source / "scripts/dev/_local_validation"))
 sys.path.insert(0, str(source / "scripts/testinfra"))
 from controlled_launch import birth
+from local_runtime import sandbox_prefix
 from postgres_suite import run_postgres_suite
 
 try:
@@ -267,13 +268,29 @@ try:
         user_namespace=os.readlink("/proc/" + str(pid) + "/ns/user"),
         ca=str(priv / "ca.crt"),
         source=str(source),
-        runtime_dirs=[str(build), str(deps), str(java_home)],
+        runtime_dirs=[str(build), str(deps)],
         scratch=str(root / "04-tests"),
         launch="local-validation",
         run="canon",
         attempt="a2",
     )
     assert binding["network_namespace"] != os.readlink("/proc/self/ns/net")
+    if not java_home.is_relative_to("/usr"):
+        binding["runtime_dirs"].append(str(java_home))
+    # Same mounts, identities and namespaces as the test. No database
+    # credential or launch descriptor is issued to the version probe.
+    probe_binding = priv / "probe.json"
+    probe_binding.write_text(json.dumps(binding))
+    probe = subprocess.run(
+        sandbox_prefix(probe_binding) + ["/usr/bin/java", "-version"],
+        env=env, capture_output=True, timeout=20, text=True,
+    )
+    if probe.returncode or 'version "25.' not in probe.stderr:
+        for line in probe.stderr.splitlines():
+            if line.startswith(("bwrap:", "nsenter:", "Error:")):
+                print(re.sub(r"/(?:oldroot/|newroot/)?(?:home|opt|tmp)/[^ :]+", "[path]", line)[:300])
+        raise RuntimeError("Controlled Java 25 preflight failed")
+    print("Controlled Java 25 preflight passed", flush=True)
     command(
         "grant-recipient",
         admin,
