@@ -1,14 +1,17 @@
 import api from '../index'
+import { versionlessApi } from '../app/versionless-api'
+import { sessionBoundRequest } from '../oidc-transport'
 
 export interface AuditRecord {
-  id?: string
-  category?: string
-  action?: string
-  resourceType?: string
-  resourceId?: string
-  actor?: string
-  details?: string
-  createdAt?: string
+  id: string
+  actor_type: string
+  actor_id: string | null
+  action: string
+  resource_type: string
+  resource_id: string | null
+  payload: string | null
+  created_at: string
+  category: string | null
 }
 
 export interface AuditRecordSummary {
@@ -74,29 +77,27 @@ export const AuditAPI = {
     return data
   },
   async createRecord(record: {
-    category: string
+    actorType: string
+    actorId: string
     action: string
-    resourceType?: string
+    resourceType: string
     resourceId?: string
-    actor?: string
-    details?: string
-  }): Promise<AuditRecord> {
-    const { data } = await api.post('/audit/compliance/records', record)
-    return data
+    payload?: Record<string, unknown>
+    category?: string | null
+  }): Promise<{ id: string }> {
+    return sessionBoundRequest(config => versionlessApi.post('/audit/compliance/records', record, config))
   },
   async listRecent(): Promise<AuditRecord[]> {
-    const { data } = await api.get('/audit/compliance/records')
-    return data
+    return sessionBoundRequest(config => versionlessApi.get('/audit/compliance/records', config))
   },
   async listByCategory(category: string): Promise<AuditRecord[]> {
-    const { data } = await api.get(`/audit/compliance/records/category/${category}`)
-    return data
+    return sessionBoundRequest(config => versionlessApi.get(
+      `/audit/compliance/records/category/${encodeURIComponent(category)}`, config))
   },
   async listByResource(resourceType: string, resourceId: string): Promise<AuditRecord[]> {
-    const { data } = await api.get('/audit/compliance/records/resource', {
-      params: { resourceType, resourceId }
-    })
-    return data
+    return sessionBoundRequest(config => versionlessApi.get('/audit/compliance/records/resource', {
+      ...config, params: { resourceType, resourceId },
+    }))
   },
 
   // Outbox

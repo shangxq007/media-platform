@@ -1,3 +1,4 @@
+import { AuditAPI } from './admin/audit'
 import { afterEach, expect, it, vi } from 'vitest'
 import { versionlessApi } from './app/versionless-api'
 import { ImportMetadataAPI } from './import-metadata'
@@ -87,4 +88,23 @@ it('uses registered scoped lists and propagates read failures', async () => {
       await expect(read()).rejects.toBe(error)
     }
   }
+})
+
+it('uses the registered audit paths and retains attribution, categories and read errors', async () => {
+  const entry = { actorType: 'USER', actorId: 'a', action: 'review', resourceType: 'video', category: null }
+  const post = vi.spyOn(versionlessApi, 'post').mockResolvedValue({ data: { id: 'one' } })
+  const get = vi.spyOn(versionlessApi, 'get').mockResolvedValue({ data: [] })
+  await expect(AuditAPI.createRecord(entry)).resolves.toEqual({ id: 'one' })
+  expect(post).toHaveBeenCalledWith('/audit/compliance/records', entry, expect.any(Object))
+  await AuditAPI.listRecent()
+  await AuditAPI.listByCategory('SANDBOX')
+  await AuditAPI.listByResource('video', 'two')
+  expect(get.mock.calls.map(([path]) => path)).toEqual([
+    '/audit/compliance/records', '/audit/compliance/records/category/SANDBOX',
+    '/audit/compliance/records/resource',
+  ])
+  expect(get.mock.calls[2][1]?.params).toEqual({ resourceType: 'video', resourceId: 'two' })
+  const failure = { response: { status: 403 } }
+  get.mockRejectedValueOnce(failure)
+  await expect(AuditAPI.listRecent()).rejects.toBe(failure)
 })
