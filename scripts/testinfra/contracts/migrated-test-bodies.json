@@ -25,13 +25,13 @@
     "methods": {
       "executesTheStoredGraphAndPlansTheTerminalOutputPublication": "5bc4387a42811191b4b5b9e14b1d8b2958f0d1c4ddb9c9a0bb54d16424683774",
       "failsClosedWhenTheTaskHasNoCurrentGrant": "4449dd371402451f97ff0f5db5d0dbb47f6d7704106f9c882f4364f85610a46b",
-      "failsClosedWhenThePublicationScopeIsNotConfigured": "1135778802fea500e0c367aa9cb22380ec38aac30303f0bacc83cb305512ba15",
+      "failsClosedWhenThePublicationScopeIsNotConfigured": "3890d750c13615f5c837eb72b50e62ecc27194ef5165c0033af7d0552b06b780",
       "failsClosedWhenTheTenantDoesNotMatchTheReference": "4d96f8a8e3381966c63c787f87c9bc920cddf4708de8fa93b56a542c8cfb60f6"
     },
     "assertions": 16,
     "business_test_bodies_unchanged": false,
     "real_execution": true,
-    "equivalence_reason": "OD3 uses disjoint render:/execution: publication-owner identity before tenant/project/task/native attempt/generation hashing. The exact expected Render Artifact hash assertion is updated to include render: without removing any assertion; real Render/Artifact HTTP and stale-generation PG regressions retain the original behavior."
+    "equivalence_reason": "OD3 uses disjoint render:/execution: publication-owner identity before tenant/project/task/native attempt/generation hashing. The exact expected Render Artifact hash assertion is updated to include render: without removing any assertion; real Render/Artifact HTTP and stale-generation PG regressions retain the original behavior. The publication-scope case supplies the required recorded worker catalog to reach projectId validation. It retains the specific error and zero orchestrator interactions."
   },
   {
     "path": "platform-app/src/test/java/com/example/platform/persistence/binding/JooqBoundGraphInputStoreIT.java",
@@ -42,7 +42,7 @@
       "loadFailsClosedWhenStoredPlanBytesDoNotMatchTheReferenceDigest": "4f267dd42783ad2428be33f3e2870a1aaa86bbccf2439fee8f59969d3193a183",
       "loadRejectsUnknownReference": "7c737b2744f514898cc6a2ddedc15ad9f3d7b8f690223438ec06d4cdc520925b"
     },
-    "assertions": 16,
+    "assertions": 18,
     "business_test_bodies_unchanged": true,
     "real_execution": true
   },

@@ -39,7 +39,7 @@ class Boundaries(unittest.TestCase):
         data=json.loads((Path(__file__).parent/'contracts/migrated-test-bodies.json').read_text())
         self.assertEqual(6,len(data))
         self.assertEqual(30,sum(len(row['methods']) for row in data))
-        self.assertEqual(91,sum(row['assertions'] for row in data))
+        self.assertEqual(93,sum(row['assertions'] for row in data))
         for row in data:self.assertEqual(row['methods'],test_bodies((WORK/row['path']).read_text()),row['path'])
 
 if __name__=='__main__':unittest.main(verbosity=2)

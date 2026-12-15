@@ -84,7 +84,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
         assertEquals("V12__bounded_read_sharing.sql", info.all()[11].getScript());
         assertEquals("V13__sharing_outcomes.sql", info.all()[12].getScript());
         assertEquals("V14__event_scope.sql", info.all()[13].getScript());
-        assertEquals("V14__event_scope.sql", info.all()[13].getScript());
+        assertEquals("14", info.all()[13].getVersion().getVersion());
         assertEquals("V4__versioned_revision_shot_labels.sql", info.all()[3].getScript());
         assertEquals("V3__revision_shot_labels.sql", info.all()[2].getScript());
         assertEquals("V2__domain_schemas.sql", info.all()[1].getScript());
@@ -402,7 +402,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
         assertEquals("V12__bounded_read_sharing.sql", info.all()[11].getScript());
         assertEquals("V13__sharing_outcomes.sql", info.all()[12].getScript());
         assertEquals("V14__event_scope.sql", info.all()[13].getScript());
-        assertEquals("V14__event_scope.sql", info.all()[13].getScript());
+        assertEquals("14", info.all()[13].getVersion().getVersion());
         assertEquals("V4__versioned_revision_shot_labels.sql", info.all()[3].getScript());
         assertEquals("V3__revision_shot_labels.sql", info.all()[2].getScript());
         assertEquals("2", info.all()[1].getVersion().getVersion());

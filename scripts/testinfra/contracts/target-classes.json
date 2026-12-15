@@ -5,7 +5,7 @@
     "candidate_total": 6,
     "selected": 6,
     "file_identical": false,
-    "sha256": "1e9d2e9060d6285191f6b8de51a76bb20f698236780aff56810068f5656761df"
+    "sha256": "fcf4d776cfde9385a545aeb36f7b3afa582518ddb3139136293357913d5bd35e"
   },
   {
     "path": "platform-app/src/test/java/com/example/platform/H7V2CanonicalOwnershipInvariantTest.java",
@@ -13,15 +13,23 @@
     "candidate_total": 27,
     "selected": 1,
     "file_identical": false,
-    "sha256": "1fa33f16b095b0a0f24f22e39ff2e17b1487cb085478f057d87d5c9df5b01a2b"
+    "sha256": "8f4c50d873f29221455db2f679cdd6f6d7e15c1686730b4124ff797017f07567",
+    "assertion_source": {
+      "path": "platform-app/src/test/java/com/example/platform/migration/CanonicalRevisionTransactions.java",
+      "sha256": "f2511b01c86524bb49b8aacac3b0ecf811792c1547a67956314413309f2e348c"
+    }
   },
   {
     "path": "platform-app/src/test/java/com/example/platform/SchemaEquivalenceVerificationTest.java",
     "base_total": 10,
-    "candidate_total": 10,
+    "candidate_total": 11,
     "selected": 10,
-    "file_identical": true,
-    "sha256": "c7990ce54061417f0ab6930a40ac9b165541eedbc61e804e881d16c673726497"
+    "file_identical": false,
+    "sha256": "307a3973d935ebe67524c5232e30682d508a613ef87f3b5edb4fe8c3a0779097",
+    "assertion_source": {
+      "path": "platform-app/src/test/java/com/example/platform/migration/GenerationLeaseAssertions.java",
+      "sha256": "e8f693faa9bf1c206ec74a5090f60040ac0bc26d161907878b2b469eec5f536a"
+    }
   },
   {
     "path": "platform-app/src/test/java/com/example/platform/Gcr5Gcr6DatabaseStructuralIntegrityTest.java",
@@ -42,9 +50,9 @@
   {
     "path": "platform-app/src/test/java/com/example/platform/testinfra/TestDatabaseIsolationGuardTest.java",
     "base_total": 2,
-    "candidate_total": 2,
+    "candidate_total": 3,
     "selected": 2,
-    "file_identical": true,
-    "sha256": "83f28c5fe2a013f3116aa810c2a7b8662886d1eb4b77d8126e8df2887d8f297e"
+    "file_identical": false,
+    "sha256": "a8027a367bc9d3460b3b16e6df491567ca953b95f262a59506a1e93e02188185"
   }
 ]

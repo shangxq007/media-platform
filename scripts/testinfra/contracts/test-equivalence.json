@@ -1,10 +1,10 @@
 {
   "original_target_methods": 28,
   "original_assertions": 237,
-  "current_assertions": 246,
+  "current_assertions": 322,
   "migrated_methods": 30,
   "original_migrated_assertions": 90,
-  "current_migrated_assertions": 91,
+  "current_migrated_assertions": 93,
   "changes": [
     {
       "path": "platform-app/src/test/java/com/example/platform/migration/UserWorkflowDefinitionV1SchemaMigrationTest.java",
@@ -138,5 +138,19 @@
     "migration_assertions": "Six additional assertions verify the canonical V2 alongside V1. The prior manifest counted allRequiredTablesPresent as 59 instead of 58 and render_job_immutable as 10 instead of 13.",
     "renamed_method": "SchemaEquivalenceVerificationTest.noActiveV2ToV5 to exactMigrationInventory",
     "evidence": "MEDIA_PLATFORM_DOMAIN_SCHEMA_AND_DATA_OWNERSHIP_CONVERGENCE_R1/VERIFICATION_REPORT.md"
+  },
+  "reviewed_v14_equivalence": {
+    "previous_target_assertions": 246,
+    "selected_methods": 28,
+    "current_target_assertions": 322,
+    "previous_migrated_declared": 91,
+    "previous_migrated_observed": 93,
+    "migrated_methods": 30,
+    "current_migrated_assertions": 93,
+    "migration_history": "Preserve canonical V1 and domain V2. Check through V14, including version and script. Keep the original isolation selector, uniqueness, leak checks and the full inventory.",
+    "moved_assertions": "Track the inherited H7 transaction methods and the generation lease assertions with the original entry points.",
+    "recorded_provider": "Supply the recorded worker catalog to reach missing projectId validation without calling the orchestrator.",
+    "count_correction": "JooqBoundGraphInputStoreIT already had 18 calls with exact replay and conflicting rebind coverage. The previous inventory recorded 16.",
+    "scope": "Counts refer to assertion calls. Execution flags and evidence paths in historical records describe those runs only. Record current runtime results separately."
   }
 }
