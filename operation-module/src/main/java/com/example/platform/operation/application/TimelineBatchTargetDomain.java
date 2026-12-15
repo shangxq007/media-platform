@@ -317,10 +317,12 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             }
             if (shot.sourceOrigin() == null) {
                 var rendition = sourceFacts.shotRendition(tenant, projectId, to, toDigest);
-                if (rendition.isEmpty() || !rendition.get().shotVersion().equals(shot.shotVersion())
+                var targetVersion = shot.targetShotVersion() == null ? shot.shotVersion() : shot.targetShotVersion();
+                if (rendition.isEmpty() || !rendition.get().shotVersion().equals(targetVersion)
                         || sourceFacts.shotRendition(tenant, projectId, from, fromDigest)
-                                .filter(r -> r.shotVersion().equals(shot.shotVersion())).isEmpty()) {
-                    throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Both artifacts must belong to the pinned shot version");
+                                .filter(r -> r.shotVersion().equals(shot.shotVersion())
+                                        && r.shotId().equals(rendition.get().shotId())).isEmpty()) {
+                    throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Both versions must match the same shot and their source pins");
                 }
                 if (end.compareTo(com.example.platform.shared.time.MediaTime.parse(rendition.get().duration())) > 0) {
                     throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED, null, "Placement exceeds the shot-local interval");

@@ -229,12 +229,12 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
     }
 
     @Override
-    public List<SourceEntry> renditions(String tenant, String project, ArtifactId current, String shotVersion) {
+    public List<SourceEntry> renditions(String tenant, String project, ArtifactId current, String shotId) {
         TenantGuard.assertSameTenant(tenant);
-        return listSources(tenant, project, 200, shotVersion, current.value());
+        return listSources(tenant, project, 200, shotId, current.value());
     }
 
-    private List<SourceEntry> listSources(String tenant, String project, int bounded, String version, String current) {
+    private List<SourceEntry> listSources(String tenant, String project, int bounded, String shotId, String current) {
         return dsl.fetch("""
                 select id,content_digest,byte_length,
                        coalesce(audit_provenance->'sourceUploadV1'->>'name',id) as display_name,
@@ -242,9 +242,11 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                        (audit_provenance->'sourceProbeV1')::text as source_facts
                 from artifacts.artifact where tenant_id=? and project_id=? and artifact_kind='SOURCE_MEDIA'
                   and state='AVAILABLE' and jsonb_exists(audit_provenance,'sourceProbeV1')
-                and (cast(? as text) is null or audit_provenance->'sourceUploadV1'->'shotRendition'->>'shotVersion'=?)
+                and (cast(? as text) is null or coalesce(
+                    audit_provenance #>> '{sourceUploadV1,shotRendition,intent,shotId}',
+                    audit_provenance #>> '{sourceUploadV1,shotRendition,cameraSource,shotId}')=?)
                 order by (id=?) desc,created_at desc,id asc limit ?
-                """, tenant, project, version, version, current, bounded).map(row -> new SourceEntry(
+                """, tenant, project, shotId, shotId, current, bounded).map(row -> new SourceEntry(
                 new ArtifactId(row.get("id", String.class)),
                 ContentDigest.sha256(row.get("content_digest", String.class)),
                 row.get("byte_length", Long.class), row.get("display_name", String.class),

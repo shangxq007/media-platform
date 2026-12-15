@@ -22,6 +22,7 @@ public record ShotRendition(@com.fasterxml.jackson.annotation.JsonInclude(com.fa
         }
     }
     public ShotRendition(Intent intent,Pass pass) { this(intent,pass,null); }
+    public String shotId() { return intent == null ? cameraSource.shotId() : intent.shotId(); }
     public String duration() { return intent==null?cameraSource.duration():intent.duration(); }
     public enum Pass { PREVIS, FINAL }
     public record Position(@JsonProperty(required = true) int x, @JsonProperty(required = true) int y,

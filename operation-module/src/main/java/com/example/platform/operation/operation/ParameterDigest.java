@@ -90,6 +90,9 @@ public final class ParameterDigest {
         if (p instanceof OperationParameters.ReplaceShotRenditionParameters shot) {
             String pins = framed("shot-rendition-v1", shot.shotVersion(), shot.fromArtifactId(), shot.fromContentDigest(),
                     shot.fromStreamId(), shot.artifactId(), shot.contentDigest(), shot.mediaStreamId());
+            if (shot.targetShotVersion() != null) {
+                return framed("shot-version-change-v1", pins, shot.targetShotVersion());
+            }
             if (shot.sourceOrigin() != null) {
                 return framed("interval-picture-delivery-v1", pins, shot.deliveryRunId(), shot.sourceOrigin());
             }

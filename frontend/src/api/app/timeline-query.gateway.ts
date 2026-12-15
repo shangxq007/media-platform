@@ -57,7 +57,7 @@ const EditReceiptSchema = z.object({
   baseRevisionId: IdSchema, finalCandidateHash: TimelineDigestSchema,
   steps: z.array(z.object({
     index: z.number().int().nonnegative(), definitionId: z.string().min(1), version: z.string().min(1),
-    renditionChange: z.object({ placementId: IdSchema, pins: z.object({ shotVersion: BatchDigest,
+    renditionChange: z.object({ placementId: IdSchema, pins: z.object({ shotVersion: BatchDigest, targetShotVersion: BatchDigest.optional(),
       fromArtifactId: FrameSourceId, fromContentDigest: BatchDigest, fromStreamId: FrameSourceId,
       artifactId: FrameSourceId, contentDigest: BatchDigest, mediaStreamId: FrameSourceId, deliveryRunId: IdSchema.optional() }) }).optional(),
     proposalBasis: z.object({ stepIndex: z.number().int().nonnegative(),

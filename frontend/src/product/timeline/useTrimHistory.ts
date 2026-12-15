@@ -26,15 +26,13 @@ interface Attempt {
   digest: string
 }
 
-const canResumeHistory = (edits: readonly EditKind[]) => edits.includes('dissolve') || edits.includes('shared proposal') || edits.includes('creative recipe') || edits.includes('picture animation') || edits.includes('spatial transform') || edits.includes('picture layer') || edits.includes('source mask') || edits.includes('match cut') || edits.includes('transition replacement') || edits.includes('transition duration') || edits.includes('transition paste') || edits.includes('transition removal') || edits.includes('chapter-entry transition') || edits.includes('cut suggestion') || edits.includes('suggestion batch') || edits.includes('rough cut') || edits.includes('editorial template') || edits.includes('portrait composition') || edits.includes('animated reveal') || edits.includes('constant rate') || edits.includes('freeze frame') || edits.includes('photo framing') || edits.includes('photo easing') || edits.includes('subtitle animation')
-
 function readReplacementHistory(key: string, scope: string): History | null {
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null')
     if (saved?.scope !== scope || typeof saved.head !== 'string' || typeof saved.hash !== 'string'
         || !Array.isArray(saved.revisions) || !Array.isArray(saved.edits)
         || saved.revisions.length !== saved.edits.length + 1 || !saved.revisions.every((id: unknown) => typeof id === 'string' && !!id)
-        || !saved.edits.every((kind: EditKind) => editKinds.includes(kind)) || !canResumeHistory(saved.edits)
+        || !saved.edits.every((kind: EditKind) => editKinds.includes(kind)) || !saved.edits.length
         || !Number.isInteger(saved.cursor) || saved.cursor < 0 || saved.cursor >= saved.revisions.length) return null
     return saved
   } catch { return null }
@@ -115,7 +113,7 @@ export function useTrimHistory(scope: string, head: CanonicalHeadReference | nul
     // Persist synchronously before the caller starts the fallible HEAD read.
     if (sessionKey && liveSessionKey.current !== sessionKey) return
     if (historyScopeKey) {
-      writeReplacementHistory(historyScopeKey, next && canResumeHistory(next.edits) ? next : null)
+      writeReplacementHistory(historyScopeKey, next)
     }
     updateHistory(next)
   }

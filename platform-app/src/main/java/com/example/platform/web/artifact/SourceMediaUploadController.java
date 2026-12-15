@@ -211,7 +211,7 @@ public class SourceMediaUploadController {
         authorization.requireRead(tenantId, projectId);
         var pin = new ArtifactId(artifactId);
         return sourceFacts.shotRendition(tenantId, projectId, pin, ContentDigest.sha256(contentDigest))
-                .map(r -> sourceCatalog.renditions(tenantId, projectId, pin, r.shotVersion()).stream()
+                .map(r -> sourceCatalog.renditions(tenantId, projectId, pin, r.shotId()).stream()
                         .map(SourceMediaUploadController::sourceResult).toList()).orElse(List.of());
     }
 

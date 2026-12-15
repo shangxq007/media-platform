@@ -260,7 +260,16 @@ public sealed interface OperationParameters permits
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
             String deliveryRunId,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-            String sourceOrigin) implements OperationParameters {
+            String sourceOrigin,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            String targetShotVersion) implements OperationParameters {
+        public ReplaceShotRenditionParameters(String shotVersion, String fromArtifactId, String fromContentDigest,
+                String fromStreamId, String artifactId, String contentDigest, String mediaStreamId,
+                String deliveryRunId, String sourceOrigin) {
+            this(shotVersion, fromArtifactId, fromContentDigest, fromStreamId, artifactId, contentDigest,
+                    mediaStreamId, deliveryRunId, sourceOrigin, null);
+        }
+
         public ReplaceShotRenditionParameters(String shotVersion, String fromArtifactId, String fromContentDigest,
                 String fromStreamId, String artifactId, String contentDigest, String mediaStreamId) {
             this(shotVersion, fromArtifactId, fromContentDigest, fromStreamId, artifactId, contentDigest, mediaStreamId, null);
@@ -273,6 +282,10 @@ public sealed interface OperationParameters permits
         }
 
         public ReplaceShotRenditionParameters {
+            if (targetShotVersion != null && (deliveryRunId != null || !targetShotVersion.matches("[0-9a-f]{64}")
+                    || targetShotVersion.equals(shotVersion))) {
+                throw new IllegalArgumentException("Only an explicit version change can pin another shot version");
+            }
             if (sourceOrigin != null) {
                 if (deliveryRunId == null) throw new IllegalArgumentException("Source origin requires a reviewed delivery");
                 sourceOrigin = MediaTime.parse(sourceOrigin).toString();

@@ -30,6 +30,7 @@ export function RevisionEditReceiptDetails({ revisionId, receipt }: { revisionId
         </>}
         <PropertyRow label="Placement"><code>{renditionChange.placementId}</code></PropertyRow>
         <PropertyRow label="Shot version"><code>{renditionChange.pins.shotVersion}</code></PropertyRow>
+        {renditionChange.pins.targetShotVersion && <PropertyRow label="Adopted shot version"><code>{renditionChange.pins.targetShotVersion}</code></PropertyRow>}
         <PropertyRow label="Previous picture"><code>{renditionChange.pins.fromArtifactId} · {renditionChange.pins.fromStreamId} · {renditionChange.pins.fromContentDigest}</code></PropertyRow>
         <PropertyRow label="Accepted picture"><code>{renditionChange.pins.artifactId} · {renditionChange.pins.mediaStreamId} · {renditionChange.pins.contentDigest}</code></PropertyRow>
       </div>}
