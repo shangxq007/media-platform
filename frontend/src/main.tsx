@@ -1,5 +1,5 @@
 import { getOidcSettings, isOidcEnabled } from './auth/oidcConfig'
-import { handleOAuthCallback } from './auth/oidcClient'
+import { getOidcUser, handleOAuthCallback, signInRedirect } from './auth/oidcClient'
 import { returnPath } from './auth/returnPath'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -40,6 +40,14 @@ async function start() {
       sessionStorage.removeItem('oidc_post_login_redirect')
       location.replace(target)
       return
+    }
+    if (location.pathname.startsWith('/w/')) {
+      const user = await getOidcUser()
+      if (!user?.access_token || user.expired) {
+        sessionStorage.setItem('oidc_post_login_redirect', location.pathname + location.search + location.hash)
+        await signInRedirect()
+        return
+      }
     }
   }
   createRoot(document.getElementById('root')!).render(
