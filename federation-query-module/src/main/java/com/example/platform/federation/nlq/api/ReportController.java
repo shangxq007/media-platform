@@ -43,12 +43,17 @@ public class ReportController {
     @PostMapping
     public Map<String, Object> createReport(@RequestBody ReportCreateRequest request) {
         String tenantId = resolveTenantId(request.tenantId());
+        String actor = reportActor();
+        if (request.createdBy() != null && !actor.equals(request.createdBy())) {
+            throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Invalid report attribution");
+        }
+        requireWorkspace(tenantId, request.workspaceId());
         log.info("ReportController: create report name='{}' tenant='{}'", request.name(), tenantId);
 
         ReportDefinition report = reportDefinitionService.create(
             tenantId, request.workspaceId(), request.name(),
             request.description(), request.widgets(), request.queryDefinitions(),
-            request.createdBy(), request.visibility(), request.schedule());
+            actor, request.visibility(), request.schedule());
 
         return toResponse(report);
     }
@@ -70,10 +75,8 @@ public class ReportController {
             effectiveTenant = resolveTenantId(null);
         }
 
-        if (workspaceId != null && !isCrossTenantQuery) {
-            if (workspaceId.isBlank() || !effectiveTenant.equals(workspaces.getWorkspace(workspaceId).tenantId())) {
-                throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Report scope unavailable");
-            }
+        if (!isCrossTenantQuery) {
+            requireWorkspace(effectiveTenant, workspaceId);
         }
         var actor = reportActor();
         List<Map<String, Object>> items = reportDefinitionService.listByTenant(effectiveTenant).stream()
@@ -99,6 +102,13 @@ public class ReportController {
                 .actorId();
     }
 
+    private void requireWorkspace(String tenantId, String workspaceId) {
+        if (workspaceId != null && (workspaceId.isBlank()
+                || !tenantId.equals(workspaces.getWorkspace(workspaceId).tenantId()))) {
+            throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Report scope unavailable");
+        }
+    }
+
     private boolean visible(ReportDefinition row, String actor) {
         if ("PRIVATE".equalsIgnoreCase(row.visibility())) {
             return actor.equals(row.createdBy()) && row.tenantId().equals(resolveTenantId(null));
@@ -110,13 +120,21 @@ public class ReportController {
     public Map<String, Object> getReport(@PathVariable String reportId) {
         log.info("ReportController: get reportId={}", reportId);
 
+        return toResponse(visibleReport(reportId));
+    }
+
+    private ReportDefinition visibleReport(String reportId) {
         String tenant = resolveTenantId(null);
         String actor = reportActor();
-        ReportDefinition report = reportDefinitionService.getById(reportId)
+        return reportDefinitionService.getById(reportId)
             .filter(item -> tenant.equals(item.tenantId()) && visible(item, actor))
             .orElseThrow(() -> new PlatformException(
                     com.example.platform.shared.web.CommonErrorCode.RESOURCE_NOT_FOUND, "Report not found"));
-        return toResponse(report);
+    }
+
+    private void requireEditableReport(String reportId) {
+        ReportDefinition current = visibleReport(reportId);
+        requireWorkspace(current.tenantId(), current.workspaceId());
     }
 
     @PutMapping("/{reportId}")
@@ -124,11 +142,12 @@ public class ReportController {
             @RequestBody ReportUpdateRequest request) {
         log.info("ReportController: update reportId={}", reportId);
 
+        requireEditableReport(reportId);
         ReportDefinition updated = reportDefinitionService.update(
             reportId, request.name(), request.description(),
             request.widgets(), request.queryDefinitions(),
             request.visibility(), request.schedule())
-            .orElseThrow(() -> new RuntimeException("Report not found: " + reportId));
+            .orElseThrow(() -> new PlatformException(CommonErrorCode.RESOURCE_NOT_FOUND, "Report not found"));
         return toResponse(updated);
     }
 
@@ -165,6 +184,7 @@ public class ReportController {
     public Map<String, Object> archiveReport(@PathVariable String reportId) {
         log.info("ReportController: archive reportId={}", reportId);
 
+        requireEditableReport(reportId);
         boolean archived = reportDefinitionService.archive(reportId);
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("reportId", reportId);

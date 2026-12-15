@@ -1,5 +1,7 @@
 package com.example.platform.federation.nlq.api;
 
+import com.example.platform.federation.nlq.api.dto.ReportCreateRequest;
+import com.example.platform.federation.nlq.api.dto.ReportUpdateRequest;
 import com.example.platform.federation.nlq.app.QueryAuditService;
 import com.example.platform.federation.nlq.app.QueryCatalogService;
 import com.example.platform.federation.nlq.app.ReportDefinitionService;
@@ -52,6 +54,30 @@ class AnalyticsDiscoveryTest {
         when(reports.getById("b")).thenReturn(Optional.of(peer));
         assertEquals(1, api.listReports(null, null, null).get("total"));
         assertThrows(PlatformException.class, () -> api.getReport("b"));
+    }
+
+    @Test void creationUsesTheAuthenticatedAuthorEvenWhenOmitted() {
+        var reports = mock(ReportDefinitionService.class);
+        var api = new ReportController(reports, null, null, actors, null);
+        when(reports.create("t", null, "Title", "", List.of(), List.of(), "a", "PRIVATE", null))
+                .thenReturn(report("a"));
+        var wrong = new ReportCreateRequest("t", null, "Title", "", List.of(), List.of(), "b", "PRIVATE", null);
+        assertThrows(PlatformException.class, () -> api.createReport(wrong));
+        verifyNoInteractions(reports);
+        var own = new ReportCreateRequest("t", null, "Title", "", List.of(), List.of(), null, "PRIVATE", null);
+        assertEquals("a", api.createReport(own).get("createdBy"));
+        verify(reports).create("t", null, "Title", "", List.of(), List.of(), "a", "PRIVATE", null);
+    }
+
+    @Test void privateReportWriteMustRespectTheSameObjectVisibilityAsDetail() {
+        var reports = mock(ReportDefinitionService.class);
+        var api = new ReportController(reports, null, null, actors, null);
+        when(reports.getById("b")).thenReturn(Optional.of(report("b")));
+        var edit = new ReportUpdateRequest("changed", null, null, null, null, null);
+        assertThrows(PlatformException.class, () -> api.updateReport("b", edit));
+        assertThrows(PlatformException.class, () -> api.archiveReport("b"));
+        verify(reports, times(2)).getById("b");
+        verifyNoMoreInteractions(reports);
     }
 
     private ReportDefinition report(String id) {
