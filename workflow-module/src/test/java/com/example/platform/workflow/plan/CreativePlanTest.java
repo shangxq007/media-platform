@@ -6,10 +6,10 @@ import java.util.*;
 import com.example.platform.operation.operation.*;
 import org.junit.jupiter.api.Test;
 
-class CreativePlanTest {
+public class CreativePlanTest {
     private final WorkflowPlanCodec codec = new WorkflowPlanCodec();
 
-    WorkflowPlan plan() {
+    public WorkflowPlan plan() {
         var nodes = List.of(Node.control("root",Kind.SEQUENCE),Node.control("positive",Kind.SEQUENCE),
                 codec.decodeNode("""
                     {"id":"m","kind":"READ_MARK","bindings":{"mark":{"source":"INPUT","key":"mark"}}}

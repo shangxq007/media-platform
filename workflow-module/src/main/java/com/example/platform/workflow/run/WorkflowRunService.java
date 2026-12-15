@@ -189,30 +189,29 @@ public class WorkflowRunService {
         return acknowledgement(run);
     }
 
-    public List<WorkflowRunStore.ShotRun> shotDeliveries(String tenant, String project, String runId) {
+    public record ShotDelivery(String id, String status, String input, String output) {}
+
+    public List<ShotDelivery> shotDeliveries(String tenant, String project, String runId) {
         authorize(actor(tenant), tenant, project, runId, AuthorizationActions.WORKFLOW_EXECUTION_READ);
-        return store.shotRuns(tenant, project, runId);
+        return store.shotRuns(tenant, project, runId).stream()
+                .map(row -> new ShotDelivery(row.id(), row.status(),
+                        RunJson.read(row.input(), com.fasterxml.jackson.databind.JsonNode.class).required("shot").textValue(),
+                        row.output())).toList();
     }
 
     public View get(String tenant, String id) {
-        return inspect(tenant, id, false);
-    }
-
-    public View getCreative(String tenant, String id) {
-        return inspect(tenant, id, true);
-    }
-
-    private View inspect(String tenant, String id, boolean projectChecked) {
         var run = require(tenant, id);
-        authorize(
-                actor(tenant),
-                tenant,
-                run.projectId(),
-                id,
-                AuthorizationActions.WORKFLOW_EXECUTION_READ);
-        if (!projectChecked && com.example.platform.workflow.plan.CreativePlan.matches(codec.decode(run.planJson())))
-            return acknowledgement(run);
-        return view(run);
+        authorize(actor(tenant),tenant,run.projectId(),id,AuthorizationActions.WORKFLOW_EXECUTION_READ);
+        return com.example.platform.workflow.plan.CreativePlan.matches(codec.decode(run.planJson()))
+                ? acknowledgement(run) : view(run);
+    }
+
+    Optional<WorkflowRunStore.Run> creativeRun(String tenant, String project, String id) {
+        return store.find(tenant, id).filter(run -> project.equals(run.projectId())).flatMap(run -> {
+            authorize(actor(tenant),tenant,project,id,AuthorizationActions.WORKFLOW_EXECUTION_READ);
+            return com.example.platform.workflow.plan.CreativePlan.matches(codec.decode(run.planJson()))
+                    ? Optional.of(run) : Optional.empty();
+        });
     }
 
     @Transactional
@@ -374,7 +373,7 @@ public class WorkflowRunService {
                 run.workflowPlanDigest(), null, List.of());
     }
 
-    private View view(WorkflowRunStore.Run run) {
+    View view(WorkflowRunStore.Run run) {
         return new View(
                 run.id(),
                 run.tenantId(),

@@ -18,7 +18,6 @@ import com.example.platform.timeline.canonical.TimelineClip;
 import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.workflow.run.RunJson;
 import com.example.platform.workflow.run.WorkflowRunService;
-import com.example.platform.workflow.run.WorkflowRunStore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -264,11 +263,11 @@ public class ShotDeliveries implements ShotDeliveryReview {
         }).filter(Objects::nonNull).toList();
     }
 
-    static RunInput storedInput(WorkflowRunStore.ShotRun run) {
-        return RunJson.read(RunJson.read(run.input(), JsonNode.class).required("shot").textValue(), RunInput.class);
+    static RunInput storedInput(WorkflowRunService.ShotDelivery run) {
+        return RunJson.read(run.input(), RunInput.class);
     }
 
-    private static Delivery view(WorkflowRunStore.ShotRun run) {
+    private static Delivery view(WorkflowRunService.ShotDelivery run) {
         var input = storedInput(run);
         var preview=input.cameraPreview();
         var publicPreview=preview==null?null:new PublicCameraPreview(preview.source(),preview.evaluator(),preview.convention(),

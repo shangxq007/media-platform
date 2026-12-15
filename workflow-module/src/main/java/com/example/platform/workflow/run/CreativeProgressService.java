@@ -1,0 +1,82 @@
+package com.example.platform.workflow.run;
+
+import com.example.platform.workflow.CreativeProgress;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.*;
+import java.util.function.Function;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import static com.example.platform.workflow.run.RunJson.*;
+
+/** Scoped creative reads. Project, catalog and source access remain with the calling application. */
+@Service
+class CreativeProgressService implements CreativeProgress {
+    private final WorkflowRunStore store;
+    private final WorkflowRunService runs;
+
+    CreativeProgressService(WorkflowRunStore store, WorkflowRunService runs) {
+        this.store = store;
+        this.runs = runs;
+    }
+
+    private static JsonNode field(JsonNode inputs, String name) {
+        return read(inputs.required(name).textValue(), JsonNode.class);
+    }
+
+    private static Evidence evidence(JsonNode inputs) {
+        return new Evidence(field(inputs,"intent"), field(inputs,"target"));
+    }
+
+    public Optional<Evidence> proposalSource(String tenant, String project, UUID proposal) {
+        return store.proposalSource(tenant, project, proposal)
+                .map(run -> evidence(read(run.inputsJson(), JsonNode.class)));
+    }
+
+    private Optional<Transfer> transfer(String id) {
+        return store.receipt(id,"@proposal").stream().findFirst()
+                .map(row -> read((String)row.get("result_json"), Transfer.class));
+    }
+
+    public Optional<Snapshot> inspect(String tenant, String project, String id) {
+        return runs.creativeRun(tenant, project, id).map(progress -> {
+            var view = runs.view(progress);
+            var inputs = read(progress.inputsJson(), JsonNode.class);
+            var pending = view.steps().stream().filter(step -> "WAITING".equals(step.get("status"))
+                    && "APPROVAL".equals(step.get("wait_kind")) && step.get("release_id") == null)
+                    .map(step -> step.get("step_id").toString()).toList();
+            return new Snapshot(view, progress.cancelRequested(), progress.definitionId(), progress.definitionVersion(),
+                    progress.requestDigest(), pending, evidence(inputs), field(inputs,"mark"), transfer(id).orElse(null));
+        });
+    }
+
+    public Reusable reusable(WorkflowRunService.View view, String node, String action) {
+        var row = view.steps().stream().filter(step -> step.get("step_id").toString().startsWith(node + ":")
+                && "COMPLETED".equals(step.get("status"))).findFirst().orElseThrow();
+        var result = read((String)row.get("result_json"), CreativeResults.Result.class);
+        if (!result.intact() || !result.action().equals(action)) throw new IllegalArgumentException("Origin integrity failed");
+        return new Reusable(result.value(), result.digest());
+    }
+
+    /** The caller saves the manual draft inside the same row lock and transaction as the receipt. */
+    @Transactional
+    public Transfer handoff(String tenant, String project, String id, Function<Prepared,Transfer> save) {
+        runs.creativeRun(tenant, project, id).orElseThrow();
+        var locked = store.lock(id);
+        if (!tenant.equals(locked.tenantId()) || !project.equals(locked.projectId())
+                || !"SUCCEEDED".equals(locked.status()) || locked.cancelRequested())
+            throw new IllegalArgumentException("Successful run required");
+        return transfer(id).orElseGet(() -> {
+            var result = store.steps(id).stream().filter(step -> step.get("result_json") != null)
+                    .map(step -> read((String)step.get("result_json"), CreativeResults.Result.class))
+                    .filter(value -> value.action().equals("PREPARE_PROPOSAL") && value.intact()).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("No approved proposal"));
+            var receipt = save.apply(new Prepared(result.value().required("draft"), result.digest()));
+            if (!id.equals(receipt.run()) || !result.digest().equals(receipt.stepDigest()))
+                throw new IllegalArgumentException("Mismatched handoff");
+            store.receipt(id,"@proposal",result.digest(),write(receipt));
+            return receipt;
+        });
+    }
+}

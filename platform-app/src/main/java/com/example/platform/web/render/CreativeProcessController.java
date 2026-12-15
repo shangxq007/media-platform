@@ -110,7 +110,7 @@ public class CreativeProcessController {
         };
     }
     @PostMapping("/runs/{id}/handoff")
-    public CreativeProcess.Transfer handoff(@PathVariable String tenant,@PathVariable String project,@PathVariable String id){
+    public com.example.platform.workflow.CreativeProgress.Transfer handoff(@PathVariable String tenant,@PathVariable String project,@PathVariable String id){
         return process.handoff(tenant,project,id);
     }
 }
