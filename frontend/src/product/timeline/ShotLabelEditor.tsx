@@ -16,9 +16,9 @@ export function ShotLabelEditor({ pin, timeline, labels, vocabulary = defaultVoc
   onChange: (key: string, label: ShotLabel | null) => void
   onDownload: () => void
 }) {
-  const [selection, setSelection] = useState('')
+  const [clipKey, setClipKey] = useState('')
   const clips = videoShotClips(timeline)
-  const selected = clips.find(clip => clip.key === selection)
+  const selected = clips.find(clip => clip.key === clipKey)
   const current = selected ? labels.get(selected.key) : undefined
 
   return <section aria-label="Shot label draft">
@@ -27,7 +27,7 @@ export function ShotLabelEditor({ pin, timeline, labels, vocabulary = defaultVoc
     {clips.length === 0 && <p>No video clips on this saved revision.</p>}
     <div className="ff-nle-clip-controls">
       <label>Video clip <select aria-label="Shot label clip" value={selected?.key ?? ''} disabled={disabled || clips.length === 0}
-        onChange={e => setSelection(e.target.value)}>
+        onChange={e => setClipKey(e.target.value)}>
         <option value="">Choose a video clip</option>
         {clips.map(clip => <option key={clip.key} value={clip.key}>
           {clip.trackId} · {clip.clipId} at {formatRational(clip.time)} s{labels.has(clip.key) ? ' · ' + labels.get(clip.key) : ''}

@@ -19,8 +19,8 @@ export function MatchCutEdit(props: Props) {
 }
 
 function FrameAlignment({ cut, fps, raster, ...props }: Props) {
-  const [selection, select] = useState({ frames: 0, visit: 0 })
-  const requested = selection.frames
+  const [frameRequest, select] = useState({ frames: 0, visit: 0 })
+  const requested = frameRequest.frames
   const [consent, setConsent] = useState('')
   const sample = useMemo(() => {
     try { return { times: matchTimes(cut, requested, fps) } }
@@ -72,7 +72,7 @@ function FrameAlignment({ cut, fps, raster, ...props }: Props) {
     }
     void load().catch(error => { if (!abort.signal.aborted) setFailure(error instanceof Error ? error.message : 'Could not verify the cut frames.') })
     return () => abort.abort()
-  }, [cut, selection, times, project, revision, hash])
+  }, [cut, frameRequest, times, project, revision, hash])
 
   const incoming = times && poseAt(cut.right, times.incoming)
   const numbersValid = [scale, dx, dy].every(v => v.trim() && Number.isFinite(Number(v))) && Number(scale) > 0
@@ -105,7 +105,7 @@ function FrameAlignment({ cut, fps, raster, ...props }: Props) {
       draft = matchPlan(cut, requested, fps, pose, withDip ? Number(dip) : null)
     } catch (error) { issue = (error as Error).message }
   }
-  const identity = JSON.stringify([selection.visit, points, scale, dx, dy, withDip, dip, !!pair, draft?.replacements])
+  const identity = JSON.stringify([frameRequest.visit, points, scale, dx, dy, withDip, dip, !!pair, draft?.replacements])
   const needsConsent = !!draft?.replacements.length
   const reviewable = !!draft && (!needsConsent || consent === identity)
   useLayoutEffect(() => setConsent(''), [identity])

@@ -6,11 +6,10 @@
 // =============================================================================
 
 import type { TimelineCanvasState } from '../../model/timeline'
-import type { DecisionTrace, DecisionTraceNode } from './decisionTrace'
+import type { DecisionTrace } from './decisionTrace'
 import {
   DecisionTraceBuilder,
   storeTrace,
-  getTrace,
   hashTimelineState,
 } from './decisionTrace'
 import { analyzeTimeline, type TimelineAnalysisReport } from '../timelineAnalyzer'

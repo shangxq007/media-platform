@@ -19,7 +19,7 @@ interface TrackViewProps {
   onTrimStart?: (clipId: string, side: 'start' | 'end', clientX: number) => void
 }
 
-export function TrackView({ track, layout, pixelsPerSecond, onTrimStart }: TrackViewProps) {
+export function TrackView({ track, pixelsPerSecond, onTrimStart }: TrackViewProps) {
   const { selectedClipId, setSelectedClip, selectedTrackId, setSelectedTrack, getTrackClips } = useTimelineStore()
   // Derive from the subscribed store during render. A selector allocating an
   // array on every snapshot never stabilizes, even with no store updates.

@@ -15,9 +15,8 @@
 import type {
   TimelineCanvasState,
   TimelineClip,
-  TimelineTrack,
 } from '../model/timeline'
-import { findNearestSnap, type SnapConfig, DEFAULT_SNAP_CONFIG } from './snap'
+import { findNearestSnap, type SnapConfig } from './snap'
 
 // ---------------------------------------------------------------------------
 // Mutation Result

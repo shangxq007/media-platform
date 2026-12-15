@@ -44,7 +44,7 @@ export function MultiClipMove({ head, tenant, tracks, visible, disabled, access,
   children: (gesture: MultiMoveGesture | undefined) => ReactNode
 }) {
   const [trackId, setTrackId] = useState('')
-  const [selection, setSelection] = useState<{ revision: string; hash: string; track: string; ids: string[] }>()
+  const [moveDraft, setMoveDraft] = useState<{ revision: string; hash: string; track: string; ids: string[] }>()
   const [offset, setOffset] = useState('')
   const [invalidOffset, setInvalidOffset] = useState(false)
   const [preview, setPreview] = useState<Plan | null>(null)
@@ -58,11 +58,11 @@ export function MultiClipMove({ head, tenant, tracks, visible, disabled, access,
   useEffect(() => () => request.current?.abort(), [])
   useEffect(() => {
     drag.current = null
-    setFeedback(null); setSelection(undefined); setPreview(null); setOffset(''); setInvalidOffset(false)
+    setFeedback(null); setMoveDraft(undefined); setPreview(null); setOffset(''); setInvalidOffset(false)
   }, [tenant, head?.revisionId, head?.contentHash, visible])
   const track = tracks.find(t => t.trackId === trackId) ?? tracks.find(t => t.clips.length > 0) ?? tracks[0]
-  const ids = selection?.revision === head?.revisionId && selection?.hash === head?.contentHash
-    && selection?.track === track?.trackId ? selection?.ids ?? [] : []
+  const ids = moveDraft?.revision === head?.revisionId && moveDraft?.hash === head?.contentHash
+    && moveDraft?.track === track?.trackId ? moveDraft?.ids ?? [] : []
   const locked = disabled || busy || access.blocked || !visible
   const editable = () => !locked && !retry && !request.current && access.canStart()
   const matches = (plan: Plan) => head?.revisionId === plan.body.baseRevisionId
@@ -177,20 +177,20 @@ export function MultiClipMove({ head, tenant, tracks, visible, disabled, access,
     <fieldset disabled={locked || !!retry || !head || !track}>
       <legend>Move clips together on one track</legend>
       <label>Move track <select aria-label="Move track" value={track?.trackId ?? ''} onChange={event => {
-        cancel(); setTrackId(event.target.value); setSelection(undefined); setPreview(null)
+        cancel(); setTrackId(event.target.value); setMoveDraft(undefined); setPreview(null)
       }}>{tracks.map(t => <option key={t.trackId} value={t.trackId}>{t.name}</option>)}</select></label>
       {track?.clips.map(clip => <label key={clip.clipId}>
         <input type="checkbox" checked={ids.includes(clip.clipId)} onChange={event => {
           if (!head || !editable()) return
           cancel()
-          setSelection({ revision: head.revisionId, hash: head.contentHash, track: track.trackId,
+          setMoveDraft({ revision: head.revisionId, hash: head.contentHash, track: track.trackId,
             ids: event.target.checked ? [...ids, clip.clipId] : ids.filter(id => id !== clip.clipId) })
           setPreview(null)
         }} /> Select for move {clip.clipId}
       </label>)}
       <p role="status">{ids.length} selected{ids.length === 1 && '. Use the existing clip drag to move one clip.'}</p>
       {ids.length >= 2 && <p>Drag any selected clip to move them together, or enter an exact offset.</p>}
-      <Button type="button" disabled={!ids.length} onClick={() => { cancel(); setSelection(undefined); setPreview(null) }}>Clear move selection</Button>
+      <Button type="button" disabled={!ids.length} onClick={() => { cancel(); setMoveDraft(undefined); setPreview(null) }}>Clear move selection</Button>
       <label>Move offset (seconds) <Input value={offset} aria-invalid={invalidOffset}
         onChange={event => {
           const value = event.target.value

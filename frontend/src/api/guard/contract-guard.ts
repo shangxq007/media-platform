@@ -30,7 +30,7 @@ class ContractGuard {
   private violations: ContractViolationRecord[] = []
   private violationsByContext: Record<string, number> = {}
 
-  recordSuccess(context: string): void {
+  recordSuccess(_context: string): void {
     this.totalCalls++
     this.successCount++
   }

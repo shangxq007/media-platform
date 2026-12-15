@@ -59,3 +59,21 @@ export async function adoptedParent(project: string, revision: string, expectedH
   return stored.id === revision && !stored.isMerge && trace.finalCandidateHash === expectedHash
     && trace.baseRevisionId === stored.parentRevisionId ? stored.parentRevisionId : null
 }
+
+const dependency = z.object({ type:id, identity:id, version:z.number().int().positive(), digest:id })
+const workflowPackage = z.object({
+  pin:z.object({ assetId:id, version:z.number().int().positive(), contentDigest:digest }),
+  manifest:z.object({contract:z.object({ format:id, dependencies:dependency.array(), actions:z.string().array().optional() })}),
+})
+
+export async function recipeTemplates(tenant:string, project:string, signal:AbortSignal) {
+  const url = '/tenants/' + encodeURIComponent(tenant) + '/projects/' + encodeURIComponent(project) + '/creative-workflows/packages'
+  const files = workflowPackage.array().parse(await sessionBoundRequest(c => versionlessApi.get(url,c),signal))
+  return files.flatMap(({pin,manifest}) => {
+    const [flow,animation] = manifest.contract.dependencies
+    if (manifest.contract.format !== 'private-creative-package.v1' || flow?.type !== 'workflow.node.v2'
+        || animation?.type !== 'animation') return []
+    return [{source:{pin,workflowId:flow.identity,workflowVersion:flow.version,workflowDigest:flow.digest},
+      recipeId:animation.identity, version:animation.version, digest:animation.digest, actions:manifest.contract.actions}]
+  })
+}

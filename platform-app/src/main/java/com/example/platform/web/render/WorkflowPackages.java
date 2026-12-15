@@ -125,6 +125,23 @@ public class WorkflowPackages {
                 new PackageFile(e.pin(),versions.read(t,p,WORKFLOW_TEMPLATE,e.pin(),Manifest.class))).toList();
     }
 
+    /** A manual proposal cites a published package. It never represents a run or a gate decision. */
+    void verifyProposalSource(String tenant, String project, CreativeProposalDraft.RecipeUse use) {
+        var source = use.template();
+        var manifest = versions.read(tenant, project, WORKFLOW_TEMPLATE, source.pin(), Manifest.class);
+        var flow = manifest.contract().dependencies().getFirst();
+        var animation = recipe(manifest);
+        if (animation == null || !flow.identity().equals(source.workflowId())
+                || flow.version() != source.workflowVersion() || !flow.digest().equals(source.workflowDigest())
+                || !animation.recipeId().equals(use.recipeId()) || animation.version() != use.version()
+                || !animation.contentDigest().equals(use.contentDigest())) {
+            throw new IllegalArgumentException("Proposal bindings do not match this workflow template");
+        }
+        var current = catalog.read(tenant, project, flow.identity(), flow.version());
+        if (!current.editableProfile() || !"PUBLISHED".equals(current.definition().status())
+                || !flow.digest().equals(current.planDigest())) throw CreativeWorkflowCatalog.unavailable();
+    }
+
     private static boolean composed(Manifest manifest) {
         return "private-creative-package.v2".equals(manifest.contract().format());
     }

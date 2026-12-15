@@ -5,10 +5,10 @@
 // Provides cause-effect chains for debugging and transparency.
 // =============================================================================
 
-import type { DecisionTrace, DecisionTraceNode } from './decisionTrace'
-import { getTrace, getNodeChain, getTraceNodesByType, formatTraceDuration } from './decisionTrace'
+import type { DecisionTrace } from './decisionTrace'
+import { getTrace, getNodeChain, getTraceNodesByType } from './decisionTrace'
 import type { RuleExecution } from './ruleTracker'
-import { globalRuleTracker } from './ruleTracker'
+
 
 // ---------------------------------------------------------------------------
 // Explanation Types

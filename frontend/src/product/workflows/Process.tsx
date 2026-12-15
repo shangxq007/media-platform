@@ -1,6 +1,6 @@
 import { composed } from './Composition'
 import { useEffect, useState, useLayoutEffect, useRef } from 'react'
-import { paths, request, type Scope, type Snapshot } from './graph'
+import { workflowControl, workflowPlan, paths, request, type Scope, type Snapshot } from './graph'
 
 export type Pin = { assetId: string; version: number; contentDigest: string }
 export type Recipe = {
@@ -283,20 +283,10 @@ export function Process({
     void act(async () => {
       if (action === 'APPROVE' || action === 'REJECT') {
         if (pending || !h?.pending[0]) return 'Reconcile the pending decision'
-        return send({
-          action,
-          runId: run.id,
-          planDigest: run.workflowPlanDigest,
-          stepId: h.pending[0],
-          releaseId: crypto.randomUUID(),
-        })
+        const stepId = h.pending[0]
+        return send({ ...workflowControl(run, action, stepId), runId: run.id, stepId })
       }
-      await request(endpoint + '/' + run.id + '/control', 'POST', {
-        action,
-        planDigest: run.workflowPlanDigest,
-        stepId: h?.pending[0],
-        releaseId: crypto.randomUUID(),
-      })
+      await request(endpoint + '/' + run.id + '/control', 'POST', workflowControl(run, action, h?.pending[0]))
       return refresh(run.id)
     })
   }
@@ -318,14 +308,8 @@ export function Process({
     const turn = generation.current
     plan(undefined)
     if (!options || !d || !snapshot) return 'Bind project inputs'
-    const requestPin = {
-      key: crypto.randomUUID(),
-      definitionId: d.definitionId,
-      version: d.versionNumber,
-      planDigest: snapshot.planDigest,
-      maxCalls: 0,
-      maxCharge: 0,
-    }
+    if (!snapshot.planDigest) return 'Refresh the workflow plan'
+    const requestPin = workflowPlan(snapshot)
     let intent: Intent
     if (typed) {
       const sources: Record<string, Pin> = {}

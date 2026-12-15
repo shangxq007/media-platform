@@ -135,14 +135,14 @@ public final class BatchCommitProvenance {
                             RenditionChange renditionChange) {}
     public record RenditionChange(String placementId, ReplaceShotRenditionParameters pins) {}
 
-    /** Expose only the typed proposal receipt. Legacy history keeps its existing response shape. */
+    /** Expose typed editorial receipts only. Never return raw operation parameters. */
     public static Optional<Trace> proposalTrace(String json) {
         if (json == null || json.length() > RevisionProvenance.MAX_SUMMARY_LENGTH) return Optional.empty();
         try {
             var root = JSON.readTree(json);
             if (root == null) return Optional.empty();
             String format = root.path("formatVersion").textValue();
-            if (!PROPOSAL_FORMAT.equals(format) && !RECIPE_FORMAT.equals(format)) return Optional.empty();
+            if (!FORMAT_VERSION.equals(format) && !PROPOSAL_FORMAT.equals(format) && !RECIPE_FORMAT.equals(format)) return Optional.empty();
             var recipe = RECIPE_FORMAT.equals(format) ? JSON.treeToValue(root.path("creativeRecipe"),
                     com.example.platform.operation.batch.RecipeAdoption.class) : null;
             var steps = root.path("steps");
@@ -161,6 +161,10 @@ public final class BatchCommitProvenance {
                 var change = step.has("renditionChange") ? JSON.treeToValue(step.get("renditionChange"), RenditionChange.class) : null;
                 trace.add(new TraceStep(index, definition, version, basis, change));
             }
+            if (FORMAT_VERSION.equals(format) && !java.util.Set.of(
+                    "timeline.transition.audio-crossfade.create", "timeline.transition.audio-crossfade.update",
+                    "timeline.transition.audio-crossfade.delete", "timeline.clip.voiceover.replace",
+                    "timeline.temporal.set-rate").contains(trace.getFirst().definitionId())) return Optional.empty();
             return Optional.of(new Trace(format, root.path("batchId").textValue(), root.path("batchDigest").textValue(),
                     root.path("baseRevisionId").textValue(), root.path("finalCandidateHash").textValue(), List.copyOf(trace), recipe));
         } catch (JsonProcessingException | IllegalArgumentException malformed) {

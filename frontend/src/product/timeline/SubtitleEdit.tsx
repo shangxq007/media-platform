@@ -74,7 +74,7 @@ function NamedSubtitleTextEdit({ cues, onPreview, editingFps: _editingFps, ...pr
 function DefaultSubtitleEdit({ cues, onPreview, editingFps = 24, ...props }: SubtitleEditProps) {
   const [selected, select] = useState('')
   const [draft, update] = useState<Form | null>(null)
-  const [selection, setSelection] = useState<{ scope: string; text: string; from: number; to: number } | null>(null)
+  const [textRange, setTextRange] = useState<{ scope: string; text: string; from: number; to: number } | null>(null)
   const [attempt, reload] = useState(0)
   const project = props.head?.projectId
   const catalogScope = project && props.tenant ? JSON.stringify([project, props.tenant, attempt]) : null
@@ -158,8 +158,8 @@ function DefaultSubtitleEdit({ cues, onPreview, editingFps = 24, ...props }: Sub
     }
   }, [scope])
   const change = (values: Partial<Form>) => update({ ...form, ...values })
-  const range = selection && selection.scope === scope && selection.text === form.text
-    ? subtitleSelection(form.text, selection.from, selection.to) : null
+  const range = textRange && textRange.scope === scope && textRange.text === form.text
+    ? subtitleSelection(form.text, textRange.from, textRange.to) : null
   const start = parseRational(form.start), end = parseRational(form.end)
   const interval = !!start && !!end && start.numerator >= 0n && compare(start, end) < 0
   const keys = form.keys.flatMap(row => {
@@ -250,14 +250,14 @@ function DefaultSubtitleEdit({ cues, onPreview, editingFps = 24, ...props }: Sub
     <fieldset disabled={remove}>
       <label>Subtitle text <textarea aria-label="Subtitle text" maxLength={384} ref={textarea} value={textareaText(form.text)} onBlur={clearInput}
         onCompositionStart={clearInput} onCompositionEnd={clearInput}
-        onSelect={e => setSelection({ scope, text: form.text, from: e.currentTarget.selectionStart, to: e.currentTarget.selectionEnd })}
+        onSelect={e => setTextRange({ scope, text: form.text, from: e.currentTarget.selectionStart, to: e.currentTarget.selectionEnd })}
         onInput={e => {
           const pending = pendingInput.current
           clearInput()
           const { value, selectionEnd } = e.currentTarget
           const input = pending?.scope === scope && pending.value === textareaText(form.text) && pending.inputType === (e.nativeEvent as InputEvent).inputType
             ? pending : null
-          setSelection(null)
+          setTextRange(null)
           const edited = editRangeFonts(form.text, value, form.fontRuns, selectionEnd, input, form.selectedTextFade)
           change({ ...edited, selectedTextFade: edited.selectedTextFade })
         }} /></label>
@@ -280,7 +280,7 @@ function DefaultSubtitleEdit({ cues, onPreview, editingFps = 24, ...props }: Sub
         <button type="button" onClick={() => change({ selectedTextFade: undefined })}>Remove selected-text fade</button>
         {interval && !validFade && <p role="alert">Use a nonnegative start and positive duration that fit inside the cue.</p>}
       </fieldset>}
-      {selection?.scope === scope && selection.text === form.text && selection.from !== selection.to && !range &&
+      {textRange?.scope === scope && textRange.text === form.text && textRange.from !== textRange.to && !range &&
         <p role="alert">Select whole characters, including combining marks and emoji sequences.</p>}
       {form.fontRuns.length > 64 && <p role="alert">A subtitle supports up to 64 font ranges.</p>}
       {!!form.fontRuns.length && <ul aria-label="Selected text fonts">{form.fontRuns.map(run =>

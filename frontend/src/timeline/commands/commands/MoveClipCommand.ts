@@ -19,17 +19,15 @@ export class MoveClipCommand implements TimelineCommand {
   readonly metadata: CommandMetadata
   readonly payload: MoveClipPayload
 
-  private readonly originalClip: TimelineClip | null
+
 
   constructor(
     payload: MoveClipPayload,
     metadata: CommandMetadata,
-    originalClip: TimelineClip | null = null
   ) {
     this.id = generateCommandId()
     this.payload = payload
     this.metadata = metadata
-    this.originalClip = originalClip
   }
 
   execute(timeline: TimelineCanvasState): CommandResult {

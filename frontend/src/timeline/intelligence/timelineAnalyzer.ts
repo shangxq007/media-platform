@@ -5,7 +5,7 @@
 // Provides structural understanding of the timeline for intelligent editing.
 // =============================================================================
 
-import type { TimelineCanvasState, TimelineClip, TimelineTrack } from '../model/timeline'
+import type { TimelineCanvasState, TimelineClip } from '../model/timeline'
 
 // ---------------------------------------------------------------------------
 // Analysis Report Types

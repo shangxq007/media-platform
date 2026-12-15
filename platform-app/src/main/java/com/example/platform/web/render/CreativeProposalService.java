@@ -48,13 +48,15 @@ public class CreativeProposalService {
     private final DSLContext db;
     private final ObjectMapper json;
     private final TimelineProjectAuthorizationService auth;
+    private final WorkflowPackages packages;
     private final CreativeRecipeLibrary recipes;
     private final TimelineRevisionQueries revisions;
     private final TimelineBatchCommandMapper mapper;
     private final BatchInvocationPort batches;
 
     public CreativeProposalService(DSLContext db,ObjectMapper json,TimelineProjectAuthorizationService auth,CreativeRecipeLibrary recipes,
-            TimelineRevisionQueries revisions,TimelineBatchCommandMapper mapper,BatchInvocationPort batches,StoryboardLibrary boards) {
+            TimelineRevisionQueries revisions,TimelineBatchCommandMapper mapper,BatchInvocationPort batches,StoryboardLibrary boards,WorkflowPackages packages) {
+        this.packages=packages;
         this.boards=boards;
         this.db=db; this.json=json; this.auth=auth; this.recipes=recipes; this.revisions=revisions; this.mapper=mapper; this.batches=batches;
     }
@@ -234,6 +236,7 @@ public class CreativeProposalService {
         String grantBasis="project";
         if (draft.recipe()!=null) {
             var use=draft.recipe();
+            if (use.template()!=null && !completed) packages.verifyProposalSource(tenant,project,use);
             var prepared=recipes.prepare(tenant,project,use.recipeId(),use.version(),new CreativeRecipeLibrary.Adoption(command,draft.refId(),
                     draft.baseRevisionId(),draft.baseContentHash(),use.contentDigest(),use.bindings()),completed);
             defaults=prepared.expansion().operations();

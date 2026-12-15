@@ -10,8 +10,8 @@ import type { TimelineCommand } from '../commands/types'
 import { createMetadata } from '../commands/types'
 import { MoveClipCommand } from '../commands/commands/MoveClipCommand'
 import { TrimClipCommand } from '../commands/commands/TrimClipCommand'
-import { AddClipCommand } from '../commands/commands/AddClipCommand'
-import { createClip } from '../model/timeline'
+
+
 
 // ---------------------------------------------------------------------------
 // Suggestion Types

@@ -74,7 +74,7 @@ export type Definition = Graph & {
 }
 export type Snapshot = {
   definition: Definition
-  planDigest: string
+  planDigest?: string
   editableProfile: boolean
 }
 export type Point = { x: number; y: number }
@@ -295,4 +295,22 @@ export function changes(a: Graph, b: Graph) {
       .join(', ')
   if (edges(a) !== edges(b)) diff.push('Order · ' + edges(b))
   return diff
+}
+
+// A save receipt carries no reviewed plan. Only a catalog read may supply one.
+export function unplannedDefinition(definition: Definition): Snapshot {
+  return { definition, editableProfile: true }
+}
+
+export function workflowPlan(snapshot: Snapshot) {
+  const { definition, planDigest } = snapshot
+  if (!planDigest) throw new Error('Refresh the workflow before binding inputs')
+  return { key: crypto.randomUUID(), definitionId: definition.definitionId,
+    version: definition.versionNumber, planDigest, maxCalls: 0, maxCharge: 0 }
+}
+
+export function workflowControl(run: { workflowPlanDigest: string }, action: string, stepId?: string) {
+  const { workflowPlanDigest: planDigest } = run
+  if (!planDigest) throw new Error('Refresh the run before making a decision')
+  return { action, planDigest, stepId, releaseId: crypto.randomUUID() }
 }

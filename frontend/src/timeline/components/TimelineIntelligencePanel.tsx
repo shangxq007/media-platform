@@ -9,11 +9,6 @@
 import { useState, useCallback } from 'react'
 import { useTimelineStore } from '../store/timelineStore'
 import {
-  analyzeTimeline,
-  generateSuggestions,
-  resolveTimelineConflicts,
-  autoStackClips,
-  compactTimeline,
   type TimelineAnalysisReport,
   type Suggestion,
   type OverlapStrategy,
@@ -26,7 +21,6 @@ import {
   fullReplay,
   explainSuggestion,
   formatExplanationAsText,
-  getAllTraces,
   getRecentTraces,
   clearTraces,
   globalRuleTracker,
@@ -52,7 +46,7 @@ export function TimelineIntelligencePanel() {
     setIsAnalyzing(true)
 
     // Use replay to get trace
-    const { report: analysisReport, trace } = replayAnalysis(timeline)
+    const { report: analysisReport } = replayAnalysis(timeline)
     const { suggestions: generatedSuggestions } = replaySuggestions(timeline)
 
     setReport(analysisReport)
@@ -86,7 +80,7 @@ export function TimelineIntelligencePanel() {
   )
 
   const handleResolveAllConflicts = useCallback(() => {
-    const { result, trace } = replayConflictResolution(timeline, selectedStrategy)
+    const { result } = replayConflictResolution(timeline, selectedStrategy)
 
     for (const command of result.commands) {
       executeCommand(command)
@@ -119,7 +113,7 @@ export function TimelineIntelligencePanel() {
   }, [timeline, executeCommand, handleAnalyze])
 
   const handleFullReplay = useCallback(() => {
-    const replayResult = fullReplay(timeline)
+    fullReplay(timeline)
     setTraces(getRecentTraces(10))
     handleAnalyze()
   }, [timeline, handleAnalyze])

@@ -9,7 +9,7 @@ import type { TimelineCanvasState, TimelineClip, TimelineTrack } from '../model/
 import type { TimelineCommand } from '../commands/types'
 import { createMetadata } from '../commands/types'
 import { MoveClipCommand } from '../commands/commands/MoveClipCommand'
-import { DeleteClipCommand } from '../commands/commands/DeleteClipCommand'
+
 
 // ---------------------------------------------------------------------------
 // Layout Result
@@ -216,7 +216,7 @@ export function balanceTrackLoad(timeline: TimelineCanvasState, trackType: Timel
 // ---------------------------------------------------------------------------
 export function removeEmptyTracks(timeline: TimelineCanvasState): LayoutResult {
   const commands: TimelineCommand[] = []
-  const metadata = createMetadata('Remove empty tracks', 'system')
+
 
   for (const track of Object.values(timeline.tracks)) {
     if (track.clipIds.length === 0) {

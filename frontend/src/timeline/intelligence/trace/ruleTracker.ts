@@ -5,7 +5,7 @@
 // Stores intermediate states for debugging and replay.
 // =============================================================================
 
-import type { DecisionTraceNode, TraceNodeType } from './decisionTrace'
+import type { TraceNodeType } from './decisionTrace'
 import { generateNodeId, hashTimelineState } from './decisionTrace'
 
 // ---------------------------------------------------------------------------

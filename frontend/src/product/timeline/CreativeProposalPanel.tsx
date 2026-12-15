@@ -185,7 +185,24 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
           || result.newContentHash !== plan.finalCandidateHash) throw Error('Receipt differs from the reviewed plan')
       if (direction === 'adopt' && result.newRevisionId && !result.replayed) accepted(plan.baseRevisionId,plan.baseContentHash,{ revisionId:result.newRevisionId,contentHash:result.newContentHash })
       invalidate(); setOutcome(await api.outcome(saved.proposalId)); setRows(await api.list()); setMessage('Recorded ' + result.status); await readback()
-    } catch (e) { invalidate(); setMessage(failure(e)) } finally { setBusy(false); access.release() }
+    } catch (e) {
+      invalidate()
+      const recorded = await api.outcome(saved.proposalId).catch(() => undefined)
+      const plan = review?.preview
+      const receipt = recorded?.receipt
+      if (recorded) setOutcome(recorded)
+      await readback().catch(() => undefined)
+      if (direction === 'adopt' && plan && receipt && recorded?.acceptedVersion === saved.version
+          && receipt.batchId === plan.batchId && receipt.batchDigest === plan.batchDigest
+          && receipt.baseRevisionId === plan.baseRevisionId && receipt.newContentHash === plan.finalCandidateHash
+          && receipt.newRevisionId) {
+        setMessage('Confirmed proposal v' + saved.version + ' at ' + receipt.newRevisionId)
+      } else {
+        const status = (e as { response?: { status?: number } }).response?.status
+        setMessage(status === 409 || status === 412 ? 'Proposal changed. Refresh proposals and review again.'
+          : 'Outcome unknown. Check proposal history before confirming again. ' + failure(e))
+      }
+    } finally { setBusy(false); access.release() }
   }
   async function prepareUndo() {
     if (!saved) return
@@ -216,6 +233,13 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
       <Button type="button" onClick={() => void refresh()}>Refresh proposals</Button>
       {saved && <label>Version <select aria-label="Proposal version" value={saved.version} onChange={e => { if (canLeave()) adoptVersion(versions.find(v => v.version === Number(e.target.value))) }}>
         {versions.map(v => <option key={v.version} value={v.version}>v{v.version} · {v.origin} · {v.authorId}</option>)}</select></label>}
+      {draft?.recipe && <div aria-label="Bound recipe">
+        {draft.recipe.template && <p>Template {draft.recipe.template.pin.assetId} · v{draft.recipe.template.pin.version}
+          <br />Workflow {draft.recipe.template.workflowId} · v{draft.recipe.template.workflowVersion} · {draft.recipe.template.workflowDigest}
+          <br />Manual draft · no workflow execution</p>}
+        <p>Recipe {draft.recipe.recipeId} · v{draft.recipe.version} · <code>{draft.recipe.contentDigest}</code></p>
+        {draft.recipe.bindings.map(pin => <p key={pin.slot}>{pin.slot} → {pin.clipId} · {pin.artifactId} · {pin.streamId} · {pin.contentDigest}</p>)}
+      </div>}
       {saved && <p>Saved basis <code>{saved.draft.baseRevisionId}</code> · <code>{saved.contentDigest}</code></p>}
       {editable && <>
         {!draft?.storyboard && <label>Picture <select aria-label="Proposal picture" value={target} disabled={!!suggestion?.draft} onChange={e => {
@@ -269,6 +293,7 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
         <details><summary>Saved placement, recipe defaults and proposed values</summary><pre>{JSON.stringify({ saved:JSON.parse(review.baseTimelineJson).tracks.flatMap((t: { clips: { clipId: string }[] }) => t.clips).find((c: { clipId: string }) => c.clipId === op.target?.clipId),
           from:review.defaults[i].parameters,to:op.parameters },null,2)}</pre></details></li>)}</ol>
         <p>{review.approvingActor} · <code>{review.preview.finalCandidateHash}</code></p>
+        <Button type="button" onClick={invalidate}>Cancel proposal review</Button>
         <Button type="button" onClick={() => void confirm('adopt')}>Confirm shared proposal</Button></>}
       {outcome?.receipt && <><p>Adopted v{outcome.acceptedVersion} by {outcome.acceptedBy} · {outcome.receipt.status} · <code>{outcome.receipt.newRevisionId}</code></p>
         {outcome.receipt.newRevisionId === head.revisionId && <Button type="button" onClick={() => void prepareUndo()}>Review proposal Undo</Button>}</>}

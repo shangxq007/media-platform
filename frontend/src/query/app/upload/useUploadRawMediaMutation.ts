@@ -1,6 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../../../api/query-keys'
-import { createProductsClient } from '../../../api/app/products.client'
 import { AppQueryScope } from '../../shared/query-options'
 
 interface UploadRawMediaInput {
@@ -23,14 +22,14 @@ interface UploadMutationError {
   retryable: boolean
 }
 
-const productsClient = createProductsClient({ baseUrl: '' })
+
 
 export function useUploadRawMediaMutation() {
   const queryClient = useQueryClient()
 
   return useMutation<UploadRawMediaResult, UploadMutationError, UploadRawMediaInput>({
     mutationKey: ['app', 'upload', 'rawMedia'],
-    mutationFn: async (input) => {
+    mutationFn: async (_input) => {
       // Placeholder - would use actual upload API client
       // In real implementation: return await uploadClient.uploadRawMedia(input.scope, input.file, ...)
       
@@ -44,7 +43,7 @@ export function useUploadRawMediaMutation() {
         createdAt: new Date().toISOString(),
       }
     },
-    onSuccess: (data, variables) => {
+    onSuccess: (_data, variables) => {
       // Invalidate Product list queries
       queryClient.invalidateQueries({
         queryKey: queryKeys.products.all(variables.scope.tenantId, variables.scope.projectId),

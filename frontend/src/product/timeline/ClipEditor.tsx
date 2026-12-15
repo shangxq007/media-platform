@@ -2,7 +2,7 @@ import { aspectLabel, type CompositionAspectRatio } from '../../contracts/app/co
 import { COMPOSITION_PRESETS, customCompositionAspect } from './composition-raster'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { FormalRenderAPI, type ClipEdit } from '../../api/formal-render'
-import { audioRouteFor, cutTrackLabel, IDENTITY_VIDEO_EFFECT, projectSnapshotJson, type ProjectedClip, type ProjectedAudioRoute, type ProjectedTrack, type ProjectedTransition, type SharedTransitionCut, type ProjectedVideoEffect } from './timeline-projection'
+import { cutTrackLabel, IDENTITY_VIDEO_EFFECT, projectSnapshotJson, type ProjectedClip, type ProjectedAudioRoute, type ProjectedTrack, type ProjectedTransition, type SharedTransitionCut, type ProjectedVideoEffect } from './timeline-projection'
 import { readEditingBranch } from '../../api/app/timeline-query.gateway'
 import { projectId } from './types'
 import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
@@ -87,7 +87,7 @@ interface AcceptedClip {
 }
 interface ConfirmedTrim { command: ClipEdit; digest: string; tenantId: string; projectId: string }
 
-const DEFAULT_RATE: Rational = { numerator: 1n, denominator: 1n }
+
 
 type EditorClip = ClipGeometry & Pick<ProjectedClip, 'artifactId' | 'contentDigest' | 'mediaStreamId'>
 

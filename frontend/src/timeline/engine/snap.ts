@@ -155,7 +155,7 @@ export function findTrimSnap(
   }
 
   // Add the opposite edge as a snap target
-  const additionalTargets: SnapTarget[] = []
+
   if (trimSide === 'start') {
     // When trimming start, snap to end edge is not useful
     // But we should not snap to own start

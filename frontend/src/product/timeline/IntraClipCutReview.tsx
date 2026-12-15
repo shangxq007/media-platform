@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../components/design-system'
-import { readCutFramePair, scanSourceCuts, sourceCutFailure, type CutFramePair, type CutPin, type DetectedCut } from '../../api/source-cut-candidates'
+import { readCutFramePair, scanSourceCuts, sourceCutFailure, type CutFramePair, type DetectedCut } from '../../api/source-cut-candidates'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import { formatRational as f } from './trim'
 import { assertSplitEvidence, splitDetails, splitDraft } from './split-suggestion'

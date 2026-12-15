@@ -74,7 +74,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
   const clearedBeforeLoad = scopedDraft?.clearedBeforeLoad ?? emptyClears
   const [generated, setGenerated] = useState<{ timeline: TimelineProjection; result: ReturnType<typeof generateCutSuggestions>;
     labelInput: DecisionLabelInput; basis: ProposalBasis | null } | null>(null)
-  const [selection, setSelection] = useState<ReviewSelection>(null)
+  const [reviewFocus, setReviewFocus] = useState<ReviewSelection>(null)
   const [generating, setGenerating] = useState(false)
   const generation = useRef(0)
   const [imported, setImported] = useState<{ suggestions: CutSuggestion[]; basis: ProposalBasis } | null>(null)
@@ -85,14 +85,14 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
     && generated.result.report.baseContentHash === pin.baseContentHash ? generated : null
   const visibleResult = visible?.result
   const suggestions = generated ? visibleResult?.suggestions.suggestions ?? [] : imported?.suggestions ?? []
-  const selected = selection?.kind === 'suggestion' ? suggestions.find(row => row.id === selection.id) : undefined
+  const selected = reviewFocus?.kind === 'suggestion' ? suggestions.find(row => row.id === reviewFocus.id) : undefined
   const pinIssue = selected ? suggestionPinIssue(selected, head) : null
   const isSkipped = !!selected && skipped.has(selected.id)
   // Only a current report can explain a suggestion. Its ID, not its time,
   // distinguishes proposals on different tracks and binds both controls.
-  const decision = visibleResult?.report.decisions.find(row => selection?.kind === 'decision'
-    ? decisionKey(row) === selection.key
-    : selection?.inspect && selected !== undefined && row.suggestionId === selected.id)
+  const decision = visibleResult?.report.decisions.find(row => reviewFocus?.kind === 'decision'
+    ? decisionKey(row) === reviewFocus.key
+    : reviewFocus?.inspect && selected !== undefined && row.suggestionId === selected.id)
   const decisionId = decision ? decisionKey(decision) : ''
   const persistence = useProjectShotLabels(pin, draftScope, timeline, labels, (next, savedVocabulary) => {
     reset()
@@ -116,7 +116,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
 
   function selectFirst(suggestions: CutSuggestion[]) {
     const first = suggestions[0]
-    setSelection(first ? { kind: 'suggestion', id: first.id, inspect: false } : null)
+    setReviewFocus(first ? { kind: 'suggestion', id: first.id, inspect: false } : null)
     setSkipped(new Set())
   }
 
@@ -172,7 +172,7 @@ export function CutSuggestionReview({ head, timeline, disabled, historical = fal
   function switchSelection(next: ReviewSelection) {
     onClear()
     setIssue('')
-    setSelection(next)
+    setReviewFocus(next)
   }
 
   function selectSuggestion(id: string) {

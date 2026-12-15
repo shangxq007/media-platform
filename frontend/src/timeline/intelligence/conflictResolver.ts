@@ -77,7 +77,7 @@ export function detectConflicts(timeline: TimelineCanvasState): TimelineConflict
 // ---------------------------------------------------------------------------
 // Moves the second clip to start after the first clip ends.
 export function resolveWithShiftRight(
-  timeline: TimelineCanvasState,
+  _timeline: TimelineCanvasState,
   conflict: TimelineConflict
 ): ResolutionResult {
   const commands: TimelineCommand[] = []
@@ -113,7 +113,7 @@ export function resolveWithShiftRight(
 // ---------------------------------------------------------------------------
 // Trims the end of the first clip to eliminate overlap.
 export function resolveWithTrim(
-  timeline: TimelineCanvasState,
+  _timeline: TimelineCanvasState,
   conflict: TimelineConflict
 ): ResolutionResult {
   const commands: TimelineCommand[] = []

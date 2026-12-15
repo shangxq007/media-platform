@@ -52,8 +52,21 @@ public record CreativeProposalDraft(String title, String refId, String baseRevis
     public enum Origin { MANUAL, PAGE_AI, MCP, HTTP }
     public enum Field { POSITION_X_MICROS, MASK_FEATHER_KEY_MICROS }
     @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record TemplateSource(ProjectCreativeVersions.Pin pin, String workflowId, int workflowVersion,
+                                 String workflowDigest) {
+        public TemplateSource {
+            Objects.requireNonNull(pin);
+            if (workflowId == null || workflowId.isBlank() || workflowVersion < 1 || workflowDigest == null
+                    || workflowDigest.isBlank()) throw invalid("Incomplete workflow template reference");
+        }
+    }
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     @Schema(name="CreativeProposalRecipeUse", requiredProperties={"recipeId","version","contentDigest","bindings"})
-    public record RecipeUse(String recipeId, int version, String contentDigest, List<Binding> bindings) {
+    public record RecipeUse(String recipeId, int version, String contentDigest, List<Binding> bindings,
+                            TemplateSource template) {
+        public RecipeUse(String recipeId, int version, String contentDigest, List<Binding> bindings) {
+            this(recipeId, version, contentDigest, bindings, null);
+        }
         public RecipeUse {
             if (recipeId == null || recipeId.isBlank() || version < 1 || contentDigest == null || !contentDigest.matches("[0-9a-f]{64}")
                     || bindings == null || bindings.isEmpty() || bindings.size() > 8) throw invalid("Incomplete recipe version or bindings");

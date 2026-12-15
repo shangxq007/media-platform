@@ -7,8 +7,10 @@ const id = z.string().min(1)
 const nullable = z.string().nullish()
 const binding = z.object({ slot: z.string(), clipId: id, artifactId: id, contentDigest: id, streamId: id })
 const change = z.object({ clipId: id, field: z.enum(['POSITION_X_MICROS','MASK_FEATHER_KEY_MICROS']), keyTime: nullable, value: z.number().int() })
+const template = z.object({ pin: z.object({assetId:id, version:z.number().int().positive(), contentDigest:id}),
+  workflowId:id, workflowVersion:z.number().int().positive(), workflowDigest:id })
 const draft = z.object({ title: id, refId: z.literal('main'), baseRevisionId: id, baseContentHash: id,
-  recipe: z.object({ recipeId: id, version: z.number().int(), contentDigest: id, bindings: binding.array() }).nullish(),
+  recipe: z.object({ recipeId: id, version: z.number().int(), contentDigest: id, bindings: binding.array(), template: template.optional() }).nullish(),
   storyboard: boardAdoption.nullish(), split: z.object({ placement: binding, timelineTime: id }).nullish(), adjustments: change.array() })
 const version = z.object({ proposalId: id, version: z.number().int(), predecessor: z.number().nullish(), authorId: id, origin: id, contentDigest: id, draft })
 const summary = z.object({ proposalId: id, currentVersion: z.number().int(), title: id, closed: z.boolean(), acceptedVersion: z.number().nullish() })

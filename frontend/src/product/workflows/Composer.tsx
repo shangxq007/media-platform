@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useState, useRef } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import { useProjectContext } from '../../foundation/projectContext'
 import {
+  unplannedDefinition,
   blank,
   changes,
   check,
@@ -329,7 +330,7 @@ export function Composer(scope: Scope & { guardNavigation?: boolean }) {
     if (!live()) return
     pending.current = undefined
     // Keep the acknowledgement even when the subsequent read fails.
-    setSnapshot({ definition: receipt, editableProfile: true, planDigest: '' })
+    setSnapshot(unplannedDefinition(receipt))
     set(documentOf(receipt))
     redo([])
     remember([])

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, Input } from '../../components/design-system'
 import { proposalLibrary } from '../../api/creative-proposals'
-import { primitives, recipeLibrary, type CaptureSlot, type RecipeRequest, type RecipeReview, type RecipeVersion } from '../../api/creative-recipes'
+import { recipeTemplates, primitives, recipeLibrary, type CaptureSlot, type RecipeRequest, type RecipeReview, type RecipeVersion } from '../../api/creative-recipes'
 import type { EditorCommandAccess, CanonicalHeadReference } from './gateways'
 import type { TimelineProjection } from './timeline-projection'
 import { verifySavedSnapshotContent } from './snapshot-integrity'
@@ -28,6 +28,8 @@ export function CreativeRecipePanel({ head, tenant, timeline, access, disabled, 
   const [versions, setVersions] = useState<RecipeVersion[]>([])
   const [name, setName] = useState('')
   const [slots, setSlots] = useState<CaptureSlot[]>([blank()])
+  const [packages, setPackages] = useState<Awaited<ReturnType<typeof recipeTemplates>>>([])
+  const [packageDigest, choosePackage] = useState('')
   const [selected, setSelected] = useState('')
   const [choices, setChoices] = useState<Record<string,string>>({})
   const [destination, setDestination] = useState('')
@@ -37,17 +39,23 @@ export function CreativeRecipePanel({ head, tenant, timeline, access, disabled, 
   const read = useRef<AbortController | null>(null)
   const sequence = useRef(0)
   const version = versions.find(v => identity(v) === selected)
+  const matches = packages.filter(x => x.recipeId === version?.recipeId && x.version === version.version
+    && x.digest === 'sha256:' + version.contentDigest)
+  const chosen = matches.find(x => x.source.pin.contentDigest === packageDigest)
   const local = version?.ownerProjectId === head.projectId && !version.archived
   const clips = timeline.tracks.filter(t => t.type === 'VIDEO').flatMap(t => t.clips)
   const locked = disabled || access.blocked || busy
   useEffect(() => {
     if (!open) return
     const request = new AbortController()
+    void recipeTemplates(tenant, head.projectId, request.signal)
+      .then(rows => { if (!request.signal.aborted) setPackages(rows) })
+      .catch(() => { if (!request.signal.aborted) setPackages([]) })
     void api.capabilities(request.signal).then(value => { if (!request.signal.aborted) setCatalog(value) }).catch(error => { if (!request.signal.aborted) setMessage(detail(error)) })
     void api.list(request.signal).then(rows => { if (!request.signal.aborted) setVersions(rows) })
       .catch(error => { if (!request.signal.aborted) setMessage(detail(error)) })
     return () => request.abort()
-  }, [api, open])
+  }, [api, open, tenant, head.projectId])
   useLayoutEffect(() => () => { sequence.current++; read.current?.abort() }, [head.revisionId, head.contentHash, disabled, access.blocked])
   useLayoutEffect(() => {
     if (!review || !open || disabled || access.blocked) return
@@ -73,7 +81,7 @@ export function CreativeRecipePanel({ head, tenant, timeline, access, disabled, 
   async function save(prior?: RecipeVersion) {
     const saved = await api.save({ name, slots, expectedVersion: prior?.version ?? 0,
       baseRevisionId: head.revisionId, baseContentHash: head.contentHash }, prior)
-    setSelected(identity(saved)); setChoices({}); setMessage('Saved ' + saved.name + ' v' + saved.version)
+    choosePackage(''); setSelected(identity(saved)); setChoices({}); setMessage('Saved ' + saved.name + ' v' + saved.version)
   }
   async function preview() {
     if (!version || version.archived || !access.canStart()) return
@@ -123,7 +131,7 @@ export function CreativeRecipePanel({ head, tenant, timeline, access, disabled, 
   return <section className="ff-nle-cut-detail" aria-label="Creative recipe library">
     <Button type="button" aria-expanded={open} onClick={() => { retire(); setOpen(v => !v) }}>Creative recipes</Button>
     {open && <fieldset disabled={locked} className="space-y-2">
-      <label>Recipe version <select aria-label="Recipe version" value={selected} onChange={e => { retire(); setSelected(e.target.value); setChoices({}) }}>
+      <label>Recipe version <select aria-label="Recipe version" value={selected} onChange={e => { retire(); choosePackage(''); setSelected(e.target.value); setChoices({}) }}>
         <option value="">Choose a version</option>{versions.map(v => <option key={identity(v)} value={identity(v)}>{v.name} · v{v.version}{v.archived ? ' · archived' : ''}</option>)}
       </select></label>
       {catalog && <details><summary>Picture editing capabilities</summary>
@@ -149,6 +157,14 @@ export function CreativeRecipePanel({ head, tenant, timeline, access, disabled, 
       </details>
       {version && <>
         <p>{version.name} · v{version.version} · <code>{version.contentDigest}</code></p>
+        {matches.length > 0 && <label>Workflow template <select aria-label="Workflow template" value={packageDigest}
+          onChange={e => { retire(); choosePackage(e.target.value) }}>
+          <option value="">Manual recipe only</option>
+          {matches.map(({source}) => <option key={source.pin.contentDigest} value={source.pin.contentDigest}>
+            {source.pin.assetId} · v{source.pin.version}</option>)}
+        </select></label>}
+        {chosen && <p>Workflow {chosen.source.workflowId} · v{chosen.source.workflowVersion} · {chosen.source.workflowDigest}
+          <br />{chosen.actions?.join(' · ')}<br />Manual proposal only. No workflow started or approved.</p>}
         {version.definition.slots.map(slot => <div key={slot.name}>
           <label>{slot.name} destination <select aria-label={slot.name + ' destination'} value={choices[slot.name] ?? ''} onChange={e => {
             retire(); setChoices(old => ({ ...old, [slot.name]:e.target.value }))
@@ -171,10 +187,10 @@ export function CreativeRecipePanel({ head, tenant, timeline, access, disabled, 
           const r = review.request
           const saved = await proposalLibrary(tenant,head.projectId).save({ title:review.version.name,refId:'main',
             baseRevisionId:r.baseRevisionId,baseContentHash:r.baseContentHash,recipe:{ recipeId:review.version.recipeId,
-              version:review.version.version,contentDigest:r.contentDigest,bindings:r.bindings },adjustments:[] },'MANUAL')
+              version:review.version.version,contentDigest:r.contentDigest,bindings:r.bindings, ...(chosen ? {template: chosen.source} : {}) },adjustments:[] },'MANUAL')
           setMessage('Saved shared proposal ' + saved.proposalId + ' v' + saved.version)
         })}>Save bound recipe as proposal</Button>
-        <Button type="button" onClick={() => void confirm()}>Confirm recipe</Button></>}
+        {!chosen && <Button type="button" onClick={() => void confirm()}>Confirm recipe</Button>}</>}
       {message && <p role="status">{message}</p>}
     </fieldset>}
   </section>

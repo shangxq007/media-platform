@@ -14,7 +14,6 @@
 import type {
   TimelineCommand,
   CommandResult,
-  CommandType,
 } from './types'
 import type { TimelineCanvasState } from '../model/timeline'
 

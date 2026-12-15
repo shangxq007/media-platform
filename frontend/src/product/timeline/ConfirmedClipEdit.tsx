@@ -1,3 +1,5 @@
+import { timelineQueryGateway } from '../../api/app/timeline-query.gateway'
+import { subscribeOidcSessionRetirement } from '../../auth/oidcClient'
 import { prepareProposalBasis, type StepProposalBasis } from './proposal-basis'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { FormalRenderAPI, type SemanticBatchPreview } from '../../api/formal-render'
@@ -72,6 +74,12 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
     }
   }, [context])
   useEffect(() => () => writing.current?.abort(), [])
+  useEffect(() => subscribeOidcSessionRetirement(() => {
+    reading.current?.abort()
+    writing.current?.abort()
+    setPlan(null); setRetry(null); setBusy(false); setMessage('')
+    if (retry || writing.current) access.release()
+  }), [retry, access])
   const visible = plan && plan.context === context ? plan : null
 
   useLayoutEffect(() => {
@@ -163,6 +171,9 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
   async function confirm() {
     const attempt = retry ?? visible
     if (!attempt || writing.current || reading.current || (!retry && locked) || !access.claim()) return
+    if (retry && (attempt.tenant !== tenant || attempt.project !== head?.projectId || attempt.body.refId !== refId)) {
+      setRetry(null); access.release(); setMessage('Editing scope changed. Check revision history.'); return
+    }
     const request = new AbortController()
     writing.current = request
     setBusy(true); setMessage(''); setFailed(false)
@@ -188,6 +199,26 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
       const response = (error as {response?: {status: number; data?: {detail?: string; errorCode?: string}}}).response
       setFailed(true); setPlan(null)
       if (!response || response.status >= 500 || response.status === 429) {
+        const latest = await readback().catch(() => undefined)
+        if (request.signal.aborted) return
+        if (latest && latest.revisionId !== attempt.body.baseRevisionId) {
+          setRetry(null)
+          const detail = await timelineQueryGateway.getRevision(latest.projectId, latest.revisionId).catch(() => undefined)
+          if (request.signal.aborted) return
+          const trace = detail?.ok ? detail.value.editReceipt : undefined
+          if (latest.projectId === attempt.project && trace?.batchId === attempt.body.batchId &&
+              trace.batchDigest === attempt.digest && trace.baseRevisionId === attempt.body.baseRevisionId &&
+              trace.finalCandidateHash === latest.contentHash) {
+            const operations = attempt.body.operations
+            onAccepted(trace.baseRevisionId, attempt.body.baseContentHash, latest, operations[operations.length - 1], operations)
+            await readback().catch(() => undefined)
+            setFailed(false); setMessage(label + ' confirmed from revision ' + latest.revisionId + '.')
+          } else {
+            onConflict?.()
+            setMessage(label + ' outcome unknown. HEAD advanced. Inspect history before previewing again.')
+          }
+          return
+        }
         retain = true
         setRetry(attempt)
         setMessage(label + ' outcome unknown. Retry sends the original confirmed request.')
