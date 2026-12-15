@@ -54,7 +54,7 @@ describe('confirmed edit recovery across refresh', () => {
     vi.restoreAllMocks()
   })
 
-  it.each(['transition replacement', 'transition paste', 'transition removal', 'chapter-entry transition', 'cut suggestion', 'photo framing', 'photo easing', 'subtitle animation'] as const)('persists the pending %s receipt and activates it only after exact authoritative HEAD', async kind => {
+  it.each(['dissolve', 'transition replacement', 'transition paste', 'transition removal', 'chapter-entry transition', 'cut suggestion', 'photo framing', 'photo easing', 'subtitle animation'] as const)('persists the pending %s receipt and activates it only after exact authoritative HEAD', async kind => {
     const write = vi.spyOn(FormalRenderAPI, 'commitBatch')
     const restore = vi.spyOn(FormalRenderAPI, 'previewRestore')
     await leavePendingReceipt(kind)

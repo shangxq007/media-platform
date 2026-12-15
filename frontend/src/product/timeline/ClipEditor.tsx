@@ -28,6 +28,8 @@ interface Props {
   onRevisionChanged: () => Promise<void>
   onTrimAccepted?: (base: string, hash: string, accepted: { revisionId: string; contentHash: string }) => void
   onRippleAccepted?: Props['onTrimAccepted']
+  onTransitionAccepted?: (base: string, hash: string, accepted: { revisionId: string; contentHash: string },
+    kind: 'dissolve' | 'transition removal') => void
   onTrimReadback?: () => Promise<CanonicalHeadReference | undefined>
   focusClipId?: string | null
   focusClipVisit?: number
@@ -97,7 +99,7 @@ function geometryOf(clips: readonly ProjectedClip[]): EditorClip[] {
   }))
 }
 
-export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTrimReadback, onTrimAccepted, onRippleAccepted, focusClipId = null, focusClipVisit, playhead = 0,
+export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTrimReadback, onTrimAccepted, onRippleAccepted, onTransitionAccepted, focusClipId = null, focusClipVisit, playhead = 0,
   selectedTrackId, onSelectTrack, renderKeyframes, videoCutSelection, transitionDurationEdit, cutInspector, snap = false, snapPlayhead = null, multiMove, editingBranch = 'main', onDraft, onWriteLock, trimAccess }: Props) {
   const project = useProjectContext()
   const trimOnly = editingBranch !== "main"
@@ -594,6 +596,7 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
       if (accepted.revisionId !== authoritative.revisionId || accepted.contentHash !== authoritative.contentHash) {
         throw headMismatch()
       }
+      onTransitionAccepted?.(head.revisionId, head.contentHash, accepted, 'dissolve')
       await onRevisionChanged()
       setMessage(`Cross dissolve created at revision ${authoritative.revisionId}.`)
     } catch (error) { handleFailure(error, 'Create transition', null, true) }
@@ -614,6 +617,7 @@ export function ClipEditor({ head, historicalRevisionId, onRevisionChanged, onTr
       if (accepted.revisionId !== authoritative.revisionId || accepted.contentHash !== authoritative.contentHash) {
         throw headMismatch()
       }
+      onTransitionAccepted?.(head.revisionId, head.contentHash, accepted, 'transition removal')
       await onRevisionChanged()
       setMessage(`Cross dissolve deleted at revision ${authoritative.revisionId}.`)
     } catch (error) { handleFailure(error, 'Delete transition', null, true) }

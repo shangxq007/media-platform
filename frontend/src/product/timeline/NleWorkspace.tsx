@@ -1219,6 +1219,7 @@ export function NleWorkspace({
               } : undefined}
               onSelectTrack={trackId => dispatch({ type: 'TRACK_SELECTED', trackId })}
               onRevisionChanged={async () => { await loadHead('CLIP_READBACK') }}
+              onTransitionAccepted={defaultBranch ? trimHistory.recordEdit : undefined}
               onTrimAccepted={defaultBranch ? (base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'trim') : undefined}
               onRippleAccepted={defaultBranch ? (base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'ripple delete') : undefined}
               onTrimReadback={() => loadHead('CLIP_READBACK')} />}
