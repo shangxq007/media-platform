@@ -6,6 +6,8 @@ import com.example.platform.outbox.app.OutboxEventService;
 import com.example.platform.shared.authorization.*;
 import com.example.platform.workflow.authorization.AuthorizationActions;
 import com.example.platform.workflow.plan.WorkflowPlanCodec;
+import com.example.platform.workflow.CreativeRuns;
+import com.example.platform.workflow.ShotProduction;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 
 @Service
-public class WorkflowRunService {
+public class WorkflowRunService implements CreativeRuns, ShotProduction {
     private final WorkflowRunStore store;
     private final WorkflowAdmission admission;
     private final CanonicalActorResolver actors;
@@ -36,33 +38,6 @@ public class WorkflowRunService {
         this.authorization = authorization;
         this.outbox = outbox;
     }
-
-    public record Start(
-            String definitionId,
-            int definitionVersion,
-            String projectId,
-            String idempotencyKey,
-            String inputsJson) {
-        public Start {
-            if (definitionId == null
-                    || definitionId.isBlank()
-                    || definitionVersion < 1
-                    || projectId == null
-                    || projectId.isBlank()
-                    || inputsJson == null)
-                throw new IllegalArgumentException("Exact definition, Project and inputs required");
-        }
-    }
-
-    public record View(
-            String id,
-            String tenantId,
-            String workspaceId,
-            String projectId,
-            String status,
-            String workflowPlanDigest,
-            String failureCode,
-            List<Map<String, Object>> steps) {}
 
     @Transactional
     public View start(String tenant, Start command) {
@@ -189,8 +164,6 @@ public class WorkflowRunService {
         return acknowledgement(run);
     }
 
-    public record ShotDelivery(String id, String status, String input, String output) {}
-
     public List<ShotDelivery> shotDeliveries(String tenant, String project, String runId) {
         authorize(actor(tenant), tenant, project, runId, AuthorizationActions.WORKFLOW_EXECUTION_READ);
         return store.shotRuns(tenant, project, runId).stream()
@@ -236,15 +209,6 @@ public class WorkflowRunService {
     public View release(
             String tenant, String id, String stepId, String releaseId, boolean approved) {
         return releaseChecked(tenant, id, stepId, releaseId, approved, null, null);
-    }
-
-    /**
-     * The application revalidates local creative inputs in this transaction, after the
-     * workflow has distinguished a new approval from a historical receipt.
-     */
-    @FunctionalInterface
-    public interface CreativeReview {
-        void check(boolean firstApproval);
     }
 
     @Transactional
@@ -303,8 +267,6 @@ public class WorkflowRunService {
                         "workflow-release:" + id + ":" + RunJson.digest(stepId)));
         return acknowledgement(run);
     }
-
-    public record Decision(String releaseId, boolean approved, String actorId) {}
 
     @Transactional
     public Decision decision(String tenant, String project, String id, String stepId) {

@@ -17,7 +17,7 @@ import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.canonical.TimelineClip;
 import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.workflow.run.RunJson;
-import com.example.platform.workflow.run.WorkflowRunService;
+import com.example.platform.workflow.ShotProduction;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -107,9 +107,9 @@ public class ShotDeliveries implements ShotDeliveryReview {
 
     private final TimelineRevisionCommands revisions;
     private final ArtifactSourceFactsQuery facts;
-    private final WorkflowRunService runs;
+    private final ShotProduction runs;
 
-    public ShotDeliveries(TimelineRevisionCommands revisions, ArtifactSourceFactsQuery facts, WorkflowRunService runs) {
+    public ShotDeliveries(TimelineRevisionCommands revisions, ArtifactSourceFactsQuery facts, ShotProduction runs) {
         this.revisions = revisions;
         this.facts = facts;
         this.runs = runs;
@@ -263,11 +263,11 @@ public class ShotDeliveries implements ShotDeliveryReview {
         }).filter(Objects::nonNull).toList();
     }
 
-    static RunInput storedInput(WorkflowRunService.ShotDelivery run) {
+    static RunInput storedInput(ShotProduction.ShotDelivery run) {
         return RunJson.read(run.input(), RunInput.class);
     }
 
-    private static Delivery view(WorkflowRunService.ShotDelivery run) {
+    private static Delivery view(ShotProduction.ShotDelivery run) {
         var input = storedInput(run);
         var preview=input.cameraPreview();
         var publicPreview=preview==null?null:new PublicCameraPreview(preview.source(),preview.evaluator(),preview.convention(),

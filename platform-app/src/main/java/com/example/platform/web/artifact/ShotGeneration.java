@@ -8,7 +8,7 @@ import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.web.render.CameraLibrary;
 import com.example.platform.web.render.TimelineProjectAuthorizationService;
 import com.example.platform.workflow.run.RunJson;
-import com.example.platform.workflow.run.WorkflowRunService;
+import com.example.platform.workflow.ShotProduction;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -131,13 +131,13 @@ public class ShotGeneration {
     private final TimelineProjectAuthorizationService access;
     private final ArtifactProjectAuthorizationPort assets;
     private final ArtifactSourceFactsQuery facts;
-    private final WorkflowRunService runs;
+    private final ShotProduction runs;
     private final ShotGenerationExecutionRegistry executions;
     private final String grants;
     private final String workerKeyFile;
 
     public ShotGeneration(CameraLibrary cameras,TimelineProjectAuthorizationService access,ArtifactProjectAuthorizationPort assets,
-                          ArtifactSourceFactsQuery facts,WorkflowRunService runs,ShotGenerationExecutionRegistry executions,
+                          ArtifactSourceFactsQuery facts,ShotProduction runs,ShotGenerationExecutionRegistry executions,
                           @Value("${platform.shot-generation.grant-file:}") String grants,
                           @Value("${platform.shot-generation.worker-key-file:}") String workerKeyFile) {
         this.cameras=cameras;this.access=access;this.assets=assets;this.facts=facts;this.runs=runs;

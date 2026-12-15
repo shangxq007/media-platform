@@ -1,6 +1,6 @@
 package com.example.platform.web.render;
 
-import com.example.platform.workflow.run.WorkflowRunService;
+import com.example.platform.workflow.CreativeRuns;
 import java.util.List;
 import org.springframework.web.bind.annotation.*;
 
@@ -8,10 +8,10 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/tenants/{tenant}/projects/{project}/creative-workflows")
 public class CreativeProcessController {
     private final CreativeProcess process;
-    private final WorkflowRunService runs;
+    private final CreativeRuns runs;
     private final CreativeWorkflowCatalog catalog;
     private final TimelineProjectAuthorizationService access;
-    public CreativeProcessController(CreativeProcess process, WorkflowRunService runs, CreativeWorkflowCatalog catalog,
+    public CreativeProcessController(CreativeProcess process, CreativeRuns runs, CreativeWorkflowCatalog catalog,
             TimelineProjectAuthorizationService access) {
         this.process=process; this.runs=runs; this.catalog=catalog; this.access=access;
     }
@@ -46,7 +46,7 @@ public class CreativeProcessController {
         return process.impact(tenant,project,intent);
     }
     @PostMapping("/runs")
-    public WorkflowRunService.View start(@PathVariable String tenant,@PathVariable String project,
+    public CreativeRuns.View start(@PathVariable String tenant,@PathVariable String project,
             @io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,
                     content=@io.swagger.v3.oas.annotations.media.Content(schema=@io.swagger.v3.oas.annotations.media.Schema(
                             implementation=CreativeProcess.Intent.class))) @RequestBody String body){
@@ -54,7 +54,7 @@ public class CreativeProcessController {
         return process.start(tenant,project,intent);
     }
     @PostMapping("/runs/receipt")
-    public WorkflowRunService.View receipt(@PathVariable String tenant,@PathVariable String project,
+    public CreativeRuns.View receipt(@PathVariable String tenant,@PathVariable String project,
             @io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,
                     content=@io.swagger.v3.oas.annotations.media.Content(schema=@io.swagger.v3.oas.annotations.media.Schema(
                             implementation=CreativeProcess.Intent.class))) @RequestBody String body) {
@@ -95,7 +95,7 @@ public class CreativeProcessController {
     }
 
     @PostMapping("/runs/{id}/control")
-    public WorkflowRunService.View control(@PathVariable String tenant,@PathVariable String project,@PathVariable String id,
+    public CreativeRuns.View control(@PathVariable String tenant,@PathVariable String project,@PathVariable String id,
             @io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,
                     content=@io.swagger.v3.oas.annotations.media.Content(schema=@io.swagger.v3.oas.annotations.media.Schema(
                             implementation=Control.class))) @RequestBody String body) {

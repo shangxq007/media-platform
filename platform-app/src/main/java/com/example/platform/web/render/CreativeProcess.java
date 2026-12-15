@@ -2,7 +2,7 @@ package com.example.platform.web.render;
 
 import com.example.platform.workflow.CreativeProfile;
 import com.example.platform.workflow.CreativeInputs;
-import com.example.platform.workflow.run.*;
+import com.example.platform.workflow.CreativeRuns;
 import com.example.platform.workflow.CreativeProgress;
 import com.example.platform.workflow.CreativeProgress.Transfer;
 import com.example.platform.operation.application.CreativeRecipeDefinition.Binding;
@@ -11,14 +11,13 @@ import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import static com.example.platform.workflow.run.RunJson.*;
 
 
 @Service
 @Transactional
 public class CreativeProcess {
     private final WorkflowPackages packages;
-    private final WorkflowRunService runs;
+    private final CreativeRuns runs;
     private final CreativeProgress progress;
     private final CreativeWorkflowCatalog catalog;
     private final SourceInterest marks;
@@ -27,7 +26,7 @@ public class CreativeProcess {
     private final StoryboardUses uses;
     private final TimelineProjectAuthorizationService access;
 
-    public CreativeProcess(WorkflowPackages packages, WorkflowRunService runs, CreativeProgress progress, CreativeWorkflowCatalog catalog,
+    public CreativeProcess(WorkflowPackages packages, CreativeRuns runs, CreativeProgress progress, CreativeWorkflowCatalog catalog,
             SourceInterest marks, CreativeProposalService proposals, StoryboardLibrary boards,
             StoryboardUses uses, TimelineProjectAuthorizationService access) {
         this.packages=packages; this.runs=runs; this.progress=progress; this.catalog=catalog; this.marks=marks; this.proposals=proposals;
@@ -174,7 +173,6 @@ public class CreativeProcess {
         });
         data.put("target",target);
         data.put("title",i.title());
-        var inputs=RunJson.inputs(write(data));
         var reuse=new TreeMap<String,Object>();
         var impact=new TreeMap<String,String>();
         var origin=i.origin()==null?null:status(t,p,i.origin());
@@ -192,7 +190,7 @@ public class CreativeProcess {
                 impact.put(id,"Origin plan or completion differs"); continue;
             }
             var result=progress.reusable(origin.run(),id,node.nodeType());
-            if(!result.value().equals(read(inputs.get(field),JsonNode.class))){
+            if(!result.value().equals(CreativeInputs.value(data.get(field)))){
                 impact.put(id,"Dependency changed"); continue;
             }
             reuse.put(id,Map.of("run",i.origin(),"value",result.value(),"digest",result.digest()));
@@ -264,34 +262,30 @@ public class CreativeProcess {
     }
 
     public Impact impact(String t,String p,Intent i){return prepare(t,p,i).impact();}
-    public WorkflowRunService.View receipt(String t,String p,Intent i){
+    public CreativeRuns.View receipt(String t,String p,Intent i){
         access.requireRead(t,p);
-        var accepted=runs.recover(t,p,i.key().toString(),RunJson.inputs(write(Map.of("intent",i))).get("intent"))
+        var accepted=runs.recover(t,p,i.key().toString(),CreativeInputs.intentKey(i))
                 .orElseThrow(CreativeWorkflowCatalog::unavailable);
         status(t,p,accepted.id());
         return accepted;
     }
 
-    public WorkflowRunService.View start(String t,String p,Intent i){
+    public CreativeRuns.View start(String t,String p,Intent i){
         access.requireRead(t,p);
-        var prior=runs.recover(t,p,i.key().toString(),RunJson.inputs(write(Map.of("intent",i))).get("intent"));
+        var prior=runs.recover(t,p,i.key().toString(),CreativeInputs.intentKey(i));
         // recover rechecks START and the exact actor and intent. Its acknowledgement
         // contains no steps. Reading run details separately requires execution READ.
         if (prior.isPresent()) return prior.get();
         var prepared=prepare(t,p,i);
-        return runs.startCreative(t,new WorkflowRunService.Start(i.definitionId(),i.version(),p,i.key().toString(),prepared.inputs()));
-    }
-
-    private static Map<String,Object> fields(JsonNode value) {
-        return RunJson.MAPPER.convertValue(value,new com.fasterxml.jackson.core.type.TypeReference<>() {});
+        return runs.startCreative(t,new CreativeRuns.Start(i.definitionId(),i.version(),p,i.key().toString(),prepared.inputs()));
     }
 
     public Detail detail(String t,String p,String id){
         var run=authorized(t,p,id);
         var snapshot=catalog.read(t,p,run.definitionId(),run.version());
         if(!snapshot.planDigest().equals(run.run().workflowPlanDigest()))throw new IllegalStateException("Pinned plan mismatch");
-        return new Detail(handoffView(run),snapshot,read(run.evidence().intent().toString(),Intent.class),
-                fields(run.mark()),fields(run.evidence().target()),run.transfer());
+        return new Detail(handoffView(run),snapshot,CreativeInputs.decode(run.evidence().intent(),Intent.class),
+                CreativeInputs.fields(run.mark()),CreativeInputs.fields(run.evidence().target()),run.transfer());
     }
 
     void review(String tenant, String project, String id, boolean firstApproval) {
@@ -314,14 +308,14 @@ public class CreativeProcess {
             packages.check(t,p,i);
             if (i.composed()) i.sources().values().forEach(pin -> marks.current(t,p,pin));
             var expected=target(t,p,i,i.composed()?null:marks.current(t,p,i.mark()));
-            var draft=read(result.draft().toString(),CreativeProposalDraft.class);
+            var draft=CreativeInputs.decode(result.draft(),CreativeProposalDraft.class);
             if(!expected.equals(draft))throw new IllegalArgumentException("Changed proposal binding");
             var saved=proposals.save(t,p,null,0,CreativeProposalDraft.Origin.MANUAL,draft);
             return new Transfer(saved.proposalId(),saved.version(),saved.contentDigest(),id,result.digest());
         });
     }
 
-    public record Handoff(WorkflowRunService.View run, boolean cancelRequested, String definitionId,
+    public record Handoff(CreativeRuns.View run, boolean cancelRequested, String definitionId,
                           int version, String requestDigest, List<String> pending) {}
 
     public Handoff status(String tenant, String project, String runId) {
@@ -337,7 +331,7 @@ public class CreativeProcess {
         var run = progress.inspect(tenant, project, runId).orElseThrow(CreativeWorkflowCatalog::unavailable);
         var definitionId = run.definitionId();
         catalog.requireDefinitionRead(tenant, project, definitionId);
-        var intent=RunJson.read(run.evidence().intent().toString(),CreativeProcess.Intent.class);
+        var intent=CreativeInputs.decode(run.evidence().intent(),CreativeProcess.Intent.class);
         if (intent.composed()) {
             intent.sources().values().forEach(pin -> marks.read(tenant,project,pin));
             var source = run.evidence().target().path("choice").path("sourceMark");

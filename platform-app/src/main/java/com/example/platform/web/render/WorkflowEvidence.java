@@ -1,8 +1,7 @@
 package com.example.platform.web.render;
 
 import com.example.platform.workflow.CreativeProgress;
-import com.example.platform.workflow.run.RunJson;
-import com.fasterxml.jackson.databind.JsonNode;
+import com.example.platform.workflow.CreativeInputs;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -23,7 +22,7 @@ public class WorkflowEvidence {
 
     void requireCurrent(String tenant, String project, UUID proposal, CreativeProposalDraft draft) {
         progress.proposalSource(tenant,project,proposal).ifPresent(run -> {
-            var intent = RunJson.read(run.intent().toString(),CreativeProcess.Intent.class);
+            var intent = CreativeInputs.decode(run.intent(),CreativeProcess.Intent.class);
             if (intent.composed()) {
                 intent.sources().values().forEach(pin -> marks.current(tenant,project,pin));
                 var source = run.target().path("choice").path("sourceMark");
@@ -31,7 +30,7 @@ public class WorkflowEvidence {
             } else marks.current(tenant,project,intent.mark());
             packages.check(tenant,project,intent);
             var body = run.target().required("body");
-            var actual = RunJson.read(RunJson.write(draft),JsonNode.class);
+            var actual = CreativeInputs.value(draft);
             for (String key : java.util.List.of("recipe","storyboard","baseContentHash","baseRevisionId"))
                 if (!actual.path(key).equals(body.path(key))) throw new IllegalArgumentException("Rebind changed dependencies in a new run");
         });

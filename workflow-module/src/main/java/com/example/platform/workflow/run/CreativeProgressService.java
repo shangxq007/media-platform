@@ -51,7 +51,7 @@ class CreativeProgressService implements CreativeProgress {
         });
     }
 
-    public Reusable reusable(WorkflowRunService.View view, String node, String action) {
+    public Reusable reusable(com.example.platform.workflow.CreativeRuns.View view, String node, String action) {
         var row = view.steps().stream().filter(step -> step.get("step_id").toString().startsWith(node + ":")
                 && "COMPLETED".equals(step.get("status"))).findFirst().orElseThrow();
         var result = read((String)row.get("result_json"), CreativeResults.Result.class);
