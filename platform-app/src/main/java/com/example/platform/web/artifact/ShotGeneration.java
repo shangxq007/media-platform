@@ -1,13 +1,14 @@
 package com.example.platform.web.artifact;
 
+import com.example.platform.creative.ShotDeliveries;
 import com.example.platform.artifact.app.ArtifactProjectAuthorizationPort;
 import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
-import com.example.platform.artifact.contract.CameraMotion.CameraPin;
+import com.example.platform.workflow.Generation.*;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
-import com.example.platform.web.render.CameraLibrary;
-import com.example.platform.web.render.TimelineProjectAuthorizationService;
-import com.example.platform.workflow.run.RunJson;
+import com.example.platform.creative.CameraLibrary;
+import com.example.platform.security.TimelineProjectAuthorizationService;
+import com.example.platform.creative.ReviewedContent;
 import com.example.platform.workflow.ShotProduction;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -29,56 +30,11 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/tenants/{tenant}/projects/{project}/shot-generation")
 public class ShotGeneration {
-    public enum Modality { IMAGE, VIDEO }
-    public enum Framing { APPROXIMATE_FRAMING, EXACT_TRAJECTORY }
-    @io.swagger.v3.oas.annotations.media.Schema(name="ShotGenerationRequest", requiredProperties={"motion","modality","prompt","negative","control","width","height","frames","inputRights"})
-    public record Request(CameraPin motion, Modality modality, String prompt, String negative, Framing control,
-                          ShotDeliveries.Pin reference, int width, int height, int frames, String inputRights, Long seed) {
-        public Request(CameraPin motion, Modality modality, String prompt, String negative, Framing control,
-                       ShotDeliveries.Pin reference, int width, int height, int frames, String inputRights) {
-            this(motion, modality, prompt, negative, control, reference, width, height, frames, inputRights, null);
-        }
-        public Request {
-            if (motion==null || modality==null || control==null || prompt==null || prompt.isBlank() || prompt.length()>1800
-                    || negative==null || negative.length()>1800 || inputRights==null || inputRights.isBlank() || inputRights.length()>120)
-                throw new IllegalArgumentException("Motion, rights, modality and bounded prompt required");
-            if (seed != null && (seed < 0 || seed > 9007199254740991L)) throw new IllegalArgumentException("Seed must be a non-negative safe integer");
-            if (width<128 || width>640 || width%16!=0 || height<128 || height>480 || height%16!=0)
-                throw new IllegalArgumentException("Unsupported raster");
-            if (modality==Modality.IMAGE && (frames!=1 || reference==null) ||
-                    modality==Modality.VIDEO && (reference!=null || !List.of(9,17,25,33,49).contains(frames)))
-                throw new IllegalArgumentException("Still generation requires one reference frame; moving generation accepts text only");
-        }
-    }
-    @io.swagger.v3.oas.annotations.media.Schema(name="ShotGenerationEffective", requiredProperties={"project","modality","cameraManifestDigest","prompt","negative","width","height","frames","control","inputRights","authorizationExpiresAt"})
-    public record Effective(String project, Modality modality, String cameraManifestDigest, String prompt, String negative,
-                            String referenceDigest, int width, int height, int frames, Framing control, String inputRights,
-                            String executionProfileDigest,String authorizationExpiresAt) {}
     @io.swagger.v3.oas.annotations.media.Schema(name="ShotGenerationPreview", requiredProperties={"effective","requestDigest","eligible","reason","cameraControl","destination","requestedFrames","capabilityVersion","maxOutputBytes","estimatedExternalCostCents","maximumAttempts"})
     public record Preview(Effective effective, String requestDigest, boolean eligible, String reason,
                           String cameraControl, String destination, int requestedFrames, Long seed,
                           String capabilityVersion, String profileDigest, long maxOutputBytes,
                           long estimatedExternalCostCents, int maximumAttempts) {}
-    @io.swagger.v3.oas.annotations.media.Schema(name="ShotGenerationAdmission", requiredProperties={"resultId","seed","request"})
-    public record Admission(UUID resultId, long seed, Request request) {
-        public Admission {
-            if (resultId==null || request==null || seed<0 || seed>9007199254740991L) throw new IllegalArgumentException("Result ID and safe integer seed required");
-        }
-    }
-    @io.swagger.v3.oas.annotations.media.Schema(name="ShotGenerationProduction", requiredProperties={"admission","effective","requestDigest"})
-    public record Production(Admission admission, Effective effective, String requestDigest,
-                             String capabilityVersion, String profileDigest, String dispatchDomainDigest,
-                             String budgetDigest, int maximumAttempts, String workflowDigest,
-                             Map<String,String> modelIds, Map<String,String> modelFiles,
-                             Map<String,String> weightDigests, long maxOutputBytes,
-                             long estimatedExternalCostCents) {}
-    @io.swagger.v3.oas.annotations.media.Schema(name="ShotGenerationDeliveryEvidence", requiredProperties={"admission","effective","requestDigest"})
-    public record PublicProduction(Admission admission, Effective effective, String requestDigest,
-                                   String capabilityVersion, String profileDigest, int maximumAttempts) {
-        static PublicProduction from(Production p) {
-            return new PublicProduction(p.admission(),p.effective(),p.requestDigest(),p.capabilityVersion(),p.profileDigest(),p.maximumAttempts());
-        }
-    }
     @io.swagger.v3.oas.annotations.media.Schema(hidden=true)
     public record Profile(String capabilityVersion, String workflowDigest, Map<String,String> weightDigests,
                           Map<String,String> modelIds, Map<String,String> modelFiles,
@@ -104,10 +60,10 @@ public class ShotGeneration {
             controls=controls.stream().sorted().distinct().toList();
         }
         public String digest() {
-            return RunJson.digest(RunJson.write(List.of(capabilityVersion,workflowDigest,
+            return ReviewedContent.fingerprint(List.of(capabilityVersion,workflowDigest,
                     new TreeMap<>(weightDigests),new TreeMap<>(modelIds),new TreeMap<>(modelFiles),
                     dispatchDomainDigest,budgetDigest,controls,
-                    maximumAttempts,maxOutputBytes,estimatedExternalCostCents)));
+                    maximumAttempts,maxOutputBytes,estimatedExternalCostCents));
         }
     }
     @io.swagger.v3.oas.annotations.media.Schema(hidden=true)
@@ -146,7 +102,7 @@ public class ShotGeneration {
     private Grant grant(String tenant,String project) {
         if (grants.isBlank()) return null;
         try {
-            var grant=RunJson.read(Files.readString(Path.of(grants)),Grant.class);
+            Grant grant=ReviewedContent.reader(Grant.class).readValue(Files.readString(Path.of(grants)));
             if (!grant.enabled() || !tenant.equals(grant.tenant()) || !project.equals(grant.project())
                     || grant.expiresAt()==null || !grant.expiresAt().isAfter(Instant.now())
                     || grant.profiles()==null || grant.profiles().isEmpty()) return null;
@@ -194,7 +150,7 @@ public class ShotGeneration {
     }
 
     static String requestDigest(String tenant,String project,Request request,Effective effective,String profileDigest) {
-        return RunJson.digest(RunJson.write(java.util.Arrays.asList(tenant,project,request,effective,profileDigest)));
+        return ReviewedContent.fingerprint(java.util.Arrays.asList(tenant,project,request,effective,profileDigest));
     }
 
     @PostMapping("/runs")
@@ -214,9 +170,7 @@ public class ShotGeneration {
                 preview.profileDigest(),profile.dispatchDomainDigest(),profile.budgetDigest(),profile.maximumAttempts(),
                 profile.workflowDigest(),profile.modelIds(),profile.modelFiles(),profile.weightDigests(),
                 profile.maxOutputBytes(),profile.estimatedExternalCostCents());
-        var input=new ShotDeliveries.RunInput(null,null,null,preview.effective().cameraManifestDigest(),null,null,
-                "GENERATED_"+command.request().modality(),null,null,generation);
-        var run=runs.startShotProduction(tenant,project,"generation-"+command.resultId(),RunJson.write(Map.of("shot",input,"localGeneration",true)));
+        var run=runs.startGeneration(tenant,project,generation);
         executions.admit(new ShotGenerationExecutionRegistry.Admission(tenant,project,command.resultId(),run,
                 preview.requestDigest(),preview.profileDigest(),profile.dispatchDomainDigest(),profile.budgetDigest(),
                 profile.maximumAttempts(),profile.maxOutputBytes(),command.request().modality()),profile.capabilityVersion());
@@ -368,18 +322,23 @@ public class ShotGeneration {
                 row.dispatchDomainDigest(),row.providerJobId().toString(),row.state(),submit,cancelled,row.providerContactMayHaveStarted());
     }
 
-    private Production revalidate(String tenant,String project,ShotGenerationExecutionRegistry.WorkerStatus row) {
+    private void revalidate(String tenant,String project,ShotGenerationExecutionRegistry.WorkerStatus row) {
         var runsForResult=runs.shotDeliveries(tenant,project,row.runId());
         var shotRun=runsForResult.stream().filter(r->r.id().equals(row.runId())).findFirst()
                 .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Generation run unavailable"));
         try {
-            var generation=ShotDeliveries.storedInput(shotRun).generation();
+            var generation=shotRun.input().generation();
             var preview=preview(tenant,project,generation.admission().request());
-            if (!preview.eligible() || !preview.requestDigest().equals(row.requestDigest())
+            if (!generation.admission().resultId().equals(row.resultId())
+                    || !generation.admission().request().modality().name().equals(row.modality())
+                    || !preview.effective().equals(generation.effective())
+                    || !preview.eligible() || !preview.capabilityVersion().equals(generation.capabilityVersion())
+                    || !preview.requestDigest().equals(generation.requestDigest())
+                    || !preview.profileDigest().equals(generation.profileDigest())
+                    || !preview.requestDigest().equals(row.requestDigest())
                     || !preview.profileDigest().equals(row.profileDigest())
-                    || !generation.dispatchDomainDigest().equals(row.dispatchDomainDigest()))
+                    || !shotRun.dispatchDomainDigest().equals(row.dispatchDomainDigest()))
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Reviewed generation inputs, profile or grant changed");
-            return generation;
         } catch (ResponseStatusException denied) {
             throw denied;
         } catch (RuntimeException invalid) {

@@ -1,5 +1,7 @@
 package com.example.platform.web.render;
 
+import com.example.platform.security.TimelineProjectAuthorizationService;
+
 import com.example.platform.operation.application.TimelineOperationWireContract;
 import com.example.platform.operation.operation.OperationDefinition;
 import com.example.platform.timeline.canonicalmodel.CanonicalTransition;

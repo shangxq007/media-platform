@@ -18,7 +18,7 @@ public class ShotGenerationExecutionRegistry {
     public record Admission(String tenant, String project, UUID resultId, String runId,
                             String requestDigest, String profileDigest, String dispatchDomainDigest,
                             String budgetDigest, int maximumAttempts, long maxOutputBytes,
-                            ShotGeneration.Modality modality) {
+                            com.example.platform.workflow.Generation.Modality modality) {
         public Admission {
             requireDigest(requestDigest, "request");
             requireDigest(profileDigest, "profile");

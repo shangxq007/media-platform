@@ -27,7 +27,7 @@ class WorkerRegistrationConfigurationTest {
             .withBean(com.example.platform.runtime.nodes.WorkerNodeStore.class, () -> {
                 var store=mock(com.example.platform.runtime.nodes.WorkerNodeStore.class);
                 org.mockito.Mockito.when(store.ownEnrollment()).thenReturn(java.util.Optional.of(
-                        new com.example.platform.runtime.nodes.WorkerNodePolicy.Enrollment("native-a","studio","tenant","workspace","Worker A",null)));
+                        new com.example.platform.runtime.admin.WorkerNodePolicy.Enrollment("native-a","studio","tenant","workspace","Worker A",null)));
                 return store;
             })
             .withBean(com.example.platform.providerplugin.ProviderPluginCatalog.class, () -> mock(com.example.platform.providerplugin.ProviderPluginCatalog.class))

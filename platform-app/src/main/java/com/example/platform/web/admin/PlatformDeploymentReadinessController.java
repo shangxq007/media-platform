@@ -3,12 +3,11 @@ package com.example.platform.web.admin;
 import com.example.platform.app.ai.TenantLitellmKeyService;
 import com.example.platform.app.ai.TenantLitellmKeyVaultMigrationService;
 import com.example.platform.storage.infrastructure.StorageS3Properties;
-import com.example.platform.workflow.temporal.AppTemporalProperties;
+import com.example.platform.workflow.WorkflowReadiness;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,10 +24,9 @@ import org.springframework.web.bind.annotation.RestController;
 public class PlatformDeploymentReadinessController {
 
     private final StorageS3Properties storageS3Properties;
-    private final AppTemporalProperties temporalProperties;
+    private final WorkflowReadiness readiness;
     private final TenantLitellmKeyService litellmKeyService;
     private final TenantLitellmKeyVaultMigrationService litellmKeyVaultMigrationService;
-    private final java.util.Optional<io.temporal.worker.WorkerFactory> workerFactory;
 
     @Value("${platform.environment:dev}")
     private String platformEnvironment;
@@ -40,13 +38,11 @@ public class PlatformDeploymentReadinessController {
             StorageS3Properties storageS3Properties,
             TenantLitellmKeyService litellmKeyService,
             TenantLitellmKeyVaultMigrationService litellmKeyVaultMigrationService,
-            @Autowired(required = false) AppTemporalProperties temporalProperties,
-            @Autowired(required = false) io.temporal.worker.WorkerFactory workerFactory) {
+            WorkflowReadiness readiness) {
         this.storageS3Properties = storageS3Properties;
         this.litellmKeyService = litellmKeyService;
         this.litellmKeyVaultMigrationService = litellmKeyVaultMigrationService;
-        this.temporalProperties = temporalProperties != null ? temporalProperties : new AppTemporalProperties();
-        this.workerFactory = java.util.Optional.ofNullable(workerFactory);
+        this.readiness = readiness;
     }
 
     @PostMapping("/migrate/litellm-keys-to-vault")
@@ -59,29 +55,12 @@ public class PlatformDeploymentReadinessController {
     @GetMapping("/readiness")
     @Operation(summary = "部署就绪检查", description = "返回 Temporal / S3 R2 / 段缓存配置快照，供发布前清单勾选")
     public ReadinessReport readiness() {
-        Map<String, Object> temporal = new LinkedHashMap<>();
-        temporal.put("enabled", temporalProperties.isEnabled());
-        temporal.put("namespace", temporalProperties.resolveNamespace());
-        temporal.put("taskQueue", temporalProperties.getTaskQueue());
-        temporal.put("workerRequired", temporalProperties.isWorkerRequired());
-        temporal.put("failOnMissingWorker", temporalProperties.isFailOnMissingWorker());
-        temporal.put("executionModeHint", temporalProperties.isEnabled() ? "temporal" : "local");
-        // W1-GAP-002 (frozen contract TEPHV1 CONTRACT_V1): when Temporal is
-        // enabled, readiness reflects actual worker health (WorkerFactory
-        // present, started and not shutdown) instead of reporting ready
-        // unconditionally.
-        boolean temporalEnabled = temporalProperties.isEnabled();
-        boolean workerHealthy = workerFactory
-                .map(f -> f.isStarted() && !f.isShutdown())
-                .orElse(false);
-        temporal.put("workerHealthy", workerHealthy);
-        temporal.put("workerFactoryPresent", workerFactory.isPresent());
+        var temporal = readiness.current();
 
         Map<String, Object> storage = new LinkedHashMap<>();
         storage.put("s3Enabled", storageS3Properties.isEnabled());
         storage.put("compatibility", storageS3Properties.getCompatibility().name());
         storage.put("defaultBucket", storageS3Properties.getDefaultBucket());
-
 
         Map<String, Object> ai = new LinkedHashMap<>();
         ai.put("openaiProviderEnabled", openAiProviderEnabled);
@@ -92,12 +71,15 @@ public class PlatformDeploymentReadinessController {
         boolean storageReady = storageS3Properties.isEnabled();
         // W1-GAP-002: when Temporal is enabled, temporalConfigured requires a
         // healthy started worker; when disabled, it is trivially satisfied.
-        boolean temporalReady = !temporalEnabled || workerHealthy;
+        boolean temporalReady = !temporal.enabled() || temporal.workerHealthy();
         boolean aiReady = !openAiProviderEnabled || litellmKeyService.isTenantVirtualKeysEnabled();
 
         return new ReadinessReport(
                 platformEnvironment,
-                temporal,
+                Map.of("enabled", temporal.enabled(), "namespace", temporal.namespace(), "taskQueue", temporal.taskQueue(),
+                        "workerRequired", temporal.workerRequired(), "failOnMissingWorker", temporal.failOnMissingWorker(),
+                        "executionModeHint", temporal.executionModeHint(), "workerHealthy", temporal.workerHealthy(),
+                        "workerFactoryPresent", temporal.workerFactoryPresent()),
                 storage,
                 ai,
                 new Checks(storageReady, temporalReady, aiReady));

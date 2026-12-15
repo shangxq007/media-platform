@@ -1,5 +1,6 @@
 package com.example.platform.web.render;
 
+import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.shared.web.TenantContext;
 import com.example.platform.timeline.api.shotlabels.TimelineShotLabels;
 import io.swagger.v3.oas.annotations.tags.Tag;

@@ -1,5 +1,6 @@
 package com.example.platform.web.render;
 
+import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.timeline.api.revision.TimelineRevisionDiff;
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries;
 import com.example.platform.timeline.app.TimelinePatchOpsJson;
@@ -183,9 +184,6 @@ public class TimelineRevisionController {
                 "Direct revision merge retired; use a versioned Timeline Operation");
     }
 
-
-
-
     static RevisionListItem toListItem(RevisionInfo r) {
         ChangeSummaryDto summary = parseChangeSummary(r.changeSummaryJson());
         return new RevisionListItem(
@@ -232,8 +230,6 @@ public class TimelineRevisionController {
                 paths,
                 paths.size());
     }
-
-
 
     private static ChangeSummaryDto parseChangeSummary(String json) {
         if (json == null || json.isBlank()) {

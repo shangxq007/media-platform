@@ -1,5 +1,6 @@
 package com.example.platform.workflow.definition.api;
 
+import com.example.platform.workflow.definition.api.dto.DefinitionMapping;
 import com.example.platform.workflow.authorization.AuthorizationActions;
 import com.example.platform.shared.authorization.AuthorizationContext;
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
@@ -12,7 +13,7 @@ import com.example.platform.shared.authorization.AuthorizableResourceRef;
 import com.example.platform.workflow.definition.api.dto.UserWorkflowDefinitionArchiveRequest;
 import com.example.platform.workflow.definition.api.dto.UserWorkflowDefinitionCreateRequest;
 import com.example.platform.workflow.definition.api.dto.UserWorkflowDefinitionCreateVersionRequest;
-import com.example.platform.workflow.definition.api.dto.UserWorkflowDefinitionDto;
+import com.example.platform.workflow.UserWorkflowDefinitionDto;
 import com.example.platform.workflow.definition.api.dto.UserWorkflowDefinitionPublishRequest;
 import com.example.platform.workflow.definition.api.dto.UserWorkflowDefinitionUpdateRequest;
 import com.example.platform.workflow.definition.api.dto.UserWorkflowDefinitionValidateRequest;
@@ -147,7 +148,7 @@ public class UserWorkflowDefinitionController {
                 toNodes(request), toEdges(request.edges()),
                 toParameters(request.parameters()), toTrigger(request.trigger()),
                 request.schemaVersion(), principalId());
-        return ResponseEntity.status(HttpStatus.CREATED).body(UserWorkflowDefinitionDto.from(created));
+        return ResponseEntity.status(HttpStatus.CREATED).body(DefinitionMapping.from(created));
     }
 
     // ── LIST ───────────────────────────────────────────────────────────────
@@ -158,7 +159,7 @@ public class UserWorkflowDefinitionController {
             @RequestParam(required = false) String projectId) {
         authorize(tenantId, AuthorizationActions.WORKFLOW_DEFINITION_READ,null,projectId);
         return service.list(tenantId, projectId).stream()
-                .map(UserWorkflowDefinitionDto::from)
+                .map(DefinitionMapping::from)
                 .toList();
     }
 
@@ -169,7 +170,7 @@ public class UserWorkflowDefinitionController {
             @PathVariable String tenantId,
             @PathVariable String definitionId) {
         authorize(tenantId, AuthorizationActions.WORKFLOW_DEFINITION_READ, definitionId);
-        return UserWorkflowDefinitionDto.from(
+        return DefinitionMapping.from(
                 service.get(tenantId, UserWorkflowDefinitionId.of(definitionId)));
     }
 
@@ -181,7 +182,7 @@ public class UserWorkflowDefinitionController {
             @PathVariable String definitionId,
             @PathVariable int versionNumber) {
         authorize(tenantId, AuthorizationActions.WORKFLOW_DEFINITION_READ, definitionId);
-        return UserWorkflowDefinitionDto.from(
+        return DefinitionMapping.from(
                 service.getVersion(tenantId, UserWorkflowDefinitionId.of(definitionId),
                         UserWorkflowDefinitionVersion.of(versionNumber)));
     }
@@ -202,7 +203,7 @@ public class UserWorkflowDefinitionController {
                 toNodes(request,service.getVersion(tenantId,UserWorkflowDefinitionId.of(definitionId),UserWorkflowDefinitionVersion.of(versionNumber)).schemaVersion()), toEdges(request.edges()),
                 toParameters(request.parameters()), toTrigger(request.trigger()),
                 principalId());
-        return UserWorkflowDefinitionDto.from(updated);
+        return DefinitionMapping.from(updated);
     }
 
     // ── VALIDATE ───────────────────────────────────────────────────────────
@@ -228,7 +229,7 @@ public class UserWorkflowDefinitionController {
             @PathVariable int versionNumber,
             @RequestBody UserWorkflowDefinitionPublishRequest request) {
         authorize(tenantId, AuthorizationActions.WORKFLOW_DEFINITION_PUBLISH, definitionId);
-        return UserWorkflowDefinitionDto.from(service.publish(
+        return DefinitionMapping.from(service.publish(
                 tenantId, UserWorkflowDefinitionId.of(definitionId),
                 UserWorkflowDefinitionVersion.of(versionNumber),
                 request.optimisticVersion(), principalId()));
@@ -245,7 +246,7 @@ public class UserWorkflowDefinitionController {
         UserWorkflowDefinition next = service.createVersion(
                 tenantId, UserWorkflowDefinitionId.of(definitionId),
                 request == null ? null : request.sourceVersion(), principalId());
-        return ResponseEntity.status(HttpStatus.CREATED).body(UserWorkflowDefinitionDto.from(next));
+        return ResponseEntity.status(HttpStatus.CREATED).body(DefinitionMapping.from(next));
     }
 
     // ── ARCHIVE ────────────────────────────────────────────────────────────
@@ -257,7 +258,7 @@ public class UserWorkflowDefinitionController {
             @PathVariable int versionNumber,
             @RequestBody UserWorkflowDefinitionArchiveRequest request) {
         authorize(tenantId, AuthorizationActions.WORKFLOW_DEFINITION_ARCHIVE, definitionId);
-        return UserWorkflowDefinitionDto.from(service.archive(
+        return DefinitionMapping.from(service.archive(
                 tenantId, UserWorkflowDefinitionId.of(definitionId),
                 UserWorkflowDefinitionVersion.of(versionNumber),
                 request.optimisticVersion(), principalId()));
@@ -316,7 +317,7 @@ public class UserWorkflowDefinitionController {
         return new UserWorkflowDefinitionNode(
                 n.nodeId(), type, n.name(), n.configSchemaRef(),
                 new UserWorkflowDefinitionNode.VersionedJsonDocument(
-                        schemaVersion, UserWorkflowDefinitionDto.canonicalConfig(n.configValues())),
+                        schemaVersion, DefinitionMapping.canonicalConfig(n.configValues())),
                 toParameters(n.inputDeclarations()), toParameters(n.outputDeclarations()), policy);
     }
 

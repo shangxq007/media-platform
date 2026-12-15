@@ -1,5 +1,6 @@
 package com.example.platform.web.render;
 
+import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries;
 import com.example.platform.timeline.app.TimelineRevisionDiffQuery;
 import com.example.platform.shared.web.TenantContext;

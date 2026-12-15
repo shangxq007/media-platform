@@ -1,5 +1,6 @@
 package com.example.platform.web.render;
 
+import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.fonttext.typography.SubtitleBlockLayout;
 import com.example.platform.fonttext.typography.SubtitleTextRange;
 import com.example.platform.operation.application.SubtitleFontPolicy;

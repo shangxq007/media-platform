@@ -1,5 +1,7 @@
 package com.example.platform.workflow.definition.api;
 
+import com.example.platform.workflow.definition.api.dto.DefinitionMapping;
+
 import com.example.platform.shared.authorization.ActorType;
 import com.example.platform.workflow.authorization.AuthorizationActions;
 import com.example.platform.shared.authorization.AuthorizationContext;
@@ -10,7 +12,7 @@ import com.example.platform.identity.api.authorization.AuthorizationDeniedExcept
 import com.example.platform.shared.authorization.CanonicalActor;
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.workflow.definition.api.dto.UserWorkflowDefinitionCreateRequest;
-import com.example.platform.workflow.definition.api.dto.UserWorkflowDefinitionDto;
+import com.example.platform.workflow.UserWorkflowDefinitionDto;
 import com.example.platform.workflow.definition.api.dto.UserWorkflowDefinitionPublishRequest;
 import com.example.platform.operation.operation.OperationDefinitionId;
 import com.example.platform.operation.operation.OperationDefinitionVersion;
@@ -165,7 +167,7 @@ class UserWorkflowDefinitionAuthorizationTest {
     private static UserWorkflowDefinitionCreateRequest createRequest(String name) {
         UserWorkflowDefinitionDto.NodeDto node = new UserWorkflowDefinitionDto.NodeDto(
                 "n0", "OPERATION_INVOCATION", "node-n0", "workflow.node.v2",
-                UserWorkflowDefinitionDto.parseConfig(executableNodeJson("n0")),
+                DefinitionMapping.parseConfig(executableNodeJson("n0")),
                 List.of(), List.of(), "RETRY");
         return new UserWorkflowDefinitionCreateRequest(
                 name, null, "project-a", 2, List.of(node), List.of(), List.of(),

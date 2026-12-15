@@ -2,6 +2,8 @@
 @org.springframework.modulith.ApplicationModule(
         displayName = "Bmf",
         allowedDependencies = {
+            // Lower the exact authored clip, playback direction and picture effects.
+            "timeline :: clip", "timeline :: temporal", "timeline :: effect",
             "render :: renderplan",
             "workerfabric :: providernative"
         ,

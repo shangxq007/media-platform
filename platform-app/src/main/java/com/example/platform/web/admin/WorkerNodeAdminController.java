@@ -2,8 +2,8 @@ package com.example.platform.web.admin;
 
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.identity.app.PermissionService;
-import com.example.platform.runtime.nodes.WorkerNodePolicy;
-import com.example.platform.runtime.nodes.WorkerNodeStore;
+import com.example.platform.runtime.admin.WorkerNodePolicy;
+import com.example.platform.runtime.admin.WorkerAdministration;
 import com.example.platform.shared.authorization.ActorType;
 import com.example.platform.shared.authorization.CanonicalActor;
 import com.example.platform.shared.web.TenantContext;
@@ -18,11 +18,11 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/v1/internal")
 public class WorkerNodeAdminController {
-    private final WorkerNodeStore store;
+    private final WorkerAdministration store;
     private final PermissionService permissions;
     private final CanonicalActorResolver actors;
     private final com.example.platform.identity.api.workspace.WorkspaceQueries workspaces;
-    public WorkerNodeAdminController(WorkerNodeStore store,PermissionService permissions,CanonicalActorResolver actors,
+    public WorkerNodeAdminController(WorkerAdministration store,PermissionService permissions,CanonicalActorResolver actors,
             com.example.platform.identity.api.workspace.WorkspaceQueries workspaces) {
         this.workspaces=workspaces;
         this.store=store;this.permissions=permissions;this.actors=actors;
@@ -58,17 +58,17 @@ public class WorkerNodeAdminController {
         return store.find(actor.tenantId(),workspace,id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
     @GetMapping("/workspaces/{workspace}/worker-nodes/{id}/active-work")
-    List<WorkerNodeStore.ActiveWork> activeWork(@PathVariable String workspace,@PathVariable String id) {
+    List<WorkerAdministration.ActiveWork> activeWork(@PathVariable String workspace,@PathVariable String id) {
         var actor=require(workspace,"worker.nodes.read");
         return store.activeWork(actor.tenantId(),workspace,id);
     }
     @PutMapping("/workspaces/{workspace}/worker-nodes/{id}/policy")
-    WorkerNodeStore.Write change(@PathVariable String workspace,@PathVariable String id,@RequestBody Change change) {
+    WorkerAdministration.Write change(@PathVariable String workspace,@PathVariable String id,@RequestBody Change change) {
         var actor=require(workspace,"worker.nodes.manage");
         if(change==null||change.policy()==null||change.requestId()==null||change.expectedVersion()==null||change.expectedVersion()<0)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Policy, version and request ID required");
         try{return store.change(actor.tenantId(),workspace,id,actor.actorId(),change.expectedVersion(),change.requestId(),change.policy());}
-        catch(WorkerNodeStore.Conflict conflict){throw new ResponseStatusException(HttpStatus.CONFLICT,conflict.getMessage());}
+        catch(WorkerAdministration.Conflict conflict){throw new ResponseStatusException(HttpStatus.CONFLICT,conflict.getMessage());}
         catch(java.util.NoSuchElementException missing){throw new ResponseStatusException(HttpStatus.NOT_FOUND);}
         catch(IllegalArgumentException invalid){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,invalid.getMessage());}
     }

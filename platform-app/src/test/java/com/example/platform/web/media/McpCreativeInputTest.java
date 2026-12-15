@@ -3,7 +3,7 @@ package com.example.platform.web.media;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
 
-import com.example.platform.web.render.SemanticSourceSearch;
+import com.example.platform.creative.SemanticSourceSearch;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 

@@ -24,18 +24,6 @@ public record CreativeInputs(String boundDigest, String payload) {
         return RunJson.inputs(RunJson.write(Map.of("intent",intent))).get("intent");
     }
 
-    public static JsonNode value(Object data) {
-        return RunJson.read(RunJson.write(data),JsonNode.class);
-    }
-
-    public static <T> T decode(JsonNode field, Class<T> type) {
-        return RunJson.read(field.toString(),type);
-    }
-
-    public static Map<String,Object> fields(JsonNode value) {
-        return RunJson.MAPPER.convertValue(value,new com.fasterxml.jackson.core.type.TypeReference<>() {});
-    }
-
     /** The title has its own input and may have an explicitly declared default. */
     public static ObjectNode proposalBody(Object proposal) {
         var body = (ObjectNode) RunJson.read(RunJson.write(proposal), JsonNode.class);

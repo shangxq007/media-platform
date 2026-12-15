@@ -1,6 +1,8 @@
 @org.springframework.modulith.ApplicationModule(
         displayName = "Config",
         allowedDependencies = {
+            // Authenticated source operations and exact clip windows for frame/receipt projections.
+            "security", "timeline :: clip", "timeline :: temporal", "artifact :: contract",
             "media :: probe",
             "media :: stream",
             "bmfprovider",

@@ -1,7 +1,9 @@
 package com.example.platform.web.render;
 
-import static com.example.platform.web.render.WorkflowPackages.*;
-import com.example.platform.workflow.run.RunJson;
+import com.example.platform.creative.WorkflowPackages;
+
+import static com.example.platform.creative.WorkflowPackages.*;
+import com.example.platform.creative.ReviewedContent;
 import io.swagger.v3.oas.annotations.media.*;
 import java.util.List;
 import org.springframework.web.bind.annotation.*;
@@ -44,7 +46,7 @@ public class WorkflowPackageController {
     static <T>T decode(String raw,Class<T> type){
         if(raw.length()>4100000)throw new IllegalArgumentException("Package too large");
         try {
-            return RunJson.MAPPER.readerFor(type)
+            return ReviewedContent.reader(type)
                     .with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
                     .without(com.fasterxml.jackson.databind.DeserializationFeature.ACCEPT_FLOAT_AS_INT).readValue(raw);

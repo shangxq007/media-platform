@@ -14,7 +14,7 @@ import com.example.platform.shared.authorization.CanonicalActor;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.shared.web.TenantContext;
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries;
-import com.example.platform.web.render.TimelineProjectAuthorizationService;
+import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.fasterxml.jackson.databind.*;
 import jakarta.validation.Valid;
 import jakarta.validation.Validator;

@@ -23,7 +23,13 @@ public class SpaFallbackController {
         return "forward:/index.html";
     }
 
-    @RequestMapping(value = {"/app/**", "/oauth/callback", "/w/**", "/admin/workers"})
+    /** Authentication completes in the SPA on this exact return path. */
+    @RequestMapping("/oauth/callback")
+    public String oauthCallback() {
+        return forwardToFrontend();
+    }
+
+    @RequestMapping(value = {"/app/**", "/w/**", "/admin/workers"})
     public String forwardToFrontend() {
         return "forward:/index.html";
     }

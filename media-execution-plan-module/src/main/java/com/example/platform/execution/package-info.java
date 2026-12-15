@@ -1,6 +1,8 @@
 @org.springframework.modulith.ApplicationModule(
         displayName = "Execution",
         allowedDependencies = {
+            // Encode exact clip ratios and playback direction.
+            "timeline :: clip", "timeline :: temporal",
             "audio :: mix"
         ,
             "artifact :: app",

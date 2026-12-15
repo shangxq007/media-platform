@@ -1,5 +1,10 @@
 package com.example.platform.web.render;
 
+import com.example.platform.creative.CreativeProposalDraft;
+import com.example.platform.creative.StoryboardUses;
+import com.example.platform.creative.StoryboardDraft;
+import com.example.platform.creative.StoryboardLibrary;
+
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.*;

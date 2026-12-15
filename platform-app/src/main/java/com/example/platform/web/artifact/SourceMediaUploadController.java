@@ -17,7 +17,7 @@ import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.timeline.canonical.CompositionAspectRatio;
 import com.example.platform.storage.api.*;
-import com.example.platform.web.render.TimelineProjectAuthorizationService;
+import com.example.platform.security.TimelineProjectAuthorizationService;
 import java.io.IOException;
 import java.time.Instant;
 import java.time.YearMonth;
@@ -47,14 +47,14 @@ public class SourceMediaUploadController {
     private final ArtifactSourceFactsQuery sourceFacts;
     private final ArtifactSourceCatalog sourceCatalog;
     private final TransactionTemplate transaction;
-    private final com.example.platform.web.render.CameraLibrary cameras;
+    private final com.example.platform.creative.CameraLibrary cameras;
 
     public SourceMediaUploadController(TimelineProjectAuthorizationService authorization,
             ProjectReadQuery projects, CanonicalActorResolver actors,
             CommercialAdmissionPort commercial, QuotaUsageAuthority quota,
             QuotaPolicyService quotaPolicies, StorageSourceUploadPort storage,
             ArtifactUploadAdmissionPort artifacts, ArtifactSourceFactsQuery sourceFacts,
-            ArtifactSourceCatalog sourceCatalog, PlatformTransactionManager transactionManager, com.example.platform.web.render.CameraLibrary cameras) {
+            ArtifactSourceCatalog sourceCatalog, PlatformTransactionManager transactionManager, com.example.platform.creative.CameraLibrary cameras) {
         this.cameras=cameras;
         this.authorization = authorization;
         this.projects = projects;

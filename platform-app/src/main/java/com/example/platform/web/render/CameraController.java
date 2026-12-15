@@ -1,5 +1,8 @@
 package com.example.platform.web.render;
 
+import com.example.platform.creative.CreativeProposalDraft;
+import com.example.platform.creative.StoryboardLibrary;
+import com.example.platform.creative.CameraLibrary;
 import com.example.platform.artifact.contract.CameraMotion.CameraPin;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;

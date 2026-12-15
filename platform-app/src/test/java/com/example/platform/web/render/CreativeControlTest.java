@@ -9,7 +9,7 @@ class CreativeControlTest {
         String wire = """
                 {"action":"APPROVE","planDigest":"plan","stepId":"step","releaseId":"release"}
                 """;
-        assertEquals(CreativeProcessController.Action.APPROVE,
+        assertEquals(com.example.platform.creative.CreativeProcess.Action.APPROVE,
                 CreativeProcessController.decodeControl(wire).action());
         for (String invalid : java.util.List.of("null", "3", "\"3\"", "true", "\" APPROVE \"")) {
             assertThrows(IllegalArgumentException.class, () ->

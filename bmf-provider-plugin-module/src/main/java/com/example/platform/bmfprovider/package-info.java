@@ -8,6 +8,8 @@
 @org.springframework.modulith.ApplicationModule(
         displayName = "BMF Provider Bridge",
         allowedDependencies = {
+            // Consume the bound physical unit in the plugin bridge.
+            "execution :: planning",
             "bmf",
             "execution",
             "execution :: compatibility",

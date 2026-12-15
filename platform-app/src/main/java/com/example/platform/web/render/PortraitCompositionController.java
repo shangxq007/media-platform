@@ -1,5 +1,6 @@
 package com.example.platform.web.render;
 
+import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.operation.application.PortraitCompositionRecipe;
 import com.example.platform.operation.batch.BatchException;
 import com.example.platform.operation.application.TimelineBatchCommand;

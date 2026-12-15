@@ -20,7 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
  * Composition-root implementation of the owner-published
  * {@link ArtifactProjectAuthorizationPort}.
  *
- * <p>Mirrors {@link com.example.platform.web.render.TimelineProjectAuthorizationService}:
+ * <p>Mirrors {@link com.example.platform.security.TimelineProjectAuthorizationService}:
  * the canonical Identity {@link AuthorizationDecisionPort} is the single decision
  * path (ARTIFACT_AUTHORITY_CONTRACT_V1; no second RBAC authority). Fail-closed order:
  * explicit tenant required, explicit == ambient tenant, an authenticated actor is

@@ -1,6 +1,13 @@
 package com.example.platform.web.render;
 
-import com.example.platform.web.artifact.ShotDeliveries;
+import com.example.platform.security.TimelineProjectAuthorizationService;
+import com.example.platform.creative.StoryboardUses;
+import com.example.platform.creative.StoryboardDraft;
+import com.example.platform.creative.StoryboardLibrary;
+import com.example.platform.creative.ProjectCreativeVersions;
+import com.example.platform.artifact.contract.SurfaceScene;
+import com.example.platform.artifact.contract.CreativeAsset;
+import com.example.platform.creative.ShotDeliveries;
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -16,17 +23,17 @@ public class SurfaceAssetImpactService {
     private static final int HISTORY_LIMIT = 200;
     private static final Pattern PROPOSAL_BATCH = Pattern.compile("p-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-[1-9][0-9]{0,8}");
 
-    public record SceneUse(ProjectCreativeVersions.Pin scene, String sceneTitle,
-                           ProjectCreativeVersions.Pin referencedAsset, String versionRelation,
+    public record SceneUse(CreativeAsset.Pin scene, String sceneTitle,
+                           CreativeAsset.Pin referencedAsset, String versionRelation,
                            int instanceCount) {}
     public record CandidateLink(UUID boardId, int boardVersion, UUID candidateId, String candidateVersion,
                                 String shotId, UUID occurrenceId, String relation, String deliveryRunId) {}
     public record BoardUse(UUID boardId, int boardVersion, String boardDigest, boolean currentVersion,
-                           UUID environmentId, String environmentName, ProjectCreativeVersions.Pin scene,
+                           UUID environmentId, String environmentName, CreativeAsset.Pin scene,
                            List<SceneUse> affectedDependencies, List<UUID> occurrenceIds,
                            List<String> shotIds, List<CandidateLink> candidates) {}
-    public record CapturedPin(ProjectCreativeVersions.Pin pin, String versionRelation) {}
-    public record ProductionUse(String runId, String status, ProjectCreativeVersions.Pin scene,
+    public record CapturedPin(CreativeAsset.Pin pin, String versionRelation) {}
+    public record ProductionUse(String runId, String status, CreativeAsset.Pin scene,
                                 com.example.platform.artifact.contract.CameraMotion.CameraPin motion,
                                 List<SceneUse> plannedSceneDependencies, List<CapturedPin> capturedAssetPins,
                                 String dependencyReceiptStatus,
@@ -34,14 +41,14 @@ public class SurfaceAssetImpactService {
     public record TimelineUse(String revisionId, String revisionDigest, String adoptionStatus,
                               UUID proposalId, int proposalVersion, UUID boardId, int boardVersion,
                               String boardDigest, UUID environmentId, String environmentName,
-                              ProjectCreativeVersions.Pin scene, UUID occurrenceId, String shotId,
+                              CreativeAsset.Pin scene, UUID occurrenceId, String shotId,
                               UUID candidateId, String candidateVersion) {}
     public record Coverage(int sceneVersionsScanned, int boardVersionsScanned, int deliveriesScanned,
                            int timelineRevisionsScanned, int timelineProposalRevisionsInspected,
                            int timelineHistoryLimit, boolean timelineHistoryMayBeTruncated,
                            String consistency) {}
     @io.swagger.v3.oas.annotations.media.Schema(name = "SurfaceAssetImpactReport")
-    public record Report(ProjectCreativeVersions.Kind kind, ProjectCreativeVersions.Pin inspected,
+    public record Report(ProjectCreativeVersions.Kind kind, CreativeAsset.Pin inspected,
                          List<SceneUse> sceneVersions, List<BoardUse> storyboardVersions,
                          List<ProductionUse> productionRuns, List<TimelineUse> timelineAdoptions,
                          Coverage coverage, String updateGuidance) {}
@@ -71,7 +78,7 @@ public class SurfaceAssetImpactService {
     }
 
     public Report inspect(String tenant, String project, ProjectCreativeVersions.Kind kind,
-                          ProjectCreativeVersions.Pin pin) {
+                          CreativeAsset.Pin pin) {
         if (kind != ProjectCreativeVersions.Kind.SURFACE_MESH && kind != ProjectCreativeVersions.Kind.SURFACE_MATERIAL)
             throw new IllegalArgumentException("Impact is available for a reusable mesh or material");
         access.requireRead(tenant, project);
@@ -91,7 +98,7 @@ public class SurfaceAssetImpactService {
             }
         }
 
-        var sceneByPin = new HashMap<ProjectCreativeVersions.Pin, SceneEntry>();
+        var sceneByPin = new HashMap<CreativeAsset.Pin, SceneEntry>();
         sceneEntries.forEach(entry -> sceneByPin.put(entry.entry().pin(), entry));
         var heads = new HashMap<UUID, Integer>();
         boards.list(tenant, project).forEach(summary -> heads.put(summary.boardId(), summary.currentVersion()));
@@ -180,8 +187,8 @@ public class SurfaceAssetImpactService {
     }
 
     private static List<SceneUse> uses(SurfaceScene scene, ProjectCreativeVersions.Entry sceneEntry,
-                                       ProjectCreativeVersions.Kind kind, ProjectCreativeVersions.Pin inspected) {
-        var counts = new LinkedHashMap<ProjectCreativeVersions.Pin, Integer>();
+                                       ProjectCreativeVersions.Kind kind, CreativeAsset.Pin inspected) {
+        var counts = new LinkedHashMap<CreativeAsset.Pin, Integer>();
         for (var instance : scene.reusableInstances()) {
             var pin = kind == ProjectCreativeVersions.Kind.SURFACE_MESH ? instance.mesh() : instance.material();
             if (pin.assetId().equals(inspected.assetId())) counts.merge(pin, 1, Integer::sum);
@@ -190,7 +197,7 @@ public class SurfaceAssetImpactService {
                 relation(entry.getKey(), inspected), entry.getValue())).toList();
     }
 
-    private static String relation(ProjectCreativeVersions.Pin reference, ProjectCreativeVersions.Pin inspected) {
+    private static String relation(CreativeAsset.Pin reference, CreativeAsset.Pin inspected) {
         if (reference.equals(inspected)) return "EXACT_PIN";
         return reference.version() < inspected.version() ? "OLDER_PIN" : "NEWER_PIN";
     }

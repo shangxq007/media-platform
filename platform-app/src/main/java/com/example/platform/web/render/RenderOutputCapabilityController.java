@@ -1,5 +1,6 @@
 package com.example.platform.web.render;
 
+import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.config.render.RevisionRenderPlanningAndBindingService;
 import com.example.platform.config.render.RevisionRenderPlanningAndBindingService.RasterLimits;
 import com.example.platform.shared.web.TenantContext;

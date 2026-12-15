@@ -44,6 +44,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-jooq")
 
     // JSON for canonical serialization helpers
+    compileOnly("io.swagger.core.v3:swagger-annotations:3.0.0")
     implementation("com.fasterxml.jackson.core:jackson-databind")
     implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
 

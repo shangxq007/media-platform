@@ -1,5 +1,7 @@
 package com.example.platform.web.render;
 
+import com.example.platform.artifact.contract.SurfaceScene;
+
 /** Versioned, renderer-neutral colour/finish and the fixed lighting profile applied by this CPU adapter. */
 public record SurfaceMaterialAsset(String title,String baseColor,SurfaceScene.Finish finish,String lightingProfile) {
     public static final String SUPPORTED_LIGHTING="lambert-ambient-0.34-diffuse-0.66-key(-0.4,0.8,0.7).v1";

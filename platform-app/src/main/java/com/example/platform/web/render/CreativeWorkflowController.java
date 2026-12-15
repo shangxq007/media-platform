@@ -1,7 +1,9 @@
 package com.example.platform.web.render;
 
-import static com.example.platform.web.render.ProjectCreativeVersions.Kind.WORKFLOW_LAYOUT;
-import com.example.platform.workflow.authorization.AuthorizationActions;
+import com.example.platform.creative.CreativeWorkflowCatalog;
+import com.example.platform.creative.ProjectCreativeVersions;
+
+import static com.example.platform.creative.ProjectCreativeVersions.Kind.WORKFLOW_LAYOUT;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
@@ -51,7 +53,7 @@ public class CreativeWorkflowController {
     public Canvas move(@PathVariable String tenant, @PathVariable String project,
             @PathVariable String id, @PathVariable int version, @RequestBody Canvas canvas) {
         var d = catalog.definition(tenant, project, id, version);
-        catalog.authorize(tenant, project, id, AuthorizationActions.WORKFLOW_DEFINITION_EDIT);
+        catalog.requireLayoutEdit(tenant, project, id);
         var ids = d.nodes().stream().map(n -> n.nodeId()).collect(Collectors.toSet());
         if (!ids.containsAll(canvas.positions().keySet())) throw new IllegalArgumentException("Unknown node");
         var next = new Canvas(canvas.revision() + 1, Map.copyOf(canvas.positions()));

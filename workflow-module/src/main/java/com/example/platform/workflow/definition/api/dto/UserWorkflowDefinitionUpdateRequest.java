@@ -1,5 +1,7 @@
 package com.example.platform.workflow.definition.api.dto;
 
+import com.example.platform.workflow.UserWorkflowDefinitionDto;
+
 import java.util.List;
 
 /**

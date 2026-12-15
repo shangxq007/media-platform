@@ -1,6 +1,8 @@
 package com.example.platform.runtime.nodes;
 
-import com.example.platform.runtime.nodes.WorkerNodePolicy.*;
+import com.example.platform.runtime.admin.WorkerAdministration;
+import com.example.platform.runtime.admin.WorkerNodePolicy;
+import com.example.platform.runtime.admin.WorkerNodePolicy.*;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
@@ -16,7 +18,7 @@ import org.springframework.stereotype.Component;
 
 /** Internal, workspace-scoped native enrollment. No externally supplied login or host decides trust. */
 @Component
-public class WorkerNodeStore {
+public class WorkerNodeStore implements WorkerAdministration {
     private final DSLContext db;
     private final ObjectMapper json = new ObjectMapper();
     public WorkerNodeStore(DSLContext db) { this.db=db; }
@@ -83,7 +85,6 @@ public class WorkerNodeStore {
     Optional<Node> find(DSLContext tx,String tenant,String workspace,String id) {
         return tx.fetchOptional(SELECT+" where n.tenant_id=? and n.workspace_id=? and n.node_id=?",tenant,workspace,id).map(this::node);
     }
-    public record ActiveWork(String workId,long policyVersion,String admittedAt,boolean currentProcess) {}
 
     public List<ActiveWork> activeWork(String tenant,String workspace,String id) {
         return db.fetch("""
@@ -129,8 +130,6 @@ public class WorkerNodeStore {
             return version;
         });
     }
-    public record Write(long version,boolean replayed) {}
-    public static class Conflict extends RuntimeException { public Conflict(String message) { super(message); } }
     public Write change(String tenant,String workspace,String id,String actor,long expected,UUID request,WorkerNodePolicy desired) {
         return db.transactionResult(conf -> {
             DSLContext tx=DSL.using(conf);

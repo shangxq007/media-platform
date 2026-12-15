@@ -1,11 +1,11 @@
 package com.example.platform.web.media;
 
 import com.example.platform.artifact.contract.CameraMotion;
-import com.example.platform.web.render.CameraLibrary;
-import com.example.platform.web.render.CreativeProposalDraft;
-import com.example.platform.web.render.CreativeProposalService;
-import com.example.platform.web.render.StoryboardDraft;
-import com.example.platform.web.render.StoryboardLibrary;
+import com.example.platform.creative.CameraLibrary;
+import com.example.platform.creative.CreativeProposalDraft;
+import com.example.platform.creative.CreativeProposalService;
+import com.example.platform.creative.StoryboardDraft;
+import com.example.platform.creative.StoryboardLibrary;
 import com.fasterxml.jackson.databind.*;
 import java.util.*;
 import org.springframework.stereotype.Component;
@@ -15,18 +15,18 @@ import org.springframework.stereotype.Component;
 public class McpCreativeProposals {
     private final CreativeProposalService proposals;
     private final StoryboardLibrary boards;
-    private final com.example.platform.web.render.StoryboardUses uses;
+    private final com.example.platform.creative.StoryboardUses uses;
     private final CameraLibrary cameras;
-    private final com.example.platform.web.render.SourceInterest interest;
-    private final com.example.platform.web.render.SemanticSourceSearch semantic;
-    private final com.example.platform.web.render.CreativeWorkflowCatalog workflows;
-    private final com.example.platform.web.render.CreativeProcess process;
+    private final com.example.platform.creative.SourceInterest interest;
+    private final com.example.platform.creative.SemanticSourceSearch semantic;
+    private final com.example.platform.creative.CreativeWorkflowCatalog workflows;
+    private final com.example.platform.creative.CreativeProcess process;
 
     public McpCreativeProposals(CreativeProposalService proposals, StoryboardLibrary boards,
-            com.example.platform.web.render.StoryboardUses uses, CameraLibrary cameras,
-            com.example.platform.web.render.SourceInterest interest, com.example.platform.web.render.SemanticSourceSearch semantic,
-            com.example.platform.web.render.CreativeWorkflowCatalog workflows,
-            com.example.platform.web.render.CreativeProcess process) {
+            com.example.platform.creative.StoryboardUses uses, CameraLibrary cameras,
+            com.example.platform.creative.SourceInterest interest, com.example.platform.creative.SemanticSourceSearch semantic,
+            com.example.platform.creative.CreativeWorkflowCatalog workflows,
+            com.example.platform.creative.CreativeProcess process) {
         this.semantic = semantic;
         this.interest = interest;
         this.cameras = cameras;
@@ -178,7 +178,7 @@ public class McpCreativeProposals {
             case "source.semanticSearch" -> semantic.search(tenant,project,args.required("query").textValue());
             case "source.searchMarks" -> Map.of("items",interest.search(tenant,project,args.required("query").textValue()));
             case "source.saveMark" -> interest.save(tenant,project,UUID.fromString(args.required("markId").textValue()),null,
-                    CreativeProposalDraft.decode(args.required("mark").toString(),com.example.platform.web.render.SourceInterest.Mark.class));
+                    CreativeProposalDraft.decode(args.required("mark").toString(),com.example.platform.creative.SourceInterest.Mark.class));
             case "camera.list" -> Map.of("items",cameras.list(tenant,project));
             case "camera.read" -> cameras.read(tenant,project,cameraId,version.intValue());
             case "camera.create","camera.revise" -> cameras.save(tenant,project,cameraId,version.asInt(),CreativeProposalDraft.decodeCamera(args.required("definition").toString()));

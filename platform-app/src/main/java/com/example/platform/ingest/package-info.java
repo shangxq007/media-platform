@@ -1,6 +1,8 @@
 @org.springframework.modulith.ApplicationModule(
         displayName = "Ingest",
         allowedDependencies = {
+            // Translate scope denial without provider detail.
+            "identity :: authorization", "shared :: web",
             "typedschema :: records"
         ,
             "media :: assets",

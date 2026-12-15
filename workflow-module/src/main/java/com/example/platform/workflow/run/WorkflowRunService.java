@@ -8,6 +8,7 @@ import com.example.platform.workflow.authorization.AuthorizationActions;
 import com.example.platform.workflow.plan.WorkflowPlanCodec;
 import com.example.platform.workflow.CreativeRuns;
 import com.example.platform.workflow.ShotProduction;
+import com.example.platform.workflow.Generation;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,7 +52,24 @@ public class WorkflowRunService implements CreativeRuns, ShotProduction {
     }
 
     @Transactional
-    public String startShotProduction(String tenant, String project, String key, String pinnedInputs) {
+    public String startShotProduction(String tenant, String project, String key, Input input) {
+        if (input.generation() != null) throw new IllegalArgumentException("Use generation admission");
+        return admitShot(tenant, project, key, RunJson.write(Map.of("shot", input)));
+    }
+
+    @Transactional
+    public String startGeneration(String tenant, String project, Generation.Production production) {
+        var admission = production.admission();
+        var effective = production.effective();
+        if (!project.equals(effective.project()) || !Objects.equals(admission.request().seed(), admission.seed()))
+            throw new IllegalArgumentException("Generation scope or seed mismatch");
+        var shot = new StoredShot(null, null, null, effective.cameraManifestDigest(), null, null,
+                "GENERATED_" + admission.request().modality(), null, null, production);
+        return admitShot(tenant, project, "generation-" + admission.resultId(),
+                RunJson.write(Map.of("shot", shot, "localGeneration", true)));
+    }
+
+    private String admitShot(String tenant, String project, String key, String pinnedInputs) {
         return admit(tenant, new Start(com.example.platform.workflow.plan.ShotProductionPlan.DEFINITION,
                 1, project, key, pinnedInputs), true, false).id();
     }
@@ -167,9 +185,36 @@ public class WorkflowRunService implements CreativeRuns, ShotProduction {
     public List<ShotDelivery> shotDeliveries(String tenant, String project, String runId) {
         authorize(actor(tenant), tenant, project, runId, AuthorizationActions.WORKFLOW_EXECUTION_READ);
         return store.shotRuns(tenant, project, runId).stream()
-                .map(row -> new ShotDelivery(row.id(), row.status(),
-                        RunJson.read(row.input(), com.fasterxml.jackson.databind.JsonNode.class).required("shot").textValue(),
-                        row.output())).toList();
+                .map(row -> delivery(project, row)).toList();
+    }
+
+    // V1 preserves explicit nulls for generation and omits absent optional fields for other shots.
+    private record StoredShot(String baseRevisionId, String baseContentHash, String placementId, String shotVersion,
+            Pin previous, com.example.platform.artifact.contract.ShotRendition.Intent intent, String pass,
+            SourceInterval enhancement, CameraPreview cameraPreview, Generation.Production generation) {}
+
+    static ShotDelivery delivery(String project, WorkflowRunStore.ShotRun row) {
+        var envelope = RunJson.read(row.input(), com.fasterxml.jackson.databind.JsonNode.class);
+        var shot = RunJson.read(envelope.required("shot").textValue(), StoredShot.class);
+        if (shot == null) throw new IllegalArgumentException("Missing pinned shot");
+        var production = shot.generation();
+        if (shot.shotVersion() == null || shot.pass() == null
+                || (production == null && envelope.has("localGeneration")) ||
+                (production != null && (!project.equals(production.effective().project())
+                    || !shot.shotVersion().equals(production.effective().cameraManifestDigest())
+                    || !shot.pass().equals("GENERATED_" + production.admission().request().modality())
+                    || !Objects.equals(production.admission().request().seed(), production.admission().seed())
+                    || !"true".equals(envelope.path("localGeneration").textValue()))))
+            throw new IllegalArgumentException("Invalid pinned shot");
+        var input = new Input(shot.baseRevisionId(), shot.baseContentHash(), shot.placementId(),
+                shot.shotVersion(), shot.previous(), shot.intent(), shot.pass(), shot.enhancement(),
+                shot.cameraPreview(), production == null ? null : Generation.PublicProduction.from(production));
+        var output = "SUCCEEDED".equals(row.status()) && row.output() != null
+                ? RunJson.read(row.output(), Pin.class) : null;
+        if ("SUCCEEDED".equals(row.status()) && output == null)
+            throw new IllegalArgumentException("Missing completed picture");
+        return new ShotDelivery(row.id(), row.status(), input, output,
+                production == null ? null : production.dispatchDomainDigest());
     }
 
     public View get(String tenant, String id) {

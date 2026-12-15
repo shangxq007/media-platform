@@ -1,5 +1,6 @@
 package com.example.platform.web.render;
 
+import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.config.render.ShotRepresentativeFrames;
 import com.example.platform.config.render.ShotLabelModelTrial;
 import java.util.UUID;

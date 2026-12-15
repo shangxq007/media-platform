@@ -449,7 +449,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
                             """,id.toString(),tenant,project,id.toString(),digest,digest);
                     registry.admit(new com.example.platform.web.artifact.ShotGenerationExecutionRegistry.Admission(
                             tenant,project,id,id.toString(),digest,profile,domain,"d".repeat(64),5,256,
-                            com.example.platform.web.artifact.ShotGeneration.Modality.IMAGE),"fixture/v1");
+                            com.example.platform.workflow.Generation.Modality.IMAGE),"fixture/v1");
                     registry.reserveDispatch(tenant,project,id,digest,profile,domain);
                 }
                 String proof = "1".repeat(64);
@@ -511,7 +511,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
                         """,separate.toString(),tenant,project,separate.toString(),digest,digest);
                 registry.admit(new com.example.platform.web.artifact.ShotGenerationExecutionRegistry.Admission(
                         tenant,project,separate,separate.toString(),digest,profile,separateDomain,budget,1,128,
-                        com.example.platform.web.artifact.ShotGeneration.Modality.IMAGE),"fixture/v1");
+                        com.example.platform.workflow.Generation.Modality.IMAGE),"fixture/v1");
                 assertTrue(registry.reserveDispatch(tenant,project,separate,digest,profile,separateDomain).submitAllowed());
                 var independent = registry.reserveProviderContact(tenant,project,separate,digest,profile,separateDomain,owner);
                 assertTrue(independent.submitAllowed());

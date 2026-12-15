@@ -1,5 +1,7 @@
 package com.example.platform.web.render;
 
+import com.example.platform.security.TimelineProjectAuthorizationService;
+
 import com.example.platform.operation.invocation.*;
 import com.example.platform.operation.operation.*;
 import com.example.platform.operation.application.TimelineMediaClipOperationService;

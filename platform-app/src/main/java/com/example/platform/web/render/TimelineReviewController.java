@@ -1,5 +1,6 @@
 package com.example.platform.web.render;
 
+import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.timeline.api.review.ReviewFrameAnchor;
 import com.example.platform.timeline.api.review.ReviewRecords;
 import com.fasterxml.jackson.annotation.JsonInclude;

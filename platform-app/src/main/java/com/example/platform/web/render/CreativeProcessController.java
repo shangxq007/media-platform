@@ -1,5 +1,11 @@
 package com.example.platform.web.render;
 
+import com.example.platform.creative.CreativeProcess.Control;
+import com.example.platform.creative.CreativeProcess.Action;
+import com.example.platform.security.TimelineProjectAuthorizationService;
+import com.example.platform.creative.CreativeWorkflowCatalog;
+import com.example.platform.creative.CreativeProcess;
+import com.example.platform.creative.SourceInterest;
 import com.example.platform.workflow.CreativeRuns;
 import java.util.List;
 import org.springframework.web.bind.annotation.*;
@@ -78,8 +84,6 @@ public class CreativeProcessController {
     public CreativeProcess.Detail read(@PathVariable String tenant,@PathVariable String project,@PathVariable String id){
         return process.detail(tenant,project,id);
     }
-    public enum Action { PAUSE, RESUME, CANCEL, APPROVE, REJECT }
-    public record Control(Action action,String planDigest,String stepId,String releaseId) {}
     static Control decodeControl(String body) {
         var fields = WorkflowPackageController.decode(body, com.fasterxml.jackson.databind.JsonNode.class);
         if (!fields.path("action").isTextual() || !fields.path("planDigest").isTextual())
@@ -100,14 +104,7 @@ public class CreativeProcessController {
                     content=@io.swagger.v3.oas.annotations.media.Content(schema=@io.swagger.v3.oas.annotations.media.Schema(
                             implementation=Control.class))) @RequestBody String body) {
         var control = decodeControl(body);
-        var h=process.status(tenant,project,id);
-        if(!h.run().workflowPlanDigest().equals(control.planDigest())) throw new IllegalArgumentException("Wrong run version");
-        return switch(control.action()){
-            case PAUSE,RESUME -> runs.pause(tenant,project,id,control.action()==Action.PAUSE);
-            case CANCEL -> runs.cancel(tenant,id);
-            case APPROVE,REJECT -> runs.releaseChecked(tenant,id,control.stepId(),control.releaseId(),control.action()==Action.APPROVE,
-                    control.planDigest(), firstApproval -> process.review(tenant, project, id, firstApproval));
-        };
+        return process.control(tenant, project, id, control);
     }
     @PostMapping("/runs/{id}/handoff")
     public com.example.platform.workflow.CreativeProgress.Transfer handoff(@PathVariable String tenant,@PathVariable String project,@PathVariable String id){

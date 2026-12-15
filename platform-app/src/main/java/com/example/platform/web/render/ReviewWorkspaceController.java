@@ -1,5 +1,6 @@
 package com.example.platform.web.render;
 
+import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.render.app.timeline.*;
 import com.example.platform.timeline.api.review.*;
 import com.example.platform.timeline.diff.merge.ReviewDecision;

@@ -1,5 +1,8 @@
 package com.example.platform.web.render;
 
+import com.example.platform.creative.CreativeProposalDraft;
+import com.example.platform.creative.CreativeProposalService;
+
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import com.example.platform.operation.batch.*;

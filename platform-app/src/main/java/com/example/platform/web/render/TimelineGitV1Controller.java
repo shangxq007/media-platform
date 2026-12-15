@@ -1,5 +1,6 @@
 package com.example.platform.web.render;
 
+import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.render.api.request.RenderInitiator;
@@ -134,7 +135,6 @@ public class TimelineGitV1Controller {
                 "Direct revision restore retired; use a versioned Timeline Operation");
     }
 
-
     @GetMapping("/products/{productId}/diff")
     @Operation(summary = "Compute semantic diff between two revisions")
     public ResponseEntity<DiffResponse> getDiff(
@@ -258,7 +258,6 @@ public class TimelineGitV1Controller {
 
     public record RestoreRequest(String expectedCurrentRevisionId) {}
 
-
     public record RevisionResponse(
             String revisionId,
             String productId,
@@ -277,7 +276,6 @@ public class TimelineGitV1Controller {
     }
 
     public record CurrentRevisionResponse(String revisionId, TimelineRevision revision) {}
-
 
     public record ConflictError(
             String code,

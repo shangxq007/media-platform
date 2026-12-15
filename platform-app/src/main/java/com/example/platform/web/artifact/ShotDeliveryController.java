@@ -1,6 +1,7 @@
 package com.example.platform.web.artifact;
 
-import com.example.platform.web.render.TimelineProjectAuthorizationService;
+import com.example.platform.creative.ShotDeliveries;
+import com.example.platform.security.TimelineProjectAuthorizationService;
 import io.swagger.v3.oas.annotations.Operation;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -14,8 +15,8 @@ public class ShotDeliveryController {
     private final TimelineProjectAuthorizationService access;
 
     private final com.example.platform.artifact.app.ArtifactProjectAuthorizationPort assets;
-    private final com.example.platform.web.render.CameraLibrary cameras;
-    public ShotDeliveryController(ShotDeliveries deliveries, TimelineProjectAuthorizationService access, com.example.platform.web.render.CameraLibrary cameras,
+    private final com.example.platform.creative.CameraLibrary cameras;
+    public ShotDeliveryController(ShotDeliveries deliveries, TimelineProjectAuthorizationService access, com.example.platform.creative.CameraLibrary cameras,
             com.example.platform.artifact.app.ArtifactProjectAuthorizationPort assets) {
         this.assets=assets;
         this.cameras=cameras;

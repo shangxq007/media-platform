@@ -1,5 +1,7 @@
 package com.example.platform.web.render;
 
+import com.example.platform.artifact.contract.SurfaceScene;
+
 /** Independently versioned mesh geometry with its author supplied import provenance. */
 public record SurfaceMeshAsset(String title,String importOrigin,String sourceUnit,double unitToMetres,
                                SurfaceScene.Mesh geometry) {

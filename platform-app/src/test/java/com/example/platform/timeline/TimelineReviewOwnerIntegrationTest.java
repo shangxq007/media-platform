@@ -1,4 +1,6 @@
 package com.example.platform.timeline;
+
+import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.timeline.api.event.TimelineOutboxEvents;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.TenantContext;

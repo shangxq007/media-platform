@@ -1,6 +1,8 @@
 plugins { id("java-library") }
 
 dependencies {
+    api(project(":artifact-module")) // immutable shot, camera and scene pins
+    compileOnly("io.swagger.core.v3:swagger-annotations:3.0.0")
     implementation(project(":timeline-module")) // published exact value codec
     testImplementation(project(":media-module"))
     implementation(project(":operation-module")) // canonical typed invocation contract

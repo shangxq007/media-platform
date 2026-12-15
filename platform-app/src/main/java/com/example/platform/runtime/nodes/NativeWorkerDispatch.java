@@ -1,7 +1,7 @@
 package com.example.platform.runtime.nodes;
 
 import com.example.platform.execution.taskgraph.ProviderBoundExecutableTaskGraph;
-import com.example.platform.runtime.nodes.WorkerNodePolicy.*;
+import com.example.platform.runtime.admin.WorkerNodePolicy.*;
 import com.example.platform.workerfabric.domain.LocalHostRegistrationLoop;
 import com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute;
 import io.temporal.activity.Activity;

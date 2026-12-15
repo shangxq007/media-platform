@@ -1,10 +1,12 @@
 package com.example.platform.runtime.nodes;
 
-import com.example.platform.runtime.nodes.WorkerNodePolicy.Enrollment;
-import com.example.platform.runtime.nodes.WorkerNodePolicy.Inventory;
-import com.example.platform.runtime.nodes.WorkerNodePolicy.Node;
-import com.example.platform.runtime.nodes.WorkerNodePolicy.Offer;
-import com.example.platform.runtime.nodes.WorkerNodePolicy.Reserved;
+import com.example.platform.runtime.admin.WorkerNodePolicy;
+
+import com.example.platform.runtime.admin.WorkerNodePolicy.Enrollment;
+import com.example.platform.runtime.admin.WorkerNodePolicy.Inventory;
+import com.example.platform.runtime.admin.WorkerNodePolicy.Node;
+import com.example.platform.runtime.admin.WorkerNodePolicy.Offer;
+import com.example.platform.runtime.admin.WorkerNodePolicy.Reserved;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;

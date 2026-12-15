@@ -1,5 +1,7 @@
 @org.springframework.modulith.ApplicationModule(
-        allowedDependencies = {"audit-ports :: api",
+        allowedDependencies = {
+            // Representation operations and the two public representation purposes.
+            "config :: mediaexecution", "execution :: planning","audit-ports :: api",
         "marketplace :: api","media :: assets",
             "timeline :: reviews", "timeline :: shotlabels", "timeline :: revision", "timeline :: composition", "timeline :: serialization",
             "shared",
@@ -50,6 +52,7 @@
             "security",
             "workflow",
             "workflow :: temporal",
+            "creative", "runtime :: administration", "identity :: workspace",
             "observability :: monitoring"
         ,
             "config",

@@ -1,5 +1,9 @@
 package com.example.platform.web.render;
 
+import com.example.platform.security.TimelineProjectAuthorizationService;
+import com.example.platform.creative.SourceInterest;
+import com.example.platform.creative.ProjectCreativeVersions;
+import com.example.platform.artifact.contract.CreativeAsset;
 import com.example.platform.artifact.app.ArtifactProjectAuthorizationPort;
 import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import com.example.platform.artifact.contract.CameraMotion;
@@ -27,7 +31,7 @@ public class SourceObservationController {
     @io.swagger.v3.oas.annotations.media.Schema(name="SourceObservationRequest", requiredProperties={"source","start","end"})
     public record Request(SourceInterest.Source source,String start,String end) {}
     @io.swagger.v3.oas.annotations.media.Schema(name="SourceObservationVersion", requiredProperties={"pin","observation"})
-    public record Observed(ProjectCreativeVersions.Pin pin,SourceCutCandidates.SourceScan observation) {}
+    public record Observed(CreativeAsset.Pin pin,SourceCutCandidates.SourceScan observation) {}
     @PostMapping("/{id}")
     public Observed analyze(@PathVariable String tenant,@PathVariable String project,@PathVariable UUID id,@RequestBody Request request) {
         access.requireWrite(tenant,project);
@@ -55,7 +59,7 @@ public class SourceObservationController {
                                                 @PathVariable int version,@RequestParam String digest) {
         assets.requireRead(tenant,project);
         var result=versions.read(tenant,project,ProjectCreativeVersions.Kind.SOURCE_OBSERVATION,
-                new ProjectCreativeVersions.Pin(id,version,digest),SourceCutCandidates.SourceScan.class);
+                new CreativeAsset.Pin(id,version,digest),SourceCutCandidates.SourceScan.class);
         facts.requireOriginal(tenant,project,new ArtifactId(result.artifactId()),ContentDigest.sha256(result.contentDigest()));
         return result;
     }

@@ -1,5 +1,6 @@
 package com.example.platform.web.render;
 
+import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.config.render.ShotRepresentativeFrames;
 import com.example.platform.operation.application.TemporalHoldPlan;
 import com.example.platform.operation.application.TimelineBatchCommand;

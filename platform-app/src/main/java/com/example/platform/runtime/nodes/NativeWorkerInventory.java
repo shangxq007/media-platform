@@ -1,10 +1,11 @@
 package com.example.platform.runtime.nodes;
 
+import com.example.platform.runtime.admin.WorkerNodePolicy;
 import com.example.platform.execution.domain.provider.ProviderBindingPin;
 import com.example.platform.execution.domain.provider.ProviderCanonicalCodec;
 import com.example.platform.providerplugin.ProviderPluginCatalog;
 import com.example.platform.runtime.mediatask.AdmissionEvidenceProducer;
-import com.example.platform.runtime.nodes.WorkerNodePolicy.*;
+import com.example.platform.runtime.admin.WorkerNodePolicy.*;
 import com.example.platform.workerfabric.domain.*;
 import com.example.platform.workerfabric.domain.providernative.ProviderNativeRuntimeBinding;
 import com.fasterxml.jackson.databind.ObjectMapper;

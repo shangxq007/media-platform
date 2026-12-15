@@ -1,6 +1,8 @@
 @org.springframework.modulith.ApplicationModule(
         displayName = "Operation",
         allowedDependencies = {
+            // Read the canonical snapshot and shot rendition in batch validation.
+            "timeline :: app", "artifact :: contract",
             "artifact :: app",
             "identity :: authorization",
             "media :: identity",

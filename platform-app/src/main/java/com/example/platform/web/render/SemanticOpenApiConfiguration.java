@@ -1,5 +1,9 @@
 package com.example.platform.web.render;
 
+import com.example.platform.creative.StoryboardAdoption;
+import com.example.platform.creative.CreativeProposalDraft;
+import com.example.platform.workflow.UserWorkflowDefinitionDto;
+
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.media.ComposedSchema;
 import io.swagger.v3.oas.models.media.JsonSchema;

@@ -4,7 +4,7 @@ import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.operation.invocation.*;
 import com.example.platform.shared.authorization.CanonicalActor;
 import com.example.platform.shared.web.TenantContext;
-import com.example.platform.web.render.TimelineProjectAuthorizationService;
+import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.config.render.RevisionRenderSubmissionService;
 import com.fasterxml.jackson.databind.*;
 import java.util.*;
@@ -49,13 +49,13 @@ class McpMediaToolsControllerTest {
         verifyNoInteractions(shotReview,operations,submissions);
     }
     @Test void previewOfIncompleteDeliveryStopsBeforeReadingHeadOrPlanning() {
-        var deliveries = mock(com.example.platform.web.artifact.ShotDeliveries.class);
+        var deliveries = mock(com.example.platform.creative.ShotDeliveries.class);
         var revisions = mock(com.example.platform.timeline.api.revision.TimelineRevisionQueries.class);
         var batches = mock(com.example.platform.operation.batch.BatchInvocationPort.class);
         var mapper = mock(com.example.platform.operation.application.TimelineBatchCommandMapper.class);
         var review = new McpShotDeliveryReview(access, deliveries, revisions, mapper, batches);
         var run = UUID.randomUUID();
-        var pending = new com.example.platform.web.artifact.ShotDeliveries.Delivery(
+        var pending = new com.example.platform.creative.ShotDeliveries.Delivery(
                 run + "/picture", run.toString(), "RUNNING", null, null);
         when(deliveries.list("tenant", "project", run.toString())).thenReturn(List.of(pending));
         var actor = actors.resolveCurrentActor().orElseThrow();
