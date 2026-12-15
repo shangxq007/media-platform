@@ -1,5 +1,7 @@
 package com.example.platform.runtime.mediatask;
 
+import com.example.platform.execution.planning.DecodePlanFixture;
+
 import com.example.platform.shared.test.TestDatabaseConnectionProvider;
 import com.example.platform.shared.test.TestDatabaseSchema;
 
@@ -12,10 +14,6 @@ import com.example.platform.execution.binding.BoundGraphReference;
 import com.example.platform.execution.binding.ProviderBindingEntryService;
 import com.example.platform.execution.compatibility.ProviderCandidate;
 import com.example.platform.execution.compatibility.ProviderStaticCompatibility;
-import com.example.platform.execution.domain.ExecutionOutputId;
-import com.example.platform.execution.domain.ExecutionPlanId;
-import com.example.platform.execution.domain.ExecutionPlanSchemaVersion;
-import com.example.platform.execution.domain.ExecutionStepId;
 import com.example.platform.execution.domain.provider.ProviderBindingPin;
 import com.example.platform.execution.domain.provider.ProviderCapabilityProfile;
 import com.example.platform.execution.domain.provider.ProviderCapabilityProfileVersion;
@@ -27,19 +25,8 @@ import com.example.platform.execution.domain.provider.ProviderExecutionContractV
 import com.example.platform.execution.domain.provider.ProviderId;
 import com.example.platform.execution.domain.provider.ProviderImplementationId;
 import com.example.platform.execution.domain.provider.ProviderVersion;
-import com.example.platform.execution.planning.ExecutionIoProjection.OutputDeclaration;
 import com.example.platform.execution.planning.PhysicalExecutionPlan;
-import com.example.platform.execution.planning.PhysicalExecutionPlan.PhysicalPlanUnit;
-import com.example.platform.execution.planning.PhysicalExecutionPlanDigest;
 import com.example.platform.persistence.binding.JooqBoundGraphInputStore;
-import com.example.platform.render.domain.renderplan.RenderExecutionCoverage;
-import com.example.platform.render.domain.renderplan.RenderExtent;
-import com.example.platform.render.domain.renderplan.RenderNodeId;
-import com.example.platform.render.domain.renderplan.RenderNodeKind;
-import com.example.platform.render.domain.renderplan.RenderPlanFingerprint;
-import com.example.platform.render.domain.renderplan.RenderSampleWindow;
-import com.example.platform.shared.time.FrameRate;
-import com.example.platform.shared.time.MediaTime;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -69,9 +56,6 @@ class MediaTaskActivityIntegrationTest {
 
     private static final String TENANT = "tenant-a";
     private static final String JOB = "job-approved";
-    private static final MediaTime ZERO = MediaTime.ofRational(0, 1);
-    private static final MediaTime TWO = MediaTime.ofRational(2, 1);
-    private static final FrameRate FPS = FrameRate.of(30, 1);
 
     private static JooqBoundGraphInputStore store;
     private static MediaTaskActivity activity;
@@ -151,33 +135,7 @@ class MediaTaskActivityIntegrationTest {
     // ---------- fixture (codec-encodable and bindable) ----------
 
     private static PhysicalExecutionPlan plan(String planId) {
-        PhysicalPlanUnit unit = new PhysicalPlanUnit(
-                new ExecutionStepId("unit-a"),
-                "logical-unit-a",
-                new RenderNodeId("render-unit-a"),
-                new RenderNodeKind.Decode(),
-                "decode",
-                List.of(),
-                List.of(new OutputDeclaration(
-                        new ExecutionOutputId("output-1"),
-                        "logical-unit-a",
-                        new RenderNodeId("render-unit-a"),
-                        List.of(), List.of(), List.of(), List.of())),
-                List.of(),
-                new RenderSampleWindow(ZERO, TWO, FPS),
-                new RenderExecutionCoverage(ZERO, TWO, FPS),
-                List.of(),
-                List.of(),
-                new RenderExtent(ZERO, TWO, FPS),
-                true);
-        return new PhysicalExecutionPlan(
-                "1",
-                new ExecutionPlanId(planId),
-                ExecutionPlanSchemaVersion.V1,
-                new RenderPlanFingerprint("fingerprint-" + planId),
-                List.of(unit),
-                new RenderExtent(ZERO, TWO, FPS),
-                new PhysicalExecutionPlanDigest("declared-digest"));
+        return DecodePlanFixture.timed("a", planId, "fingerprint-" + planId, "declared-digest", false);
     }
 
     private static ProviderCandidate candidate(String provider) {

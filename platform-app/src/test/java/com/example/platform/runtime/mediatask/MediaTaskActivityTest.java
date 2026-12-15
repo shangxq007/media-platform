@@ -1,5 +1,7 @@
 package com.example.platform.runtime.mediatask;
 
+import com.example.platform.execution.planning.DecodePlanFixture;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -14,10 +16,6 @@ import com.example.platform.execution.binding.BoundGraphReference;
 import com.example.platform.execution.binding.ProviderBindingEntryService;
 import com.example.platform.execution.compatibility.ProviderCandidate;
 import com.example.platform.execution.compatibility.ProviderStaticCompatibility;
-import com.example.platform.execution.domain.ExecutionOutputId;
-import com.example.platform.execution.domain.ExecutionPlanId;
-import com.example.platform.execution.domain.ExecutionPlanSchemaVersion;
-import com.example.platform.execution.domain.ExecutionStepId;
 import com.example.platform.execution.domain.provider.ProviderBindingPin;
 import com.example.platform.execution.domain.provider.ProviderCapabilityProfile;
 import com.example.platform.execution.domain.provider.ProviderCapabilityProfileVersion;
@@ -29,17 +27,11 @@ import com.example.platform.execution.domain.provider.ProviderExecutionContractV
 import com.example.platform.execution.domain.provider.ProviderId;
 import com.example.platform.execution.domain.provider.ProviderImplementationId;
 import com.example.platform.execution.domain.provider.ProviderVersion;
-import com.example.platform.execution.planning.ExecutionIoProjection.OutputDeclaration;
 import com.example.platform.execution.planning.PhysicalExecutionPlan;
 import com.example.platform.workerfabric.domain.AtomicAssignmentGrantBoundary;
 import com.example.platform.workerfabric.reuse.RuntimeClosedLoopOrchestrator;
 import java.time.Clock;
-import com.example.platform.execution.planning.PhysicalExecutionPlan.PhysicalPlanUnit;
-import com.example.platform.execution.planning.PhysicalExecutionPlanDigest;
 import com.example.platform.execution.taskgraph.ExecutableTaskGraphDigest;
-import com.example.platform.render.domain.renderplan.RenderNodeId;
-import com.example.platform.render.domain.renderplan.RenderNodeKind;
-import com.example.platform.render.domain.renderplan.RenderPlanFingerprint;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -141,33 +133,7 @@ class MediaTaskActivityTest {
     }
 
     private static PhysicalExecutionPlan plan() {
-        PhysicalPlanUnit unit = new PhysicalPlanUnit(
-                new ExecutionStepId("unit-a"),
-                "logical-unit-a",
-                new RenderNodeId("render-unit-a"),
-                new RenderNodeKind.Decode(),
-                "decode",
-                List.of(),
-                List.of(new OutputDeclaration(
-                        new ExecutionOutputId("output-1"),
-                        "logical-unit-a",
-                        new RenderNodeId("render-unit-a"),
-                        List.of(), List.of(), List.of(), List.of())),
-                List.of(),
-                null,
-                null,
-                List.of(),
-                List.of(),
-                null,
-                true);
-        return new PhysicalExecutionPlan(
-                "1",
-                new ExecutionPlanId("rederivation-plan"),
-                ExecutionPlanSchemaVersion.V1,
-                new RenderPlanFingerprint("rederivation-fingerprint"),
-                List.of(unit),
-                null,
-                new PhysicalExecutionPlanDigest("declared-digest"));
+        return DecodePlanFixture.untimed("a", "1", "rederivation-plan", "rederivation-fingerprint", "declared-digest");
     }
 
     private static ProviderCandidate candidate(String provider) {

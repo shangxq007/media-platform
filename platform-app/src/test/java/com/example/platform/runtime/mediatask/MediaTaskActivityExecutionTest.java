@@ -1,5 +1,7 @@
 package com.example.platform.runtime.mediatask;
 
+import com.example.platform.execution.planning.DecodePlanFixture;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -14,10 +16,6 @@ import com.example.platform.execution.binding.BoundGraphInputs;
 import com.example.platform.execution.binding.ProviderBindingEntryService;
 import com.example.platform.execution.compatibility.ProviderCandidate;
 import com.example.platform.execution.compatibility.ProviderStaticCompatibility;
-import com.example.platform.execution.domain.ExecutionOutputId;
-import com.example.platform.execution.domain.ExecutionPlanId;
-import com.example.platform.execution.domain.ExecutionPlanSchemaVersion;
-import com.example.platform.execution.domain.ExecutionStepId;
 import com.example.platform.execution.domain.provider.ProviderBindingPin;
 import com.example.platform.execution.domain.provider.ProviderCapabilityProfile;
 import com.example.platform.execution.domain.provider.ProviderCapabilityProfileVersion;
@@ -29,16 +27,10 @@ import com.example.platform.execution.domain.provider.ProviderExecutionContractV
 import com.example.platform.execution.domain.provider.ProviderId;
 import com.example.platform.execution.domain.provider.ProviderImplementationId;
 import com.example.platform.execution.domain.provider.ProviderVersion;
-import com.example.platform.execution.planning.ExecutionIoProjection.OutputDeclaration;
 import com.example.platform.execution.planning.PhysicalExecutionPlan;
-import com.example.platform.execution.planning.PhysicalExecutionPlan.PhysicalPlanUnit;
-import com.example.platform.execution.planning.PhysicalExecutionPlanDigest;
 import com.example.platform.execution.taskgraph.ExecutableTask;
 import com.example.platform.execution.taskgraph.ExecutableTaskId;
 import com.example.platform.execution.taskgraph.ProviderBoundExecutableTaskGraph;
-import com.example.platform.render.domain.renderplan.RenderNodeId;
-import com.example.platform.render.domain.renderplan.RenderNodeKind;
-import com.example.platform.render.domain.renderplan.RenderPlanFingerprint;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.storage.contract.StorageProviderId;
 import com.example.platform.storage.contract.namespace.DataClassification;
@@ -249,33 +241,7 @@ class MediaTaskActivityExecutionTest {
     }
 
     private static PhysicalExecutionPlan plan() {
-        PhysicalPlanUnit unit = new PhysicalPlanUnit(
-                new ExecutionStepId("unit-2a2b"),
-                "logical-unit-2a2b",
-                new RenderNodeId("render-unit-2a2b"),
-                new RenderNodeKind.Decode(),
-                "decode",
-                List.of(),
-                List.of(new OutputDeclaration(
-                        new ExecutionOutputId("output-1"),
-                        "logical-unit-2a2b",
-                        new RenderNodeId("render-unit-2a2b"),
-                        List.of(), List.of(), List.of(), List.of())),
-                List.of(),
-                null,
-                null,
-                List.of(),
-                List.of(),
-                null,
-                true);
-        return new PhysicalExecutionPlan(
-                "1",
-                new ExecutionPlanId("plan-2a2b"),
-                ExecutionPlanSchemaVersion.V1,
-                new RenderPlanFingerprint("fingerprint-2a2b"),
-                List.of(unit),
-                null,
-                new PhysicalExecutionPlanDigest("digest-2a2b"));
+        return DecodePlanFixture.untimed("2a2b", "1", "plan-2a2b", "fingerprint-2a2b", "digest-2a2b");
     }
 
     private static ProviderCandidate candidate() {
