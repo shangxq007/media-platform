@@ -107,13 +107,13 @@ case "${1:-}" in
                 ;;
             *"where success"*)
                 if [[ "$FAKE_PODMAN_FAIL_ON" == "failed-migration" ]]; then
-                    echo "12"
-                else
                     echo "13"
+                else
+                    echo "14"
                 fi
                 ;;
             *"select count(*) from flyway_schema_history"*)
-                echo "13"
+                echo "14"
                 ;;
             *"pg_isready"*)
                 exit 0
