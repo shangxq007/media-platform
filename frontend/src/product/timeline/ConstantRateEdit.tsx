@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { Input } from '../../components/design-system'
+import { Button, Input } from '../../components/design-system'
 import type { SemanticBatch, SemanticStep } from '../../contracts/semantic-batch.generated'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import type { ProjectedAudioRoute, ProjectedClip } from './timeline-projection'
@@ -31,7 +31,20 @@ export function constantRateDraft(clip: ProjectedClip, text: string, audio: Audi
   return { steps, end: add(clip.start, duration) }
 }
 
-export function ConstantRateEdit({ clip, route, audioStreamCount, drawCandidate, ...props }: ConfirmedEditProps & {
+export type RateConflict = {
+  target: string
+  revision: string
+  rate: string
+  direction: ProjectedClip['direction']
+  audio: AudioChoice
+}
+
+export function rateTarget(scope: string, clip: ProjectedClip) {
+  return JSON.stringify([scope, clip.trackId, clip.clipId, clip.artifactId, clip.contentDigest, clip.mediaStreamId])
+}
+
+export function ConstantRateEdit({ recovery, clip, route, audioStreamCount, drawCandidate, ...props }: ConfirmedEditProps & {
+  recovery?: { scope: string; saved: RateConflict | null; save: (value: RateConflict | null) => void }
   clip: ProjectedClip
   route?: ProjectedAudioRoute
   audioStreamCount: number
@@ -47,7 +60,17 @@ export function ConstantRateEdit({ clip, route, audioStreamCount, drawCandidate,
     drawCandidate(batch && canonicalTimelineJson
       ? { revisionId: batch.baseRevisionId, canonicalTimelineJson, kind: 'rate' } : null)
   }, [drawCandidate])
+  const target = rateTarget(recovery?.scope ?? '', clip)
+  const saved = recovery?.saved?.target === target ? recovery.saved : null
   return <ConfirmedClipEdit {...props} edit="constant rate" useServerCandidate onPreview={onPreview}
+    onConflict={() => {
+      if (props.head) recovery?.save({ target, revision: props.head.revisionId,
+        rate: current.rate, direction: current.direction, audio: current.audio })
+    }}
+    onAccepted={(...args) => {
+      if (saved) recovery?.save(null)
+      props.onAccepted(...args)
+    }}
     inputIdentity={JSON.stringify(current)} onDiscardDraft={() => setForm(null)}
     draft={proposed && audioStreamCount <= 1 ? () => ({ steps: proposed.steps, ranges: [
       current.direction === 'REVERSE' ? 'Play picture in reverse.' : 'Play picture forward.',
@@ -56,6 +79,15 @@ export function ConstantRateEdit({ clip, route, audioStreamCount, drawCandidate,
       audioStreamCount ? (current.audio === 'follow' ? 'Clip audio follows the picture. Its pitch changes with speed.'
         : 'Only this clip’s source audio is muted.') : 'This clip has no embedded audio.',
     ] }) : null}>
+    {saved && props.head && saved.revision !== props.head.revisionId && <div role="status">
+      Your previous draft ({saved.rate}×, {saved.direction.toLowerCase()}) conflicted with another edit.
+      Restore it to preview against the current revision.
+      <Button type="button" onClick={() => {
+        setForm({ scope, rate: saved.rate, direction: saved.direction, audio: saved.audio })
+        recovery?.save(null)
+      }}>Restore rate draft</Button>
+      <Button type="button" onClick={() => recovery?.save(null)}>Discard rate draft</Button>
+    </div>}
     <label>Playback direction <select className="ff-input" aria-label="Playback direction" value={current.direction}
       onChange={event => setForm({ ...current, direction: event.target.value === 'REVERSE' ? 'REVERSE' : 'FORWARD' })}>
       <option value="FORWARD">Forward</option>

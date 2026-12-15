@@ -32,7 +32,7 @@ export interface ConfirmedEditProps {
   onAccepted: (base: string, hash: string, receipt: { revisionId: string; contentHash: string }, step: SemanticStep, operations: readonly SemanticStep[]) => void
 }
 
-export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, previewDisabled = false, onPreview, onDiscardDraft, validatePreview, previewFailure, keepRejectedDraft = false, useServerCandidate = false, staleMessage, staleShotLabelMessage, verifyBasis, expectedShotLabelVersion, children }: ConfirmedEditProps & {
+export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, previewDisabled = false, onPreview, onDiscardDraft, onConflict, validatePreview, previewFailure, keepRejectedDraft = false, useServerCandidate = false, staleMessage, staleShotLabelMessage, verifyBasis, expectedShotLabelVersion, children }: ConfirmedEditProps & {
   edit: string
   confirmLabel?: string
   refId?: string
@@ -43,6 +43,7 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
   useServerCandidate?: boolean
   onPreview?: (batch: SemanticBatch | null, canonicalSnapshot?: string) => void
   onDiscardDraft?: () => void
+  onConflict?: () => void
   validatePreview?: (body: SemanticBatch, result: SemanticBatchPreview) => string | undefined
   previewFailure?: (error: unknown) => string | undefined
   staleMessage?: string
@@ -196,6 +197,7 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
           setMessage(staleShotLabelMessage ?? 'Saved shot labels changed. Plan the editorial template again and Preview.')
           return
         }
+        if (response.status === 409 || response.status === 412) onConflict?.()
         setMessage(response.status === 409 || response.status === 412 ? (staleMessage ?? label + ' conflict. Reload HEAD and preview again.')
           : response.data?.detail ?? label + ' rejected.')
       }

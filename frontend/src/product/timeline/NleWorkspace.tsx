@@ -38,7 +38,8 @@ import { keyframeChangeSummary, type KeyProperty } from './clip-keyframes'
 import { SubtitleEdit } from './SubtitleEdit'
 import type { SubtitleCue } from './subtitle-cues'
 import { AudioFadeEdit, GainEdit } from './AudioAutomationEdit'
-import { ConstantRateEdit } from './ConstantRateEdit'
+import { subscribeOidcSessionRetirement } from '../../auth/oidcClient'
+import { ConstantRateEdit, type RateConflict } from './ConstantRateEdit'
 import { TemporalHoldEdit } from './TemporalHoldEdit'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import { SourceRangeEdit } from './SourceRangeEdit'
@@ -375,6 +376,8 @@ export function NleWorkspace({
   const [recipePreview, setRecipePreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: 'recipe' } | null>(null)
   const [revealPreview, setRevealPreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "reveal" } | null>(null)
   const [holdPreview, setHoldPreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "hold" } | null>(null)
+  const [rateConflict, setRateConflict] = useState<RateConflict | null>(null)
+  useEffect(() => subscribeOidcSessionRetirement(() => setRateConflict(null)), [])
   const [ratePreview, setRatePreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "rate" } | null>(null)
   type EditorCommand = 'shared proposal' | 'creative recipe' | 'spatial transform' | 'freeze frame' | 'constant rate' | 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'picture layer' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
   const issuedCommand = useRef<EditorCommand | null>(null)
@@ -1168,6 +1171,7 @@ export function NleWorkspace({
                     route={savedProjection?.timeline.audioRoutes.find(route => route.trackId === clip.trackId && route.clipId === clip.clipId)}
                     audioStreamCount={scopedMedia.audioStreamCounts[clip.clipId]} head={editingHead} tenant={project.tenantId}
                     disabled={disabled || !!revealPreview || !!portraitPreview || !!picturePlan || !!photoDraft}
+                    recovery={{ scope: cutScope, saved: rateConflict, save: setRateConflict }}
                     drawCandidate={setRatePreview} access={commandAccess('constant rate')}
                     readback={() => loadHead('RANGE_READBACK')}
                     onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'constant rate')} />}

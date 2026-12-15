@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { constantRateDraft } from './ConstantRateEdit'
+import { constantRateDraft, rateTarget } from './ConstantRateEdit'
 import { projectSnapshotJson } from './timeline-projection'
 import { formatRational } from './trim'
 
@@ -35,4 +35,13 @@ describe('constant rate draft', () => {
       definitionId: 'timeline.temporal.set-direction', target: { clipId: 'selected' }, parameters: { direction: 'FORWARD' },
     })
   })
+})
+
+it('binds a rate draft to its branch, track, clip and source even when a clip ID is reused', () => {
+  const target = rateTarget('main', trimmed)
+  expect(rateTarget('alternate', trimmed)).not.toBe(target)
+  for (const key of ['clipId', 'trackId', 'contentDigest', 'artifactId', 'mediaStreamId']) {
+    expect(rateTarget('main', { ...trimmed, [key]: 'other' })).not.toBe(target)
+  }
+  expect(rateTarget('main', { ...trimmed, rate: { numerator: 3n, denominator: 2n } })).toBe(target)
 })
