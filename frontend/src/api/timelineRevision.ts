@@ -97,7 +97,9 @@ export interface TimelineRestoreResponse {
 export interface TimelineRevisionSnapshotResponse {
   revisionId: string
   snapshotId: string
-  internalTimelineJson: string
+  canonicalTimelineJson: string
+  // Legacy patch pointers use composition.tracks, not canonical track indexes.
+  internalTimelineJson?: string
   schemaVersion: string
 }
 

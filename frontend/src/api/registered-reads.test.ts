@@ -187,3 +187,17 @@ it('constructs workspace mutations on the original client only, without transpor
   expect(put.mock.calls).toEqual([['/workspace/w/roles/r', { name: 'changed' }], [root + '/quota/k', { totalQuota: 9 }]])
   expect(remove.mock.calls).toEqual([['/workspace/w/roles/r'], [root + '/grants/grant1'], [root + '/groups/grant2']])
 })
+
+it('retains canonical snapshots and unpersisted notification defaults without synthesizing fields', async () => {
+  const get = vi.spyOn(versionlessApi, 'get')
+  const body = { revisionId: 'r', snapshotId: 's', canonicalTimelineJson: '{"tracks":[]}', schemaVersion: 'timeline-1.0' }
+  get.mockResolvedValueOnce({ data: body })
+  const snapshot = await revisions.revisionSnapshot('p', 'r')
+  expect(snapshot.canonicalTimelineJson).toBe(body.canonicalTimelineJson)
+  expect(snapshot.internalTimelineJson).toBeUndefined()
+  const defaults = { subscriptionId: null, tenantId: null, createdAt: null, updatedAt: null, userId: 'a' }
+  get.mockResolvedValueOnce({ data: [defaults] })
+  expect(await MeEntitlementAPI.getNotificationSubscriptions()).toEqual([defaults])
+  get.mockResolvedValueOnce({ data: { exports: [], note: 'EXPORTS_MODULE_STUB' } })
+  expect((await MeEntitlementAPI.getMyExports()).note).toBe('EXPORTS_MODULE_STUB')
+})

@@ -216,7 +216,7 @@ export const MeEntitlementAPI = {
     return data
   },
 
-  async getMyExports(page = 0, size = 20): Promise<{ exports: RenderJobDetailed[]; total: number; page: number; size: number }> {
+  async getMyExports(page = 0, size = 20): Promise<{ exports: RenderJobDetailed[]; total: number; page: number; size: number; note?: string }> {
     return sessionBoundRequest(config => versionlessApi.get('/me/exports', { ...config, params: { page, size } }))
   },
 
@@ -266,7 +266,7 @@ export const MeEntitlementAPI = {
     await api.delete(`/me/notification-channels/${bindingId}`)
   },
   // Notification subscriptions
-  async getNotificationSubscriptions(): Promise<NotificationSubscription[]> {
+  async getNotificationSubscriptions(): Promise<NotificationSubscriptionView[]> {
     return sessionBoundRequest(config => versionlessApi.get('/me/notification-subscriptions', config))
   },
   async updateNotificationSubscription(eventKey: string, enabled: boolean, channels?: string[]): Promise<NotificationSubscription> {
@@ -318,6 +318,15 @@ export interface NotificationChannelBinding {
   failureCount: number
   createdAt: string
 }
+
+// Defaults are not persisted subscriptions. They have no row identity or write time.
+export type NotificationSubscriptionView =
+  Omit<NotificationSubscription, 'subscriptionId' | 'tenantId' | 'createdAt' | 'updatedAt'> & {
+    subscriptionId: string | null
+    tenantId: string | null
+    createdAt: string | null
+    updatedAt: string | null
+  }
 
 export interface NotificationSubscription {
   subscriptionId: string
