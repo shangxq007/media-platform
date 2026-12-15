@@ -2,6 +2,7 @@ package com.example.platform.workflow;
 
 import com.example.platform.artifact.contract.ShotRendition;
 import com.example.platform.shared.time.MediaTime;
+import com.example.platform.shared.digest.CanonicalCommandFingerprint;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 
@@ -20,6 +21,16 @@ public interface ShotProduction {
             }
             start = startTime.toString();
             end = endTime.toString();
+        }
+
+        /** Fingerprint the normalized media interval together with its immutable source pin. */
+        public String versionFor(Pin source) {
+            return CanonicalCommandFingerprint.builder("media-enhancement.2x.v1")
+                    .required("artifact", source.artifactId())
+                    .required("digest", source.contentDigest())
+                    .required("stream", source.mediaStreamId())
+                    .required("start", start())
+                    .required("end", end()).sha256Hex();
         }
     }
     public record Pin(String artifactId, String contentDigest, String mediaStreamId) {
@@ -61,10 +72,15 @@ public interface ShotProduction {
             } else if (previous != null || baseRevisionId != null || baseContentHash != null || placementId != null) {
                 throw new IllegalArgumentException("Unexpected placement");
             }
+            if (cameraPreview != null) {
+                // A camera manifest identifies motion, independently of the requested rendition pass.
+                ShotRendition.Pass.valueOf(pass);
+            }
             if (intent != null && !shotVersion.equals(new ShotRendition(intent, ShotRendition.Pass.valueOf(pass)).shotVersion())
                     || cameraPreview != null && (cameraPreview.source() == null
                         || !shotVersion.equals(cameraPreview.source().manifestDigest()))
-                    || enhancement != null && !"SUPER_RESOLUTION_2X".equals(pass))
+                    || enhancement != null && (!"SUPER_RESOLUTION_2X".equals(pass)
+                        || !shotVersion.equals(enhancement.versionFor(previous))))
                 throw new IllegalArgumentException("Inconsistent shot binding");
         }
 

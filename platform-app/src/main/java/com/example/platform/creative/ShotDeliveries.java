@@ -6,7 +6,6 @@ import com.example.platform.operation.application.ShotDeliveryReview;
 import com.example.platform.operation.application.PictureSourceRequirement;
 import com.example.platform.operation.operation.OperationParameters.ReplaceShotRenditionParameters;
 import com.example.platform.shared.digest.ContentDigest;
-import com.example.platform.shared.digest.CanonicalCommandFingerprint;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -152,10 +151,7 @@ public class ShotDeliveries implements ShotDeliveryReview {
             sourceFacts.videoIssue(previous.mediaStreamId(), start, end, false).ifPresent(issue -> {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, issue.message());
             });
-            var version = CanonicalCommandFingerprint.builder("media-enhancement.2x.v1")
-                    .required("artifact", previous.artifactId()).required("digest", previous.contentDigest())
-                    .required("stream", previous.mediaStreamId()).required("start", interval.start())
-                    .required("end", interval.end()).sha256Hex();
+            var version = interval.versionFor(previous);
             input = new Input(request.baseRevisionId(), request.baseContentHash(), request.placementId(),
                     version, previous, null, request.pass(), interval,null);
         } else {

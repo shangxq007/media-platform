@@ -3,7 +3,7 @@
         "render :: API", "delivery :: API", "extension :: contracts", "extension :: domain", "operation :: invocation", "timeline :: composition", "outbox :: app", "outbox :: events",
             "execution :: binding"
         ,
-            "shared :: time"
+            "shared :: time", "shared :: digest"
         ,
             "shared :: authorization"
 ,
