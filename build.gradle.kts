@@ -2172,7 +2172,9 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
             "FAIL (H3): merge output must project typed Transition/Automation state"
         }
         require(normalized(snapshotConverter).contains(
-            "clip.temporalMapping(), clip.effects()));"
+            "clip.temporalMapping(), clip.effects(), clip.safeMetadata().containsKey(TRANSFORM_KEY) " +
+                "? decodeTransform(clip.safeMetadata().get(TRANSFORM_KEY)) " +
+                ": com.example.platform.timeline.semantics.effect.VideoTransform.IDENTITY));"
         )) {
             "FAIL (H3): merge output must project typed Effect state"
         }
