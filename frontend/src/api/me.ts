@@ -1,5 +1,5 @@
 import { sessionBoundRequest } from './oidc-transport'
-import api from './index'
+import api, { EntitlementAPI } from './index'
 import { versionlessApi } from './app/versionless-api'
 import type {
   MyCapabilities,
@@ -14,6 +14,19 @@ import type {
   Project,
   RenderJobDetailed
 } from '@/types'
+
+type MyLedgerEntry = Omit<BillingLedgerEntry, 'tenantId' | 'description'> & {
+  amountMinor: number
+  description: string | null
+}
+type MyWallet = Pick<CreditWallet, 'walletId' | 'balance' | 'currency'> & {
+  balanceMinor: number
+  status: string
+}
+type MyPlan = Omit<SubscriptionPlan, 'includedQuota'> & {
+  includedQuota: Partial<SubscriptionPlan['includedQuota']>
+  periodEndAt?: string | null
+}
 
 export interface ActiveSubscription {
   contractId: string
@@ -119,8 +132,7 @@ export interface FeedbackItem {
 
 export const MeEntitlementAPI = {
   async getMyCapabilities(): Promise<MyCapabilities> {
-    const { data } = await versionlessApi.get('/entitlements/me/capabilities')
-    return data
+    return EntitlementAPI.getCapabilities()
   },
 
   async getUsageSummary(): Promise<UsageSummary> {
@@ -128,14 +140,12 @@ export const MeEntitlementAPI = {
     return data
   },
 
-  async getBillingHistory(page = 0, size = 20): Promise<{ entries: BillingLedgerEntry[]; total: number }> {
-    const { data } = await api.get('/billing/me/history', { params: { page, size } })
-    return data
+  async getBillingHistory(page = 0, size = 20): Promise<{ entries: MyLedgerEntry[]; total: number; page: number; size: number }> {
+    return sessionBoundRequest(config => versionlessApi.get('/billing/me/history', { ...config, params: { page, size } }))
   },
 
   async getInvoices(): Promise<Invoice[]> {
-    const { data } = await api.get('/billing/me/invoices')
-    return data
+    return sessionBoundRequest(config => versionlessApi.get('/billing/me/invoices', config))
   },
 
   async getInvoice(invoiceId: string): Promise<Invoice> {
@@ -143,9 +153,8 @@ export const MeEntitlementAPI = {
     return data
   },
 
-  async getCreditBalance(): Promise<CreditWallet> {
-    const { data } = await api.get('/billing/me/credits')
-    return data
+  async getCreditBalance(): Promise<MyWallet> {
+    return sessionBoundRequest(config => versionlessApi.get('/billing/me/credits', config))
   },
 
   async getCreditTransactions(page = 0, size = 20): Promise<{ transactions: CreditTransaction[]; total: number }> {
@@ -153,24 +162,20 @@ export const MeEntitlementAPI = {
     return data
   },
 
-  async getCurrentPlan(): Promise<SubscriptionPlan> {
-    const { data } = await api.get('/billing/me/plan')
-    return data
+  async getCurrentPlan(): Promise<MyPlan> {
+    return sessionBoundRequest(config => versionlessApi.get('/billing/me/plan', config))
   },
 
   async getActiveSubscriptions(): Promise<ActiveSubscription[]> {
-    const { data } = await api.get('/billing/me/subscriptions')
-    return data
+    return sessionBoundRequest(config => versionlessApi.get('/billing/me/subscriptions', config))
   },
 
   async getEffectiveQuota(): Promise<Record<string, number>> {
-    const { data } = await api.get('/billing/me/effective-quota')
-    return data
+    return sessionBoundRequest(config => versionlessApi.get('/billing/me/effective-quota', config))
   },
 
   async getUpgradeOptions(): Promise<UpgradeOption[]> {
-    const { data } = await api.get('/billing/me/upgrades')
-    return data
+    return sessionBoundRequest(config => versionlessApi.get('/billing/me/upgrades', config))
   },
 
   async getEntitlementExplanation(featureKey: string): Promise<EntitlementExplanation> {

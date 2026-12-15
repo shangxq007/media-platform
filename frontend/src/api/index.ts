@@ -1,6 +1,6 @@
 import axios from 'axios'
 import { versionlessApi } from './app/versionless-api'
-import type { Project, UserBehaviorEvent, ErrorResponse, EffectPack } from '@/types'
+import type { Project, UserBehaviorEvent, ErrorResponse, EffectPack, MyCapabilities } from '@/types'
 import { getErrorMessage } from '@/utils/i18n'
 import { isOidcEnabled } from '@/auth/oidcConfig'
 import { sessionBoundRequest, bindOidcRequest, expectOidcRequestBinding, handleOidcResponseError } from './oidc-transport'
@@ -172,9 +172,8 @@ export const EffectPackAPI = {
 }
 
 export const EntitlementAPI = {
-  async getCapabilities() {
-    const { data } = await api.get('/entitlements/me/capabilities')
-    return data
+  async getCapabilities(): Promise<MyCapabilities> {
+    return sessionBoundRequest(config => versionlessApi.get('/entitlements/me/capabilities', config))
   },
   async validateExport(
     preset: string,

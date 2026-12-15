@@ -1,4 +1,6 @@
-import api from '../index'
+import api, { EntitlementAPI } from '../index'
+import { sessionBoundRequest } from '../oidc-transport'
+import { versionlessApi } from '../app/versionless-api'
 
 export interface AdminFeatureFlag {
   flagKey: string
@@ -109,32 +111,21 @@ export interface FeatureFlagEvaluationLogEntry {
 }
 
 export const FeatureFlagAPI = {
-  /**
-   * Admin-only: Query feature flag capabilities for the current tenant.
-   * The tenant is resolved server-side from TenantContext (admin must be authenticated).
-   * NOTE: tenantId parameter is deprecated — backend no longer trusts X-Tenant-ID header.
-   * TODO: Implement admin cross-tenant capability query via dedicated admin endpoint.
-   */
-  async getCapabilities(_tenantId?: string, userId?: string) {
-    const headers: Record<string, string> = {}
-    if (userId) headers['X-User-ID'] = userId
-    const { data } = await api.get('/entitlements/me/capabilities', { headers })
-    return data
+  // Legacy arguments never select an identity for the current-session endpoint.
+  async getCapabilities(_tenantId?: string, _userId?: string) {
+    return EntitlementAPI.getCapabilities()
   },
 
   async getEntitlements(tenantId: string) {
-    const { data } = await api.get(`/tenants/${tenantId}/entitlements`)
-    return data
+    return sessionBoundRequest(config => versionlessApi.get(`/tenants/${encodeURIComponent(tenantId)}/entitlements`, config))
   },
 
   async getPolicyGovernanceOverview(): Promise<FeatureFlagOverview> {
-    const { data } = await api.get('/policy/governance/overview')
-    return data
+    return sessionBoundRequest(config => versionlessApi.get('/policy/governance/overview', config))
   },
 
   async listFeatureFlags(): Promise<FeatureFlagDefinition[]> {
-    const { data } = await api.get('/admin/feature-flags')
-    return data
+    return sessionBoundRequest(config => versionlessApi.get('/admin/feature-flags', config))
   },
 
   async getFeatureFlag(flagKey: string): Promise<FeatureFlagDefinition> {

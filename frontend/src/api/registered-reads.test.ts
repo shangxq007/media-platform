@@ -1,3 +1,4 @@
+import { FeatureFlagAPI } from './admin/feature-flags'
 import api from './index'
 import { TimelineRevisionAPI as revisions } from './timelineRevision'
 import { WorkspaceEntitlementAPI as workspace } from './workspace'
@@ -7,7 +8,7 @@ import { versionlessApi } from './app/versionless-api'
 import { ImportMetadataAPI } from './import-metadata'
 import { NavigationClient } from './navigation'
 import { MeEntitlementAPI } from './me'
-import { EffectPackAPI, ProjectAPI } from './index'
+import { EffectPackAPI, ProjectAPI, EntitlementAPI } from './index'
 import { CommerceAPI } from './commerce'
 import { NlqAPI, ReportAPI } from './analytics'
 
@@ -200,4 +201,48 @@ it('retains canonical snapshots and unpersisted notification defaults without sy
   expect(await MeEntitlementAPI.getNotificationSubscriptions()).toEqual([defaults])
   get.mockResolvedValueOnce({ data: { exports: [], note: 'EXPORTS_MODULE_STUB' } })
   expect((await MeEntitlementAPI.getMyExports()).note).toBe('EXPORTS_MODULE_STUB')
+})
+
+it('uses only the current session for all three capability readers', async () => {
+  const body = { tenantId: 't', userId: 'a', entitlements: { subjectId: 'a' } }
+  const get = vi.spyOn(versionlessApi, 'get').mockResolvedValue({ data: body })
+  const legacy = vi.spyOn(api, 'get')
+  for (const read of [MeEntitlementAPI.getMyCapabilities, EntitlementAPI.getCapabilities,
+    () => FeatureFlagAPI.getCapabilities('untrusted', 'another')]) {
+    expect(await read()).toBe(body)
+  }
+  expect(get.mock.calls).toHaveLength(3)
+  for (const [path, options] of get.mock.calls) {
+    expect(path).toBe('/entitlements/me/capabilities')
+    expect(options?.headers).toBeUndefined()
+  }
+  expect(legacy).not.toHaveBeenCalled()
+})
+
+it('uses the published billing and policy reads without rewriting writes or retrying a denial', async () => {
+  const get = vi.spyOn(versionlessApi, 'get').mockResolvedValue({ data: [] })
+  const legacy = vi.spyOn(api, 'get')
+  await MeEntitlementAPI.getBillingHistory(2, 5)
+  expect(get.mock.calls[0][1]?.params).toEqual({ page: 2, size: 5 })
+  await MeEntitlementAPI.getInvoices()
+  await MeEntitlementAPI.getCreditBalance()
+  await MeEntitlementAPI.getCurrentPlan()
+  await MeEntitlementAPI.getActiveSubscriptions()
+  await MeEntitlementAPI.getEffectiveQuota()
+  await MeEntitlementAPI.getUpgradeOptions()
+  await FeatureFlagAPI.getEntitlements('t')
+  await FeatureFlagAPI.getPolicyGovernanceOverview()
+  await FeatureFlagAPI.listFeatureFlags()
+  expect(get.mock.calls.map(([path]) => path)).toEqual([
+    '/billing/me/history', '/billing/me/invoices', '/billing/me/credits', '/billing/me/plan',
+    '/billing/me/subscriptions', '/billing/me/effective-quota', '/billing/me/upgrades',
+    '/tenants/t/entitlements', '/policy/governance/overview', '/admin/feature-flags',
+  ])
+  for (const status of [401, 403, 404]) {
+    const error = { response: { status } }
+    get.mockRejectedValueOnce(error)
+    await expect(MeEntitlementAPI.getCreditBalance()).rejects.toBe(error)
+  }
+  expect(get).toHaveBeenCalledTimes(13)
+  expect(legacy).not.toHaveBeenCalled()
 })
