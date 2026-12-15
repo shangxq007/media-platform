@@ -1,7 +1,8 @@
-package com.example.platform.web.collaboration;
+package com.example.platform.identity.app;
 
-import com.example.platform.identity.api.authorization.ShareTarget;
-import com.example.platform.identity.api.authorization.ShareOperation;
+import com.example.platform.entitlement.api.collaboration.ShareTarget;
+import com.example.platform.entitlement.api.sharing.SharingSnapshot;
+import com.example.platform.entitlement.api.collaboration.ShareOperation;
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.shared.authorization.CanonicalActor;
@@ -47,7 +48,7 @@ public class BoundedSharing {
         SharedResourceService.require(authorization.decide(
                 ShareOperation.ISSUE.on(issuer, target, recipient, null, delegate)));
         var option = UUID.randomUUID().toString();
-        int count = jdbc.update(SharingFacts.TARGETS + """
+        int count = jdbc.update(SharingSnapshot.TARGETS + """
                 INSERT INTO identity.share_option
                     (option_id,tenant_id,workspace_id,project_id,project_instance,project_epoch,
                      source_kind,resource_id,source_instance,issuer_id,delegate_id,recipient_id,
@@ -64,7 +65,7 @@ public class BoundedSharing {
                   AND d.user_id=? AND d.permission_key='READ'
                 JOIN members r ON r.tenant_id=t.tenant_id AND r.id=?
                 WHERE
-                """ + SharingFacts.EXACT + " ORDER BY i.proof, ir.proof, d.proof LIMIT 1",
+                """ + SharingSnapshot.EXACT + " ORDER BY i.proof, ir.proof, d.proof LIMIT 1",
                 option, Timestamp.from(expiresAt), issuer.actorId(), delegate, recipient, issuer.tenantId(),
                 target.projectId(), target.workspaceId(), target.kind().name(), target.id(),
                 target.instance(), target.projectInstance(), target.epoch());
@@ -78,7 +79,7 @@ public class BoundedSharing {
         var decision = authorization.decide(ShareOperation.CANCEL.inProject(issuer, projectId, optionId));
         if (!decision.allowed() && "SHARING_NOT_FOUND".equals(decision.reasonCode())) return false;
         SharedResourceService.require(decision);
-        return jdbc.update(SharingFacts.TARGETS + """
+        return jdbc.update(SharingSnapshot.TARGETS + """
                 UPDATE identity.share_option o SET withdrawn_at=clock_timestamp()
                 WHERE o.tenant_id=? AND o.project_id=? AND o.issuer_id=? AND o.option_id=?
                   AND o.withdrawn_at IS NULL AND EXISTS (

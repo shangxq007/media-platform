@@ -17,7 +17,7 @@ import com.example.platform.policy.featureflag.FeatureFlagService;
 import com.example.platform.policy.featureflag.domain.FeatureFlagDefinition;
 import com.example.platform.auditcontract.api.AuditPort;
 import com.example.platform.shared.web.TenantContext;
-import com.example.platform.web.collaboration.SharedResourceService;
+import com.example.platform.identity.app.SharedResourceService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

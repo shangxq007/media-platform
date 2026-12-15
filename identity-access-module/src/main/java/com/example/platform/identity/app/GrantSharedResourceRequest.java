@@ -1,4 +1,4 @@
-package com.example.platform.web.collaboration;
+package com.example.platform.identity.app;
 
 public record GrantSharedResourceRequest(
         String tenantId,

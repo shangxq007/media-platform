@@ -28,7 +28,7 @@ import java.util.Map;
 class SharedResourceAdminControllerTenantTest {
 
     @Mock
-    private com.example.platform.web.collaboration.SharedResourceService sharedResourceService;
+    private com.example.platform.identity.app.SharedResourceService sharedResourceService;
 
     private SharedResourceAdminController controller;
 

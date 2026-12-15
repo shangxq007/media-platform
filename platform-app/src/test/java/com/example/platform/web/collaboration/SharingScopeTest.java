@@ -1,8 +1,12 @@
 package com.example.platform.web.collaboration;
 
+import com.example.platform.identity.app.SharedResourceService;
+import com.example.platform.entitlement.api.collaboration.SharedResourceGrant;
+import com.example.platform.entitlement.api.sharing.GrantLedger;
+
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
 import com.example.platform.shared.authorization.AuthorizationDecision;
-import com.example.platform.identity.api.authorization.ShareTarget;
+import com.example.platform.entitlement.api.collaboration.ShareTarget;
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.identity.api.project.ProjectReadQuery;
 import com.example.platform.identity.app.UserRepository;
@@ -24,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class SharingScopeTest {
-    private final SharedResourceJdbcRepository store = mock(SharedResourceJdbcRepository.class);
+    private final GrantLedger store = mock(GrantLedger.class);
     private final CanonicalActorResolver actors = mock(CanonicalActorResolver.class);
     private final ProjectReadQuery projects = mock(ProjectReadQuery.class);
     private final AuthorizationDecisionPort decisions = mock(AuthorizationDecisionPort.class);
@@ -86,7 +90,7 @@ class SharingScopeTest {
         var target = new ShareTarget(ShareTarget.Kind.PROJECT, "p", "p", "ws",
                 java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), java.util.UUID.randomUUID());
         when(store.resolve("tenant", ShareTarget.Kind.PROJECT, "p")).thenReturn(target);
-        var original = mock(SharedResourceJdbcRepository.SharedResourceGrant.class);
+        var original = mock(SharedResourceGrant.class);
         when(original.sharedWithUserId()).thenReturn("recipient");
         when(original.resourceType()).thenReturn("project");
         when(original.resourceId()).thenReturn("p");
@@ -96,7 +100,7 @@ class SharingScopeTest {
         assertEquals(200, ordinary.revokeMyGrant("mine", null).getStatusCode().value());
         assertEquals(404, ordinary.revokeMyGrant("mine", null).getStatusCode().value());
         when(store.revokeManaged("tenant", "member", "managed")).thenReturn(
-                Optional.of(new com.example.platform.identity.api.authorization.SharingRelationships.ManagedObject(
+                Optional.of(new com.example.platform.entitlement.api.collaboration.SharingRelationships.ManagedObject(
                         "p", "ws")), Optional.empty());
         assertEquals(200, admin.revokeGrant("managed", request).getStatusCode().value());
         assertEquals(404, admin.revokeGrant("managed", request).getStatusCode().value());

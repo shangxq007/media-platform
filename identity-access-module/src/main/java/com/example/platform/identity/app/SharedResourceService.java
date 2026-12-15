@@ -1,13 +1,15 @@
-package com.example.platform.web.collaboration;
+package com.example.platform.identity.app;
 
 import com.example.platform.auditcontract.api.AuditPort;
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
 import com.example.platform.shared.authorization.AuthorizationDecision;
-import com.example.platform.identity.api.authorization.ShareTarget;
-import com.example.platform.identity.api.authorization.ShareOperation;
+import com.example.platform.entitlement.api.collaboration.ShareTarget;
+import com.example.platform.entitlement.api.collaboration.ShareOperation;
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.identity.api.project.ProjectReadQuery;
-import com.example.platform.identity.app.UserRepository;
+import com.example.platform.identity.api.account.MembershipEligibility;
+import com.example.platform.entitlement.api.sharing.GrantLedger;
+import com.example.platform.entitlement.api.collaboration.SharedResourceGrant;
 import com.example.platform.shared.authorization.ActorType;
 import com.example.platform.shared.authorization.CanonicalActor;
 import com.example.platform.shared.web.CommonErrorCode;
@@ -26,22 +28,22 @@ import java.util.Optional;
 @Service
 public class SharedResourceService {
 
-    private final Optional<SharedResourceJdbcRepository> jdbcRepository;
+    private final Optional<GrantLedger> ledger;
 
     private final CanonicalActorResolver actors;
-    private final UserRepository users;
+    private final MembershipEligibility users;
     private final ProjectReadQuery projects;
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SharedResourceService.class);
     private final AuthorizationDecisionPort authorization;
     private final AuditPort audit;
 
-    public SharedResourceService(Optional<SharedResourceJdbcRepository> jdbcRepository,
-                                 CanonicalActorResolver actors, UserRepository users,
+    public SharedResourceService(Optional<GrantLedger> ledger,
+                                 CanonicalActorResolver actors, MembershipEligibility users,
                                  ProjectReadQuery projects, AuthorizationDecisionPort authorization,
                                  AuditPort audit) {
         this.audit = java.util.Objects.requireNonNull(audit);
-        this.jdbcRepository = jdbcRepository;
+        this.ledger = ledger;
         this.actors = actors;
         this.users = users;
         this.projects = projects;
@@ -73,8 +75,8 @@ public class SharedResourceService {
         return new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Sharing scope unavailable");
     }
 
-    private SharedResourceJdbcRepository repository() {
-        return jdbcRepository.orElseThrow(() ->
+    private GrantLedger repository() {
+        return ledger.orElseThrow(() ->
                 new PlatformException(CommonErrorCode.INTERNAL_ERROR, "Sharing storage unavailable"));
     }
 
@@ -82,10 +84,10 @@ public class SharedResourceService {
         List<Map<String, Object>> sharedProjects = new ArrayList<>();
         List<Map<String, Object>> sharedExports = new ArrayList<>();
 
-        if (jdbcRepository.isPresent() && tenantId != null && userId != null) {
+        if (ledger.isPresent() && tenantId != null && userId != null) {
             require(authorization.decide(ShareOperation.DISCOVER.scoped(currentUser(), tenantId, userId)));
-            for (SharedResourceJdbcRepository.SharedResourceGrant grant :
-                    jdbcRepository.get().findActiveForRecipient(tenantId, userId)) {
+            for (SharedResourceGrant grant :
+                    ledger.get().findActiveForRecipient(tenantId, userId)) {
                 Map<String, Object> item = grantToMap(grant);
                 if ("project".equalsIgnoreCase(grant.resourceType())) {
                     sharedProjects.add(item);
@@ -103,7 +105,7 @@ public class SharedResourceService {
     }
 
     @Transactional
-    public SharedResourceJdbcRepository.SharedResourceGrant grantAccess(
+    public SharedResourceGrant grantAccess(
             GrantSharedResourceRequest request, String declaredActor) {
         var actor = currentUser();
         checkDeclarations(actor, request, declaredActor);
@@ -111,7 +113,11 @@ public class SharedResourceService {
     }
 
     @io.swagger.v3.oas.annotations.media.Schema(name = "SharingOperationReceipt")
-    public record Receipt(String action, String result, String grantId, Instant completedAt) {}
+    public record Receipt(String action, String result, String grantId, Instant completedAt) {
+        static Receipt from(GrantLedger.Outcome result) {
+            return new Receipt(result.action(), result.result(), result.grantId(), result.completedAt());
+        }
+    }
 
     private CanonicalActor initiator() {
         var actor = currentUser();
@@ -122,29 +128,29 @@ public class SharedResourceService {
     @Transactional(readOnly = true)
     public Optional<Receipt> outcome(String key) {
         var actor = initiator();
-        return repository().outcomes().read(actor, key);
+        return repository().outcome(actor, key).map(Receipt::from);
     }
 
     @Transactional
     public Receipt createOnce(String key, GrantSharedResourceRequest request, String declaredActor) {
         var actor = initiator();
         checkDeclarations(actor, request, declaredActor);
-        return repository().outcomes().commit(actor, key, "CREATE", () -> create(actor, request).grantId(),
+        var intent = new GrantLedger.CreateIntent(
                 request.resourceType() == null ? "project" : request.resourceType(),
                 request.resourceId(), request.resourceName() == null ? request.resourceId() : request.resourceName(),
                 request.sharedWithUserId(), request.permission() == null ? "READ"
                         : request.permission().toUpperCase(java.util.Locale.ROOT));
+        return Receipt.from(repository().createOnce(actor, key, intent, () -> create(actor, request).grantId()));
     }
 
     @Transactional
     public Receipt withdrawOnce(String key, String grantId) {
         var actor = initiator();
-        return repository().outcomes().commit(actor, key, "WITHDRAW", () -> {
+        return Receipt.from(repository().withdrawOnce(actor, key, grantId, () -> {
             if (!withdraw(actor, grantId)) {
                 throw new PlatformException(CommonErrorCode.RESOURCE_NOT_FOUND, "Sharing relation unavailable");
             }
-            return grantId;
-        }, grantId);
+        }));
     }
 
     private static void checkDeclarations(CanonicalActor actor, GrantSharedResourceRequest request, String declaredActor) {
@@ -157,7 +163,7 @@ public class SharedResourceService {
         }
     }
 
-    private SharedResourceJdbcRepository.SharedResourceGrant create(CanonicalActor actor,
+    private SharedResourceGrant create(CanonicalActor actor,
                                                                    GrantSharedResourceRequest request) {
         var store = repository();
         if (!users.isUsableMembership(request.sharedWithUserId(), actor.tenantId())) {
@@ -174,7 +180,7 @@ public class SharedResourceService {
         var target = requireResourceScope(actor.tenantId(), type, request.resourceId());
         require(authorization.decide(ShareOperation.CREATE.on(
                 actor, target, request.sharedWithUserId(), null, null)));
-        var grant = new SharedResourceJdbcRepository.SharedResourceGrant(
+        var grant = new SharedResourceGrant(
                 "srg_" + java.util.UUID.randomUUID().toString().replace("-", ""),
                 actor.tenantId(), type, request.resourceId(),
                 request.resourceName() == null ? request.resourceId() : request.resourceName(),
@@ -307,9 +313,9 @@ public class SharedResourceService {
         return true;
     }
 
-    static final class AuditUnavailable extends RuntimeException {}
+    public static final class AuditUnavailable extends RuntimeException {}
 
-    private Map<String, Object> grantToMap(SharedResourceJdbcRepository.SharedResourceGrant grant) {
+    private Map<String, Object> grantToMap(SharedResourceGrant grant) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("id", grant.resourceId());
         item.put("name", grant.resourceName() != null ? grant.resourceName() : grant.resourceId());

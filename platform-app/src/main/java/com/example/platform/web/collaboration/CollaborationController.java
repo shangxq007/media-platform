@@ -1,5 +1,8 @@
 package com.example.platform.web.collaboration;
 
+import com.example.platform.identity.app.SharedResourceService;
+import com.example.platform.identity.app.GrantSharedResourceRequest;
+
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;

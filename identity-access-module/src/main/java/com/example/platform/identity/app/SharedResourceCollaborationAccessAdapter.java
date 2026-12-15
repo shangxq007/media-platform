@@ -1,9 +1,9 @@
-package com.example.platform.web.collaboration;
+package com.example.platform.identity.app;
 
 import com.example.platform.entitlement.api.collaboration.CollaborationAccessPort;
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
-import com.example.platform.identity.api.authorization.ShareOperation;
+import com.example.platform.entitlement.api.collaboration.ShareOperation;
 import com.example.platform.shared.web.TenantContext;
 import org.springframework.stereotype.Component;
 

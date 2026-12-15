@@ -1,9 +1,13 @@
 package com.example.platform.web.collaboration;
 
-import com.example.platform.identity.api.authorization.ShareOperation;
+import com.example.platform.identity.app.SharedResourceService;
+import com.example.platform.identity.app.GrantSharedResourceRequest;
+import com.example.platform.entitlement.api.sharing.GrantLedger;
+
+import com.example.platform.entitlement.api.collaboration.ShareOperation;
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
 import com.example.platform.shared.authorization.AuthorizationDecision;
-import com.example.platform.identity.api.authorization.ShareTarget;
+import com.example.platform.entitlement.api.collaboration.ShareTarget;
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.identity.api.project.ProjectReadQuery;
 import com.example.platform.identity.app.UserRepository;
@@ -25,11 +29,11 @@ import static org.mockito.Mockito.*;
 class SharingAttributionTest {
     private final CanonicalActorResolver actors = mock(CanonicalActorResolver.class);
     private final UserRepository users = mock(UserRepository.class);
-    private final SharedResourceJdbcRepository store = mock(SharedResourceJdbcRepository.class);
+    private final GrantLedger store = mock(GrantLedger.class);
     private final ProjectReadQuery projects = mock(ProjectReadQuery.class);
     private final MockHttpServletRequest request = new MockHttpServletRequest();
 
-    private SharedResourceService service(Optional<SharedResourceJdbcRepository> storage) {
+    private SharedResourceService service(Optional<GrantLedger> storage) {
         return new SharedResourceService(storage, actors, users, projects, request -> AuthorizationDecision.deny("DENY", "test"),
                 mock(com.example.platform.auditcontract.api.AuditPort.class));
     }
@@ -146,7 +150,7 @@ class SharingAttributionTest {
     @Test
     void checksExistingObjectAndRecipientWithoutConferringProjectRights() {
         var controller = new CollaborationController(service(Optional.of(store)));
-        var parent = new SharedResourceJdbcRepository.ExportParent("project-one", "ws",
+        var parent = new GrantLedger.ExportParent("project-one", "ws",
                 ShareTarget.Kind.CLIENT_SESSION, java.util.UUID.randomUUID());
         var export = new GrantSharedResourceRequest(null, "export", "export-one", null, null, "recipient", "READ");
         when(store.exportParents("tenant", "export-one")).thenReturn(java.util.List.of(parent, parent));

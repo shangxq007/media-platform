@@ -1,6 +1,7 @@
-package com.example.platform.web.collaboration;
+package com.example.platform.entitlement.sharing;
 
 import com.example.platform.shared.authorization.CanonicalActor;
+import com.example.platform.entitlement.api.sharing.GrantLedger.Outcome;
 import com.example.platform.shared.web.CommonErrorCode;
 import com.example.platform.shared.web.PlatformException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -32,7 +33,7 @@ final class ShareOutcomes {
         this.clock = clock;
     }
 
-    private record Entry(String digest, SharedResourceService.Receipt receipt) {}
+    private record Entry(String digest, Outcome receipt) {}
 
     private Optional<Entry> lookup(CanonicalActor actor, String key) {
         if (!KEY.matcher(key).matches()) {
@@ -42,20 +43,20 @@ final class ShareOutcomes {
                 SELECT request_digest, operation_kind, grant_id, completed_at
                 FROM entitlement.share_operation_result
                 WHERE tenant_id=? AND actor_id=? AND operation_id=?
-                """, (row, n) -> new Entry(row.getString(1), new SharedResourceService.Receipt(
+                """, (row, n) -> new Entry(row.getString(1), new Outcome(
                         row.getString(2), "COMMITTED", row.getString(3), row.getTimestamp(4).toInstant())),
                 actor.tenantId(), actor.actorId(), key).stream().findFirst()
                 .filter(entry -> clock.instant().isBefore(entry.receipt.completedAt().plus(WINDOW)));
     }
 
-    Optional<SharedResourceService.Receipt> read(CanonicalActor actor, String key) {
+    Optional<Outcome> read(CanonicalActor actor, String key) {
         return lookup(actor, key).map(Entry::receipt);
     }
 
     // Serialize identical intents before the READ COMMITTED lookup, including
     // on a first write. A hash collision can only cause extra waiting. The
     // full primary key protects the transaction even at stronger isolation.
-    SharedResourceService.Receipt commit(CanonicalActor actor, String key, String action,
+    Outcome commit(CanonicalActor actor, String key, String action,
                                          Supplier<String> mutate, String... command) {
         String tenant = actor.tenantId();
         String user = actor.actorId();
@@ -91,7 +92,7 @@ final class ShareOutcomes {
                 ORDER BY revision DESC LIMIT 1
                 """, key, action, digest, Timestamp.from(completed), tenant, user, grant);
         if (written != 1) throw new IllegalStateException("Missing sharing confirmation");
-        return new SharedResourceService.Receipt(action, "COMMITTED", grant, completed);
+        return new Outcome(action, "COMMITTED", grant, completed);
     }
 
     // Bounded maintenance, independent of strict read-time expiration.

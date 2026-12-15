@@ -32,7 +32,7 @@ class MeControllerProjectsAuthorizationTest {
             workspaces, projects, permissions,
             mock(EntitlementService.class), mock(EntitlementPolicyService.class),
             mock(FeatureFlagService.class), mock(AuditPort.class),
-            mock(com.example.platform.web.collaboration.SharedResourceService.class));
+            mock(com.example.platform.identity.app.SharedResourceService.class));
 
     @BeforeEach
     void resetFixtures() {

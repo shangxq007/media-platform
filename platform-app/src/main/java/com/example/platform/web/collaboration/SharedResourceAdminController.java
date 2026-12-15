@@ -1,5 +1,7 @@
 package com.example.platform.web.collaboration;
 
+import com.example.platform.identity.app.SharedResourceService;
+
 import com.example.platform.security.AdminAuditHelper;
 import com.example.platform.shared.web.CommonErrorCode;
 import com.example.platform.shared.web.PlatformException;

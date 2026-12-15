@@ -1,8 +1,8 @@
 package com.example.platform.identity.app;
 
-import com.example.platform.identity.api.authorization.SharingRelationships;
-import com.example.platform.identity.api.authorization.ShareTarget;
-import com.example.platform.identity.api.authorization.ShareOperation;
+import com.example.platform.entitlement.api.collaboration.SharingRelationships;
+import com.example.platform.entitlement.api.collaboration.ShareTarget;
+import com.example.platform.entitlement.api.collaboration.ShareOperation;
 import com.example.platform.shared.authorization.ActorType;
 import com.example.platform.shared.authorization.AuthorizationContext;
 import com.example.platform.shared.authorization.AuthorizationDecision;

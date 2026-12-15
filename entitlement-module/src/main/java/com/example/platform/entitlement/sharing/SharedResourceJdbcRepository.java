@@ -1,9 +1,13 @@
-package com.example.platform.web.collaboration;
+package com.example.platform.entitlement.sharing;
 
 import java.util.Optional;
-import com.example.platform.identity.api.authorization.SharingRelationships;
-import com.example.platform.identity.api.authorization.ShareTarget;
-import com.example.platform.identity.api.authorization.ShareOperation;
+import com.example.platform.entitlement.api.sharing.GrantLedger;
+import com.example.platform.entitlement.api.collaboration.SharedResourceGrant;
+import com.example.platform.shared.authorization.CanonicalActor;
+import com.example.platform.shared.web.CommonErrorCode;
+import com.example.platform.shared.web.PlatformException;
+import com.example.platform.entitlement.api.collaboration.ShareTarget;
+import com.example.platform.entitlement.api.collaboration.ShareOperation;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -15,15 +19,35 @@ import java.time.Instant;
 import java.util.List;
 
 @Repository
-public class SharedResourceJdbcRepository implements SharingRelationships {
+public class SharedResourceJdbcRepository implements GrantLedger {
 
     private final JdbcTemplate jdbc;
 
     private final Clock clock;
     private final ShareOutcomes outcomes;
 
-    ShareOutcomes outcomes() {
-        return outcomes;
+    private static PlatformException unavailable() {
+        return new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Sharing scope unavailable");
+    }
+
+    @Override
+    public Optional<Outcome> outcome(CanonicalActor actor, String key) {
+        return outcomes.read(actor, key);
+    }
+
+    @Override
+    public Outcome createOnce(CanonicalActor actor, String key, CreateIntent intent,
+                              java.util.function.Supplier<String> authorizedCreate) {
+        return outcomes.commit(actor, key, "CREATE", authorizedCreate, intent.type(), intent.id(),
+                intent.name(), intent.recipient(), intent.permission());
+    }
+
+    @Override
+    public Outcome withdrawOnce(CanonicalActor actor, String key, String grantId, Runnable authorizedWithdrawal) {
+        return outcomes.commit(actor, key, "WITHDRAW", () -> {
+            authorizedWithdrawal.run();
+            return grantId;
+        }, grantId);
     }
 
     @org.springframework.scheduling.annotation.Scheduled(fixedDelayString = "PT10M", initialDelayString = "PT10M")
@@ -36,7 +60,7 @@ public class SharedResourceJdbcRepository implements SharingRelationships {
         this(jdbc, Clock.systemUTC());
     }
 
-    SharedResourceJdbcRepository(JdbcTemplate jdbc, Clock clock) {
+    public SharedResourceJdbcRepository(JdbcTemplate jdbc, Clock clock) {
         this.jdbc = jdbc;
         this.clock = clock;
         this.outcomes = new ShareOutcomes(jdbc, clock);
@@ -96,11 +120,13 @@ public class SharedResourceJdbcRepository implements SharingRelationships {
                 .stream().findFirst();
     }
 
-    ShareTarget resolve(String tenant, ShareTarget.Kind kind, String id) {
-        return target(tenant, kind, id).orElseThrow(SharedResourceService::denied);
+    @Override
+    public ShareTarget resolve(String tenant, ShareTarget.Kind kind, String id) {
+        return target(tenant, kind, id).orElseThrow(SharedResourceJdbcRepository::unavailable);
     }
 
-    void save(SharedResourceGrant grant, ShareTarget target) {
+    @Override
+    public void save(SharedResourceGrant grant, ShareTarget target) {
         jdbc.update("""
                 INSERT INTO entitlement.shared_resource_grant
                 (grant_id,tenant_id,resource_type,resource_id,resource_name,resource_status,
@@ -111,13 +137,14 @@ public class SharedResourceJdbcRepository implements SharingRelationships {
         confirm(grant, target);
     }
 
-    void confirm(SharedResourceGrant grant, ShareTarget target) {
+    @Override
+    public void confirm(SharedResourceGrant grant, ShareTarget target) {
         // The final statement re-evaluates the whole proof against a single
         // statement snapshot. Losing the predicate rolls back the insert.
         if (jdbc.update(SharingFacts.CONFIRM, grant.grantId(), grant.tenantId(), target.projectId(),
                 target.workspaceId(), target.kind().name(), target.id(), target.instance(),
                 target.projectInstance(), target.epoch(), grant.sharedByUserId(), grant.sharedWithUserId()) != 1) {
-            throw SharedResourceService.denied();
+            throw unavailable();
         }
     }
 
@@ -131,7 +158,8 @@ public class SharedResourceJdbcRepository implements SharingRelationships {
         return effectiveGrants(RECIPIENT_GRANTS + " ORDER BY g.created_at DESC, g.grant_id", tenantId, userId);
     }
 
-    List<SharedResourceGrant> findManaged(String tenant, String actor, boolean current, boolean history) {
+    @Override
+    public List<SharedResourceGrant> findManaged(String tenant, String actor, boolean current, boolean history) {
         var live = ShareOperation.CURRENT;
         var past = ShareOperation.HISTORY;
         return jdbc.query(SharingFacts.MANAGEMENT + """
@@ -141,16 +169,16 @@ public class SharedResourceJdbcRepository implements SharingRelationships {
                 past.managementPermission(), past.custodyPermission(), history, actor, tenant, tenant);
     }
 
-    record ExportParent(String projectId, String workspaceId, ShareTarget.Kind kind, java.util.UUID instance) {}
-
-    List<ExportParent> exportParents(String tenantId, String resourceId) {
-        return jdbc.query("SELECT * FROM (" + SharingFacts.EXPORTS + ") s WHERE tenant_id=? AND id=?",
+    @Override
+    public List<ExportParent> exportParents(String tenantId, String resourceId) {
+        return jdbc.query("SELECT * FROM (" + com.example.platform.entitlement.api.sharing.SharingSnapshot.EXPORTS + ") s WHERE tenant_id=? AND id=?",
                 (row, n) -> new ExportParent(row.getString("project_id"), row.getString("workspace_id"),
                         ShareTarget.Kind.valueOf(row.getString("kind")),
                         row.getObject("share_instance", java.util.UUID.class)), tenantId, resourceId);
     }
 
-    List<SharedResourceGrant> lockOwn(String tenantId, String grantorId, String grantId) {
+    @Override
+    public List<SharedResourceGrant> lockOwn(String tenantId, String grantorId, String grantId) {
         return jdbc.query("""
                 SELECT * FROM entitlement.shared_resource_grant
                 WHERE tenant_id = ? AND shared_by_user_id = ? AND grant_id = ? AND status = 'ACTIVE'
@@ -158,7 +186,8 @@ public class SharedResourceJdbcRepository implements SharingRelationships {
                 """, this::map, tenantId, grantorId, grantId);
     }
 
-    boolean revokeOwn(String tenantId, String grantorId, String grantId, ShareTarget target) {
+    @Override
+    public boolean revokeOwn(String tenantId, String grantorId, String grantId, ShareTarget target) {
         return jdbc.update(SharingFacts.TARGETS + """
                 UPDATE entitlement.shared_resource_grant x SET status='REVOKED'
                 WHERE x.tenant_id=? AND x.shared_by_user_id=? AND x.grant_id=? AND x.status='ACTIVE'
@@ -170,7 +199,8 @@ public class SharedResourceJdbcRepository implements SharingRelationships {
                 """, tenantId, grantorId, grantId, target.instance(), target.projectInstance()) == 1;
     }
 
-    Optional<ManagedObject> revokeManaged(String tenant, String actor, String grantId) {
+    @Override
+    public Optional<ManagedObject> revokeManaged(String tenant, String actor, String grantId) {
         var action = ShareOperation.REVOKE;
         return jdbc.query(SharingFacts.MANAGEMENT + """
                 UPDATE entitlement.shared_resource_grant g SET status='REVOKED'
@@ -204,19 +234,4 @@ public class SharedResourceJdbcRepository implements SharingRelationships {
                 rs.getTimestamp("created_at").toInstant(),
                 expires != null ? expires.toInstant() : null);
     }
-
-    public record SharedResourceGrant(
-            String grantId,
-            String tenantId,
-            String resourceType,
-            String resourceId,
-            String resourceName,
-            String resourceDescription,
-            String resourceStatus,
-            String sharedByUserId,
-            String sharedWithUserId,
-            String permission,
-            String status,
-            Instant createdAt,
-            Instant expiresAt) {}
 }

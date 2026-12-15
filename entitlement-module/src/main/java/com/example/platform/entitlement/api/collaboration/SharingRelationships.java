@@ -1,4 +1,4 @@
-package com.example.platform.identity.api.authorization;
+package com.example.platform.entitlement.api.collaboration;
 
 import java.util.Optional;
 

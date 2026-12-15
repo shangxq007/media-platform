@@ -15,7 +15,7 @@ import static com.example.platform.typedschema.jooq.generated.identity.tables.Us
 
 
 @Repository
-public class UserRepository {
+public class UserRepository implements com.example.platform.identity.api.account.MembershipEligibility {
 
     private final DSLContext dsl;
 

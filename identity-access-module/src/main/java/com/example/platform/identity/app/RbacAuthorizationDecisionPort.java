@@ -1,7 +1,7 @@
 package com.example.platform.identity.app;
 
-import com.example.platform.identity.api.authorization.ShareOperation;
-import com.example.platform.identity.api.authorization.SharingRelationships;
+import com.example.platform.entitlement.api.collaboration.ShareOperation;
+import com.example.platform.entitlement.api.collaboration.SharingRelationships;
 import com.example.platform.shared.authorization.AuthorizationResourceType;
 import com.example.platform.identity.domain.User;
 import com.example.platform.identity.domain.WorkspaceMember;

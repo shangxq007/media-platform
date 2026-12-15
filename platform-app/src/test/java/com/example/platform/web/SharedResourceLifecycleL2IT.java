@@ -1,5 +1,10 @@
 package com.example.platform.web;
 
+import com.example.platform.identity.app.SharedResourceService;
+import com.example.platform.identity.app.SharedResourceCollaborationAccessAdapter;
+import com.example.platform.identity.app.GrantSharedResourceRequest;
+import com.example.platform.entitlement.api.sharing.GrantDatabase;
+
 import com.example.platform.audit.app.AdminAuditPublisherImpl;
 import com.example.platform.audit.app.AuditPortAdapter;
 import com.example.platform.audit.app.AuditService;
@@ -87,7 +92,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         var actors = new RequestAttributesCanonicalActorResolver(members);
         var permissions = new PermissionService(new RoleRepository(dsl));
         var projectStore = new ProjectRepository(dsl);
-        var store = new SharedResourceJdbcRepository(db);
+        var store = GrantDatabase.open(db, java.time.Clock.systemUTC());
         var auth = new RbacAuthorizationDecisionPort(permissions, projectStore, new WorkspaceRepository(dsl),
                 new WorkspaceMemberRepository(dsl), users, store);
         var query = new TenantProjectService(new TenantRepository(dsl), projectStore, users, null, actors, auth, null);

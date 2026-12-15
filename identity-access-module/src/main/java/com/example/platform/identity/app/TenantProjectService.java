@@ -1,6 +1,6 @@
 package com.example.platform.identity.app;
 
-import com.example.platform.identity.api.authorization.ShareOperation;
+import com.example.platform.entitlement.api.collaboration.ShareOperation;
 import com.example.platform.identity.api.dto.*;
 import com.example.platform.identity.domain.*;
 import com.example.platform.shared.web.TenantContext;

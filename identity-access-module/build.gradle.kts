@@ -1,6 +1,7 @@
 plugins { id("java-library") }
 
 dependencies {
+    compileOnly("io.swagger.core.v3:swagger-annotations:3.0.0")
     implementation(project(":audit-contract-module")) // owner-published audit ports
     implementation(project(":typed-schema-module"))
     implementation(project(":observability-module")) // TraceKeys rehomed to observability (K2)

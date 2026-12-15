@@ -1,5 +1,14 @@
 package com.example.platform.web.collaboration;
 
+import com.example.platform.identity.app.SharedResourceService;
+import com.example.platform.identity.app.BoundedSharing;
+import com.example.platform.identity.app.SharedResourceCollaborationAccessAdapter;
+import com.example.platform.identity.app.GrantSharedResourceRequest;
+import com.example.platform.entitlement.api.collaboration.ShareTarget;
+import com.example.platform.entitlement.api.collaboration.ShareOperation;
+import com.example.platform.entitlement.api.collaboration.SharedResourceGrant;
+import com.example.platform.entitlement.api.sharing.GrantLedger;
+
 import com.example.platform.identity.api.authorization.*;
 import com.example.platform.identity.api.dto.ProjectResponse;
 import com.example.platform.identity.api.project.ProjectReadQuery;
@@ -31,7 +40,7 @@ class CanonicalSharingDecisionTest {
     private final CanonicalActorResolver actors = () ->
             Optional.of(CanonicalActor.user("a", "t", Set.of("ADMIN"), "test"));
     private final UserRepository users = mock(UserRepository.class);
-    private final SharedResourceJdbcRepository db = mock(SharedResourceJdbcRepository.class);
+    private final GrantLedger db = mock(GrantLedger.class);
     private final ProjectReadQuery query = mock(ProjectReadQuery.class);
     private final SharedResourceService service = new SharedResourceService(Optional.of(db), actors, users, query, deny,
                 mock(com.example.platform.auditcontract.api.AuditPort.class));
@@ -54,7 +63,7 @@ class CanonicalSharingDecisionTest {
         when(query.getProject("t", "p")).thenReturn(new ProjectResponse(
                 "p", "t", "project", "", "ACTIVE", Instant.EPOCH, "w"));
         when(db.resolve("t", target.kind(), "p")).thenReturn(target);
-        var row = mock(SharedResourceJdbcRepository.SharedResourceGrant.class);
+        var row = mock(SharedResourceGrant.class);
         when(row.resourceType()).thenReturn("project");
         when(row.resourceId()).thenReturn("p");
         when(row.sharedWithUserId()).thenReturn("b");
