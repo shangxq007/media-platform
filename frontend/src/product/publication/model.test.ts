@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../../api/index', () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }))
+vi.mock('../../api/versioned-client', () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }))
 
-import api from '../../api/index'
+import api from '../../api/versioned-client'
 import { PublicationReadAPI } from '../../api/publish'
 import { absoluteInstant, calendarDay, filterPosts, monthDays, monthWindow, shiftMonth } from './model'
 import { fixtureAccount, fixturePost } from './testing'
