@@ -23,11 +23,25 @@ import static org.junit.jupiter.api.Assertions.*;
         "app.outbox.dispatcher-enabled=false", "storage.s3.enabled=true"})
 @ActiveProfiles({"test","preview"})
 class AuditAssetOwnershipTest extends PostgresTestContainerSupport {
-    @Autowired AuditPort audit;
-    @Autowired AdminAuditPublisher admin;
-    @Autowired ApplicationContext context;
-    @Autowired JdbcTemplate jdbc;
-    @Autowired PlatformTransactionManager transactions;
+    @Autowired
+    AuditAssetOwnershipTest(
+            AuditPort audit,
+            AdminAuditPublisher admin,
+            ApplicationContext context,
+            JdbcTemplate jdbc,
+            PlatformTransactionManager transactions) {
+        this.audit = audit;
+        this.admin = admin;
+        this.context = context;
+        this.jdbc = jdbc;
+        this.transactions = transactions;
+    }
+
+    private final AuditPort audit;
+    private final AdminAuditPublisher admin;
+    private final ApplicationContext context;
+    private final JdbcTemplate jdbc;
+    private final PlatformTransactionManager transactions;
     @AfterEach void clear(){MDC.clear();TenantContext.clear();}
 
     @Test void assembledOwnerPortsAndStorageReferencesHaveNoRetiredPathEvenWithS3Enabled() {

@@ -29,12 +29,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "render.synthetic.enabled=true"
 })
 public class C1CrrMergeAuthorityCompositionTest extends PostgresTestContainerSupport {
-
     @Autowired
-    ApplicationContext applicationContext;
+    C1CrrMergeAuthorityCompositionTest(
+            ApplicationContext applicationContext,
+            TimelineMergeEngine mergeEngine) {
+        this.applicationContext = applicationContext;
+        this.mergeEngine = mergeEngine;
+    }
 
-    @Autowired
-    TimelineMergeEngine mergeEngine;
+
+    private final ApplicationContext applicationContext;
+
+    private final TimelineMergeEngine mergeEngine;
 
     @Test
     void correctedMergeEngineIsUniquelyComposable() {

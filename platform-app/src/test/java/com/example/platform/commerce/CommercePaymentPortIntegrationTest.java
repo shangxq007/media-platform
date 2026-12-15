@@ -26,6 +26,24 @@ import static org.mockito.Mockito.*;
 @SpringBootTest(properties={"platform.payment.routing.default-provider-code=ep11-test","platform.payment.outbox.dispatch-delay-ms=3600000"})
 @ActiveProfiles({"test","preview"})
 class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
+    @Autowired
+    CommercePaymentPortIntegrationTest(
+            CheckoutPaymentPort payment,
+            CheckoutOrderPort orders,
+            CheckoutOrchestrator checkout,
+            PaymentTransactionAuthority authority,
+            PaymentOutboxDispatcher dispatcher,
+            JdbcTemplate jdbc,
+            ApplicationContext context) {
+        this.payment = payment;
+        this.orders = orders;
+        this.checkout = checkout;
+        this.authority = authority;
+        this.dispatcher = dispatcher;
+        this.jdbc = jdbc;
+        this.context = context;
+    }
+
     @TestConfiguration static class ProviderConfig {
         @Bean PaymentProvider ep11Provider() {
             var provider=mock(PaymentProvider.class);
@@ -37,13 +55,13 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
             return provider;
         }
     }
-    @Autowired CheckoutPaymentPort payment;
-    @Autowired CheckoutOrderPort orders;
-    @Autowired CheckoutOrchestrator checkout;
-    @Autowired PaymentTransactionAuthority authority;
-    @Autowired PaymentOutboxDispatcher dispatcher;
-    @Autowired JdbcTemplate jdbc;
-    @Autowired ApplicationContext context;
+    private final CheckoutPaymentPort payment;
+    private final CheckoutOrderPort orders;
+    private final CheckoutOrchestrator checkout;
+    private final PaymentTransactionAuthority authority;
+    private final PaymentOutboxDispatcher dispatcher;
+    private final JdbcTemplate jdbc;
+    private final ApplicationContext context;
     @MockitoBean PurchaseFulfillmentPort fulfillment;
     @AfterEach void clear(){TenantContext.clear();}
 

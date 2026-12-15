@@ -23,9 +23,19 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @ActiveProfiles({"test", "preview"})
 class UsageAnomalySavepointTest extends PostgresTestContainerSupport {
-    @Autowired UsageAnomalyDetectionService detector;
-    @Autowired JdbcTemplate jdbc;
-    @Autowired PlatformTransactionManager manager;
+    @Autowired
+    UsageAnomalySavepointTest(
+            UsageAnomalyDetectionService detector,
+            JdbcTemplate jdbc,
+            PlatformTransactionManager manager) {
+        this.detector = detector;
+        this.jdbc = jdbc;
+        this.manager = manager;
+    }
+
+    private final UsageAnomalyDetectionService detector;
+    private final JdbcTemplate jdbc;
+    private final PlatformTransactionManager manager;
     @BeforeEach void productionTransactionManager() {
         var jdbcManager = assertInstanceOf(org.springframework.jdbc.datasource.DataSourceTransactionManager.class, manager);
         assertTrue(jdbcManager.isNestedTransactionAllowed());

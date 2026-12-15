@@ -27,10 +27,30 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestPropertySource(properties = {"app.security.enabled=false", "app.identity.api-key-auth-enabled=false",
         "app.outbox.dispatcher-enabled=false"})
 class BillingUsageCompositionTest extends PostgresTestContainerSupport {
-    @Autowired ApplicationContext context;
-    @Autowired ObservedRuntimeUsageEmissionPort emission;
-    @Autowired ObservedRuntimeUsageJdbcRepository repository;
-    @Autowired JdbcTemplate jdbc;
+    @Autowired
+    BillingUsageCompositionTest(
+            ApplicationContext context,
+            ObservedRuntimeUsageEmissionPort emission,
+            ObservedRuntimeUsageJdbcRepository repository,
+            JdbcTemplate jdbc,
+            com.example.platform.outbox.app.OutboxEventService outbox,
+            com.example.platform.outbox.app.OutboxEventRouter outboxRouter,
+            org.springframework.transaction.PlatformTransactionManager transactions,
+            com.example.platform.billing.usage.CostObservationEmissionService costEmission) {
+        this.context = context;
+        this.emission = emission;
+        this.repository = repository;
+        this.jdbc = jdbc;
+        this.outbox = outbox;
+        this.outboxRouter = outboxRouter;
+        this.transactions = transactions;
+        this.costEmission = costEmission;
+    }
+
+    private final ApplicationContext context;
+    private final ObservedRuntimeUsageEmissionPort emission;
+    private final ObservedRuntimeUsageJdbcRepository repository;
+    private final JdbcTemplate jdbc;
 
     @Test void displacedMeterDefinitionsAndRegisteredShadowAreAbsent() {
         for (String retired : new String[]{
@@ -102,9 +122,9 @@ class BillingUsageCompositionTest extends PostgresTestContainerSupport {
         });
     }
 
-    @Autowired com.example.platform.outbox.app.OutboxEventService outbox;
-    @Autowired com.example.platform.outbox.app.OutboxEventRouter outboxRouter;
-    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
+    private final com.example.platform.outbox.app.OutboxEventService outbox;
+    private final com.example.platform.outbox.app.OutboxEventRouter outboxRouter;
+    private final org.springframework.transaction.PlatformTransactionManager transactions;
 
     @Test void typedEventRoundTripsThroughProductionDispatcherWithScopedContextAndNoDuplicateDelivery() {
         var type = com.example.platform.usage.api.ObservedUsageEvents.RUNTIME_USAGE_OBSERVED;
@@ -177,7 +197,7 @@ class BillingUsageCompositionTest extends PostgresTestContainerSupport {
         assertEquals(0, jdbc.queryForObject("select count(*) from infrastructure.outbox_events where idempotency_key='observed-usage:ep08-rollback:ep08-rollback'", Integer.class));
     }
 
-    @Autowired com.example.platform.billing.usage.CostObservationEmissionService costEmission;
+    private final com.example.platform.billing.usage.CostObservationEmissionService costEmission;
     @Test void realSchemaCostReplayKeepsThePersistedIdentityAndTypedVersion() {
         var cost = com.example.platform.billing.usage.ProviderCostObservation.record("ep08-cost", "project",
                 new CanonicalActorRef("actor", "USER"), OperationRef.of("operation", "attempt"), "execution", new ProviderRef("provider"), "capability",

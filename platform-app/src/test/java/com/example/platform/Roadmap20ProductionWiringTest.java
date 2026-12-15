@@ -27,18 +27,26 @@ import static org.junit.jupiter.api.Assertions.*;
         "app.identity.api-key-auth-enabled=false"
 })
 public class Roadmap20ProductionWiringTest extends com.example.platform.shared.test.PostgresTestContainerSupport {
-
     @Autowired
-    EffectDefinitionVersionRegistry effectDefinitionVersionRegistry;
+    Roadmap20ProductionWiringTest(
+            EffectDefinitionVersionRegistry effectDefinitionVersionRegistry,
+            EffectSemanticSnapshotStore effectSemanticSnapshotStore,
+            EffectSemanticSnapshotAuthority effectSemanticSnapshotAuthority,
+            JdbcTimelineRevisionSemanticContextStore timelineRevisionSemanticContextStore) {
+        this.effectDefinitionVersionRegistry = effectDefinitionVersionRegistry;
+        this.effectSemanticSnapshotStore = effectSemanticSnapshotStore;
+        this.effectSemanticSnapshotAuthority = effectSemanticSnapshotAuthority;
+        this.timelineRevisionSemanticContextStore = timelineRevisionSemanticContextStore;
+    }
 
-    @Autowired
-    EffectSemanticSnapshotStore effectSemanticSnapshotStore;
 
-    @Autowired
-    EffectSemanticSnapshotAuthority effectSemanticSnapshotAuthority;
+    private final EffectDefinitionVersionRegistry effectDefinitionVersionRegistry;
 
-    @Autowired
-    JdbcTimelineRevisionSemanticContextStore timelineRevisionSemanticContextStore;
+    private final EffectSemanticSnapshotStore effectSemanticSnapshotStore;
+
+    private final EffectSemanticSnapshotAuthority effectSemanticSnapshotAuthority;
+
+    private final JdbcTimelineRevisionSemanticContextStore timelineRevisionSemanticContextStore;
 
     @Test
     void authorityUsesDurableJdbcRegistryAndStore() {

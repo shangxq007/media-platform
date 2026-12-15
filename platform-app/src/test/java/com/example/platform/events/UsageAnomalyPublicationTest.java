@@ -25,12 +25,28 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @ActiveProfiles({"test", "preview"})
 class UsageAnomalyPublicationTest extends PostgresTestContainerSupport {
-    @Autowired UsageAnomalyDetectionService detector;
-    @Autowired OutboxEventService outbox;
-    @Autowired OutboxEventRouter router;
-    @Autowired JdbcTemplate jdbc;
-    @Autowired PlatformTransactionManager transactions;
-    @Autowired ApplicationContext context;
+    @Autowired
+    UsageAnomalyPublicationTest(
+            UsageAnomalyDetectionService detector,
+            OutboxEventService outbox,
+            OutboxEventRouter router,
+            JdbcTemplate jdbc,
+            PlatformTransactionManager transactions,
+            ApplicationContext context) {
+        this.detector = detector;
+        this.outbox = outbox;
+        this.router = router;
+        this.jdbc = jdbc;
+        this.transactions = transactions;
+        this.context = context;
+    }
+
+    private final UsageAnomalyDetectionService detector;
+    private final OutboxEventService outbox;
+    private final OutboxEventRouter router;
+    private final JdbcTemplate jdbc;
+    private final PlatformTransactionManager transactions;
+    private final ApplicationContext context;
 
     private String prepare() {
         String user = "ep23-" + UUID.randomUUID();

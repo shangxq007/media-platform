@@ -40,6 +40,18 @@ import org.springframework.test.context.TestPropertySource;
         "spring.web.resources.add-mappings=false"
 })
 class RawMediaUploadApiIntegrationTest extends PostgresTestContainerSupport {
+    @Autowired
+    RawMediaUploadApiIntegrationTest(
+            org.springframework.jdbc.core.JdbcTemplate jdbc,
+            MediaAssets assetRepository,
+            ProductRepository productRepository,
+            BlobStorage blobStorage) {
+        this.jdbc = jdbc;
+        this.assetRepository = assetRepository;
+        this.productRepository = productRepository;
+        this.blobStorage = blobStorage;
+    }
+
 
     private static final java.nio.file.Path STORAGE_ROOT = createRoot();
     private static java.nio.file.Path createRoot() {
@@ -62,16 +74,13 @@ class RawMediaUploadApiIntegrationTest extends PostgresTestContainerSupport {
     @LocalServerPort
     private int port;
 
-    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
-    @Autowired
-    private MediaAssets assetRepository;
+    private final MediaAssets assetRepository;
 
-    @Autowired
-    private ProductRepository productRepository;
+    private final ProductRepository productRepository;
 
-    @Autowired
-    private BlobStorage blobStorage;
+    private final BlobStorage blobStorage;
 
 
     private final ObjectMapper mapper = new ObjectMapper();

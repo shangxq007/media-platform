@@ -22,8 +22,18 @@ import static org.junit.jupiter.api.Assertions.*;
  "app.outbox.dispatcher-enabled=false","storage.s3.enabled=false","app.security.jwt.secret-key=ep22-graphql-http-key-at-least-256-bits"})
 @ActiveProfiles({"test","preview"})
 class FederationOwnerReadsHttpTest extends PostgresTestContainerSupport {
- @LocalServerPort int port; @Autowired JdbcTemplate db; @Autowired AccountMembershipService accounts;
- @Autowired PromptTemplateService prompts;
+    @Autowired
+    FederationOwnerReadsHttpTest(
+            JdbcTemplate db,
+            AccountMembershipService accounts,
+            PromptTemplateService prompts) {
+        this.db = db;
+        this.accounts = accounts;
+        this.prompts = prompts;
+    }
+
+ @LocalServerPort int port; protected final JdbcTemplate db; protected final AccountMembershipService accounts;
+ private final PromptTemplateService prompts;
  final HttpClient client=HttpClient.newHttpClient();final com.fasterxml.jackson.databind.ObjectMapper json=new com.fasterxml.jackson.databind.ObjectMapper();
  record Actor(String id,String tenant,String token){}
  Actor actor(){String id=UUID.randomUUID().toString(),tenant="t-"+id;

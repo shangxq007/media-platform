@@ -189,6 +189,44 @@ import org.springframework.jdbc.core.JdbcTemplate;
         })
 @ActiveProfiles({"test", "temporal", "ffmpeg-worker"})
 class FirstRenderE2EHarnessIT extends PostgresTestContainerSupport {
+    @Autowired
+    FirstRenderE2EHarnessIT(
+            TimelineRevisionSaveService revisionSaveService,
+            TimelineRevisionQueryService revisionQueryService,
+            EffectSemanticSnapshotStore effectSnapshotStore,
+            ProviderInteroperabilityAuthority interoperabilityAuthority,
+            ProviderPluginCatalog providerPluginCatalog,
+            BoundGraphInputStore boundGraphInputStore,
+            LocalHostRegistrationLoop registrationLoop,
+            WorkflowClient workflowClient,
+            ArtifactCommitService artifactCommitService,
+            ArtifactQueryService artifactQueryService,
+            StorageProvider storageProvider,
+            List<StorageProvider> storageProviders,
+            JdbcTemplate jdbc,
+            ReservationFeasibilityQuery reservationFeasibilityQuery,
+            WorkerFabricRegistrationBoundary registrationBoundary,
+            AdmissionEvidenceProducer admissionEvidenceProducer,
+            Clock clock) {
+        this.revisionSaveService = revisionSaveService;
+        this.revisionQueryService = revisionQueryService;
+        this.effectSnapshotStore = effectSnapshotStore;
+        this.interoperabilityAuthority = interoperabilityAuthority;
+        this.providerPluginCatalog = providerPluginCatalog;
+        this.boundGraphInputStore = boundGraphInputStore;
+        this.registrationLoop = registrationLoop;
+        this.workflowClient = workflowClient;
+        this.artifactCommitService = artifactCommitService;
+        this.artifactQueryService = artifactQueryService;
+        this.storageProvider = storageProvider;
+        this.storageProviders = storageProviders;
+        this.jdbc = jdbc;
+        this.reservationFeasibilityQuery = reservationFeasibilityQuery;
+        this.registrationBoundary = registrationBoundary;
+        this.admissionEvidenceProducer = admissionEvidenceProducer;
+        this.clock = clock;
+    }
+
 
     private static final String TENANT = "tenant-fr-e2e";
     private static final String PROJECT = "project-fr-e2e";
@@ -290,23 +328,23 @@ class FirstRenderE2EHarnessIT extends PostgresTestContainerSupport {
         }
     }
 
-    @Autowired TimelineRevisionSaveService revisionSaveService;
-    @Autowired TimelineRevisionQueryService revisionQueryService;
-    @Autowired EffectSemanticSnapshotStore effectSnapshotStore;
-    @Autowired ProviderInteroperabilityAuthority interoperabilityAuthority;
-    @Autowired ProviderPluginCatalog providerPluginCatalog;
-    @Autowired BoundGraphInputStore boundGraphInputStore;
-    @Autowired LocalHostRegistrationLoop registrationLoop;
-    @Autowired WorkflowClient workflowClient;
-    @Autowired ArtifactCommitService artifactCommitService;
-    @Autowired ArtifactQueryService artifactQueryService;
-    @Autowired StorageProvider storageProvider;
-    @Autowired List<StorageProvider> storageProviders;
-    @Autowired JdbcTemplate jdbc;
-    @Autowired ReservationFeasibilityQuery reservationFeasibilityQuery;
-    @Autowired WorkerFabricRegistrationBoundary registrationBoundary;
-    @Autowired AdmissionEvidenceProducer admissionEvidenceProducer;
-    @Autowired Clock clock;
+    private final TimelineRevisionSaveService revisionSaveService;
+    private final TimelineRevisionQueryService revisionQueryService;
+    private final EffectSemanticSnapshotStore effectSnapshotStore;
+    private final ProviderInteroperabilityAuthority interoperabilityAuthority;
+    private final ProviderPluginCatalog providerPluginCatalog;
+    private final BoundGraphInputStore boundGraphInputStore;
+    private final LocalHostRegistrationLoop registrationLoop;
+    private final WorkflowClient workflowClient;
+    private final ArtifactCommitService artifactCommitService;
+    private final ArtifactQueryService artifactQueryService;
+    private final StorageProvider storageProvider;
+    private final List<StorageProvider> storageProviders;
+    private final JdbcTemplate jdbc;
+    private final ReservationFeasibilityQuery reservationFeasibilityQuery;
+    private final WorkerFabricRegistrationBoundary registrationBoundary;
+    private final AdmissionEvidenceProducer admissionEvidenceProducer;
+    private final Clock clock;
 
     @Test
     void firstRenderRunsEndToEndAndProducesARealH264Artifact() throws Exception {

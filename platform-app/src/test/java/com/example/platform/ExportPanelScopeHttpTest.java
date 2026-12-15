@@ -14,6 +14,12 @@ import static org.mockito.Mockito.*;
 
 /** Real authentication, Identity authorization and Entitlement decisions; GraphQL is test-enabled only. */
 class ExportPanelScopeHttpTest extends FederationOwnerReadsHttpTest {
+    @org.springframework.beans.factory.annotation.Autowired
+    ExportPanelScopeHttpTest(org.springframework.jdbc.core.JdbcTemplate db,
+            com.example.platform.identity.app.AccountMembershipService accounts,
+            com.example.platform.prompt.app.PromptTemplateService prompts) {
+        super(db, accounts, prompts);
+    }
  @MockitoSpyBean EntitlementDecisionQuery decisions;
  @MockitoSpyBean ExportOptionQuery options;
  HttpResponse<String> http(Actor a,String method,String path,Object data,String workspace) throws Exception {

@@ -19,9 +19,25 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @ActiveProfiles({"test", "preview"})
 class EventConsumerClosureAssemblyTest extends PostgresTestContainerSupport {
-    @Autowired ApplicationContext context;
-    @Autowired OutboxEventRouter router;
-    @Autowired List<OutboxEventCatalog> catalogs;
+    @Autowired
+    EventConsumerClosureAssemblyTest(
+            ApplicationContext context,
+            OutboxEventRouter router,
+            List<OutboxEventCatalog> catalogs,
+            com.example.platform.billing.app.BillingProjectionService billing,
+            com.example.platform.billing.infrastructure.SubscriptionJdbcRepository subscriptions,
+            org.springframework.jdbc.core.JdbcTemplate jdbc) {
+        this.context = context;
+        this.router = router;
+        this.catalogs = catalogs;
+        this.billing = billing;
+        this.subscriptions = subscriptions;
+        this.jdbc = jdbc;
+    }
+
+    private final ApplicationContext context;
+    private final OutboxEventRouter router;
+    private final List<OutboxEventCatalog> catalogs;
 
     @Test void retiredContractsCannotRouteInTheAssembledApplication() {
         var retired = List.of("problematic.data.detected", "cost.reservation.created",
@@ -79,9 +95,9 @@ class EventConsumerClosureAssemblyTest extends PostgresTestContainerSupport {
         }
     }
 
-    @Autowired com.example.platform.billing.app.BillingProjectionService billing;
-    @Autowired com.example.platform.billing.infrastructure.SubscriptionJdbcRepository subscriptions;
-    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final com.example.platform.billing.app.BillingProjectionService billing;
+    private final com.example.platform.billing.infrastructure.SubscriptionJdbcRepository subscriptions;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Test void billingReadProjectionStillReadsOnlyTheScopedPrincipalWithoutPublishing() {
         String id = "ep23-" + java.util.UUID.randomUUID();

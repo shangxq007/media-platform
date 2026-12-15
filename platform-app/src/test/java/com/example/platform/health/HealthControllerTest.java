@@ -22,9 +22,23 @@ import static org.junit.jupiter.api.Assertions.*;
  "app.outbox.dispatcher-enabled=false","storage.s3.enabled=false","app.security.jwt.secret-key=ep13-health-http-key-at-least-256-bits"})
 @ActiveProfiles({"test","preview"})
 class HealthControllerTest extends PostgresTestContainerSupport {
+    @Autowired
+    HealthControllerTest(
+            JdbcTemplate db,
+            OutboxOperationalQuery outbox,
+            RenderOperationalQuery render,
+            AccountMembershipService accounts,
+            PlatformTransactionManager tm) {
+        this.db = db;
+        this.outbox = outbox;
+        this.render = render;
+        this.accounts = accounts;
+        this.tm = tm;
+    }
+
  @LocalServerPort int port;
- @Autowired JdbcTemplate db; @Autowired OutboxOperationalQuery outbox; @Autowired RenderOperationalQuery render;
- @Autowired AccountMembershipService accounts; @Autowired PlatformTransactionManager tm;
+ private final JdbcTemplate db; private final OutboxOperationalQuery outbox; private final RenderOperationalQuery render;
+ private final AccountMembershipService accounts; private final PlatformTransactionManager tm;
  final HttpClient client=HttpClient.newHttpClient();
  HttpResponse<String> get(String path,String token) throws Exception {
   var r=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path));

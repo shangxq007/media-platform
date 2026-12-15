@@ -19,8 +19,25 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.NONE,properties={"app.outbox.dispatcher-enabled=false","storage.s3.enabled=false"})
 @ActiveProfiles({"test","preview"})
 class BillingOwnerReadProjectionTest extends PostgresTestContainerSupport {
- @Autowired ObservedRuntimeUsageEmissionPort observations;
- @Autowired BillingReadQuery query;@Autowired BillableUsageJdbcRepository store;@Autowired JdbcTemplate db;@Autowired PlatformTransactionManager tm;
+    @Autowired
+    BillingOwnerReadProjectionTest(
+            ObservedRuntimeUsageEmissionPort observations,
+            BillingReadQuery query,
+            BillableUsageJdbcRepository store,
+            JdbcTemplate db,
+            PlatformTransactionManager tm) {
+        this.observations = observations;
+        this.query = query;
+        this.store = store;
+        this.db = db;
+        this.tm = tm;
+    }
+
+ private final ObservedRuntimeUsageEmissionPort observations;
+ private final BillingReadQuery query;
+    private final BillableUsageJdbcRepository store;
+    private final JdbcTemplate db;
+    private final PlatformTransactionManager tm;
  @AfterEach void clear(){TenantContext.clear();}
  @Test void durableRowsPreserveIdentityQuantityOrderAndCannotCrossTenant(){
   String tenant="br-"+UUID.randomUUID();var actor=CanonicalActor.user("u",tenant,Set.of(),"test");TenantContext.set(tenant);

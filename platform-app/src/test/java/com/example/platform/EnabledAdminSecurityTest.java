@@ -33,12 +33,17 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
     "spring.web.resources.add-mappings=false"
 })
 class EnabledAdminSecurityTest extends PostgresTestContainerSupport {
+    @Autowired
+    EnabledAdminSecurityTest(
+            JwtProperties jwtProperties) {
+        this.jwtProperties = jwtProperties;
+    }
+
 
     @MockitoBean
     private JwtDecoder jwtDecoder;
 
-    @Autowired
-    private JwtProperties jwtProperties;
+    private final JwtProperties jwtProperties;
 
     @LocalServerPort
     private int port;

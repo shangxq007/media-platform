@@ -43,16 +43,40 @@ import java.util.concurrent.TimeUnit;
             "storage.s3.enabled=false"
         })
 class WorkflowProductionAssemblyTest extends PostgresTestContainerSupport {
-    @Autowired WorkerFactory workers;
-    @Autowired WorkflowClient client;
-    @Autowired JdbcTemplate jdbc;
-    @Autowired WorkflowRunStore store;
-    @Autowired UserWorkflowDefinitionService definitions;
-    @Autowired OutboxEventService outbox;
-    @Autowired OutboxEventRouter router;
-    @Autowired PlatformTransactionManager transactions;
-    @Autowired org.springframework.context.ApplicationContext context;
-    @Autowired io.micrometer.core.instrument.MeterRegistry metrics;
+    @Autowired
+    WorkflowProductionAssemblyTest(
+            WorkerFactory workers,
+            WorkflowClient client,
+            JdbcTemplate jdbc,
+            WorkflowRunStore store,
+            UserWorkflowDefinitionService definitions,
+            OutboxEventService outbox,
+            OutboxEventRouter router,
+            PlatformTransactionManager transactions,
+            org.springframework.context.ApplicationContext context,
+            io.micrometer.core.instrument.MeterRegistry metrics) {
+        this.workers = workers;
+        this.client = client;
+        this.jdbc = jdbc;
+        this.store = store;
+        this.definitions = definitions;
+        this.outbox = outbox;
+        this.router = router;
+        this.transactions = transactions;
+        this.context = context;
+        this.metrics = metrics;
+    }
+
+    private final WorkerFactory workers;
+    private final WorkflowClient client;
+    private final JdbcTemplate jdbc;
+    private final WorkflowRunStore store;
+    private final UserWorkflowDefinitionService definitions;
+    private final OutboxEventService outbox;
+    private final OutboxEventRouter router;
+    private final PlatformTransactionManager transactions;
+    private final org.springframework.context.ApplicationContext context;
+    private final io.micrometer.core.instrument.MeterRegistry metrics;
 
     @Test
     void productionProfileDiscoversAndExecutesItsPersistedPlan() throws Exception {

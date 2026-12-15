@@ -38,6 +38,24 @@ import static org.mockito.Mockito.*;
 @org.springframework.test.context.TestPropertySource(properties="app.outbox.claim-lease-ms=1500")
 @org.springframework.test.context.ActiveProfiles("ep20-ingress-isolated")
 class NotificationIngressPersistenceTest extends PostgresTestContainerSupport {
+    @Autowired
+    NotificationIngressPersistenceTest(
+            NotificationEventPublisher ingress,
+            OutboxEventService outbox,
+            OutboxEventDispatcher dispatcher,
+            NotificationProvider provider,
+            DSLContext dsl,
+            PlatformTransactionManager tx,
+            ApplicationContext context) {
+        this.ingress = ingress;
+        this.outbox = outbox;
+        this.dispatcher = dispatcher;
+        this.provider = provider;
+        this.dsl = dsl;
+        this.tx = tx;
+        this.context = context;
+    }
+
     static OutboxEventService rawOutbox;
     @org.springframework.boot.test.context.TestConfiguration @EnableTransactionManagement
     @Profile("ep20-ingress-isolated")
@@ -66,13 +84,13 @@ class NotificationIngressPersistenceTest extends PostgresTestContainerSupport {
             return new NotificationEventHandler(dsl, List.of(provider), renderer, null);
         }
     }
-    @Autowired NotificationEventPublisher ingress;
-    @Autowired OutboxEventService outbox;
-    @Autowired OutboxEventDispatcher dispatcher;
-    @Autowired NotificationProvider provider;
-    @Autowired DSLContext dsl;
-    @Autowired PlatformTransactionManager tx;
-    @Autowired ApplicationContext context;
+    private final NotificationEventPublisher ingress;
+    private final OutboxEventService outbox;
+    private final OutboxEventDispatcher dispatcher;
+    private final NotificationProvider provider;
+    private final DSLContext dsl;
+    private final PlatformTransactionManager tx;
+    private final ApplicationContext context;
     private final NotificationInboundEvent event = new NotificationInboundEvent("render.job.created", "job-ep20", Map.of("renderJobId", "job-ep20"));
 
     @BeforeEach void prepare() {

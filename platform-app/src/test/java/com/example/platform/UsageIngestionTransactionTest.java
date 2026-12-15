@@ -19,9 +19,19 @@ import static org.junit.jupiter.api.Assertions.*;
         "app.security.enabled=false", "app.identity.api-key-auth-enabled=false", "app.outbox.dispatcher-enabled=false"})
 @ActiveProfiles({"test","preview"})
 class UsageIngestionTransactionTest extends PostgresTestContainerSupport {
-    @Autowired ObservedRuntimeUsageEmissionPort emission;
-    @Autowired JdbcTemplate jdbc;
-    @Autowired PlatformTransactionManager transactions;
+    @Autowired
+    UsageIngestionTransactionTest(
+            ObservedRuntimeUsageEmissionPort emission,
+            JdbcTemplate jdbc,
+            PlatformTransactionManager transactions) {
+        this.emission = emission;
+        this.jdbc = jdbc;
+        this.transactions = transactions;
+    }
+
+    private final ObservedRuntimeUsageEmissionPort emission;
+    private final JdbcTemplate jdbc;
+    private final PlatformTransactionManager transactions;
 
     private ObservedRuntimeUsage observation(String tenant, String key, long quantity) {
         Instant at=Instant.parse("2026-09-21T00:00:00Z");
