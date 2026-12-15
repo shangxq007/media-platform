@@ -1,5 +1,5 @@
 import type { PromptTemplate, PromptTemplateVersion } from '../types'
-import api from './index'
+import api from './versioned-client'
 import { versionlessApi } from './app/versionless-api'
 
 // Match the explicit Web/MCP name and Web category character set without altering the input.

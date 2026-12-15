@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import reelExample from '../../../../operation-module/src/main/resources/editorial-templates/garden-reel.v1.json'
-import cutExample from '../../../../operation-module/src/main/resources/editorial-templates/garden-cuts.v1.json'
-import performanceExample from '../../../../operation-module/src/main/resources/editorial-templates/live-performance.v1.json'
+import reelExample from '../../../../contracts/editor/editorial-templates/garden-reel.v1.json'
+import cutExample from '../../../../contracts/editor/editorial-templates/garden-cuts.v1.json'
+import performanceExample from '../../../../contracts/editor/editorial-templates/live-performance.v1.json'
 import { planEditorialTemplate, sourceReelRecipe, templateSchema, type ClipRef, type EditorialPlan,
   type EditorialTemplate } from '../../api/editorial-template'
 import { projectShotLabels } from '../../api/project-shot-labels'

@@ -1,4 +1,4 @@
-import sample from '../../../../operation-module/src/main/resources/editorial-templates/garden-cuts.v1.json'
+import sample from '../../../../contracts/editor/editorial-templates/garden-cuts.v1.json'
 import { defaultVocabulary } from './editorial-vocabulary'
 import { createHash } from 'node:crypto'
 import * as snapshotIntegrity from './snapshot-integrity'

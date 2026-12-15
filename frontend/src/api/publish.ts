@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import api from './index'
+import api from './versioned-client'
 
 export const PUBLICATION_ENDPOINT_ACCESS = 'AUTHORIZED_LOCAL_PROJECT_ACCOUNT_READ' as const
 export const PUBLICATION_GLOBAL_ACCESS = 'UNKNOWN_FAIL_CLOSED' as const

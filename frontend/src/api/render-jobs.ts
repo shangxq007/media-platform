@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import api from './index'
+import api from './versioned-client'
 import { safeApiCall, type SafeApiResult } from './safeApiCall'
 import { z } from 'zod'
 import { RenderJobSummary, RenderWorkspaceScope } from '../contracts/app/render-job'

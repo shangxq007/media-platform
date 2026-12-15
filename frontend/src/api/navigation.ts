@@ -1,4 +1,4 @@
-import api from './index'
+import api from './versioned-client'
 import { versionlessApi } from './app/versionless-api'
 import type {
   NavigationProfile,

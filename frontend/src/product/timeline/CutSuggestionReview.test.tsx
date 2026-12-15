@@ -1,4 +1,4 @@
-import sample from '../../../../operation-module/src/main/resources/editorial-templates/garden-cuts.v1.json'
+import sample from '../../../../contracts/editor/editorial-templates/garden-cuts.v1.json'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { projectShotLabels } from '../../api/project-shot-labels'

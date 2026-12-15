@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import api from './index'
+import api from './versioned-client'
 import { apiRequest, type ApiClientConfig } from './core/api-client'
 
 export const thumbnailExecutionSchema = z.object({

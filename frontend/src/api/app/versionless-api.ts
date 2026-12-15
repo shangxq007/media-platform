@@ -1,7 +1,7 @@
 import axios from 'axios'
 import { bindOidcRequest, handleOidcResponseError } from '../oidc-transport'
 import { isOidcEnabled } from '../../auth/oidcConfig'
-import { bootstrapDevAuth } from '../index'
+import { bootstrapDevAuth } from '../versioned-client'
 
 export interface VersionlessTransport {
   get(path: string, options?: { params?: Record<string, string | number>; signal?: AbortSignal }): Promise<{ data: unknown }>

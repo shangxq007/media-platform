@@ -1,4 +1,4 @@
-import api from './index'
+import api from './versioned-client'
 
 export interface TimelineSyncPushResponse {
   internalTimelineJson: string

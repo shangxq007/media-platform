@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import historical from '../../../../timeline-module/src/main/resources/editorial-vocabularies/garden-expo.v1.json'
+import historical from '../../../../contracts/editor/editorial-vocabularies/garden-expo.v1.json'
 
 export const editorialSymbol = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/)
 export const vocabularySchema = z.strictObject({

@@ -1,7 +1,7 @@
 import { isAxiosError } from 'axios'
 import { versionlessApi } from './app/versionless-api'
 import { sessionBoundRequest } from './oidc-transport'
-import api from './index'
+import api from './versioned-client'
 
 export interface TimelineChangeSummary {
   supported: boolean

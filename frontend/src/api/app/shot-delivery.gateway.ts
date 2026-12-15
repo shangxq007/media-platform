@@ -1,3 +1,4 @@
+import { sessionBoundRequest } from '../oidc-transport'
 import { z } from 'zod'
 import { versionlessApi } from './versionless-api'
 
@@ -18,7 +19,7 @@ function path(tenant: string, project: string) {
 }
 export async function listDeliveries(tenant: string, project: string, signal: AbortSignal) {
   return z.object({ passes: z.string().min(1).array(), deliveries: z.union([delivery,z.object({runId:z.string().uuid(),request:z.object({placementId:z.null(),cameraPreview:z.object({})})})]).array()
-    .transform(items=>items.filter((item):item is ShotDelivery=>'deliveryId' in item)) }).parse((await versionlessApi.get(path(tenant, project), { signal })).data)
+    .transform(items=>items.filter((item):item is ShotDelivery=>'deliveryId' in item)) }).parse(await sessionBoundRequest(c => versionlessApi.get(path(tenant, project), c), signal))
 }
 const pictureRequirement = z.object({
   placement: sourceInterval,
@@ -28,9 +29,9 @@ const pictureRequirement = z.object({
 export type PictureRequirement = z.infer<typeof pictureRequirement>
 export async function readPictureRequirement(tenant: string, project: string,
     params: { baseRevisionId: string; baseContentHash: string; placementId: string }, signal: AbortSignal) {
-  return pictureRequirement.parse((await versionlessApi.get(path(tenant, project) + '/picture-requirement', { params, signal })).data)
+  return pictureRequirement.parse(await sessionBoundRequest(c => versionlessApi.get(path(tenant, project) + '/picture-requirement', { ...c, params }), signal))
 }
 export async function startProduction(tenant: string, project: string, key: string,
     body: { baseRevisionId: string; baseContentHash: string; placementId: string; pass: string; enhancement?: EnhancementInterval }) {
-  return admission.parse((await versionlessApi.post(path(tenant, project), body, { headers: { 'Idempotency-Key': key } })).data)
+  return admission.parse(await sessionBoundRequest(c => versionlessApi.post(path(tenant, project), body, { ...c, headers: { 'Idempotency-Key': key } })))
 }

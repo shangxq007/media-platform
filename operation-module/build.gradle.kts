@@ -40,3 +40,6 @@ tasks.test {
     useJUnitPlatform()
     maxHeapSize = "1g"
 }
+
+// Publish the shared editorial contract under its canonical classpath name.
+tasks.processResources { from(rootProject.file("contracts/editor")) { include("editorial-templates/**") } }

@@ -1,7 +1,7 @@
 import { useWorkspaceBinding } from './workspaceSession'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
-import api from '../api'
+import api from '../api/versioned-client'
 import { isAxiosError } from 'axios'
 import { sessionBoundRequest } from '../api/oidc-transport'
 import { PublicationReadAPI, type PublicationAccountDto, type PublicationDetailRequest, type PublicationListRequest, type PublicationPostDto, type PublicationPostListDto } from '../api/publish'

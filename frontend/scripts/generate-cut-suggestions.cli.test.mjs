@@ -1,5 +1,5 @@
 import { readFile as readVocabularyFixture } from 'node:fs/promises'
-const defaultVocabulary = JSON.parse(await readVocabularyFixture(new URL('../../timeline-module/src/main/resources/editorial-vocabularies/garden-expo.v1.json', import.meta.url)))
+const defaultVocabulary = JSON.parse(await readVocabularyFixture(new URL('../../contracts/editor/editorial-vocabularies/garden-expo.v1.json', import.meta.url)))
 import assert from 'node:assert/strict'
 import { fork, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -14,7 +14,7 @@ import { build } from 'esbuild'
 const encode = value => JSON.stringify(value, null, 2) + '\n'
 const fault = fileURLToPath(new URL('./fixtures/cut-suggestion-output-fault.mjs', import.meta.url))
 const alternative = new URL('../../docs/examples/editorial-policies/direct-cut-emphasis.v1.json', import.meta.url)
-const garden = new URL('../../operation-module/src/main/resources/editorial-templates/garden-cuts.v1.json', import.meta.url)
+const garden = new URL('../../contracts/editor/editorial-templates/garden-cuts.v1.json', import.meta.url)
 const entry = fileURLToPath(new URL('./generate-cut-suggestions.mjs', import.meta.url))
 const pin = { projectId: 'test-project', baseRevisionId: 'test-revision' }
 const target = { trackId: 'picture', outgoingClipId: 'a', incomingClipId: 'b', cutTime: '3/1' }
