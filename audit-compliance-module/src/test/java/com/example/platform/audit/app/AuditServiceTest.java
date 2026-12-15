@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.platform.shared.test.PostgresTestContainerSupport;
+import com.example.platform.shared.web.TenantContext;
 import java.util.List;
 import java.util.Map;
 import org.jooq.DSLContext;
@@ -37,6 +38,7 @@ class AuditServiceTest extends PostgresTestContainerSupport {
                 + "resource_id varchar(120),"
                 + "payload text,"
                 + "category varchar(50),"
+                + "event_tenant varchar(128), event_scope varchar(8),"
                 + "created_at timestamp not null"
                 + ")");
 
@@ -47,6 +49,7 @@ class AuditServiceTest extends PostgresTestContainerSupport {
     @BeforeEach
     void setUp() {
         dsl.execute("TRUNCATE TABLE policy.audit_records CASCADE");
+        TenantContext.set("test-scope");
         service = new AuditService(dsl, new AuditAlertService(AuditAlertProperties.defaults(), new NoopSecurityAlertAdapter()));
     }
 
@@ -173,5 +176,10 @@ class AuditServiceTest extends PostgresTestContainerSupport {
         assertEquals(AuditCategory.PLUGIN, AuditCategory.valueOf("PLUGIN"));
         assertEquals(AuditCategory.MANUAL_RETRY, AuditCategory.valueOf("MANUAL_RETRY"));
         assertEquals(AuditCategory.PERMISSION, AuditCategory.valueOf("PERMISSION"));
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearTenant() {
+        TenantContext.clear();
     }
 }

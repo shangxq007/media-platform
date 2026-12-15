@@ -61,4 +61,59 @@ class NotificationInboxReadTest extends PostgresTestContainerSupport {
             closeDataSource(source);
         }
     }
+
+    @Test
+    void scopeFollowsTheTrustedEventAndNotActorOrPayload() {
+        var bootstrap = new DriverManagerDataSource(jdbcUrl(), username(), password());
+        bootstrap.setDriverClassName(driverClassName());
+        Flyway.configure().dataSource(bootstrap).locations("classpath:db/migration")
+                .schemas("public").defaultSchema("public").createSchemas(true).load().migrate();
+        var source = createDataSource();
+        try {
+            var db = DSL.using(source, SQLDialect.POSTGRES);
+            var audit = new com.example.platform.audit.app.AuditService(db, null);
+            var query = new NotificationQueryService(db);
+            var render = org.mockito.Mockito.mock(NotificationRenderingService.class);
+            org.mockito.Mockito.when(render.render(org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                    org.mockito.ArgumentMatchers.anyMap())).thenReturn(
+                    new com.example.platform.notification.domain.NotificationTemplatePayload("local", "local"));
+            var provider = new com.example.platform.notification.domain.NotificationProvider() {
+                public String channel() { return "EMAIL"; }
+                public String providerCode() { return "local"; }
+                public com.example.platform.notification.domain.DeliveryResult send(
+                        com.example.platform.notification.domain.DeliveryCommand command) {
+                    return new com.example.platform.notification.domain.DeliveryResult("SENT", "{}");
+                }
+            };
+            var handler = new NotificationEventHandler(db, java.util.List.of(provider), render, null);
+            TenantContext.clear();
+            audit.record("SYSTEM", "beta", "system", "sample", "one", null);
+            for (String id : java.util.List.of("alpha-1", "alpha-2", "beta-1")) {
+                var tenant = id.split("-")[0];
+                TenantContext.set(tenant);
+                var payload = java.util.Map.<String,Object>of("targetTenantId", "beta", "tenantId", "beta");
+                audit.record("USER", "beta", id, "sample", "one", payload);
+                com.example.platform.outbox.api.event.OutboxDeliveryContext.run(
+                        new com.example.platform.outbox.api.event.OutboxDeliveryContext.Delivery(id, tenant),
+                        () -> handler.handle(new com.example.platform.notification.api.ingress.NotificationInboundEvent(
+                                "render.job.created", id, payload)));
+            }
+            TenantContext.set("alpha");
+            assertEquals(2, audit.findByResource("sample", "one").size());
+            var rows = query.listDeliveries();
+            assertEquals(2, rows.size());
+            var event = (String) rows.getFirst().get("event_id");
+            assertEquals(java.util.List.of(rows.getFirst()), query.forEvent(event));
+            TenantContext.set("beta");
+            assertEquals(1, audit.findByResource("sample", "one").size());
+            assertEquals(1, query.listDeliveries().size());
+            assertThrows(com.example.platform.shared.web.PlatformException.class, () -> query.forEvent(event));
+            TenantContext.clear();
+            assertTrue(audit.recent(10).isEmpty());
+        } finally {
+            TenantContext.clear();
+            closeDataSource(source);
+        }
+    }
 }

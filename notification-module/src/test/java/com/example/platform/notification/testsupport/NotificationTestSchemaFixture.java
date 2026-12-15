@@ -18,6 +18,7 @@ public final class NotificationTestSchemaFixture {
     public static void createSchema(DSLContext dsl) {
         dsl.execute("""
             CREATE TABLE IF NOT EXISTS notification.notification_event (
+                event_tenant varchar(128), event_scope varchar(8),
                 id varchar(64) primary key,
                 event_type varchar(128) not null,
                 subject_id varchar(128),
@@ -121,6 +122,7 @@ public final class NotificationTestSchemaFixture {
 
         dsl.execute("""
             CREATE TABLE IF NOT EXISTS notification.notification_delivery (
+                event_tenant varchar(128), event_scope varchar(8),
                 id varchar(64) primary key,
                 event_id varchar(64) not null,
                 channel varchar(32) not null,
@@ -155,6 +157,7 @@ public final class NotificationTestSchemaFixture {
 
         dsl.execute("""
             CREATE TABLE IF NOT EXISTS notification.notification_delivery_record (
+                event_id varchar(64),
                 id varchar(64) primary key,
                 event_key varchar(100) not null,
                 tenant_id varchar(64),
