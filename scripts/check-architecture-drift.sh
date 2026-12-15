@@ -4,6 +4,21 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+command -v rg >/dev/null || { echo "ERROR: ripgrep (rg) is required" >&2; exit 2; }
+
+# Always finish the search. With -q, a match can mask a later read error.
+count_matching_files() {
+    local status
+    if rg --files-with-matches --no-config "$@" | wc -l; then
+        return 0
+    else
+        status=$?
+        if [[ $status -eq 1 ]]; then return 0; fi
+        echo "ERROR: ripgrep search failed (exit $status)" >&2
+        return "$status"
+    fi
+}
+
 FAILED=0
 CHECKS=0
 
@@ -1830,21 +1845,27 @@ if grep -q 'RevisionRenderSubmissionService' platform-app/src/main/java/com/exam
 else
     fail "full/incremental render entries do not share the formal submission service"
 fi
-if grep -q 'RevisionRenderSubmissionService' platform-app/src/main/java/com/example/platform/web/media/McpMediaToolsController.java \
-    && [ "$(rg -l 'class RevisionRenderSubmissionService' platform-app/src/main/java | wc -l)" -eq 1 ]; then
+java_root=platform-app/src/main/java
+baseline=platform-app/src/main/resources/db/migration/V1__baseline.sql
+submission_count=$(count_matching_files 'class RevisionRenderSubmissionService' "$java_root")
+first_render_count=$(count_matching_files 'class FirstRender|interface FirstRender|package com\.example\.platform\.config\.firstrender' "$java_root")
+retired_count=$(count_matching_files 'first_render_idempotency' "$baseline" "$java_root")
+table_count=$(count_matching_files 'create table render_submission_idempotency' "$baseline")
+owner_count=$(count_matching_files 'render_submission_idempotency' "$java_root/com/example/platform/config/render")
+if grep -q 'RevisionRenderSubmissionService' "$java_root/com/example/platform/web/media/McpMediaToolsController.java" \
+    && [ "$submission_count" -eq 1 ]; then
     pass "MCP and HTTP converge on one revision-pinned submission authority"
 else
     fail "MCP and HTTP submission authority diverged"
 fi
-if rg -q 'class FirstRender|interface FirstRender|package com\.example\.platform\.config\.firstrender' platform-app/src/main/java; then
+if [ "$first_render_count" -ne 0 ]; then
     fail "First Render test concept still owns a production component"
 else
     pass "First Render has no named production component"
 fi
-if rg -q 'first_render_idempotency' platform-app/src/main/resources/db/migration/V1__baseline.sql platform-app/src/main/java; then
+if [ "$retired_count" -ne 0 ]; then
     fail "First Render still names production idempotency persistence"
-elif rg -q 'create table render_submission_idempotency' platform-app/src/main/resources/db/migration/V1__baseline.sql \
-    && [ "$(rg -l 'render_submission_idempotency' platform-app/src/main/java/com/example/platform/config/render | wc -l)" -eq 2 ]; then
+elif [ "$table_count" -eq 1 ] && [ "$owner_count" -eq 2 ]; then
     pass "one formal RenderJob submission idempotency table serves submission and dispatch"
 else
     fail "formal RenderJob submission idempotency authority missing or duplicated"

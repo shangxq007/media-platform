@@ -49,6 +49,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Install ripgrep for submission authority checks
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ripgrep
+          rg --version
+
       - name: Script syntax check
         run: bash -n scripts/check-architecture-drift.sh
 
@@ -150,7 +156,8 @@ jobs:
   # merge through foundation-policy-summary. Runs whenever the architecture or backend signal
   # is set, i.e. whenever authorization-relevant paths change.
   authorization-guards:
-    runs-on: ubuntu-latest
+    # Noble provides a matched FFmpeg 6 / ffprobe pair for setup-test-runtime.sh.
+    runs-on: ubuntu-24.04
     needs: change-impact
     if: needs.change-impact.outputs.architecture_drift == 'true' || needs.change-impact.outputs.backend_ci == 'true'
     steps:
@@ -173,7 +180,20 @@ jobs:
         run: python3 scripts/guards/h7-v2-architecture-guard.py
 
       - name: Run Artifact authorization guards
-        run: ./gradlew --no-daemon :artifact-module:test --tests '*ArtifactAuthorizationEnforcementTest' --tests '*CrossProjectIsolationTest'
+        run: ./gradlew --no-daemon :artifact-module:test --tests '*ArtifactAuthorizationEnforcementTest'
+
+      - name: Run CrossProjectIsolationTest on controlled PG18
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends podman uidmap crun
+          sudo update-alternatives --install /usr/bin/java java "$JAVA_HOME/bin/java" 2500
+          sudo update-alternatives --set java "$JAVA_HOME/bin/java"
+          export ISOLATION_CP="$RUNNER_TEMP/artifact-classpath"
+          build="$RUNNER_TEMP/artifact-build"
+          ./gradlew --no-daemon -I scripts/ci/artifact-classpath.gradle -PbuildRoot="$build" :platform-app:artifactIsolationClasspath
+          python3 -I -B scripts/ci/artifact-isolation.py "$RUNNER_TEMP/pg18" "$ISOLATION_CP" \
+            "$build" "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
 
       - name: Run permission-vocabulary consistency guard
         run: ./gradlew --no-daemon :identity-access-module:test --tests '*AuthPermissionVocabularyConsistencyTest'

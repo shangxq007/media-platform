@@ -132,13 +132,19 @@ jobs:
       - name: Run tests
         run: npx vitest run
 
+      - name: Verify committed bundle carries no test OIDC config
+        working-directory: .
+        run: bash scripts/check-oidc-bundle-config.sh
+
       - name: Build
         run: npm run build
 
-      - name: Verify committed bundle carries no test OIDC config
+      - name: Verify rebuilt bundle carries no test OIDC config
+        working-directory: .
         run: bash scripts/check-oidc-bundle-config.sh
 
       - name: Verify dev auth secret never reaches the bundle
+        working-directory: .
         run: bash scripts/check-dev-auth-bundle-leak.sh
 
   # ── Targeted GitOps validation ─────────────────────────────────────────
@@ -187,10 +193,12 @@ jobs:
       - name: Pull and verify pinned Coq 8.20.1 image
         env:
           COQ_IMAGE: docker.io/coqorg/coq@sha256:e50d77c4c5a9aa0d76ae1b343d79c5f922da3a75054b79c5dc635895438e4674
+          COQ_CONFIG: sha256:b80d66c91b4da3a1b3c5d3e6672cf8f4ab72ed2f7a6a1f0cf7d3aef747cf6a4b
         run: |
           set -euo pipefail
-          docker pull "$COQ_IMAGE"
-          test "$(docker image inspect "$COQ_IMAGE" --format '{{.Id}}')" = "sha256:b80d66c91b4da3a1b3c5d3e6672cf8f4ab72ed2f7a6a1f0cf7d3aef747cf6a4b"
+          docker version --format 'engine=docker server={{.Server.Version}}'
+          docker pull --platform linux/amd64 "$COQ_IMAGE"
+          python3 scripts/formal/verify-coq-image.py
 
       - name: Validate FAOF-2 proofs and shared witness mapping
         env:

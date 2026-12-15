@@ -5,7 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.example.platform.entitlement.api.collaboration.ShareOperation;
+import com.example.platform.identity.domain.Permission;
+import com.example.platform.identity.domain.UserRoleAssignment;
+import com.example.platform.identity.infrastructure.RoleRepository;
+import com.example.platform.shared.authorization.CanonicalActor;
 import java.io.IOException;
+import java.time.Instant;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -76,6 +85,7 @@ class AuthPermissionVocabularyConsistencyTest {
      */
     private static final Set<String> DECLARED_ACTION_KEYS = Set.of(
             "READ", "WRITE", "CREATE",
+            "prompt.template.manage", "worker.nodes.read", "worker.nodes.manage",
             "artifact.read", "artifact.lifecycle.manage",
             "social.read", "social.content.read", "social.artifact.read", "social.publish",
             "delivery.read", "delivery.manage",
@@ -92,8 +102,23 @@ class AuthPermissionVocabularyConsistencyTest {
     private static final Set<String> VOCABULARY_ONLY_UNLINKED = Set.of(
             "render.cancel", "render.use_gpu", "render.use_remote_worker",
             "entitlement.grant", "entitlement.revoke", "billing.manage",
-            "prompt.template.manage", "extension.install", "audit.view",
+            "extension.install", "audit.view",
             "navigation.manage", "notification.manage");
+
+    private static final String WEB = "platform-app/src/main/java/com/example/platform/web/";
+    private static final String WORKER = WEB + "admin/WorkerNodeAdminController.java";
+    private static final String PROMPT = WEB + "prompt/AuthenticatedPromptVersions.java";
+    private static final String SHARE = "entitlement-module/src/main/java/com/example/platform/"
+            + "entitlement/api/collaboration/ShareOperation.java";
+    private static final Pattern WORKSPACE_CHECK = Pattern.compile(
+            "\\brequire\\s*\\(\\s*workspace\\s*,\\s*\"([^\"]+)\"\\s*\\)");
+
+    // Explicit assignments are required for these surfaces. A built-in grant would escalate access.
+    private record Assignment(String consumer, String resourceType, boolean tenant) {}
+    private static final Map<String, Assignment> EXPLICIT = Map.of(
+            "prompt.template.manage", new Assignment(PROMPT, "PROMPT", true),
+            "worker.nodes.manage", new Assignment(WORKER, "workspace", false),
+            "worker.nodes.read", new Assignment(WORKER, "workspace", false));
 
     // ── source reading ──────────────────────────────────────────────────────
 
@@ -239,6 +264,18 @@ class AuthPermissionVocabularyConsistencyTest {
         Map<String, List<String>> found = new TreeMap<>();
         sources.forEach((path, raw) -> {
             String source = stripComments(raw);
+            if (path.equals(SHARE)) {
+                // Only this enum constructs operation selectors. Raw literals remain subject to RBAC checks.
+                source = source.replaceFirst(
+                        "new AuthorizationAction\\(\\s*\"sharing\\.\"\\s*\\+\\s*name\\(\\),",
+                        "new AuthorizationAction(selector,");
+            }
+            if (path.equals(WORKER)) {
+                Matcher checks = WORKSPACE_CHECK.matcher(source);
+                while (checks.find()) {
+                    found.computeIfAbsent(checks.group(1), k -> new ArrayList<>()).add(path);
+                }
+            }
             boolean consumesDecisionPort = raw.contains("AuthorizationDecisionPort");
             for (String key : directActionKeys(source)) {
                 found.computeIfAbsent(key, k -> new ArrayList<>()).add(path);
@@ -337,6 +374,18 @@ class AuthPermissionVocabularyConsistencyTest {
             }
         }
 
+        EXPLICIT.forEach((key, assignment) -> {
+            if (linkedKeys.contains(key)) {
+                found.add("explicit assignment must not be a built-in grant: " + key);
+            } else if (!assignment.resourceType().equals(seeds.get(key))
+                    || !Set.copyOf(liveActionKeys.getOrDefault(key, List.of())).equals(Set.of(assignment.consumer()))) {
+                found.add("explicit assignment seed or consumer mismatch: " + key);
+            } else {
+                verifyExplicitLink(key, assignment);
+                linkedKeys.add(key);
+            }
+        });
+
         // The derived usage set and the reviewed declaration must agree in both directions; a new
         // used-but-undeclared key (the P0 failure mode) fails here.
         Set<String> derived = new TreeSet<>(liveActionKeys.keySet());
@@ -363,6 +412,63 @@ class AuthPermissionVocabularyConsistencyTest {
             }
         }
         return found;
+    }
+
+    private static void verifyExplicitLink(String key, Assignment scope) {
+        RoleRepository roles = mock(RoleRepository.class);
+        PermissionService permissions = new PermissionService(roles);
+        var assignment = new UserRoleAssignment("a", "t", scope.tenant() ? null : "w",
+                "u", "operator", "owner", Instant.EPOCH);
+        if (scope.tenant()) {
+            when(roles.findTenantRoleAssignments("u", "t")).thenReturn(List.of(assignment));
+        } else {
+            when(roles.findUserRoleAssignmentsByWorkspaceId("w")).thenReturn(List.of(assignment));
+        }
+        assertFalse(permissions.hasTenantPermission("u", "t", key), key);
+        assertFalse(permissions.hasPermission("u", "t", "w", key), key);
+        var permission = new Permission("p", key, key, key, scope.resourceType(), Instant.EPOCH);
+        when(roles.findPermissionsByRoleId("operator")).thenReturn(List.of(permission));
+        assertEquals(scope.tenant(), permissions.hasTenantPermission("u", "t", key), key);
+        assertEquals(!scope.tenant(), permissions.hasPermission("u", "t", "w", key), key);
+        assertFalse(permissions.hasTenantPermission("u", "other", key), key);
+        assertFalse(permissions.hasPermission("u", "other", "w", key), key);
+        assertFalse(permissions.hasPermission("u", "t", "other", key), key);
+    }
+
+    @Test
+    void sharingSelectorsRoundTripAndRawKeysRemainVisible() {
+        var actor = CanonicalActor.user("u", "t", Set.of(), "test");
+        var names = new TreeSet<String>();
+        for (var operation : ShareOperation.values()) {
+            names.add(operation.name());
+            var action = operation.scoped(actor, "t", "id").action();
+            assertEquals("sharing." + operation.name(), action.permissionKey());
+            assertEquals(operation, ShareOperation.from(action).orElseThrow());
+            if (Set.of("CURRENT", "HISTORY", "REVOKE").contains(operation.name())) {
+                assertEquals("SHARE_" + operation.name(), operation.managementPermission());
+                assertEquals("SHARE_CUSTODY_" + operation.name(), operation.custodyPermission());
+            }
+        }
+        assertEquals(Set.of("CREATE", "REVIEW", "WITHDRAW", "DISCOVER", "MATCH", "ISSUE", "CANCEL",
+                "TRANSFER", "CURRENT", "HISTORY", "REVOKE", "OUTCOME"), names);
+        String raw = "new AuthorizationAction(\"sharing.\", T, \"test\")";
+        assertTrue(deriveActionKeys(Map.of(SHARE, raw)).containsKey("sharing."));
+    }
+
+    @Test
+    void explicitPermissionsRejectImplicitGrantsAndWrongScope() {
+        var derived = deriveActionKeys(productionSources());
+        var migrations = migrationSeeds();
+        var initializer = read(INITIALIZER);
+        for (String key : EXPLICIT.keySet()) {
+            String escalated = initializer + "\nlinkRolePermissionIfNotExists(\"ADMIN\", \"" + key + "\");";
+            assertTrue(violations(derived, escalated, migrations)
+                    .contains("explicit assignment must not be a built-in grant: " + key));
+            var wrong = new LinkedHashMap<>(migrations);
+            wrong.put(key, "other");
+            assertTrue(violations(derived, initializer, wrong)
+                    .contains("explicit assignment seed or consumer mismatch: " + key));
+        }
     }
 
     private static List<String> currentViolations() {

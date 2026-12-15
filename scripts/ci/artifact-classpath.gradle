@@ -1,0 +1,12 @@
+// Include the real migration resources, controlled launcher and Artifact test classes.
+gradle.projectsEvaluated {
+    def app = rootProject.project(':platform-app')
+    def artifact = rootProject.project(':artifact-module')
+    app.tasks.register('artifactIsolationClasspath') {
+        def files = app.sourceSets.test.runtimeClasspath + artifact.sourceSets.test.output
+        dependsOn files
+        doLast {
+            new File(System.getenv('ISOLATION_CP')).text = files.filter { it.exists() }.asPath
+        }
+    }
+}
