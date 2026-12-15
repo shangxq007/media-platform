@@ -28,7 +28,7 @@ async function mount(initialHead: CanonicalHeadReference | null, viewScope = sco
   return hook
 }
 
-async function leavePendingReceipt(kind: 'transition replacement' | 'transition paste' | 'transition removal' | 'chapter-entry transition' | 'cut suggestion' | 'photo framing' | 'photo easing' | 'subtitle animation' = 'transition replacement') {
+async function leavePendingReceipt(kind: 'dissolve' | 'transition replacement' | 'transition paste' | 'transition removal' | 'chapter-entry transition' | 'cut suggestion' | 'photo framing' | 'photo easing' | 'subtitle animation' = 'transition replacement') {
   const hook = await mount(base)
   act(() => hook.result.current.observeHead(base))
   act(() => {
