@@ -2,6 +2,7 @@ package com.example.platform.notification.app;
 
 import com.example.platform.notification.api.NotificationController;
 import org.flywaydb.core.Flyway;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.TenantContext;
 import java.time.Instant;
@@ -18,12 +19,14 @@ import static org.junit.jupiter.api.Assertions.*;
 class NotificationInboxReadTest extends PostgresTestContainerSupport {
     @Test
     void firstReadReturnsTheStoredUtcInstantAndCannotBeOverwritten() throws Exception {
+        var bootstrap = new DriverManagerDataSource(jdbcUrl(), username(), password());
+        bootstrap.setDriverClassName(driverClassName());
+        Flyway.configure().dataSource(bootstrap).locations("classpath:db/migration")
+                .schemas("public").defaultSchema("public").createSchemas(true).load().migrate();
         var source = createDataSource();
         try {
             TenantContext.set("tenant");
             var db = DSL.using(source, SQLDialect.POSTGRES);
-            Flyway.configure().dataSource(source).locations("classpath:db/migration")
-                    .schemas("public").defaultSchema("public").createSchemas(true).load().migrate();
             var service = new NotificationInboxService(db);
             var controller = new NotificationController(null, null, null, null, null, null, null, service, null);
             var request = new MockHttpServletRequest();
