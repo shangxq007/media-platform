@@ -1,4 +1,7 @@
-package com.example.platform.web.artifact;
+package com.example.platform.workflow.run;
+
+import com.example.platform.workflow.ShotGenerationExecutionRegistry;
+import static com.example.platform.workflow.ShotGenerationExecutionRegistry.requireDigest;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -14,36 +17,13 @@ import org.springframework.http.HttpStatus;
 
 /** Shared, project-scoped identity for external generation and its single publication. */
 @Service
-public class ShotGenerationExecutionRegistry {
-    public record Admission(String tenant, String project, UUID resultId, String runId,
-                            String requestDigest, String profileDigest, String dispatchDomainDigest,
-                            String budgetDigest, int maximumAttempts, long maxOutputBytes,
-                            com.example.platform.workflow.Generation.Modality modality) {
-        public Admission {
-            requireDigest(requestDigest, "request");
-            requireDigest(profileDigest, "profile");
-            requireDigest(dispatchDomainDigest, "execution domain");
-            requireDigest(budgetDigest, "budget");
-            if (tenant == null || project == null || resultId == null || runId == null || maximumAttempts < 1
-                    || maxOutputBytes < 1 || maxOutputBytes>1_073_741_824L/maximumAttempts || modality == null)
-                throw new IllegalArgumentException("Complete generation admission required");
-        }
-    }
-    public record PublicStatus(UUID resultId, String runId, String requestDigest, String capabilityVersion,
-                               String state, boolean cancellationRequested, String deliveryDigest) {}
-    public record WorkerStatus(UUID resultId, String runId, String requestDigest, String profileDigest,
-                               String dispatchDomainDigest, UUID providerJobId, String modality,
-                               String state, boolean cancellationRequested,boolean providerContactMayHaveStarted) {}
-    public record Dispatch(UUID providerJobId, String state, boolean submitAllowed, boolean cancellationWon,
-                          boolean providerContactMayHaveStarted) {}
-    @io.swagger.v3.oas.annotations.media.Schema(hidden=true)
-    public record PublishedDelivery(String artifactId,String contentDigest,String mediaStreamId,long deliveryBytes) {}
-
+public class JdbcShotGeneration implements ShotGenerationExecutionRegistry {
     private final JdbcTemplate jdbc;
-    public ShotGenerationExecutionRegistry(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    public JdbcShotGeneration(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     /** Called in the same PostgreSQL transaction as the durable WorkflowRun admission. */
     @Transactional
+    @Override
     public PublicStatus admit(Admission a, String capabilityVersion) {
         var existing = find(a.tenant(), a.project(), a.resultId(), true);
         if (existing.isPresent()) {
@@ -113,12 +93,14 @@ public class ShotGenerationExecutionRegistry {
 
     /** Only the scoped generation Worker receives the provider's internal reconciliation ID. */
     @Transactional(readOnly = true)
+    @Override
     public Optional<WorkerStatus> forWorker(String tenant, String project, UUID resultId) {
         return find(tenant, project, resultId, false).map(this::workerStatus);
     }
 
     /** Database row locking makes dispatch reservation single-winner across API/Worker instances. */
     @Transactional
+    @Override
     public Dispatch reserveDispatch(String tenant, String project, UUID resultId,
                                     String requestDigest, String profileDigest, String domainDigest) {
         var row = find(tenant, project, resultId, true)
@@ -137,6 +119,7 @@ public class ShotGenerationExecutionRegistry {
     }
 
     @Transactional
+    @Override
     public WorkerStatus accepted(String tenant, String project, UUID resultId, String profileDigest,
                                  String domainDigest, UUID providerJobId) {
         var row = requiredRow(tenant, project, resultId);
@@ -153,6 +136,7 @@ public class ShotGenerationExecutionRegistry {
     }
 
     @Transactional
+    @Override
     public Dispatch reserveProviderContact(String tenant, String project, UUID resultId,
                                            String requestDigest, String profileDigest, String domainDigest,
                                            String ownerDigest) {
@@ -186,8 +170,6 @@ public class ShotGenerationExecutionRegistry {
         return new Dispatch(row.providerJobId(), row.state(), false, false, row.providerContactMayHaveStarted());
     }
 
-    public enum Refusal { BUDGET, AUTHORIZATION, INPUT, CANCELLED }
-
     private static String ownerDigest(String proof) {
         requireDigest(proof, "reservation proof");
         try {
@@ -201,6 +183,7 @@ public class ShotGenerationExecutionRegistry {
     /** The preimage lives only at the contact winner. A polling Worker may have
      * reported UNKNOWN first. That is not evidence of provider acceptance. */
     @Transactional
+    @Override
     public WorkerStatus refuseContact(String tenant, String project, UUID resultId, String requestDigest,
             String profileDigest, String domainDigest, UUID providerJobId, String proof, Refusal reason) {
         var row = requiredRow(tenant, project, resultId);
@@ -230,6 +213,7 @@ public class ShotGenerationExecutionRegistry {
     }
 
     @Transactional
+    @Override
     public WorkerStatus outcome(String tenant, String project, UUID resultId, String profileDigest,
                                 String domainDigest, UUID providerJobId, String next) {
         if (!java.util.Set.of("SUCCEEDED", "FAILED", "CANCELLED", "OUTCOME_UNKNOWN").contains(next))
@@ -261,6 +245,7 @@ public class ShotGenerationExecutionRegistry {
 
     /** Cancellation and publication compete on this row; only one transition wins. */
     @Transactional
+    @Override
     public boolean requestCancellation(String tenant, String project, UUID resultId) {
         var row = find(tenant, project, resultId, true)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Generation result not found"));
@@ -279,6 +264,7 @@ public class ShotGenerationExecutionRegistry {
     }
 
     @Transactional
+    @Override
     public boolean reservePublication(String tenant, String project, UUID resultId,
                                       String profileDigest, String domainDigest, String deliveryDigest,long deliveryBytes) {
         requireDigest(deliveryDigest, "delivery");
@@ -300,6 +286,7 @@ public class ShotGenerationExecutionRegistry {
     }
 
     @Transactional
+    @Override
     public WorkerStatus published(String tenant, String project, UUID resultId, String profileDigest,
                                   String domainDigest, String deliveryDigest,long deliveryBytes,String artifactId,String mediaStreamId) {
         requireDigest(deliveryDigest, "delivery");
@@ -326,6 +313,7 @@ public class ShotGenerationExecutionRegistry {
     }
 
     @Transactional(readOnly=true)
+    @Override
     public PublishedDelivery publishedDelivery(String tenant,String project,UUID resultId) {
         var row=find(tenant,project,resultId,false)
                 .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Generation result not found"));
@@ -336,12 +324,14 @@ public class ShotGenerationExecutionRegistry {
     }
 
     @Transactional(readOnly = true)
+    @Override
     public PublicStatus status(String tenant, String project, UUID resultId, String capabilityVersion) {
         var row = find(tenant, project, resultId, false)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Generation result not found"));
         return publicStatus(resultId, row, capabilityVersion);
     }
 
+    @Override
     public Optional<String> runId(String tenant, String project, UUID resultId) {
         return find(tenant, project, resultId, false).map(Row::runId);
     }
@@ -404,9 +394,6 @@ public class ShotGenerationExecutionRegistry {
     private record Lease(String tenant,String project,UUID resultId) {}
     private record BudgetLimit(int attempts,long outputBytes) {}
 
-    private static void requireDigest(String value, String name) {
-        if (value == null || !value.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid " + name + " digest");
-    }
     private static void requireIdentifier(String value,String name) {
         if(value==null||!value.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,255}"))
             throw new IllegalArgumentException("Invalid registered "+name+" identity");

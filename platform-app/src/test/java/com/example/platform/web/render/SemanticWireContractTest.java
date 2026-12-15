@@ -28,7 +28,7 @@ class SemanticWireContractTest {
     @Test void generationStatusAllowsSuppressedDeliveryWithoutRelaxingIdentity() {
         var api = new io.swagger.v3.oas.models.OpenAPI().components(new io.swagger.v3.oas.models.Components());
         io.swagger.v3.core.converter.ModelConverters.getInstance(true)
-                .readAll(com.example.platform.web.artifact.ShotGenerationExecutionRegistry.PublicStatus.class)
+                .readAll(com.example.platform.workflow.ShotGenerationExecutionRegistry.PublicStatus.class)
                 .forEach(api.getComponents()::addSchemas);
         new SemanticOpenApiConfiguration().nullableBatchResults().customise(api);
         var schemas = io.swagger.v3.core.util.Json31.mapper().valueToTree(api.getComponents().getSchemas());

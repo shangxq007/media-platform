@@ -1,5 +1,7 @@
 package com.example.platform.web.artifact;
 
+import com.example.platform.workflow.ShotGenerationExecutionRegistry;
+
 import com.example.platform.creative.ShotDeliveries;
 import com.example.platform.artifact.app.ArtifactProjectAuthorizationPort;
 import com.example.platform.artifact.app.ArtifactSourceFactsQuery;

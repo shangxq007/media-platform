@@ -438,7 +438,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
                 db.update("insert into identity.tenant(id,name,created_at) values (?, 'Fixture',now())",tenant);
                 db.update("insert into identity.workspace(id,tenant_id,name,created_at,updated_at) values ('generation-workspace',?,'Fixture',now(),now())",tenant);
                 db.update("insert into identity.project(id,tenant_id,workspace_id,name,created_at) values (?,?,'generation-workspace','Fixture',now())",project,tenant);
-                var registry = new com.example.platform.web.artifact.ShotGenerationExecutionRegistry(db);
+                var registry = com.example.platform.workflow.GenerationFixture.registry(db);
                 var ids = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
                 for (UUID id : ids) {
                     db.update("""
@@ -447,14 +447,14 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
                                definition_version,workflow_plan_digest,plan_json,inputs_json,bindings_json,status)
                             values (?,?,'generation-workspace',?,?,?,'{}','fixture',1,?,'{}','{}','{}','ACCEPTED')
                             """,id.toString(),tenant,project,id.toString(),digest,digest);
-                    registry.admit(new com.example.platform.web.artifact.ShotGenerationExecutionRegistry.Admission(
+                    registry.admit(new com.example.platform.workflow.ShotGenerationExecutionRegistry.Admission(
                             tenant,project,id,id.toString(),digest,profile,domain,"d".repeat(64),5,256,
                             com.example.platform.workflow.Generation.Modality.IMAGE),"fixture/v1");
                     registry.reserveDispatch(tenant,project,id,digest,profile,domain);
                 }
                 String proof = "1".repeat(64);
                 String owner = "3138bb9bc78df27c473ecfd1410f7bd45ebac1f59cf3ff9cfe4db77aab7aedd3";
-                var refusal = com.example.platform.web.artifact.ShotGenerationExecutionRegistry.Refusal.BUDGET;
+                var refusal = com.example.platform.workflow.ShotGenerationExecutionRegistry.Refusal.BUDGET;
                 var conflict = org.springframework.web.server.ResponseStatusException.class;
                 UUID a = ids.get(3), b = ids.get(4);
                 var first = registry.reserveProviderContact(tenant,project,a,digest,profile,domain,owner);
@@ -476,7 +476,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
                 assertTrue(second.submitAllowed());
                 assertEquals(refused,registry.refuseContact(tenant,project,a,digest,profile,domain,first.providerJobId(),proof,refusal));
                 assertThrows(conflict, () -> registry.refuseContact(tenant,project,a,digest,profile,domain,first.providerJobId(),proof,
-                        com.example.platform.web.artifact.ShotGenerationExecutionRegistry.Refusal.INPUT));
+                        com.example.platform.workflow.ShotGenerationExecutionRegistry.Refusal.INPUT));
                 assertTrue(registry.requestCancellation(tenant,project,b));
                 assertEquals("CANCELLED",registry.refuseContact(tenant,project,b,digest,profile,domain,second.providerJobId(),proof,refusal).state());
                 assertEquals(5,db.queryForObject("select reserved_attempts from workflow.shot_generation_budget where tenant_id=?",Integer.class,tenant));
@@ -509,7 +509,7 @@ class SchemaEquivalenceVerificationTest extends PostgresTestContainerSupport {
                            definition_version,workflow_plan_digest,plan_json,inputs_json,bindings_json,status)
                         values (?,?,'generation-workspace',?,?,?,'{}','fixture',1,?,'{}','{}','{}','ACCEPTED')
                         """,separate.toString(),tenant,project,separate.toString(),digest,digest);
-                registry.admit(new com.example.platform.web.artifact.ShotGenerationExecutionRegistry.Admission(
+                registry.admit(new com.example.platform.workflow.ShotGenerationExecutionRegistry.Admission(
                         tenant,project,separate,separate.toString(),digest,profile,separateDomain,budget,1,128,
                         com.example.platform.workflow.Generation.Modality.IMAGE),"fixture/v1");
                 assertTrue(registry.reserveDispatch(tenant,project,separate,digest,profile,separateDomain).submitAllowed());

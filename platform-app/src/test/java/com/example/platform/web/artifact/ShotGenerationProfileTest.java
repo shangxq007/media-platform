@@ -1,5 +1,7 @@
 package com.example.platform.web.artifact;
 
+import com.example.platform.workflow.ShotGenerationExecutionRegistry;
+
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
