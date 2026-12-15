@@ -16,7 +16,8 @@ import com.example.platform.workerfabric.domain.RuntimeEnvironmentAvailability;
 import com.example.platform.workerfabric.domain.SandboxRuntimeAvailability;
 import com.example.platform.workerfabric.domain.WorkerReadinessEvidence;
 import com.example.platform.workerfabric.domain.WorkerReadinessProbe;
-import com.example.platform.workerfabric.infrastructure.JooqWorkerFabricRegistrationBoundary;
+import com.example.platform.workerfabric.domain.WorkerFabricRegistrationBoundary;
+import com.example.platform.workerfabric.domain.RegistrationFixture;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -42,7 +43,7 @@ class LocalHostRegistrationRoundTripIT {
     private static final String HOST_ID = "local";
 
     private static DSLContext dsl;
-    private static JooqWorkerFabricRegistrationBoundary boundary;
+    private static WorkerFabricRegistrationBoundary boundary;
 
     @TempDir
     static Path workRoot;
@@ -57,7 +58,7 @@ class LocalHostRegistrationRoundTripIT {
         database=TestDatabaseSchema.open(TestDatabaseConnectionProvider.fromControlledLaunch());
         database.migrateApplication();
         dsl = database.dsl();
-        boundary = new JooqWorkerFabricRegistrationBoundary(dsl);
+        boundary = RegistrationFixture.durable(dsl);
     }
 
 

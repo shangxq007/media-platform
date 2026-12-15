@@ -1,9 +1,9 @@
 package com.example.platform.component.marketplace;
+import com.example.platform.identity.api.authorization.ProjectMembers;
 import com.example.platform.marketplace.MarketplaceConfiguration;
 
 import static org.assertj.core.api.Assertions.*;
 import com.example.platform.marketplace.api.MarketplaceApi;
-import com.example.platform.identity.api.dto.CreateProjectRequest;
 import com.example.platform.identity.api.workspace.AddWorkspaceMemberRequest;
 import com.example.platform.identity.app.*;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -48,7 +48,7 @@ class MarketplaceFoundationIntegrationTest extends MarketplaceTestSupport {
         // V28 lifecycle rejection replaces the retired Media governance eligibility read.
         jdbc.update("update artifacts.artifact set state='QUARANTINED' where id=?",asset);assertThat(http(user,"POST",path,createBody(asset,"unusable")).statusCode()).isEqualTo(409);
         jdbc.update("update artifacts.artifact set state='AVAILABLE' where id=?",asset);
-        String[] otherProject=new String[1];as(user,()->otherProject[0]=context.getBean(TenantProjectService.class).createProject(tenant,new CreateProjectRequest("other",null,workspace)).id());
+        String[] otherProject=new String[1];as(user,()->otherProject[0]=ProjectMembers.project(context, tenant, "other", workspace));
         assertThat(http(user,"POST","/api/projects/"+otherProject[0]+"/marketplace/listings",createBody(asset,"mismatch")).statusCode()).isIn(400,403,404);
         assertThat(state()).isEqualTo(before);
         assertThat(create(asset).path("status").asText()).isEqualTo("DRAFT");

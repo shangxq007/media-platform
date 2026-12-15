@@ -1,4 +1,4 @@
-package com.example.platform.ingest.api;
+package com.example.platform.component.media;
 
 import com.example.platform.media.api.Asset;
 import com.example.platform.render.domain.product.Product;

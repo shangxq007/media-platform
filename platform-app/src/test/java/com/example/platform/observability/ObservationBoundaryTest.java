@@ -1,4 +1,4 @@
-package com.example.platform;
+package com.example.platform.observability;
 
 import com.example.platform.observability.app.MdcObservationContext;
 import com.example.platform.observability.context.ObservationContext;

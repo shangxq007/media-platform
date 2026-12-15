@@ -3,40 +3,27 @@ package com.example.platform.component.marketplace;
 import static org.assertj.core.api.Assertions.*;
 import com.example.platform.outbox.app.*;
 import com.example.platform.outbox.coordination.*;
-import com.example.platform.notification.domain.*;
+import com.example.platform.notification.MarketplaceDelivery;
 import com.example.platform.render.app.asset.SearchReindexTaskHandler;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import java.util.*;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.nio.charset.StandardCharsets;
 
-@Import(MarketplaceEventIntegrationTest.ControlledNotifications.class)
+@Import(MarketplaceDelivery.class)
 @TestPropertySource(properties="app.notification.novu.enabled=false")
 class MarketplaceEventIntegrationTest extends MarketplaceTestSupport {
-    @Autowired DatabaseNotificationProvider controlled;
-    @TestConfiguration
-    static class ControlledNotifications {
-        @Bean DatabaseNotificationProvider marketplaceDatabaseNotificationProvider(JdbcTemplate jdbc){return new DatabaseNotificationProvider(jdbc);}
+    private final MarketplaceDelivery controlled;
+
+    @Autowired
+    MarketplaceEventIntegrationTest(MarketplaceDelivery controlled) {
+        this.controlled = controlled;
     }
-    /** Participating database effect; deliberately not proof of external provider execution. */
-    static class DatabaseNotificationProvider implements NotificationProvider {
-        private final JdbcTemplate jdbc;
-        final AtomicBoolean failOnce=new AtomicBoolean();
-        DatabaseNotificationProvider(JdbcTemplate jdbc){this.jdbc=jdbc;}
-        public String channel(){return "MARKETPLACE_TEST";}
-        public String providerCode(){return "marketplace-test-database";}
-        public DeliveryResult send(DeliveryCommand c) {
-            jdbc.update("insert into ep29c_notification_effect(event_id,attempts) values (?,1) on conflict(event_id) do update set attempts=ep29c_notification_effect.attempts+1",c.eventId());
-            if(failOnce.compareAndSet(true,false))throw new IllegalStateException("Injected consumer failure after participating DB effect");
-            return new DeliveryResult("SENT","{}");
-        }
-    }
-    @BeforeEach void effects(){jdbc.execute("create table if not exists ep29c_notification_effect(event_id text primary key,attempts integer not null)");controlled.failOnce.set(false);}
+
+    @BeforeEach void effects(){jdbc.execute("create table if not exists ep29c_notification_effect(event_id text primary key,attempts integer not null)");controlled.failNext(false);}
     OutboxEventDispatcher dispatcher(){return new OutboxEventDispatcher(context.getBean(OutboxEventService.class),context,context.getBean(OutboxEventRouter.class),3,context.getBean(io.micrometer.core.instrument.MeterRegistry.class));}
     List<Map<String,Object>> facts(){return jdbc.queryForList("select * from infrastructure.outbox_events where event_type like 'marketplace.%' and payload like ? order by created_at,id","%"+tenant+"%");}
     Map<String,Object> fact(String type){return facts().stream().filter(r->type.equals(r.get("event_type"))).findFirst().orElseThrow();}
@@ -78,7 +65,7 @@ class MarketplaceEventIntegrationTest extends MarketplaceTestSupport {
 
     @Test void consumerFailureRollsBackItsDatabaseEffectsAndAReplacementDispatcherRecovers() throws Exception {
         var published=publish(approve(submit(create(asset()))));String listing=published.path("id").asText();var row=fact("marketplace.listing.published");String event=(String)row.get("id"),notification=notificationId(row);
-        controlled.failOnce.set(true);try(var d=dispatcher()){assertThat(d.processOnce(event)).isFalse();}
+        controlled.failNext(true);try(var d=dispatcher()){assertThat(d.processOnce(event)).isFalse();}
         assertThat(jdbc.queryForObject("select status from marketplace.marketplace_listing where id=?",String.class,listing)).isEqualTo("PUBLISHED");
         assertThat(jdbc.queryForObject("select status from infrastructure.outbox_events where id=?",String.class,event)).isEqualTo("FAILED");
         assertThat(jdbc.queryForObject("select count(*) from notification.notification_event where id=?",Integer.class,notification)).isZero();

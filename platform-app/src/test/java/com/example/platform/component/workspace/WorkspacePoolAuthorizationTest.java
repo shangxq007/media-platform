@@ -1,4 +1,5 @@
 package com.example.platform.component.workspace;
+import com.example.platform.identity.api.authorization.ProjectMembers;
 import org.junit.jupiter.api.Test;
 import java.util.*;
 import java.nio.charset.StandardCharsets;
@@ -101,9 +102,8 @@ class WorkspacePoolAuthorizationTest extends WorkspaceAuthorityHttpTest {
     }
     @Test void failedAllocationRollsBackGrantQuotaCommandAuditAndPoolAudit() throws Exception {
         String ws=setupPool();var before=state(ws);
-        var controller=context.getBean(com.example.platform.identity.api.WorkspaceController.class);
         asActor(creator,()->assertThrows(IllegalStateException.class,()->new org.springframework.transaction.support.TransactionTemplate(transactions).execute(t->{
-            controller.createWorkspaceGrant(ws,new com.example.platform.identity.api.WorkspaceController.CreateWorkspaceGrantRequest(member,"review.feature",10,null,null,"ir",UUID.randomUUID().toString(),"ir","ir"),outsider);
+            ProjectMembers.requestGrant(context, ws, member, outsider);
             assertEquals(10,count("select used_quota from entitlement.workspace_entitlement_pool where workspace_id=?",ws));
             assertEquals(1,count("select count(*) from entitlement.workspace_member_entitlement_grant where workspace_id=?",ws));
             throw new IllegalStateException("failure after all owner writes");
@@ -168,10 +168,9 @@ class WorkspacePoolAuthorizationTest extends WorkspaceAuthorityHttpTest {
     }
     @Test void allocationLockPersistsThroughTransactionAndSerializesLaterRevocation() throws Exception {
         String ws=setupPool();var held=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);
-        var controller=context.getBean(com.example.platform.identity.api.WorkspaceController.class);
         try(var threads=java.util.concurrent.Executors.newFixedThreadPool(2)) {
             var first=threads.submit(()->asActor(creator,()->new org.springframework.transaction.support.TransactionTemplate(transactions).execute(t->{
-                controller.createWorkspaceGrant(ws,new com.example.platform.identity.api.WorkspaceController.CreateWorkspaceGrantRequest(member,"review.feature",10,null,null,"ir",UUID.randomUUID().toString(),"ir","ir"),outsider);
+                ProjectMembers.requestGrant(context, ws, member, outsider);
                 held.countDown();try {assertTrue(release.await(20,java.util.concurrent.TimeUnit.SECONDS));}catch(InterruptedException ex){throw new RuntimeException(ex);}return null;
             })));
             try {

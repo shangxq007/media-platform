@@ -1,4 +1,4 @@
-package com.example.platform.web.render;
+package com.example.platform.operation.application;
 
 import com.example.platform.operation.application.TimelineOperationStep;
 import com.example.platform.audio.domain.mix.AudioMixInput;

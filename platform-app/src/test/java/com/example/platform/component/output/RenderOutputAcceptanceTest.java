@@ -19,7 +19,6 @@ import com.example.platform.render.app.event.*;
 import com.example.platform.render.api.event.*;
 import com.example.platform.outbox.app.*;
 import com.example.platform.audit.app.*;
-import com.example.platform.notification.app.*;
 import com.example.platform.render.api.request.RenderInitiator;
 import com.example.platform.shared.authorization.ActorType;
 import com.example.platform.entitlement.api.commercial.QuotaConsumptionPort;
@@ -55,7 +54,7 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
     static DataSource admin;
     static OutboxEventService rawOutbox;
     static OutboxEventDispatcher dispatcher;
-    static com.example.platform.notification.domain.NotificationProvider notification;
+    static com.example.platform.notification.OutputNotifications notification;
     static com.example.platform.render.infrastructure.product.ProductRepository previewProducts;
     static boolean previewDenied;
     static String previewActorTenant;
@@ -74,25 +73,14 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
         context.registerBean(JdbcTemplate.class,()->jdbc);
         context.registerBean(DSLContext.class,()->DSL.using(new TransactionAwareDataSourceProxy(ds),SQLDialect.POSTGRES,new org.jooq.conf.Settings()));
         context.registerBean(Clock.class,Clock::systemUTC);
-        context.registerBean(CanonicalStorageObjectIdAllocator.class);
-        context.registerBean(JdbcStorageWriteIntentRepository.class);
-        context.registerBean(JdbcStorageObjectAuthorityRepository.class);
-        context.registerBean(CanonicalStorageWriteIntentRecoveryService.class);
-        context.registerBean(StorageReferenceRepository.class);
-        backend=spy(new LocalFsStorageProvider(root.toString()));
-        context.registerBean(BlobStorage.class,()->backend);
-        context.registerBean(StorageOutputService.class,()->new StorageOutputService(backend,
-            context.getBean(StorageWriteIntentRecovery.class),context.getBean(StorageObjectAuthorityRepository.class),
-            context.getBean(StorageReferenceStore.class),root.toString(),new OutputStorageProperties(),new com.example.platform.storage.infrastructure.StorageS3Properties()));
+        backend = com.example.platform.storage.OutputRecoveryFixture.install(context, root);
         context.registerBean(OutboxEventRouter.class,()->new OutboxEventRouter(List.of(new RenderOutboxEvents(),new com.example.platform.artifact.api.event.ArtifactOutboxEvents(),new com.example.platform.audit.api.event.AuditOutboxEvents())));
         context.registerBean(PostgresNotificationService.class);
         context.registerBean(OutboxEventService.class,()->{
             rawOutbox=spy(new OutboxEventService(context.getBean(DSLContext.class),3,context.getBean(PostgresNotificationService.class),context.getBean(OutboxEventRouter.class)));return rawOutbox;});
         context.registerBean(AuditService.class,()->new AuditService(context.getBean(DSLContext.class),null));
         context.registerBean(AuditEventHandler.class);
-        notification=mock(com.example.platform.notification.domain.NotificationProvider.class);
-        context.registerBean(NotificationRenderingService.class);
-        context.registerBean(NotificationEventHandler.class,()->new NotificationEventHandler(context.getBean(DSLContext.class),List.of(notification),context.getBean(NotificationRenderingService.class),null));
+        notification = new com.example.platform.notification.OutputNotifications(context);
         context.registerBean(OutboxEventDispatcher.class,()->new OutboxEventDispatcher(context.getBean(OutboxEventService.class),context,context.getBean(OutboxEventRouter.class),3,new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
         context.registerBean(com.example.platform.artifact.api.event.ArtifactMetadataEventPublisher.class);
         context.registerBean(com.example.platform.render.infrastructure.asset.AssetSemanticMetadataRepository.class);
@@ -122,8 +110,6 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
                 com.example.platform.render.app.asset.AssetSearchConsumer.class,
                 () -> new com.example.platform.render.app.asset.AssetSearchConsumer(
                         context.getBean(com.example.platform.outbox.coordination.PlatformCoordinationService.class)));
-        context.registerBean(StorageFileService.class,()->new StorageFileService(backend,context.getBean(StorageReferenceStore.class),
-                root.toString(),context.getBean(StorageWriteIntentRecovery.class),context.getBean(StorageObjectAuthorityRepository.class),new StorageS3Properties()));
         context.registerBean(com.example.platform.render.infrastructure.product.ProductRepository.class,()->{
             previewProducts=spy(new com.example.platform.render.infrastructure.product.ProductRepository(context.getBean(DSLContext.class)));return previewProducts;});
         context.registerBean(com.example.platform.render.infrastructure.product.ProductDependencyRepository.class);
@@ -141,9 +127,7 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
         dispatcher=context.getBean(OutboxEventDispatcher.class);
         output=context.getBean(StorageOutputPort.class); placements=context.getBean(StoragePlacementQuery.class);
     }
-    @BeforeEach void tenant(){TenantContext.set("ep04-tenant");reset(backend);reset(rawOutbox);reset(notification);reset(previewProducts);previewDenied=false;previewActorTenant="ep04-tenant";
-        when(notification.channel()).thenReturn("TEST");when(notification.providerCode()).thenReturn("test");
-        when(notification.send(any())).thenReturn(new com.example.platform.notification.domain.DeliveryResult("SENT","accepted"));
+    @BeforeEach void tenant(){TenantContext.set("ep04-tenant");reset(backend);reset(rawOutbox);notification.resetDelivery();reset(previewProducts);previewDenied=false;previewActorTenant="ep04-tenant";
     }
     @AfterAll static void close() throws Exception {
         if(context!=null)context.close();

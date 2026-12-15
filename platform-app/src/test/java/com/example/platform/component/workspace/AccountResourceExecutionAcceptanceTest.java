@@ -1,4 +1,5 @@
 package com.example.platform.component.workspace;
+import com.example.platform.identity.api.authorization.ProjectMembers;
 
 import com.example.platform.identity.app.*;
 import com.example.platform.identity.api.dto.*;
@@ -29,7 +30,7 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
     @BeforeEach void provisionScope() throws Exception {
         accounts=context.getBean(AccountMembershipService.class);
         account=accounts.resolve("urn:media-platform:local-hmac",member,tenant).accountId();
-        tenantB=context.getBean(TenantProjectService.class).createTenant(new CreateTenantRequest("Tenant B")).id();
+        tenantB=ProjectMembers.tenant(context, "Tenant B");
         ownerB=user(tenantB);
         membershipB=accounts.createMembership(operator(),account,tenantB,"member-b-"+UUID.randomUUID(),UUID.randomUUID()+"@test.invalid","VIEWER").membershipId();
         wsA=create();wsB=readId(callScope(tenantB,ownerB,"POST","/api/workspaces",Map.of("name","B")),"id");
@@ -60,7 +61,7 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         var role=context.getBean(RoleService.class).createRole("scope-"+UUID.randomUUID(),"Explicit content role",null,Role.RoleScope.WORKSPACE);
         for(String key:keys){var permission=roles.findAllPermissions().stream().filter(p->key.equals(p.permissionKey())).findFirst()
                 .orElseGet(()->permissionService.createPermission(key,key,null,"PROJECT"));roles.saveRolePermission(new RolePermission("rp-"+UUID.randomUUID(),role.id(),permission.id(),Instant.now()));}
-        asScope(scope,ownerId,()->owner.assignRoleToMember(ws,memberId(ws,target),new AssignRoleRequest(role.roleKey(),ownerId)));
+        asScope(scope,ownerId,()->ProjectMembers.assign(owner, ws, memberId(ws,target), role.roleKey(), ownerId));
     }
     String entitlement(String scope){String id="grant-"+UUID.randomUUID();context.getBean(EntitlementService.class).execute(new EntitlementGrantCommand(
             EntitlementCommandType.GRANT,PrincipalRef.tenantScoped(scope,PrincipalType.ORGANIZATION,scope),id,"render.job.create",null,"ADMIN","scope-test",UUID.randomUUID().toString(),"system:acceptance","test","scope-test",Instant.now(),null,0));return id;}
@@ -144,7 +145,7 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
     }
 
     @Test void duplicateMembershipCreationAndVerifiedIssuerKeysDoNotMergeByEmail() throws Exception {
-        String c=context.getBean(TenantProjectService.class).createTenant(new CreateTenantRequest("C")).id();
+        String c=ProjectMembers.tenant(context, "C");
         var start=new CountDownLatch(1);
         try(var threads=Executors.newFixedThreadPool(2)){
             Callable<String> create=()->{start.await();return accounts.createMembership(operator(),account,c,"same","same@test.invalid","VIEWER").membershipId();};
@@ -169,7 +170,7 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         assertEquals(usersBefore,count("select count(*) from identity.\"user\""));assertEquals(accountsBefore,count("select count(*) from identity.account"));
         long projectsBefore=count("select count(*) from identity.project where tenant_id=?",tenant);
         asScope(tenant,creator,()->assertThrows(IllegalStateException.class,()->new TransactionTemplate(transactions).execute(t->{
-            context.getBean(TenantProjectService.class).createProject(tenant,new CreateProjectRequest("rollback",null,wsA));throw new IllegalStateException("after project write");
+            ProjectMembers.project(context, tenant, "rollback", wsA);throw new IllegalStateException("after project write");
         })));
         assertEquals(projectsBefore,count("select count(*) from identity.project where tenant_id=?",tenant));
         entitlement(tenant);long jobsBefore=count("select count(*) from render.render_job where tenant_id=?",tenant),quotaBefore=count("select count(*) from entitlement.quota_usage");

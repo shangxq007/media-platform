@@ -1,4 +1,5 @@
 package com.example.platform.component.marketplace;
+import com.example.platform.identity.api.authorization.ProjectMembers;
 import static org.assertj.core.api.Assertions.*;
 import com.example.platform.identity.api.dto.*;
 import com.example.platform.identity.api.workspace.*;
@@ -99,21 +100,12 @@ abstract class MarketplaceTestSupport extends PostgresTestContainerSupport {
         as(
                 user,
                 () ->
-                        context.getBean(WorkspaceService.class)
-                                .assignRoleToMember(
-                                        workspace,
-                                        membership,
-                                        new AssignRoleRequest(role.roleKey(), user)));
+                        ProjectMembers.assign(context.getBean(WorkspaceService.class), workspace, membership, role.roleKey(), user));
         as(
                 user,
                 () ->
                         project =
-                                context.getBean(TenantProjectService.class)
-                                        .createProject(
-                                                tenant,
-                                                new CreateProjectRequest(
-                                                        "workflow", null, workspace))
-                                        .id());
+                                ProjectMembers.project(context, tenant, "workflow", workspace));
     }
 
     String member() {
@@ -189,7 +181,7 @@ abstract class MarketplaceTestSupport extends PostgresTestContainerSupport {
             roles.saveRolePermission(new RolePermission(UUID.randomUUID().toString(),role.id(),permission.id(),Instant.now()));
         }
         String membership=jdbc.queryForObject("select id from identity.workspace_member where workspace_id=? and user_id=?",String.class,workspace,member);
-        as(user,()->context.getBean(WorkspaceService.class).assignRoleToMember(workspace,membership,new AssignRoleRequest(role.roleKey(),user)));
+        as(user,()->ProjectMembers.assign(context.getBean(WorkspaceService.class), workspace, membership, role.roleKey(), user));
     }
     /**
      * Creates the canonical Artifact subject for a marketplace test. The method keeps the historical

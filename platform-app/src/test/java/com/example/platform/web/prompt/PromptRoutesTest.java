@@ -29,7 +29,7 @@ class PromptRoutesTest {
         when(keys.tenantIdOf("different")).thenReturn("tenant");
         return MockMvcBuilders.standaloneSetup(
                 new PromptController(service, policy, keys, mock(AuditPort.class), access),
-                new com.example.platform.prompt.api.PromptController(service, policy, access)).build();
+                com.example.platform.prompt.PromptRouteFixture.versionRoutes(service, policy, access)).build();
     }
 
     @Test
