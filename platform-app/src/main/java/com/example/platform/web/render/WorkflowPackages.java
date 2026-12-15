@@ -260,4 +260,26 @@ public class WorkflowPackages {
         });
         return bound;
     }
+
+    void verifyRunBindings(String tenant, String project, String definitionId,
+            com.fasterxml.jackson.databind.JsonNode target, CreativeProcess.Recipe recipe) {
+        if (target.has("instance")) {
+            if (!target.required("instance").isTextual()) throw CreativeWorkflowCatalog.unavailable();
+            var instance = UUID.fromString(target.get("instance").textValue());
+            var key = ProjectCreativeVersions.Kind.WORKFLOW_INSTANCE;
+            var installed = versions.versions(tenant,project,key,instance).stream()
+                    .map(e -> versions.read(tenant,project,key,e.pin(),WorkflowPackages.Instance.class))
+                    .filter(x -> x.definitionId().equals(definitionId)).findFirst().orElseThrow(CreativeWorkflowCatalog::unavailable);
+            var pin = ProjectCreativeVersions.pin(target.required("template"));
+            if (!pin.equals(installed.file().pin())) throw CreativeWorkflowCatalog.unavailable();
+            var manifest = versions.read(tenant, installed.sourceProject(), ProjectCreativeVersions.Kind.WORKFLOW_TEMPLATE,
+                    pin, WorkflowPackages.Manifest.class);
+            if (!manifest.equals(installed.file().manifest())) throw CreativeWorkflowCatalog.unavailable();
+            var dependency = manifest.contract().dependencies().getFirst();
+            catalog.definition(tenant,installed.sourceProject(),dependency.identity(),dependency.version());
+        }
+
+        if (recipe!=null && recipes.list(tenant,project).stream().noneMatch(r->r.recipeId().equals(recipe.recipeId())
+                && r.version()==recipe.version() && r.contentDigest().equals(recipe.contentDigest()))) throw CreativeWorkflowCatalog.unavailable();
+    }
 }

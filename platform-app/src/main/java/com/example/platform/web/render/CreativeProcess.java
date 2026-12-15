@@ -74,7 +74,7 @@ public class CreativeProcess {
     public record Impact(String boundDigest, Map<String,String> steps, CreativeProposalDraft preview, String decision) {}
     private record Prepared(Impact impact, String inputs) {}
     public record Transfer(UUID proposalId, int version, String contentDigest, String run, String stepDigest) {}
-    public record Detail(CreativeWorkflowCatalog.Handoff handoff, CreativeWorkflowCatalog.Snapshot snapshot,
+    public record Detail(Handoff handoff, CreativeWorkflowCatalog.Snapshot snapshot,
                          Intent intent, Map<String,Object> evidence, Map<String,Object> target, Transfer transfer) {}
 
     public Options options(String t, String p) {
@@ -177,7 +177,7 @@ public class CreativeProcess {
         var inputs=RunJson.inputs(write(data));
         var reuse=new TreeMap<String,Object>();
         var impact=new TreeMap<String,String>();
-        var origin=i.origin()==null?null:catalog.status(t,p,i.origin());
+        var origin=i.origin()==null?null:status(t,p,i.origin());
         for(var node:snapshot.ports().nodes()){
             var id=node.nodeId();
             boolean evidence=node.nodeType().equals("READ_MARK");
@@ -271,7 +271,7 @@ public class CreativeProcess {
         access.requireRead(t,p);
         var accepted=runs.recover(t,p,i.key().toString(),RunJson.inputs(write(Map.of("intent",i))).get("intent"))
                 .orElseThrow(CreativeWorkflowCatalog::unavailable);
-        catalog.status(t,p,accepted.id());
+        status(t,p,accepted.id());
         return accepted;
     }
 
@@ -294,7 +294,7 @@ public class CreativeProcess {
     }
 
     public Detail detail(String t,String p,String id){
-        var h=catalog.status(t,p,id);
+        var h=status(t,p,id);
         var run=store.require(id);
         var snapshot=catalog.read(t,p,h.definitionId(),h.version());
         if(!snapshot.planDigest().equals(run.workflowPlanDigest()))throw new IllegalStateException("Pinned plan mismatch");
@@ -303,7 +303,7 @@ public class CreativeProcess {
 
     void review(String tenant, String project, String id, boolean firstApproval) {
         if (!firstApproval) {
-            catalog.status(tenant, project, id);
+            status(tenant, project, id);
             return;
         }
         var intent = detail(tenant, project, id).intent();
@@ -334,5 +334,29 @@ public class CreativeProcess {
         var receipt=new Transfer(saved.proposalId(),saved.version(),saved.contentDigest(),id,result.digest());
         store.receipt(id,"@proposal",result.digest(),write(receipt));
         return receipt;
+    }
+
+    public record Handoff(WorkflowRunService.View run, boolean cancelRequested, String definitionId,
+                          int version, String requestDigest, List<String> pending) {}
+
+    public Handoff status(String tenant, String project, String runId) {
+        access.requireRead(tenant, project);
+        var run = store.find(tenant, runId).filter(r -> project.equals(r.projectId())).orElseThrow(CreativeWorkflowCatalog::unavailable);
+        var view = runs.getCreative(tenant, runId);
+        var definitionId = run.definitionId();
+        catalog.requireDefinitionRead(tenant, project, definitionId);
+        if (!CreativePlan.matches(new WorkflowPlanCodec().decode(run.planJson()))) throw CreativeWorkflowCatalog.unavailable();
+        var intent=RunJson.read(WorkflowEvidence.input(run,"intent").toString(),CreativeProcess.Intent.class);
+        if (intent.composed()) {
+            intent.sources().values().forEach(pin -> marks.read(tenant,project,pin));
+            var source = WorkflowEvidence.input(run,"target").path("choice").path("sourceMark");
+            if (source.isObject()) marks.read(tenant,project,ProjectCreativeVersions.pin(source));
+        } else marks.read(tenant,project,intent.mark());
+        var target = WorkflowEvidence.input(run,"target");
+        packages.verifyRunBindings(tenant, project, definitionId, target, intent.recipe());
+        var pending = view.steps().stream().filter(s -> "WAITING".equals(s.get("status"))
+                && "APPROVAL".equals(s.get("wait_kind")) && s.get("release_id") == null)
+                .map(s -> s.get("step_id").toString()).toList();
+        return new Handoff(view, run.cancelRequested(), definitionId, run.definitionVersion(), run.requestDigest(), pending);
     }
 }

@@ -301,7 +301,7 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
   useEffect(() => {
     const session = current.current
     if (!session?.playing || !session.audio) return
-    const cursor = Math.min(session.duration, Math.max(0, clock(session) - session.origin))
+    const cursor = Math.min(session.duration, Math.max(session.cursor, clock(session) - session.origin))
     stopPlayback(session)
     session.cursor = cursor
     session.cursorExact = clockCursor(cursor)
@@ -389,7 +389,7 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
     const swap = (clip: AudioClip | undefined) => {
       const resume = session.playing
       if (resume) {
-        session.cursor = Math.min(session.duration, Math.max(0, clock(session) - session.origin))
+        session.cursor = Math.min(session.duration, Math.max(session.cursor, clock(session) - session.origin))
         session.cursorExact = clockCursor(session.cursor)
         stopPlayback(session)
       }
@@ -1179,7 +1179,7 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
     session.playAttempt++
     session.starting = false
     if (session.playing) {
-      const now = clockCursor(Math.max(0, clock(session) - session.origin))
+      const now = clockCursor(Math.max(session.cursor, clock(session) - session.origin))
       session.cursorExact = compare(now, session.end) < 0 ? now : session.end
       session.cursor = toSeconds(session.cursorExact)
       stopPlayback(session)

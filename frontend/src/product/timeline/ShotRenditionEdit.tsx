@@ -12,12 +12,14 @@ function shotId(row: AssetSourcePin) {
   return row.shotRendition?.intent?.shotId ?? row.shotRendition?.cameraSource?.shotId
 }
 
-function PicturePair({ tenant, project, clip, a, b }: {
-  tenant: string; project: string; clip: ProjectedClip; a: AssetSourcePin; b: AssetSourcePin
+function PicturePair({ tenant, project, clip, a, b, availability }: {
+  tenant: string; project: string; clip: ProjectedClip; a: AssetSourcePin; b: AssetSourcePin; availability: (value: boolean) => void
 }) {
   const left = useRef<HTMLVideoElement>(null)
   const right = useRef<HTMLVideoElement>(null)
   const [offset, seek] = useState(0)
+  const startAt = useRef(0)
+  const [playing, play] = useState(false)
   const [failed, fail] = useState(false)
   const [ready, show] = useState(false)
   const duration = toSeconds(subtract(clip.end, clip.start))
@@ -52,23 +54,46 @@ function PicturePair({ tenant, project, clip, a, b }: {
     show(pair.every(v => v && !v.seeking && v.readyState >= 2))
   }
   useEffect(sync, [seconds])
+  useEffect(() => {
+    availability(!failed && ready && !playing)
+  }, [availability, failed, ready, playing])
+  // One timeline clock drives both muted decoders, including reverse and rate edits.
+  // Wait for the matching pair before requesting another frame.
+  useEffect(() => {
+    if (!playing || failed) return
+    const origin = performance.now() - startAt.current * 1000
+    let frame = 0
+    function advance(now: number) {
+      const elapsed = (now - origin) / 1000
+      if (elapsed >= duration) { play(false); return }
+      if (left.current && right.current && !left.current.seeking && !right.current.seeking) seek(Math.max(0, elapsed))
+      frame = requestAnimationFrame(advance)
+    }
+    frame = requestAnimationFrame(advance)
+    return () => cancelAnimationFrame(frame)
+  }, [playing, failed, duration])
   if (failed) return <p role="alert">Picture comparison unavailable. Select a different rendition.</p>
   return <fieldset>
     <legend>A/B · timeline {time(position)} s · source {seconds.toFixed(3)} s</legend>
     {[a, b].map((row, i) => <figure key={row.artifactId} style={{ display:'inline-block', width:'46%', margin:'1%' }}>
       <figcaption style={{overflowWrap:'anywhere'}}>{i ? 'B' : 'A'} · {row.shotRendition?.shotVersion} · {row.artifactId} · {row.mediaStreamId}</figcaption>
       <video aria-label={i ? 'Picture B' : 'Picture A'} ref={i ? right : left} muted playsInline preload="auto"
-        style={{ width:'100%', visibility: ready ? 'visible' : 'hidden' }}
+        style={{ width:'100%', visibility: ready || playing ? 'visible' : 'hidden' }}
         onError={() => fail(true)} onLoadedMetadata={sync} onLoadedData={sync} onSeeked={sync} />
     </figure>)}
+    <button type="button" disabled={!ready && !playing} onClick={() => {
+      startAt.current = duration - offset < 0.04 ? 0 : offset
+      play(!playing)
+    }}>{playing ? 'Pause comparison' : 'Play comparison'}</button>
     <label>Compare pictures <input type="range" min={0} max={Math.max(0,duration - 0.001)} step="0.001" value={offset}
-      onChange={e => { show(false); seek(e.currentTarget.valueAsNumber) }} /></label>
+      onChange={e => { play(false); show(false); seek(e.currentTarget.valueAsNumber) }} /></label>
   </fieldset>
 }
 
 export function ShotRenditionEdit({ project, tracks, ...props }: ConfirmedEditProps & {
   project: string; refId?: string; tracks: readonly ProjectedTrack[]
 }) {
+  const [available, setAvailable] = useState(false)
   const [placement, choosePlacement] = useState('')
   const [replacement, chooseReplacement] = useState<{ target: string; id: string; digest: string; stream: string }>()
   const [refresh, setRefresh] = useState(0)
@@ -80,6 +105,7 @@ export function ShotRenditionEdit({ project, tracks, ...props }: ConfirmedEditPr
   const target = JSON.stringify([tenant, project, props.refId, clip?.trackId, placement, artifact, digest, clip?.mediaStreamId])
   const scope = JSON.stringify([target, props.head?.revisionId, props.head?.contentHash])
   useEffect(() => {
+    setAvailable(false)
     if (!tenant || !artifact || !digest) return
     const request = new AbortController()
     void listShotRenditions(tenant, project, artifact, digest, request.signal).then(result => {
@@ -95,7 +121,7 @@ export function ShotRenditionEdit({ project, tracks, ...props }: ConfirmedEditPr
     row.artifactId === replacement.id && row.contentDigest === replacement.digest && row.mediaStreamId === replacement.stream) : undefined
   return <><ShotDeliveryPanel {...props} project={project} placement={shot ? placement : undefined} enhancementPlacement={clip} tracks={tracks} />
     <ConfirmedClipEdit {...props} edit="shot rendition" onConflict={() => { setCatalog(undefined); setRefresh(n => n + 1) }} inputIdentity={JSON.stringify([scope, next?.artifactId, next?.contentDigest])}
-    draft={clip && current && shot && next && current.mediaStreamId === clip.mediaStreamId ? () => ({
+    draft={available && clip && current && shot && next && current.mediaStreamId === clip.mediaStreamId ? () => ({
       step: { definitionId: 'timeline.clip.shot-rendition.replace', target: { clipId: clip.clipId },
         parameters: { shotVersion: shot.shotVersion,
           ...(next.shotRendition && next.shotRendition.shotVersion !== shot.shotVersion ? { targetShotVersion: next.shotRendition.shotVersion } : {}), fromArtifactId: current.artifactId, fromContentDigest: current.contentDigest,
@@ -104,7 +130,7 @@ export function ShotRenditionEdit({ project, tracks, ...props }: ConfirmedEditPr
         `Previous picture: ${current.artifactId} · ${clip.mediaStreamId} · ${current.contentDigest}`,
         `New picture: ${next.artifactId} · ${next.mediaStreamId} · ${next.contentDigest}`],
     }) : null}>
-    <label>Shot placement <select value={clip?.clipId ?? ''} onChange={e => { choosePlacement(e.target.value); chooseReplacement(undefined) }}>
+    <label>Shot placement <select value={clip?.clipId ?? ''} onChange={e => { setAvailable(false); choosePlacement(e.target.value); chooseReplacement(undefined) }}>
       <option value="">Choose a picture placement</option>
       {clips.map(row => <option key={row.clipId} value={row.clipId}>{row.clipId} · {row.trackId} · {time(row.start)} s</option>)}
     </select></label>
@@ -112,6 +138,7 @@ export function ShotRenditionEdit({ project, tracks, ...props }: ConfirmedEditPr
       <p>{shot.intent?.shotId ?? shot.cameraSource?.shotId} · {shot.pass} · shot version <code>{shot.shotVersion}</code></p>
       <label>Picture rendition <select aria-label="Picture rendition" value={next?.artifactId ?? ''} onChange={e => {
         const row = alternatives.find(candidate => candidate.artifactId === e.target.value)
+        setAvailable(false)
         chooseReplacement(row ? { target, id: row.artifactId, digest: row.contentDigest, stream: row.mediaStreamId } : undefined)
       }}>
         <option value="">Choose a replacement picture</option>
@@ -121,7 +148,7 @@ export function ShotRenditionEdit({ project, tracks, ...props }: ConfirmedEditPr
         <dt>Current picture</dt><dd>{current.name} · {shot.pass} · {current.duration}</dd>
         <dt>Proposed picture</dt><dd>{next.name} · {next.shotRendition?.pass} · {next.duration}</dd>
       </dl>}
-      {tenant && next && current && <PicturePair key={scope + next.artifactId} tenant={tenant} project={project} clip={clip} a={current} b={next} />}
+      {tenant && next && current && <PicturePair key={scope + next.artifactId} tenant={tenant} project={project} clip={clip} a={current} b={next} availability={setAvailable} />}
     </> : <p role="status">{catalog.failed ? 'Could not load shot renditions.' : 'This source has no recorded camera shot.'}</p>)}
   </ConfirmedClipEdit></>
 }

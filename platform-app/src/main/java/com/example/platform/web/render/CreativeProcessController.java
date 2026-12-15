@@ -64,7 +64,7 @@ public class CreativeProcessController {
     @GetMapping("/runs/{id}/decision")
     public DecisionReceipt decision(@PathVariable String tenant,@PathVariable String project,
             @PathVariable String id,@RequestParam String stepId) {
-        var h=catalog.status(tenant,project,id);
+        var h=process.status(tenant,project,id);
         var accepted=runs.decision(tenant,project,id,stepId);
         return new DecisionReceipt(id,stepId,h.run().workflowPlanDigest(),
                 accepted.releaseId(),accepted.approved(),accepted.actorId());
@@ -100,7 +100,7 @@ public class CreativeProcessController {
                     content=@io.swagger.v3.oas.annotations.media.Content(schema=@io.swagger.v3.oas.annotations.media.Schema(
                             implementation=Control.class))) @RequestBody String body) {
         var control = decodeControl(body);
-        var h=catalog.status(tenant,project,id);
+        var h=process.status(tenant,project,id);
         if(!h.run().workflowPlanDigest().equals(control.planDigest())) throw new IllegalArgumentException("Wrong run version");
         return switch(control.action()){
             case PAUSE,RESUME -> runs.pause(tenant,project,id,control.action()==Action.PAUSE);

@@ -22,7 +22,7 @@ class CreativeVersionLookupTest {
         when(access.requireRead("tenant", "project")).thenReturn(
                 new CanonicalActor("owner", ActorType.USER, "tenant", Set.of(), "jwt", "account"));
         var catalog = new CreativeWorkflowCatalog(
-                new CreativeDefinitions(versions), auth, access, null, null, null, null, null);
+                new CreativeDefinitions(versions), auth, access);
         var elsewhere = mock(UserWorkflowDefinition.class);
         when(elsewhere.projectId()).thenReturn("another");
         var failure = new IllegalStateException("storage unavailable");

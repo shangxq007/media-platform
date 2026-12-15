@@ -5,8 +5,6 @@ import com.example.platform.workflow.definition.api.dto.UserWorkflowDefinitionDt
 import com.example.platform.workflow.authorization.AuthorizationActions;
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
 import com.example.platform.shared.authorization.*;
-import com.example.platform.workflow.plan.*;
-import com.example.platform.workflow.run.*;
 import org.springframework.stereotype.Service;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -17,23 +15,12 @@ public class CreativeWorkflowCatalog {
     private final CreativeDefinitions definitions;
     private final AuthorizationDecisionPort permissions;
     private final TimelineProjectAuthorizationService access;
-    private final WorkflowRunService runs;
-    private final WorkflowRunStore store;
-    private final SourceInterest marks;
-    private final ProjectCreativeVersions versions;
-    private final CreativeRecipeLibrary recipes;
 
     public CreativeWorkflowCatalog(CreativeDefinitions definitions, AuthorizationDecisionPort permissions,
-            TimelineProjectAuthorizationService access, WorkflowRunService runs, WorkflowRunStore store,
-            SourceInterest marks, CreativeRecipeLibrary recipes, ProjectCreativeVersions versions) {
-        this.versions = versions;
-        this.marks=marks;
-        this.recipes=recipes;
+            TimelineProjectAuthorizationService access) {
         this.definitions = definitions;
         this.permissions = permissions;
         this.access = access;
-        this.runs = runs;
-        this.store = store;
     }
 
     CanonicalActor authorize(String tenant, String project, String id, AuthorizationActions action) {
@@ -66,52 +53,15 @@ public class CreativeWorkflowCatalog {
     }
 
     void requireDefinitionRead(String tenant, String project) {
-        authorize(tenant, project, null, AuthorizationActions.WORKFLOW_DEFINITION_READ);
+        requireDefinitionRead(tenant, project, null);
+    }
+
+    void requireDefinitionRead(String tenant, String project, String id) {
+        authorize(tenant, project, id, AuthorizationActions.WORKFLOW_DEFINITION_READ);
     }
 
     public List<UserWorkflowDefinitionDto> list(String tenant, String project) {
         requireDefinitionRead(tenant, project);
         return definitions.list(tenant, project);
-    }
-
-    public record Handoff(WorkflowRunService.View run, boolean cancelRequested, String definitionId,
-                          int version, String requestDigest, List<String> pending) {}
-
-    public Handoff status(String tenant, String project, String runId) {
-        access.requireRead(tenant, project);
-        var run = store.find(tenant, runId).filter(r -> project.equals(r.projectId())).orElseThrow(CreativeWorkflowCatalog::unavailable);
-        var view = runs.getCreative(tenant, runId);
-        var definitionId = run.definitionId();
-        authorize(tenant, project, definitionId, AuthorizationActions.WORKFLOW_DEFINITION_READ);
-        if (!CreativePlan.matches(new WorkflowPlanCodec().decode(run.planJson()))) throw unavailable();
-        var intent=RunJson.read(WorkflowEvidence.input(run,"intent").toString(),CreativeProcess.Intent.class);
-        if (intent.composed()) {
-            intent.sources().values().forEach(pin -> marks.read(tenant,project,pin));
-            var source = WorkflowEvidence.input(run,"target").path("choice").path("sourceMark");
-            if (source.isObject()) marks.read(tenant,project,ProjectCreativeVersions.pin(source));
-        } else marks.read(tenant,project,intent.mark());
-        var target = WorkflowEvidence.input(run,"target");
-        if (target.has("instance")) {
-            if (!target.required("instance").isTextual()) throw unavailable();
-            var instance = UUID.fromString(target.get("instance").textValue());
-            var key = ProjectCreativeVersions.Kind.WORKFLOW_INSTANCE;
-            var installed = versions.versions(tenant,project,key,instance).stream()
-                    .map(e -> versions.read(tenant,project,key,e.pin(),WorkflowPackages.Instance.class))
-                    .filter(x -> x.definitionId().equals(definitionId)).findFirst().orElseThrow(CreativeWorkflowCatalog::unavailable);
-            var pin = ProjectCreativeVersions.pin(target.required("template"));
-            if (!pin.equals(installed.file().pin())) throw unavailable();
-            var manifest = versions.read(tenant, installed.sourceProject(), ProjectCreativeVersions.Kind.WORKFLOW_TEMPLATE,
-                    pin, WorkflowPackages.Manifest.class);
-            if (!manifest.equals(installed.file().manifest())) throw unavailable();
-            var dependency = manifest.contract().dependencies().getFirst();
-            definition(tenant,installed.sourceProject(),dependency.identity(),dependency.version());
-        }
-        var recipe=intent.recipe();
-        if (recipe!=null && recipes.list(tenant,project).stream().noneMatch(r->r.recipeId().equals(recipe.recipeId())
-                && r.version()==recipe.version() && r.contentDigest().equals(recipe.contentDigest()))) throw unavailable();
-        var pending = view.steps().stream().filter(s -> "WAITING".equals(s.get("status"))
-                && "APPROVAL".equals(s.get("wait_kind")) && s.get("release_id") == null)
-                .map(s -> s.get("step_id").toString()).toList();
-        return new Handoff(view, run.cancelRequested(), definitionId, run.definitionVersion(), run.requestDigest(), pending);
     }
 }
