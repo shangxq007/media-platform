@@ -154,10 +154,10 @@ public class TimelineRevisionController {
     public ResponseEntity<RevisionDetailResponse> get(
             @PathVariable String projectId, @PathVariable String revisionId) {
         String tenantId = TenantContext.get();
-        projectAuthorization.requireRead(tenantId, projectId);
+        var actor = projectAuthorization.requireRead(tenantId, projectId);
         return revisionQueryService
                 .getDetail(projectId, tenantId, revisionId)
-                .map(d -> ResponseEntity.ok(toDetailResponse(d)))
+                .map(d -> ResponseEntity.ok(toDetailResponse(d, actor.actorId())))
                 .orElse(ResponseEntity.notFound().build());
     }
 
@@ -207,12 +207,13 @@ public class TimelineRevisionController {
                 r.mergeBaseRevisionId());
     }
 
-    private static RevisionDetailResponse toDetailResponse(RevisionDetail d) {
+    private static RevisionDetailResponse toDetailResponse(RevisionDetail d, String actor) {
         RevisionInfo r = d.revision();
         return new RevisionDetailResponse(
                 toListItem(r),
                 d.changeSummary() != null ? ChangeSummaryDto.from(d.changeSummary()) : ChangeSummaryDto.empty(),
                 TimelinePatchOpsJson.countOps(r.patchOpsJson()),
+                actor.equals(r.authorUserId()),
                 com.example.platform.operation.application.BatchCommitProvenance.proposalTrace(r.changeSummaryJson()).orElse(null));
     }
 
@@ -272,7 +273,7 @@ public class TimelineRevisionController {
             String mergeBaseRevisionId) {}
 
     public record RevisionDetailResponse(
-            RevisionListItem revision, ChangeSummaryDto changeSummary, int patchOpCount,
+            RevisionListItem revision, ChangeSummaryDto changeSummary, int patchOpCount, boolean authoredByCaller,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
             com.example.platform.operation.application.BatchCommitProvenance.Trace operationProvenance) {}
 

@@ -2,7 +2,6 @@ package com.example.platform.web.render;
 
 import com.example.platform.workflow.CreativeDefinitions;
 import com.example.platform.workflow.definition.api.dto.UserWorkflowDefinitionDto;
-import com.example.platform.workflow.definition.domain.*;
 import com.example.platform.workflow.authorization.AuthorizationActions;
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
 import com.example.platform.shared.authorization.*;
@@ -49,9 +48,9 @@ public class CreativeWorkflowCatalog {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, "Workflow unavailable in this project");
     }
 
-    UserWorkflowDefinition definition(String tenant, String project, String id, int version) {
+    UserWorkflowDefinitionDto definition(String tenant, String project, String id, int version) {
         authorize(tenant, project, id, AuthorizationActions.WORKFLOW_DEFINITION_READ);
-        return definitions.find(tenant, project, id, version)
+        return definitions.lookup(tenant, project, id, version)
                 .orElseThrow(CreativeWorkflowCatalog::unavailable);
     }
 
@@ -60,11 +59,10 @@ public class CreativeWorkflowCatalog {
     }
 
     public Snapshot read(String tenant, String project, String id, int version) {
-        var d = definition(tenant, project, id, version);
-        var dto = UserWorkflowDefinitionDto.from(d);
-        if (d.schemaVersion() != 2) return new Snapshot(dto, null, false);
-        var plan = new WorkflowPlanCompiler().compile(d);
-        return new Snapshot(dto, new WorkflowPlanCodec().digest(plan), CreativePlan.matches(plan));
+        authorize(tenant, project, id, AuthorizationActions.WORKFLOW_DEFINITION_READ);
+        var result = definitions.inspect(tenant, project, id, version)
+                .orElseThrow(CreativeWorkflowCatalog::unavailable);
+        return new Snapshot(result.definition(), result.planDigest(), result.editableProfile());
     }
 
     void requireDefinitionRead(String tenant, String project) {
@@ -73,8 +71,7 @@ public class CreativeWorkflowCatalog {
 
     public List<UserWorkflowDefinitionDto> list(String tenant, String project) {
         requireDefinitionRead(tenant, project);
-        return definitions.list(tenant, project).stream()
-                .map(UserWorkflowDefinitionDto::from).toList();
+        return definitions.list(tenant, project);
     }
 
     public record Handoff(WorkflowRunService.View run, boolean cancelRequested, String definitionId,

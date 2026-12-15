@@ -15,6 +15,21 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class ShotReplacementReceiptTest {
     @Test
+    void aDifferentShotVersionMustBePinnedAndCannotBorrowADelivery() {
+        var def = OperationDefinition.V3.REPLACE_SHOT_RENDITION;
+        java.util.function.Function<String, String> digest = version ->
+                com.example.platform.operation.operation.ParameterDigest.compute(def.definitionId(), def.version(),
+                        new ReplaceShotRenditionParameters("1".repeat(64), "a", "2".repeat(64), "s0",
+                                "b", "3".repeat(64), "s1", null, null, version));
+        org.junit.jupiter.api.Assertions.assertNotEquals(digest.apply("4".repeat(64)), digest.apply(null));
+        org.junit.jupiter.api.Assertions.assertNotEquals(digest.apply("4".repeat(64)), digest.apply("5".repeat(64)));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> digest.apply("1".repeat(64)));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () ->
+                new ReplaceShotRenditionParameters("1".repeat(64), "a", "2".repeat(64), "s0", "b",
+                        "3".repeat(64), "s1", "a65b366c-de4d-409d-bfad-4d42423918b0", null, "4".repeat(64)));
+    }
+
+    @Test
     void deliveryIdentityIsPartOfTheReviewedOperation() {
         var def = OperationDefinition.V3.REPLACE_SHOT_RENDITION;
         var manual = new ReplaceShotRenditionParameters("1".repeat(64), "a", "2".repeat(64), "s0",

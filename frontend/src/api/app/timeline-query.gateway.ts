@@ -53,7 +53,8 @@ const ReviewedFramePair = z.object({
 })
 const EditReceiptSchema = z.object({
   creativeRecipe: z.object({ recipeId: IdSchema, version: z.number().int().positive(), contentDigest: BatchDigest, bindingDigest: BatchDigest }).optional(),
-  formatVersion: z.enum(['operation-batch-provenance-v1','operation-batch-provenance-v4','operation-batch-provenance-v5']), batchId: IdSchema, batchDigest: BatchDigest,
+  sourceRevisionId: IdSchema.optional(),
+  formatVersion: z.enum(['operation-batch-provenance-v1','operation-batch-provenance-v3','operation-batch-provenance-v4','operation-batch-provenance-v5']), batchId: IdSchema, batchDigest: BatchDigest,
   baseRevisionId: IdSchema, finalCandidateHash: TimelineDigestSchema,
   steps: z.array(z.object({
     index: z.number().int().nonnegative(), definitionId: z.string().min(1), version: z.string().min(1),
@@ -68,14 +69,16 @@ const EditReceiptSchema = z.object({
       framePair: ReviewedFramePair.optional().catch(undefined),
     }).optional(),
   })).min(1).max(200),
-}).refine(trace => (trace.formatVersion === 'operation-batch-provenance-v1'
+}).refine(trace => (trace.formatVersion === 'operation-batch-provenance-v3'
+  ? !!trace.sourceRevisionId && trace.steps.length === 1 && trace.steps[0].definitionId === 'timeline.revision.restore'
+  : trace.formatVersion === 'operation-batch-provenance-v1'
   ? ['timeline.temporal.set-rate','timeline.clip.voiceover.replace','timeline.transition.audio-crossfade.create',
     'timeline.transition.audio-crossfade.update','timeline.transition.audio-crossfade.delete'].includes(trace.steps[0].definitionId)
   : trace.formatVersion === 'operation-batch-provenance-v5' ? !!trace.creativeRecipe : trace.steps.some(step => step.proposalBasis !== undefined || step.renditionChange !== undefined))
   && trace.steps.every((step, index) => step.index === index
     && (!step.renditionChange || step.definitionId === 'timeline.clip.shot-rendition.replace') && (!step.proposalBasis || step.proposalBasis.stepIndex === index)))
 
-const DetailSchema = z.object({ revision: RevisionSchema, changeSummary: SummarySchema, patchOpCount: z.number().int(),
+const DetailSchema = z.object({ authoredByCaller:z.boolean().optional(), revision: RevisionSchema, changeSummary: SummarySchema, patchOpCount: z.number().int(),
   operationProvenance: z.unknown().optional() })
 const ComparisonSchema = z.object({
   fromRevision: RevisionSchema,
@@ -177,6 +180,7 @@ export function createTimelineQueryGateway(transport: VersionlessTransport = ver
         // Older revisions and unrecognized metadata remain browsable without exposing an Undo target.
         const receipt = EditReceiptSchema.safeParse(parsed.data.operationProvenance)
         const detail: RevisionDetail = {
+          authoredByCaller: parsed.data.authoredByCaller,
           revision: mapRevision(parsed.data.revision),
           changeSummary: mapSummary(parsed.data.changeSummary),
           changeCount: parsed.data.patchOpCount,

@@ -24,6 +24,7 @@ function PicturePair({ tenant, project, clip, a, b }: {
   const position = add(clip.start, clockCursor(offset))
   const seconds = toSeconds(sourceTimeAt(clip, position))
   useEffect(() => {
+    if (failed) return
     const request = new AbortController()
     const urls: string[] = []
     const videos = [left.current!, right.current!]
@@ -40,7 +41,7 @@ function PicturePair({ tenant, project, clip, a, b }: {
       videos.forEach(video => { video.pause(); video.removeAttribute('src'); video.load() })
       urls.forEach(url => URL.revokeObjectURL(url))
     }
-  }, [tenant, project, a, b])
+  }, [tenant, project, a, b, failed])
   function sync() {
     const pair = [left.current, right.current]
     if (pair.some(v => !v || v.readyState < 1)) return
@@ -94,7 +95,7 @@ export function ShotRenditionEdit({ project, tracks, ...props }: ConfirmedEditPr
     row.artifactId === replacement.id && row.contentDigest === replacement.digest && row.mediaStreamId === replacement.stream) : undefined
   return <><ShotDeliveryPanel {...props} project={project} placement={shot ? placement : undefined} enhancementPlacement={clip} tracks={tracks} />
     <ConfirmedClipEdit {...props} edit="shot rendition" onConflict={() => { setCatalog(undefined); setRefresh(n => n + 1) }} inputIdentity={JSON.stringify([scope, next?.artifactId, next?.contentDigest])}
-    draft={clip && current && shot && next ? () => ({
+    draft={clip && current && shot && next && current.mediaStreamId === clip.mediaStreamId ? () => ({
       step: { definitionId: 'timeline.clip.shot-rendition.replace', target: { clipId: clip.clipId },
         parameters: { shotVersion: shot.shotVersion,
           ...(next.shotRendition && next.shotRendition.shotVersion !== shot.shotVersion ? { targetShotVersion: next.shotRendition.shotVersion } : {}), fromArtifactId: current.artifactId, fromContentDigest: current.contentDigest,
@@ -109,7 +110,7 @@ export function ShotRenditionEdit({ project, tracks, ...props }: ConfirmedEditPr
     </select></label>
     {clip && catalog?.scope === scope && (shot ? <>
       <p>{shot.intent?.shotId ?? shot.cameraSource?.shotId} · {shot.pass} · shot version <code>{shot.shotVersion}</code></p>
-      <label>Picture rendition <select value={next?.artifactId ?? ''} onChange={e => {
+      <label>Picture rendition <select aria-label="Picture rendition" value={next?.artifactId ?? ''} onChange={e => {
         const row = alternatives.find(candidate => candidate.artifactId === e.target.value)
         chooseReplacement(row ? { target, id: row.artifactId, digest: row.contentDigest, stream: row.mediaStreamId } : undefined)
       }}>

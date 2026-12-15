@@ -47,19 +47,6 @@ export function recipeLibrary(tenant: string, project: string) {
   }
 }
 
-const recipeDetail = z.object({ revision: z.object({ id, parentRevisionId: id, isMerge: z.boolean() }),
-  operationProvenance: z.object({ formatVersion: z.literal('operation-batch-provenance-v5'), baseRevisionId: id, finalCandidateHash: hash,
-    creativeRecipe: z.object({ recipeId: id, version: z.number().int().positive(), contentDigest: digest, bindingDigest: digest }) }) })
-export async function adoptedParent(project: string, revision: string, expectedHash: string, signal: AbortSignal) {
-  const value = await sessionBoundRequest(c => versionlessApi.get('/render/projects/' + encodeURIComponent(project)
-    + '/timeline/revisions/' + encodeURIComponent(revision), c), signal)
-  const parsed = recipeDetail.safeParse(value)
-  if (!parsed.success) return null
-  const { operationProvenance: trace, revision: stored } = parsed.data
-  return stored.id === revision && !stored.isMerge && trace.finalCandidateHash === expectedHash
-    && trace.baseRevisionId === stored.parentRevisionId ? stored.parentRevisionId : null
-}
-
 const dependency = z.object({ type:id, identity:id, version:z.number().int().positive(), digest:id })
 const workflowPackage = z.object({
   pin:z.object({ assetId:id, version:z.number().int().positive(), contentDigest:digest }),

@@ -5,8 +5,7 @@ import static com.example.platform.workflow.authorization.AuthorizationActions.*
 import static com.example.platform.workflow.run.RunJson.*;
 
 import com.example.platform.workflow.definition.api.dto.UserWorkflowDefinitionDto;
-import com.example.platform.workflow.definition.app.UserWorkflowDefinitionService;
-import com.example.platform.workflow.definition.domain.*;
+import com.example.platform.workflow.CreativeDefinitions;
 import com.example.platform.operation.application.CreativeRecipeDefinition;
 import com.example.platform.web.render.ProjectCreativeVersions.Pin;
 import com.example.platform.workflow.CreativeProfile;
@@ -22,12 +21,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class WorkflowPackages {
     private final ProjectCreativeVersions versions;
     private final CreativeWorkflowCatalog catalog;
-    private final UserWorkflowDefinitionService definitions;
+    private final CreativeDefinitions definitions;
     private final CreativeRecipeLibrary recipes;
     private final TimelineProjectAuthorizationService access;
 
     public WorkflowPackages(ProjectCreativeVersions versions,CreativeWorkflowCatalog catalog,
-            UserWorkflowDefinitionService definitions,CreativeRecipeLibrary recipes,TimelineProjectAuthorizationService access){
+            CreativeDefinitions definitions,CreativeRecipeLibrary recipes,TimelineProjectAuthorizationService access){
         this.versions=versions; this.catalog=catalog; this.definitions=definitions; this.recipes=recipes; this.access=access;
     }
 
@@ -195,7 +194,7 @@ public class WorkflowPackages {
         if (!inspect(t,p,new Selection(instance.sourceProject(),instance.file())).recipeAvailable())
             throw CreativeWorkflowCatalog.unavailable();
         var draft=catalog.definition(t,p,instance.definitionId(),1);
-        return new Installed(pin,instance,UserWorkflowDefinitionDto.from(draft));
+        return new Installed(pin,instance,draft);
     }
 
     public Installed install(String t,String p,Install command) {
@@ -231,13 +230,13 @@ public class WorkflowPackages {
                 throw new IllegalArgumentException("Upgrade one instance to a newer version of this template");
         }
         var ref=inspected.manifest().contract().dependencies().getFirst();
-        var d=catalog.definition(t,selection.sourceProject(),ref.identity(),ref.version());
-        var copy=definitions.create(t,p,d.name()+" · "+selection.file().pin().version(),"Private template instance",
-                d.nodes(),d.edges(),d.parameters(),UserWorkflowTriggerBinding.manual(),2,actor.actorId());
+        catalog.authorize(t, selection.sourceProject(), ref.identity(), WORKFLOW_DEFINITION_READ);
+        var copy=definitions.copyPublished(t,p,selection.sourceProject(),ref.identity(),ref.version(),
+                selection.file().pin().version(),actor.actorId());
         var instance=new Instance(command.instanceId(),command.prior()+1,selection.sourceProject(),selection.file(),
-                copy.definitionId().value(),font,recipe(inspected.manifest()));
+                copy.definitionId(),font,recipe(inspected.manifest()));
         var pin=versions.save(t,p,WORKFLOW_INSTANCE,command.instanceId(),command.prior(),"Private workflow instance",instance);
-        return new Installed(pin,instance,UserWorkflowDefinitionDto.from(copy));
+        return new Installed(pin,instance,copy);
     }
 
     public List<Instance> instances(String t,String p){

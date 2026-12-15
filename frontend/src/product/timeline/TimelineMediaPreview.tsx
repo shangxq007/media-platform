@@ -1093,7 +1093,10 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
 
   function start(session: PreviewSession) {
     const now = clock(session)
-    session.origin = now - session.cursor
+    // Schedule both sources and their automation on one future render quantum.
+    // Starting at currentTime can lose the first samples while constructing the second route.
+    const lead = session.audio ? 2048 / session.audio.sampleRate : 0
+    session.origin = now + lead - session.cursor
     session.playing = true
     const audio = session.audio
     if (audio && session.mixer) {
@@ -1143,7 +1146,7 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
     const samples = session.analyser ? new Float32Array(session.analyser.fftSize) : null
     const advance = () => {
       if (!session.playing) return
-      const elapsed = Math.max(0, clock(session) - session.origin)
+      const elapsed = Math.max(session.cursor, clock(session) - session.origin)
       const exact = clockCursor(elapsed)
       const reachedEnd = compare(exact, session.end) >= 0
       session.cursorExact = reachedEnd ? session.end : exact

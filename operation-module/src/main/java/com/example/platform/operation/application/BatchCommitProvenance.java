@@ -128,7 +128,7 @@ public final class BatchCommitProvenance {
 
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public record Trace(String formatVersion, String batchId, String batchDigest, String baseRevisionId,
-                        String finalCandidateHash, List<TraceStep> steps, com.example.platform.operation.batch.RecipeAdoption creativeRecipe) {}
+                        String finalCandidateHash, String sourceRevisionId, List<TraceStep> steps, com.example.platform.operation.batch.RecipeAdoption creativeRecipe) {}
 
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public record TraceStep(int index, String definitionId, String version, ProposalBasis proposalBasis,
@@ -142,7 +142,7 @@ public final class BatchCommitProvenance {
             var root = JSON.readTree(json);
             if (root == null) return Optional.empty();
             String format = root.path("formatVersion").textValue();
-            if (!FORMAT_VERSION.equals(format) && !PROPOSAL_FORMAT.equals(format) && !RECIPE_FORMAT.equals(format)) return Optional.empty();
+            if (!RESTORE_FORMAT.equals(format) && !FORMAT_VERSION.equals(format) && !PROPOSAL_FORMAT.equals(format) && !RECIPE_FORMAT.equals(format)) return Optional.empty();
             var recipe = RECIPE_FORMAT.equals(format) ? JSON.treeToValue(root.path("creativeRecipe"),
                     com.example.platform.operation.batch.RecipeAdoption.class) : null;
             var steps = root.path("steps");
@@ -166,7 +166,8 @@ public final class BatchCommitProvenance {
                     "timeline.transition.audio-crossfade.delete", "timeline.clip.voiceover.replace",
                     "timeline.temporal.set-rate").contains(trace.getFirst().definitionId())) return Optional.empty();
             return Optional.of(new Trace(format, root.path("batchId").textValue(), root.path("batchDigest").textValue(),
-                    root.path("baseRevisionId").textValue(), root.path("finalCandidateHash").textValue(), List.copyOf(trace), recipe));
+                    root.path("baseRevisionId").textValue(), root.path("finalCandidateHash").textValue(),
+                    RESTORE_FORMAT.equals(format) ? root.path("sourceRevisionId").textValue() : null, List.copyOf(trace), recipe));
         } catch (JsonProcessingException | IllegalArgumentException malformed) {
             return Optional.empty();
         }

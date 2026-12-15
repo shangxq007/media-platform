@@ -205,7 +205,7 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
           setRetry(null)
           const detail = await timelineQueryGateway.getRevision(latest.projectId, latest.revisionId).catch(() => undefined)
           if (request.signal.aborted) return
-          const trace = detail?.ok ? detail.value.editReceipt : undefined
+          const trace = detail?.ok && detail.value.authoredByCaller ? detail.value.editReceipt : undefined
           if (latest.projectId === attempt.project && trace?.batchId === attempt.body.batchId &&
               trace.batchDigest === attempt.digest && trace.baseRevisionId === attempt.body.baseRevisionId &&
               trace.finalCandidateHash === latest.contentHash) {

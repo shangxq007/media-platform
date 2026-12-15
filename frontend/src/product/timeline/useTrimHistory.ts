@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getOidcSessionKey, subscribeOidcSessionRetirement } from '../../auth/oidcClient'
-import { adoptedParent } from '../../api/creative-recipes'
+import { timelineQueryGateway } from '../../api/app/timeline-query.gateway'
+import { revisionId } from './types'
+import type { RevisionEditReceipt } from './gateways'
 import { FormalRenderAPI } from '../../api/formal-render'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
@@ -47,6 +49,52 @@ function writeReplacementHistory(key: string, history: History | null) {
 
 function matchesHead(history: History, head: CanonicalHeadReference) {
   return history.head === head.revisionId && history.hash === head.contentHash
+}
+
+function receiptKind(trace: RevisionEditReceipt): EditKind | undefined {
+  if (trace.batchId.startsWith('p-') && trace.creativeRecipe) return 'shared proposal'
+  if (trace.creativeRecipe) return 'creative recipe'
+  switch (trace.steps[0]?.definitionId) {
+    case 'timeline.clip.shot-rendition.replace': return 'shot rendition'
+    case 'timeline.clip.voiceover.replace': return 'replace voiceover'
+    case 'timeline.temporal.set-rate': return 'constant rate'
+    case 'timeline.transition.audio-crossfade.create':
+    case 'timeline.transition.audio-crossfade.update':
+    case 'timeline.transition.audio-crossfade.delete': return 'audio crossfade'
+  }
+}
+
+// Recover only the caller's contiguous editing history. A restore is a cursor move
+// only when its exact source is an adjacent state in this verified chain.
+async function recoverHistory(scope: string, head: CanonicalHeadReference, signal: AbortSignal): Promise<History | null> {
+  const chain: { id:string; trace:RevisionEditReceipt }[] = []
+  let id: string = head.revisionId
+  while (chain.length < 24 && !signal.aborted) {
+    const result = await timelineQueryGateway.getRevision(head.projectId, revisionId(id))
+    if (!result.ok || !result.value.authoredByCaller) break
+    const { revision, editReceipt: trace } = result.value
+    if (!trace || revision.id !== id || revision.isMerge || trace.baseRevisionId !== revision.parentRevisionId
+        || (!chain.length && trace.finalCandidateHash !== head.contentHash)
+        || (!receiptKind(trace) && !trace.sourceRevisionId)) break
+    chain.unshift({ id, trace })
+    id = trace.baseRevisionId
+  }
+  const revisions = [id]
+  const edits: EditKind[] = []
+  let cursor = 0
+  for (const item of chain) {
+    if (item.trace.sourceRevisionId) {
+      const target = revisions.indexOf(item.trace.sourceRevisionId)
+      if (target < 0 || Math.abs(target - cursor) !== 1) {
+        revisions.splice(0, revisions.length, item.id); edits.length = 0; cursor = 0
+      } else cursor = target
+    } else {
+      revisions.splice(cursor + 1, revisions.length, item.id)
+      edits.splice(cursor, edits.length, receiptKind(item.trace)!)
+      cursor++
+    }
+  }
+  return edits.length ? { scope, head:head.revisionId, hash:head.contentHash, verified:true, revisions, edits, cursor } : null
 }
 
 export function useTrimHistory(scope: string, head: CanonicalHeadReference | null, tenant: string | null | undefined,
@@ -98,12 +146,10 @@ export function useTrimHistory(scope: string, head: CanonicalHeadReference | nul
       return
     }
     if (saved) writeReplacementHistory(historyScopeKey, null)
-    const { projectId, revisionId, contentHash } = observed.head
     const request = new AbortController()
-    void adoptedParent(projectId, revisionId, contentHash, request.signal).then(parent => {
-      if (!parent || request.signal.aborted || latestHistory.current?.scope === scope || liveSessionKey.current !== sessionKey) return
-      updateHistory({ scope, head: revisionId, hash: contentHash, verified: true,
-        revisions: [parent, revisionId], edits: ['creative recipe'], cursor: 1 })
+    void recoverHistory(scope, observed.head, request.signal).then(recovered => {
+      if (!recovered || request.signal.aborted || latestHistory.current?.scope === scope || liveSessionKey.current !== sessionKey) return
+      updateHistory(recovered)
     }).catch(() => { /* History remains available through the revision browser. */ })
     return () => request.abort()
   }, [historyScopeKey, observed, scope, sessionKey, updateHistory])

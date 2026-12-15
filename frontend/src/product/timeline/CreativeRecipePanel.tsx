@@ -56,15 +56,16 @@ export function CreativeRecipePanel({ head, tenant, timeline, access, disabled, 
       .catch(error => { if (!request.signal.aborted) setMessage(detail(error)) })
     return () => request.abort()
   }, [api, open, tenant, head.projectId])
-  useLayoutEffect(() => () => { sequence.current++; read.current?.abort() }, [head.revisionId, head.contentHash, disabled, access.blocked])
+  useLayoutEffect(() => {
+    setReview(undefined)
+    return () => { sequence.current++; read.current?.abort() }
+  }, [head.revisionId, head.contentHash, disabled, access.blocked])
   useLayoutEffect(() => {
     if (!review || !open || disabled || access.blocked) return
     drawCandidate({ revisionId: review.request.baseRevisionId, canonicalTimelineJson: review.result.preview.canonicalTimelineJson, kind: 'recipe' })
     return () => drawCandidate(null)
   }, [review, open, disabled, access.blocked, drawCandidate])
-  useLayoutEffect(() => {
-    if (disabled || access.blocked) setReview(undefined)
-  }, [disabled, access.blocked])
+
   function retire() {
     sequence.current++; read.current?.abort(); setReview(undefined); setMessage('')
   }
