@@ -1,5 +1,5 @@
 // A small synthetic registry response for editor tests. Production always reads the project API.
-import { readVideoTransitionCatalog } from '../../../api/app/transition-catalog'
+import { readVideoTransitionCatalog } from '../../../api/app/operation.gateway'
 
 const field = (required = true, allowedValues?: string[]) => ({ type: 'string', required, allowedValues })
 function entry(id: string, label: string, directions?: string[], curves?: string[], fixedParameters = {}) {

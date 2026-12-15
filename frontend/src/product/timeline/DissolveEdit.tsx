@@ -4,7 +4,7 @@ import type { SemanticBatch, SemanticStep } from '../../contracts/semantic-batch
 import { Button } from '../../components/design-system'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import { cutTrackLabel, sharedTransitionCuts, type ProjectedTrack, type ProjectedTransition, type SharedTransitionCut } from './timeline-projection'
-import type { VideoTransitionDefinition } from '../../api/app/transition-catalog'
+import type { VideoTransitionDefinition } from '../../api/app/operation.gateway'
 import { controlId, describeIncomingHandle, isPush, isWipe, planCatalogTransition, savedVideoDefinition, transitionValueLabel } from './transition-catalog-edit'
 import { add, formatRational as exact, parseRational, rational } from './trim'
 import type { TransitionDurationEdit } from './TransitionDurationHandle'
@@ -163,10 +163,19 @@ export function DissolveEdit({ tracks, transitions, catalog = emptyCatalog, cata
   const setDuration = (duration: string) => manual({ scope, duration, remove: false, direction, curve })
   const setParameter = (key: 'direction' | 'curve', next: string) =>
     manual({ scope, duration: value, remove: false, direction, curve, [key]: next })
+  const audioTarget = audio && cut ? JSON.stringify([props.tenant, props.head?.projectId, selection,
+    ...[cut.left, cut.right].map(c => [c.trackId, c.clipId, c.artifactId, c.contentDigest, c.mediaStreamId]),
+    saved?.transitionId]) : null
+  const [rejected, reject] = useState<{ target: string; duration: string; remove: boolean; revision: string }>()
+  const recovery = rejected && rejected.target === audioTarget ? rejected : null
   const actualSettings = cut && destination && (!saved || savedDefinition) && duration && duration.numerator > 0n
   return <ConfirmedClipEdit {...props} confirmLabel={suggested ? 'Accept cut suggestion' : undefined}
     edit={suggested ? 'cut suggestion' : chapter ? 'chapter-entry transition' : removeBatch ? 'transition removal' : pasteBatch ? 'transition batch' : pasted ? 'pasted transition' : replacing ? 'transition replacement' : audio ? 'audio crossfade' : push ? 'push' : wipe ? 'wipe' : 'dissolve'} onPreview={onPreview}
-    onAccepted={suggested && onSuggestionAccepted ? onSuggestionAccepted : chapter && onTemplateAccepted ? onTemplateAccepted : removeBatch ? onBatchRemoveAccepted : (pasted || pasteBatch) && clipboard ? clipboard.onPasteAccepted : props.onAccepted}
+    onConflict={audio ? () => {
+      if (audioTarget && props.head) reject({ target: audioTarget, revision: props.head.revisionId, duration: value, remove: removing })
+    } : undefined}
+    previewDisabled={!!recovery && recovery.revision === props.head?.revisionId}
+    onAccepted={audio ? (...args) => { reject(undefined); props.onAccepted(...args) } : suggested && onSuggestionAccepted ? onSuggestionAccepted : chapter && onTemplateAccepted ? onTemplateAccepted : removeBatch ? onBatchRemoveAccepted : (pasted || pasteBatch) && clipboard ? clipboard.onPasteAccepted : props.onAccepted}
     onDiscardDraft={boundRecipe || batchMode ? undefined : pasted ? () => setPaste(null) : discardDrag}
     inputIdentity={JSON.stringify([scope, saved?.transitionId, value, removing, destination?.definitionId, destination?.format, direction, curve, Boolean(dragged), pasted?.transitionId, pasted?.definitionId, batchMode,
       pasteBatch ? pasteScope : null, selectedDestinations.map(({ cut, saved }) => [cut.key, saved?.transitionId]),
@@ -214,6 +223,14 @@ export function DissolveEdit({ tracks, transitions, catalog = emptyCatalog, cata
           parameters: { transitionId: id, incomingClipId: cut.right.clipId, duration: timing } }
       return { step, ranges }
     } : null}>
+    {recovery && recovery.revision !== props.head?.revisionId && <div role="status">
+      Crossfade draft conflicted. Check the current cut and preview again.
+      <Button type="button" onClick={() => {
+        manual({ scope, duration: recovery.duration, remove: recovery.remove })
+        reject(undefined)
+      }}>Restore crossfade draft</Button>
+      <Button type="button" onClick={() => reject(undefined)}>Discard crossfade draft</Button>
+    </div>}
     <label>{audio ? 'Shared audio cut' : 'Shared video cut'} <select aria-label={audio ? 'Shared audio cut' : 'Shared video cut'}
       value={cut?.key ?? ''} disabled={cutSelection?.locked}
       onChange={e => {

@@ -25,7 +25,13 @@ export function ReplaceVoiceoverEdit({ project, tracks, transitions, onPreview, 
   const [sourceIn, setSourceIn] = useState('0')
   const clips = tracks.filter(track => track.type === 'AUDIO').flatMap(track => track.clips)
   const target = clips.find(clip => clip.clipId === targetId)
-  const streams = source?.streams.filter(stream => stream.kind === 'AUDIO') ?? []
+  // A clip ID can survive a source replacement. Never carry an audition to the new media.
+  const targetKey = target && JSON.stringify([props.tenant, project, props.refId, target.trackId,
+    target.clipId, target.artifactId, target.contentDigest, target.mediaStreamId])
+  const [selectedFor, setSelectedFor] = useState<string>()
+  const [conflict, setConflict] = useState<{ key: string; revision: string }>()
+  const bound = !!targetKey && selectedFor === targetKey
+  const streams = bound && source ? source.streams.filter(stream => stream.kind === 'AUDIO') : []
   const stream = streams.find(candidate => candidate.streamId === streamId)
   const start = parseRational(sourceIn)
   const end = target && start ? add(start, subtract(target.end, target.start)) : null
@@ -34,7 +40,7 @@ export function ReplaceVoiceoverEdit({ project, tracks, transitions, onPreview, 
   const required = end && add(end, tail)
   const reason = target && (target.direction !== 'FORWARD' || target.rate.numerator !== target.rate.denominator)
     ? 'Replace voiceover requires forward playback at normal speed.'
-    : source && streams.length !== 1 ? 'This editor and renderer require a source with one supported audio stream.'
+    : bound && source && streams.length !== 1 ? 'This editor and renderer require a source with one supported audio stream.'
     : !start || compare(start, ZERO) < 0 ? 'Enter a nonnegative exact source start.'
     : available && end && compare(end, available) > 0
       ? `The replacement is missing ${missingDuration(end, available)} for the visible clip range.`
@@ -42,7 +48,12 @@ export function ReplaceVoiceoverEdit({ project, tracks, transitions, onPreview, 
       ? `The replacement covers the visible clip range but is missing ${missingDuration(required, available)} for its outgoing crossfade handle.`
     : null
   return <ConfirmedClipEdit {...props} edit="replace voiceover" onPreview={onPreview}
-    inputIdentity={JSON.stringify([targetId, source?.artifactId, streamId, sourceIn])}
+    onConflict={() => {
+      if (targetKey && props.head) setConflict({ key: targetKey, revision: props.head.revisionId })
+    }}
+    previewDisabled={!!conflict && conflict.key === targetKey && conflict.revision === props.head?.revisionId}
+    onAccepted={(...args) => { setConflict(undefined); props.onAccepted(...args) }}
+    inputIdentity={JSON.stringify([targetKey, source?.artifactId, source?.contentDigest, streamId, sourceIn])}
     draft={target && source && stream && start && end && required && available && !reason ? () => ({
       step: { definitionId: 'timeline.clip.voiceover.replace', target: { clipId: target.clipId },
         parameters: { artifactId: source.artifactId, contentDigest: source.contentDigest,
@@ -57,9 +68,10 @@ export function ReplaceVoiceoverEdit({ project, tracks, transitions, onPreview, 
       <option value="">Choose an audio clip</option>
       {clips.map(clip => <option key={clip.clipId} value={clip.clipId}>{clip.clipId} · {clip.trackId}</option>)}
     </select></label>
-    {target && <SourceBrowser tenantId={props.tenant} project={project} existingAudioOnly
-      onSelect={pin => { selectSource(pin); selectStream('') }} />}
-    {target && source && <>
+    {target && <SourceBrowser key={targetKey} tenantId={props.tenant} project={project} existingAudioOnly
+      onSelect={pin => { setSelectedFor(targetKey); setSourceIn('0'); selectSource(pin); selectStream('') }} />}
+    {bound && conflict?.key === targetKey && <p role="status">Voiceover draft retained for this source. Check the current revision and preview again.</p>}
+    {target && bound && source && <>
       <label>Replacement audio stream <select aria-label="Replacement audio stream" value={streamId} onChange={event => selectStream(event.target.value)}>
         <option value="">Choose an audio stream</option>
         {streams.map(candidate => <option key={candidate.streamId} value={candidate.streamId}>{candidate.streamId} · {candidate.duration} s</option>)}

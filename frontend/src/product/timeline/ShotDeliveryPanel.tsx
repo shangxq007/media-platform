@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/design-system'
 import { assetGateway, shotRenditionPass } from '../../api/app/asset.gateway'
-import { listDeliveries, readPictureRequirement, startProduction, type EnhancementInterval, type PictureRequirement, type ShotDelivery, type ShotProductionReceipt } from '../../api/app/shot-delivery.gateway'
+import { listDeliveries, readPictureRequirement, startProduction, type EnhancementInterval, type PictureRequirement, type ShotDelivery, type ShotProductionReceipt } from '../../api/app/asset.gateway'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import type { ProjectedClip, ProjectedTrack } from './timeline-projection'
 import { compare, formatRational, parseRational, subtract, toSeconds, type Rational } from './trim'

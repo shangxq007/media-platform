@@ -197,7 +197,15 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
           setMessage(staleShotLabelMessage ?? 'Saved shot labels changed. Plan the editorial template again and Preview.')
           return
         }
-        if (response.status === 409 || response.status === 412) onConflict?.()
+        if ((response.status === 409 || response.status === 412) && onConflict) {
+          onConflict()
+          const latest = await readback().catch(() => undefined)
+          if (request.signal.aborted) return
+          setMessage(latest
+            ? label + ' conflict. Current HEAD is ' + latest.revisionId + '. Review the latest content and preview again.'
+            : label + ' conflict. Reload HEAD before previewing again.')
+          return
+        }
         setMessage(response.status === 409 || response.status === 412 ? (staleMessage ?? label + ' conflict. Reload HEAD and preview again.')
           : response.data?.detail ?? label + ' rejected.')
       }

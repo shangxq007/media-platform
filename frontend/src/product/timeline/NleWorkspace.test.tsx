@@ -39,7 +39,7 @@ vi.mock('../../api/shot-representative-frame', () => ({
   shotFrameFailure: () => 'Frame unavailable',
 }))
 
-import * as transitionCatalog from '../../api/app/transition-catalog'
+import * as transitionCatalog from '../../api/app/operation.gateway'
 import { sampleCatalog } from './testing/video-transition-catalog'
 
 beforeEach(() => {

@@ -11,11 +11,11 @@ const head = {
 const digest = '7'.repeat(64)
 const confirm = () => screen.findByRole('button', { name: 'Confirm suggestion batch' })
 
-function panel(expectedShotLabelVersion?: number) {
+function panel(expectedShotLabelVersion?: number, onConflict?: () => void) {
   const verifyBasis = vi.fn().mockResolvedValue(undefined)
   render(<ConfirmedClipEdit edit="suggestion batch" tenant="tenant" head={head} disabled={false}
     access={{ blocked: false, canStart: () => true, claim: () => true, release: vi.fn() }}
-    inputIdentity="reviewed" readback={vi.fn().mockResolvedValue(head)} onAccepted={vi.fn()}
+    onConflict={onConflict} inputIdentity="reviewed" readback={vi.fn().mockResolvedValue(head)} onAccepted={vi.fn()}
     draft={() => ({ step: { definitionId: 'timeline.delete', target: { clipId: 'clip' } }, ranges: ['Reviewed cut'] })}
     verifyBasis={verifyBasis} expectedShotLabelVersion={expectedShotLabelVersion}>Reviewed suggestions</ConfirmedClipEdit>)
   return verifyBasis
@@ -46,6 +46,20 @@ it('clears Confirm and asks for template replanning on the authoritative saved-l
   fireEvent.click(screen.getByRole('button', { name: 'Preview suggestion batch' }))
   fireEvent.click(await confirm())
   expect((await screen.findByRole('alert')).textContent).toContain('Saved shot labels changed. Plan the editorial template again and Preview.')
+  expect(screen.queryByRole('button', { name: 'Confirm suggestion batch' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Retry confirmed suggestion batch' })).toBeNull()
+})
+
+it('reads the latest head after a conflict and never reuses the rejected confirmation', async () => {
+  const saveDraft = vi.fn()
+  vi.spyOn(FormalRenderAPI, 'previewBatch').mockResolvedValue({ batchDigest: digest, steps: [] })
+  const apply = vi.spyOn(FormalRenderAPI, 'commitBatch').mockRejectedValue({ response: { status: 409 } })
+  panel(undefined, saveDraft)
+  fireEvent.click(screen.getByRole('button', { name: 'Preview suggestion batch' }))
+  fireEvent.click(await confirm())
+  expect((await screen.findByRole('alert')).textContent).toContain('Current HEAD is revision')
+  expect(saveDraft).toHaveBeenCalledTimes(1)
+  expect(apply).toHaveBeenCalledTimes(1)
   expect(screen.queryByRole('button', { name: 'Confirm suggestion batch' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Retry confirmed suggestion batch' })).toBeNull()
 })

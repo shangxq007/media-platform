@@ -1,4 +1,4 @@
-import type { TransitionOperation, VideoTransitionDefinition } from '../../api/app/transition-catalog'
+import type { TransitionOperation, VideoTransitionDefinition } from '../../api/app/operation.gateway'
 import type { SemanticStep } from '../../contracts/semantic-batch.generated'
 import type { ProjectedTransition, SharedTransitionCut } from './timeline-projection'
 import { compare, formatRational, subtract, type Rational } from './trim'
