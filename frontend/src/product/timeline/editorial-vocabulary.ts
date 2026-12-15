@@ -7,7 +7,7 @@ export const vocabularySchema = z.strictObject({
   version: z.number().int().positive().max(2147483647),
   roles: z.array(z.strictObject({
     id: editorialSymbol,
-    description: z.string().max(320).refine(text => !/[\x00-\x1f\x7f-\x9f]/u.test(text)),
+    description: z.string().max(320).refine(text => !/\p{Cc}/u.test(text)),
   })).min(1).max(195),
 }).refine(value => new Set(value.roles.map(role => role.id)).size === value.roles.length, 'Editorial role IDs must be distinct')
 export type EditorialVocabulary = z.infer<typeof vocabularySchema>

@@ -45,7 +45,8 @@ const VersionedEvidence = z.object({ id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-
   version: z.number().int().positive(), digest: BatchDigest })
 const NativePts = z.string().regex(/^(0|-?[1-9][0-9]{0,18})$/)
 const RecordedTime = z.string().regex(/^(0|-?[1-9][0-9]{0,37})\/[1-9][0-9]{0,37}$/)
-const FrameSourceId = z.string().regex(/^[^\x00-\x1f\x7f]{1,256}$/)
+const FrameSourceId = z.string().min(1).max(256).refine(id =>
+  Array.from(id).every(char => char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127))
 const ReviewedFramePair = z.object({
   format: z.literal('cut-frame-pair.v1'), artifactId: FrameSourceId, contentDigest: BatchDigest, streamId: FrameSourceId,
   sourceStart: RecordedTime, sourceEnd: RecordedTime, playbackOrigin: RecordedTime, timeBase: RecordedTime,

@@ -130,6 +130,14 @@ const fieldLabels: readonly [keyof Omit<ManualFields, 'direction'>, string][] = 
 ]
 
 function buildDraft(fields: ManualFields, head: CanonicalHeadReference): AddMediaClipCommandDraft {
+  return Object.freeze({
+    baseRevisionId: head.revisionId,
+    baseContentHash: head.contentHash,
+    ...clipParameters(fields),
+  })
+}
+
+function clipParameters(fields: ManualFields) {
   const numerator = Number(fields.rateNumerator)
   const denominator = Number(fields.rateDenominator)
   if (!Number.isSafeInteger(numerator) || numerator <= 0 || !Number.isSafeInteger(denominator) || denominator <= 0) {
@@ -137,8 +145,6 @@ function buildDraft(fields: ManualFields, head: CanonicalHeadReference): AddMedi
   }
   if (!fields.direction) throw new Error('Playback direction is required.')
   return Object.freeze({
-    baseRevisionId: head.revisionId,
-    baseContentHash: head.contentHash,
     trackId: trackId(fields.trackId),
     clipId: clipId(fields.clipId),
     mediaAssetId: mediaAssetId(fields.mediaAssetId),
@@ -1274,7 +1280,7 @@ export function NleWorkspace({
             inputIdentity={JSON.stringify([fields, aspectRatio, fitPhoto.aspect])}
             draft={() => {
               if (!editingHead) throw new Error('Saved timeline required.')
-              const { baseRevisionId: _base, baseContentHash: _hash, ...parameters } = buildDraft(fields, editingHead)
+              const parameters = clipParameters(fields)
               if (!tracks.some(track => track.type === 'VIDEO' && track.trackId === parameters.trackId)) {
                 throw new Error('Choose a video track for the photo.')
               }

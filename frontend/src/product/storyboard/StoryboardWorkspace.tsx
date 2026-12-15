@@ -59,10 +59,10 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
       else localStorage.removeItem(key)
     }catch{/* Keep the in-memory draft when browser storage is unavailable. */}
   }
-  async function read(id:string,version:number,visit:number,headVersion=version){
+  async function read(id:string,version:number,visit:number,headVersion=version,recoverDraft=true){
     const b=await boards.read(id,version)
     try{
-      const raw=localStorage.getItem(draftKey(tenant,project,id))
+      const raw=recoverDraft && localStorage.getItem(draftKey(tenant,project,id))
       if(raw){
         const saved=storedDraft.parse(JSON.parse(raw))
         const recovered=saved.baseVersion===version?b:await boards.read(id,saved.baseVersion)
@@ -79,7 +79,14 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
       }
     }catch{say('A saved local draft could not be matched to its base version. It remains in this browser for recovery.')}
     const s=await Promise.all(b.draft.shots.map(v=>boards.shot(id,version,v.shotId)))
-    if(visit===epoch.current){adopt(b);setShots(s)}
+    if(visit===epoch.current){
+      adopt(b)
+      setShots(s)
+      if(!recoverDraft){
+        try { localStorage.removeItem(draftKey(tenant,project,id)) }
+        catch { say('The board was reloaded but the local draft could not be cleared.') }
+      }
+    }
     return b
   }
   useEffect(()=>{
@@ -180,8 +187,8 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
     {winner&&merging&&<section><h2>Competing save</h2><p>Your local draft is retained. The current version is {winner.version}.</p>
       {merging.conflicts.map(k=><label key={k}>{k}<select value={choices[k]??''} onChange={e=>setChoices({...choices,[k]:e.target.value as 'local'|'latest'})}>
         <option value="">Choose value</option><option value="local">Keep mine</option><option value="latest">Keep current</option></select></label>)}
-      <button disabled={busy} onClick={()=>void perform(v=>{try{localStorage.removeItem(draftKey(tenant,project,winner.boardId))}catch{};return read(winner.boardId,winner.version,v,winner.version)})}>Discard and reload current</button>
-      <button disabled={busy||current?.archived||merging.conflicts.some(k=>!choices[k])} onClick={()=>void perform(async v=>{const d=merging.draft;try{localStorage.removeItem(draftKey(tenant,project,winner.boardId))}catch{};await read(winner.boardId,winner.version,v,winner.version);if(v===epoch.current)setDraft(d)})}>Reapply to current draft</button></section>}
+      <button disabled={busy} onClick={()=>void perform(v=>{return read(winner.boardId,winner.version,v,winner.version,false)})}>Discard and reload current</button>
+      <button disabled={busy||current?.archived||merging.conflicts.some(k=>!choices[k])} onClick={()=>void perform(async v=>{const d=merging.draft;await read(winner.boardId,winner.version,v,winner.version,false);if(v===epoch.current)setDraft(d)})}>Reapply to current draft</button></section>}
     <fieldset disabled={busy||historical||current?.archived||!!winner}>
       <label>Upload project reference or footage <input type="file" accept="image/jpeg,video/*" onChange={e=>{const file=e.target.files?.[0];if(!file)return
         void perform(async()=>{const r=await assetGateway.uploadSource(tenant,projectId(project),file,crypto.randomUUID());if(!r.ok)throw Error(r.message)

@@ -15,6 +15,8 @@ def ts(node):
     if kind == "array":
         return "Array<" + ts(node["items"]) + ">"
     if kind == "object":
+        if not node["properties"] and node.get("additionalProperties") is False:
+            return "Record<string, never>"
         return "{ " + "; ".join(
             name + ("" if name in node.get("required", []) else "?") + ": " + ts(value)
             for name, value in node["properties"].items()) + " }"

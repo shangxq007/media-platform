@@ -22,8 +22,7 @@ describe('opaque Timeline identifiers and exact media time', () => {
     expect(planDigest('C'.repeat(64))).toBe('c'.repeat(64))
   })
 
-  it.each(['a'.repeat(64), 'A'.repeat(43), 'A'.repeat(42) + 'B=', 'A'.repeat(43) + '==', 'A'.repeat(42) + '-='])
-    ('rejects noncanonical Timeline SHA-256 Base64 %s', value => {
+  it.each(['a'.repeat(64), 'A'.repeat(43), 'A'.repeat(42) + 'B=', 'A'.repeat(43) + '==', 'A'.repeat(42) + '-='])('rejects noncanonical Timeline SHA-256 Base64 %s', value => {
       expect(() => contentHash(value)).toThrow()
     })
 

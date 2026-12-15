@@ -10,7 +10,6 @@ import { isRecord, useProjectDraft } from './projectDraft'
 
 const summary=z.object({title:z.string(),pin:cameraPin})
 const entry=z.object({title:z.string(),pin:cameraPin})
-const environment=z.object({id:z.string(),name:z.string(),description:z.string(),surfaceScene:cameraPin.nullish()})
 const delivery=z.object({runId:z.string(),status:z.string(),proposed:z.object({artifactId:z.string(),contentDigest:z.string(),mediaStreamId:z.string()}).nullish(),
   request:z.object({pass:z.string(),cameraPreview:z.object({source:z.object({motionVersion:cameraPin}),surface:z.object({pin:cameraPin}).nullish()}).nullish()})})
 const manifest=z.object({setup:z.object({frameId:z.string(),scale:z.enum(['AUTHORED_METRIC','UNKNOWN_PHYSICAL_SCALE'])})})
@@ -25,7 +24,7 @@ type SurfaceDraft=z.infer<typeof surfaceDraftSchema>
 const initialSurfaceDraft:SurfaceDraft={sceneText:'',sceneSaved:'',selected:null,meshPin:null,materialPin:null,meshEditPin:null,materialEditPin:null,
   meshText:format(meshExample),materialText:format(materialExample),environmentId:'',pass:'PREVIS'}
 type Result=z.infer<typeof delivery>
-type Environment=z.infer<typeof environment>
+type Environment = { id: string; name: string; description: string; surfaceScene?: CameraPin | null }
 const same=(a?:CameraPin,b?:CameraPin)=>!!a&&!!b&&a.assetId===b.assetId&&a.version===b.version&&a.contentDigest===b.contentDigest
 
 export function SurfaceScenePanel({tenant,project,motion,environments,bindEnvironmentScene,attach}:{tenant:string;project:string;motion:CameraPin;

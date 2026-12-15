@@ -41,7 +41,8 @@ export class DeleteClipCommand implements TimelineCommand {
     }
 
     // Remove clip
-    const { [clip.id]: _, ...remainingClips } = timeline.clips
+    const remainingClips = { ...timeline.clips }
+    delete remainingClips[clip.id]
 
     // Update track
     const tracks = track
