@@ -72,16 +72,23 @@ public interface ShotProduction {
             } else if (previous != null || baseRevisionId != null || baseContentHash != null || placementId != null) {
                 throw new IllegalArgumentException("Unexpected placement");
             }
-            if (cameraPreview != null) {
-                // A camera manifest identifies motion, independently of the requested rendition pass.
-                ShotRendition.Pass.valueOf(pass);
-            }
-            if (intent != null && !shotVersion.equals(new ShotRendition(intent, ShotRendition.Pass.valueOf(pass)).shotVersion())
+            // Both paths use the rendition vocabulary. A camera manifest identifies motion,
+            // so the selected pass is validated independently of that manifest's digest.
+            var rendition = intent != null || cameraPreview != null ? renditionPass(pass) : null;
+            if (intent != null && !shotVersion.equals(new ShotRendition(intent, rendition).shotVersion())
                     || cameraPreview != null && (cameraPreview.source() == null
                         || !shotVersion.equals(cameraPreview.source().manifestDigest()))
                     || enhancement != null && (!"SUPER_RESOLUTION_2X".equals(pass)
                         || !shotVersion.equals(enhancement.versionFor(previous))))
                 throw new IllegalArgumentException("Inconsistent shot binding");
+        }
+
+        private static ShotRendition.Pass renditionPass(String name) {
+            try {
+                return ShotRendition.Pass.valueOf(name);
+            } catch (IllegalArgumentException invalid) {
+                throw new IllegalArgumentException("Unsupported rendition pass");
+            }
         }
 
         public Input(String baseRevisionId, String baseContentHash, String placementId, String shotVersion,

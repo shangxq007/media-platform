@@ -33,6 +33,11 @@ class ShotProductionTest {
         when(store.shotRuns("t","p","id")).thenReturn(List.of(row));
         assertEquals(List.of(new ShotDelivery("id","SUCCEEDED",input,result,null)), service.shotDeliveries("t","p","id"));
         assertTrue(service.shotDeliveries("t","p","absent").isEmpty());
+        var unknownPass = new WorkflowRunStore.ShotRun("id", "SUCCEEDED",
+                envelope.replace("FINAL", "PRIVATE_UNKNOWN"), output);
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> WorkflowRunService.delivery("p", unknownPass));
+        assertEquals("Unsupported rendition pass", error.getMessage());
         assertNull(WorkflowRunService.delivery("p", new WorkflowRunStore.ShotRun("id","FAILED",envelope,output)).output());
         for (String bad : List.of("{}", envelope.replace(version, "0".repeat(64)), envelope.replace("shot\":", "shot\":0,\"shot\":"))) {
             assertThrows(IllegalArgumentException.class, () -> WorkflowRunService.delivery("p",
