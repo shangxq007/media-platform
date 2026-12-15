@@ -933,8 +933,9 @@ tasks.register("verifyArtifactProvenanceValidationAuthority") {
                 Regex("\\bcatch\\s*\\(").findAll(commit).count() != 2) {
                 failures += "canonical commit must not catch and continue after provenance rejection"
             }
-            if (commit.contains("TenantContext") || commit.contains("findById(null,")
-                || commit.contains("findById(\"*\",")) {
+            val compact = commit.replace(" ", "")
+            if (commit.contains("TenantContext") || compact.contains("findById(null,")
+                || compact.contains("findById(\"*\",")) {
                 failures += "ambient, null, and wildcard tenant fallbacks are forbidden"
             }
             if (!validator.contains("declaration.parentArtifactId().equals(childArtifactId)")) {
@@ -1071,8 +1072,9 @@ tasks.register("verifyArtifactProvenanceValidationAuthority") {
                 "return declaration.operationVersion() < 1; } }\n"
         )
 
-        val declarationCheck = canonicalSource.substringAfter("// Invalid declarations need no connection, lock, or idempotency lookup.")
-            .substringBefore("return dsl.transactionResult").trim()
+        val declarationCheck = "requireValid(request, null, ProvenanceValidator.validateDeclarations(" +
+            canonicalSource.substringAfter("requireValid(request, null, ProvenanceValidator.validateDeclarations(")
+                .substringBefore("return dsl.transactionResult").trimEnd()
         require(declarationCheck.startsWith("requireValid(") && declarationCheck.endsWith("));"))
         requireMutationRejected(
             "validation delayed until after receipt lookup",
@@ -1952,7 +1954,14 @@ tasks.register("verifyTimelineEffectTransitionCanonicalization") {
         // 17. FOURTH CORRECTION: aggregate reference validation enforced by
         //     the canonical validator (transition endpoints + automation targets).
         val validator = file("timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineCanonicalValidator.java").readText()
-        require(validator.contains("validateTransitionReferences") && validator.contains("validateAutomationTargets")) {
+        require(validator.contains("validateTransitions(candidate, clipsById, diagnostics);")
+                && validator.contains("clipsById.get(transition.outgoingClipId())")
+                && validator.contains("clipsById.get(transition.incomingClipId())")
+                && validator.contains("if (outgoing == null || incoming == null)")
+                && validator.contains("TimelineDiagnosticCode.TIMELINE_TRANSITION_ENDPOINT_MISSING")
+                && validator.contains("validateAutomationTargets(candidate, clipsById, diagnostics);")
+                && validator.contains("!effectIds.contains(target)")
+                && validator.contains("TimelineDiagnosticCode.TIMELINE_AUTOMATION_TARGET_MISSING")) {
             "FAIL: canonical validator must enforce transition endpoint and automation target references"
         }
         require(!validator.contains("// Convenience constructor without transitions/automations")) {
