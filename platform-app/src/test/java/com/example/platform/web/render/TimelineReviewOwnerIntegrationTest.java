@@ -1,4 +1,4 @@
-package com.example.platform.component.review;
+package com.example.platform.web.render;
 import com.example.platform.timeline.TimelineEventBoundaryTest;
 import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.timeline.api.event.TimelineOutboxEvents;

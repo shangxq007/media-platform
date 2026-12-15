@@ -36,7 +36,7 @@ local com.example.platform.entitlement.app.QuotaUsageAuthorityPostgresTest
 local com.example.platform.workflow.definition.infrastructure.UserWorkflowDefinitionJdbcRepositoryTest
 local com.example.platform.component.billing.BillingUsageCompositionTest
 local com.example.platform.component.billing.BillingOwnerReadProjectionTest
-local com.example.platform.component.review.TimelineReviewOwnerIntegrationTest
+local com.example.platform.web.render.TimelineReviewOwnerIntegrationTest
 local com.example.platform.outbox.app.OutboxEventServiceTest
 local com.example.platform.artifact.infrastructure.JooqArtifactCommitServiceProvenanceValidationTest
 local com.example.platform.web.SharedResourceLifecycleL2IT

@@ -1,14 +1,11 @@
 package com.example.platform.testinfra;
 
-import com.example.platform.artifact.infrastructure.ArtifactPinRepository;
+import com.example.platform.timeline.app.BatchRevisionFixture;
 import com.example.platform.audio.domain.mix.AudioGain;
 import com.example.platform.audio.domain.mix.AudioMasterBus;
 import com.example.platform.audio.domain.mix.AudioMix;
 import com.example.platform.audio.domain.mix.AudioMixInput;
 import com.example.platform.audio.domain.mix.AudioRoute;
-import com.example.platform.artifact.app.ArtifactRelationRepository;
-import com.example.platform.artifact.infrastructure.ArtifactRepository;
-import com.example.platform.artifact.infrastructure.JooqArtifactQueryService;
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
 import com.example.platform.operation.batch.BatchCommitResult;
 import com.example.platform.operation.batch.BatchErrorCode;
@@ -37,28 +34,14 @@ import com.example.platform.shared.authorization.AuthorizationRequest;
 import com.example.platform.shared.authorization.CanonicalActor;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.time.MediaTime;
-import com.example.platform.timeline.adapter.JdbcEffectDefinitionVersionRegistry;
-import com.example.platform.timeline.adapter.JdbcEffectSemanticSnapshotStore;
-import com.example.platform.timeline.adapter.JdbcTimelineRevisionSemanticContextStore;
-import com.example.platform.timeline.adapter.TimelineRevisionRepository;
-import com.example.platform.timeline.adapter.TimelineSnapshotService;
 import com.example.platform.timeline.api.composition.TimelineSourceValidation;
 import com.example.platform.timeline.api.revision.TimelineMutationContext;
 import com.example.platform.timeline.api.event.TimelineOutboxEvents;
 import com.example.platform.timeline.api.shotlabels.TimelineShotLabels;
 import com.example.platform.timeline.api.shotlabels.EditorialVocabulary;
-import com.example.platform.timeline.app.shotlabels.TimelineShotLabelService;
-import com.example.platform.timeline.infrastructure.shotlabels.ShotLabelVersions;
 import com.example.platform.timeline.api.event.TimelineRestoredEvent;
-import com.example.platform.timeline.app.DefaultTimelineRevisionPersistence;
 import com.example.platform.timeline.app.InternalTimelineValidationService;
-import com.example.platform.timeline.app.ProjectRevisionNumberAllocator;
-import com.example.platform.timeline.app.TimelineArtifactPinValidator;
-import com.example.platform.timeline.app.TimelineRevisionRefHeadUpdateAdapter;
-import com.example.platform.timeline.app.TimelineRevisionRefMutation;
 import com.example.platform.timeline.app.TimelineRevisionSaveService;
-import com.example.platform.timeline.app.TimelineRevisionDiffService;
-import com.example.platform.timeline.app.TimelineRevisionQueryService;
 import com.example.platform.timeline.canonical.TimelineClip;
 import com.example.platform.timeline.canonical.TimelineClipId;
 import com.example.platform.timeline.canonical.TimelineContentDigester;
@@ -73,7 +56,6 @@ import com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding;
 import com.example.platform.timeline.semantics.clip.MediaClip;
 import com.example.platform.timeline.semantics.effect.ClipEffectTarget;
 import com.example.platform.timeline.semantics.effect.EffectInstance;
-import com.example.platform.timeline.semantics.effect.EffectSemanticSnapshotAuthority;
 import com.example.platform.timeline.semantics.effect.EffectSemanticSnapshotCanonicalSemantics;
 import com.example.platform.timeline.semantics.relationship.GroupId;
 import com.example.platform.timeline.semantics.relationship.GroupRelationship;
@@ -102,7 +84,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -177,30 +158,14 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
                 PROJECT, TENANT);
 
         digester = new TimelineContentDigester();
-        var refMutation = new TimelineRevisionRefMutation(dsl);
-        var snapshotService = new TimelineSnapshotService(dsl);
-        var artifactQuery = new JooqArtifactQueryService(
-                new ArtifactRepository(dsl), new ArtifactRelationRepository(dsl));
         eventRouter = new OutboxEventRouter(List.of(new TimelineOutboxEvents()));
         outbox = org.mockito.Mockito.spy(new OutboxEventService(dsl, 3,
                 new PostgresNotificationService(jdbc), eventRouter));
         authorization = new StubAuthorization();
-        saveService = new TimelineRevisionSaveService(
-                dsl,
-                refMutation,
-                digester,
-                snapshotService,
-                new TimelineArtifactPinValidator(artifactQuery),
-                new com.example.platform.artifact.app.ArtifactPinService(
-                        new ArtifactPinRepository(dsl)),
-                new EffectSemanticSnapshotAuthority(
-                        new JdbcEffectDefinitionVersionRegistry(dsl),
-                        new JdbcEffectSemanticSnapshotStore(dsl)),
-                new JdbcTimelineRevisionSemanticContextStore(dsl),
-                new DefaultTimelineRevisionPersistence(),
-                new TimelineRevisionRefHeadUpdateAdapter(refMutation),
-                authorization,
-                outbox);
+        var revisions = BatchRevisionFixture.connect(dsl, digester, authorization, outbox);
+        saveService = revisions.saves();
+        var revisionQueries = revisions.queries();
+        labels = revisions.labels();
         var sourceValidation = new TimelineSourceValidation() {
             @Override
             public ValidationResult validate(MediaStreamSourceBinding binding) {
@@ -214,9 +179,6 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
                 return new ValidationResult(true, List.of());
             }
         };
-        var revisionQueries = new TimelineRevisionQueryService(new TimelineRevisionRepository(dsl), snapshotService,
-                new TimelineRevisionDiffService());
-        labels = new TimelineShotLabelService(revisionQueries, new ShotLabelVersions(dsl));
         domain = new TimelineBatchTargetDomain(saveService, revisionQueries, sourceValidation,
                 new InternalTimelineValidationService(), null, (tenant, project, artifact, digest) -> {
                     if (TENANT.equals(tenant) && PROJECT.equals(project) && "n41-source".equals(artifact.value())
@@ -908,8 +870,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
             gate.setAutoCommit(false);
             try {
                 int gatePid = ((org.postgresql.PGConnection) gate).getBackendPID();
-                ShotLabelVersions.lockScope(DSL.using(gate, SQLDialect.POSTGRES),
-                        new ShotLabelVersions.Scope(TENANT, PROJECT, base.revisionId()));
+                BatchRevisionFixture.lockLabels(DSL.using(gate, SQLDialect.POSTGRES), TENANT, PROJECT, base.revisionId());
                 var first = executor.submit(labelsFirst ? relabel : edit);
                 int firstPid = awaitScopeWaiter(gatePid, -1);
                 var second = executor.submit(labelsFirst ? edit : relabel);
@@ -1501,7 +1462,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         assertEquals(b.revisionId(), refHead("main"));
         assertEquals(before + 1, count("timeline.timeline_revision"));
         TimelineRevision c = saveService.findById(TENANT, result.newRevisionId());
-        var store = new JdbcEffectSemanticSnapshotStore(dsl);
+        var store = BatchRevisionFixture.snapshots(dsl);
         var original = store.findById(PROJECT, TENANT, a.semanticContext().effectReference().snapshotId()).orElseThrow();
         var inherited = store.findById(PROJECT, TENANT, c.semanticContext().effectReference().snapshotId()).orElseThrow();
         assertEquals(a.semanticContext().effectReference(), c.semanticContext().effectReference());
@@ -1555,7 +1516,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         var reference = a.semanticContext().effectReference();
         assertEquals(reference, b.semanticContext().effectReference());
         assertEquals(reference, c.semanticContext().effectReference());
-        var entries = new JdbcEffectSemanticSnapshotStore(dsl)
+        var entries = BatchRevisionFixture.snapshots(dsl)
                 .findById(PROJECT, TENANT, reference.snapshotId()).orElseThrow().entries();
         assertEquals(List.of("z-first", "a-second"), entries.stream().map(e -> e.effectInstanceId()).toList());
         assertEquals(List.of("4", "13"), entries.stream().map(e -> e.parameters().getFirst().value()).toList());
@@ -1703,7 +1664,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         var moved = saveService.findById(TENANT, applied.newRevisionId());
         assertEquals(source.revisionId(), moved.parentRevisionId());
         assertEquals(source.semanticContext().effectReference(), moved.semanticContext().effectReference());
-        var snapshot = new JdbcEffectSemanticSnapshotStore(dsl).findById(PROJECT, TENANT,
+        var snapshot = BatchRevisionFixture.snapshots(dsl).findById(PROJECT, TENANT,
                 moved.semanticContext().effectReference().snapshotId()).orElseThrow();
         assertEquals(List.of("z-first", "a-second"), snapshot.entries().stream().map(e -> e.effectInstanceId()).toList());
         assertEquals(List.of("4", "13"), snapshot.entries().stream().map(e -> e.parameters().getFirst().value()).toList());
@@ -1814,7 +1775,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         var accepted = saveService.findById(TENANT, applyPrepared(slipRequest(base)).newRevisionId());
         assertEquals(base.revisionId(), accepted.parentRevisionId());
         assertEquals(base.semanticContext().effectReference(), accepted.semanticContext().effectReference());
-        var effects = new JdbcEffectSemanticSnapshotStore(dsl).findById(PROJECT, TENANT,
+        var effects = BatchRevisionFixture.snapshots(dsl).findById(PROJECT, TENANT,
                 accepted.semanticContext().effectReference().snapshotId()).orElseThrow();
         assertEquals(List.of("z-first", "a-second"), effects.entries().stream().map(e -> e.effectInstanceId()).toList());
         assertEquals(List.of("4", "13"), effects.entries().stream().map(e -> e.parameters().getFirst().value()).toList());
@@ -2441,7 +2402,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         var accepted = saveService.findById(TENANT, applyPrepared(slideRequest(base)).newRevisionId());
         assertEquals(base.revisionId(), accepted.parentRevisionId());
         assertEquals(base.semanticContext().effectReference(), accepted.semanticContext().effectReference());
-        var effects = new JdbcEffectSemanticSnapshotStore(dsl).findById(PROJECT, TENANT,
+        var effects = BatchRevisionFixture.snapshots(dsl).findById(PROJECT, TENANT,
                 accepted.semanticContext().effectReference().snapshotId()).orElseThrow();
         assertEquals(List.of("z-first", "a-second"), effects.entries().stream().map(e -> e.effectInstanceId()).toList());
         assertEquals(List.of("4", "13"), effects.entries().stream().map(e -> e.parameters().getFirst().value()).toList());

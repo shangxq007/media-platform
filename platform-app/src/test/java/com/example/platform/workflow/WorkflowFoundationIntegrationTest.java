@@ -1,29 +1,19 @@
 package com.example.platform.workflow;
 
+import com.example.platform.identity.api.authorization.WorkflowActors;
 import static com.example.platform.workflow.plan.WorkflowPlan.*;
-
 import static org.assertj.core.api.Assertions.*;
-
-import com.example.platform.identity.api.dto.*;
-import com.example.platform.identity.api.workspace.*;
-import com.example.platform.identity.app.*;
-import com.example.platform.identity.domain.*;
-import com.example.platform.identity.infrastructure.RoleRepository;
 import com.example.platform.operation.invocation.*;
 import com.example.platform.operation.operation.*;
 import com.example.platform.outbox.app.*;
-import com.example.platform.shared.authorization.CanonicalActor;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
-import com.example.platform.shared.web.TenantContext;
 import com.example.platform.workflow.definition.app.UserWorkflowDefinitionService;
 import com.example.platform.workflow.definition.domain.*;
 import com.example.platform.workflow.plan.*;
 import com.example.platform.workflow.run.*;
 import com.example.platform.workflow.temporal.*;
-
 import io.temporal.client.*;
 import io.temporal.testing.TestWorkflowEnvironment;
-
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -31,14 +21,11 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.*;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.*;
 import org.springframework.transaction.*;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.request.*;
-
-import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -205,119 +192,23 @@ class WorkflowFoundationIntegrationTest extends PostgresTestContainerSupport {
 
     @BeforeEach
     void fixture() {
-        tenant = "wf-" + UUID.randomUUID();
-        jdbc.update(
-                "insert into identity.tenant(id,name,status,created_at) values (?,?,'ACTIVE',now())",
-                tenant,
-                "workflow test");
-        user = member();
-        outsider = member();
-        as(
-                user,
-                () -> {
-                    workspace =
-                            context.getBean(WorkspaceService.class)
-                                    .createWorkspace(
-                                            tenant,
-                                            new CreateWorkspaceRequest("workflow", null, null))
-                                    .id();
-                });
-        var roles = context.getBean(RoleRepository.class);
-        var permissionService = context.getBean(PermissionService.class);
-        var role =
-                context.getBean(RoleService.class)
-                        .createRole(
-                                "workflow-" + UUID.randomUUID(),
-                                "Workflow test",
-                                null,
-                                com.example.platform.identity.domain.Role.RoleScope.WORKSPACE);
-        for (String key :
-                List.of(
-                        "CREATE",
-                        "READ",
-                        "WRITE",
-                        "workflow.execution.start",
-                        "workflow.execution.read",
-                        "workflow.execution.cancel",
-                        "workflow.execution.approve",
-                        "workflow-definition.edit",
-                        "workflow-definition.read",
-                        "workflow-definition.publish",
-                        "workflow-definition.archive")) {
-            var permission =
-                    roles.findAllPermissions().stream()
-                            .filter(p -> p.permissionKey().equals(key))
-                            .findFirst()
-                            .orElseGet(
-                                    () ->
-                                            permissionService.createPermission(
-                                                    key, key, null, "PROJECT"));
-            roles.saveRolePermission(
-                    new RolePermission(
-                            UUID.randomUUID().toString(),
-                            role.id(),
-                            permission.id(),
-                            Instant.now()));
-        }
-        String membership =
-                jdbc.queryForObject(
-                        "select id from identity.workspace_member where workspace_id=? and user_id=?",
-                        String.class,
-                        workspace,
-                        user);
-        as(
-                user,
-                () ->
-                        context.getBean(WorkspaceService.class)
-                                .assignRoleToMember(
-                                        workspace,
-                                        membership,
-                                        new AssignRoleRequest(role.roleKey(), user)));
-        as(
-                user,
-                () ->
-                        project =
-                                context.getBean(TenantProjectService.class)
-                                        .createProject(
-                                                tenant,
-                                                new CreateProjectRequest(
-                                                        "workflow", null, workspace))
-                                        .id());
+        identities = new WorkflowActors(jdbc, context);
+        var actors = identities.provision();
+        tenant = actors.tenant();
+        user = actors.user();
+        workspace = actors.workspace();
+        project = actors.project();
+        outsider = actors.outsider();
         jdbc.execute(
                 "create table if not exists ep07_test_effect(invocation_id text primary"
                     + " key,base_revision text not null, invocation_count integer not null default"
                     + " 1)");
     }
 
-    String member() {
-        String id = "member-" + UUID.randomUUID();
-        jdbc.update(
-                "insert into identity.\"user\"(id,tenant_id,username,email,role,status,created_at) values"
-                        + " (?,?,?,?,'MEMBER','ACTIVE',now())",
-                id,
-                tenant,
-                id,
-                id + "@test.invalid");
-        var accounts = context.getBean(AccountMembershipService.class);
-        var actor = CanonicalActor.system("system:identity-provisioning", tenant);
-        var account = accounts.provisionVerifiedAccount(actor, "urn:media-platform:local-hmac", id);
-        accounts.linkMembership(actor, account, tenant, id);
-        return id;
-    }
+    private WorkflowActors identities;
 
     void as(String subject, Runnable action) {
-        var request = new MockHttpServletRequest();
-        request.setAttribute("auth.subject", subject);
-        request.setAttribute("jwt.issuer", "urn:media-platform:local-hmac");
-        request.setAttribute("jwt.tenantId", tenant);
-        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
-        TenantContext.set(tenant);
-        try {
-            action.run();
-        } finally {
-            RequestContextHolder.resetRequestAttributes();
-            TenantContext.clear();
-        }
+        identities.as(subject, action);
     }
 
     Node effect(String id, Map<String, ValueRef> bindings) {

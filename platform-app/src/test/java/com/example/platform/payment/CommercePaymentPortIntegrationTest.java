@@ -1,7 +1,6 @@
 package com.example.platform.payment;
 
 import com.example.platform.commerce.api.checkout.*;
-import com.example.platform.commerce.api.dto.CreateCheckoutSessionRequest;
 import com.example.platform.commerce.app.CheckoutOrchestrator;
 import com.example.platform.commerce.app.PurchaseFulfillmentPort;
 import com.example.platform.payment.app.*;
@@ -82,23 +81,23 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
 
     @Test void handoffCannotSelectAForeignCheckoutOrOverrideAnExistingTenantContext() {
         String tenant="ep11-"+UUID.randomUUID(); TenantContext.set(tenant);
-        var session=checkout.createSession(new CreateCheckoutSessionRequest(tenant,"pro_monthly","owner","subscription","https://test.invalid/success",null));
+        var sessionId = SubscriptionCheckout.create(checkout, tenant, "owner");
         var consumer=context.getBean(PaymentSettlementProjectionPort.class);
-        var wrong=new PaymentSettlementProjectionPort.PaymentSettledEvent("event","transaction","foreign","ep11-test","ref",session.checkoutSessionId(),"trace");
+        var wrong=new PaymentSettlementProjectionPort.PaymentSettledEvent("event","transaction","foreign","ep11-test","ref",sessionId,"trace");
         assertThrows(RuntimeException.class,()->consumer.onPaymentSettled(wrong));
         assertEquals(tenant,TenantContext.get());
         TenantContext.clear();
         assertThrows(IllegalArgumentException.class,()->consumer.onPaymentSettled(wrong));
         assertNull(TenantContext.get());
-        assertEquals(0,jdbc.queryForObject("select count(*) from commerce.purchase_order where checkout_session_id=?",Integer.class,session.checkoutSessionId()));
-        assertEquals("owner",jdbc.queryForObject("select user_id from commerce.checkout_session where id=?",String.class,session.checkoutSessionId()));
+        assertEquals(0,jdbc.queryForObject("select count(*) from commerce.purchase_order where checkout_session_id=?",Integer.class,sessionId));
+        assertEquals("owner",jdbc.queryForObject("select user_id from commerce.checkout_session where id=?",String.class,sessionId));
         verifyNoInteractions(fulfillment);
     }
 
     @Test void durableSettlementRetriesThroughTheCommercePublicOrderPortWithoutPartialOrder() {
         String tenant="ep11-"+UUID.randomUUID();TenantContext.set(tenant);
-        var session=checkout.createSession(new CreateCheckoutSessionRequest(tenant,"pro_monthly","persisted-actor","subscription","https://test.invalid/success",null));
-        var row=jdbc.queryForMap("select * from payment.payment_transaction where checkout_session_id=?",session.checkoutSessionId());
+        var sessionId = SubscriptionCheckout.create(checkout, tenant, "persisted-actor");
+        var row=jdbc.queryForMap("select * from payment.payment_transaction where checkout_session_id=?",sessionId);
         Instant now=Instant.now();
         var command=new ApplyWebhookCommand(PrincipalRef.tenantScoped(tenant,PrincipalType.USER,"persisted-actor"),
                 (String)row.get("id"),"ep11-test","evt-"+UUID.randomUUID(),(String)row.get("provider_reference"),"settled",1,
@@ -108,15 +107,15 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
         doThrow(new IllegalStateException("controlled downstream rejection")).when(fulfillment).fulfill(any());
         assertThrows(IllegalStateException.class,dispatcher::dispatchNext);
         assertNull(TenantContext.get());
-        assertEquals(0,jdbc.queryForObject("select count(*) from commerce.purchase_order where checkout_session_id=?",Integer.class,session.checkoutSessionId()));
-        assertEquals(1,jdbc.queryForObject("select count(*) from payment.payment_outbox where checkout_session_id=? and dispatched_at is null",Integer.class,session.checkoutSessionId()));
-        assertEquals("PENDING",jdbc.queryForObject("select session_status from commerce.checkout_session where id=?",String.class,session.checkoutSessionId()));
+        assertEquals(0,jdbc.queryForObject("select count(*) from commerce.purchase_order where checkout_session_id=?",Integer.class,sessionId));
+        assertEquals(1,jdbc.queryForObject("select count(*) from payment.payment_outbox where checkout_session_id=? and dispatched_at is null",Integer.class,sessionId));
+        assertEquals("PENDING",jdbc.queryForObject("select session_status from commerce.checkout_session where id=?",String.class,sessionId));
         doNothing().when(fulfillment).fulfill(any());
         assertTrue(dispatcher.dispatchNext()); assertFalse(dispatcher.dispatchNext());
         assertNull(TenantContext.get());
-        assertEquals(1,jdbc.queryForObject("select count(*) from commerce.purchase_order where checkout_session_id=?",Integer.class,session.checkoutSessionId()));
-        assertEquals(0,jdbc.queryForObject("select count(*) from payment.payment_outbox where checkout_session_id=? and dispatched_at is null",Integer.class,session.checkoutSessionId()));
-        assertEquals("COMPLETED",jdbc.queryForObject("select session_status from commerce.checkout_session where id=?",String.class,session.checkoutSessionId()));
+        assertEquals(1,jdbc.queryForObject("select count(*) from commerce.purchase_order where checkout_session_id=?",Integer.class,sessionId));
+        assertEquals(0,jdbc.queryForObject("select count(*) from payment.payment_outbox where checkout_session_id=? and dispatched_at is null",Integer.class,sessionId));
+        assertEquals("COMPLETED",jdbc.queryForObject("select session_status from commerce.checkout_session where id=?",String.class,sessionId));
         verify(fulfillment,atLeastOnce()).fulfill(argThat(c->"persisted-actor".equals(c.userId())&&tenant.equals(c.tenantId())));
     }
 }

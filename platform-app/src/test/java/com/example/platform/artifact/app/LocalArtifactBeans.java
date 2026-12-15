@@ -1,8 +1,5 @@
-package com.example.platform.artifact;
+package com.example.platform.artifact.app;
 
-import com.example.platform.artifact.app.ArtifactApplicationQuery;
-import com.example.platform.artifact.app.ArtifactRelationRepository;
-import com.example.platform.artifact.app.ArtifactContentRead;
 import com.example.platform.artifact.domain.ArtifactCommitService;
 import com.example.platform.artifact.infrastructure.ArtifactContentReadService;
 import com.example.platform.artifact.infrastructure.ArtifactRepository;

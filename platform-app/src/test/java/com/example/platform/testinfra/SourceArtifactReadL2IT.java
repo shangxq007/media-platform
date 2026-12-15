@@ -251,7 +251,7 @@ class SourceArtifactReadL2IT extends PostgresTestContainerSupport {
     }
 
     @org.springframework.context.annotation.Import({com.example.platform.storage.LocalStorageBeans.class,
-            com.example.platform.artifact.LocalArtifactBeans.class})
+            com.example.platform.artifact.app.LocalArtifactBeans.class})
     @Configuration
     @EnableTransactionManagement
     static class RealComponents {
