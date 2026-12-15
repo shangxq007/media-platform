@@ -855,22 +855,34 @@ tasks.register("verifyArtifactProvenanceValidationAuthority") {
             val commit = normalized(commitSource)
             val validator = normalized(domainValidatorSource)
 
-            val declarationValidation = commit.indexOf(
-                "ProvenanceValidator.validateDeclarations( artifact.artifactId(), request.provenanceDeclarations())"
-            )
-            val existenceLookup = commit.indexOf("artifactRepository.exists(request.tenantId(), request.artifactId())")
-            val preparedEdges = commit.indexOf("prepareValidatedProvenance(artifact, request)")
-            val artifactInsert = commit.indexOf("artifactRepository.insert(artifact,")
-            val relationWrite = commit.indexOf("relationRepository.save(")
+            // Follow the public entry into the transaction-bound delegate. No statement
+            // (including lock or replay lookup) may run before declaration validation.
+            val entry = commit.substringAfter("public ArtifactCommitResult commit(ArtifactCommitRequest request) { ", "")
+            val validation = "requireValid(request, null, ProvenanceValidator.validateDeclarations( " +
+                "request.artifactId(), request.provenanceDeclarations()));"
+            val transaction = "return dsl.transactionResult(configuration -> {"
+            val delegate = "private ArtifactCommitResult commitInside(ArtifactCommitRequest request) {"
+            val inside = commit.substringAfter(delegate, "").substringBefore("private List<ProvenanceEdge> prepareValidatedProvenance(")
+            if (!entry.startsWith("$validation $transaction") ||
+                !entry.substringBefore(delegate).trimEnd().endsWith(
+                    "new ArtifactRelationRepository(tx),tx).commitInside(request); }); }")) {
+                failures += "request-local validation must precede every repository call and transaction"
+            }
+            val order = listOf(
+                "dsl.fetch(\"select pg_advisory_xact_lock(",
+                "receipt(request.tenantId(),request.idempotencyKey())",
+                "artifactRepository.exists(request.tenantId(), request.artifactId())",
+                "prepareValidatedProvenance(artifact, request)",
+                "artifactRepository.insert(artifact,",
+                "artifactRepository.insertReplica(replica)",
+                "relationRepository.save(",
+                "dsl.execute(\"update artifacts.artifact "
+            ).map { inside.indexOf(it) }
+            if (order.any { it < 0 } || order.zipWithNext().any { (a, b) -> a >= b }) {
+                failures += "canonical order must be LOCK -> RECEIPT -> EXISTS -> VALIDATE -> ARTIFACT/REPLICA -> RELATION_WRITE -> RECEIPT_WRITE"
+            }
             val relationWriteCount = Regex("relationRepository\\s*\\.\\s*save\\s*\\(")
                 .findAll(commit).count()
-            if (declarationValidation < 0 || existenceLookup < 0 || declarationValidation > existenceLookup) {
-                failures += "request-local validation must precede every repository call"
-            }
-            if (preparedEdges < 0 || artifactInsert < 0 || relationWrite < 0
-                || preparedEdges > artifactInsert || artifactInsert > relationWrite) {
-                failures += "canonical order must be VALIDATE -> ARTIFACT/REPLICA -> RELATION_WRITE"
-            }
             if (relationWriteCount != 1) {
                 failures += "canonical commit must contain exactly one semantic relation write site"
             }
@@ -878,7 +890,7 @@ tasks.register("verifyArtifactProvenanceValidationAuthority") {
                     "artifactRepository.findById( request.tenantId(), declaration.parentArtifactId())")) {
                 failures += "parent lookup must remain tenant-scoped to request.tenantId()"
             }
-            if (!commit.contains("ProvenanceValidator.validateEdge( edge, validatedEdges, endpointTenants)")) {
+            if (!commit.contains("ProvenanceValidator.validateEdge( edge, validatedEdges, endpointTenants); requireValid(request, edge, validation);")) {
                 failures += "truthful candidate edges must pass the Artifact domain validator"
             }
             if (!commit.contains("throw new ArtifactErrorCode.ProvenanceException(")) {
@@ -909,7 +921,16 @@ tasks.register("verifyArtifactProvenanceValidationAuthority") {
             if (infrastructureValidationFragments.any(commit::contains)) {
                 failures += "infrastructure must not reimplement provenance declaration validation rules"
             }
-            if (Regex("\\bcatch\\s*\\(").containsMatchIn(commit)) {
+            // Only the two JSON translations are permitted. Both must immediately
+            // throw with their original cause. Broad catches can swallow provenance.
+            val jsonCatch = "catch(com.fasterxml.jackson.core.JsonProcessingException error) { throw new IllegalStateException("
+            val encode = jsonCatch + "\"Cannot encode canonical Artifact receipt\",error); }"
+            val decode = jsonCatch + "\"Invalid canonical Artifact receipt\",error); }"
+            val receipt = commit.substringAfter("private Optional<CommitReceipt> receipt(", "")
+                .substringBefore("private void requireCanonicalProvenance(")
+            if (!inside.contains(encode) || !receipt.contains(decode) ||
+                Regex("\\bcatch\\s*\\(").containsMatchIn(commit.replace(encode, "").replace(decode, "")) ||
+                Regex("\\bcatch\\s*\\(").findAll(commit).count() != 2) {
                 failures += "canonical commit must not catch and continue after provenance rejection"
             }
             if (commit.contains("TenantContext") || commit.contains("findById(null,")
@@ -957,6 +978,7 @@ tasks.register("verifyArtifactProvenanceValidationAuthority") {
 
         fun requireMutationRejected(
             name: String,
+            expected: String,
             commitMutation: String = canonicalSource,
             validatorMutation: String = validatorSource,
             sourcesMutation: Map<String, String> = productionSources
@@ -966,77 +988,107 @@ tasks.register("verifyArtifactProvenanceValidationAuthority") {
                     || sourcesMutation != productionSources) {
                 "FAIL: hostile mutation fixture did not change guard input: $name"
             }
-            require(violations(commitMutation, validatorMutation, sourcesMutation).isNotEmpty()) {
-                "FAIL: hostile Artifact provenance mutation escaped guard: $name"
+            val rejected = violations(commitMutation, validatorMutation, sourcesMutation)
+            require(rejected.any { it.startsWith(expected) }) {
+                "FAIL: hostile Artifact provenance mutation $name expected $expected, found $rejected"
             }
+            println("REJECTED: $name ($expected)")
         }
 
         requireMutationRejected(
             "validation removed before relation write",
+            "canonical order",
             commitMutation = canonicalSource.replace(
                 "prepareValidatedProvenance(artifact, request)", "List.of()")
         )
         requireMutationRejected(
             "direct production relation writer added",
+            "direct production relation writer",
             sourcesMutation = productionSources + (
                 "artifact-module/src/main/java/hostile/SecondRelationWriter.java" to
                     "class SecondRelationWriter { void write() { relations.save(new ArtifactRelation()); } }")
         )
         requireMutationRejected(
             "tenant-scoped parent lookup replaced by global lookup",
+            "parent lookup",
             commitMutation = canonicalSource.replace(
                 "request.tenantId(), declaration.parentArtifactId()",
                 "declaration.parentArtifactId()")
         )
         requireMutationRejected(
             "self-edge check removed",
+            "request-local self-reference",
             validatorMutation = validatorSource.replace(
                 "declaration.parentArtifactId().equals(childArtifactId)", "false")
         )
         requireMutationRejected(
             "provenance rejection caught and continued",
+            "canonical commit must not catch",
             commitMutation = canonicalSource +
                 "\nclass HostileCatch { void ignore() { try {} catch (ArtifactErrorCode.ProvenanceException ignored) {} } }\n"
         )
         requireMutationRejected(
             "typed rejection changed to warning-only",
+            "provenance validation failure",
             commitMutation = canonicalSource.replace(
                 "throw new ArtifactErrorCode.ProvenanceException(error.build(), validation.violations());",
                 "System.getLogger(\"artifact\").log(System.Logger.Level.WARNING, validation.violations().toString());")
         )
         requireMutationRejected(
             "wildcard tenant fallback added",
+            "ambient, null",
             commitMutation = canonicalSource.replace(
                 "request.tenantId(), declaration.parentArtifactId()",
                 "\"*\", declaration.parentArtifactId()")
         )
         requireMutationRejected(
             "validation moved out of canonical writer",
+            "request-local validation",
             commitMutation = canonicalSource
                 .replace("ProvenanceValidator.validateDeclarations", "ControllerValidator.validateDeclarations")
                 .replace("ProvenanceValidator.validateEdge", "ControllerValidator.validateEdge")
         )
         requireMutationRejected(
             "request-local context replaced by first-declaration fallback",
+            "request-local error context",
             commitMutation = canonicalSource.replace(
                 "validation.declarationErrorContext().declaration()",
                 "request.provenanceDeclarations().getFirst()")
         )
         requireMutationRejected(
             "validator typed declaration context removed",
+            "validator-owned typed context",
             validatorMutation = validatorSource.replace(
                 "DeclarationErrorContext declarationErrorContext",
                 "Object declarationErrorContext")
         )
         requireMutationRejected(
             "operation validation reimplemented in infrastructure",
+            "infrastructure must not reimplement",
             commitMutation = canonicalSource +
                 "\nclass HostileInfrastructureValidation { " +
                 "boolean invalid(ArtifactCommitRequest.ProvenanceEdgeDeclaration declaration) { " +
                 "return declaration.operationVersion() < 1; } }\n"
         )
 
-        println("OK: Artifact provenance validation authority verified; hostile mutations rejected (11/11)")
+        val declarationCheck = canonicalSource.substringAfter("// Invalid declarations need no connection, lock, or idempotency lookup.")
+            .substringBefore("return dsl.transactionResult").trim()
+        require(declarationCheck.startsWith("requireValid(") && declarationCheck.endsWith("));"))
+        requireMutationRejected(
+            "validation delayed until after receipt lookup",
+            "request-local validation",
+            commitMutation = canonicalSource.replace(declarationCheck, "")
+                .replace("if (previous.isPresent())", "$declarationCheck if (previous.isPresent())")
+        )
+        requireMutationRejected(
+            "broad handler continues to artifact insert after rejection",
+            "canonical commit must not catch",
+            commitMutation = canonicalSource.replace(
+                "List<ProvenanceEdge> edges = prepareValidatedProvenance(artifact, request);",
+                "List<ProvenanceEdge> edges; try { edges = prepareValidatedProvenance(artifact, request); } " +
+                    "catch (RuntimeException ignored) { edges = List.of(); }")
+        )
+        println("OK: Artifact provenance validation authority verified; hostile mutations rejected (11/11 + 2/2)")
     }
 }
 
