@@ -130,8 +130,7 @@ export const NlqAPI = {
 
 export const ReportAPI = {
   async createReport(report: Omit<ReportInfo, 'reportId' | 'createdAt' | 'updatedAt' | 'archived'>): Promise<ReportInfo> {
-    const { data } = await api.post('/analytics/reports', report)
-    return data
+    return sessionBoundRequest(config => versionlessApi.post('/analytics/reports', report, config))
   },
 
   async listReports(tenantId?: string, workspaceId?: string): Promise<{ reports: ReportInfo[]; total: number }> {
@@ -146,8 +145,7 @@ export const ReportAPI = {
   },
 
   async updateReport(reportId: string, updates: Partial<ReportInfo>): Promise<ReportInfo> {
-    const { data } = await api.put(`/analytics/reports/${reportId}`, updates)
-    return data
+    return sessionBoundRequest(config => versionlessApi.put(`/analytics/reports/${encodeURIComponent(reportId)}`, updates, config))
   },
 
   async executeReport(reportId: string, userId?: string, tenantId?: string,
@@ -159,7 +157,6 @@ export const ReportAPI = {
   },
 
   async archiveReport(reportId: string): Promise<{ reportId: string; archived: boolean }> {
-    const { data } = await api.post(`/analytics/reports/${reportId}/archive`)
-    return data
+    return sessionBoundRequest(config => versionlessApi.post(`/analytics/reports/${encodeURIComponent(reportId)}/archive`, undefined, config))
   },
 }

@@ -108,3 +108,18 @@ it('uses the registered audit paths and retains attribution, categories and read
   get.mockRejectedValueOnce(failure)
   await expect(AuditAPI.listRecent()).rejects.toBe(failure)
 })
+
+it('binds report changes to the registered paths and retains write failures', async () => {
+  const input = { name: 'local', description: '', tenantId: 't', workspaceId: 'w', createdBy: 'a', visibility: 'PRIVATE' }
+  const post = vi.spyOn(versionlessApi, 'post').mockResolvedValue({ data: { reportId: 'r' } })
+  const put = vi.spyOn(versionlessApi, 'put').mockResolvedValue({ data: { reportId: 'r' } })
+  await expect(ReportAPI.createReport(input)).resolves.toEqual({ reportId: 'r' })
+  await ReportAPI.updateReport('r/x', { name: 'new' })
+  await ReportAPI.archiveReport('r/x')
+  expect(post).toHaveBeenCalledWith('/analytics/reports', input, expect.any(Object))
+  expect(put).toHaveBeenCalledWith('/analytics/reports/r%2Fx', { name: 'new' }, expect.any(Object))
+  expect(post).toHaveBeenCalledWith('/analytics/reports/r%2Fx/archive', undefined, expect.any(Object))
+  const failure = { response: { status: 403 } }
+  put.mockRejectedValueOnce(failure)
+  await expect(ReportAPI.updateReport('r', input)).rejects.toBe(failure)
+})
