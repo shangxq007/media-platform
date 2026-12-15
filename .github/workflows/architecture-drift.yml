@@ -173,6 +173,21 @@ jobs:
           java-version: "25"
           cache: gradle
 
+      # Noble restricts unprivileged user namespaces by default. Use the
+      # distribution's per-executable userns policy on this ephemeral VM.
+      # Leave the global restriction and the non-root sandbox probe intact.
+      - name: Provision user namespaces for Bubblewrap
+        run: |
+          set -euo pipefail
+          if [[ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" == 1 ]]; then
+            sudo apparmor_parser -a <<'PROFILE'
+          abi <abi/4.0>,
+          profile ci-bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          fi
+
       - name: Set up authoritative test runtime
         run: bash scripts/ci/setup-test-runtime.sh
 
@@ -200,3 +215,21 @@ jobs:
 
       - name: Run effective-access factor naming guards
         run: ./gradlew --no-daemon :platform-app:test --tests '*EffectiveAccessFactorVocabularyConsistencyTest' --tests '*EffectiveCapabilityProjectorTest' --tests '*EffectiveCapabilityArchitectureTest' --tests '*CommercialAuthorityDecisionAdapterTest'
+
+      - name: Require completed authorization suites without skipped cases
+        run: |
+          python3 -I - <<'PYTHON'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          for suite in ('ArtifactAuthorizationEnforcementTest', 'AuthPermissionVocabularyConsistencyTest',
+                        'EffectiveAccessFactorVocabularyConsistencyTest', 'EffectiveCapabilityProjectorTest',
+                        'EffectiveCapabilityArchitectureTest', 'CommercialAuthorityDecisionAdapterTest'):
+              report, = Path('.').glob('*/build/test-results/test/TEST-*.' + suite + '.xml')
+              root = ElementTree.parse(report).getroot()
+              count = int(root.attrib['tests'])
+              if count < 1 or len(root.findall('testcase')) != count or any(
+                      int(root.attrib[k]) for k in ('skipped', 'errors', 'failures')):
+                  raise SystemExit('Incomplete authorization suite ' + suite)
+              print(suite, count, 'passed')
+          PYTHON
