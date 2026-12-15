@@ -1,3 +1,6 @@
+import api from './index'
+import { TimelineRevisionAPI as revisions } from './timelineRevision'
+import { WorkspaceEntitlementAPI as workspace } from './workspace'
 import { AuditAPI } from './admin/audit'
 import { afterEach, expect, it, vi } from 'vitest'
 import { versionlessApi } from './app/versionless-api'
@@ -122,4 +125,65 @@ it('binds report changes to the registered paths and retains write failures', as
   const failure = { response: { status: 403 } }
   put.mockRejectedValueOnce(failure)
   await expect(ReportAPI.updateReport('r', input)).rejects.toBe(failure)
+})
+
+it('binds identity, categories and revision views to registered reads with distinct keys', async () => {
+  const get = vi.spyOn(versionlessApi, 'get').mockResolvedValue({ data: [] })
+  await MeEntitlementAPI.getMyExports(3, 9)
+  await MeEntitlementAPI.getNotificationSubscriptions()
+  await AuditAPI.listAuditCategories()
+  await revisions.list('p ?', { limit: 7, editSessionId: 's', authorUserId: 'u', source: 'edit' })
+  await revisions.facets('p ?')
+  await revisions.listEditSessions('p ?', 13)
+  await revisions.revisionSnapshot('p ?', 'r#')
+  const root = '/render/projects/p%20%3F/timeline/revisions'
+  expect(get.mock.calls.map(([path]) => path)).toEqual([
+    '/me/exports', '/me/notification-subscriptions', '/audit/admin/categories',
+    root, root + '/facets', root + '/edit-sessions', root + '/r%23/snapshot',
+  ])
+  expect(get.mock.calls.every(([, config]) => !!config?.signal)).toBe(true)
+  expect(get.mock.calls[0][1]?.params).toEqual({ page: 3, size: 9 })
+  expect(get.mock.calls[3][1]?.params).toEqual({ limit: 7, editSessionId: 's', authorUserId: 'u', source: 'edit' })
+  expect(get.mock.calls[5][1]?.params).toEqual({ limit: 13 })
+})
+
+it('recognizes only an authorized absence of a timeline head', async () => {
+  const get = vi.spyOn(versionlessApi, 'get')
+  for (const status of [401, 403, 404, 503]) {
+    const failure = { isAxiosError: true, response: { status, headers: {} } }
+    get.mockRejectedValueOnce(failure)
+    await expect(revisions.head('p')).rejects.toBe(failure)
+  }
+  get.mockRejectedValueOnce({ isAxiosError: true, response: { status: 404, headers: { 'x-timeline-head-state': 'absent' } } })
+  expect(await revisions.head('p')).toBeNull()
+  get.mockResolvedValueOnce({ data: { id: 'r' } })
+  expect(await revisions.head('p')).toEqual({ id: 'r' })
+  expect(get.mock.calls.map(([path]) => path)).toEqual(Array(6).fill('/render/projects/p/timeline/revisions/head'))
+})
+
+it('constructs workspace mutations on the original client only, without transport', async () => {
+  const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
+  const put = vi.spyOn(api, 'put').mockResolvedValue({ data: {} })
+  const remove = vi.spyOn(api, 'delete').mockResolvedValue({ data: {} })
+  const role = { name: 'label', description: 'note', permissions: [] }
+  await workspace.createRole('w', role)
+  await workspace.updateRole('w', 'r', { name: 'changed' })
+  await workspace.deleteRole('w', 'r')
+  await workspace.grantMemberEntitlement('w', 'mem-a', 'k', 'until')
+  await workspace.revokeMemberEntitlement('w', 'grant1')
+  await workspace.grantGroupEntitlement('w', 'g', 'k', 'until')
+  await workspace.revokeGroupEntitlement('w', 'grant2')
+  await workspace.updateQuotaAllocation('w', 'k', 9)
+  await workspace.previewDecision('w', 'mem-a', 'k')
+  await workspace.debugAccessDecision('w', 'mem-a', 'k')
+  const root = '/workspace/w/entitlements'
+  const query = { memberId: 'mem-a', featureKey: 'k' }
+  expect(post.mock.calls).toEqual([
+    ['/workspace/w/roles', role],
+    [root + '/grants/member', { ...query, expiresAt: 'until' }],
+    [root + '/groups/grant', { groupId: 'g', featureKey: 'k', expiresAt: 'until' }],
+    [root + '/preview', query], [root + '/debug', query],
+  ])
+  expect(put.mock.calls).toEqual([['/workspace/w/roles/r', { name: 'changed' }], [root + '/quota/k', { totalQuota: 9 }]])
+  expect(remove.mock.calls).toEqual([['/workspace/w/roles/r'], [root + '/grants/grant1'], [root + '/groups/grant2']])
 })

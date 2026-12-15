@@ -132,8 +132,7 @@ export const AuditAPI = {
   },
 
   async listAuditCategories(): Promise<string[]> {
-    const { data } = await api.get('/audit/admin/categories')
-    return data
+    return sessionBoundRequest(config => versionlessApi.get('/audit/admin/categories', config))
   },
 
   async exportAuditRecords(params?: AuditRecordQueryParams & { limit?: number }): Promise<Blob> {

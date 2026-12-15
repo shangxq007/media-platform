@@ -133,7 +133,7 @@ public class TimelineRevisionController {
         return revisionQueryService
                 .findHead(projectId, tenantId)
                 .map(r -> ResponseEntity.ok(toListItem(r)))
-                .orElse(ResponseEntity.notFound().build());
+                .orElseGet(() -> ResponseEntity.notFound().header("X-Timeline-Head-State", "absent").build());
     }
 
     @GetMapping("/{revisionId}/snapshot")

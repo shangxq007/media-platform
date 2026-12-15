@@ -1,3 +1,4 @@
+import { sessionBoundRequest } from './oidc-transport'
 import api from './index'
 import { versionlessApi } from './app/versionless-api'
 import type {
@@ -216,8 +217,7 @@ export const MeEntitlementAPI = {
   },
 
   async getMyExports(page = 0, size = 20): Promise<{ exports: RenderJobDetailed[]; total: number; page: number; size: number }> {
-    const { data } = await api.get('/me/exports', { params: { page, size } })
-    return data
+    return sessionBoundRequest(config => versionlessApi.get('/me/exports', { ...config, params: { page, size } }))
   },
 
   async getMyReports(page = 0, size = 20): Promise<{ reports: unknown[]; total: number; page: number; size: number }> {
@@ -267,8 +267,7 @@ export const MeEntitlementAPI = {
   },
   // Notification subscriptions
   async getNotificationSubscriptions(): Promise<NotificationSubscription[]> {
-    const { data } = await api.get('/me/notification-subscriptions')
-    return data
+    return sessionBoundRequest(config => versionlessApi.get('/me/notification-subscriptions', config))
   },
   async updateNotificationSubscription(eventKey: string, enabled: boolean, channels?: string[]): Promise<NotificationSubscription> {
     const { data } = await api.put(`/me/notification-subscriptions/${eventKey}`, { enabled, channels })

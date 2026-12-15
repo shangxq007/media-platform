@@ -1,3 +1,6 @@
+import { isAxiosError } from 'axios'
+import { versionlessApi } from './app/versionless-api'
+import { sessionBoundRequest } from './oidc-transport'
 import api from './index'
 
 export interface TimelineChangeSummary {
@@ -132,20 +135,25 @@ export const TimelineRevisionAPI = {
       typeof limitOrOptions === 'number'
         ? { limit: limitOrOptions, editSessionId }
         : limitOrOptions
-    const { data } = await api.get(`/render/projects/${projectId}/timeline/revisions`, {
+    return sessionBoundRequest(config => versionlessApi.get(
+      `/render/projects/${encodeURIComponent(projectId)}/timeline/revisions`,
+      {
+      ...config,
       params: {
         limit: opts.limit ?? 30,
         editSessionId: opts.editSessionId || undefined,
         authorUserId: opts.authorUserId || undefined,
         source: opts.source || undefined,
       },
-    })
-    return data
+    }
+    ))
   },
 
   async facets(projectId: string): Promise<TimelineRevisionFacets> {
-    const { data } = await api.get(`/render/projects/${projectId}/timeline/revisions/facets`)
-    return data
+    return sessionBoundRequest(config => versionlessApi.get(
+      `/render/projects/${encodeURIComponent(projectId)}/timeline/revisions/facets`,
+      { ...config }
+    ))
   },
 
   async updateAnnotation(
@@ -162,11 +170,10 @@ export const TimelineRevisionAPI = {
   },
 
   async listEditSessions(projectId: string, limit = 20): Promise<TimelineEditSessionItem[]> {
-    const { data } = await api.get(
-      `/render/projects/${projectId}/timeline/revisions/edit-sessions`,
-      { params: { limit } }
-    )
-    return data
+    return sessionBoundRequest(config => versionlessApi.get(
+      `/render/projects/${encodeURIComponent(projectId)}/timeline/revisions/edit-sessions`,
+      { ...config, params: { limit } }
+    ))
   },
 
   async compare(
@@ -181,12 +188,19 @@ export const TimelineRevisionAPI = {
   },
 
   async head(projectId: string): Promise<TimelineRevisionListItem | null> {
-    try {
-      const { data } = await api.get(`/render/projects/${projectId}/timeline/revisions/head`)
-      return data
-    } catch {
-      return null
-    }
+    return sessionBoundRequest<TimelineRevisionListItem | null>(async config => {
+      try {
+        return await versionlessApi.get<TimelineRevisionListItem>(
+          `/render/projects/${encodeURIComponent(projectId)}/timeline/revisions/head`, config
+        )
+      } catch (error) {
+        if (isAxiosError(error) && error.response?.status === 404 &&
+          error.response.headers['x-timeline-head-state'] === 'absent') {
+          return { data: null }
+        }
+        throw error
+      }
+    })
   },
 
   async restore(projectId: string, revisionId: string): Promise<TimelineRestoreResponse> {
@@ -217,9 +231,9 @@ export const TimelineRevisionAPI = {
     projectId: string,
     revisionId: string
   ): Promise<TimelineRevisionSnapshotResponse> {
-    const { data } = await api.get(
-      `/render/projects/${projectId}/timeline/revisions/${revisionId}/snapshot`
-    )
-    return data
+    return sessionBoundRequest(config => versionlessApi.get(
+      `/render/projects/${encodeURIComponent(projectId)}/timeline/revisions/${encodeURIComponent(revisionId)}/snapshot`,
+      { ...config }
+    ))
   },
 }
