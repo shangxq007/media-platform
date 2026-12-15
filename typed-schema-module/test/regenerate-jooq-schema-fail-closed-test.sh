@@ -180,7 +180,7 @@ prepare_case() {
         V1__baseline V2__domain_schemas V3__revision_shot_labels \
         V4__versioned_revision_shot_labels V5__creative_recipe_library \
         V6__creative_proposals V7__native_worker_administration V8__storyboard_versions \
-        V9__creative_asset_versions V10__durable_shot_generation_attempts V11__generation_contact_proof V12__bounded_read_sharing V13__sharing_outcomes; do
+        V9__creative_asset_versions V10__durable_shot_generation_attempts V11__generation_contact_proof V12__bounded_read_sharing V13__sharing_outcomes V14__event_scope; do
         touch "$migration_dir/$migration.sql"
     done
     printf '%s\n' "sentinel" > "$CASE_ROOT/typed-schema-module/src/main/java/com/example/platform/typedschema/jooq/generated/Sentinel.java"

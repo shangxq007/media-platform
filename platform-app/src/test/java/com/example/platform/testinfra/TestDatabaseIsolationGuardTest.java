@@ -71,7 +71,7 @@ class TestDatabaseIsolationGuardTest extends PostgresTestContainerSupport {
             }
         }
 
-        assertEquals(java.util.List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"), versions,
+        assertEquals(java.util.List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"), versions,
                 "Unexpected applied migration inventory in the shared runtime, got: " + versions);
         assertEquals("1", versions.get(0), "first applied migration must be version 1");
         assertEquals("V1__baseline.sql", scripts.get(0),
@@ -79,7 +79,7 @@ class TestDatabaseIsolationGuardTest extends PostgresTestContainerSupport {
         assertEquals(java.util.List.of("V1__baseline.sql", "V2__domain_schemas.sql", "V3__revision_shot_labels.sql",
                 "V4__versioned_revision_shot_labels.sql", "V5__creative_recipe_library.sql", "V6__creative_proposals.sql",
                 "V7__native_worker_administration.sql", "V8__storyboard_versions.sql", "V9__creative_asset_versions.sql",
-                "V10__durable_shot_generation_attempts.sql", "V11__generation_contact_proof.sql", "V12__bounded_read_sharing.sql", "V13__sharing_outcomes.sql"), scripts,
+                "V10__durable_shot_generation_attempts.sql", "V11__generation_contact_proof.sql", "V12__bounded_read_sharing.sql", "V13__sharing_outcomes.sql", "V14__event_scope.sql"), scripts,
                 "Only the approved migrations may be present in the shared runtime: " + scripts);
         assertFalse(scripts.contains("V7__user_workflow_definition_v1.sql"),
                 "No leaked V7 migration must be present");

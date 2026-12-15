@@ -94,8 +94,8 @@ public class SpringNotificationEventPublisher {
         LocalDateTime now = LocalDateTime.now();
 
         dsl.insertInto(NOTIFICATION_EVENT)
-                .columns(NOTIFICATION_EVENT.ID, NOTIFICATION_EVENT.EVENT_TYPE, NOTIFICATION_EVENT.SUBJECT_ID, NOTIFICATION_EVENT.PAYLOAD, NOTIFICATION_EVENT.CREATED_AT)
-                .values(eventId, eventKey, userId, NotificationPayloadJson.toJson(payload), now)
+                .columns(NOTIFICATION_EVENT.ID, NOTIFICATION_EVENT.EVENT_TYPE, NOTIFICATION_EVENT.SUBJECT_ID, NOTIFICATION_EVENT.PAYLOAD, NOTIFICATION_EVENT.CREATED_AT, NOTIFICATION_EVENT.EVENT_TENANT, NOTIFICATION_EVENT.EVENT_SCOPE)
+                .values(eventId, eventKey, userId, NotificationPayloadJson.toJson(payload), now, tenantId, tenantId == null ? "SYSTEM" : "TENANT")
                 .execute();
 
         var templateCode = NotificationTemplateCode.fromEventType(eventKey);
@@ -122,10 +122,10 @@ public class SpringNotificationEventPublisher {
         LocalDateTime now = LocalDateTime.now();
 
         dsl.insertInto(NOTIFICATION_DELIVERY_RECORD)
-                .columns(NOTIFICATION_DELIVERY_RECORD.ID, NOTIFICATION_DELIVERY_RECORD.EVENT_KEY, NOTIFICATION_DELIVERY_RECORD.TENANT_ID, NOTIFICATION_DELIVERY_RECORD.USER_ID,
+                .columns(NOTIFICATION_DELIVERY_RECORD.ID, NOTIFICATION_DELIVERY_RECORD.EVENT_ID, NOTIFICATION_DELIVERY_RECORD.EVENT_KEY, NOTIFICATION_DELIVERY_RECORD.TENANT_ID, NOTIFICATION_DELIVERY_RECORD.USER_ID,
                         NOTIFICATION_DELIVERY_RECORD.CHANNEL_TYPE, NOTIFICATION_DELIVERY_RECORD.STATUS, NOTIFICATION_DELIVERY_RECORD.ATTEMPTS,
                         NOTIFICATION_DELIVERY_RECORD.PAYLOAD_REDACTED, NOTIFICATION_DELIVERY_RECORD.CREATED_AT)
-                .values(deliveryId, eventKey, tenantId, userId,
+                .values(deliveryId, eventId, eventKey, tenantId, userId,
                         channel, "PENDING", 0,
                         body != null && body.length() > 200 ? body.substring(0, 200) : body,
                         now)

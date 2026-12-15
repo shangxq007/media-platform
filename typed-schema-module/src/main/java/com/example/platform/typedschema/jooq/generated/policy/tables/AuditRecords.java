@@ -100,6 +100,11 @@ public class AuditRecords extends TableImpl<AuditRecordsRecord> {
      */
     public final TableField<AuditRecordsRecord, String> CATEGORY = createField(DSL.name("category"), SQLDataType.VARCHAR(50), this, "");
 
+    public final TableField<AuditRecordsRecord, String> EVENT_TENANT = createField(DSL.name("event_tenant"), SQLDataType.VARCHAR(128), this, "");
+
+    public final TableField<AuditRecordsRecord, String> EVENT_SCOPE = createField(DSL.name("event_scope"), SQLDataType.VARCHAR(8), this, "");
+
+
     private AuditRecords(Name alias, Table<AuditRecordsRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }

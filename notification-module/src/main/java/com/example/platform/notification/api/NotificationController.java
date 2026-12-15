@@ -80,7 +80,7 @@ public class NotificationController {
     })
     public List<?> getNotification(@PathVariable String tenantId, @PathVariable String notificationId) {
         TenantGuard.assertSameTenant(tenantId);
-        return queryService.listDeliveries();
+        return queryService.forEvent(notificationId);
     }
 
     @GetMapping("/tenants/{tenantId}/notifications/{notificationId}/deliveries")
@@ -93,7 +93,7 @@ public class NotificationController {
     })
     public List<?> getDeliveries(@PathVariable String tenantId, @PathVariable String notificationId) {
         TenantGuard.assertSameTenant(tenantId);
-        return queryService.listDeliveries();
+        return queryService.forEvent(notificationId);
     }
 
     @PostMapping("/tenants/{tenantId}/notifications/{notificationId}/retry")
@@ -106,6 +106,7 @@ public class NotificationController {
     })
     public Map<String, Object> retry(@PathVariable String tenantId, @PathVariable String notificationId) {
         TenantGuard.assertSameTenant(tenantId);
+        queryService.forEvent(notificationId);
         return Map.of("notificationId", notificationId, "status", "RETRY_QUEUED");
     }
 

@@ -183,4 +183,8 @@ public class AuditRecordsRecord extends UpdatableRecordImpl<AuditRecordsRecord> 
         setCategory(category);
         resetTouchedOnNotNull();
     }
+    public String getEventTenant() { return (String) get(9); }
+    public void setEventTenant(String value) { set(9, value); }
+    public String getEventScope() { return (String) get(10); }
+    public void setEventScope(String value) { set(10, value); }
 }

@@ -123,4 +123,8 @@ public class NotificationEventRecord extends UpdatableRecordImpl<NotificationEve
         setCreatedAt(createdAt);
         resetTouchedOnNotNull();
     }
+    public String getEventTenant() { return (String) get(5); }
+    public void setEventTenant(String value) { set(5, value); }
+    public String getEventScope() { return (String) get(6); }
+    public void setEventScope(String value) { set(6, value); }
 }

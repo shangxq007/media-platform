@@ -132,6 +132,9 @@ public class NotificationDeliveryRecord extends TableImpl<NotificationDeliveryRe
      */
     public final TableField<NotificationDeliveryRecordRecord, LocalDateTime> CREATED_AT = createField(DSL.name("created_at"), SQLDataType.LOCALDATETIME(6).nullable(false), this, "");
 
+    public final TableField<NotificationDeliveryRecordRecord, String> EVENT_ID = createField(DSL.name("event_id"), SQLDataType.VARCHAR(64), this, "");
+
+
     private NotificationDeliveryRecord(Name alias, Table<NotificationDeliveryRecordRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }

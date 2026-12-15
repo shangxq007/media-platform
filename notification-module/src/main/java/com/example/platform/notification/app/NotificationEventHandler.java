@@ -51,7 +51,7 @@ public class NotificationEventHandler {
     @EventListener
     public void onRenderJobCreated(RenderJobCreatedEvent event) {
         log.info("NotificationEventHandler: RenderJobCreatedEvent for job={}", event.renderJobId());
-        handleFact(event.factKey(), new NotificationInboundEvent(
+        handleFact(event.tenantId(), event.factKey(), new NotificationInboundEvent(
                 "render.job.created",
                 event.renderJobId(),
                 Map.of("renderJobId", event.renderJobId(), "projectId", event.projectId(),
@@ -70,7 +70,7 @@ public class NotificationEventHandler {
             case EXECUTING -> "render.job.rendering";
             default -> "render.job.status.changed";
         };
-        handleFact(event.factKey(), new NotificationInboundEvent(
+        handleFact(event.tenantId(), event.factKey(), new NotificationInboundEvent(
                 eventType,
                 event.renderJobId(),
                 Map.of("renderJobId", event.renderJobId(), "projectId", event.projectId(),
@@ -84,7 +84,7 @@ public class NotificationEventHandler {
     @EventListener
     public void onArtifactCreated(ArtifactCreatedEvent event) {
         log.info("NotificationEventHandler: ArtifactCreatedEvent for artifact={}", event.artifactId());
-        handleFact(event.factKey(), new NotificationInboundEvent(
+        handleFact(event.tenantId(), event.factKey(), new NotificationInboundEvent(
                 "artifact.created",
                 event.artifactId(),
                 Map.of("artifactId", event.artifactId(), "renderJobId", event.renderJobId(),
@@ -96,17 +96,17 @@ public class NotificationEventHandler {
     public void handle(NotificationInboundEvent event) {
         var delivery=com.example.platform.outbox.api.event.OutboxDeliveryContext.require();
         com.example.platform.shared.web.TenantGuard.assertSameTenant(delivery.tenantId());
-        handleFact("notification-outbox:"+delivery.tenantId()+":"+delivery.eventId(),event);
+        handleFact(delivery.tenantId(), "notification-outbox:"+delivery.tenantId()+":"+delivery.eventId(),event);
     }
 
-    private void handleFact(String factKey,NotificationInboundEvent event) {
-        deliver("nev_"+java.util.UUID.nameUUIDFromBytes(factKey.getBytes(java.nio.charset.StandardCharsets.UTF_8)),event);
+    private void handleFact(String tenantId, String factKey,NotificationInboundEvent event) {
+        deliver(tenantId, "nev_"+java.util.UUID.nameUUIDFromBytes(factKey.getBytes(java.nio.charset.StandardCharsets.UTF_8)),event);
     }
 
-    private void deliver(String eventId,NotificationInboundEvent event) {
+    private void deliver(String tenantId, String eventId,NotificationInboundEvent event) {
         int inserted=dsl.insertInto(NOTIFICATION_EVENT)
-                .columns(NOTIFICATION_EVENT.ID, NOTIFICATION_EVENT.EVENT_TYPE, NOTIFICATION_EVENT.SUBJECT_ID, NOTIFICATION_EVENT.PAYLOAD, NOTIFICATION_EVENT.CREATED_AT)
-                .values(eventId, event.eventType(), event.subjectId(), NotificationPayloadJson.toJson(event.payload()), LocalDateTime.now(ZoneOffset.UTC))
+                .columns(NOTIFICATION_EVENT.ID, NOTIFICATION_EVENT.EVENT_TYPE, NOTIFICATION_EVENT.SUBJECT_ID, NOTIFICATION_EVENT.PAYLOAD, NOTIFICATION_EVENT.CREATED_AT, NOTIFICATION_EVENT.EVENT_TENANT, NOTIFICATION_EVENT.EVENT_SCOPE)
+                .values(eventId, event.eventType(), event.subjectId(), NotificationPayloadJson.toJson(event.payload()), LocalDateTime.now(ZoneOffset.UTC), tenantId, "TENANT")
                 .onConflict(NOTIFICATION_EVENT.ID).doNothing().execute();
         if(inserted==0)return;
 
@@ -116,8 +116,8 @@ public class NotificationEventHandler {
         for (var provider : providers) {
             var result = provider.send(new DeliveryCommand(eventId, provider.channel(), rendered.subject(), rendered.body(), Map.of("subjectId", event.subjectId())));
             dsl.insertInto(NOTIFICATION_DELIVERY)
-                    .columns(NOTIFICATION_DELIVERY.ID, NOTIFICATION_DELIVERY.EVENT_ID, NOTIFICATION_DELIVERY.CHANNEL, NOTIFICATION_DELIVERY.PROVIDER_CODE, NOTIFICATION_DELIVERY.STATUS, NOTIFICATION_DELIVERY.REQUEST_PAYLOAD, NOTIFICATION_DELIVERY.RESPONSE_PAYLOAD, NOTIFICATION_DELIVERY.ATTEMPT_COUNT, NOTIFICATION_DELIVERY.CREATED_AT)
-                    .values(("ndl_" + java.util.UUID.randomUUID().toString().replace("-", "")), eventId, provider.channel(), provider.providerCode(), result.status(), rendered.body(), result.responsePayload(), 1, LocalDateTime.now(ZoneOffset.UTC))
+                    .columns(NOTIFICATION_DELIVERY.ID, NOTIFICATION_DELIVERY.EVENT_ID, NOTIFICATION_DELIVERY.CHANNEL, NOTIFICATION_DELIVERY.PROVIDER_CODE, NOTIFICATION_DELIVERY.STATUS, NOTIFICATION_DELIVERY.REQUEST_PAYLOAD, NOTIFICATION_DELIVERY.RESPONSE_PAYLOAD, NOTIFICATION_DELIVERY.ATTEMPT_COUNT, NOTIFICATION_DELIVERY.CREATED_AT, NOTIFICATION_DELIVERY.EVENT_TENANT, NOTIFICATION_DELIVERY.EVENT_SCOPE)
+                    .values(("ndl_" + java.util.UUID.randomUUID().toString().replace("-", "")), eventId, provider.channel(), provider.providerCode(), result.status(), rendered.body(), result.responsePayload(), 1, LocalDateTime.now(ZoneOffset.UTC), tenantId, "TENANT")
                     .execute();
         }
     }
@@ -125,21 +125,21 @@ public class NotificationEventHandler {
     @EventListener
     public void onTimelineMerged(TimelineMergedEvent event) {
         log.info("NotificationEventHandler: TimelineMerged for merge={}", event.mergeRevisionId());
-        handleFact(event.factKey(), new NotificationInboundEvent("timeline.merged", event.mergeRevisionId(),
+        handleFact(event.tenantId(), event.factKey(), new NotificationInboundEvent("timeline.merged", event.mergeRevisionId(),
                 Map.of("tenantId",event.tenantId(),"projectId",event.projectId(), "mergeRevisionId", event.mergeRevisionId())));
     }
 
     @EventListener
     public void onTimelineRestored(TimelineRestoredEvent event) {
         log.info("NotificationEventHandler: TimelineRestored for new={}", event.newRevisionId());
-        handleFact(event.factKey(), new NotificationInboundEvent("timeline.restored", event.newRevisionId(),
+        handleFact(event.tenantId(), event.factKey(), new NotificationInboundEvent("timeline.restored", event.newRevisionId(),
                 Map.of("tenantId",event.tenantId(),"projectId",event.projectId(), "restoredFrom", event.restoredFromRevisionId())));
     }
 
     @EventListener
     public void onReviewApproved(TimelineReviewApprovedEvent event) {
         log.info("NotificationEventHandler: ReviewApproved for review={}", event.reviewId());
-        handleFact(event.factKey(), new NotificationInboundEvent("review.approved", event.reviewId(),
+        handleFact(event.tenantId(), event.factKey(), new NotificationInboundEvent("review.approved", event.reviewId(),
                 Map.of("tenantId",event.tenantId(),"projectId",event.projectId(),"reviewId", event.reviewId(), "targetType", "TIMELINE",
                         "targetId", event.revisionId())));
     }
@@ -147,7 +147,7 @@ public class NotificationEventHandler {
     @EventListener
     public void onReviewRejected(TimelineReviewRejectedEvent event) {
         log.info("NotificationEventHandler: ReviewRejected for review={}", event.reviewId());
-        handleFact(event.factKey(), new NotificationInboundEvent("review.rejected", event.reviewId(),
+        handleFact(event.tenantId(), event.factKey(), new NotificationInboundEvent("review.rejected", event.reviewId(),
                 Map.of("tenantId",event.tenantId(),"projectId",event.projectId(),"reviewId", event.reviewId(), "targetType", "TIMELINE",
                         "targetId", event.revisionId())));
     }
@@ -155,35 +155,35 @@ public class NotificationEventHandler {
     @EventListener
     public void onReviewChangesRequested(TimelineReviewChangesRequestedEvent event) {
         log.info("NotificationEventHandler: ReviewChangesRequested for review={}", event.reviewId());
-        handleFact(event.factKey(), new NotificationInboundEvent("review.changes_requested", event.reviewId(),
+        handleFact(event.tenantId(), event.factKey(), new NotificationInboundEvent("review.changes_requested", event.reviewId(),
                 Map.of("tenantId",event.tenantId(),"projectId",event.projectId(),"reviewId", event.reviewId(), "reviewerUserId", event.reviewerUserId())));
     }
 
     @EventListener
     public void onReviewCommentAdded(TimelineReviewCommentAddedEvent event) {
         log.info("NotificationEventHandler: ReviewCommentAdded for comment={}", event.commentId());
-        handleFact(event.factKey(), new NotificationInboundEvent("review.comment.added", event.commentId(),
+        handleFact(event.tenantId(), event.factKey(), new NotificationInboundEvent("review.comment.added", event.commentId(),
                 Map.of("tenantId",event.tenantId(),"projectId",event.projectId(),"reviewId", event.reviewId(), "authorUserId", event.authorUserId())));
     }
 
     @EventListener
     public void onReviewThreadResolved(TimelineReviewThreadResolvedEvent event) {
         log.info("NotificationEventHandler: ReviewThreadResolved for thread={}", event.threadId());
-        handleFact(event.factKey(), new NotificationInboundEvent("review.thread.resolved", event.threadId(),
+        handleFact(event.tenantId(), event.factKey(), new NotificationInboundEvent("review.thread.resolved", event.threadId(),
                 Map.of("tenantId",event.tenantId(),"projectId",event.projectId(),"reviewId", event.reviewId(), "threadId", event.threadId())));
     }
 
     @EventListener
     public void onMarketplaceReviewApproved(MarketplaceReviewApprovedEvent event) {
-        handleFact(event.factKey(),new NotificationInboundEvent("marketplace.review.approved",event.reviewId(),marketplaceFacts(event.reference())));
+        handleFact(event.reference().scope().tenantId(), event.factKey(),new NotificationInboundEvent("marketplace.review.approved",event.reviewId(),marketplaceFacts(event.reference())));
     }
     @EventListener
     public void onMarketplaceListingPublished(MarketplaceListingPublishedEvent event) {
-        handleFact(event.factKey(),new NotificationInboundEvent("marketplace.listing.published",event.reference().listingId(),marketplaceFacts(event.reference())));
+        handleFact(event.reference().scope().tenantId(), event.factKey(),new NotificationInboundEvent("marketplace.listing.published",event.reference().listingId(),marketplaceFacts(event.reference())));
     }
     @EventListener
     public void onMarketplaceListingArchived(MarketplaceListingArchivedEvent event) {
-        handleFact(event.factKey(),new NotificationInboundEvent("marketplace.listing.archived",event.reference().listingId(),marketplaceFacts(event.reference())));
+        handleFact(event.reference().scope().tenantId(), event.factKey(),new NotificationInboundEvent("marketplace.listing.archived",event.reference().listingId(),marketplaceFacts(event.reference())));
     }
     private Map<String,Object> marketplaceFacts(MarketplaceEventReference ref) {
         var delivery=com.example.platform.outbox.api.event.OutboxDeliveryContext.require();
@@ -197,7 +197,7 @@ public class NotificationEventHandler {
     @EventListener
     public void onAssetEnriched(AssetEnrichedEvent event) {
         log.info("NotificationEventHandler: AssetEnriched for asset={}", event.assetId());
-        handleFact(event.factKey(), new NotificationInboundEvent("asset.enriched", event.assetId(),
+        handleFact(event.tenantId(), event.factKey(), new NotificationInboundEvent("asset.enriched", event.assetId(),
                 Map.of("assetId", event.assetId(), "status", event.enrichmentStatus(), "tenantId", event.tenantId(), "projectId", event.projectId())));
     }
 }

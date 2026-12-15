@@ -80,6 +80,11 @@ public class NotificationEvent extends TableImpl<NotificationEventRecord> {
      */
     public final TableField<NotificationEventRecord, LocalDateTime> CREATED_AT = createField(DSL.name("created_at"), SQLDataType.LOCALDATETIME(6).nullable(false), this, "");
 
+    public final TableField<NotificationEventRecord, String> EVENT_TENANT = createField(DSL.name("event_tenant"), SQLDataType.VARCHAR(128), this, "");
+
+    public final TableField<NotificationEventRecord, String> EVENT_SCOPE = createField(DSL.name("event_scope"), SQLDataType.VARCHAR(8), this, "");
+
+
     private NotificationEvent(Name alias, Table<NotificationEventRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }

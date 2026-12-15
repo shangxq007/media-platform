@@ -265,4 +265,6 @@ public class NotificationDeliveryRecordRecord extends UpdatableRecordImpl<Notifi
         setCreatedAt(createdAt);
         resetTouchedOnNotNull();
     }
+    public String getEventId() { return (String) get(13); }
+    public void setEventId(String value) { set(13, value); }
 }
