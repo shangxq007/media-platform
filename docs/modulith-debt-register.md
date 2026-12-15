@@ -2,13 +2,23 @@
 
 > **预算:** `0`（`ModularityTest` 要求零意外违规）
 > **测试:** `platform-app/src/test/java/com/example/platform/ModularityTest.java`
-> **Last Validated:** 2026-12-16（G-ARCHITECTURE-R2，未通过）
+> **上次基线复核** 2026-12-16（G-ARCHITECTURE-R2）
 
 ## 策略
 
 - CI 在**精确声明**的 `@ApplicationModule` / `@NamedInterface` / `allowedDependencies` 之上断言零意外违规。
 - 新增跨模块依赖必须显式声明；不得用 `filter()`、宽泛豁免或开放整模块掩盖。
 - 新违规必须失败；仅保留 graph kernel 的 3 条精确豁免（见下）。
+
+## 2026-12-16 G-ARCHITECTURE-R2-F1 变更范围
+
+以本地 R2 候选为基线。Web 通过项目归属、资产索引、特效可用性、部署摘要和语义快照查询读取信息。
+Identity 核验主体并负责分享选项。Entitlement 负责授权、撤销和操作回执。共享的只读关系投影让写入语句在同一数据库快照中重新核验资格。
+Worker 仍直接导入两个存储装配入口。其余存储实现保持私有。
+
+跨模块测试保留现有入口，具体存储构造和内部一致性断言由所属模块的测试代码承担。
+受控 PostgreSQL 测试用具使用独立的命名接口。两个渲染数据库测试沿用全限定类名，追加到本地 PG18 清单。
+全局门禁继续扫描生产和测试类型。未调整预算和既有例外。冻结版本的原始计数与图差异见该版本外部验收记录。
 
 ## 2026-12-16 全局复核（G-ARCHITECTURE-R2）
 

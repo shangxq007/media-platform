@@ -1,6 +1,7 @@
 @org.springframework.modulith.ApplicationModule(
         displayName = "Render",
         allowedDependencies = {
+            "shared :: postgres", // Controlled PG18 tests for mutation scope and startup recovery.
             "usage :: observations",
             "marketplace :: events", "marketplace :: api",
             "timeline :: reviews", "timeline :: revision", "timeline :: composition", "timeline :: serialization",
