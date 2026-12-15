@@ -14,13 +14,4 @@ public record TimelineComment(
         EntityRef entityRef,
         String authorUserId,
         String content,
-        Instant createdAt) {
-
-    public static TimelineComment create(String commentId, String reviewId,
-                                           String threadId, String revisionId,
-                                           EntityRef entityRef, String authorUserId,
-                                           String content) {
-        return new TimelineComment(commentId, reviewId, threadId, revisionId,
-                entityRef, authorUserId, content, Instant.now());
-    }
-}
+        Instant createdAt) {}

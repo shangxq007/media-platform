@@ -13,6 +13,7 @@ import com.example.platform.timeline.diff.merge.TimelineComment;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.List;
@@ -43,7 +44,8 @@ public class TimelineCommentService implements TimelineComments {
         if(content==null||content.isBlank())throw new IllegalArgumentException("comment required");
         if(threadId!=null&&reviewRepository.listThreadsByReview(reviewId).stream().noneMatch(t->t.id().equals(threadId)))throw new IllegalArgumentException("thread not in review");
         String commentId = ("tcom_" + java.util.UUID.randomUUID().toString().replace("-", ""));
-        OffsetDateTime now = OffsetDateTime.now();
+        // The review store uses UTC timestamp without time zone at microsecond precision.
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
 
         String effectiveThreadId = threadId;
         if (effectiveThreadId == null && entityRef != null) {
@@ -57,8 +59,8 @@ public class TimelineCommentService implements TimelineComments {
                 authorUserId, content, now);
 
         if("TIMELINE".equals(reviewRepository.targetType(reviewId)))events.publish(new TimelineReviewCommentAddedEvent(new TimelineReviewReference(reviewId,new TimelineRevisionIdentity(review.tenantId(),review.projectId(),revisionId)),commentId,authorUserId,entityRef!=null?entityRef.key():null,now.toInstant()));
-        return TimelineComment.create(commentId, reviewId, effectiveThreadId,
-                revisionId, entityRef, authorUserId, content);
+        return new TimelineComment(commentId, reviewId, effectiveThreadId,
+                revisionId, entityRef, authorUserId, content, now.toInstant());
     }
 
     @Override
