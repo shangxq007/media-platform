@@ -19,9 +19,23 @@ public class McpCreativeProposals {
     private final CameraLibrary cameras;
     private final com.example.platform.web.render.SourceInterest interest;
     private final com.example.platform.web.render.SemanticSourceSearch semantic;
-    public McpCreativeProposals(CreativeProposalService proposals,StoryboardLibrary boards,com.example.platform.web.render.StoryboardUses uses,CameraLibrary cameras,com.example.platform.web.render.SourceInterest interest,com.example.platform.web.render.SemanticSourceSearch semantic) { this.semantic=semantic; this.interest=interest; this.cameras=cameras; this.proposals=proposals; this.boards=boards; this.uses=uses; }
-    @org.springframework.beans.factory.annotation.Autowired
-    private com.example.platform.web.render.CreativeWorkflowCatalog workflows;
+    private final com.example.platform.web.render.CreativeWorkflowCatalog workflows;
+    private final com.example.platform.web.render.CreativeProcess process;
+
+    public McpCreativeProposals(CreativeProposalService proposals, StoryboardLibrary boards,
+            com.example.platform.web.render.StoryboardUses uses, CameraLibrary cameras,
+            com.example.platform.web.render.SourceInterest interest, com.example.platform.web.render.SemanticSourceSearch semantic,
+            com.example.platform.web.render.CreativeWorkflowCatalog workflows,
+            com.example.platform.web.render.CreativeProcess process) {
+        this.semantic = semantic;
+        this.interest = interest;
+        this.cameras = cameras;
+        this.proposals = proposals;
+        this.boards = boards;
+        this.uses = uses;
+        this.workflows = workflows;
+        this.process = process;
+    }
 
     private record Tool(String action,String description,List<String> fields) {}
     private static Tool tool(String name,String description,String... fields) {
@@ -158,9 +172,9 @@ public class McpCreativeProposals {
         return switch(name) {
             case "workflow.list" -> Map.of("items", workflows.list(tenant,project));
             case "workflow.read" -> workflows.read(tenant, project, args.required("definitionId").textValue(), version.intValue());
-            case "workflow.handoff" -> workflows.status(tenant,project,args.required("runId").textValue());
+            case "workflow.handoff" -> process.status(tenant,project,args.required("runId").textValue());
             case "workflow.prepare" -> Map.of("status","HUMAN_HANDOFF_REQUIRED",
-                    "handoff", workflows.status(tenant,project,args.required("runId").textValue()));
+                    "handoff", process.status(tenant,project,args.required("runId").textValue()));
             case "source.semanticSearch" -> semantic.search(tenant,project,args.required("query").textValue());
             case "source.searchMarks" -> Map.of("items",interest.search(tenant,project,args.required("query").textValue()));
             case "source.saveMark" -> interest.save(tenant,project,UUID.fromString(args.required("markId").textValue()),null,

@@ -11,7 +11,7 @@ class McpCreativeInputTest {
     @Test
     void invalidQueryCannotBecomeASearch() {
         var search = mock(SemanticSourceSearch.class);
-        var tools = new McpCreativeProposals(null, null, null, null, null, search);
+        var tools = new McpCreativeProposals(null, null, null, null, null, search, null, null);
         var input = new ObjectMapper().createObjectNode().put("projectId", "project").put("query", 12);
         assertThrows(IllegalArgumentException.class, () -> tools.call("tenant", "source.semanticSearch", input));
         verifyNoInteractions(search);
