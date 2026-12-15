@@ -1,7 +1,7 @@
 package com.example.platform.notification.app;
 
 import com.example.platform.notification.api.NotificationController;
-import com.example.platform.notification.testsupport.NotificationTestSchemaFixture;
+import org.flywaydb.core.Flyway;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.TenantContext;
 import java.time.Instant;
@@ -22,8 +22,8 @@ class NotificationInboxReadTest extends PostgresTestContainerSupport {
         try {
             TenantContext.set("tenant");
             var db = DSL.using(source, SQLDialect.POSTGRES);
-            db.execute("create schema if not exists notification");
-            NotificationTestSchemaFixture.createSchema(db);
+            Flyway.configure().dataSource(source).locations("classpath:db/migration")
+                    .schemas("public").defaultSchema("public").createSchemas(true).load().migrate();
             var service = new NotificationInboxService(db);
             var controller = new NotificationController(null, null, null, null, null, null, null, service, null);
             var request = new MockHttpServletRequest();

@@ -41,3 +41,4 @@ local com.example.platform.outbox.app.OutboxEventServiceTest
 local com.example.platform.artifact.infrastructure.JooqArtifactCommitServiceProvenanceValidationTest
 local com.example.platform.web.SharedResourceLifecycleL2IT
 local com.example.platform.prompt.PromptVersionL2IT
+local com.example.platform.notification.app.NotificationInboxReadTest
