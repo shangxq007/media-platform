@@ -81,7 +81,7 @@ public class ReportController {
         var actor = reportActor();
         List<Map<String, Object>> items = reportDefinitionService.listByTenant(effectiveTenant).stream()
                 .filter(row -> workspaceId == null || workspaceId.equals(row.workspaceId()))
-                .filter(row -> visible(row, actor))
+                .filter(visibility(actor))
                 .map(this::toResponse).toList();
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("reports", items);
@@ -109,11 +109,28 @@ public class ReportController {
         }
     }
 
-    private boolean visible(ReportDefinition row, String actor) {
-        if ("PRIVATE".equalsIgnoreCase(row.visibility())) {
-            return actor.equals(row.createdBy()) && row.tenantId().equals(resolveTenantId(null));
-        }
-        return true;
+    // Cache the authenticated membership set only for this read, never across requests.
+    private java.util.function.Predicate<ReportDefinition> visibility(String actor) {
+        return new java.util.function.Predicate<>() {
+            private Set<String> memberships;
+
+            @Override
+            public boolean test(ReportDefinition row) {
+                if ("PRIVATE".equalsIgnoreCase(row.visibility())) {
+                    return actor.equals(row.createdBy()) && row.tenantId().equals(resolveTenantId(null));
+                }
+                if (!"WORKSPACE".equalsIgnoreCase(row.visibility())) return true;
+                String tenant = resolveTenantId(null);
+                if (!tenant.equals(row.tenantId()) || row.workspaceId() == null) return false;
+                if (memberships == null) {
+                    memberships = new HashSet<>();
+                    for (var workspace : workspaces.listWorkspacesForUser(actor)) {
+                        if (tenant.equals(workspace.tenantId())) memberships.add(workspace.id());
+                    }
+                }
+                return memberships.contains(row.workspaceId());
+            }
+        };
     }
 
     @GetMapping("/{reportId}")
@@ -127,7 +144,8 @@ public class ReportController {
         String tenant = resolveTenantId(null);
         String actor = reportActor();
         return reportDefinitionService.getById(reportId)
-            .filter(item -> tenant.equals(item.tenantId()) && visible(item, actor))
+            .filter(item -> tenant.equals(item.tenantId()))
+            .filter(visibility(actor))
             .orElseThrow(() -> new PlatformException(
                     com.example.platform.shared.web.CommonErrorCode.RESOURCE_NOT_FOUND, "Report not found"));
     }

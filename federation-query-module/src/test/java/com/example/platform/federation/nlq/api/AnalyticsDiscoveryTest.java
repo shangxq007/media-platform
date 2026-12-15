@@ -16,6 +16,8 @@ import java.time.Instant;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import static org.junit.jupiter.api.Assertions.*;
+import com.example.platform.identity.api.workspace.WorkspaceQueries;
+import com.example.platform.identity.api.workspace.WorkspaceResponse;
 import static org.mockito.Mockito.*;
 
 class AnalyticsDiscoveryTest {
@@ -78,6 +80,27 @@ class AnalyticsDiscoveryTest {
         assertThrows(PlatformException.class, () -> api.archiveReport("b"));
         verify(reports, times(2)).getById("b");
         verifyNoMoreInteractions(reports);
+    }
+
+    @Test void workspaceReportUsesCurrentMembershipForBothListAndDetail() {
+        var reports = mock(ReportDefinitionService.class);
+        var workspaces = mock(WorkspaceQueries.class);
+        var api = new ReportController(reports, null, null, actors, workspaces);
+        var row = new ReportDefinition("r", "t", "w2", "View", "", List.of(), List.of(), "b",
+                "WORKSPACE", null, Instant.EPOCH, Instant.EPOCH, false);
+        when(reports.listByTenant("t")).thenReturn(List.of(row));
+        when(reports.getById("r")).thenReturn(Optional.of(row));
+        var other = new WorkspaceResponse("w", "t", "Other", "", "plan", "ACTIVE", Instant.EPOCH, Instant.EPOCH);
+        var own = new WorkspaceResponse("w2", "t", "Own", "", "plan", "ACTIVE", Instant.EPOCH, Instant.EPOCH);
+        when(workspaces.listWorkspacesForUser("a")).thenReturn(List.of(other, own));
+        assertEquals(1, api.listReports(null, null, null).get("total"));
+        assertEquals("w2", api.getReport("r").get("workspaceId"));
+        when(workspaces.listWorkspacesForUser("a")).thenReturn(List.of(other));
+        assertEquals(0, api.listReports(null, null, null).get("total"));
+        assertThrows(PlatformException.class, () -> api.getReport("r"));
+        assertThrows(PlatformException.class, () -> api.archiveReport("r"));
+        when(workspaces.listWorkspacesForUser("a")).thenThrow(new IllegalStateException("lookup failed"));
+        assertThrows(IllegalStateException.class, () -> api.listReports(null, null, null));
     }
 
     private ReportDefinition report(String id) {
