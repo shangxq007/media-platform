@@ -44,23 +44,25 @@ public class SearchProjectionRepository {
                 searchText, now);
     }
 
-    public Optional<SearchProjection> findByAssetId(String assetId) {
+    public Optional<SearchProjection> findByAssetId(String tenantId, String projectId, String assetId) {
         Record r = dsl.select().from(SEARCH_PROJECTION)
-                .where(SEARCH_PROJECTION.ARTIFACT_ID.eq(assetId)).fetchOne();
+                .where(SEARCH_PROJECTION.ARTIFACT_ID.eq(assetId))
+                .and(SEARCH_PROJECTION.TENANT_ID.eq(tenantId))
+                .and(SEARCH_PROJECTION.PROJECT_ID.eq(projectId)).fetchOne();
         return r == null ? Optional.empty() : Optional.of(map(r));
     }
 
     @SuppressWarnings("unchecked")
-    public List<SearchProjection> ftsSearch(String query, String projectId, int limit) {
-        if (query == null || query.isBlank()) return listByProject(projectId, limit);
+    public List<SearchProjection> ftsSearch(String query, String tenantId, String projectId, int limit) {
+        if (query == null || query.isBlank()) return listByProject(tenantId, projectId, limit);
         try {
             var results = dsl.fetch(
                     "SELECT *, ts_rank(search_vector, plainto_tsquery('english', ?)) as rank "
                             + "FROM analytics.search_projection "
                             + "WHERE search_vector @@ plainto_tsquery('english', ?) "
-                            + (projectId != null ? "AND project_id = '" + projectId + "' " : "")
+                            + "AND tenant_id = ? AND project_id = ? "
                             + "ORDER BY rank DESC LIMIT ?",
-                    query, query, limit);
+                    query, query, tenantId, projectId, limit);
             return results.map(r -> {
                 var p = map(r);
                 Double rankVal = r.get("rank", Double.class);
@@ -75,9 +77,10 @@ public class SearchProjectionRepository {
         }
     }
 
-    public List<SearchProjection> listByProject(String projectId, int limit) {
+    public List<SearchProjection> listByProject(String tenantId, String projectId, int limit) {
         return dsl.select().from(SEARCH_PROJECTION)
                 .where(SEARCH_PROJECTION.PROJECT_ID.eq(projectId))
+                .and(SEARCH_PROJECTION.TENANT_ID.eq(tenantId))
                 .orderBy(SEARCH_PROJECTION.UPDATED_AT.desc())
                 .limit(limit)
                 .fetch().map(SearchProjectionRepository::map);

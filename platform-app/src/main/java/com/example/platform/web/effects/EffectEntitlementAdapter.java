@@ -4,25 +4,19 @@ import com.example.platform.entitlement.app.EntitlementService;
 import com.example.platform.shared.commercial.PrincipalRef;
 import com.example.platform.shared.commercial.PrincipalType;
 import com.example.platform.render.api.port.EffectEntitlementPort;
-import com.example.platform.render.infrastructure.EffectMappingService;
-import com.example.platform.render.infrastructure.effects.EffectProviderRouter;
+import com.example.platform.render.api.port.EffectAvailability;
 import java.util.List;
-import java.util.Set;
 import org.springframework.stereotype.Component;
 
 @Component
 public class EffectEntitlementAdapter implements EffectEntitlementPort {
 
     private final EntitlementService entitlementService;
-    private final EffectMappingService effectMapping;
-    private final EffectProviderRouter effectProviderRouter;
+    private final EffectAvailability effects;
 
-    public EffectEntitlementAdapter(EntitlementService entitlementService,
-                                    EffectMappingService effectMapping,
-                                    EffectProviderRouter effectProviderRouter) {
+    public EffectEntitlementAdapter(EntitlementService entitlementService, EffectAvailability effects) {
         this.entitlementService = entitlementService;
-        this.effectMapping = effectMapping;
-        this.effectProviderRouter = effectProviderRouter;
+        this.effects = effects;
     }
 
     @Override
@@ -42,12 +36,10 @@ public class EffectEntitlementAdapter implements EffectEntitlementPort {
 
         if (effectKeys != null) {
             for (String effectKey : effectKeys) {
-                effectMapping.getDescriptor(effectKey)
-                        .orElseThrow(() -> new IllegalArgumentException("未知特效: " + effectKey));
+                if (effects.status(effectKey) == EffectAvailability.Status.UNKNOWN) throw new IllegalArgumentException("未知特效: " + effectKey);
                 if (!entitlementService.checkFeature(principal, "effect." + effectKey).allowed()) {
                     throw new IllegalArgumentException("未授予特效权限: " + effectKey);
                 }
-                effectProviderRouter.resolveProviderForEffect(effectKey, Set.of());
             }
         }
     }

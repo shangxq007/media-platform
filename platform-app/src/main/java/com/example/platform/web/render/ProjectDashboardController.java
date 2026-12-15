@@ -3,7 +3,6 @@ package com.example.platform.web.render;
 import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.outbox.app.OutboxEventService;
 import com.example.platform.outbox.coordination.PlatformJobRepository;
-import com.example.platform.render.infrastructure.asset.SearchProjectionRepository;
 import com.example.platform.marketplace.api.MarketplaceApi;
 import com.example.platform.render.app.timeline.*;
 import com.example.platform.timeline.api.review.*;
@@ -24,18 +23,15 @@ public class ProjectDashboardController {
 
     private static final Logger log = LoggerFactory.getLogger(ProjectDashboardController.class);
     private final MarketplaceApi marketplaceRepo;
-    private final SearchProjectionRepository searchProjectionRepo;
     private final ReviewQueries reviewRepo;
     private final OutboxEventService outboxService;
     private final TimelineProjectAuthorizationService projectAuthorization;
 
     public ProjectDashboardController(MarketplaceApi marketplaceRepo,
-                                        SearchProjectionRepository searchProjectionRepo,
                                         ReviewQueries reviewRepo,
                                         OutboxEventService outboxService,
                                         TimelineProjectAuthorizationService projectAuthorization) {
         this.marketplaceRepo = marketplaceRepo;
-        this.searchProjectionRepo = searchProjectionRepo;
         this.reviewRepo = reviewRepo;
         this.outboxService = outboxService;
         this.projectAuthorization = projectAuthorization;

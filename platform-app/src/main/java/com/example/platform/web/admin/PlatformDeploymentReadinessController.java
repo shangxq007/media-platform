@@ -2,7 +2,7 @@ package com.example.platform.web.admin;
 
 import com.example.platform.app.ai.TenantLitellmKeyService;
 import com.example.platform.app.ai.TenantLitellmKeyVaultMigrationService;
-import com.example.platform.storage.infrastructure.StorageS3Properties;
+import com.example.platform.storage.api.StorageReadiness;
 import com.example.platform.workflow.WorkflowReadiness;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Platform Admin", description = "部署就绪与集成验收")
 public class PlatformDeploymentReadinessController {
 
-    private final StorageS3Properties storageS3Properties;
+    private final StorageReadiness storageReadiness;
     private final WorkflowReadiness readiness;
     private final TenantLitellmKeyService litellmKeyService;
     private final TenantLitellmKeyVaultMigrationService litellmKeyVaultMigrationService;
@@ -35,11 +35,11 @@ public class PlatformDeploymentReadinessController {
     private boolean openAiProviderEnabled;
 
     public PlatformDeploymentReadinessController(
-            StorageS3Properties storageS3Properties,
+            StorageReadiness storageReadiness,
             TenantLitellmKeyService litellmKeyService,
             TenantLitellmKeyVaultMigrationService litellmKeyVaultMigrationService,
             WorkflowReadiness readiness) {
-        this.storageS3Properties = storageS3Properties;
+        this.storageReadiness = storageReadiness;
         this.litellmKeyService = litellmKeyService;
         this.litellmKeyVaultMigrationService = litellmKeyVaultMigrationService;
         this.readiness = readiness;
@@ -56,11 +56,12 @@ public class PlatformDeploymentReadinessController {
     @Operation(summary = "部署就绪检查", description = "返回 Temporal / S3 R2 / 段缓存配置快照，供发布前清单勾选")
     public ReadinessReport readiness() {
         var temporal = readiness.current();
+        var snapshot = storageReadiness.deployment();
 
         Map<String, Object> storage = new LinkedHashMap<>();
-        storage.put("s3Enabled", storageS3Properties.isEnabled());
-        storage.put("compatibility", storageS3Properties.getCompatibility().name());
-        storage.put("defaultBucket", storageS3Properties.getDefaultBucket());
+        storage.put("s3Enabled", snapshot.enabled());
+        storage.put("compatibility", snapshot.compatibility());
+        storage.put("defaultBucket", snapshot.defaultBucket());
 
         Map<String, Object> ai = new LinkedHashMap<>();
         ai.put("openaiProviderEnabled", openAiProviderEnabled);
@@ -68,7 +69,7 @@ public class PlatformDeploymentReadinessController {
         ai.put("tenantKeysVaultBacked", litellmKeyService.isTenantKeysVaultBacked());
         ai.put("vaultAvailableForLitellmKeys", litellmKeyService.isVaultAvailable());
 
-        boolean storageReady = storageS3Properties.isEnabled();
+        boolean storageReady = snapshot.enabled();
         // W1-GAP-002: when Temporal is enabled, temporalConfigured requires a
         // healthy started worker; when disabled, it is trivially satisfied.
         boolean temporalReady = !temporal.enabled() || temporal.workerHealthy();

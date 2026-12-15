@@ -3,7 +3,7 @@ import org.springframework.context.annotation.Profile;
 
 import com.example.platform.media.api.Asset;
 import com.example.platform.render.domain.asset.AssetGovernanceMetadata;
-import com.example.platform.render.infrastructure.asset.AssetService;
+import com.example.platform.render.app.asset.AssetService;
 import com.example.platform.render.app.asset.AssetRegistryService;
 import com.example.platform.render.app.asset.AssetJsonLdExporter;
 import io.swagger.v3.oas.annotations.Operation;

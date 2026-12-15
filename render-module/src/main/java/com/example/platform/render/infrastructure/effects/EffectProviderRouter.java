@@ -16,7 +16,13 @@ import org.springframework.stereotype.Component;
  * executable provider identity.
  */
 @Component
-public class EffectProviderRouter {
+public class EffectProviderRouter implements com.example.platform.render.api.port.EffectAvailability {
+    @Override
+    public Status status(String effectKey) {
+        var descriptor = effectMapping.getDescriptor(effectKey);
+        if (descriptor.isEmpty()) return Status.UNKNOWN;
+        return select(descriptor.get(), Set.of()).isPresent() ? Status.AVAILABLE : Status.UNAVAILABLE;
+    }
 
     private static final Logger log = LoggerFactory.getLogger(EffectProviderRouter.class);
 
@@ -39,7 +45,11 @@ public class EffectProviderRouter {
             log.warn("Unknown effect key: {}", effectKey);
             return Optional.empty();
         }
-        List<String> mappings = descriptor.get().providerKeys();
+        return select(descriptor.get(), allowedProviders);
+    }
+
+    private Optional<String> select(EffectDescriptor descriptor, Set<String> allowedProviders) {
+        List<String> mappings = descriptor.providerKeys();
         for (String preferred : PROVIDER_PRIORITY) {
             if (mappings.contains(preferred)
                     && (allowedProviders == null || allowedProviders.isEmpty()

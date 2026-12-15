@@ -5,7 +5,6 @@ import com.example.platform.render.app.asset.*;
 import com.example.platform.render.domain.asset.AssetGovernanceMetadata;
 import com.example.platform.render.domain.asset.AssetRegistryRecord;
 import com.example.platform.marketplace.api.MarketplaceApi;
-import com.example.platform.render.infrastructure.asset.SearchProjectionRepository;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.*;
@@ -25,18 +24,18 @@ public class AssetWorkbenchController {
     private final AssetSemanticMetadataService semanticService;
     private final AssetEnrichmentService enrichmentService;
     private final MarketplaceApi marketplaceRepo;
-    private final SearchProjectionRepository searchProjectionRepo;
+    private final AssetSearchService searches;
 
     public AssetWorkbenchController(AssetRegistryService registryService,
                                       AssetSemanticMetadataService semanticService,
                                       AssetEnrichmentService enrichmentService,
                                       MarketplaceApi marketplaceRepo,
-                                      SearchProjectionRepository searchProjectionRepo) {
+                                      AssetSearchService searches) {
         this.registryService = registryService;
         this.semanticService = semanticService;
         this.enrichmentService = enrichmentService;
         this.marketplaceRepo = marketplaceRepo;
-        this.searchProjectionRepo = searchProjectionRepo;
+        this.searches = searches;
     }
 
     @GetMapping
@@ -49,7 +48,7 @@ public class AssetWorkbenchController {
         AssetRegistryRecord r = asset.get();
         var semantic = semanticService.get(assetId);
         var marketplace = marketplaceRepo.managedByArtifact(assetId);
-        var searchProj = searchProjectionRepo.findByAssetId(assetId);
+        var searchProj = searches.indexStatus(assetId);
 
         var dto = new AssetWorkbenchDto(
                 r.assetId(), r.assetType(), r.checksum(),
@@ -58,7 +57,7 @@ public class AssetWorkbenchController {
                 marketplace.map(m -> m.status().name()).orElse("DRAFT"),
                 semantic.map(s -> s.status().name()).orElse("PENDING"),
                 marketplace.map(m -> m.status().name()).orElse(null),
-                searchProj.isPresent(),
+                searchProj.indexed(),
                 r.governance() != null ? r.governance().classification() : null,
                 r.governance() != null ? r.governance().license() : null,
                 r.assetVersion()
@@ -113,11 +112,8 @@ public class AssetWorkbenchController {
     @GetMapping("/search")
     @Operation(summary = "Search projection workspace")
     public ResponseEntity<SearchWsDto> search(@PathVariable String assetId) {
-        return searchProjectionRepo.findByAssetId(assetId)
-                .map(p -> ResponseEntity.ok(new SearchWsDto(
-                        true,
-                        p.searchText() != null ? p.searchText().length() : 0)))
-                .orElse(ResponseEntity.ok(new SearchWsDto(false, 0)));
+        var status = searches.indexStatus(assetId);
+        return ResponseEntity.ok(new SearchWsDto(status.indexed(), status.textSize()));
     }
 
     public record AssetWorkbenchDto(String assetId, String assetType,

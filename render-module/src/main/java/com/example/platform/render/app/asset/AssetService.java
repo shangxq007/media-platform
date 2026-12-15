@@ -1,11 +1,10 @@
-package com.example.platform.render.infrastructure.asset;
+package com.example.platform.render.app.asset;
 import com.example.platform.media.api.MediaAssets;
 
 import com.example.platform.media.api.Asset;
 import com.example.platform.storage.contract.StorageKeyPolicy;
 import com.example.platform.shared.web.TenantContext;
 import java.util.List;
-import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.context.annotation.Profile;
 
@@ -76,6 +75,7 @@ public class AssetService {
             throw new SecurityException("Tenant context required");
         }
 
+        assetRepository.requireReadScope(tenantId, projectId);
         return assetRepository.listByProject(tenantId, projectId);
     }
 
@@ -101,13 +101,10 @@ public class AssetService {
     }
 
     /**
-     * Generate a preview URL for an asset.
-     * Currently returns the storage key — in production this would generate a signed URL.
+     * Return the scoped application route. Storage coordinates remain private.
      */
     public String getPreviewUrl(String projectId, String assetId) {
-        Asset asset = getById(projectId, assetId);
-        // In production: generate signed URL from storage service
-        // For now, return the storage key as a reference
+        getById(projectId, assetId);
         return "/api/projects/" + projectId + "/assets/" + assetId + "/raw";
     }
 }

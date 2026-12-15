@@ -5,7 +5,7 @@ import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
 import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.timeline.semantics.effect.ClipEffectTarget;
 import com.example.platform.timeline.semantics.effect.EffectSemanticSnapshot;
-import com.example.platform.timeline.semantics.effect.EffectSemanticSnapshotStore;
+import com.example.platform.timeline.semantics.effect.EffectSnapshotQuery;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -23,10 +23,10 @@ public final class SemanticRevisionController {
 
     private final TimelineProjectAuthorizationService authorization;
     private final TimelineRevisionCommands revisions;
-    private final EffectSemanticSnapshotStore effects;
+    private final EffectSnapshotQuery effects;
 
     public SemanticRevisionController(TimelineProjectAuthorizationService authorization,
-            TimelineRevisionCommands revisions, EffectSemanticSnapshotStore effects) {
+            TimelineRevisionCommands revisions, EffectSnapshotQuery effects) {
         this.authorization = authorization;
         this.revisions = revisions;
         this.effects = effects;

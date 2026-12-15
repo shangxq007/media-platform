@@ -37,11 +37,24 @@ public class AssetSearchService {
         this.projectionRepo = projectionRepo;
     }
 
+    /** No projection contents or persistence model leave the search owner. */
+    public record IndexStatus(boolean indexed, int textSize) {}
+
+    public IndexStatus indexStatus(String assetId) {
+        String tenant = com.example.platform.shared.web.TenantGuard.requireTenantId();
+        return assetRepository.findById(tenant, assetId).flatMap(asset -> {
+            assetRepository.requireReadScope(tenant, asset.projectId());
+            return projectionRepo.findByAssetId(tenant, asset.projectId(), asset.id());
+        }).map(p -> new IndexStatus(true, p.searchText() == null ? 0 : p.searchText().length()))
+          .orElseGet(() -> new IndexStatus(false, 0));
+    }
+
     public AssetSearchResponse search(AssetSearchRequest request, String tenantId, String projectId) {
+        assetRepository.requireReadScope(tenantId, projectId);
         String query = request.query();
 
         if (query != null && !query.isBlank()) {
-            List<SearchProjection> projections = projectionRepo.ftsSearch(query, projectId, 100);
+            List<SearchProjection> projections = projectionRepo.ftsSearch(query, tenantId, projectId, 100);
             if (!projections.isEmpty()) {
                 log.info("Search FTS hit: query='{}' results={}", query, projections.size());
                 return toResponse(projections, request);

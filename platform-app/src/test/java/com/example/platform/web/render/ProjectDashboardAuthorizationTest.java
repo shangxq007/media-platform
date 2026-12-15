@@ -11,7 +11,6 @@ import com.example.platform.identity.api.authorization.AuthorizationDeniedExcept
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.marketplace.api.MarketplaceApi;
 import com.example.platform.outbox.app.OutboxEventService;
-import com.example.platform.render.infrastructure.asset.SearchProjectionRepository;
 import com.example.platform.shared.authorization.AuthorizationDecision;
 import com.example.platform.shared.authorization.AuthorizationRequest;
 import com.example.platform.shared.authorization.CanonicalActor;
@@ -49,7 +48,6 @@ class ProjectDashboardAuthorizationTest {
         when(outbox.overview()).thenReturn(java.util.Map.of());
         controller = new ProjectDashboardController(
                 mock(MarketplaceApi.class),
-                mock(SearchProjectionRepository.class),
                 mock(ReviewQueries.class),
                 outbox,
                 authorization);

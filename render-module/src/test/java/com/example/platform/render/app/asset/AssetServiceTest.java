@@ -1,4 +1,4 @@
-package com.example.platform.render.infrastructure.asset;
+package com.example.platform.render.app.asset;
 import com.example.platform.media.api.MediaAssets;
 
 import com.example.platform.media.api.Asset;

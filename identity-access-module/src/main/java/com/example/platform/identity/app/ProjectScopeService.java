@@ -6,7 +6,13 @@ import com.example.platform.shared.web.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 @Service
-public class ProjectScopeService implements ProjectScopeQueries {
+public class ProjectScopeService implements ProjectScopeQueries, ProjectOwnership {
+    @Override
+    public boolean belongsToTenant(String tenantId, String projectId) {
+        return tenantId != null && !tenantId.isBlank() && projectId != null && !projectId.isBlank()
+                && projects.findByIdAndTenant(projectId, tenantId).isPresent();
+    }
+
     private final ProjectRepository projects;private final WorkspaceRepository workspaces;
     public ProjectScopeService(ProjectRepository projects,WorkspaceRepository workspaces){this.projects=projects;this.workspaces=workspaces;}
     /** Explicit verified relationship import; no inferred/default Workspace or reparenting. */

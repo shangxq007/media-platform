@@ -1,6 +1,6 @@
 package com.example.platform.web.social;
 
-import com.example.platform.identity.app.ProjectRepository;
+import com.example.platform.identity.api.project.ProjectOwnership;
 import com.example.platform.social.app.SocialProjectScopePort;
 import java.util.Objects;
 import org.springframework.stereotype.Component;
@@ -9,16 +9,14 @@ import org.springframework.stereotype.Component;
 @Component
 public final class SocialPublicationSourceScopeAdapter implements SocialProjectScopePort {
 
-    private final ProjectRepository projectRepository;
+    private final ProjectOwnership projects;
 
-    public SocialPublicationSourceScopeAdapter(ProjectRepository projectRepository) {
-        this.projectRepository = Objects.requireNonNull(projectRepository, "projectRepository");
+    public SocialPublicationSourceScopeAdapter(ProjectOwnership projects) {
+        this.projects = Objects.requireNonNull(projects, "projects");
     }
 
     @Override
     public boolean belongsToTenant(String tenantId, String projectId) {
-        return projectRepository.findById(projectId)
-                .filter(project -> tenantId.equals(project.tenantId()))
-                .isPresent();
+        return projects.belongsToTenant(tenantId, projectId);
     }
 }

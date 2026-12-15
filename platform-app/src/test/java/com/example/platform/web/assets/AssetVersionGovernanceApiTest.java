@@ -6,7 +6,7 @@ import static org.mockito.Mockito.*;
 import com.example.platform.render.app.asset.AssetRegistryService;
 import com.example.platform.render.domain.asset.AssetGovernanceMetadata;
 import com.example.platform.render.domain.asset.AssetRegistryRecord;
-import com.example.platform.render.infrastructure.asset.AssetService;
+import com.example.platform.render.app.asset.AssetService;
 import java.time.Instant;
 import java.util.*;
 import org.junit.jupiter.api.BeforeEach;

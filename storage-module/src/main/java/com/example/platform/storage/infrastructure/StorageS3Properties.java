@@ -6,7 +6,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * S3-compatible blob storage (AWS S3, MinIO, RustFS, Cloudflare R2, etc.).
  */
 @ConfigurationProperties(prefix = "storage.s3")
-public class StorageS3Properties {
+public class StorageS3Properties implements com.example.platform.storage.api.StorageReadiness {
+    @Override
+    public Snapshot deployment() {
+        return new Snapshot(enabled, compatibility.name(), defaultBucket);
+    }
+
 
     private boolean enabled = false;
     /** {@link S3CompatibilityMode#R2} applies region/path-style/chunked-encoding presets for Cloudflare R2. */
