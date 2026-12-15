@@ -2,16 +2,14 @@ package com.example.platform.component;
 
 import com.example.platform.PlatformApplication;
 import com.example.platform.BuiltinDataBootstrapRunner;
-import com.example.platform.analytics.app.*;
-import com.example.platform.analytics.infrastructure.*;
-import com.example.platform.analytics.scheduler.AnalyticsSchedule;
+import com.example.platform.analytics.AnalyticsBatch;
 import com.example.platform.billing.BillingCatalogBootstrap;
-import com.example.platform.cloudresource.domain.CloudResourceProvider;
+import com.example.platform.cloudresource.CloudResourceProviderAssembly;
 import com.example.platform.lifecycle.PlatformGracefulShutdownCoordinator;
-import com.example.platform.observability.app.PlatformTraceCorrelationFilter;
+import com.example.platform.observability.PlatformTraceCorrelationFilterAssembly;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.social.app.*;
-import com.example.platform.social.infrastructure.platform.PlatformAdapter;
+import com.example.platform.social.PlatformAdapterAssembly;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -39,14 +37,13 @@ class ComponentBatchAssemblyTest extends PostgresTestContainerSupport {
     @MockitoBean(name = "taskScheduler") TaskScheduler scheduler;
 
     @Test void allFourAssembleOnceWithoutBootstrapAndControlledJobsUseCanonicalOwners() throws Exception {
-        assertThat(context.getBeansOfType(CloudResourceProvider.class)).hasSize(1);
-        assertThat(context.getBeansOfType(PlatformAdapter.class)).hasSize(1);
+        CloudResourceProviderAssembly.assertSingle(context);
+        PlatformAdapterAssembly.assertSingle(context);
         assertThat(context.getBeansOfType(PostSchedulerService.class)).hasSize(1);
         assertThat(context.getBeansOfType(SocialPostReadService.class)).hasSize(1);
-        assertThat(context.getBeansOfType(UserProfileRepository.class)).hasSize(1);
-        assertThat(context.getBean(UserProfileRepository.class)).isInstanceOf(JdbcUserProfileRepository.class);
+        AnalyticsBatch.assertPersistence(context);
         assertThat(context.getBeansOfType(PlatformGracefulShutdownCoordinator.class)).hasSize(1);
-        assertThat(context.getBeansOfType(PlatformTraceCorrelationFilter.class)).hasSize(1);
+        PlatformTraceCorrelationFilterAssembly.assertSingle(context);
         assertThat(context.getBeansOfType(BuiltinDataBootstrapRunner.class)).isEmpty();
         assertThat(context.getBeansOfType(BillingCatalogBootstrap.class)).isEmpty();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM billing.usage_meter", Long.class)).isZero();
@@ -57,17 +54,15 @@ class ComponentBatchAssemblyTest extends PostgresTestContainerSupport {
                 .header("X-Request-Id", "batch-request").GET().build(), HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).contains("stub");
-        var profiles = context.getBean(UserProfileService.class);
-        profiles.getOrCreateProfile("batch-tenant", "actor");
-        context.getBean(BehaviorEventService.class).ingestEvent("batch-tenant", "actor", "USE", "edit", null, null, Map.of());
+        var profiles = AnalyticsBatch.seed(context);
         var tasks = context.getBean(ScheduledAnnotationBeanPostProcessor.class).getScheduledTasks();
         // Spring 7 exposes an outcome-tracking runnable around the method task.
         var selected = tasks.stream().filter(task -> Set.of(
-                AnalyticsSchedule.class.getName() + ".profiles", AnalyticsSchedule.class.getName() + ".segments",
+                AnalyticsBatch.scheduler() + ".profiles", AnalyticsBatch.scheduler() + ".segments",
                 PostSchedulerService.class.getName() + ".processScheduledPosts").contains(task.toString())).toList();
         assertThat(selected).as("Registered tasks: %s", tasks).hasSize(3);
         selected.forEach(task -> task.getTask().getRunnable().run());
-        assertThat(profiles.getOrCreateProfile("batch-tenant", "actor").totalActions()).isEqualTo(1);
+        assertThat(profiles.getAsLong()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM analytics.user_segment WHERE tenant_id='batch-tenant'", Integer.class)).isEqualTo(6);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM publication.social_post", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM billing.usage_meter", Long.class)).isZero();

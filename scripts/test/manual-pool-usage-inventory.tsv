@@ -46,7 +46,8 @@ prompt-module/src/test/java/com/example/platform/prompt/infrastructure/PromptJdb
 render-module/src/test/java/com/example/platform/render/app/QuotaUsageRepositoryTest.java	QuotaUsageRepositoryTest	SIMPLE	single DSL repository; no nested tx
 render-module/src/test/java/com/example/platform/render/app/RenderJobStatusHistoryRepositoryTest.java	RenderJobStatusHistoryRepositoryTest	SIMPLE	single DSL repository; no nested tx
 render-module/src/test/java/com/example/platform/render/app/RenderOrchestratorServiceCharacterizationTest.java	RenderOrchestratorServiceCharacterizationTest	SIMPLE	single DSL; REQUIRES_NEW durable-failure/claim methods are Mockito-mocked (no real nested tx)
-render-module/src/test/java/com/example/platform/render/app/StaleRenderJobCompensationServiceTest.java	StaleRenderJobCompensationServiceTest	SIMPLE	single DSL compensation; no nested tx
+platform-app/src/test/java/com/example/platform/render/app/StaleRenderJobCompensationServiceTest.java	StaleRenderJobCompensationServiceTest	SIMPLE	single DSL compensation; no nested tx
+platform-app/src/test/java/com/example/platform/render/app/RenderJobMutationProjectIsolationTest.java	RenderJobMutationProjectIsolationTest	SIMPLE	single DSL, scoped cancellation on isolated PG18
 render-module/src/test/java/com/example/platform/render/app/StaleRenderJobCompensatorTest.java	StaleRenderJobCompensatorTest	SIMPLE	single DSL compensator; no nested tx
 render-module/src/test/java/com/example/platform/render/app/RenderPipelineE2ECharacterizationTest.java	RenderPipelineE2ECharacterizationTest	SIMPLE	single DSL; REQUIRES_NEW methods are Mockito-mocked (no real nested tx)
 render-module/src/test/java/com/example/platform/render/app/clientexport/ClientExportServiceTest.java	ClientExportServiceTest	SIMPLE	single DSL client export; no nested tx

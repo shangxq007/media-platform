@@ -8,6 +8,7 @@ import org.springframework.stereotype.Repository;
 
 /** SQL for the Render-owned graph fence. Callers hold the canonical job row lock. */
 @Repository
+@org.springframework.modulith.NamedInterface("infrastructure")
 public class GraphRenderExecutionRepository {
     private final DSLContext db;
     public GraphRenderExecutionRepository(DSLContext db) { this.db = db; }

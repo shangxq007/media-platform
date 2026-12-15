@@ -15,7 +15,7 @@ import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import com.example.platform.render.app.event.RenderLifecyclePublisher;
+import com.example.platform.render.api.event.RenderLifecycleEvents;
 import org.springframework.stereotype.Service;
 import static com.example.platform.typedschema.jooq.generated.render.tables.RenderJob.RENDER_JOB;
 
@@ -31,12 +31,12 @@ public class StaleRenderJobCompensationService {
     private final DSLContext dsl;
     private final RenderJobStateMachine stateMachine;
     private final RenderJobStatusHistoryRepository historyRepository;
-    private final RenderLifecyclePublisher eventPublisher;
+    private final RenderLifecycleEvents eventPublisher;
 
     public StaleRenderJobCompensationService(
             DSLContext dsl,
             RenderJobStatusHistoryRepository historyRepository,
-            RenderLifecyclePublisher eventPublisher) {
+            RenderLifecycleEvents eventPublisher) {
         this.dsl = dsl;
         this.historyRepository = historyRepository;
         this.eventPublisher = eventPublisher;

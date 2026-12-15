@@ -7,16 +7,16 @@ import com.example.platform.execution.domain.*;
 import com.example.platform.execution.domain.provider.*;
 import com.example.platform.execution.planning.*;
 import com.example.platform.artifact.app.ArtifactPinService.ArtifactPin;
-import com.example.platform.artifact.infrastructure.JooqArtifactApplicationQuery;
+import com.example.platform.artifact.app.ArtifactPinFixture;
 import com.example.platform.workerfabric.admission.*;
-import com.example.platform.workerfabric.infrastructure.JooqCompletedTaskOutputQuery;
+import com.example.platform.workerfabric.domain.RegistrationFixture;
 import com.example.platform.shared.capability.*;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.shared.web.TenantContext;
 import com.example.platform.outbox.app.*;
 import com.example.platform.entitlement.app.*;
-import com.example.platform.entitlement.infrastructure.QuotaUsageJdbcRepository;
+import com.example.platform.entitlement.app.QuotaFixture;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -39,9 +39,9 @@ class PlatformCapabilityExecutionPostgresTest {
         PlatformCapabilityExecutionService owner(DSLContext connection) { return owner(connection, fixture.schema.connection()); }
         PlatformCapabilityExecutionService owner(DSLContext connection, java.sql.Connection sql) {
             var jdbc=new org.springframework.jdbc.core.JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(sql,true));
-            var quota=new QuotaConsumptionApplicationService(new QuotaPolicyService(),new QuotaUsageAuthority(new QuotaUsageJdbcRepository(jdbc)));
+            var quota=QuotaFixture.usage(jdbc);
             return new PlatformCapabilityExecutionService(connection,new OutboxEventService(connection,3,mock(PostgresNotificationService.class),
-                    new OutboxEventRouter(List.of(new ExecutionOutboxEvents()))),quota,new JooqCompletedTaskOutputQuery(connection),new JooqArtifactApplicationQuery(connection));
+                    new OutboxEventRouter(List.of(new ExecutionOutboxEvents()))),quota,RegistrationFixture.completed(connection),ArtifactPinFixture.application(connection));
         }
         <T> T tx(java.util.function.Supplier<T> operation) throws Exception {return fixture.tx(operation);}
         long count(String table){return db.fetchOne("select count(*) from "+table).get(0,Long.class);}

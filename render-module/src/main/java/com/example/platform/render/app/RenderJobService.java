@@ -20,7 +20,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import com.example.platform.render.app.event.RenderLifecyclePublisher;
+import com.example.platform.render.api.event.RenderLifecycleEvents;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -32,14 +32,14 @@ public class RenderJobService {
     private static final AuthorizationAction READ_JOB = new AuthorizationAction("READ", AuthorizationResourceType.RENDER_JOB, "Read Render job");
     private static final AuthorizationAction MUTATE_JOB = new AuthorizationAction("WRITE", AuthorizationResourceType.RENDER_JOB, "Mutate Render job");
     private final RenderJobRepository renderJobRepository;
-    private final RenderLifecyclePublisher publisher;
+    private final RenderLifecycleEvents publisher;
     private final RenderJobStateMachine stateMachine;
     private final RenderJobStatusHistoryRepository historyRepository;
     private final RenderJobCancellationContinuation cancellationContinuation;
 
     @org.springframework.beans.factory.annotation.Autowired
     public RenderJobService(RenderJobRepository renderJobRepository,
-            RenderLifecyclePublisher publisher,
+            RenderLifecycleEvents publisher,
             RenderJobStatusHistoryRepository historyRepository,
             @Autowired(required = false) RenderJobCancellationContinuation cancellationContinuation, ProjectReadQuery projects, CanonicalActorResolver actors, AuthorizationDecisionPort authorization, RenderAcceptanceContextService acceptance) {
         this.renderJobRepository = renderJobRepository;

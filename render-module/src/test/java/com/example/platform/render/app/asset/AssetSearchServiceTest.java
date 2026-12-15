@@ -17,14 +17,38 @@ class AssetSearchServiceTest {
 
     private MediaAssets assetRepository;
     private AssetSemanticMetadataRepository semanticRepo;
+    private SearchProjectionRepository projRepo;
     private AssetSearchService service;
 
     @BeforeEach
     void setUp() {
         assetRepository = mock(MediaAssets.class);
         semanticRepo = mock(AssetSemanticMetadataRepository.class);
-        SearchProjectionRepository projRepo = mock(SearchProjectionRepository.class);
+        projRepo = mock(SearchProjectionRepository.class);
         service = new AssetSearchService(assetRepository, semanticRepo, projRepo);
+    }
+
+    @Test
+    void indexStatusRequiresCurrentAssetScopeBeforeProjectionLookup() {
+        com.example.platform.shared.web.TenantContext.set("tenant_1");
+        try {
+            assertEquals(new AssetSearchService.IndexStatus(false, 0), service.indexStatus("missing"));
+            verifyNoInteractions(projRepo);
+            when(assetRepository.findById("tenant_1", "a1")).thenReturn(
+                    Optional.of(asset("a1", "VIDEO", "one", null, false)));
+            var projection = mock(SearchProjection.class);
+            when(projection.searchText()).thenReturn("text");
+            when(projRepo.findByAssetId("tenant_1", "proj_1", "a1")).thenReturn(Optional.of(projection));
+            assertEquals(new AssetSearchService.IndexStatus(true, 4), service.indexStatus("a1"));
+            doThrow(new SecurityException()).when(assetRepository).requireReadScope("tenant_1", "proj_1");
+            assertThrows(SecurityException.class, () -> service.indexStatus("a1"));
+            assertThrows(SecurityException.class,
+                    () -> service.search(AssetSearchRequest.of("text"), "tenant_1", "proj_1"));
+            verify(projRepo).findByAssetId("tenant_1", "proj_1", "a1");
+            verifyNoMoreInteractions(projRepo);
+        } finally {
+            com.example.platform.shared.web.TenantContext.clear();
+        }
     }
 
     private Asset asset(String id, String type, String filename, String classif, boolean aiGen) {

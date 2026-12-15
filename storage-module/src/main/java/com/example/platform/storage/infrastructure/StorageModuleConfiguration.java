@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration
 @EnableConfigurationProperties({StorageS3Properties.class, com.example.platform.storage.app.OutputStorageProperties.class})
+@org.springframework.modulith.NamedInterface("infrastructure")
 public class StorageModuleConfiguration {
 
     @Bean

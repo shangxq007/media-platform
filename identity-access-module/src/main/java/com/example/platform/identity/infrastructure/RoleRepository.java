@@ -24,6 +24,7 @@ import org.jooq.impl.DSL;
 
 @Repository
 
+@org.springframework.modulith.NamedInterface("infrastructure")
 public class RoleRepository {
 
     private final DSLContext dsl;

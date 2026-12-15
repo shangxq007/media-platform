@@ -10,6 +10,10 @@ import org.jooq.DSLContext;
 public final class ArtifactPinFixture {
     private ArtifactPinFixture() {}
 
+    public static ArtifactApplicationQuery application(DSLContext db) {
+        return new com.example.platform.artifact.infrastructure.JooqArtifactApplicationQuery(db);
+    }
+
     public static ArtifactQueryService query(DSLContext dsl) {
         return new JooqArtifactQueryService(new ArtifactRepository(dsl), new ArtifactRelationRepository(dsl));
     }

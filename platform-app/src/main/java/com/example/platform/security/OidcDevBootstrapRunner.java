@@ -1,5 +1,6 @@
 package com.example.platform.security;
 
+import com.example.platform.identity.app.DevWorkspaceBootstrapService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;

@@ -4,11 +4,13 @@ import com.example.platform.shared.test.*;
 import com.example.platform.shared.web.TenantContext;
 import com.example.platform.render.api.GraphRenderLifecycle.*;
 import com.example.platform.render.app.*;
-import com.example.platform.render.app.event.*;
+import com.example.platform.render.api.event.*;
+import com.example.platform.render.app.event.RenderOutboxEvents;
+import com.example.platform.render.api.RenderTransactions;
 import com.example.platform.render.infrastructure.*;
-import com.example.platform.artifact.infrastructure.JooqArtifactApplicationQuery;
+import com.example.platform.artifact.app.ArtifactPinFixture;
 import com.example.platform.entitlement.app.*;
-import com.example.platform.entitlement.infrastructure.QuotaUsageJdbcRepository;
+import com.example.platform.entitlement.app.QuotaFixture;
 import com.example.platform.outbox.app.*;
 import java.util.*;
 import org.junit.jupiter.api.Test;
@@ -48,10 +50,10 @@ class GraphRenderLifecycleIT {
             db.execute("insert into worker_fabric.wf_execution_ownership_generation(task_id,generation,created_at) values(?,1,now())",TASK);
             db.execute("insert into worker_fabric.wf_execution_attempt(attempt_id,task_id,generation,backend,state,backend_selection_id,created_at,updated_at) values('task-attempt-1',?,1,'NATIVE_PULL_WORKER','CREATED','selection',now(),now())",TASK);
             jobs=new RenderJobRepository(db);
-            var events=new RenderLifecyclePublisher(new OutboxEventService(db,3,mock(PostgresNotificationService.class),new OutboxEventRouter(List.of(new RenderOutboxEvents()))));
+            var events=RenderTransactions.events(new OutboxEventService(db,3,mock(PostgresNotificationService.class),new OutboxEventRouter(List.of(new RenderOutboxEvents()))));
             var jdbc=new org.springframework.jdbc.core.JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(schema.connection(),true));
-            var quota=new QuotaConsumptionApplicationService(new QuotaPolicyService(),new QuotaUsageAuthority(new QuotaUsageJdbcRepository(jdbc)));
-            owner=new GraphRenderLifecycleService(jobs,new GraphRenderExecutionRepository(db),new RenderStateTransitions(jobs,new RenderJobStatusHistoryRepository(db),events),events,new JooqArtifactApplicationQuery(db),quota);
+            var quota=QuotaFixture.usage(jdbc);
+            owner=new GraphRenderLifecycleService(jobs,new GraphRenderExecutionRepository(db),new RenderStateTransitions(jobs,new RenderJobStatusHistoryRepository(db),events),events,ArtifactPinFixture.application(db),quota);
         }
         <T> T tx(java.util.function.Supplier<T> action) throws Exception {
             schema.connection().setAutoCommit(false);
@@ -123,27 +125,7 @@ class GraphRenderLifecycleIT {
         try (var w = new World()) {
             String hash = "d".repeat(64);
             w.db.execute("insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,byte_length,media_type,artifact_kind,state,schema_version,created_at) values ('source-facts','tenant-a','project-a','workspace-a',?,10,'VIDEO','SOURCE_MEDIA','AVAILABLE',1,now())", hash);
-            var store = new com.example.platform.artifact.infrastructure.ArtifactSourceFactsStore(w.db, org.mockito.Mockito.mock(
-                    com.example.platform.artifact.app.ArtifactContentRead.class),
-                    new org.springframework.beans.factory.support.DefaultListableBeanFactory().getBeanProvider(
-                            com.example.platform.artifact.contract.ArtifactSourceProbePort.class));
-            var scope = new com.example.platform.artifact.contract.ArtifactScope("tenant-a", "workspace-a", "project-a");
-            var id = new com.example.platform.shared.identity.ArtifactId("source-facts");
-            var digest = com.example.platform.shared.digest.ContentDigest.sha256(hash);
-            var duration = com.example.platform.shared.time.MediaTime.ofTicks(1, 1);
-            var facts = new com.example.platform.artifact.contract.ArtifactSourceFacts(duration,
-                    List.of(new com.example.platform.artifact.contract.ArtifactSourceFacts.Stream("source-facts:s0",
-                            com.example.platform.artifact.contract.ArtifactSourceFacts.Kind.VIDEO, duration)));
-            store.record(scope, id, digest, facts);
-            store.record(scope, id, digest, facts);
-            var newlyObservableDisplay = new com.example.platform.artifact.contract.ArtifactSourceFacts(duration,
-                    List.of(new com.example.platform.artifact.contract.ArtifactSourceFacts.Stream("source-facts:s0",
-                            com.example.platform.artifact.contract.ArtifactSourceFacts.Kind.VIDEO, duration, "9:32")));
-            store.record(scope, id, digest, newlyObservableDisplay);
-            assertEquals(facts, store.find("tenant-a", "project-a", id, digest).orElseThrow());
-            assertTrue(store.find("tenant-a", "other-project", id, digest).isEmpty());
-            assertThrows(RuntimeException.class, () -> w.db.execute("update artifacts.artifact set audit_provenance='{}'::jsonb where id='source-facts'"));
-            assertEquals(facts, store.find("tenant-a", "project-a", id, digest).orElseThrow());
+            com.example.platform.artifact.app.SourceFactAssertions.verify(w.db, hash);
         }
     }
 }

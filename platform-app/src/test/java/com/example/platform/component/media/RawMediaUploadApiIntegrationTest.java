@@ -6,7 +6,7 @@ import com.example.platform.render.domain.product.ProductStatus;
 import com.example.platform.render.domain.product.ProductType;
 import com.example.platform.render.domain.product.RepresentationKind;
 import com.example.platform.media.api.MediaAssets;
-import com.example.platform.render.infrastructure.product.ProductRepository;
+import com.example.platform.render.api.ProductEvidence;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.storage.domain.BlobStorage;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -44,11 +44,11 @@ class RawMediaUploadApiIntegrationTest extends PostgresTestContainerSupport {
     RawMediaUploadApiIntegrationTest(
             org.springframework.jdbc.core.JdbcTemplate jdbc,
             MediaAssets assetRepository,
-            ProductRepository productRepository,
+            org.springframework.context.ApplicationContext context,
             BlobStorage blobStorage) {
         this.jdbc = jdbc;
         this.assetRepository = assetRepository;
-        this.productRepository = productRepository;
+        this.productRepository = ProductEvidence.existing(context);
         this.blobStorage = blobStorage;
     }
 
@@ -78,7 +78,7 @@ class RawMediaUploadApiIntegrationTest extends PostgresTestContainerSupport {
 
     private final MediaAssets assetRepository;
 
-    private final ProductRepository productRepository;
+    private final ProductEvidence productRepository;
 
     private final BlobStorage blobStorage;
 

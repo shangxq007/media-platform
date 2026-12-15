@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * Flyway leakage) and that empty-database semantics are achievable WITHOUT a new
  * physical container — via a unique logical schema inside the shared runtime.
  *
- * <p>Extends PostgresTestContainerSupport (shared singleton postgres:15-alpine).
+ * <p>Extends PostgresTestContainerSupport (isolated PostgreSQL 18).
  */
 class TestDatabaseIsolationGuardTest extends PostgresTestContainerSupport {
 
@@ -31,7 +31,7 @@ class TestDatabaseIsolationGuardTest extends PostgresTestContainerSupport {
 
     /**
      * Ensure the shared runtime's default (public) schema is migrated before the guard
-     * assertions run. The guard asserts the resulting history is EXACTLY V1; migrating
+     * assertions run. The guard asserts the resulting history matches the exact build inventory; migrating
      * here is idempotent (Flyway is a no-op if V1 is already applied) and does not mask
      * leakage — any extra applied version (e.g. a leaked V7) would still be present in
      * flyway_schema_history and fail the assertion.
@@ -54,9 +54,9 @@ class TestDatabaseIsolationGuardTest extends PostgresTestContainerSupport {
         return sharedConnection;
     }
 
-    @Test
-    @DisplayName("shared runtime Flyway history matches the exact approved migration inventory")
-    void sharedRuntimeHistoryMatchesExactApprovedInventory() throws Exception {
+    private record Inventory(List<String> versions, List<String> scripts) {}
+
+    private Inventory applied() throws SQLException {
         // The shared runtime's default (public) schema is migrated by the Spring context
         // tests. Assert that Flyway history contains exactly this candidate's migrations,
         // including the durable shot-generation attempt schema, with no leaked build state.
@@ -71,6 +71,30 @@ class TestDatabaseIsolationGuardTest extends PostgresTestContainerSupport {
             }
         }
 
+        return new Inventory(versions, scripts);
+    }
+
+    @Test
+    @DisplayName("The original V1 baseline is unique and retains its approved schema migration prefix")
+    void sharedRuntimeHistoryIsExactlyThisBuildsV1() throws Exception {
+        var inventory = applied();
+        var versions = inventory.versions();
+        var scripts = inventory.scripts();
+        assertEquals(14, versions.size(), "only this build's migrations are allowed");
+        assertEquals("1", versions.getFirst());
+        assertEquals("V1__baseline.sql", scripts.getFirst());
+        assertEquals(List.of("V1__baseline.sql", "V2__domain_schemas.sql"), scripts.subList(0, 2));
+        assertFalse(scripts.contains("V7__user_workflow_definition_v1.sql"));
+        assertEquals(1, java.util.Collections.frequency(versions, "1"));
+        assertEquals(1, java.util.Collections.frequency(scripts, "V1__baseline.sql"));
+    }
+
+    @Test
+    @DisplayName("shared runtime Flyway history matches the exact approved migration inventory")
+    void sharedRuntimeHistoryMatchesExactApprovedInventory() throws Exception {
+        var inventory = applied();
+        var versions = inventory.versions();
+        var scripts = inventory.scripts();
         assertEquals(java.util.List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"), versions,
                 "Unexpected applied migration inventory in the shared runtime, got: " + versions);
         assertEquals("1", versions.get(0), "first applied migration must be version 1");

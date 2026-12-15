@@ -11,7 +11,9 @@ import com.example.platform.render.api.GraphRenderLifecycle.PreparationStage;
 import com.example.platform.render.api.request.RenderInitiator;
 import com.example.platform.render.app.*;
 import com.example.platform.render.app.dto.*;
-import com.example.platform.render.app.event.*;
+import com.example.platform.render.api.event.*;
+import com.example.platform.render.app.event.RenderOutboxEvents;
+import com.example.platform.render.api.RenderTransactions;
 import com.example.platform.render.app.renderplan.RenderPlanningEntryService;
 import com.example.platform.identity.api.authorization.*;
 import com.example.platform.identity.api.project.ProjectReadQuery;
@@ -22,7 +24,7 @@ import com.example.platform.shared.time.*;
 import com.example.platform.shared.web.TenantContext;
 import com.example.platform.timeline.api.revision.*;
 import com.example.platform.timeline.app.TimelineDocumentJsonSerializer;
-import com.example.platform.timeline.adapter.JdbcEffectSemanticSnapshotStore;
+import com.example.platform.timeline.app.BatchRevisionFixture;
 import com.example.platform.timeline.canonical.*;
 import com.example.platform.timeline.semantics.effect.*;
 import com.example.platform.timeline.semantics.temporal.*;
@@ -51,10 +53,10 @@ class FirstRenderPreparationPostgresTest {
         final RevisionRenderPlanningAndBindingService planning;
         final RenderBoundGraphService save;
         final RenderJobWorkflowStarter starter = mock(RenderJobWorkflowStarter.class);
-        final RenderLifecyclePublisher events;
+        final RenderLifecycleEvents events;
         Scenario(String fault) throws Exception {
             var db=world.db;
-            events=new RenderLifecyclePublisher(new OutboxEventService(db,3,mock(PostgresNotificationService.class),
+            events=RenderTransactions.events(new OutboxEventService(db,3,mock(PostgresNotificationService.class),
                     new OutboxEventRouter(List.of(new RenderOutboxEvents()))));
             // Tests emulate Spring's transaction interception on this one schema connection.
             // Every intercepted operation executes the production owner, with commit/rollback.
@@ -81,7 +83,7 @@ class FirstRenderPreparationPostgresTest {
             var queries=mock(TimelineRevisionQueries.class);
             var artifacts=mock(ArtifactQueryService.class);
             var interoperability=mock(ProviderInteroperabilityAuthority.class);
-            var effects=new JdbcEffectSemanticSnapshotStore(db);
+            var effects=BatchRevisionFixture.snapshots(db);
             if(!"SNAPSHOT".equals(fault)) world.tx(()->{effects.storeTx(db,PROJECT,TENANT,EFFECT);return null;});
             var document=document();String json=TimelineDocumentJsonSerializer.serialize(document);
             String timelineDigest=new TimelineContentDigester().digest(document);

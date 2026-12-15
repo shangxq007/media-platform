@@ -1,6 +1,7 @@
 @org.springframework.modulith.ApplicationModule(
         displayName = "Platform",
         allowedDependencies = {
+            "migration", "shared :: postgres", "timeline :: app",
             "analytics",
             "cloudresource",
             "datasource",

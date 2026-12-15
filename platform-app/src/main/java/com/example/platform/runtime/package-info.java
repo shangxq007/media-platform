@@ -1,6 +1,8 @@
 @org.springframework.modulith.ApplicationModule(
         displayName = "Runtime",
         allowedDependencies = {
+            "shared :: postgres",
+            "execution :: declaration",
             // Native inventory and bound task demand use versioned contracts.
             "shared :: capability", "execution :: composition", "extension :: domain",
             // Workflow worker installation and verification of admitted media.

@@ -2,7 +2,7 @@ package com.example.platform.render.app;
 
 import com.example.platform.render.api.GraphRenderLifecycle;
 import com.example.platform.render.api.event.*;
-import com.example.platform.render.app.event.RenderLifecyclePublisher;
+import com.example.platform.render.api.event.RenderLifecycleEvents;
 import com.example.platform.render.domain.RenderJobStatus;
 import com.example.platform.render.infrastructure.*;
 import com.example.platform.artifact.app.*;
@@ -23,11 +23,11 @@ public class GraphRenderLifecycleService implements GraphRenderLifecycle {
     private final RenderJobRepository jobs;
     private final GraphRenderExecutionRepository executions;
     private final RenderStateTransitions lifecycle;
-    private final RenderLifecyclePublisher events;
+    private final RenderLifecycleEvents events;
     private final ArtifactApplicationQuery artifacts;
     private final QuotaConsumptionPort quota;
     public GraphRenderLifecycleService(RenderJobRepository jobs, GraphRenderExecutionRepository executions,
-            RenderStateTransitions lifecycle, RenderLifecyclePublisher events,
+            RenderStateTransitions lifecycle, RenderLifecycleEvents events,
             ArtifactApplicationQuery artifacts, QuotaConsumptionPort quota) {
         this.jobs=jobs;this.executions=executions;this.lifecycle=lifecycle;this.events=events;this.artifacts=artifacts;this.quota=quota;
     }

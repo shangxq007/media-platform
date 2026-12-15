@@ -1,6 +1,7 @@
 @ApplicationModule(
         displayName = "User Analytics",
         allowedDependencies = {
+            "shared :: postgres",
                 "shared",
                 "identity",
                 "observability",

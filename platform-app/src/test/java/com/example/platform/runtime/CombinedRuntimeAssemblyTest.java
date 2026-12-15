@@ -2,8 +2,6 @@ package com.example.platform.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.example.platform.config.providerinteroperability.ProviderInteroperabilityAuthority;
-import com.example.platform.config.providerinteroperability.ProviderInteroperabilityConfiguration;
 import com.example.platform.providerplugin.ProviderPluginCatalog;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -72,17 +70,6 @@ class CombinedRuntimeAssemblyTest {
 
     @Test
     void combinedRoleCanInjectTheInteroperabilityAuthority() {
-        // P2-F: the Phase 1 authority carries no role condition, so it is injectable under COMBINED.
-        new ApplicationContextRunner()
-                .withUserConfiguration(ProviderInteroperabilityConfiguration.class)
-                .withPropertyValues(
-                        "platform.runtime.role=COMBINED",
-                        "platform.provider-interoperability.format=p25a.provider-interoperability.v1")
-                .run(context -> {
-                    assertThat(context).hasNotFailed();
-                    assertThat(context).hasSingleBean(ProviderInteroperabilityAuthority.class);
-                    assertThat(context.getBean(ProviderInteroperabilityAuthority.class).declarations())
-                            .isEmpty();
-                });
+        com.example.platform.config.InteroperabilityBootstrap.verifyCombined();
     }
 }

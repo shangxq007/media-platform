@@ -4,7 +4,7 @@ import com.example.platform.outbox.app.OutboxEventService;
 import org.springframework.stereotype.Service;
 /** Typed Render append boundary. Only the Outbox dispatcher delivers these facts to listeners. */
 @Service
-public class RenderLifecyclePublisher {
+public class RenderLifecyclePublisher implements RenderLifecycleEvents {
  private final OutboxEventService outbox;
  public RenderLifecyclePublisher(OutboxEventService outbox){this.outbox=java.util.Objects.requireNonNull(outbox);}
  public void publishEvent(RenderJobCreatedEvent e){outbox.append(RenderOutboxEvents.RENDERJOBCREATEDEVENT.append(e.tenantId(),e,e.factKey()));}

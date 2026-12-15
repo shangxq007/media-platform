@@ -7,6 +7,10 @@ import org.jooq.DSLContext;
 public final class RegistrationFixture {
     private RegistrationFixture() {}
 
+    public static CompletedTaskOutputQuery completed(DSLContext db) {
+        return new com.example.platform.workerfabric.infrastructure.JooqCompletedTaskOutputQuery(db);
+    }
+
     public static WorkerFabricRegistrationBoundary durable(DSLContext dsl) {
         return new JooqWorkerFabricRegistrationBoundary(dsl);
     }

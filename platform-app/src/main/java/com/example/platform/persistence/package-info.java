@@ -1,6 +1,7 @@
 @org.springframework.modulith.ApplicationModule(
         displayName = "Persistence",
         allowedDependencies = {
+            "shared :: postgres", "execution :: planning",
             "typedschema :: records"
         ,
             "execution :: binding",

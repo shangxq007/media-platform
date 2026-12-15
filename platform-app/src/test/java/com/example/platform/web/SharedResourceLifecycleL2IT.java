@@ -3,17 +3,12 @@ package com.example.platform.web;
 import com.example.platform.identity.app.SharedResourceService;
 import com.example.platform.identity.app.SharedResourceCollaborationAccessAdapter;
 import com.example.platform.identity.app.GrantSharedResourceRequest;
-import com.example.platform.entitlement.api.sharing.GrantDatabase;
 
 import com.example.platform.audit.app.AdminAuditPublisherImpl;
 import com.example.platform.audit.app.AuditPortAdapter;
 import com.example.platform.audit.app.AuditService;
 import com.example.platform.identity.api.authorization.AuthorizationDeniedException;
 import com.example.platform.identity.app.*;
-import com.example.platform.identity.infrastructure.RoleRepository;
-import com.example.platform.identity.infrastructure.WorkspaceGroupRepository;
-import com.example.platform.identity.infrastructure.WorkspaceMemberRepository;
-import com.example.platform.identity.infrastructure.WorkspaceRepository;
 import com.example.platform.observability.context.ObservationContext;
 import com.example.platform.render.api.ClientExportController;
 import com.example.platform.render.app.RenderSurfaceAuthorization;
@@ -51,7 +46,6 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.*;
 import java.util.stream.Stream;
 
@@ -90,17 +84,13 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         var users = new UserRepository(dsl);
         var members = new AccountMembershipService(db, users, spring.getDefaultListableBeanFactory().getBeanProvider(WorkspaceService.class));
         var actors = new RequestAttributesCanonicalActorResolver(members);
-        var permissions = new PermissionService(new RoleRepository(dsl));
-        var projectStore = new ProjectRepository(dsl);
-        var store = GrantDatabase.open(db, java.time.Clock.systemUTC());
-        var auth = new RbacAuthorizationDecisionPort(permissions, projectStore, new WorkspaceRepository(dsl),
-                new WorkspaceMemberRepository(dsl), users, store);
-        var query = new TenantProjectService(new TenantRepository(dsl), projectStore, users, null, actors, auth, null);
         ObservationContext context = () -> new ObservationContext.Snapshot("trace", "request",
                 SecurityContextHolder.getContext().getAuthentication().getName());
         var audit = new AuditPortAdapter(new AuditService(dsl, null), context);
-        spring.registerBean(SharedResourceService.class,
-                () -> new SharedResourceService(Optional.of(store), actors, users, query, auth, audit));
+        var identity = SharingAssembly.install(spring, dsl, db, users, actors, audit);
+        var permissions = identity.permissions();
+        var auth = identity.auth();
+        var query = identity.query();
         var publisher = new AdminAuditPublisherImpl(audit, context);
         ProjectReadMvcFixture.register(spring, query, publisher);
         spring.refresh();
@@ -113,8 +103,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         sessions = ClientExportReadFixture.create(db, new RenderSurfaceAuthorization(auth, actors));
         // Only project and recipient projections are asserted. Commercial data and
         // feature flags remain unavailable in this isolated MVC slice.
-        var spaces = new WorkspaceService(new WorkspaceRepository(dsl), new WorkspaceMemberRepository(dsl),
-                new WorkspaceGroupRepository(dsl), new RoleRepository(dsl), audit, actors, users);
+        var spaces = identity.spaces();
         var me = new MeController(spaces, query, permissions, null, null, null, audit, service);
         ordinary = new CollaborationController(service);
         var controllers = new java.util.ArrayList<>(spring.getBeansWithAnnotation(

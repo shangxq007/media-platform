@@ -13,6 +13,7 @@ import java.nio.file.Path;
  * for local file storage used by the render pipeline.</p>
  */
 @Configuration
+@org.springframework.modulith.NamedInterface("infrastructure")
 public class StorageRootConfiguration {
 
     @Value("${app.storage.local-root:./.data/storage}")

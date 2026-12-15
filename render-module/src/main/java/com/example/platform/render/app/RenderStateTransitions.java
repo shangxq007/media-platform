@@ -2,7 +2,7 @@ package com.example.platform.render.app;
 
 import com.example.platform.render.domain.*;
 import com.example.platform.render.infrastructure.RenderJobRepository;
-import com.example.platform.render.app.event.RenderLifecyclePublisher;
+import com.example.platform.render.api.event.RenderLifecycleEvents;
 import com.example.platform.render.api.event.RenderJobStatusChangedEvent;
 import java.time.Instant;
 import org.springframework.stereotype.Service;
@@ -13,8 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class RenderStateTransitions {
     private final RenderJobRepository jobs;
     private final RenderJobStatusHistoryRepository history;
-    private final RenderLifecyclePublisher events;
-    public RenderStateTransitions(RenderJobRepository jobs,RenderJobStatusHistoryRepository history,RenderLifecyclePublisher events){this.jobs=jobs;this.history=history;this.events=events;}
+    private final RenderLifecycleEvents events;
+    public RenderStateTransitions(RenderJobRepository jobs,RenderJobStatusHistoryRepository history,RenderLifecycleEvents events){this.jobs=jobs;this.history=history;this.events=events;}
     @Transactional
     public void transition(String jobId,String projectId,RenderJobStatus from,RenderJobStatus to,String code) {
         new RenderJobStateMachine().validateTransition(from,to);

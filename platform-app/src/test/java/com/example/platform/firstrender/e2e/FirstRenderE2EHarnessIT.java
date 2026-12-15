@@ -16,7 +16,6 @@ import com.example.platform.artifact.domain.ArtifactState;
 import com.example.platform.artifact.domain.ReplicaRole;
 import com.example.platform.audio.domain.mix.AudioMix;
 import com.example.platform.config.providerinteroperability.ProviderInteroperabilityAuthority;
-import com.example.platform.config.providerinteroperability.ProviderInteroperabilityConfiguration;
 import com.example.platform.execution.binding.BoundGraphInputStore;
 import com.example.platform.execution.binding.BoundGraphInputs;
 import com.example.platform.execution.binding.BoundGraphReference;
@@ -132,7 +131,6 @@ import com.example.platform.workerfabric.domain.PhysicalHostIncarnationId;
 import com.example.platform.workerfabric.domain.ReservationFeasibility;
 import com.example.platform.workerfabric.domain.ReservationFeasibilityQuery;
 import com.example.platform.workerfabric.domain.TaskResourceDemandDeriver;
-import com.example.platform.workerfabric.infrastructure.JooqReservationFeasibilityQuery;
 import com.example.platform.workflow.temporal.mediatask.MediaTaskWorkflow;
 import com.example.platform.workflow.temporal.mediatask.MediaTaskWorkflowResult;
 import io.temporal.client.WorkflowClient;
@@ -283,7 +281,7 @@ class FirstRenderE2EHarnessIT extends PostgresTestContainerSupport {
                 @ComponentScan.Filter(type = FilterType.REGEX, pattern = ".*Controller"),
                 @ComponentScan.Filter(type = FilterType.REGEX, pattern = ".*Resource")
             })
-    @Import(ProviderInteroperabilityConfiguration.class)
+    @Import(com.example.platform.config.InteroperabilityBootstrap.class)
     static class HarnessConfig {
 
         @Bean
@@ -317,7 +315,7 @@ class FirstRenderE2EHarnessIT extends PostgresTestContainerSupport {
         @Bean
         @Primary
         ReservationFeasibilityQuery loggingReservationFeasibilityQuery(
-                JooqReservationFeasibilityQuery delegate) {
+                @org.springframework.beans.factory.annotation.Qualifier("jooqReservationFeasibilityQuery") ReservationFeasibilityQuery delegate) {
             return (host, incarnation, generation, demand) -> {
                 ReservationFeasibility result = delegate.assess(host, incarnation, generation, demand);
                 System.out.println("[FR-E2E-DIAG] assess host=" + host.value()

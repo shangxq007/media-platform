@@ -1,4 +1,5 @@
 package com.example.platform.component.output;
+import com.example.platform.render.api.ProductEvidence;
 
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.TenantContext;
@@ -6,8 +7,6 @@ import com.example.platform.storage.api.*;
 import com.example.platform.storage.api.StorageObjectIssuance.*;
 import com.example.platform.storage.app.*;
 import com.example.platform.storage.app.identity.*;
-import com.example.platform.storage.infrastructure.*;
-import com.example.platform.storage.infrastructure.identity.*;
 import com.example.platform.storage.domain.*;
 import com.example.platform.storage.domain.identity.*;
 import com.example.platform.artifact.app.*;
@@ -47,7 +46,7 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
     static AnnotationConfigApplicationContext context;
     static Path root;
     static JdbcTemplate jdbc;
-    static LocalFsStorageProvider backend;
+    static BlobStorage backend;
     static StorageOutputPort output;
     static StoragePlacementQuery placements;
     static TransactionTemplate tx;
@@ -55,7 +54,7 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
     static OutboxEventService rawOutbox;
     static OutboxEventDispatcher dispatcher;
     static com.example.platform.notification.OutputNotifications notification;
-    static com.example.platform.render.infrastructure.product.ProductRepository previewProducts;
+    static ProductEvidence previewProducts;
     static boolean previewDenied;
     static String previewActorTenant;
     @EnableTransactionManagement(proxyTargetClass=true) static class Transactions {}
@@ -83,7 +82,6 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
         notification = new com.example.platform.notification.OutputNotifications(context);
         context.registerBean(OutboxEventDispatcher.class,()->new OutboxEventDispatcher(context.getBean(OutboxEventService.class),context,context.getBean(OutboxEventRouter.class),3,new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
         context.registerBean(com.example.platform.artifact.api.event.ArtifactMetadataEventPublisher.class);
-        context.registerBean(com.example.platform.render.infrastructure.asset.AssetSemanticMetadataRepository.class);
         var mediaAssets = mock(com.example.platform.media.api.MediaAssets.class);
         org.mockito.Mockito.when(mediaAssets.findById("ep04-tenant", "metadata-fact"))
                 .thenReturn(java.util.Optional.of(new com.example.platform.media.api.Asset(
@@ -97,12 +95,7 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
                 com.example.platform.render.app.asset.AssetRegistryService.class,
                 () -> new com.example.platform.render.app.asset.AssetRegistryService(
                         context.getBean(com.example.platform.media.api.MediaAssets.class)));
-        registerProfileFenced("assetSemanticMetadataService",
-                com.example.platform.render.app.asset.AssetSemanticMetadataService.class,
-                () -> new com.example.platform.render.app.asset.AssetSemanticMetadataService(
-                        context.getBean(com.example.platform.render.infrastructure.asset.AssetSemanticMetadataRepository.class),
-                        context.getBean(com.example.platform.artifact.api.event.ArtifactMetadataEventPublisher.class),
-                        context.getBean(com.example.platform.render.app.asset.AssetRegistryService.class)));
+        com.example.platform.render.api.RenderTransactions.installMetadata(context);
         context.registerBean(com.example.platform.outbox.coordination.PlatformJobRepository.class);
         context.registerBean(com.example.platform.outbox.coordination.PlatformTaskRepository.class);
         context.registerBean(com.example.platform.outbox.coordination.PlatformCoordinationService.class);
@@ -110,9 +103,7 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
                 com.example.platform.render.app.asset.AssetSearchConsumer.class,
                 () -> new com.example.platform.render.app.asset.AssetSearchConsumer(
                         context.getBean(com.example.platform.outbox.coordination.PlatformCoordinationService.class)));
-        context.registerBean(com.example.platform.render.infrastructure.product.ProductRepository.class,()->{
-            previewProducts=spy(new com.example.platform.render.infrastructure.product.ProductRepository(context.getBean(DSLContext.class)));return previewProducts;});
-        context.registerBean(com.example.platform.render.infrastructure.product.ProductDependencyRepository.class);
+        previewProducts = ProductEvidence.install(context);
         context.registerBean(com.example.platform.render.app.product.ProductRuntimeService.class);
         context.registerBean(com.example.platform.identity.api.authorization.CanonicalActorResolver.class,()->()->Optional.of(
                 com.example.platform.shared.authorization.CanonicalActor.user("preview-actor",previewActorTenant,Set.of("EDITOR"),"fixture")));
@@ -127,7 +118,7 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
         dispatcher=context.getBean(OutboxEventDispatcher.class);
         output=context.getBean(StorageOutputPort.class); placements=context.getBean(StoragePlacementQuery.class);
     }
-    @BeforeEach void tenant(){TenantContext.set("ep04-tenant");reset(backend);reset(rawOutbox);notification.resetDelivery();reset(previewProducts);previewDenied=false;previewActorTenant="ep04-tenant";
+    @BeforeEach void tenant(){TenantContext.set("ep04-tenant");reset(backend);reset(rawOutbox);notification.resetDelivery();previewProducts.reset();previewDenied=false;previewActorTenant="ep04-tenant";
     }
     @AfterAll static void close() throws Exception {
         if(context!=null)context.close();
@@ -292,13 +283,10 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
 
     @Test void previewProductRollbackRetainsPhysicalEvidenceAndRetryUsesSamePlacement() throws Exception {
         long products=count("render.product"),intents=count("storage.storage_write_intent"),refs=count("storage.storage_reference");
-        doAnswer(call->{var accepted=call.callRealMethod();
-            if(((com.example.platform.render.domain.product.Product)call.getArgument(0)).status()==com.example.platform.render.domain.product.ProductStatus.READY)
-                throw new IllegalStateException("after real READY insert");return accepted;
-        }).when(previewProducts).save(any());
+        previewProducts.failAfterReady();
         assertThrows(IllegalStateException.class,()->preview("preview-product-failure"));
         assertEquals(products,count("render.product"));assertEquals(intents+1,count("storage.storage_write_intent"));assertEquals(refs+1,count("storage.storage_reference"));
-        reset(previewProducts);var retry=preview("preview-product-failure");
+        previewProducts.reset();var retry=preview("preview-product-failure");
         assertEquals(products+1,count("render.product"));assertEquals(intents+1,count("storage.storage_write_intent"));assertEquals(refs+1,count("storage.storage_reference"));
         assertEquals(retry,preview("preview-product-failure"));
     }
@@ -306,7 +294,7 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
     @Test void previewIncompletePhysicalWriteRejectsAndResumesOnlyItsOwnIntent() throws Exception {
         long products=count("render.product");
         doAnswer(call->{var command=(PutObjectCommand)call.getArgument(0);
-            new LocalFsStorageProvider(root.toString()).put(new PutObjectCommand(command.bucket(),command.objectKey(),new byte[]{1},command.contentType()));
+            com.example.platform.storage.OutputRecoveryFixture.local(root).put(new PutObjectCommand(command.bucket(),command.objectKey(),new byte[]{1},command.contentType()));
             throw new IllegalStateException("partial write fixture");}).when(backend).put(any());
         assertThrows(IllegalStateException.class,()->preview("preview-partial"));assertEquals(products,count("render.product"));
         reset(backend);var retry=preview("preview-partial");var product=previewProducts.findByAsset(retry.mediaId()).getFirst();
@@ -320,7 +308,7 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
         doAnswer(call->{call.callRealMethod();return new StorageObjectRef(backend.code(),"preview-media","unrelated");}).when(backend).put(any());
         assertThrows(IllegalStateException.class,()->preview("preview-bad-placement"));assertEquals(products,count("render.product"));
         reset(backend);doAnswer(call->{var command=(PutObjectCommand)call.getArgument(0);
-            return new LocalFsStorageProvider(root.toString()).put(new PutObjectCommand(command.bucket(),command.objectKey(),new byte[]{7,8},command.contentType()));
+            return com.example.platform.storage.OutputRecoveryFixture.local(root).put(new PutObjectCommand(command.bucket(),command.objectKey(),new byte[]{7,8},command.contentType()));
         }).when(backend).put(any());
         assertThrows(IllegalStateException.class,()->preview("preview-bad-digest"));assertEquals(products,count("render.product"));
         reset(backend);preview("preview-bad-placement");preview("preview-bad-digest");assertEquals(products+2,count("render.product"));
@@ -329,7 +317,7 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
     @Test void previewSameRequestDifferentBytesRejectsAndQuarantinedPlacementCannotReplay() throws Exception {
         var accepted=preview("preview-integrity");long products=count("render.product");
         var service=context.getBean(com.example.platform.render.app.preview.PreviewMediaUploadService.class);
-        assertThrows(StorageIssuanceConflictException.class,()->service.upload(new com.example.platform.render.api.request.PreviewUploadKey("preview-integrity"),new byte[]{2,3},"video/mp4"));
+        assertThrows(com.example.platform.storage.OutputRecoveryFixture.issuanceConflict(),()->service.upload(new com.example.platform.render.api.request.PreviewUploadKey("preview-integrity"),new byte[]{2,3},"video/mp4"));
         var product=previewProducts.findByAsset(accepted.mediaId()).getFirst();
         var ref=context.getBean(StorageReferenceStore.class).findById(product.storageReferenceId()).orElseThrow();
         jdbc.update("update storage.storage_object_placement set placement_state='QUARANTINED' where object_id=?",ref.relativePath().split("/")[1]);

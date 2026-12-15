@@ -6,8 +6,7 @@ import com.example.platform.identity.app.SharedResourceCollaborationAccessAdapte
 import com.example.platform.identity.app.GrantSharedResourceRequest;
 import com.example.platform.entitlement.api.collaboration.ShareTarget;
 import com.example.platform.entitlement.api.collaboration.ShareOperation;
-import com.example.platform.entitlement.api.collaboration.SharedResourceGrant;
-import com.example.platform.entitlement.api.sharing.GrantLedger;
+import com.example.platform.identity.app.SharingScenario;
 
 import com.example.platform.identity.api.authorization.*;
 import com.example.platform.identity.api.dto.ProjectResponse;
@@ -40,10 +39,9 @@ class CanonicalSharingDecisionTest {
     private final CanonicalActorResolver actors = () ->
             Optional.of(CanonicalActor.user("a", "t", Set.of("ADMIN"), "test"));
     private final UserRepository users = mock(UserRepository.class);
-    private final GrantLedger db = mock(GrantLedger.class);
+    private final SharingScenario sharing = new SharingScenario();
     private final ProjectReadQuery query = mock(ProjectReadQuery.class);
-    private final SharedResourceService service = new SharedResourceService(Optional.of(db), actors, users, query, deny,
-                mock(com.example.platform.auditcontract.api.AuditPort.class));
+    private final SharedResourceService service = sharing.service(actors, users, query, deny);
     private final ShareTarget target = new ShareTarget(ShareTarget.Kind.PROJECT, "p", "p", "w",
             UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
 
@@ -62,13 +60,7 @@ class CanonicalSharingDecisionTest {
         when(users.isUsableMembership("b", "t")).thenReturn(true);
         when(query.getProject("t", "p")).thenReturn(new ProjectResponse(
                 "p", "t", "project", "", "ACTIVE", Instant.EPOCH, "w"));
-        when(db.resolve("t", target.kind(), "p")).thenReturn(target);
-        var row = mock(SharedResourceGrant.class);
-        when(row.resourceType()).thenReturn("project");
-        when(row.resourceId()).thenReturn("p");
-        when(row.sharedWithUserId()).thenReturn("b");
-        when(row.permission()).thenReturn("READ");
-        when(db.lockOwn("t", "a", "g")).thenReturn(List.of(row));
+        sharing.existingGrant(target);
         var grant = new GrantSharedResourceRequest(null, "project", "p", null, null, "b", "READ");
         assertThrows(PlatformException.class, () -> service.grantAccess(grant, null));
         assertThrows(PlatformException.class, () -> service.reviewOwnGrant("g"));
@@ -76,9 +68,7 @@ class CanonicalSharingDecisionTest {
         assertThrows(PlatformException.class, () -> service.listSharedResources("t", "a"));
         assertEquals(List.of(ShareOperation.CREATE, ShareOperation.REVIEW, ShareOperation.WITHDRAW,
                 ShareOperation.DISCOVER), requests);
-        verify(db, times(3)).resolve("t", target.kind(), "p");
-        verify(db, times(2)).lockOwn("t", "a", "g");
-        verifyNoMoreInteractions(db);
+        sharing.assertOnlyResolved(target);
     }
 
     @Test
@@ -88,7 +78,7 @@ class CanonicalSharingDecisionTest {
         assertThrows(PlatformException.class, () -> service.createOnce("key", grant, null));
         assertThrows(PlatformException.class, () -> service.withdrawOnce("key", "g"));
         assertEquals(List.of(ShareOperation.OUTCOME, ShareOperation.OUTCOME, ShareOperation.OUTCOME), requests);
-        verifyNoInteractions(db);
+        sharing.assertUnused();
     }
 
     @Test
@@ -97,7 +87,7 @@ class CanonicalSharingDecisionTest {
         assertThrows(PlatformException.class, () -> service.listGrantsForTenant("t", true));
         assertThrows(PlatformException.class, () -> service.revokeManagedGrant("t", "g"));
         assertEquals(List.of(ShareOperation.CURRENT, ShareOperation.HISTORY, ShareOperation.REVOKE), requests);
-        verifyNoInteractions(db);
+        sharing.assertUnused();
     }
 
     @Test

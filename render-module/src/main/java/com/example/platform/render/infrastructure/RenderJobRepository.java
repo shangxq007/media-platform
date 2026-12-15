@@ -14,6 +14,7 @@ import org.springframework.stereotype.Repository;
 import static com.example.platform.typedschema.jooq.generated.render.tables.RenderJob.RENDER_JOB;
 
 @Repository
+@org.springframework.modulith.NamedInterface("infrastructure")
 public class RenderJobRepository {
 
     private final DSLContext dsl;

@@ -2,9 +2,7 @@ package com.example.platform.web.render;
 
 import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.outbox.app.OutboxEventService;
-import com.example.platform.outbox.coordination.PlatformJobRepository;
 import com.example.platform.marketplace.api.MarketplaceApi;
-import com.example.platform.render.app.timeline.*;
 import com.example.platform.timeline.api.review.*;
 import com.example.platform.shared.web.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;

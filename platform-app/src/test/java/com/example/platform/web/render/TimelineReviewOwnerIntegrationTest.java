@@ -1,7 +1,5 @@
 package com.example.platform.web.render;
-import com.example.platform.timeline.TimelineEventBoundaryTest;
 import com.example.platform.security.TimelineProjectAuthorizationService;
-import com.example.platform.timeline.api.event.TimelineOutboxEvents;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.TenantContext;
 import com.example.platform.shared.authorization.*;
@@ -44,8 +42,7 @@ class TimelineReviewOwnerIntegrationTest extends PostgresTestContainerSupport {
   context.registerBean(AuthorizationDecisionPort.class,()->request->{
    if(denied)throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN,"denied by owner");
    assertEquals("tenant",request.resource().tenantId());return AuthorizationDecision.allow("fixture");});
-  com.example.platform.timeline.ReviewTimelineFixture.install(context);
-  context.registerBean(OutboxEventRouter.class,()->new OutboxEventRouter(List.of(new TimelineOutboxEvents())));
+  ReviewTimelineFixture.install(context);
   context.registerBean(PostgresNotificationService.class);
   context.registerBean(OutboxEventService.class,()->{outbox=spy(new OutboxEventService(context.getBean(DSLContext.class),3,context.getBean(PostgresNotificationService.class),context.getBean(OutboxEventRouter.class)));return outbox;});
   context.registerBean(TimelineProjectAuthorizationService.class);context.registerBean(TimelineReviewController.class);context.registerBean(ReviewWorkspaceController.class);
@@ -88,8 +85,8 @@ class TimelineReviewOwnerIntegrationTest extends PostgresTestContainerSupport {
   TenantContext.set("foreign");assertThrows(RuntimeException.class,this::create);assertEquals(before,count("timeline.timeline_review"));
  }
  @Test void appendFailureRollsBackReviewAndDecision(){
-  long before=count("timeline.timeline_review");doThrow(new IllegalStateException("append failed")).when(outbox).append(any());assertThrows(IllegalStateException.class,this::create);assertEquals(before,count("timeline.timeline_review"));reset(outbox);
-  String id=create();long decisions=count("timeline.review_decision");doThrow(new IllegalStateException("append failed")).when(outbox).append(any());
+  long before=count("timeline.timeline_review");ReviewTimelineFixture.rejectAppend(outbox);assertThrows(IllegalStateException.class,this::create);assertEquals(before,count("timeline.timeline_review"));reset(outbox);
+  String id=create();long decisions=count("timeline.review_decision");ReviewTimelineFixture.rejectAppend(outbox);
   assertThrows(IllegalStateException.class,()->context.getBean(TimelineReviews.class).approve(id,"server-actor"));assertEquals("OPEN",jdbc.queryForObject("select status from timeline.timeline_review where id=?",String.class,id));assertEquals(decisions,count("timeline.review_decision"));
  }
  @Test void scopeThreadsAndClosedTransitionsAreCheckedByOwner(){
@@ -337,7 +334,7 @@ class TimelineReviewOwnerIntegrationTest extends PostgresTestContainerSupport {
   String review=create();context.getBean(TimelineReviews.class).approve(review,"server-actor");
   long audits=count("policy.audit_records"),notifications=count("notification.notification_event");int n=0;
   List<String> old=new ArrayList<>(List.of("review.created","review.approved","review.rejected","review.changes_requested","review.comment.added","review.thread.resolved","timeline.merged","timeline.restored","timeline.revision.created"));
-  for(String name:TimelineEventBoundaryTest.OLD)old.add("com.example.platform.shared.events."+name);
+  for(String name:ReviewTimelineFixture.retiredEvents())old.add("com.example.platform.shared.events."+name);
   for(String type:old){
    String id="retired-timeline-"+n++;
    jdbc.update("insert into infrastructure.outbox_events(id,aggregate_type,aggregate_id,event_type,event_version,payload,status,retry_count,max_retries,created_at) values (?,'old','old',?,1,'{}','PENDING',0,3,now())",id,type);
@@ -358,7 +355,7 @@ class TimelineReviewOwnerIntegrationTest extends PostgresTestContainerSupport {
   String review=create();var comments=context.getBean(TimelineComments.class);
   var anchor=new com.example.platform.timeline.diff.merge.EntityRef(com.example.platform.timeline.diff.merge.EntityKind.CLIP,"review-anchor");
   long beforeComments=count("timeline.timeline_comment"),beforeThreads=count("timeline.review_thread");
-  doThrow(new IllegalStateException("comment append rejected")).when(outbox).append(argThat(a->a.type()==com.example.platform.timeline.api.event.TimelineOutboxEvents.REVIEW_COMMENTADDED));
+  ReviewTimelineFixture.rejectComment(outbox);
   assertThrows(IllegalStateException.class,()->comments.addComment(review,"project-revision",null,anchor,"server-actor","text"));
   assertEquals(beforeComments,count("timeline.timeline_comment"));assertEquals(beforeThreads,count("timeline.review_thread"));reset(outbox);
   var comment=comments.addComment(review,"project-revision",null,anchor,"server-actor","text");
@@ -378,9 +375,7 @@ class TimelineReviewOwnerIntegrationTest extends PostgresTestContainerSupport {
   for(var row:jdbc.queryForList("select * from infrastructure.outbox_events where aggregate_id=? and event_type<>'timeline.review.created'",review)) {
    var event=context.getBean(OutboxEventRouter.class).decode((String)row.get("event_type"),1,"timeline_review",review,(String)row.get("payload"));
    assertEquals("tenant",event.tenantId());
-   String decision=event.payload() instanceof com.example.platform.timeline.api.event.TimelineReviewApprovedEvent x?x.decisionId():
-      event.payload() instanceof com.example.platform.timeline.api.event.TimelineReviewRejectedEvent x?x.decisionId():
-      ((com.example.platform.timeline.api.event.TimelineReviewChangesRequestedEvent)event.payload()).decisionId();
+   String decision=ReviewTimelineFixture.decisionId(event.payload());
    assertEquals(review,jdbc.queryForObject("select review_id from timeline.review_decision where id=?",String.class,decision));
   }
   dispatchSubject(review);
@@ -435,9 +430,7 @@ class TimelineReviewOwnerIntegrationTest extends PostgresTestContainerSupport {
  }
  @Test void decisionRollbackAfterActualOutboxInsertLeavesNoPartialResultAndCanRetry() {
   String id=create();var reviews=context.getBean(TimelineReviews.class);var written=new java.util.concurrent.atomic.AtomicReference<String>();
-  actor.set("A");doAnswer(call->{String event=(String)call.callRealMethod();written.set(event);
-   assertEquals(1,jdbc.queryForObject("select count(*) from infrastructure.outbox_events where id=?",Integer.class,event));
-   throw new IllegalStateException("after real event insert");}).when(outbox).append(any());
+  actor.set("A");ReviewTimelineFixture.interruptAfterInsert(outbox,jdbc,written);
   assertThrows(IllegalStateException.class,()->reviews.approve(id,"A"));assertEquals(0,decisionCount(id));
   assertEquals("OPEN",jdbc.queryForObject("select status from timeline.timeline_review where id=?",String.class,id));
   assertEquals(0,jdbc.queryForObject("select count(*) from infrastructure.outbox_events where id=?",Integer.class,written.get()));

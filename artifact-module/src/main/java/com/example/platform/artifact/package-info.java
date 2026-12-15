@@ -1,6 +1,7 @@
 @org.springframework.modulith.ApplicationModule(
         displayName = "Artifact",
         allowedDependencies = {
+            "shared :: postgres",
             "typedschema :: records"
         ,
             "audit-ports :: api",

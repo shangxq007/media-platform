@@ -1,6 +1,7 @@
 @org.springframework.modulith.ApplicationModule(
         displayName = "Timeline",
         allowedDependencies = {
+            "shared :: postgres",
             "audio :: mix",
             "fonttext :: resolution",
             "fonttext :: text"

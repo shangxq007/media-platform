@@ -15,6 +15,7 @@ import java.util.List;
  * {@link ProviderBoundaryCompatibilityDeclaration} domain type (used purely as an output type).
  * It does not depend on any provider catalog, PF4J type, registry, or provider runtime.
  */
+@org.springframework.modulith.NamedInterface("interoperability")
 public interface ProviderInteroperabilityAuthority {
 
     /**

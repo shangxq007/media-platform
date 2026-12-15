@@ -1,12 +1,12 @@
 @org.springframework.modulith.ApplicationModule(
-        allowedDependencies = {"audit-ports :: api",
+        allowedDependencies = {
+            "shared :: postgres","audit-ports :: api",
             "shared",
             "identity :: authorization",
             "identity :: account",
             "observability :: context",
             "identity :: app",
             "identity :: domain",
-            "identity :: infrastructure",
             "entitlement :: app"
         ,
             "shared :: web"

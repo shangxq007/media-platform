@@ -1,24 +1,16 @@
 package com.example.platform.config.render;
 
-import static com.example.platform.typedschema.jooq.generated.render.tables.RenderJob.RENDER_JOB;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.example.platform.artifact.domain.ArtifactQueryService;
 import com.example.platform.audio.domain.mix.AudioMix;
 import com.example.platform.config.providerinteroperability.ProviderInteroperabilityAuthority;
-import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
-import com.example.platform.identity.api.authorization.CanonicalActorResolver;
-import com.example.platform.identity.api.project.ProjectReadQuery;
 import com.example.platform.render.api.request.RenderInitiator;
-import com.example.platform.render.app.RenderAcceptanceContextService;
 import com.example.platform.render.app.RenderJobService;
-import com.example.platform.render.app.RenderJobStatusHistoryRepository;
-import com.example.platform.render.app.event.RenderLifecyclePublisher;
 import com.example.platform.render.domain.renderplan.RenderExtent;
-import com.example.platform.render.infrastructure.RenderJobRepository;
+import com.example.platform.render.api.RenderTransactions;
 import com.example.platform.shared.authorization.ActorType;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
@@ -102,16 +94,7 @@ class RevisionRenderPlanningApplicationServicePersistenceIT extends PostgresTest
 
     @Test
     void servicePersistsTheRenderJobRowAndKeepsIdsIndependent() {
-        RenderJobService renderJobService = new RenderJobService(
-                new RenderJobRepository(dsl),
-
-                mock(RenderLifecyclePublisher.class),
-                new RenderJobStatusHistoryRepository(dsl),
-                null,
-                mock(ProjectReadQuery.class),
-                mock(CanonicalActorResolver.class),
-                mock(AuthorizationDecisionPort.class),
-                mock(RenderAcceptanceContextService.class));
+        var renderJobService = RenderTransactions.planningJobs(dsl);
 
         TimelineRevisionSaveService revisionSaveService = mock(TimelineRevisionSaveService.class);
         TimelineRevisionQueryService revisionQueryService = mock(TimelineRevisionQueryService.class);
@@ -135,11 +118,7 @@ class RevisionRenderPlanningApplicationServicePersistenceIT extends PostgresTest
                 PROFILE));
 
         // P3-B: the render_job row really exists, scoped to the correct tenant/project, QUEUED.
-        var row = dsl.selectFrom(RENDER_JOB).where(RENDER_JOB.ID.eq(result.renderJobId())).fetchOne();
-        assertThat(row).isNotNull();
-        assertThat(row.get(RENDER_JOB.PROJECT_ID)).isEqualTo(PROJECT);
-        assertThat(row.get(RENDER_JOB.TENANT_ID)).isEqualTo(TENANT);
-        assertThat(row.get(RENDER_JOB.STATUS)).isEqualTo("QUEUED");
+        RenderTransactions.assertQueued(dsl, result.renderJobId(), PROJECT, TENANT);
         assertThat(result.renderJobId()).startsWith("rj_");
 
         // P3-C / P3-D re-asserted on the persisted path.

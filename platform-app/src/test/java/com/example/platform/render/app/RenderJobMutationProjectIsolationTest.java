@@ -12,7 +12,6 @@ import com.example.platform.identity.api.authorization.AuthorizationDeniedExcept
 import com.example.platform.render.api.request.RenderInitiator;
 import com.example.platform.render.app.event.RenderLifecyclePublisher;
 import com.example.platform.render.infrastructure.RenderJobRepository;
-import com.example.platform.render.testsupport.RenderTestSchemaFixture;
 import com.example.platform.shared.authorization.ActorType;
 import com.example.platform.shared.authorization.AuthorizationDecision;
 import com.example.platform.shared.authorization.AuthorizationRequest;
@@ -64,7 +63,6 @@ class RenderJobMutationProjectIsolationTest extends PostgresTestContainerSupport
     static void createSchema() {
         dataSource = createDataSource();
         dsl = DSL.using(dataSource, SQLDialect.POSTGRES);
-        RenderTestSchemaFixture.createSchema(dsl);
     }
 
     @AfterAll
@@ -74,9 +72,12 @@ class RenderJobMutationProjectIsolationTest extends PostgresTestContainerSupport
 
     @BeforeEach
     void setUp() {
-        RenderTestSchemaFixture.truncate(dsl);
-        RenderTestSchemaFixture.insertCanonicalProject(dsl, TENANT, PROJECT_A);
-        RenderTestSchemaFixture.insertCanonicalProject(dsl, TENANT, PROJECT_B);
+        dsl.execute("delete from render.render_job where tenant_id=?", TENANT);
+        dsl.execute("insert into identity.tenant(id,name,created_at) values(?,?,now()) on conflict do nothing", TENANT, TENANT);
+        for (String project : List.of(PROJECT_A, PROJECT_B)) {
+            dsl.execute("insert into identity.project(id,tenant_id,name,created_at) values(?,?,?,now()) on conflict do nothing",
+                    project, TENANT, project);
+        }
         repository = new RenderJobRepository(dsl);
         RenderInitiator initiator = RenderInitiator.restore(ActorType.USER, "user-1", TENANT);
         repository.create(JOB_A, PROJECT_A, TENANT, "snap_a", "default_1080p", "QUEUED", initiator,

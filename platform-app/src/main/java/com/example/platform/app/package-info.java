@@ -1,5 +1,6 @@
 @org.springframework.modulith.ApplicationModule(
         allowedDependencies = {
+            "shared :: postgres",
             "shared",
             "secrets :: API",
             "identity :: app",

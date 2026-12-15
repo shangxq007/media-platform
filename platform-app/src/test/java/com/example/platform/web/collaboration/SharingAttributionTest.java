@@ -2,7 +2,7 @@ package com.example.platform.web.collaboration;
 
 import com.example.platform.identity.app.SharedResourceService;
 import com.example.platform.identity.app.GrantSharedResourceRequest;
-import com.example.platform.entitlement.api.sharing.GrantLedger;
+import com.example.platform.identity.app.SharingScenario;
 
 import com.example.platform.entitlement.api.collaboration.ShareOperation;
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
@@ -29,13 +29,12 @@ import static org.mockito.Mockito.*;
 class SharingAttributionTest {
     private final CanonicalActorResolver actors = mock(CanonicalActorResolver.class);
     private final UserRepository users = mock(UserRepository.class);
-    private final GrantLedger store = mock(GrantLedger.class);
+    private final SharingScenario sharing = new SharingScenario();
     private final ProjectReadQuery projects = mock(ProjectReadQuery.class);
     private final MockHttpServletRequest request = new MockHttpServletRequest();
 
-    private SharedResourceService service(Optional<GrantLedger> storage) {
-        return new SharedResourceService(storage, actors, users, projects, request -> AuthorizationDecision.deny("DENY", "test"),
-                mock(com.example.platform.auditcontract.api.AuditPort.class));
+    private SharedResourceService denied() {
+        return sharing.service(actors, users, projects, request -> AuthorizationDecision.deny("DENY", "test"));
     }
 
     @BeforeEach
@@ -60,7 +59,7 @@ class SharingAttributionTest {
             java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), java.util.UUID.randomUUID());
 
     private void readable() {
-        when(store.resolve("tenant", ShareTarget.Kind.PROJECT, "project-one")).thenReturn(projectTarget);
+        sharing.readable(projectTarget);
         when(projects.getProject("tenant", "project-one")).thenReturn(
                 new com.example.platform.identity.api.dto.ProjectResponse(
                         "project-one", "tenant", "name", "", "ACTIVE", java.time.Instant.EPOCH, "ws"));
@@ -69,7 +68,7 @@ class SharingAttributionTest {
     @Test
     void readAndAdminAloneCannotCreateEvenADefaultGrant() {
         readable();
-        var service = service(Optional.of(store));
+        var service = denied();
         for (String role : Set.of("MEMBER", "ADMIN")) {
             when(actors.resolveCurrentActor()).thenReturn(Optional.of(
                     new CanonicalActor("user", ActorType.USER, "tenant", Set.of(role), "test")));
@@ -79,15 +78,14 @@ class SharingAttributionTest {
                 assertEquals(com.example.platform.shared.web.CommonErrorCode.INSUFFICIENT_PERMISSION, error.getErrorCode());
             }
         }
-        verify(store, never()).save(any(), any());
+        sharing.assertNoWrites();
     }
 
     @Test
     void rechecksEachExactRequestAndDoesNotConvertAuthorityFailuresIntoDenials() {
         readable();
         var authority = mock(AuthorizationDecisionPort.class);
-        var service = new SharedResourceService(Optional.of(store), actors, users, projects, authority,
-                mock(com.example.platform.auditcontract.api.AuditPort.class));
+        var service = sharing.service(actors, users, projects, authority);
         var target = projectTarget;
         var actor = actors.resolveCurrentActor().orElseThrow();
         var deny = AuthorizationDecision.deny("DENY", "test");
@@ -103,7 +101,7 @@ class SharingAttributionTest {
         assertThrows(PlatformException.class, () -> service.grantAccess(other, null));
         assertThrows(PlatformException.class, () -> service.grantAccess(grant, null));
         assertThrows(IllegalStateException.class, () -> service.grantAccess(grant, null));
-        verify(store).save(any(), eq(target));
+        sharing.assertSaved(target);
     }
 
     @Test
@@ -112,30 +110,26 @@ class SharingAttributionTest {
         var approval = mock(AuthorizationDecisionPort.class);
         when(approval.decide(ShareOperation.CREATE.on(actors.resolveCurrentActor().orElseThrow(),
                 projectTarget, "recipient", null, null))).thenReturn(AuthorizationDecision.allow("test"));
-        var controller = new CollaborationController(new SharedResourceService(
-                Optional.of(store), actors, users, projects, approval,
-                mock(com.example.platform.auditcontract.api.AuditPort.class)));
+        var controller = new CollaborationController(sharing.service(actors, users, projects, approval));
         assertEquals(200, controller.grantAccess(read(null, null), request).getStatusCode().value());
         request.addHeader("X-User-ID", "owner");
         assertEquals(200, controller.grantAccess(read("tenant", "owner"), request).getStatusCode().value());
-        verify(store, times(2)).save(argThat(grant -> "owner".equals(grant.sharedByUserId())
-                && "tenant".equals(grant.tenantId()) && "project".equals(grant.resourceType())
-                && "READ".equals(grant.permission()) && grant.expiresAt() == null), any());
+        sharing.assertDefaults();
     }
 
     @Test
     void declaredIdentityIsAnAssertionOnly() {
-        var controller = new CollaborationController(service(Optional.of(store)));
+        var controller = new CollaborationController(denied());
         assertThrows(PlatformException.class, () -> controller.grantAccess(read(null, "different"), request));
         assertThrows(PlatformException.class, () -> controller.grantAccess(read("different", null), request));
         request.addHeader("X-User-ID", "different");
         assertThrows(PlatformException.class, () -> controller.grantAccess(read(null, "owner"), request));
-        verifyNoInteractions(store);
+        sharing.assertUnused();
     }
 
     @Test
     void requiresLiveIdentitiesAndCurrentTenant() {
-        var controller = new CollaborationController(service(Optional.of(store)));
+        var controller = new CollaborationController(denied());
         when(users.isUsableMembership("recipient", "tenant")).thenReturn(false);
         assertThrows(PlatformException.class, () -> controller.grantAccess(read(null, null), request));
         verify(users).isUsableMembership("recipient", "tenant");
@@ -144,30 +138,29 @@ class SharingAttributionTest {
         TenantContext.set("tenant");
         when(actors.resolveCurrentActor()).thenReturn(Optional.empty());
         assertThrows(PlatformException.class, () -> controller.grantAccess(read("tenant", "owner"), request));
-        verifyNoInteractions(store);
+        sharing.assertUnused();
     }
 
     @Test
     void checksExistingObjectAndRecipientWithoutConferringProjectRights() {
-        var controller = new CollaborationController(service(Optional.of(store)));
-        var parent = new GrantLedger.ExportParent("project-one", "ws",
-                ShareTarget.Kind.CLIENT_SESSION, java.util.UUID.randomUUID());
+        var controller = new CollaborationController(denied());
         var export = new GrantSharedResourceRequest(null, "export", "export-one", null, null, "recipient", "READ");
-        when(store.exportParents("tenant", "export-one")).thenReturn(java.util.List.of(parent, parent));
+        sharing.exportParents(true);
         assertThrows(PlatformException.class, () -> controller.grantAccess(export, request));
-        when(store.exportParents("tenant", "export-one")).thenReturn(java.util.List.of(parent));
+        sharing.exportParents(false);
         when(projects.getProject("tenant", "project-one")).thenReturn(
                 new com.example.platform.identity.api.dto.ProjectResponse(
                         "project-one", "tenant", "name", "", "ACTIVE", java.time.Instant.EPOCH, "ws-other"));
         assertThrows(PlatformException.class, () -> controller.grantAccess(export, request));
         var unknown = new GrantSharedResourceRequest(null, "project", "project-one", null, null, "recipient", "unknown");
         assertThrows(PlatformException.class, () -> controller.grantAccess(unknown, request));
-        verify(store, never()).save(any(), any());
+        sharing.assertNoWrites();
     }
 
     @Test
     void aMissingWriterCannotProduceAReceipt() {
-        var controller = new CollaborationController(service(Optional.empty()));
+        var controller = new CollaborationController(new SharedResourceService(Optional.empty(), actors, users, projects,
+                request -> AuthorizationDecision.deny("DENY", "test"), mock(com.example.platform.auditcontract.api.AuditPort.class)));
         assertThrows(PlatformException.class, () -> controller.grantAccess(read(null, null), request));
     }
 }

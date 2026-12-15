@@ -1,7 +1,6 @@
 package com.example.platform.component.billing;
 import com.example.platform.PlatformBeanConfiguration;
 
-import com.example.platform.ai.app.AiGatewayService;
 import com.example.platform.extension.runtime.PluginRuntime;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.usage.api.*;
@@ -71,14 +70,8 @@ class BillingUsageCompositionTest extends PostgresTestContainerSupport {
         assertEquals(1, context.getBeansOfType(ObservedRuntimeUsageJdbcRepository.class).size());
         assertEquals(1, context.getBeansOfType(ObservedRuntimeUsageOutboxPublisher.class).size());
         assertInstanceOf(ObservedRuntimeUsageEmissionService.class, AopTestUtils.getUltimateTargetObject(emission));
-        for (Class<?> consumer : new Class<?>[]{AiGatewayService.class}) {
-            Object target = AopTestUtils.getUltimateTargetObject(context.getBean(consumer));
-            assertSame(emission, ReflectionTestUtils.getField(target, "emissionPort"));
-        }
-        Object runtime = AopTestUtils.getUltimateTargetObject(context.getBean(PluginRuntime.class));
-        Object runtimeEmitter = ReflectionTestUtils.getField(runtime, "usageEmitter");
-        assertNotNull(runtimeEmitter, "Production PluginRuntime must emit through the canonical usage port");
-        assertSame(emission, ReflectionTestUtils.getField(runtimeEmitter, "emissionPort"));
+        com.example.platform.ai.GatewayUsage.verify(context, emission);
+        com.example.platform.extension.runtime.PluginUsage.verify(context, emission);
     }
 
     @Test @Transactional void platformPortPersistsObservationAndOutboxIdempotently() {
@@ -99,13 +92,7 @@ class BillingUsageCompositionTest extends PostgresTestContainerSupport {
     }
 
     @Test @Transactional void composedPluginUsageConsumerPersistsRequestAndDuration() {
-        Object runtime = AopTestUtils.getUltimateTargetObject(context.getBean(PluginRuntime.class));
-        var runtimeEmitter = (com.example.platform.extension.runtime.internal.RuntimeUsageEmitter)
-                ReflectionTestUtils.getField(runtime, "usageEmitter");
-        assertNotNull(runtimeEmitter);
-        runtimeEmitter.emitBaseFacts("ep32-runtime-tenant", new CanonicalActorRef("ep32-user", "USER"),
-                OperationRef.of("ep32-operation", "ep32-attempt"), new ProviderRef("ep32-provider"),
-                "ep32-capability", 12, RuntimeOutcome.SUCCEEDED, Instant.parse("2026-09-12T00:00:00Z"), "ep32-trace");
+        com.example.platform.extension.runtime.PluginUsage.emit(context);
         var observations = repository.findByTenant("ep32-runtime-tenant");
         assertEquals(java.util.Set.of(UsageDimension.REQUEST, UsageDimension.DURATION),
                 observations.stream().map(ObservedRuntimeUsage::dimension).collect(java.util.stream.Collectors.toSet()));

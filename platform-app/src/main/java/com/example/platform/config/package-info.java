@@ -1,6 +1,7 @@
 @org.springframework.modulith.ApplicationModule(
         displayName = "Config",
         allowedDependencies = {
+            "shared :: postgres",
             // Authenticated source operations and exact clip windows for frame/receipt projections.
             "security", "timeline :: clip", "timeline :: temporal", "artifact :: contract",
             "media :: probe",

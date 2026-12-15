@@ -77,16 +77,13 @@ class WorkspaceAuthorityHttpTest extends PostgresTestContainerSupport {
         assertEquals(1,count("select count(*) from policy.audit_records where resource_id=? and action='WORKSPACE_CREATE'",ws));
         assertEquals(200,call("GET","/api/workspaces/"+ws,null,creator).statusCode());
         asActor(creator,()->{
-            var rebuilt=new WorkspaceService(context.getBean(com.example.platform.identity.infrastructure.WorkspaceRepository.class),
-                    context.getBean(com.example.platform.identity.infrastructure.WorkspaceMemberRepository.class),context.getBean(com.example.platform.identity.infrastructure.WorkspaceGroupRepository.class),
-                    context.getBean(com.example.platform.identity.infrastructure.RoleRepository.class),context.getBean(com.example.platform.auditcontract.api.AuditPort.class),
-                    context.getBean(com.example.platform.identity.api.authorization.CanonicalActorResolver.class),context.getBean(com.example.platform.identity.app.UserRepository.class));
+            var rebuilt=com.example.platform.identity.app.SharingAssembly.rebuildWorkspace(context);
             assertEquals(ws,rebuilt.getWorkspace(ws).id());assertEquals(creator,rebuilt.listMembers(ws).getFirst().userId());
         });
     }
     @Test void federationReadUsesActualOwnerContextAndRejectsAfterRemoval() throws Exception {
         String ws=create();assertEquals(200,add(ws,member,"VIEWER",creator).statusCode());
-        var loader=context.getBean(com.example.platform.federation.graphql.dataloader.WorkspaceDataLoader.class);
+        var loader=com.example.platform.federation.WorkspaceBatch.lookup(context);
         asActor(member,()->assertEquals(ws,loader.load(Set.of(ws)).toCompletableFuture().join().get(ws).get("id")));
         assertEquals(204,call("DELETE",path(ws)+"/members/"+member,null,creator).statusCode());
         asActor(member,()->assertThrows(CompletionException.class,()->loader.load(Set.of(ws)).toCompletableFuture().join()));

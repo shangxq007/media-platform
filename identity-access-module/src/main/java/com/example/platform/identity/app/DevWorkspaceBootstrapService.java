@@ -1,4 +1,4 @@
-package com.example.platform.security;
+package com.example.platform.identity.app;
 
 import com.example.platform.entitlement.app.EntitlementPolicyService;
 import com.example.platform.identity.app.BuiltinDataInitializer;

@@ -7,6 +7,7 @@ import java.util.List;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
 /** Installs the real review collaborators without exposing their persistence classes. */
+@org.springframework.modulith.NamedInterface("review-tests")
 public final class ReviewNotificationFixture {
     private ReviewNotificationFixture() {}
 

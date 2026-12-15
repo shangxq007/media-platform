@@ -15,7 +15,15 @@ import static org.mockito.Mockito.spy;
 public final class OutputRecoveryFixture {
     private OutputRecoveryFixture() {}
 
-    public static LocalFsStorageProvider install(AnnotationConfigApplicationContext context, Path root) {
+    public static Class<? extends RuntimeException> issuanceConflict() {
+        return StorageIssuanceConflictException.class;
+    }
+
+    public static BlobStorage local(Path root) {
+        return new LocalFsStorageProvider(root.toString());
+    }
+
+    public static BlobStorage install(AnnotationConfigApplicationContext context, Path root) {
         context.registerBean(CanonicalStorageObjectIdAllocator.class);
         context.registerBean(JdbcStorageWriteIntentRepository.class);
         context.registerBean(JdbcStorageObjectAuthorityRepository.class);
