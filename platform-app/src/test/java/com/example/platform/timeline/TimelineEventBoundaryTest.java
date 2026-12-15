@@ -8,8 +8,8 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
-class TimelineEventBoundaryTest {
- static final List<String> OLD=List.of("ReviewCreatedEvent","ReviewApprovedEvent","ReviewRejectedEvent","ReviewChangesRequestedEvent","ReviewCommentAddedEvent","ReviewThreadResolvedEvent","TimelineMergedEvent","TimelineRestoredEvent","TimelineRevisionCreatedEvent");
+public class TimelineEventBoundaryTest {
+ public static final List<String> OLD=List.of("ReviewCreatedEvent","ReviewApprovedEvent","ReviewRejectedEvent","ReviewChangesRequestedEvent","ReviewCommentAddedEvent","ReviewThreadResolvedEvent","TimelineMergedEvent","TimelineRestoredEvent","TimelineRevisionCreatedEvent");
  static Set<String> violations(Path root)throws Exception{
   Set<String> found=new HashSet<>();try(var files=Files.walk(root)){
    for(Path p:files.filter(f->f.toString().contains("/src/main/")&&f.toString().endsWith(".java")).toList()){

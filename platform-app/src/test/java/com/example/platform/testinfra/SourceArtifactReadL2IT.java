@@ -1,9 +1,6 @@
 package com.example.platform.testinfra;
 
 import static org.junit.jupiter.api.Assertions.*;
-
-import com.example.platform.artifact.app.ArtifactApplicationQuery;
-import com.example.platform.artifact.app.ArtifactRelationRepository;
 import com.example.platform.artifact.app.ArtifactApplicationService;
 import com.example.platform.artifact.app.ArtifactContentRead;
 import com.example.platform.artifact.app.ArtifactProjectScope;
@@ -11,41 +8,21 @@ import com.example.platform.artifact.domain.ArtifactCommitRequest;
 import com.example.platform.artifact.domain.ArtifactCommitService;
 import com.example.platform.artifact.domain.ArtifactKind;
 import com.example.platform.artifact.domain.ArtifactMediaType;
-import com.example.platform.artifact.domain.ArtifactOutputFormat;
 import com.example.platform.artifact.domain.ReplicaRole;
-import com.example.platform.artifact.infrastructure.ArtifactContentReadService;
-import com.example.platform.artifact.infrastructure.ArtifactRepository;
-import com.example.platform.artifact.infrastructure.JooqArtifactApplicationQuery;
-import com.example.platform.artifact.infrastructure.JooqArtifactCommitService;
-import com.example.platform.artifact.infrastructure.JooqArtifactQueryService;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.TenantContext;
 import com.example.platform.storage.api.IssuanceIdempotencyKey;
-import com.example.platform.storage.api.StorageObjectIssuance;
 import com.example.platform.storage.api.StorageOwnershipScope;
-import com.example.platform.storage.api.StoragePlacementQuery;
-import com.example.platform.storage.api.StorageReferenceStore;
 import com.example.platform.storage.api.StorageSourceUploadPort;
-import com.example.platform.storage.api.StorageWriteIntentRecovery;
 import com.example.platform.storage.api.VerifiedStorageRead;
-import com.example.platform.storage.app.OutputStorageProperties;
 import com.example.platform.storage.app.StorageOutputService;
-import com.example.platform.storage.app.VerifiedStorageReadService;
-import com.example.platform.storage.app.identity.CanonicalStorageWriteIntentRecoveryService;
-import com.example.platform.storage.app.identity.StorageObjectAuthorityRepository;
-import com.example.platform.storage.app.identity.StorageWriteIntentRepository;
 import com.example.platform.storage.contract.StorageObjectId;
 import com.example.platform.storage.contract.StorageProviderId;
 import com.example.platform.storage.contract.StorageReplicaId;
 import com.example.platform.storage.domain.BlobStorage;
-import com.example.platform.storage.domain.identity.CanonicalStorageObjectIdAllocator;
 import com.example.platform.storage.infrastructure.LocalFsStorageProvider;
-import com.example.platform.storage.infrastructure.StorageReferenceRepository;
-import com.example.platform.storage.infrastructure.StorageS3Properties;
-import com.example.platform.storage.infrastructure.identity.JdbcStorageObjectAuthorityRepository;
-import com.example.platform.storage.infrastructure.identity.JdbcStorageWriteIntentRepository;
 import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -273,6 +250,8 @@ class SourceArtifactReadL2IT extends PostgresTestContainerSupport {
         }
     }
 
+    @org.springframework.context.annotation.Import({com.example.platform.storage.LocalStorageBeans.class,
+            com.example.platform.artifact.LocalArtifactBeans.class})
     @Configuration
     @EnableTransactionManagement
     static class RealComponents {
@@ -288,56 +267,6 @@ class SourceArtifactReadL2IT extends PostgresTestContainerSupport {
                     .withRenderMapping(new RenderMapping().withSchemata(
                             new MappedSchema().withInput("public").withOutput(SCHEMA))));
         }
-        @Bean CanonicalStorageObjectIdAllocator allocator() {
-            return new CanonicalStorageObjectIdAllocator();
-        }
-        @Bean StorageObjectAuthorityRepository objectRepository(JdbcTemplate template) {
-            return new JdbcStorageObjectAuthorityRepository(template);
-        }
-        @Bean StorageWriteIntentRepository intentRepository(JdbcTemplate template) {
-            return new JdbcStorageWriteIntentRepository(template);
-        }
-        @Bean StorageWriteIntentRecovery recovery(CanonicalStorageObjectIdAllocator allocator,
-                StorageWriteIntentRepository intents, StorageObjectAuthorityRepository objects, Clock clock) {
-            return new CanonicalStorageWriteIntentRecoveryService(allocator, intents, objects, clock);
-        }
-        @Bean StorageReferenceStore references(DSLContext dsl) {
-            return new StorageReferenceRepository(dsl);
-        }
-        @Bean BlobStorage blobStorage() {
-            return new LocalFsStorageProvider(storageRoot.toString());
-        }
-        @Bean OutputStorageProperties outputStorageProperties() { return new OutputStorageProperties(); }
-        @Bean StorageS3Properties storageS3Properties() { return new StorageS3Properties(); }
-        @Bean StorageOutputService storageOutputService(BlobStorage blobs, StorageWriteIntentRecovery recovery,
-                StorageObjectAuthorityRepository objects, StorageReferenceStore references,
-                OutputStorageProperties properties, StorageS3Properties s3) {
-            return new StorageOutputService(blobs, recovery, objects, references,
-                    storageRoot.toString(), properties, s3);
-        }
-        @Bean ArtifactRepository artifactRepository(DSLContext dsl) { return new ArtifactRepository(dsl); }
-        @Bean ArtifactRelationRepository relationRepository(DSLContext dsl) {
-            return new ArtifactRelationRepository(dsl);
-        }
-        @Bean ArtifactCommitService commits(ArtifactRepository artifacts,
-                ArtifactRelationRepository relations, DSLContext dsl) {
-            return new JooqArtifactCommitService(artifacts, relations, dsl);
-        }
-        @Bean ArtifactApplicationQuery scopedArtifacts(DSLContext dsl) {
-            return new JooqArtifactApplicationQuery(dsl);
-        }
-        @Bean com.example.platform.artifact.domain.ArtifactQueryService artifacts(
-                ArtifactRepository repository, ArtifactRelationRepository relations) {
-            return new JooqArtifactQueryService(repository, relations);
-        }
-        @Bean VerifiedStorageRead verifiedStorageRead() {
-            return new VerifiedStorageReadService(List.of());
-        }
-        @Bean ArtifactContentRead artifactContentRead(ArtifactApplicationQuery scopedArtifacts,
-                com.example.platform.artifact.domain.ArtifactQueryService artifacts,
-                VerifiedStorageRead verifiedStorageRead, StoragePlacementQuery placements) {
-            return new ArtifactContentReadService(scopedArtifacts, artifacts, verifiedStorageRead,
-                    placements);
-        }
+        @Bean Path storageRoot() { return storageRoot; }
     }
 }

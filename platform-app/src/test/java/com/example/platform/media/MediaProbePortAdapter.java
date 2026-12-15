@@ -6,4 +6,4 @@ import org.springframework.stereotype.Component;
 /** Real test-classpath component discovered by PlatformApplication scanning. */
 @Component
 @Profile("v26-negative")
-final class MediaProbePortAdapter implements MediaProbePort {}
+public final class MediaProbePortAdapter implements MediaProbePort {}

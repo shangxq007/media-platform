@@ -1,6 +1,5 @@
 package com.example.platform.social;
 
-import com.example.platform.PlatformApplication;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.TenantContext;
 import com.example.platform.social.app.*;
@@ -23,7 +22,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /** Real application, Identity authorization, migrations, PostgreSQL and transaction proxies. Only IO/timing is controlled. */
-@SpringBootTest(classes=PlatformApplication.class, webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties={"app.security.enabled=true", "app.security.jwt.secret-key=ep34-correction-http-test-key-at-least-256-bits", "app.social-publish.enabled=true", "app.social-publish.scheduler.enabled=true", "render.providers.natron.enabled=false"})
 @ActiveProfiles({"dev","test","preview"})
 class SocialPublicationOwnershipPostgresTest extends PostgresTestContainerSupport {
