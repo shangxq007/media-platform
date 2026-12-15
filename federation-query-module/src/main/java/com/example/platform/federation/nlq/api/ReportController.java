@@ -50,6 +50,7 @@ public class ReportController {
         requireWorkspace(tenantId, request.workspaceId());
         log.info("ReportController: create report name='{}' tenant='{}'", request.name(), tenantId);
 
+        validateVisibility(request.visibility());
         ReportDefinition report = reportDefinitionService.create(
             tenantId, request.workspaceId(), request.name(),
             request.description(), request.widgets(), request.queryDefinitions(),
@@ -119,7 +120,9 @@ public class ReportController {
                 if ("PRIVATE".equalsIgnoreCase(row.visibility())) {
                     return actor.equals(row.createdBy()) && row.tenantId().equals(resolveTenantId(null));
                 }
-                if (!"WORKSPACE".equalsIgnoreCase(row.visibility())) return true;
+                if (!"WORKSPACE".equalsIgnoreCase(row.visibility())) {
+                    return "TENANT".equalsIgnoreCase(row.visibility());
+                }
                 String tenant = resolveTenantId(null);
                 if (!tenant.equals(row.tenantId()) || row.workspaceId() == null) return false;
                 if (memberships == null) {
@@ -153,6 +156,18 @@ public class ReportController {
     private void requireEditableReport(String reportId) {
         ReportDefinition current = visibleReport(reportId);
         requireWorkspace(current.tenantId(), current.workspaceId());
+        // No independent report-specific edit or archive grant exists in the current policy.
+        // Visibility, workspace membership and administrative labels are not write authority.
+        if (!reportActor().equals(current.createdBy())) {
+            throw new PlatformException(CommonErrorCode.INSUFFICIENT_PERMISSION, "Report modification denied");
+        }
+    }
+
+    private static void validateVisibility(String visibility) {
+        if (visibility != null && !"PRIVATE".equalsIgnoreCase(visibility)
+                && !"WORKSPACE".equalsIgnoreCase(visibility) && !"TENANT".equalsIgnoreCase(visibility)) {
+            throw new PlatformException(CommonErrorCode.INVALID_REQUEST, "Unsupported report visibility");
+        }
     }
 
     @PutMapping("/{reportId}")
@@ -161,6 +176,7 @@ public class ReportController {
         log.info("ReportController: update reportId={}", reportId);
 
         requireEditableReport(reportId);
+        validateVisibility(request.visibility());
         ReportDefinition updated = reportDefinitionService.update(
             reportId, request.name(), request.description(),
             request.widgets(), request.queryDefinitions(),
