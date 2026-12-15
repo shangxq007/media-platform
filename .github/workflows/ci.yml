@@ -99,7 +99,27 @@ jobs:
         run: ./gradlew --no-daemon :platform-app:bootJar -x test
 
       - name: Build docker image smoke check
-        run: docker build -t media-platform:ci .
+        run: |
+          set -euo pipefail
+          docker build -t media-platform:ci .
+          # Inspect the final image without starting the application.
+          container=$(docker create --network none media-platform:ci)
+          trap 'docker rm "$container" >/dev/null' EXIT
+          docker cp "$container:/app/app.jar" "$RUNNER_TEMP/image.jar"
+          python3 -I - "$RUNNER_TEMP/image.jar" <<'PYTHON'
+          import hashlib, io, sys, zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as app:
+              module, = [n for n in app.namelist() if n.startswith('BOOT-INF/lib/bmf-provider-module-')]
+              with zipfile.ZipFile(io.BytesIO(app.read(module))) as provider:
+                  root = 'bmf/operators-v1/'
+                  sampler = provider.read(root + 'picture-sampling.so')
+                  digest = hashlib.sha256(sampler).hexdigest()
+                  manifest = provider.read(root + 'manifest.sha256').decode().splitlines()
+                  if not sampler.startswith(b'\x7fELF') or digest + '  picture-sampling.so' not in manifest:
+                      raise SystemExit('Missing or corrupt native sampler in image')
+                  print('Image native sampler verified', digest)
+          PYTHON
 
   # ── Frontend tests ─────────────────────────────────────────────────────
   frontend:

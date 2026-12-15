@@ -18,6 +18,9 @@ COPY remote-render-worker/build.gradle* remote-render-worker/
 RUN ./gradlew dependencies --no-daemon 2>/dev/null || true
 
 FROM deps AS build
+# Native C11 sampler packaged by :bmf-provider-module:compileSampler.
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev \
+    && command -v cc && rm -rf /var/lib/apt/lists/*
 COPY . .
 RUN ./gradlew :platform-app:bootJar --no-daemon -x test \
     && JAR=$(ls platform-app/build/libs/*.jar | grep -v plain | head -n1) \
