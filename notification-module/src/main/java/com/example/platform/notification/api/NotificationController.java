@@ -17,6 +17,7 @@ import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -396,19 +397,14 @@ public class NotificationController {
         @ApiResponse(responseCode = "401", description = "Unauthorized"),
         @ApiResponse(responseCode = "404", description = "Inbox item not found")
     })
-    public Map<String, Object> markInboxRead(HttpServletRequest request,
+    public ResponseEntity<Map<String, Object>> markInboxRead(HttpServletRequest request,
             @PathVariable String id) {
         String userId = resolveAuthenticatedUserId(request);
-        var item = inboxService.markAsRead(id, userId);
-        Map<String, Object> notFound = new java.util.HashMap<>();
-        notFound.put("error", "NOT_FOUND");
-        return item.map(i -> {
-            Map<String, Object> map = new java.util.HashMap<>();
-            map.put("id", i.id());
-            map.put("read", i.read());
-            map.put("readAt", i.readAt() != null ? i.readAt().toString() : "");
-            return map;
-        }).orElse(notFound);
+        return inboxService.markAsRead(id, userId)
+                .map(item -> ResponseEntity.ok(Map.<String, Object>of(
+                        "id", item.id(), "read", item.read(),
+                        "readAt", item.readAt() == null ? "" : item.readAt().toString())))
+                .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "NOT_FOUND")));
     }
 
     // -------------------------------------------------------------------------

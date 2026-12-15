@@ -5,6 +5,7 @@ import com.example.platform.shared.web.TenantContext;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import org.jooq.DSLContext;
@@ -29,7 +30,7 @@ public class NotificationInboxService {
             String resourceType, String resourceId) {
         String id = ("ninb_" + java.util.UUID.randomUUID().toString().replace("-", ""));
         String tenantId = TenantContext.get();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = utcNow();
 
         dsl.insertInto(NOTIFICATION_USER_INBOX)
                 .columns(NOTIFICATION_USER_INBOX.ID, NOTIFICATION_USER_INBOX.TENANT_ID, NOTIFICATION_USER_INBOX.USER_ID,
@@ -77,35 +78,31 @@ public class NotificationInboxService {
     }
 
     public Optional<NotificationInboxItem> markAsRead(String id, String userId) {
-        var rec = dsl.select()
-                .from(NOTIFICATION_USER_INBOX)
-                .where(NOTIFICATION_USER_INBOX.ID.eq(id))
-                .and(NOTIFICATION_USER_INBOX.USER_ID.eq(userId))
+        var owned = NOTIFICATION_USER_INBOX.ID.eq(id).and(NOTIFICATION_USER_INBOX.USER_ID.eq(userId));
+        var updated = dsl.update(NOTIFICATION_USER_INBOX)
+                .set(NOTIFICATION_USER_INBOX.READ, true)
+                .set(NOTIFICATION_USER_INBOX.READ_AT, utcNow())
+                .where(owned.and(NOTIFICATION_USER_INBOX.READ.eq(false)))
+                .returning()
                 .fetchOne();
+        if (updated != null) return Optional.of(mapRecord(updated));
 
-        if (rec == null) return Optional.empty();
+        // Includes a concurrent winner. Never invent a second timestamp on readback.
+        return dsl.selectFrom(NOTIFICATION_USER_INBOX)
+                .where(owned.and(NOTIFICATION_USER_INBOX.READ.eq(true)))
+                .fetchOptional()
+                .map(this::mapRecord);
+    }
 
-        boolean alreadyRead = Boolean.TRUE.equals(rec.get(NOTIFICATION_USER_INBOX.READ, Boolean.class));
-        if (!alreadyRead) {
-            dsl.update(NOTIFICATION_USER_INBOX)
-                    .set(NOTIFICATION_USER_INBOX.READ, true)
-                    .set(NOTIFICATION_USER_INBOX.READ_AT, LocalDateTime.now())
-                    .where(NOTIFICATION_USER_INBOX.ID.eq(id))
-                    .execute();
-        }
-
-        NotificationInboxItem item = mapRecord(rec);
-        return Optional.of(new NotificationInboxItem(
-                item.id(), item.tenantId(), item.workspaceId(), item.userId(),
-                item.eventKey(), item.type(), item.title(), item.message(),
-                true, item.link(), item.actorId(), item.resourceType(), item.resourceId(),
-                item.createdAt(), alreadyRead ? item.readAt() : LocalDateTime.now().atOffset(ZoneOffset.UTC)));
+    // Inbox timestamps are UTC wall values in PostgreSQL timestamp(6) without time zone.
+    private static LocalDateTime utcNow() {
+        return LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
     }
 
     public void markAllAsRead(String userId) {
         dsl.update(NOTIFICATION_USER_INBOX)
                 .set(NOTIFICATION_USER_INBOX.READ, true)
-                .set(NOTIFICATION_USER_INBOX.READ_AT, LocalDateTime.now())
+                .set(NOTIFICATION_USER_INBOX.READ_AT, utcNow())
                 .where(NOTIFICATION_USER_INBOX.USER_ID.eq(userId))
                 .and(NOTIFICATION_USER_INBOX.READ.eq(false))
                 .execute();

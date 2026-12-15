@@ -1,0 +1,61 @@
+package com.example.platform.notification.app;
+
+import com.example.platform.notification.api.NotificationController;
+import com.example.platform.notification.testsupport.NotificationTestSchemaFixture;
+import com.example.platform.shared.test.PostgresTestContainerSupport;
+import com.example.platform.shared.web.TenantContext;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import org.jooq.SQLDialect;
+import org.jooq.impl.DSL;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class NotificationInboxReadTest extends PostgresTestContainerSupport {
+    @Test
+    void firstReadReturnsTheStoredUtcInstantAndCannotBeOverwritten() throws Exception {
+        var source = createDataSource();
+        try {
+            TenantContext.set("tenant");
+            var db = DSL.using(source, SQLDialect.POSTGRES);
+            db.execute("create schema if not exists notification");
+            NotificationTestSchemaFixture.createSchema(db);
+            var service = new NotificationInboxService(db);
+            var controller = new NotificationController(null, null, null, null, null, null, null, service, null);
+            var request = new MockHttpServletRequest();
+            request.setAttribute("jwt.subject", "owner");
+            assertEquals(404, controller.markInboxRead(request, "absent").getStatusCode().value());
+            var start = Instant.now();
+            var item = service.createInboxItem("owner", "event", "INFO", "title", "text", null, null, null, null);
+            assertFalse(item.createdAt().toInstant().isBefore(start.truncatedTo(java.time.temporal.ChronoUnit.MICROS)));
+            assertFalse(item.createdAt().toInstant().isAfter(Instant.now()));
+            assertTrue(service.markAsRead(item.id(), "other").isEmpty());
+            assertFalse(service.listUserInbox("owner", 1).getFirst().read());
+            var gate = new CyclicBarrier(2);
+            var lower = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                var left = pool.submit(() -> {
+                    gate.await();
+                    return service.markAsRead(item.id(), "owner").orElseThrow();
+                });
+                gate.await();
+                var first = service.markAsRead(item.id(), "owner").orElseThrow();
+                assertEquals(first, left.get());
+                assertTrue(first.read());
+                assertEquals(ZoneOffset.UTC, first.readAt().getOffset());
+                assertFalse(first.readAt().toInstant().isBefore(lower));
+                assertFalse(first.readAt().toInstant().isAfter(Instant.now()));
+                assertEquals(first, service.listUserInbox("owner", 1).getFirst());
+                assertEquals(first, service.markAsRead(item.id(), "owner").orElseThrow());
+                assertEquals(200, controller.markInboxRead(request, item.id()).getStatusCode().value());
+            }
+        } finally {
+            TenantContext.clear();
+            closeDataSource(source);
+        }
+    }
+}
