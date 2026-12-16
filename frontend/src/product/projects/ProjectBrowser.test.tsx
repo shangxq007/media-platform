@@ -205,6 +205,66 @@ describe('authenticated recent project browsing route', () => {
 })
 
 describe('project article revision recovery', () => {
+  it('keeps a newer label head through video and empty searches without changing the draft or another project', async () => {
+    const client = articles.articleApi('t', 'p')
+    vi.spyOn(articles, 'articleApi').mockReturnValue(client)
+    vi.spyOn(client, 'history').mockResolvedValue([])
+    vi.spyOn(client, 'uses').mockResolvedValue([])
+    const photo = { id: 'a', name: 'photo.jpg', digest: 'a'.repeat(64), type: 'IMAGE' }
+    const v1 = { ...photo, version: 1, labels: ['first'] }
+    const v2 = { ...photo, version: 2, labels: ['second'] }
+    const v3 = { ...photo, version: 3, labels: ['latest'] }
+    const matches = (...items: articles.Source[]): articles.Results =>
+      ({ coverage: 'INDEXED', matches: items.map(source => ({ source, rank: 1 })) })
+    const delayed = deferred<articles.Results>()
+    const search = vi.spyOn(client, 'search').mockResolvedValue(matches(v1))
+      .mockResolvedValueOnce(matches(v1)).mockReturnValueOnce(delayed.promise)
+      .mockResolvedValueOnce(matches(v3)).mockResolvedValueOnce(matches()).mockResolvedValueOnce(matches())
+    const label = vi.spyOn(client, 'label').mockResolvedValue(v2)
+    const save = vi.spyOn(client, 'save')
+    const view = render(<ArticleStudio tenant="t" project="p" />)
+    await screen.findByRole('button', { name: /photo[.]jpg/ })
+    const click = async (name: string | RegExp) => {
+      const button = await screen.findByRole('button', { name })
+      await waitFor(() => expect(button.closest('fieldset:disabled')).toBeNull())
+      await act(async () => { fireEvent.click(button) })
+    }
+    const check = async (draft: string) => {
+      await screen.findByText('Confirmed labels v2 · Current labels v3')
+      expect(screen.getByRole('heading', { name: 'photo.jpg · v2' })).toBeTruthy()
+      expect(screen.getByDisplayValue(draft)).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Load current labels' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: /Use this image/ }).hasAttribute('disabled')).toBe(true)
+    }
+    await click(/photo[.]jpg/)
+    fireEvent.change(screen.getByDisplayValue('first'), { target: { value: 'second' } })
+    await click('Save labels')
+    await screen.findByText('Confirmed labels v2 · Current labels v2')
+    await click('Search sources')
+    await check('second')
+    await act(async () => delayed.resolve(matches(v2)))
+    await check('second')
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'VIDEO' } })
+    await click('Search sources')
+    await screen.findByText('No matching sources')
+    expect(search).toHaveBeenLastCalledWith('', 'VIDEO')
+    await check('second')
+    fireEvent.change(screen.getByDisplayValue('second'), { target: { value: 'draft' } })
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '' } })
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'absent' } })
+    await click('Search sources')
+    await waitFor(() => expect(screen.queryByText('Working…')).toBeNull())
+    expect(search).toHaveBeenLastCalledWith('absent', '')
+    expect(screen.getByText('No matching sources')).toBeTruthy()
+    await check('draft')
+    expect(label).toHaveBeenCalledTimes(1)
+    expect(save).not.toHaveBeenCalled()
+    await act(async () => { view.rerender(<ArticleStudio tenant="t" project="another" />) })
+    await click(/photo[.]jpg/)
+    expect(screen.getByDisplayValue('first')).toBeTruthy()
+    expect(screen.queryByText('Load current labels')).toBeNull()
+  })
+
   it('keeps a retry draft until the head is known and ignores late catalog versions across selections', async () => {
     const client = articles.articleApi('t', 'p')
     vi.spyOn(articles, 'articleApi').mockReturnValue(client)

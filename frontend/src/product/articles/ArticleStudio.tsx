@@ -41,7 +41,7 @@ function useView<T>() {
     }
   }, [])
   useEffect(() => () => { generation.current++ }, [])
-  return { data, failed, read, setData }
+  return { data, failed, read }
 }
 
 type Scope = { tenant: string; project: string }
@@ -74,24 +74,35 @@ function ArticleSession({ tenant, project }: Scope) {
   const copy = articleCopy[useTranslation().locale.startsWith('zh') ? 'zh' : 'en']
   const api = useMemo(() => articleApi(tenant, project), [tenant, project])
   const { data: history = [], failed: historyFailed, read: readHistory } = useView<Entry[]>()
-  const { data: results, failed: searchFailed, read: readSearch, setData: setResults } = useView<Results>()
+  const { data: results, failed: searchFailed, read: readSearch } = useView<Results>()
   const [query, setQuery] = useState('')
   const [type, setType] = useState('')
   const [source, setSource] = useState<Source>()
   const [acknowledged, setAcknowledged] = useState<number>()
   const [unresolved, setUnresolved] = useState(new Set<string>())
-  const known = useRef(new Map<string, Source>())
-  const remember = useCallback((item: Source) => {
-    const key = sourceKey(item)
-    const previous = known.current.get(key)
-    if (previous && previous.version > item.version) return previous
-    known.current.set(key, item)
-    return item
+  // Filters change which sources are visible, never which versions this session has seen.
+  const [known, setKnown] = useState(new Map<string, Source>())
+  const remember = useCallback((items: Source[]) => {
+    setKnown(previous => {
+      let next = previous
+      for (const item of items) {
+        const key = sourceKey(item)
+        if ((next.get(key)?.version ?? -1) >= item.version) continue
+        if (next === previous) next = new Map(previous)
+        next.set(key, item)
+      }
+      return next
+    })
   }, [])
   const loadSources = useCallback(async (text: string, filter: string) => {
     const result = await api.search(text, filter)
-    return { ...result, matches: result.matches.map(m => ({ ...m, source: remember(m.source) })) }
+    remember(result.matches.map(match => match.source))
+    return result
   }, [api, remember])
+  function latest(item: Source) {
+    const head = known.get(sourceKey(item))
+    return head && head.version > item.version ? head : item
+  }
   const [labels, setLabels] = useState<string[]>([])
   const { data: uses = [], failed: usesFailed, read: readUses } = useView<Use[]>()
   const [id, setId] = useState<string>(() => crypto.randomUUID())
@@ -108,8 +119,8 @@ function ArticleSession({ tenant, project }: Scope) {
   const pending = useRef<{ key: string; prior: number; draft: { title: string; paragraphs: string[]; image: ImagePin } } | undefined>(undefined)
   const exports = useRef(new Map<string, string>())
   const labelsChanged = source && JSON.stringify(labels) !== JSON.stringify(source.labels)
-  const listed = source && results?.matches.find(m => sourceKey(m.source) === sourceKey(source))?.source
-  const newer = source && listed && listed.version > source.version
+  const current = source && latest(source)
+  const newer = source && current && current.version > source.version
   const needsRefresh = source && (newer || unresolved.has(sourceKey(source)))
   const upload = useRef({ file: null as File | null, key: '' })
   const [file, setFile] = useState<File>()
@@ -139,9 +150,8 @@ function ArticleSession({ tenant, project }: Scope) {
     return readSearch(() => loadSources(text, filter))
   }
 
-  function select(candidate: Source, confirmed = false) {
+  function select(item: Source, confirmed = false) {
     if (!confirmed && labelsChanged && !window.confirm(copy.discard)) return
-    const item = remember(candidate)
     setAcknowledged(undefined)
     setSource(item); setLabels(item.labels)
     void readUses(() => api.uses(item), item.id !== source?.id || item.digest !== source?.digest)
@@ -153,12 +163,7 @@ function ArticleSession({ tenant, project }: Scope) {
       next.delete(sourceKey(item))
       return next
     })
-    const current = remember(item)
-    setResults(previous => previous && ({
-      ...previous, matches: previous.matches.map(match =>
-        sourceKey(match.source) === sourceKey(current) ? { ...match, source: current } : match),
-    }))
-    select(current, true)
+    select(latest(item), true)
     void search()
   }
 
@@ -169,6 +174,7 @@ function ArticleSession({ tenant, project }: Scope) {
       const current = await api.label(source, labels)
       if (sourceKey(current) !== sourceKey(source) || !Number.isInteger(current.version) || current.version < expected ||
         (current.version === expected && JSON.stringify(current.labels) !== JSON.stringify(labels))) throw Error()
+      remember([current])
       resolve(current)
       setAcknowledged(expected)
     } catch (err) {
@@ -180,7 +186,7 @@ function ArticleSession({ tenant, project }: Scope) {
 
   async function refreshLabels() {
     if (!source) return
-    const result = await api.search('', '')
+    const result = await loadSources('', '')
     const current = result.matches.find(m => sourceKey(m.source) === sourceKey(source))?.source
     if (!current || current.version < source.version) throw Error()
     if (labelsChanged && !window.confirm(copy.discard)) return
@@ -270,18 +276,20 @@ function ArticleSession({ tenant, project }: Scope) {
       {!searchFailed && results?.coverage === 'MISSING_PROJECTION' && <p role="status">{copy.fallback}
         <button onClick={() => void run(async () => { await api.rebuild(); await search() })}>{copy.rebuild}</button></p>}
       {!searchFailed && results?.matches.length === 0 && <p>{copy.none}</p>}
-      <div className="article-results">{results?.matches.map(({ source: s, rank }) =>
-        <button key={s.id} aria-pressed={!!source && sourceKey(s) === sourceKey(source)} onClick={() => select(s)}>
+      <div className="article-results">{results?.matches.map(({ source: match, rank }) => {
+        const s = latest(match)
+        return <button key={sourceKey(s)} aria-pressed={!!source && sourceKey(s) === sourceKey(source)} onClick={() => select(s)}>
           {s.name} · v{s.version} <small>{rank || ''}</small>
           {s.labels.map((label, i) => <span key={i}>{label}</span>)}
-        </button>)}</div>
+        </button>
+      })}</div>
       {source && <>
         <h3>{source.name} · v{source.version}</h3>
         <Strings items={labels} change={setLabels} name={copy.labels} rows={2} length={120}
           remove={copy.remove} add={copy.addLabel} limit={100} />
         <button disabled={labels.some(label => !label.trim())} onClick={() => void run(saveLabels)}>{copy.apply}</button>
-        {acknowledged && <p role="status">{copy.labelSaved} v{acknowledged} · {copy.current} v{newer ? listed.version : source.version}</p>}
-        {needsRefresh && <p role="alert">{newer ? copy.updated : copy.checkLabels}
+        {acknowledged && <p role="status">{copy.labelSaved} v{acknowledged} · {copy.current} v{newer ? current.version : source.version}</p>}
+        {needsRefresh && <p role="alert">{newer ? copy.reviewLabels + ' v' + current.version : copy.checkLabels}
           <button onClick={() => void run(refreshLabels)}>{copy.refreshLabels}</button></p>}
         {usesFailed && <p role="alert">{copy.failedUses}
           <button onClick={() => void readUses(() => api.uses(source))}>{copy.retryUses}</button></p>}
