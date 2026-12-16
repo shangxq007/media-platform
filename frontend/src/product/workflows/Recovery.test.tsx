@@ -1,3 +1,4 @@
+import { BriefStudio } from './BriefStudio'
 import {
   act,
   cleanup,
@@ -331,4 +332,76 @@ it('requires a fresh personal review after a draft edit and undo', async () => {
   await screen.findByText('Confirm timeline change')
   rerender(editor({}))
   expect(screen.queryByText('Confirm timeline change')).toBeNull()
+})
+
+vi.mock('../articles/ArticleStudio', () => ({ Picture: () => null }))
+vi.mock('../../api/articles', () => ({
+  articleApi: () => ({ search: async () => ({ matches: [] }) }),
+}))
+
+it('retains the newer comparison pin while editing a refresh on an open brief', async () => {
+  const key = 'harbour'
+  const image = { artifactId: 'photo', digest: 'abc', labelVersion: 1 }
+  const current = { ...image, labelVersion: 0 }
+  const draft = { title: 'News', lines: ['Original'] }
+  const pin = { assetId: key, version: 1 }
+  const assignment = { key, image, facts: [], publication: pin, source: pin }
+  const accepted = {
+    choice: { operation: 'saved', selection: { draft }, verdict: 'ACCEPT' },
+    article: { revision: pin },
+  }
+  const overview = {
+    run: { assignment, brief: pin },
+    status: 'SUCCEEDED',
+    articles: [accepted],
+    boards: [],
+    currentImage: image,
+    acceptedImage: image,
+    currentLabels: 1,
+    originalAvailable: 1,
+    acceptedAvailable: 1,
+  }
+  request.mockImplementation(async (url, _method, body) => {
+    if (url.endsWith('/briefs')) return [{ pin, title: 'News' }]
+    if (url.endsWith('/' + key)) return overview
+    if (url.includes('/review/')) return { actor: 'author' }
+    if (url.endsWith('/preview'))
+      return {
+        image: current,
+        availableLabels: 1,
+        target: body.refreshFrom ? image : current,
+        original: draft,
+        edited: body.draft ?? draft,
+        stage: {},
+        accepted: draft,
+        head: 2,
+        acceptedVersion: 1,
+      }
+    return []
+  })
+  render(<BriefStudio scope={scope} />)
+  click('One brief · illustrated article & storyboard')
+  fireEvent.click(await screen.findByText('Load project library'))
+  fireEvent.click(await screen.findByText(/Reopen News/))
+  fireEvent.click(await screen.findByText('Prepare new article attempt'))
+  const label = 'Refresh article labels to v1 only'
+  fireEvent.click(await screen.findByLabelText(label))
+  change('Paragraph 1', 'Edited')
+  expect(screen.queryByText('Adopt article')).toBeNull()
+  expect((screen.getByLabelText(label) as HTMLInputElement).checked).toBe(true)
+  expect(
+    screen.getByText(/Keep photo · abc · labels v0 · available v1/),
+  ).toBeTruthy()
+  request.mockClear()
+  click('Review changes')
+  await screen.findByText('Adopt article')
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(request).toHaveBeenCalledWith(
+    expect.stringMatching(/\/preview$/),
+    'POST',
+    expect.objectContaining({
+      refreshFrom: current,
+      draft: { ...draft, lines: ['Edited'], refreshLabels: 1 },
+    }),
+  )
 })

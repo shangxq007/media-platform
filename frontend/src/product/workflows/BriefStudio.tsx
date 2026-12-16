@@ -298,6 +298,31 @@ function Workspace({ scope, memory }: { scope: Scope; memory: Memory }) {
     [mark, selectMark] = useState('')
   const [runs, list] = useState<Entry[]>([]),
     [view, show] = useState<View>()
+  // The comparison observes the article head, even if the overview predates a peer edit.
+  // Only the selected image's availability is returned, including during an original reset.
+  function observed(next: Proposal) {
+    show((current) => {
+      if (!current || current !== view) return current
+      const available = (image: ImageUse, fallback: number) =>
+        image.artifactId === next.target.artifactId &&
+        image.digest === next.target.digest
+          ? next.availableLabels
+          : fallback
+      return {
+        ...current,
+        currentImage: next.image,
+        currentLabels: available(next.image, current.currentLabels),
+        originalAvailable: available(
+          current.run.assignment.image,
+          current.originalAvailable,
+        ),
+        acceptedAvailable: available(
+          current.acceptedImage,
+          current.acceptedAvailable,
+        ),
+      }
+    })
+  }
   const [pending, recover] = useState('')
   const selected = pubs.find((p) => p.pin.assetId === publication)
   async function act(task: () => Promise<string>) {
@@ -363,8 +388,11 @@ function Workspace({ scope, memory }: { scope: Scope; memory: Memory }) {
     setCreated(undefined)
     return 'Published · choose project inputs.'
   }
+  const readSequence = useRef(0)
   async function read(key: string) {
+    const sequence = ++readSequence.current
     const next = await request<View>(url + '/' + key)
+    if (sequence !== readSequence.current) return 'A newer brief was opened.'
     if (next.run.assignment.key !== key) throw Error()
     show(next)
     recover('')
@@ -608,6 +636,7 @@ function Workspace({ scope, memory }: { scope: Scope; memory: Memory }) {
                       output === 'ARTICLE' ? pinned?.article : pinned?.board
                     }
                     view={view}
+                    observed={observed}
                     memory={memory}
                     assignment={a}
                     job={a.key}
@@ -627,6 +656,7 @@ type Operation = (task: () => Promise<string>) => Promise<void>
 function Review({
   assignment,
   view,
+  observed,
   memory,
   scope,
   stage,
@@ -640,6 +670,7 @@ function Review({
   scope: Scope
   assignment: Run['assignment']
   view: View
+  observed: (proposal: Proposal) => void
   memory: Memory
   stage?: Stage
   job: string
@@ -650,7 +681,8 @@ function Review({
   reload: () => Promise<string>
 }) {
   const [draft, edit] = useState<Draft>(),
-    [review, setReview] = useState<Proposal>()
+    [comparison, setReview] = useState<{ run: Run; proposal: Proposal }>()
+  const review = comparison?.run === view.run ? comparison.proposal : undefined
   const [pending, remember] = useState<Choice>()
   const [problem, message] = useState('')
   const [reset, setReset] = useState(false)
@@ -690,10 +722,8 @@ function Review({
     source?: ImageUse
   }>()
   const recovering = phase !== 'editing'
-  const basis = reset ? assignment.image : (review?.image ?? view.currentImage)
-  const latest = reset
-    ? view.originalAvailable
-    : (review?.availableLabels ?? view.currentLabels)
+  const basis = reset ? assignment.image : view.currentImage
+  const latest = reset ? view.originalAvailable : view.currentLabels
   const labels = latest > basis.labelVersion ? latest : undefined
   const generation = useRef(0)
   async function check() {
@@ -791,6 +821,7 @@ function Review({
       (!sameUse(refreshFrom, basis) || draft.refreshLabels !== labels)
     )
       return 'The requested source moved. Keep the pinned version or select the available labels.'
+    const sequence = ++generation.current
     try {
       const next = await request<Proposal>(url + '/preview', 'POST', {
         key: job,
@@ -800,13 +831,27 @@ function Review({
         reset,
         refreshFrom,
       })
+      if (!active.current || sequence !== generation.current)
+        return 'Comparison expired.'
+      if (output === 'ARTICLE') {
+        // A reset can reveal a different current image without its available labels.
+        // Read that image's own version before allowing a return to the draft.
+        if (reset && !sameUse(next.image, view.currentImage)) {
+          setReview(undefined)
+          await reload()
+          return 'The current image changed. Compare again before deciding.'
+        }
+        observed(next)
+      }
       position(history.length)
-      setReview(next)
+      setReview({ run: view.run, proposal: next })
       edit(next.edited)
       setConflict(false)
       message('')
       return 'Inspect the changes. No output has been adopted.'
     } catch (error) {
+      if (!active.current || sequence !== generation.current)
+        return 'Comparison expired.'
       if (statusOf(error) !== 409) throw error
       setReview(undefined)
       setConflict(true)
