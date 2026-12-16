@@ -44,22 +44,26 @@ public class BriefWorkflow {
     @io.swagger.v3.oas.annotations.media.Schema(name="CreatorDraft")
     public record Draft(String title,List<String> lines,String styleOverride,Integer refreshLabels) {
         public Draft {
-            check(title,100);
-            if(lines==null||lines.size()<2||lines.size()>8)throw new IllegalArgumentException("Keep the ordered entries");
-            lines.forEach(f -> check(f,400));
+            IllustratedArticles.Document.validateText(title,lines);
+            lines=List.copyOf(lines);
             if(styleOverride!=null)check(styleOverride,80);
         }
     }
     @io.swagger.v3.oas.annotations.media.Schema(name="CreatorSelection")
-    public record Selection(UUID key,Output output,int prior,Draft draft,Boolean reset,Integer head) {
+    public record Selection(UUID key,Output output,int prior,Draft draft,Boolean reset,Integer head,IllustratedArticles.Image refreshFrom) {
         public Selection {
+            if(output==Output.BOARD && draft!=null){
+                check(draft.title(),100);
+                if(draft.lines().size()<2||draft.lines().size()>8)throw new IllegalArgumentException("Keep two to eight shots");
+                draft.lines().forEach(f->check(f,400));
+            }
             if(key==null||output==null||prior<0)throw new IllegalArgumentException("Select a branch and current attempt");
         }
     }
     @io.swagger.v3.oas.annotations.media.Schema(name="CreatorProposal")
     public record Proposal(Draft original,Draft edited,Stage stage,String resolved,String digest,
                            int acceptedVersion,int head,IllustratedArticles.Image image,IllustratedArticles.Image target,
-                           Draft accepted) {}
+                           Draft accepted,int availableLabels) {}
     private record Basis(Draft accepted,Draft current,int version,int head,String identity,IllustratedArticles.Image image) {}
     @io.swagger.v3.oas.annotations.media.Schema(name="CreatorDecisionRecovery")
     public record Recovery(String actor,Choice choice,Decision receipt) {}
@@ -68,7 +72,9 @@ public class BriefWorkflow {
     @io.swagger.v3.oas.annotations.media.Schema(name="CreatorDecision")
     public record Decision(Choice choice,String actor,IllustratedArticles.Receipt article,StoryboardLibrary.Pin board) {}
     @io.swagger.v3.oas.annotations.media.Schema(name="CreatorOverview")
-    public record Overview(BriefRun run,String status,List<Decision> articles,List<Decision> boards,boolean sourceAdvanced,int currentLabels,Integer acceptedLabels,boolean videoAdvanced) {}
+    public record Overview(BriefRun run,String status,List<Decision> articles,List<Decision> boards,boolean sourceAdvanced,int currentLabels,Integer acceptedLabels,boolean videoAdvanced,
+                           IllustratedArticles.Image acceptedImage,IllustratedArticles.Image currentImage,
+                           int originalAvailable,int acceptedAvailable) {}
 
     private final TimelineProjectAuthorizationService access;
     private final ProjectCreativeVersions assets;
@@ -163,9 +169,19 @@ public class BriefWorkflow {
         var articleHistory=decisions(t,p,key,Output.ARTICLE);
         var effective=accepted(articleHistory).map(d->assets.read(t,p,ProjectCreativeVersions.Kind.ARTICLE,
                 d.article().revision(),IllustratedArticles.Document.class).image()).orElse(a.image());
-        var current=sources.currentVersion(t,p,effective.artifactId(),effective.digest());
+        var head=accepted(articleHistory).map(d->articleHead(t,p,d.article().revision()))
+                .map(pin0->assets.read(t,p,ProjectCreativeVersions.Kind.ARTICLE,pin0,IllustratedArticles.Document.class).image())
+                .orElse(a.image());
+        var current=available(t,p,head);
         return new Overview(run,detail.handoff().run().status(),articleHistory,decisions(t,p,key,Output.BOARD),
-                videoAdvanced || current!=effective.labelVersion(),current,effective.labelVersion(),videoAdvanced);
+                videoAdvanced || current!=head.labelVersion(),current,effective.labelVersion(),videoAdvanced,
+                effective,head,available(t,p,a.image()),available(t,p,effective));
+    }
+    private Pin articleHead(String t,String p,Pin prior){
+        return assets.versions(t,p,ProjectCreativeVersions.Kind.ARTICLE,prior.assetId()).getFirst().pin();
+    }
+    private int available(String t,String p,IllustratedArticles.Image image){
+        return sources.currentVersion(t,p,image.artifactId(),image.digest());
     }
     private static List<Decision> history(Overview view,Output output){
         return output==Output.ARTICLE?view.articles():view.boards();
@@ -187,7 +203,7 @@ public class BriefWorkflow {
         var edit=decision.choice().selection().draft();
         if(s.output()==Output.ARTICLE){
             var pin=decision.article().revision();
-            var head=assets.versions(t,p,ProjectCreativeVersions.Kind.ARTICLE,pin.assetId()).getFirst().pin();
+            var head=articleHead(t,p,pin);
             var doc=articles.open(t,p,head).document();
             var current=continueArticle(doc,edit);
             return new Basis(edit,current,pin.version(),head.version(),head.contentDigest(),doc.image());
@@ -217,9 +233,11 @@ public class BriefWorkflow {
         boolean reset=Boolean.TRUE.equals(selection.reset());
         var edit=selection.draft()==null?(reset?initial:base.current()):selection.draft();
         var image=reset?input.image():base.image();
+        int available=selection.output()==Output.ARTICLE?available(t,p,image):0;
+        if(edit.refreshLabels()==null)require(selection.refreshFrom()==null);
         if(selection.output()==Output.ARTICLE){
             if(edit.refreshLabels()!=null){
-                require(edit.refreshLabels()==sources.currentVersion(t,p,image.artifactId(),image.digest()));
+                require(image.equals(selection.refreshFrom()) && edit.refreshLabels()==available && available>image.labelVersion());
                 image=new IllustratedArticles.Image(image.artifactId(),image.digest(),edit.refreshLabels());
             }
             articles.requireImage(t,p,image);
@@ -238,7 +256,7 @@ public class BriefWorkflow {
                 Map.of("title",edit.title(),"facts",String.join("\n",edit.lines()),"style",style));
         var hash=digest(List.of(t,p,access.requireWrite(t,p).actorId(),view.run(),selection.output(),selection.prior(),
                 base,reset,image,stage,edit,rendered));
-        return new Proposal(base.current(),edit,stage,rendered,hash,base.version(),base.head(),base.image(),image,base.accepted());
+        return new Proposal(base.current(),edit,stage,rendered,hash,base.version(),base.head(),base.image(),image,base.accepted(),available);
     }
 
     private UUID operation(String actor,UUID key){return id("decision",List.of(actor,key));}

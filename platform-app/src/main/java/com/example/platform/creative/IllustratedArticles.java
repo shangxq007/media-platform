@@ -30,11 +30,16 @@ public class IllustratedArticles {
     @io.swagger.v3.oas.annotations.media.Schema(name = "ArticleDocument")
     public record Document(String title, List<String> paragraphs, Image image) {
         public Document {
-            if (image == null || title == null || title.isBlank() || title.length() > 120 || paragraphs == null
+            if (image == null) throw new IllegalArgumentException("Provide a project image");
+            validateText(title, paragraphs);
+            paragraphs = List.copyOf(paragraphs);
+        }
+
+        static void validateText(String title, List<String> paragraphs) {
+            if (title == null || title.isBlank() || title.length() > 120 || paragraphs == null
                     || paragraphs.isEmpty() || paragraphs.size() > 100
                     || paragraphs.stream().anyMatch(p -> p == null || p.isBlank() || p.length() > 4000))
                 throw new IllegalArgumentException("Provide a title, paragraphs and a project image");
-            paragraphs = List.copyOf(paragraphs);
         }
     }
     @io.swagger.v3.oas.annotations.media.Schema(name = "ArticleEdit")

@@ -1,1 +1,0 @@
-import{M as a,N as r,O as n,P as i}from"./index-CNNEZvJU.js";const e=a.create({baseURL:"/api",headers:{"Content-Type":"application/json"}});e.interceptors.request.use(async s=>(r()&&await n(s),s));e.interceptors.response.use(s=>s,async s=>(await i(s),Promise.reject(s)));const p={get:(s,t)=>e.get(s,t),post:(s,t)=>e.post(s,t)};export{e as a,p as v};

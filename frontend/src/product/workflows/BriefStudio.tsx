@@ -45,6 +45,7 @@ type Selection = {
   key: string
   draft: Draft
   reset?: boolean
+  refreshFrom?: ImageUse | null
   head?: number
 }
 type Decision = {
@@ -61,6 +62,7 @@ type Decision = {
 type Choice = Decision['choice']
 type Recovery = { actor: string; choice?: Choice; receipt?: Decision }
 type Proposal = {
+  availableLabels: number
   head: number
   acceptedVersion: number
   accepted: Draft
@@ -90,6 +92,10 @@ type View = {
   articles: Decision[]
   boards: Decision[]
   acceptedLabels: number
+  acceptedImage: ImageUse
+  currentImage: ImageUse
+  originalAvailable: number
+  acceptedAvailable: number
   videoAdvanced: boolean
   currentLabels: number
   sourceAdvanced: boolean
@@ -202,13 +208,66 @@ function StageFields({
   )
 }
 
+type ImageUse = Run['assignment']['image']
+type Memory = Map<string, Choice>
+const statusOf = (e: unknown) =>
+  (e as { response?: { status?: number } })?.response?.status
+const sameUse = (a: ImageUse | undefined, b: ImageUse) =>
+  a?.artifactId === b.artifactId &&
+  a.digest === b.digest &&
+  a.labelVersion === b.labelVersion
+function pinText(image: ImageUse) {
+  return (
+    image.artifactId + ' · ' + image.digest + ' · labels v' + image.labelVersion
+  )
+}
+
+// Sequence alignment keeps duplicate occurrences separate. Every current and
+// proposed paragraph appears exactly once. Nothing is merged automatically.
+export function compareParagraphs(before: string[], after: string[]) {
+  const n = before.length,
+    m = after.length
+  const costs = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1))
+  for (let i = n; i >= 0; i--)
+    for (let j = m; j >= 0; j--) {
+      costs[i][j] =
+        i === n
+          ? m - j
+          : j === m
+            ? n - i
+            : before[i] === after[j]
+              ? costs[i + 1][j + 1]
+              : 1 +
+                Math.min(costs[i + 1][j], costs[i][j + 1], costs[i + 1][j + 1])
+    }
+  const rows: {
+    from?: number
+    to: number
+    kind: 'Removed' | 'Added' | 'Changed' | 'Kept'
+  }[] = []
+  let i = 0,
+    j = 0
+  while (i < n || j < m) {
+    if (i < n && j < m && before[i] === after[j])
+      rows.push({ from: i++, to: j++, kind: 'Kept' })
+    else if (i < n && costs[i][j] === 1 + costs[i + 1][j])
+      rows.push({ from: i++, to: j, kind: 'Removed' })
+    else if (j < m && costs[i][j] === 1 + costs[i][j + 1])
+      rows.push({ to: j++, kind: 'Added' })
+    else rows.push({ from: i++, to: j++, kind: 'Changed' })
+  }
+  return rows
+}
+
 export function BriefStudio({ scope }: { scope: Scope }) {
+  const memory = useRef<Memory>(new Map())
   const [open, setOpen] = useState(false)
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>One brief · illustrated article &amp; storyboard</summary>
       {open && (
         <Workspace
+          memory={memory.current}
           key={JSON.stringify([scope.tenant, scope.workspace, scope.project])}
           scope={scope}
         />
@@ -217,7 +276,7 @@ export function BriefStudio({ scope }: { scope: Scope }) {
   )
 }
 
-function Workspace({ scope }: { scope: Scope }) {
+function Workspace({ scope, memory }: { scope: Scope; memory: Memory }) {
   const { defs, flows } = paths(scope),
     url = flows + '/briefs'
   const api = articleApi(scope.tenant, scope.project)
@@ -519,10 +578,18 @@ function Workspace({ scope }: { scope: Scope }) {
             Refresh brief
           </button>
           <p>
-            Original image labels v{a.image.labelVersion} · Article uses v
-            {view.acceptedLabels} · available v{view.currentLabels}.
-            {view.acceptedLabels !== view.currentLabels &&
-              ' Only the article can refresh its labels.'}{' '}
+            Original · {pinText(a.image)} · available v{view.originalAvailable}
+            <br />
+            {view.articles.some((d) => d.article) && (
+              <>
+                Accepted · {pinText(view.acceptedImage)} · available v
+                {view.acceptedAvailable}
+                <br />
+              </>
+            )}
+            Current · {pinText(view.currentImage)} · available v
+            {view.currentLabels}
+            <br />
             Storyboard uses video mark v{a.source.version}.{' '}
             {view.videoAdvanced &&
               'Video changed. Start a new brief to change the pinned footage.'}
@@ -539,11 +606,8 @@ function Workspace({ scope }: { scope: Scope }) {
                     stage={
                       output === 'ARTICLE' ? pinned?.article : pinned?.board
                     }
-                    labels={
-                      view.currentLabels !== view.acceptedLabels
-                        ? view.currentLabels
-                        : undefined
-                    }
+                    view={view}
+                    memory={memory}
                     assignment={a}
                     job={a.key}
                     reload={() => read(a.key)}
@@ -561,7 +625,8 @@ function Workspace({ scope }: { scope: Scope }) {
 type Operation = (task: () => Promise<string>) => Promise<void>
 function Review({
   assignment,
-  labels,
+  view,
+  memory,
   scope,
   stage,
   job,
@@ -573,7 +638,8 @@ function Review({
 }: {
   scope: Scope
   assignment: Run['assignment']
-  labels?: number
+  view: View
+  memory: Memory
   stage?: Stage
   job: string
   output: Output
@@ -589,7 +655,7 @@ function Review({
   const [reset, setReset] = useState(false)
   const [confirmReset, askReset] = useState(false)
   const [slot, setSlot] = useState('')
-  const [recovering, restore] = useState(true)
+
   const [conflict, setConflict] = useState(false)
   const [prior, position] = useState(history.length)
   const active = useRef(false)
@@ -613,27 +679,69 @@ function Review({
     edit(next)
     setReview(undefined)
   }
+  const [phase, setPhase] = useState<
+    'checking' | 'editing' | 'prepare' | 'missing' | 'prepared' | 'final'
+  >('checking')
+  const [missing, setMissing] = useState('')
+  const [refreshFrom, setRefreshFrom] = useState<ImageUse>()
+  const [cancelled, setCancelled] = useState<{
+    draft?: Draft
+    source?: ImageUse
+  }>()
+  const recovering = phase !== 'editing'
+  const basis = reset ? assignment.image : (review?.image ?? view.currentImage)
+  const latest = reset
+    ? view.originalAvailable
+    : (review?.availableLabels ?? view.currentLabels)
+  const labels = latest > basis.labelVersion ? latest : undefined
+  const generation = useRef(0)
   async function check() {
-    restore(true)
+    const sequence = ++generation.current
+    const valid = () => active.current && generation.current === sequence
+    setPhase('checking')
+    remember(undefined)
+    setMissing('')
     try {
       const { actor } = await request<Recovery>(lookup)
-      if (!active.current) return
+      if (!valid()) return
       const key = slotFor(actor)
-      const operation = sessionStorage.getItem(key)
+      const token = sessionStorage.getItem(key)
       setSlot(key)
-      if (!operation) {
-        restore(false)
+      if (!token) {
+        setPhase('editing')
         return
       }
-      const found = await request<Recovery>(
-        lookup + '?operation=' + encodeURIComponent(operation),
-      )
-      if (
-        !active.current ||
-        found.actor !== actor ||
-        sessionStorage.getItem(key) !== operation
-      )
-        return
+      // A bare operation from an earlier release was already prepared.
+      const preparing = token.startsWith('p:')
+      const operation = preparing ? token.slice(2) : token
+      const current = () => valid() && sessionStorage.getItem(key) === token
+      let found: Recovery
+      try {
+        found = await request<Recovery>(
+          lookup + '?operation=' + encodeURIComponent(operation),
+        )
+      } catch (error) {
+        if (!current()) return
+        if (preparing && statusOf(error) === 404) {
+          const local = memory.get(key)
+          if (local?.operation === operation) {
+            remember(local)
+            setPhase('prepare')
+            message(
+              'Preparation uncertain. Your unsaved draft is still in this tab. No decision sent.',
+            )
+          } else {
+            setMissing(token)
+            setPhase('missing')
+            message(
+              'Preparation uncertain. No saved review found. Unsaved text is unavailable after reload. No decision sent. Check again or explicitly stop tracking this preparation.',
+            )
+          }
+          return
+        }
+        throw error
+      }
+      if (!current() || found.actor !== actor) return
       const choice = found.choice
       if (
         !choice ||
@@ -644,21 +752,27 @@ function Review({
         throw Error()
       if (found.receipt) {
         await reload()
-        if (!active.current || sessionStorage.getItem(key) !== operation) return
+        if (!current()) return
         sessionStorage.removeItem(key)
-        remember(undefined)
+        memory.delete(key)
+        setPhase('editing')
         edit(undefined)
         setReview(undefined)
         setReset(false)
+        setCancelled(undefined)
+        setRefreshFrom(undefined)
         message('Receipt verified · ' + choice.verdict + ' · ' + operation)
       } else {
         remember(choice)
-        message('No receipt yet. Check again or retry the same decision.')
+        setPhase(preparing ? 'prepared' : 'final')
+        message(
+          preparing
+            ? 'Review saved. No decision sent. Inspect the saved choice and continue explicitly.'
+            : 'No receipt yet. Final outcome uncertain. Check again or retry the same decision.',
+        )
       }
-      restore(false)
     } catch {
-      if (active.current) remember(undefined)
-      if (active.current)
+      if (valid())
         message('Unable to check the receipt. Verify access and check again.')
     }
   }
@@ -667,87 +781,121 @@ function Review({
     void check()
     return () => {
       active.current = false
+      generation.current++
     }
   }, [lookup, scope.workspace])
   async function preview() {
-    if (draft?.refreshLabels != null && draft.refreshLabels !== labels)
+    if (
+      draft?.refreshLabels != null &&
+      (!sameUse(refreshFrom, basis) || draft.refreshLabels !== labels)
+    )
       return 'The requested source moved. Keep the pinned version or select the available labels.'
-    const next = await request<Proposal>(url + '/preview', 'POST', {
-      key: job,
-      output,
-      prior: history.length,
-      draft,
-      reset,
-    })
-    position(history.length)
-    setReview(next)
-    edit(next.edited)
-    setConflict(false)
-    message('')
-    return 'Inspect the changes. No output has been adopted.'
-  }
-  async function submit(choice: Choice, retry: boolean) {
-    const { operation, selection } = choice
     try {
-      if (retry) {
-        const { actor } = await request<Recovery>(lookup)
-        if (
-          slotFor(actor) !== slot ||
-          sessionStorage.getItem(slot) !== operation ||
-          !active.current
-        )
-          return 'Check access before retrying.'
-      }
-      if (!retry) {
-        const { actor } = await request<Recovery>(lookup)
-        if (slotFor(actor) !== slot || sessionStorage.getItem(slot))
-          return 'Reopen this brief to check the existing decision.'
+      const next = await request<Proposal>(url + '/preview', 'POST', {
+        key: job,
+        output,
+        prior: history.length,
+        draft,
+        reset,
+        refreshFrom,
+      })
+      position(history.length)
+      setReview(next)
+      edit(next.edited)
+      setConflict(false)
+      message('')
+      return 'Inspect the changes. No output has been adopted.'
+    } catch (error) {
+      if (statusOf(error) !== 409) throw error
+      setReview(undefined)
+      setConflict(true)
+      await reload()
+      return 'The head or source moved. Your draft is intact. Check the image and compare again.'
+    }
+  }
+  async function submit(
+    choice: Choice,
+    mode: 'new' | 'prepare' | 'prepared' | 'final',
+  ) {
+    const { operation, selection } = choice
+    const { actor } = await request<Recovery>(lookup)
+    if (!active.current || slotFor(actor) !== slot)
+      return 'Reopen this brief to check access.'
+    const initial = 'p:' + operation
+    let expected = mode === 'final' ? operation : initial
+    try {
+      if (mode === 'new') {
+        if (sessionStorage.getItem(slot))
+          return 'Reopen to check the outstanding review.'
         if (
           Object.keys(sessionStorage).filter((k) =>
             k.startsWith('brief-review:'),
           ).length >= 16
         )
           return 'Resolve an outstanding brief decision in this tab before starting another.'
-        await request(url + '/review', 'POST', choice)
-        if (!active.current) return 'Review saved. No decision sent.'
-        sessionStorage.setItem(slot, operation)
-        remember(choice)
+        sessionStorage.setItem(slot, initial)
+        memory.set(slot, choice)
       }
+      if (sessionStorage.getItem(slot) !== expected)
+        return 'Check the outstanding review.'
+    } catch {
+      return 'Cannot index this review in this tab. Nothing sent. Keep the draft and allow session storage.'
+    }
+    const current = () =>
+      active.current && sessionStorage.getItem(slot) === expected
+    ++generation.current
+    setPhase('checking')
+    remember(choice)
+    try {
+      if (mode === 'new' || mode === 'prepare') {
+        await request(url + '/review', 'POST', choice)
+        if (!current()) return 'Check the saved review before continuing.'
+      }
+      if (expected !== operation) {
+        sessionStorage.setItem(slot, operation)
+        expected = operation
+      }
+      if (!current()) return 'Reopen to verify the saved choice.'
       await request(url + '/decisions', 'POST', choice)
     } catch (error) {
-      if (!active.current) return 'Reopen to check your decision.'
-      const status = (error as { response?: { status?: number } }).response
-        ?.status
-      if (status === 409 || status === 400 || status === 422) {
-        if (sessionStorage.getItem(slot) === operation)
-          sessionStorage.removeItem(slot)
+      if (!current()) return 'Reopen to check your decision.'
+      if ([400, 409, 422].includes(statusOf(error) ?? 0)) {
+        sessionStorage.removeItem(slot)
+        memory.delete(slot)
         remember(undefined)
         setReset(!!selection.reset)
+        setRefreshFrom(selection.refreshFrom ?? undefined)
         update(selection.draft)
         setConflict(true)
-        restore(false)
+        setPhase('editing')
         message(
           'Draft retained. Compare with the current version before deciding again.',
         )
         await reload()
         return 'Decision not applied. Review the current work.'
       }
-      if (sessionStorage.getItem(slot) !== operation) throw error
     }
-    if (active.current && sessionStorage.getItem(slot) === operation)
-      await check()
+    if (current()) await check()
     return 'Check the branch receipt before editing again.'
   }
   async function decide(verdict: string) {
-    if (!review || !draft || pending || confirmReset) return 'Preview again'
+    if (!review || !draft || recovering || confirmReset) return 'Preview again'
     return submit(
       {
         operation: crypto.randomUUID(),
         verdict,
         digest: review.digest,
-        selection: { key: job, output, prior, draft, reset, head: review.head },
+        selection: {
+          key: job,
+          output,
+          prior,
+          draft,
+          reset,
+          head: review.head,
+          refreshFrom,
+        },
       },
-      false,
+      'new',
     )
   }
   async function download(d: Decision) {
@@ -803,6 +951,7 @@ function Review({
               <button
                 onClick={() => {
                   setReset(!!d.choice.selection.reset)
+                  setRefreshFrom(d.choice.selection.refreshFrom ?? undefined)
                   update(d.choice.selection.draft)
                   message('Rejected draft restored for comparison only.')
                 }}
@@ -847,21 +996,73 @@ function Review({
           >
             Check decision receipt
           </button>
-          {pending && (
+          {pending && phase !== 'checking' && (
             <>
               <p>
                 {pending.operation} · {pending.verdict} ·{' '}
-                {pending.selection.draft.title}
+                {pending.selection.draft.title} · head v{pending.selection.head}
               </p>
-              <button onClick={() => void act(() => submit(pending, true))}>
-                Retry same decision
+              <ol>
+                {pending.selection.draft.lines.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ol>
+              <p>
+                {pending.selection.draft.styleOverride ?? stage?.style} ·{' '}
+                {pending.selection.reset ? 'Original brief' : 'Current work'} ·{' '}
+                {pending.selection.draft.refreshLabels != null
+                  ? 'Refresh labels to v' +
+                    pending.selection.draft.refreshLabels
+                  : 'Keep pins'}
+              </p>
+              <button
+                onClick={() =>
+                  void act(() =>
+                    submit(
+                      pending,
+                      phase === 'prepare'
+                        ? 'prepare'
+                        : phase === 'prepared'
+                          ? 'prepared'
+                          : 'final',
+                    ),
+                  )
+                }
+              >
+                {phase === 'prepare'
+                  ? 'Retry unsaved review and decision'
+                  : phase === 'prepared'
+                    ? 'Continue saved decision'
+                    : 'Retry same decision'}
               </button>
             </>
+          )}
+          {phase === 'missing' && (
+            <button
+              onClick={() =>
+                void act(async () => {
+                  const { actor } = await request<Recovery>(lookup)
+                  if (
+                    active.current &&
+                    slotFor(actor) === slot &&
+                    sessionStorage.getItem(slot) === missing
+                  ) {
+                    sessionStorage.removeItem(slot)
+                    memory.delete(slot)
+                    setPhase('editing')
+                    message('Preparation tracking stopped. No decision sent.')
+                  }
+                  return 'Review the branch before starting a new attempt.'
+                })
+              }
+            >
+              Stop tracking unsent preparation
+            </button>
           )}
         </>
       ) : (
         <>
-          {accepted && !confirmReset && (
+          {accepted && !reset && !confirmReset && (
             <button onClick={() => askReset(true)}>
               Start again from original brief
             </button>
@@ -874,6 +1075,8 @@ function Review({
               <button
                 onClick={() => {
                   askReset(false)
+                  setCancelled({ draft, source: refreshFrom })
+                  setRefreshFrom(undefined)
                   setReset(true)
                   update({
                     title: assignment.title,
@@ -887,7 +1090,24 @@ function Review({
               </button>
             </div>
           )}
-          {reset && <p>Using original brief · review all replacements.</p>}
+          {reset && (
+            <p>
+              Using original brief · review all replacements.
+              {cancelled && (
+                <button
+                  onClick={() => {
+                    edit(cancelled.draft)
+                    setRefreshFrom(cancelled.source)
+                    setReview(undefined)
+                    setReset(false)
+                    setCancelled(undefined)
+                  }}
+                >
+                  Cancel original draft
+                </button>
+              )}
+            </p>
+          )}
           {draft && (
             <>
               <label>
@@ -918,6 +1138,16 @@ function Review({
                   />
                 </label>
               ))}
+              {output === 'ARTICLE' && (
+                <button
+                  disabled={draft.lines.length >= 100}
+                  onClick={() =>
+                    update({ ...draft, lines: [...draft.lines, ''] })
+                  }
+                >
+                  Add paragraph
+                </button>
+              )}
               <label>
                 Style override
                 <input
@@ -928,24 +1158,36 @@ function Review({
                   }
                 />
               </label>
+              {output === 'ARTICLE' && (
+                <p>
+                  Keep {pinText(basis)} · available v{latest}
+                </p>
+              )}
               {output === 'ARTICLE' && labels !== undefined && (
                 <label>
                   <input
                     type="checkbox"
-                    checked={draft.refreshLabels === labels}
-                    onChange={(e) =>
+                    checked={
+                      draft.refreshLabels === labels &&
+                      sameUse(refreshFrom, basis)
+                    }
+                    onChange={(e) => {
+                      setRefreshFrom(e.target.checked ? basis : undefined)
                       update({
                         ...draft,
                         refreshLabels: e.target.checked ? labels : null,
                       })
-                    }
+                    }}
                   />
                   Refresh article labels to v{labels} only
                 </label>
               )}
               {draft.refreshLabels != null && (
                 <button
-                  onClick={() => update({ ...draft, refreshLabels: null })}
+                  onClick={() => {
+                    setRefreshFrom(undefined)
+                    update({ ...draft, refreshLabels: null })
+                  }}
                 >
                   Keep pinned labels
                 </button>
@@ -980,9 +1222,7 @@ function Review({
               <p>
                 {output === 'ARTICLE' ? (
                   <>
-                    Image {review.image.artifactId} · labels v
-                    {review.image.labelVersion} → {review.target.artifactId} ·
-                    labels v{review.target.labelVersion}
+                    {pinText(review.image)} → {pinText(review.target)}
                   </>
                 ) : (
                   <>
@@ -1010,11 +1250,51 @@ function Review({
               <p>
                 {review.original.title} → {draft.title}
               </p>
-              {draft.lines.map((line, i) => (
-                <p key={i}>
-                  {review.original.lines[i]} → {line}
-                </p>
-              ))}
+              <h4>
+                Current → proposed · {review.original.lines.length} →{' '}
+                {draft.lines.length}
+              </h4>
+              {compareParagraphs(review.original.lines, draft.lines).map(
+                ({ kind, from, to }, index) => {
+                  const previous =
+                    from === undefined ? undefined : review.original.lines[from]
+                  return (
+                    <div key={index} className="brief-change">
+                      <strong>
+                        {kind} · {from === undefined ? '—' : from + 1} →{' '}
+                        {kind === 'Removed' ? '—' : to + 1}
+                      </strong>
+                      {kind !== 'Kept' && previous !== undefined && (
+                        <p>
+                          <del>{previous}</del>
+                        </p>
+                      )}
+                      {kind !== 'Removed' && <p>{draft.lines[to]}</p>}
+                      {output === 'ARTICLE' &&
+                        !reset &&
+                        previous !== undefined &&
+                        kind !== 'Kept' && (
+                          <button
+                            disabled={
+                              kind === 'Removed' && draft.lines.length >= 100
+                            }
+                            onClick={() => {
+                              const lines = draft.lines.slice()
+                              lines.splice(
+                                to,
+                                kind === 'Removed' ? 0 : 1,
+                                previous,
+                              )
+                              update({ ...draft, lines })
+                            }}
+                          >
+                            Keep current paragraph {from! + 1}
+                          </button>
+                        )}
+                    </div>
+                  )
+                },
+              )}
               <button onClick={() => void act(() => decide('REJECT'))}>
                 Reject {label}
               </button>
