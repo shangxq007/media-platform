@@ -27,13 +27,15 @@ public class ProjectSources {
     }
 
     private final ProjectCreativeVersions versions;
+    private final SourceLabelHeads heads;
     private final ProjectSourceIndex index;
     private final ArtifactSourceCatalog catalog;
     private final TimelineProjectAuthorizationService access;
 
-    public ProjectSources(ProjectCreativeVersions versions, ProjectSourceIndex index,
+    public ProjectSources(ProjectCreativeVersions versions, SourceLabelHeads heads, ProjectSourceIndex index,
                           ArtifactSourceCatalog catalog, TimelineProjectAuthorizationService access) {
         this.versions = versions;
+        this.heads = heads;
         this.index = index;
         this.catalog = catalog;
         this.access = access;
@@ -43,13 +45,20 @@ public class ProjectSources {
         return UUID.nameUUIDFromBytes(("source.labels.v1:" + id + ":" + digest).getBytes(StandardCharsets.UTF_8));
     }
 
-    private Source source(String tenant, String project, ArtifactSourceCatalog.SourceEntry asset) {
+    private static UUID key(ArtifactSourceCatalog.SourceEntry entry) {
+        return key(entry.artifactId().value(), entry.digest().canonicalValue());
+    }
+
+    private List<Source> window(String tenant, String project) {
+        var recent = catalog.list(tenant, project, 200);
+        var labels = heads.latest(tenant, project, recent.stream().map(ProjectSources::key).toList());
+        return recent.stream().map(asset -> source(asset, labels.get(key(asset)))).toList();
+    }
+
+    private static Source source(ArtifactSourceCatalog.SourceEntry asset, SourceLabelHeads.Head head) {
         var id = asset.artifactId().value();
         var digest = asset.digest().canonicalValue();
-        var history = versions.versions(tenant, project, SOURCE_LABELS, key(id, digest));
-        var head = history.isEmpty() ? null : history.getFirst().pin();
-        var fields = head == null ? new Labels(id, digest, 0, List.of())
-                : versions.read(tenant, project, SOURCE_LABELS, head, Labels.class);
+        var fields = head == null ? new Labels(id, digest, 0, List.of()) : head.labels();
         if (!id.equals(fields.id()) || !digest.equals(fields.digest()))
             throw new IllegalStateException("Wrong source instance");
         var streams = asset.facts().streams();
@@ -60,13 +69,13 @@ public class ProjectSources {
 
     public ProjectSourceIndex.Result search(String tenant, String project, String query, String filter) {
         access.requireRead(tenant, project);
-        var sources = catalog.list(tenant, project, 200).stream().map(s -> source(tenant, project, s)).toList();
+        var sources = window(tenant, project);
         return index.search(tenant, project, sources, query, filter);
     }
 
     public void rebuild(String tenant, String project) {
         access.requireWrite(tenant, project);
-        for (var asset : catalog.list(tenant, project, 200)) index.index(tenant, project, source(tenant, project, asset));
+        for (var source : window(tenant, project)) index.index(tenant, project, source);
     }
 
     public Source label(String tenant, String project, Labels labels) {
@@ -74,9 +83,9 @@ public class ProjectSources {
         var asset = catalog.list(tenant, project, 200).stream().filter(s ->
                 s.artifactId().value().equals(labels.id()) && s.digest().canonicalValue().equals(labels.digest()))
                 .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        versions.save(tenant, project, SOURCE_LABELS, key(labels.id(), labels.digest()), labels.prior(),
+        var pin = versions.save(tenant, project, SOURCE_LABELS, key(labels.id(), labels.digest()), labels.prior(),
                 "Source labels", labels);
-        var current = source(tenant, project, asset);
+        var current = source(asset, new SourceLabelHeads.Head(pin.version(), labels));
         index.index(tenant, project, current);
         return current;
     }

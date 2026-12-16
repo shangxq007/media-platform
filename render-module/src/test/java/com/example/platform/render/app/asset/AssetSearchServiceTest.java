@@ -4,6 +4,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import com.example.platform.media.api.Asset;
+import com.example.platform.render.app.sources.ProjectSourceIndex;
+import com.example.platform.render.app.sources.ProjectSourceIndex.Source;
+import com.example.platform.render.infrastructure.asset.SearchProjectionRepository.CatalogHit;
+import com.example.platform.render.infrastructure.asset.SearchProjectionRepository.CatalogText;
 import com.example.platform.render.domain.asset.search.*;
 import com.example.platform.media.api.MediaAssets;
 import com.example.platform.render.infrastructure.asset.AssetSemanticMetadataRepository;
@@ -19,6 +23,25 @@ class AssetSearchServiceTest {
     private AssetSemanticMetadataRepository semanticRepo;
     private SearchProjectionRepository projRepo;
     private AssetSearchService service;
+
+    @Test
+    void projectCatalogKeepsTypedWindowAndRanksWithStableTies() {
+        var index = new ProjectSourceIndex(projRepo);
+        var labels = List.of("广州,荔湾", "一\n二");
+        var b = new Source("b", "db", "red", "IMAGE", 1, labels);
+        var a = new Source("a", "da", "garden", "IMAGE", 2, List.of());
+        var video = new Source("c", "dc", "video", "VIDEO", 0, List.of());
+        var window = List.of(new CatalogText("b", "red 广州,荔湾 一\n二", labels),
+                new CatalogText("a", "garden ", List.of()));
+        when(projRepo.searchWindow("t", "p", window, "red garden")).thenReturn(List.of(
+                new CatalogHit("b", false, true, 0.125), new CatalogHit("a", true, true, 0.125)));
+        var result = index.search("t", "p", List.of(b, video, a), " red garden ", "IMAGE");
+        assertEquals(ProjectSourceIndex.Coverage.MISSING_PROJECTION, result.coverage());
+        assertEquals(List.of(new ProjectSourceIndex.Match(a, 0.125), new ProjectSourceIndex.Match(b, 0.125)),
+                result.matches());
+        verify(projRepo).searchWindow("t", "p", window, "red garden");
+        verifyNoMoreInteractions(projRepo);
+    }
 
     @BeforeEach
     void setUp() {

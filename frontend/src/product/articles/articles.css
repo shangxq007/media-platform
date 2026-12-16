@@ -14,3 +14,10 @@
 .article-results { max-height:18rem; overflow:auto; }
 .article-results span { display:inline-block; padding:.2rem .4rem; margin:.15rem; border-radius:.5rem; background:#229d9122; }
 @media(max-width:860px) { .article-studio { grid-template-columns:1fr; } }
+
+.article-studio .article-body { padding:.6rem; margin:0 0 1rem; }
+.article-items > div { display:grid; grid-template-columns:1fr auto; align-items:center; gap:.5rem; }
+.article-items > div button { width:auto; font-size:.85em; }
+.article-studio :is(.article-results span,figcaption) { white-space:pre-wrap; }
+.article-studio [role=alert] { border-inline-start:3px solid #d68e38; padding-inline-start:.65rem; }
+.article-studio textarea[aria-invalid=true] { border-color:#d68e38; }

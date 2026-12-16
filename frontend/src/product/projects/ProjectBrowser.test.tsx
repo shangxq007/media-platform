@@ -5,6 +5,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { routeTree } from '../../app/routeTree'
 import api from '../../api'
+import * as articles from '../../api/articles'
+import { ArticleStudio } from '../articles/ArticleStudio'
+import { assetGateway } from '../../api/app/asset.gateway'
 import { platformClient, type WorkspaceHomeProjection } from '../../foundation/platformClient'
 
 const retirement = vi.hoisted(() => ({ listeners: new Set<() => void>() }))
@@ -34,6 +37,12 @@ describe('authenticated recent project browsing route', () => {
     await screen.findByRole('button', { name: 'Summary: Alpha' })
     expect(get).toHaveBeenCalledWith('/api/me/dashboard', expect.objectContaining({ baseURL: '', params: { workspaceId: 'w' }, signal: expect.any(AbortSignal) }))
     expect(screen.getByText(/up to 5/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Summary: Alpha' }))
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([
+      '/w/w/projects/a/edit?work=article', '/w/w/projects/a/edit?work=video',
+    ])
+    expect(dialog.queryByText(/entry is not yet available/)).toBeNull()
     expect(screen.getAllByRole('button', { name: 'Open project' }).every(button => (button as HTMLButtonElement).disabled)).toBe(true)
     await expect(platformClient.workspace.getHome('another')).rejects.toMatchObject({ name: 'WORKSPACE_SCOPE_NOT_AVAILABLE' })
   })
@@ -192,5 +201,50 @@ describe('authenticated recent project browsing route', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     await screen.findByText('Workspace access unavailable')
     expect(screen.queryByRole('button', { name: 'Summary: Alpha' })).toBeNull()
+  })
+})
+
+describe('project article revision recovery', () => {
+  it('keeps structured values, separates reads and reconciles an uncertain save exactly once', async () => {
+    const client = articles.articleApi('t', 'p')
+    vi.spyOn(articles, 'articleApi').mockReturnValue(client)
+    vi.spyOn(assetGateway, 'readSourceContent').mockReturnValue(new Promise(() => {}))
+    const pin = { assetId: 'a', version: 1, contentDigest: 'd'.repeat(64) }
+    const image = { artifactId: 'photo', digest: pin.contentDigest, labelVersion: 1 }
+    const labels = ['一\n二', '结束']
+    const source = { id: 'photo', digest: image.digest, name: 'pic.jpg', type: 'IMAGE', labels, version: 1 }
+    const document = { title: 'First', paragraphs: ['第1行\n第2行', ' 下一段 '], image }
+    const history = vi.spyOn(client, 'history').mockResolvedValue([{ pin, title: document.title }])
+    vi.spyOn(client, 'open').mockResolvedValue({ revision: pin, document, labels, currentLabelVersion: 1 })
+    vi.spyOn(client, 'search').mockRejectedValueOnce(offline()).mockResolvedValue({
+      coverage: 'INDEXED', matches: [{ source, rank: 0.5 }],
+    })
+    vi.spyOn(client, 'uses').mockResolvedValue([])
+    const label = vi.spyOn(client, 'label').mockResolvedValue({ ...source, version: 2 })
+    const save = vi.spyOn(client, 'save').mockRejectedValueOnce(offline())
+      .mockResolvedValue({ revision: { ...pin, version: 2 } })
+    const click = async (name: string | RegExp) => {
+      const button = await screen.findByRole('button', { name })
+      await waitFor(() => expect(button.closest('fieldset:disabled')).toBeNull())
+      fireEvent.click(button)
+    }
+    render(<ArticleStudio tenant="t" project="p" />)
+    await click(/Open revision/)
+    await screen.findByDisplayValue('First')
+    await click('Retry search')
+    await click(/pic.jpg/)
+    await click('Save labels')
+    expect(label).toHaveBeenCalledWith(source, labels)
+    await waitFor(() => expect(screen.queryByText('Working…')).toBeNull())
+    fireEvent.change(screen.getByDisplayValue('First'), { target: { value: 'Second' } })
+    await click('Save revision')
+    expect(save).toHaveBeenCalledWith(expect.any(String), 'a', 1, { ...document, title: 'Second' })
+    history.mockRejectedValueOnce(offline())
+    await click('Check save again')
+    await screen.findByText('Saved revision v2')
+    await click('Retry history')
+    await waitFor(() => expect(screen.queryByText('Retry history')).toBeNull())
+    expect(save.mock.calls).toHaveLength(2)
+    expect(save.mock.calls[0]).toEqual(save.mock.calls[1])
   })
 })

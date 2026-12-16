@@ -22,6 +22,14 @@ public class SearchProjectionRepository {
     }
 
     public void upsert(SearchProjection proj) {
+        upsert(proj, false);
+    }
+
+    public void indexSource(SearchProjection proj) {
+        upsert(proj, true);
+    }
+
+    private void upsert(SearchProjection proj, boolean sourceOnly) {
         LocalDateTime now = LocalDateTime.now();
         String searchText = proj.searchText() != null ? proj.searchText() : "";
         var t = SEARCH_PROJECTION;
@@ -43,10 +51,39 @@ public class SearchProjectionRepository {
         row.set(t.PUBLISH_STATUS, proj.publishStatus());
         row.set(t.SEARCH_TEXT, searchText);
         row.set(t.UPDATED_AT, now);
-        if (dsl.insertInto(t).set(row).set(t.SEARCH_VECTOR, vector)
-                .onConflict(t.ARTIFACT_ID).doUpdate().set(row).set(t.SEARCH_VECTOR, vector)
+        var update = dsl.insertInto(t).set(row).set(t.SEARCH_VECTOR, vector)
+                .onConflict(t.ARTIFACT_ID).doUpdate();
+        // Refresh only catalog-owned fields. Transcription, tags, rights and publication have other writers.
+        var fields = sourceOnly ? update.set(t.FILENAME, proj.filename()).set(t.ASSET_TYPE, proj.assetType())
+                .set(t.SCENE_LABELS, row.get(t.SCENE_LABELS)).set(t.SEARCH_TEXT, searchText).set(t.UPDATED_AT, now)
+                : update.set(row);
+        if (fields.set(t.SEARCH_VECTOR, vector)
                 .where(t.TENANT_ID.eq(proj.tenantId()), t.PROJECT_ID.eq(proj.projectId()))
                 .execute() != 1) throw new IllegalStateException("Projection scope mismatch");
+    }
+
+    public record CatalogText(String id, String text, List<String> labels) {}
+    public record CatalogHit(String id, boolean indexed, boolean matches, double rank) {}
+
+    /** One scoped join. Missing or obsolete projections use the same PG tokenizer and rank as indexed rows. */
+    public List<CatalogHit> searchWindow(String tenant, String project, List<CatalogText> window, String query) {
+        if (window.isEmpty()) return List.of();
+        var t = SEARCH_PROJECTION;
+        org.jooq.Table<?> inputs = DSL.values(window.stream().map(s -> DSL.row(s.id(), s.text(), encode(s.labels())))
+                .toArray(org.jooq.Row3[]::new)).as("authorized_sources", "source_id", "source_text", "labels");
+        var id = inputs.field(0, String.class);
+        var text = inputs.field(1, String.class);
+        var labels = inputs.field(2, String.class);
+        var valid = t.SEARCH_VECTOR.isNotNull().and(t.SEARCH_TEXT.eq(text)).and(t.SCENE_LABELS.eq(labels));
+        var derived = DSL.field("to_tsvector('simple', {0})", t.SEARCH_VECTOR.getDataType(), text);
+        var vector = DSL.when(valid, t.SEARCH_VECTOR).otherwise(derived);
+        var terms = DSL.field("plainto_tsquery('simple', {0})", Object.class, DSL.val(query));
+        var match = query.isEmpty() ? DSL.trueCondition()
+                : DSL.condition("{0} @@ {1}", vector, terms).or(text.containsIgnoreCase(query));
+        var rank = query.isEmpty() ? DSL.inline(0d) : DSL.field("ts_rank({0}, {1})", Double.class, vector, terms);
+        return dsl.select(id, valid, match, rank).from(inputs).leftJoin(t)
+                .on(t.ARTIFACT_ID.eq(id), t.TENANT_ID.eq(tenant), t.PROJECT_ID.eq(project))
+                .fetch(row -> new CatalogHit(row.value1(), Boolean.TRUE.equals(row.value2()), row.value3(), row.value4()));
     }
 
     public Optional<SearchProjection> findByAssetId(String tenantId, String projectId, String assetId) {

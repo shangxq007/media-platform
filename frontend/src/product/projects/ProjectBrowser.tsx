@@ -81,14 +81,14 @@ function BrowserSession({ workspaceId }: { workspaceId: string }) {
       <p role="status">{visible.length} of {projects.length} returned recent projects</p>
       {projects.length === 0 ? <EmptyState title="No recent projects" description="The Workspace response returned no recent projects." /> : visible.length === 0 ? <><EmptyState title="No matching recent projects" description="Clear the conditions to see the returned recent projects." /><Button onClick={clearConditions}>Clear filters</Button></> : <div className="ff-card-grid">{visible.map(project => <Panel key={project.id} title={project.name} className={project.id === browsing.selectedId ? 'ff-project-card--selected' : ''}>
         <p>{project.description || 'No description available.'}</p><Status label={project.status || 'Status unavailable'} />
-        <div className="ff-project-card-actions"><Button aria-label={`Summary: ${project.name}`} aria-haspopup="dialog" onClick={() => { update({ selectedId: project.id }); setSummaryOpen(true) }}>View summary</Button><Button disabled title="Workspace-to-Project resolution is not integrated (FB-GAP-001).">Open project</Button></div>
+        <div className="ff-project-card-actions"><Button aria-label={`Summary: ${project.name}`} aria-haspopup="dialog" onClick={() => { update({ selectedId: project.id }); setSummaryOpen(true) }}>View summary</Button> {project.status !== 'ACTIVE' && <Button disabled>Open project</Button>}</div>
       </Panel>)}</div>}
       {selected ? <p>Selected: {selected.name} <Button onClick={() => { update({ selectedId: null }); setSummaryOpen(false) }}>Clear selection</Button></p> : null}
     </> : null}
     {summaryOpen && selected ? <InteractionDialog className="ff-project-summary" title="Project summary" onClose={() => setSummaryOpen(false)}>
-      <PropertyRow label="Name">{selected.name}</PropertyRow><PropertyRow label="Description">{selected.description || 'No description available.'}</PropertyRow><PropertyRow label="Status">{selected.status || 'Unavailable'}</PropertyRow><PropertyRow label="Created">{selected.createdAt || 'Unavailable'}</PropertyRow><p>Read-only summary from recent projects. Project entry is not yet available.</p>
+      <PropertyRow label="Name">{selected.name}</PropertyRow><PropertyRow label="Description">{selected.description || 'No description available.'}</PropertyRow><PropertyRow label="Status">{selected.status || 'Unavailable'}</PropertyRow><PropertyRow label="Created">{selected.createdAt || 'Unavailable'}</PropertyRow>
       {home.data?.workspace.id === workspaceId && selected.status === 'ACTIVE' && !home.error &&
-        <nav className="ff-project-card-actions">
+        <nav className="ff-project-card-actions"><p>{copy.entry}</p>
           {(['article', 'video'] as const).map(work => <a key={work}
             href={'/w/' + encodeURIComponent(workspaceId) + '/projects/' + encodeURIComponent(selected.id) + '/edit?work=' + work}>
             {work === 'article' ? copy.articles : copy.video}

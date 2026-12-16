@@ -24,7 +24,7 @@ public class ProjectSourceIndex {
     }
 
     public void index(String tenant, String project, Source source) {
-        repository.upsert(new SearchProjection(source.id(), tenant, project, source.name(), source.type(),
+        repository.indexSource(new SearchProjection(source.id(), tenant, project, source.name(), source.type(),
                 null, source.labels(), List.of(), List.of(), List.of(), null, null, null, text(source), 0));
     }
 
@@ -32,22 +32,13 @@ public class ProjectSourceIndex {
         if (query.length() > 300) throw new IllegalArgumentException("Query too long");
         String term = query.strip();
         var scope = catalog.stream().filter(s -> type.isEmpty() || type.equals(s.type())).toList();
-        var indexed = new HashMap<String, SearchProjection>();
-        for (var p : repository.listByProject(tenant, project, Integer.MAX_VALUE)) indexed.put(p.assetId(), p);
-        var ranks = new HashMap<String, Double>();
-        if (!term.isEmpty()) {
-            for (var hit : repository.ftsSearch(term, tenant, project, Integer.MAX_VALUE))
-                ranks.put(hit.assetId(), hit.score());
-        }
+        var inputs = scope.stream().map(s -> new SearchProjectionRepository.CatalogText(s.id(), text(s), s.labels())).toList();
+        var sources = scope.stream().collect(java.util.stream.Collectors.toMap(Source::id, s -> s));
         var results = new ArrayList<Match>();
         var coverage = Coverage.INDEXED;
-        for (var s : scope) {
-            var p = indexed.get(s.id());
-            boolean valid = p != null && text(s).equals(p.searchText()) && s.labels().equals(p.sceneLabels());
-            if (!valid) coverage = Coverage.MISSING_PROJECTION;
-            boolean fallback = text(s).toLowerCase(Locale.ROOT).contains(term.toLowerCase(Locale.ROOT));
-            if (term.isEmpty() || (valid ? ranks.containsKey(s.id()) : fallback))
-                results.add(new Match(s, valid ? ranks.getOrDefault(s.id(), 0d) : 0d));
+        for (var hit : repository.searchWindow(tenant, project, inputs, term)) {
+            if (!hit.indexed()) coverage = Coverage.MISSING_PROJECTION;
+            if (hit.matches()) results.add(new Match(sources.get(hit.id()), hit.rank()));
         }
         results.sort(Comparator.comparingDouble(Match::rank).reversed().thenComparing(m -> m.source().id()));
         return new Result(coverage, List.copyOf(results));
