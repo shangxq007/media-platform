@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { subscribeOidcSessionRetirement } from '../../auth/oidcClient'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { FormalRenderAPI } from '../../api/formal-render'
 import { Button, Input } from '../../components/design-system'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
@@ -12,6 +13,7 @@ export interface MultiMoveGesture {
   begin: (id: string, pointer: number, x: number) => boolean
   move: (pointer: number, x: number) => void
   end: (pointer: number, x: number) => void
+  invalidate: () => void
   cancel: (pointer?: number) => void
   feedback: { delta: Rational; match?: SnapMatch } | null
 }
@@ -68,12 +70,14 @@ export function MultiClipMove({ pixels = TIMELINE_PIXELS_PER_SECOND, locks = [],
     drag.current = null
     setFeedback(null); setMoveDraft(undefined); setPreview(null); setOffset(''); setInvalidOffset(false)
   }, [tenant, head?.revisionId, head?.contentHash, visible])
-  useLayoutEffect(() => {
+  const invalidate = useCallback(() => {
     placementEpoch.current++
     drag.current = null
     setFeedback(null)
     setPreview(null)
-  }, [lockKey, tenant, head?.projectId, head?.revisionId, head?.contentHash, visible])
+  }, [])
+  useLayoutEffect(() => subscribeOidcSessionRetirement(invalidate), [invalidate])
+  useLayoutEffect(invalidate, [invalidate, pixels, lockKey, tenant, head?.projectId, head?.revisionId, head?.contentHash, visible])
   const track = tracks.find(t => t.trackId === trackId) ?? tracks.find(t => t.clips.length > 0) ?? tracks[0]
   const ids = moveDraft?.revision === head?.revisionId && moveDraft?.hash === head?.contentHash
     ? moveDraft?.ids ?? [] : []
@@ -126,7 +130,7 @@ export function MultiClipMove({ pixels = TIMELINE_PIXELS_PER_SECOND, locks = [],
         }),
       })
     } catch (error) {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && epoch === placementEpoch.current) {
         setFailed(true)
         if ([409, 412].includes(response(error)?.status ?? 0)) {
           setRecovery({ ids, offset: formatRational(delta), sources: sources(ids) })
@@ -201,7 +205,7 @@ export function MultiClipMove({ pixels = TIMELINE_PIXELS_PER_SECOND, locks = [],
   }
 
   const gesture: MultiMoveGesture | undefined = visible && ids.length > 1 ? {
-    ids, feedback, cancel,
+    ids, feedback, cancel, invalidate,
     begin: (id, pointer, x) => {
       if (protectedMove || !editable() || drag.current || !ids.includes(id)) return false
       drag.current = { pointer, x, ids }

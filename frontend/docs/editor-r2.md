@@ -22,3 +22,9 @@ Monitor only 的静音和独听仅供监听。要改变导出请用片段混音�
 视频编辑默认收起外侧面板，可用页面上方的面板按钮重新展开。左侧预览，右侧用 Go to 切换检查工具，下方时间尺可横向滚动。播放头吸附保留精确分数。关闭 Snap 后自由拖动按百分之一秒定位。锁定组选中的任一轨会取消待确认的移动，解锁后请重做预览。需要单独换轨时先取消联动选择，再用 Destination track 和 Exact time。向外拖动裁剪手柄不会延长素材。
 
 在 Keyframes and transform 选择 Opacity，用 Add key at playhead 创建关键帧。关键帧时间相对于片段起点，不能重复或落在终点。编辑后先 Preview 再 Confirm。Undo 和 Redo 需核对当前修订。
+
+### Pointer editing at short durations
+
+Press the clip body to select and move it. Below 40 CSS pixels the orange start grip sits at the upper left and the end grip at the lower right. The middle band stays available for movement, even at one frame. Focus an edge and use the arrow keys for frame steps. Escape cancels a drag.
+
+Changing the active clip, operation, zoom, lock or linked membership retires a pending placement. A new inspector selection leaves linked membership intact. Submitted requests retain their original retry identity.

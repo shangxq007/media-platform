@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FormalRenderAPI } from '../../api/formal-render'
 import { versionlessApi } from '../../api/app/versionless-api'
@@ -269,6 +269,42 @@ describe('ClipEditor move and delete interaction', () => {
     await waitFor(() => expect(screen.getByLabelText('Timeline clip clip-a')).toBeTruthy())
     return { onRevisionChanged }
   }
+
+  it('retires captured moves and trims even after selection or scale returns', async () => {
+    api.snapshot.mockResolvedValue(multiClipSnapshot)
+    const editor = (pixels: number) => <ClipEditor head={head} pixels={pixels} onRevisionChanged={vi.fn()} />
+    const { rerender } = render(editor(80))
+    const clip = await screen.findByLabelText('Timeline clip clip-a')
+    const picker = screen.getByLabelText('Clip')
+    for (const target of [clip, screen.getByLabelText('Trim start edge clip-a')]) {
+      fireEvent.pointerDown(target, { pointerId: 1, clientX: 10 })
+      fireEvent.pointerMove(target, { pointerId: 1, clientX: 50 })
+      for (const value of ['clip-b', 'clip-a']) fireEvent.change(picker, { target: { value } })
+      fireEvent.pointerUp(target, { pointerId: 1, clientX: 50 })
+    }
+    fireEvent.pointerDown(clip, { pointerId: 2, clientX: 10 })
+    rerender(editor(160))
+    rerender(editor(80))
+    fireEvent.pointerUp(clip, { pointerId: 2, clientX: 50 })
+    expect(api.previewOperation).not.toHaveBeenCalled()
+    expect(api.applyConfirmedClip).not.toHaveBeenCalled()
+  })
+
+  it('drops a late placement preview after an external focus change', async () => {
+    api.snapshot.mockResolvedValue(multiClipSnapshot)
+    type Plan = Awaited<ReturnType<typeof api.previewOperation>>
+    let finish!: (plan: Plan) => void
+    api.previewOperation.mockReturnValueOnce(new Promise<Plan>(resolve => { finish = resolve }))
+    const { rerender } = render(<ClipEditor head={head} onRevisionChanged={vi.fn()} />)
+    const clip = await screen.findByLabelText('Timeline clip clip-a')
+    fireEvent.pointerDown(clip, { pointerId: 1, clientX: 10 })
+    fireEvent.pointerUp(clip, { pointerId: 1, clientX: 50 })
+    expect(api.previewOperation).toHaveBeenCalledTimes(1)
+    rerender(<ClipEditor head={head} onRevisionChanged={vi.fn()} focusClipId="clip-b" />)
+    await act(async () => { finish({ batchDigest: 'a'.repeat(64), steps: [] }) })
+    expect((screen.getByLabelText('Clip') as HTMLSelectElement).value).toBe('clip-b')
+    expect(api.applyConfirmedClip).not.toHaveBeenCalled()
+  })
 
   it('moves a clip by dragging its body: server preview then apply with one command id', async () => {
     const { onRevisionChanged } = await renderMulti()
