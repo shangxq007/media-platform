@@ -25,6 +25,13 @@ class SourceLabelHeads {
         this.access = access;
     }
 
+    // A separate statement before the first catalog read gives a waiting writer a fresh
+    // READ COMMITTED snapshot. Rebuild and save hold the same lock through publication.
+    void lockProject(String tenant, String project) {
+        db.fetch("select pg_advisory_xact_lock(hashtextextended(?, 0))",
+                "source-labels:" + tenant.length() + ":" + tenant + project);
+    }
+
     Map<UUID, Head> latest(String tenant, String project, List<UUID> ids) {
         access.requireRead(tenant, project);
         if (ids.isEmpty()) return Map.of();

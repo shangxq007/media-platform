@@ -41,7 +41,7 @@ function useView<T>() {
     }
   }, [])
   useEffect(() => () => { generation.current++ }, [])
-  return { data, failed, read }
+  return { data, failed, read, setData }
 }
 
 type Scope = { tenant: string; project: string }
@@ -66,14 +66,32 @@ export function ArticleStudio(scope: Scope) {
   return <ArticleSession key={JSON.stringify([scope.tenant, scope.project])} {...scope} />
 }
 
+function sourceKey(source: Source) {
+  return JSON.stringify([source.id, source.digest])
+}
+
 function ArticleSession({ tenant, project }: Scope) {
   const copy = articleCopy[useTranslation().locale.startsWith('zh') ? 'zh' : 'en']
   const api = useMemo(() => articleApi(tenant, project), [tenant, project])
   const { data: history = [], failed: historyFailed, read: readHistory } = useView<Entry[]>()
-  const { data: results, failed: searchFailed, read: readSearch } = useView<Results>()
+  const { data: results, failed: searchFailed, read: readSearch, setData: setResults } = useView<Results>()
   const [query, setQuery] = useState('')
   const [type, setType] = useState('')
   const [source, setSource] = useState<Source>()
+  const [acknowledged, setAcknowledged] = useState<number>()
+  const [unresolved, setUnresolved] = useState(new Set<string>())
+  const known = useRef(new Map<string, Source>())
+  const remember = useCallback((item: Source) => {
+    const key = sourceKey(item)
+    const previous = known.current.get(key)
+    if (previous && previous.version > item.version) return previous
+    known.current.set(key, item)
+    return item
+  }, [])
+  const loadSources = useCallback(async (text: string, filter: string) => {
+    const result = await api.search(text, filter)
+    return { ...result, matches: result.matches.map(m => ({ ...m, source: remember(m.source) })) }
+  }, [api, remember])
   const [labels, setLabels] = useState<string[]>([])
   const { data: uses = [], failed: usesFailed, read: readUses } = useView<Use[]>()
   const [id, setId] = useState<string>(() => crypto.randomUUID())
@@ -90,13 +108,16 @@ function ArticleSession({ tenant, project }: Scope) {
   const pending = useRef<{ key: string; prior: number; draft: { title: string; paragraphs: string[]; image: ImagePin } } | undefined>(undefined)
   const exports = useRef(new Map<string, string>())
   const labelsChanged = source && JSON.stringify(labels) !== JSON.stringify(source.labels)
+  const listed = source && results?.matches.find(m => sourceKey(m.source) === sourceKey(source))?.source
+  const newer = source && listed && listed.version > source.version
+  const needsRefresh = source && (newer || unresolved.has(sourceKey(source)))
   const upload = useRef({ file: null as File | null, key: '' })
   const [file, setFile] = useState<File>()
 
   useEffect(() => {
     void readHistory(api.history)
-    void readSearch(() => api.search('', ''))
-  }, [api, readHistory, readSearch])
+    void readSearch(() => loadSources('', ''))
+  }, [api, loadSources, readHistory, readSearch])
 
   useEffect(() => {
     if (!dirty && !labelsChanged) return
@@ -115,13 +136,55 @@ function ArticleSession({ tenant, project }: Scope) {
   }
 
   function search(text = query, filter = type) {
-    return readSearch(() => api.search(text, filter))
+    return readSearch(() => loadSources(text, filter))
   }
 
-  function select(item: Source, confirmed = false) {
+  function select(candidate: Source, confirmed = false) {
     if (!confirmed && labelsChanged && !window.confirm(copy.discard)) return
+    const item = remember(candidate)
+    setAcknowledged(undefined)
     setSource(item); setLabels(item.labels)
     void readUses(() => api.uses(item), item.id !== source?.id || item.digest !== source?.digest)
+  }
+
+  function resolve(item: Source) {
+    setUnresolved(previous => {
+      const next = new Set(previous)
+      next.delete(sourceKey(item))
+      return next
+    })
+    const current = remember(item)
+    setResults(previous => previous && ({
+      ...previous, matches: previous.matches.map(match =>
+        sourceKey(match.source) === sourceKey(current) ? { ...match, source: current } : match),
+    }))
+    select(current, true)
+    void search()
+  }
+
+  async function saveLabels() {
+    if (!source) return
+    const expected = source.version + 1
+    try {
+      const current = await api.label(source, labels)
+      if (sourceKey(current) !== sourceKey(source) || !Number.isInteger(current.version) || current.version < expected ||
+        (current.version === expected && JSON.stringify(current.labels) !== JSON.stringify(labels))) throw Error()
+      resolve(current)
+      setAcknowledged(expected)
+    } catch (err) {
+      setAcknowledged(undefined)
+      setUnresolved(previous => new Set(previous).add(sourceKey(source)))
+      throw err
+    }
+  }
+
+  async function refreshLabels() {
+    if (!source) return
+    const result = await api.search('', '')
+    const current = result.matches.find(m => sourceKey(m.source) === sourceKey(source))?.source
+    if (!current || current.version < source.version) throw Error()
+    if (labelsChanged && !window.confirm(copy.discard)) return
+    resolve(current)
   }
 
   async function add() {
@@ -208,7 +271,7 @@ function ArticleSession({ tenant, project }: Scope) {
         <button onClick={() => void run(async () => { await api.rebuild(); await search() })}>{copy.rebuild}</button></p>}
       {!searchFailed && results?.matches.length === 0 && <p>{copy.none}</p>}
       <div className="article-results">{results?.matches.map(({ source: s, rank }) =>
-        <button key={s.id} aria-pressed={s.id === source?.id} onClick={() => select(s)}>
+        <button key={s.id} aria-pressed={!!source && sourceKey(s) === sourceKey(source)} onClick={() => select(s)}>
           {s.name} · v{s.version} <small>{rank || ''}</small>
           {s.labels.map((label, i) => <span key={i}>{label}</span>)}
         </button>)}</div>
@@ -216,13 +279,13 @@ function ArticleSession({ tenant, project }: Scope) {
         <h3>{source.name} · v{source.version}</h3>
         <Strings items={labels} change={setLabels} name={copy.labels} rows={2} length={120}
           remove={copy.remove} add={copy.addLabel} limit={100} />
-        <button disabled={labels.some(label => !label.trim())} onClick={() => void run(async () => {
-          select(await api.label(source, labels), true)
-          void search()
-        })}>{copy.apply}</button>
+        <button disabled={labels.some(label => !label.trim())} onClick={() => void run(saveLabels)}>{copy.apply}</button>
+        {acknowledged && <p role="status">{copy.labelSaved} v{acknowledged} · {copy.current} v{newer ? listed.version : source.version}</p>}
+        {needsRefresh && <p role="alert">{newer ? copy.updated : copy.checkLabels}
+          <button onClick={() => void run(refreshLabels)}>{copy.refreshLabels}</button></p>}
         {usesFailed && <p role="alert">{copy.failedUses}
           <button onClick={() => void readUses(() => api.uses(source))}>{copy.retryUses}</button></p>}
-        {source.type === 'IMAGE' && <button disabled={labelsChanged || uncertain} onClick={() => {
+        {source.type === 'IMAGE' && <button disabled={labelsChanged || uncertain || needsRefresh} onClick={() => {
           setImage({ artifactId: source.id, digest: source.digest, labelVersion: source.version })
           setCaption(source.labels); setDirty(true); setReceipt('')
         }}>{copy.use}</button>}

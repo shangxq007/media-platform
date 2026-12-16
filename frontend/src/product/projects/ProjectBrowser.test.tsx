@@ -205,6 +205,37 @@ describe('authenticated recent project browsing route', () => {
 })
 
 describe('project article revision recovery', () => {
+  it('keeps a retry draft until the head is known and ignores late catalog versions across selections', async () => {
+    const client = articles.articleApi('t', 'p')
+    vi.spyOn(articles, 'articleApi').mockReturnValue(client)
+    vi.spyOn(client, 'history').mockResolvedValue([])
+    vi.spyOn(client, 'uses').mockResolvedValue([])
+    const source = { id: 'a', name: 'a.jpg', digest: 'a'.repeat(64), labels: ['initial'], type: 'IMAGE', version: 1 }
+    const other = { ...source, id: 'b', name: 'b.jpg', digest: 'b'.repeat(64) }
+    const list: articles.Results = { coverage: 'INDEXED', matches: [source, other].map(item => ({ source: item, rank: 1 })) }
+    const late = deferred<articles.Results>()
+    vi.spyOn(client, 'search').mockResolvedValueOnce(list).mockReturnValueOnce(late.promise)
+    const label = vi.spyOn(client, 'label').mockRejectedValueOnce(offline())
+      .mockResolvedValue({ ...source, labels: ['latest'], version: 3 })
+    render(<ArticleStudio tenant="t" project="p" />)
+    const click = async (name: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name }))
+    await click(/a[.]jpg/)
+    fireEvent.change(screen.getByDisplayValue('initial'), { target: { value: 'second' } })
+    await click('Save labels')
+    await screen.findByText(/Current labels unconfirmed/)
+    expect(screen.getByDisplayValue('second')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Use this image/ }).hasAttribute('disabled')).toBe(true)
+    await click('Save labels')
+    await screen.findByText('Confirmed labels v2 · Current labels v3')
+    expect(label.mock.calls[0]).toEqual(label.mock.calls[1])
+    expect(screen.getByDisplayValue('latest')).toBeTruthy()
+    await click(/b[.]jpg/)
+    fireEvent.change(screen.getByDisplayValue('initial'), { target: { value: 'draft' } })
+    await act(async () => late.resolve(list))
+    expect(screen.getByDisplayValue('draft')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /a[.]jpg.*v3/ })).toBeTruthy()
+  })
+
   it('keeps structured values, separates reads and reconciles an uncertain save exactly once', async () => {
     const client = articles.articleApi('t', 'p')
     vi.spyOn(articles, 'articleApi').mockReturnValue(client)

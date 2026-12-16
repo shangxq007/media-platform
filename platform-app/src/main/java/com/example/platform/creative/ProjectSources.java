@@ -8,6 +8,7 @@ import java.util.*;
 import java.nio.charset.StandardCharsets;
 import org.springframework.stereotype.Service;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import static com.example.platform.creative.ProjectCreativeVersions.Kind.*;
@@ -73,19 +74,27 @@ public class ProjectSources {
         return index.search(tenant, project, sources, query, filter);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void rebuild(String tenant, String project) {
         access.requireWrite(tenant, project);
+        heads.lockProject(tenant, project);
         for (var source : window(tenant, project)) index.index(tenant, project, source);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Source label(String tenant, String project, Labels labels) {
         access.requireWrite(tenant, project);
+        heads.lockProject(tenant, project);
         var asset = catalog.list(tenant, project, 200).stream().filter(s ->
                 s.artifactId().value().equals(labels.id()) && s.digest().canonicalValue().equals(labels.digest()))
                 .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        var pin = versions.save(tenant, project, SOURCE_LABELS, key(labels.id(), labels.digest()), labels.prior(),
-                "Source labels", labels);
-        var current = source(asset, new SourceLabelHeads.Head(pin.version(), labels));
+        var id = key(asset);
+        var acknowledged = versions.save(tenant, project, SOURCE_LABELS, id, labels.prior(), "Source labels", labels);
+        // A same-author retry acknowledges prior + 1 even if a later version already exists.
+        var head = heads.latest(tenant, project, List.of(id)).get(id);
+        if (head == null || head.version() < acknowledged.version())
+            throw new IllegalStateException("Saved label revision is not visible");
+        var current = source(asset, head);
         index.index(tenant, project, current);
         return current;
     }
