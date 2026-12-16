@@ -158,3 +158,7 @@
     margin: 3px;
   }
 }
+.wf .brief-photo img { max-width: 240px; max-height: 140px; object-fit: contain; }
+.wf .wf-grid section { min-width: 0; padding: 12px; border-inline-start: 3px solid #46b9aa; }
+.wf .wf-grid textarea { display: block; width: 100%; box-sizing: border-box; }
+.wf nav[aria-label="Recent project runs"] button { text-align: left; white-space: normal; max-width: 300px; }

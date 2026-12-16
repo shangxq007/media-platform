@@ -304,6 +304,7 @@ export function Process({
       if (id && /^[a-zA-Z0-9_-]{1,128}$/.test(id))
         void act(() => refresh(id, false))
       else {
+        runRead.current++
         show(undefined)
         setApplied(undefined)
       }

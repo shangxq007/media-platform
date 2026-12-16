@@ -19,13 +19,17 @@ import static com.example.platform.creative.ProjectCreativeVersions.Kind.*;
 public class BriefWorkflow {
     public enum Output { ARTICLE, BOARD }
     public enum Verdict { ACCEPT, REJECT }
+    @io.swagger.v3.oas.annotations.media.Schema(name="CreatorStage")
     public record Stage(String name, String templateId, String version, String style) {
         public Stage {
             check(name,80); check(templateId,128); check(version,100); check(style,80);
         }
     }
+    @io.swagger.v3.oas.annotations.media.Schema(name="CreatorBriefTemplate")
     public record BriefTemplate(String definitionId,int version, String planDigest,Stage article,Stage board) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name="CreatorPublication")
     public record Publication(Pin pin, BriefTemplate template) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name="CreatorAssignment")
     public record Assignment(UUID key, Pin publication, String title, List<String> facts, IllustratedArticles.Image image, Pin source) {
         public Assignment {
             check(title,100);
@@ -34,8 +38,10 @@ public class BriefWorkflow {
             facts.forEach(f -> check(f,180));
         }
     }
+    @io.swagger.v3.oas.annotations.media.Schema(name="CreatorBriefRun")
     public record BriefRun(Assignment assignment,String actor,Pin brief,String runId) {}
-    public record Draft(String title,List<String> lines,String styleOverride) {
+    @io.swagger.v3.oas.annotations.media.Schema(name="CreatorDraft")
+    public record Draft(String title,List<String> lines,String styleOverride,Integer refreshLabels) {
         public Draft {
             check(title,100);
             if(lines==null||lines.size()<2||lines.size()>8)throw new IllegalArgumentException("Keep the ordered entries");
@@ -43,15 +49,20 @@ public class BriefWorkflow {
             if(styleOverride!=null)check(styleOverride,80);
         }
     }
+    @io.swagger.v3.oas.annotations.media.Schema(name="CreatorSelection")
     public record Selection(UUID key,Output output,int prior,Draft draft) {
         public Selection {
             if(key==null||output==null||prior<0)throw new IllegalArgumentException("Select a branch and current attempt");
         }
     }
+    @io.swagger.v3.oas.annotations.media.Schema(name="CreatorProposal")
     public record Proposal(Draft original,Draft edited,Stage stage,String resolved,String digest) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name="CreatorChoice")
     public record Choice(Selection selection,UUID operation,String digest,Verdict verdict) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name="CreatorDecision")
     public record Decision(Choice choice,String actor,IllustratedArticles.Receipt article,StoryboardLibrary.Pin board) {}
-    public record Overview(BriefRun run,String status,List<Decision> articles,List<Decision> boards,boolean sourceAdvanced) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name="CreatorOverview")
+    public record Overview(BriefRun run,String status,List<Decision> articles,List<Decision> boards,boolean sourceAdvanced,int currentLabels) {}
 
     private final TimelineProjectAuthorizationService access;
     private final ProjectCreativeVersions versions;
@@ -105,6 +116,7 @@ public class BriefWorkflow {
     }
     public BriefRun start(String t,String p,Assignment input) {
         var actor=access.requireWrite(t,p).actorId();
+        marks.lockForReview(t,p);
         var prior=versions.versions(t,p,BRIEF_RUN,input.key());
         if(!prior.isEmpty()){
             var run=versions.read(t,p,BRIEF_RUN,prior.getFirst().pin(),BriefRun.class);
@@ -142,7 +154,7 @@ public class BriefWorkflow {
         var a=run.assignment();
         var updated=versions.heads(t,p,SOURCE_MARK).stream().noneMatch(e->e.pin().equals(a.source()))
                 || a.image().labelVersion()!=sources.currentVersion(t,p,a.image().artifactId(),a.image().digest());
-        return new Overview(run,detail.handoff().run().status(),decisions(t,p,key,Output.ARTICLE),decisions(t,p,key,Output.BOARD),updated);
+        return new Overview(run,detail.handoff().run().status(),decisions(t,p,key,Output.ARTICLE),decisions(t,p,key,Output.BOARD),updated,sources.currentVersion(t,p,a.image().artifactId(),a.image().digest()));
     }
     private static List<Decision> history(Overview view,Output output){
         return output==Output.ARTICLE?view.articles():view.boards();
@@ -155,9 +167,10 @@ public class BriefWorkflow {
         var input=view.run().assignment();
         var template=versions.read(t,p,BRIEF_TEMPLATE,input.publication(),BriefTemplate.class);
         var stage=selection.output()==Output.ARTICLE?template.article():template.board();
-        var initial=new Draft(input.title(),input.facts(),null);
+        var initial=new Draft(input.title(),input.facts(),null,null);
         var edit=selection.draft()==null?initial:selection.draft();
         require(edit.lines().size()==input.facts().size());
+        if(edit.refreshLabels()!=null)require(selection.output()==Output.ARTICLE && edit.refreshLabels()==view.currentLabels());
         var style=edit.styleOverride()==null?stage.style():edit.styleOverride();
         var rendered=prompts.preview(stage.templateId(),stage.version(),
                 Map.of("title",edit.title(),"facts",String.join("\n",edit.lines()),"style",style));
@@ -166,7 +179,7 @@ public class BriefWorkflow {
     }
     public Decision decide(String t,String p,Choice choice){
         var actor=access.requireWrite(t,p).actorId();
-        if(choice.operation()==null||choice.selection()==null||choice.verdict()==null||choice.selection().draft()==null)
+        if(choice==null||choice.operation()==null||choice.selection()==null||choice.verdict()==null||choice.selection().draft()==null)
             throw new IllegalArgumentException("Review an explicit draft and decision");
         var s=choice.selection();
         var view=open(t,p,s.key());
@@ -181,10 +194,13 @@ public class BriefWorkflow {
         if(choice.verdict()==Verdict.ACCEPT){
             var prior=past.reversed().stream().filter(d->d.choice().verdict()==Verdict.ACCEPT).findFirst();
             if(s.output()==Output.ARTICLE){
-                var doc=new IllustratedArticles.Document(s.draft().title(),s.draft().lines(),view.run().assignment().image());
+                var image=view.run().assignment().image();
+                if(s.draft().refreshLabels()!=null)image=new IllustratedArticles.Image(image.artifactId(),image.digest(),s.draft().refreshLabels());
+                var doc=new IllustratedArticles.Document(s.draft().title(),s.draft().lines(),image);
                 article=articles.save(t,p,id("adopt",choice.operation()),new IllustratedArticles.Edit(id("document",s.key()),
                         prior.map(d->d.article().revision().version()).orElse(0),doc));
             } else {
+                marks.lockForReview(t,p);
                 var mark=marks.current(t,p,view.run().brief());
                 var version=boards.save(t,p,prior.map(d->d.board().boardId()).orElse(null),prior.map(d->d.board().version()).orElse(0),
                         storyboard(s.key(),mark,s.draft(),proposal.stage()));
@@ -192,12 +208,14 @@ public class BriefWorkflow {
             }
         }
         var decision=new Decision(choice,actor,article,board);
+        versions.save(t,p,BRIEF_RECEIPT,id("decision",List.of(actor,choice.operation())),0,s.output().name(),Map.of("digest",digest(choice)));
         versions.save(t,p,BRIEF_DECISION,id(s.output().name(),s.key()),s.prior(),s.output().name(),decision);
         return decision;
     }
     static StoryboardDraft storyboard(UUID key,SourceInterest.Mark mark,Draft draft,Stage stage){
         var src=mark.source();
         var source=new StoryboardDraft.Source(src.artifactId(),src.contentDigest(),src.streamId());
+        var window=new StoryboardDraft.Window(mark.start(),mark.end());
         var scenes=new ArrayList<StoryboardDraft.Scene>();
         var shots=new ArrayList<StoryboardDraft.Intent>();
         var cards=new ArrayList<StoryboardDraft.Card>();
@@ -211,9 +229,9 @@ public class BriefWorkflow {
             var shot=new StoryboardDraft.Intent("beat-"+n,draft.title(),line,framing,
                     draft.styleOverride()==null?stage.style():draft.styleOverride(),null,List.of(),List.of(),List.of(),null);
             shots.add(shot);
-            cards.add(new StoryboardDraft.Card(card,scene,shot.shotId(),line,null,null,null,List.of()));
+            cards.add(new StoryboardDraft.Card(card,scene,shot.shotId(),line,window.duration(),null,null,List.of()));
             candidates.add(new StoryboardDraft.Candidate(id("take"+n,key),shot.shotId(),shot.version(),source,
-                    new StoryboardDraft.Window(mark.start(),mark.end()),framing,null,null,null,card));
+                    window,framing,null,null,null,card));
         }
         return new StoryboardDraft(draft.title(),String.join("\n",draft.lines()),scenes,shots,candidates,cards,List.of());
     }

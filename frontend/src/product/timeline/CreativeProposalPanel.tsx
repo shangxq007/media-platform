@@ -36,6 +36,7 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
   const [suggestion,setSuggestion] = useState<Awaited<ReturnType<typeof api.ask>>>()
   const [target,setTarget] = useState('')
   const [time,setTime] = useState('')
+  const [localHint,hint]=useState(false)
   const [position,setPosition] = useState('')
   const [prompt,setPrompt] = useState('')
   const [message,setMessage] = useState('')
@@ -98,7 +99,7 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
   function adoptVersion(v?: ProposalVersion) {
     invalidate(); setSaved(v); setDraft(v?.draft); setSuggestion(undefined); setChoices({}); setRefreshRequired(false)
     setTarget(v?.draft.split?.placement.clipId ?? v?.draft.recipe?.bindings[0]?.clipId ?? '')
-    setTime(v?.draft.split?.timelineTime ?? ''); setPosition(''); setPrompt('')
+    hint(false); setTime(v?.draft.split?.timelineTime ?? ''); setPosition(''); setPrompt('')
   }
   function canLeave() {
     if (!pending) return true
@@ -266,10 +267,13 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
           <option value="">Choose a placement</option>{clips.filter(c => !bound || bound.includes(c.clipId)).map(c => <option key={c.clipId} value={c.clipId}>{c.clipId}</option>)}
         </select></label>}
         {draft?.recipe ? <>
+          {!localHint && <Button type="button" disabled={!!suggestion?.draft || !target || !!position} onClick={()=>{invalidate();hint(true);setPosition('500000')}}>Suggest centered framing</Button>}
+          {localHint && <aside>Local composition rule · {target} · POSITION_X_MICROS → 500000. Edit before staging. Saved as manual.
+            <Button type="button" onClick={()=>{invalidate();hint(false);setPosition('')}}>Reject framing suggestion</Button></aside>}
           <label>Horizontal position (composition micros) <Input disabled={!!suggestion?.draft} type="text" inputMode="numeric" value={position} onChange={e => { invalidate(); setPosition(e.target.value) }} /></label>
           <Button type="button" disabled={!!suggestion?.draft || !target || !/^[+-]?\d+$/.test(position) || Math.abs(Number(position)) > 16000000} onClick={() => {
             edit({ ...draft,adjustments:[...draft.adjustments.filter(a => a.clipId !== target || a.field !== 'POSITION_X_MICROS'),
-              { clipId:target,field:'POSITION_X_MICROS',value:Number(position) }] }); setPosition('')
+              { clipId:target,field:'POSITION_X_MICROS',value:Number(position) }] }); hint(false); setPosition('')
           }}>Stage position</Button>
           {draft.adjustments.map((a,i) => <p key={a.clipId + a.field + a.keyTime}>{a.clipId} · {a.field} {a.keyTime} → {a.value}
             <Button type="button" disabled={!!suggestion?.draft || fieldsChanged} onClick={() => edit({ ...draft,adjustments:draft.adjustments.filter((_,n) => n !== i) })}>Remove adjustment</Button></p>)}

@@ -46,7 +46,7 @@ function useView<T>() {
 
 type Scope = { tenant: string; project: string }
 
-function Picture({ tenant, project, image, alt }: Scope & { image: ImagePin; alt: string }) {
+export function Picture({ tenant, project, image, alt }: Scope & { image: ImagePin; alt: string }) {
   const [url, setUrl] = useState('')
   useEffect(() => {
     const request = new AbortController()

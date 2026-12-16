@@ -44,6 +44,8 @@ export function stage(d: Detail) {
   if (run.status === 'CANCELLED') return 'Cancelled · review inputs'
   if (cancelRequested) return 'Cancellation requested · refresh'
   if (pending.length) return 'Approval needed · authorized reviewer'
+  if (run.steps.some((s) => s.status === 'WAITING' && s.approved))
+    return 'Approved · waiting for execution. Refresh or correct inputs in a linked run.'
   const current = run.steps.find(
     (s) => s.status === 'RUNNING' || s.status === 'WAITING',
   )

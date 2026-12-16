@@ -1,3 +1,4 @@
+import { Picture } from '../articles/ArticleStudio'
 import { useState } from 'react'
 import {
   articleApi,
@@ -31,7 +32,12 @@ type Publication = {
     version: number
   }
 }
-type Draft = { title: string; lines: string[]; styleOverride: string | null }
+type Draft = {
+  title: string
+  lines: string[]
+  refreshLabels?: number | null
+  styleOverride: string | null
+}
 type Selection = { output: Output; prior: number; key: string; draft: Draft }
 type Decision = {
   choice: {
@@ -68,6 +74,7 @@ type View = {
   status: string
   articles: Decision[]
   boards: Decision[]
+  currentLabels: number
   sourceAdvanced: boolean
 }
 type Mark = {
@@ -324,7 +331,9 @@ function Workspace({ scope }: { scope: Scope }) {
   )?.template
   return (
     <fieldset disabled={busy}>
-      <p role="status">{message}</p>
+      <p role="status" aria-live="polite">
+        {message}
+      </p>
       <nav>
         <button onClick={() => void act(load)}>Load project library</button>
         {runs.map((r) => (
@@ -473,6 +482,14 @@ function Workspace({ scope }: { scope: Scope }) {
             {a.image.artifactId} · labels v{a.image.labelVersion} · video mark{' '}
             {a.source.assetId} v{a.source.version}
           </p>
+          <div className="brief-photo">
+            <Picture
+              tenant={scope.tenant}
+              project={scope.project}
+              image={a.image}
+              alt="Pinned brief illustration"
+            />
+          </div>
           <ol>
             {a.facts.map((fact, i) => (
               <li key={i}>{fact}</li>
@@ -483,9 +500,10 @@ function Workspace({ scope }: { scope: Scope }) {
           </button>
           {view.sourceAdvanced && (
             <p role="alert">
-              Source changed. This article and shot plan retain their original
-              pins. Choose updated inputs and prepare a new brief for selective
-              review.
+              Source changed. Original article labels v{a.image.labelVersion} ·
+              now v{view.currentLabels}. Video uses stay pinned. Prepare a new
+              brief for a changed video, or review just the article to update
+              its labels.
             </p>
           )}
           {view.status === 'SUCCEEDED' && (
@@ -499,6 +517,11 @@ function Workspace({ scope }: { scope: Scope }) {
                     {...{ scope, history, output, url, act }}
                     stage={
                       output === 'ARTICLE' ? pinned?.article : pinned?.board
+                    }
+                    labels={
+                      view.currentLabels !== a.image.labelVersion
+                        ? view.currentLabels
+                        : undefined
                     }
                     job={a.key}
                     reload={() => read(a.key)}
@@ -515,6 +538,7 @@ function Workspace({ scope }: { scope: Scope }) {
 
 type Operation = (task: () => Promise<string>) => Promise<void>
 function Review({
+  labels,
   scope,
   stage,
   job,
@@ -525,6 +549,7 @@ function Review({
   reload,
 }: {
   scope: Scope
+  labels?: number
   stage?: Stage
   job: string
   output: Output
@@ -691,6 +716,21 @@ function Review({
                   }
                 />
               </label>
+              {output === 'ARTICLE' && labels !== undefined && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={draft.refreshLabels === labels}
+                    onChange={(e) =>
+                      update({
+                        ...draft,
+                        refreshLabels: e.target.checked ? labels : null,
+                      })
+                    }
+                  />
+                  Refresh article labels to v{labels} only
+                </label>
+              )}
               <button onClick={() => update({ ...draft, styleOverride: null })}>
                 Restore default
               </button>
@@ -706,8 +746,11 @@ function Review({
           {review && draft && (
             <>
               <p>
-                {review.stage.version} ·{' '}
-                {draft.styleOverride ? 'Override' : 'Default'} · local
+                {review.stage.name} · {review.stage.version} ·{' '}
+                {draft.refreshLabels != null
+                  ? 'Labels v' + draft.refreshLabels
+                  : 'Pinned sources'}{' '}
+                · {draft.styleOverride ? 'Override' : 'Default'} · local
                 suggestion only
               </p>
               <details>
