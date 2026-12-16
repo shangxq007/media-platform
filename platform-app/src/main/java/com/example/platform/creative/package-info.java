@@ -7,7 +7,7 @@
         "artifact :: app", "artifact :: contract", "shared :: digest", "shared :: identity", "shared :: time",
         "operation :: application", "operation :: batch", "operation :: operation",
         "timeline :: canonical", "timeline :: revision", "timeline :: clip", "timeline :: temporal",
-        "workflow", "workflow :: authorization", "sandbox :: API",
+        "prompt", "workflow", "workflow :: authorization", "sandbox :: API",
         "operation :: invocation", "timeline :: version",
         "typedschema :: jooq-tables", "typedschema :: records"
 })
