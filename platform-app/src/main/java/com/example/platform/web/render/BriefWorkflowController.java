@@ -5,6 +5,9 @@ import com.example.platform.creative.BriefWorkflow.*;
 import com.example.platform.creative.ProjectCreativeVersions.Entry;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -15,6 +18,12 @@ public class BriefWorkflowController {
     public BriefWorkflowController(BriefWorkflow briefs) {
         this.briefs=briefs;
     }
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ProblemDetail invalidBriefInput() {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                "Check the template selection, title and ordered facts. Provide two to eight nonempty entries.");
+    }
+
     @GetMapping("/templates")
     public List<Publication> briefTemplates(@PathVariable String tenant,@PathVariable String project){
         return briefs.templates(tenant,project);
