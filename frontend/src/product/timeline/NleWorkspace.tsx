@@ -943,7 +943,8 @@ export function NleWorkspace({
   return (
     <>
       <PageHeading eyebrow="Creative · NLE" title="Timeline editor" description="One canonical Timeline core with explicit server HEAD, read-only revision queries, and preview-before-apply operations." />
-      {loading ? <Skeleton label="Loading canonical Timeline HEAD" /> : null}
+      <a target="_blank" rel="noopener" href={'/w/'+encodeURIComponent(project.workspaceId)+'/projects/'+encodeURIComponent(project.projectId)+'/workflow'}>Project workflows ↗</a>
+      {loading ? <Skeleton label="Loading canonical Timeline HEAD"  /> : null}
       <EditorPhaseNotice phase={state.phase} readbackRetrying={readbackRetrying} onRetryReadback={() => void retryAuthoritativeReadback()} />
       {linkMessage && <p role="alert">{linkMessage}</p>}
       {onSwitchBranch && !reviewing && <Button type="button" disabled={switchLocked || selectionPending || !editingHead}

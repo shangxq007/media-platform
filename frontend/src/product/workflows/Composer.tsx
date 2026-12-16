@@ -486,7 +486,13 @@ export function Composer(scope: Scope & { guardNavigation?: boolean }) {
       {scope.guardNavigation && d && (moved || pendingLayout) && (
         <LayoutNavigationGuard />
       )}
-      <header>
+      <Process
+        scope={scope}
+        library={scope.guardNavigation ? items : undefined}
+        draft={g}
+        snapshot={dirty || opening ? undefined : snapshot}
+      />
+      <header id="author-workflow">
         <div>
           <small>WORKFLOW / {scope.project}</small>
           <h1>Process composer</h1>
@@ -1084,11 +1090,6 @@ export function Composer(scope: Scope & { guardNavigation?: boolean }) {
         snapshot={dirty ? undefined : snapshot}
         openingDisabled={busy || uncertain}
         opened={openReceipt}
-      />
-      <Process
-        scope={scope}
-        draft={g}
-        snapshot={dirty || opening ? undefined : snapshot}
       />
     </section>
   )

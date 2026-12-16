@@ -93,6 +93,7 @@ function BrowserSession({ workspaceId }: { workspaceId: string }) {
             href={'/w/' + encodeURIComponent(workspaceId) + '/projects/' + encodeURIComponent(selected.id) + '/edit?work=' + work}>
             {work === 'article' ? copy.articles : copy.video}
           </a>)}
+          <a href={'/w/'+encodeURIComponent(workspaceId)+'/projects/'+encodeURIComponent(selected.id)+'/workflow'}>Workflows</a>
         </nav>}
     </InteractionDialog> : null}
   </div>

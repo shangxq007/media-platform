@@ -27,6 +27,9 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
   const [versions,setVersions] = useState<ProposalVersion[]>([])
   const [saved,setSaved] = useState<ProposalVersion>()
   const [draft,setDraft] = useState<ProposalDraft>()
+  const [before,compare]=useState(false)
+  const link=new URLSearchParams(window.location.hash.slice(1))
+  const run=link.get('run')
   const [review,setReview] = useState<ProposalReview>()
   const [outcome,setOutcome] = useState<ProposalOutcome>()
   const [undo,setUndo] = useState<Awaited<ReturnType<typeof api.undoReview>>>()
@@ -66,7 +69,7 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
     && saved.draft.baseRevisionId === head.revisionId && saved.draft.baseContentHash === head.contentHash
   const local = suggestion?.draft ?? draft
   const reconciliation = competing && local && pending ? reconcileProposal(saved.draft,local,latest.draft,head,clips,choices) : undefined
-  function invalidate() { epoch.current++; setReview(undefined); setUndo(undefined); setMessage('') }
+  function invalidate() { compare(false); epoch.current++; setReview(undefined); setUndo(undefined); setMessage('') }
   useLayoutEffect(() => { invalidate(); return () => { epoch.current++; listRequest.current++ } },[head.revisionId,head.contentHash,disabled,access.blocked])
   useEffect(() => {
     if (!pending) return
@@ -80,10 +83,10 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
   },[pending,router])
   useLayoutEffect(() => {
     const pic = review?.preview ?? undo
-    if (!open || !pic || disabled || access.blocked) return
+    if (before || !open || !pic || disabled || access.blocked) return
     drawCandidate({ revisionId: pic.baseRevisionId,canonicalTimelineJson:pic.canonicalTimelineJson,kind:'recipe' })
     return () => drawCandidate(null)
-  },[open,review,undo,drawCandidate,disabled,access.blocked])
+  },[before,open,review,undo,drawCandidate,disabled,access.blocked])
   useEffect(() => {
     if (!open) return
     const request = ++listRequest.current
@@ -102,7 +105,7 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
     setMessage('Save or discard pending changes before switching proposals or versions.')
     return false
   }
-  async function openId(id: string) {
+  async function openId(id: string,pin?:number) {
     if (!canLeave()) return
     listRequest.current++; adoptVersion(); setSelectedId(id); setVersions([]); setOutcome(undefined)
     if (!id) return
@@ -110,12 +113,16 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
     try {
       const [all,result] = await Promise.all([api.history(id),api.outcome(id)])
       if (visit !== epoch.current) return
-      setVersions(all); setOutcome(result); adoptVersion(all[0])
+      setVersions(all); setOutcome(result)
+      const choice=pin===undefined?all[0]:all.find(v=>v.version===pin)
+      adoptVersion(choice)
+      if(!choice)setMessage('Requested version unavailable. Check proposal history.')
+      if(pin)document.querySelector('.ff-creative-proposals')?.scrollIntoView?.({block:'nearest'})
     } catch (e) { if (visit === epoch.current) setMessage(failure(e)) }
   }
   useEffect(() => {
     const id = new URLSearchParams(window.location.hash.slice(1)).get('proposal')
-    if (id && /^[a-f0-9-]{36}$/.test(id)) { setOpen(true); void openId(id) }
+    if (id && /^[a-f0-9-]{36}$/.test(id)) { setOpen(true); void openId(id,link.has('version')?Number(link.get('version')):undefined) }
   },[api])
   async function refresh() {
     invalidate(); const visit = epoch.current; const request = ++listRequest.current
@@ -237,7 +244,7 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
       {saved && <label>Version <select aria-label="Proposal version" value={saved.version} onChange={e => { if (canLeave()) adoptVersion(versions.find(v => v.version === Number(e.target.value))) }}>
         {versions.map(v => <option key={v.version} value={v.version}>v{v.version} · {v.origin} · {v.authorId}</option>)}</select></label>}
       {!timeline && <p role="status">Waiting for a verified timeline. Your proposal is still open.</p>}
-      {outcome?.workflowPlanDigest && <p>Workflow proposal · plan <code>{outcome.workflowPlanDigest}</code>.
+      {outcome?.workflowPlanDigest && <p>Workflow proposal · {bound?.join(', ')} · {selectedId===link.get('proposal')&&run&&/^[a-zA-Z0-9_-]{1,128}$/.test(run)&&<a target="_blank" rel="noopener" href={location.pathname.replace(/\/edit$/,'/workflow')+'?run='+run}>Return to run {run}</a>} · plan <code>{outcome.workflowPlanDigest}</code>.
         Approval releases the workflow. Review and confirm separately to edit the timeline.</p>}
       {timeline && editable && stale && <p role="status">Timeline advanced to <code>{head.revisionId}</code>.
         {outcome?.workflowPlanDigest ? ' Your draft is preserved. Run the workflow on the new revision and review its new proposal.'
@@ -299,12 +306,14 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
           onClick={() => { if (reconciliation.draft) void save(reconciliation.draft,suggestion?.draft ? 'PAGE_AI' : 'MANUAL',latest) }}>Save reconciled version</Button>
       </section>}
       {saved && <details><summary>Version changes and source pins</summary><pre>{JSON.stringify({ previous: versions.find(v => v.version === saved.predecessor)?.draft, current: draft },null,2)}</pre></details>}
-      {review && canReview && <>{split && <p>Reviewed split · {split.placement.clipId} at {split.timelineTime} s</p>}<ol aria-label="Reviewed proposal operations">{review.effective.operations.map((op,i) => <li key={i}>{op.target?.clipId} · {op.definitionId}
+      {review && canReview && <>
+        <Button type="button" aria-pressed={before} onClick={()=>compare(!before)}>{before?'Show after':'Show before'}</Button>
+        <p>{before?'Current timeline':'Proposed edit'} · {bound?.join(', ')} · v{saved?.version}</p>{split && <p>Reviewed split · {split.placement.clipId} at {split.timelineTime} s</p>}<ol aria-label="Reviewed proposal operations">{review.effective.operations.map((op,i) => <li key={i}>{op.target?.clipId} · {op.definitionId}
         <details><summary>Saved placement, recipe defaults and proposed values</summary><pre>{JSON.stringify({ saved:JSON.parse(review.baseTimelineJson).tracks.flatMap((t: { clips: { clipId: string }[] }) => t.clips).find((c: { clipId: string }) => c.clipId === op.target?.clipId),
           from:review.defaults[i].parameters,to:op.parameters },null,2)}</pre></details></li>)}</ol>
         <p>{review.approvingActor} · <code>{review.preview.finalCandidateHash}</code></p>
         <Button type="button" onClick={invalidate}>Cancel proposal review</Button>
-        <Button type="button" onClick={() => void confirm('adopt')}>Confirm shared proposal</Button></>}
+        <Button type="button" disabled={before} onClick={() => void confirm('adopt')}>Confirm shared proposal</Button></>}
       {outcome?.receipt && <><p>Adopted v{outcome.acceptedVersion} by {outcome.acceptedBy} · {outcome.receipt.status} · <code>{outcome.receipt.newRevisionId}</code></p>
         {outcome.receipt.newRevisionId === head.revisionId && <Button type="button" onClick={() => void prepareUndo()}>Review proposal Undo</Button>}</>}
       {undo && <Button type="button" onClick={() => void confirm('undo')}>Confirm proposal Undo</Button>}

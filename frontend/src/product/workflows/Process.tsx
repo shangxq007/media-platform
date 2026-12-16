@@ -1,6 +1,16 @@
+import { RunShelf, eligible, stage, type Installation } from './RunShelf'
+import type { ProposalOutcome } from '../../api/creative-proposals'
+import type { Definition } from './graph'
 import { composed } from './Composition'
 import { useEffect, useState, useLayoutEffect, useRef } from 'react'
-import { workflowControl, workflowPlan, paths, request, type Scope, type Snapshot } from './graph'
+import {
+  workflowControl,
+  workflowPlan,
+  paths,
+  request,
+  type Scope,
+  type Snapshot,
+} from './graph'
 
 export type Pin = { assetId: string; version: number; contentDigest: string }
 export type Recipe = {
@@ -21,12 +31,27 @@ type Options = {
   context?: {
     revisionId: string
     contentHash: string
-    targets: { placement: { clipId: string }; start: string; end: string }[]
+    targets: {
+      placement: {
+        clipId: string
+        streamId: string
+        artifactId: string
+        contentDigest: string
+      }
+      start: string
+      end: string
+    }[]
     recipes: Recipe[]
   }
   marks: {
     pin: Pin
-    mark: { label: string; decision: string; start: string; end: string }
+    mark: {
+      source?: { streamId: string; artifactId: string; contentDigest: string }
+      label: string
+      decision: string
+      start: string
+      end: string
+    }
   }[]
   shots: { label: string; shot: Shot; clipId: string; mark: Pin }[]
 }
@@ -73,7 +98,7 @@ type Decision = {
   actorId: string
 }
 type Release = Omit<Decision, 'approved' | 'actorId'> & { action: string }
-type Detail = {
+export type Detail = {
   snapshot: Snapshot
   intent: Intent
   target: unknown
@@ -108,15 +133,32 @@ function Inspect({ name, value }: { name: string; value: unknown }) {
 }
 export function Process({
   scope,
-  snapshot,
+  snapshot: editorSnapshot,
+  library,
   draft,
 }: {
   scope: Scope
+  library?: Definition[]
   snapshot?: Snapshot
   draft?: object
 }) {
   const { flows, root } = paths(scope)
   const endpoint = flows + '/runs'
+  const [templates, setTemplates] = useState<Installation[]>([])
+  const [quick, setQuick] = useState<{
+    snapshot: Snapshot
+    instance: Installation
+    inputs: Options
+    prior?: Intent
+  }>()
+  const snapshot = quick?.snapshot ?? editorSnapshot
+  const [applied, setApplied] = useState<ProposalOutcome>()
+  const editor =
+    '/w/' +
+    encodeURIComponent(scope.workspace) +
+    '/projects/' +
+    encodeURIComponent(scope.project) +
+    '/edit?work=video'
   const [ids, recent] = useState<string[]>([]),
     [detail, show] = useState<Detail>()
   const [status, say] = useState(
@@ -198,11 +240,24 @@ export function Process({
   const needsTarget = d?.parameters.some((p) => p.type === 'ShotSelection')
   const reads = d?.parameters.filter((p) => p.type === 'SourceMark') ?? []
   useLayoutEffect(() => {
-    load(undefined)
+    load(quick?.inputs)
+    if (quick) {
+      const { instance, inputs, prior } = quick
+      chooseRecipe(instance.recipe!.recipeId + '/' + instance.recipe!.version)
+      place(prior?.clipId ?? '')
+      choose(
+        prior?.mark?.assetId ??
+          inputs.marks.find((x) => x.mark.decision === 'INTEREST')?.pin
+            .assetId ??
+          '',
+      )
+      name(prior?.title ?? 'Camera move')
+      keep(prior ? 'KEEP_MARK' : 'ALL')
+    }
     bind({})
     pick('')
     plan(undefined)
-  }, [d?.definitionId, d?.versionNumber, ready])
+  }, [d?.definitionId, d?.versionNumber, ready, quick])
   const choice = shot ? options?.shots[Number(shot)] : undefined
   const selected = shot
     ? choice?.mark
@@ -224,6 +279,113 @@ export function Process({
       historyRequest.current++
     }
   }, [endpoint])
+  const mounted = !!library
+  const storage = useRef('')
+  useEffect(() => {
+    if (!mounted) return
+    let live = true
+    void request<Installation[]>(flows + '/packages/instances')
+      .then((rows) => {
+        if (live) setTemplates(rows)
+      })
+      .catch(() => {
+        if (live) say('Cannot read project templates. Check access.')
+      })
+    return () => {
+      live = false
+    }
+  }, [flows, library, mounted])
+  useEffect(() => {
+    if (!mounted) return
+    let live = true
+    const reopen = () => {
+      const id = new URLSearchParams(location.search).get('run')
+      if (id && /^[a-zA-Z0-9_-]{1,128}$/.test(id))
+        void act(() => refresh(id, false))
+      else {
+        show(undefined)
+        setApplied(undefined)
+      }
+    }
+    window.addEventListener('popstate', reopen)
+    void request<{ tenantId: string; actorId: string }>('/identity/session')
+      .then((actor) => {
+        if (!live || actor.tenantId !== scope.tenant || !actor.actorId) return
+        storage.current = JSON.stringify([
+          endpoint,
+          scope.workspace,
+          actor.actorId,
+        ])
+        reopen()
+        const key = storage.current
+        reconcile(
+          JSON.parse(sessionStorage.getItem(key + 'start') || 'null') ??
+            undefined,
+        )
+        remember(
+          JSON.parse(sessionStorage.getItem(key + 'decision') || 'null') ??
+            undefined,
+        )
+      })
+      .catch(() => {
+        if (live) say('Check session and project history before starting.')
+      })
+    return () => {
+      live = false
+      storage.current = ''
+      window.removeEventListener('popstate', reopen)
+    }
+  }, [mounted, endpoint, scope.workspace, scope.tenant])
+  function cache(kind: string, item?: Intent | Release) {
+    if (!storage.current) return
+    const key = storage.current + kind
+    if (item) sessionStorage.setItem(key, JSON.stringify(item))
+    else sessionStorage.removeItem(key)
+  }
+  async function useTemplate(
+    instance: Installation,
+    definition: Definition,
+    prior?: Intent,
+  ) {
+    const [snap, inputs] = await Promise.all([
+      request<Snapshot>(
+        flows +
+          '/' +
+          encodeURIComponent(definition.definitionId) +
+          '/' +
+          definition.versionNumber,
+      ),
+      request<Options>(flows + '/options'),
+    ])
+    if (
+      !eligible(instance, snap.definition) ||
+      !snap.editableProfile ||
+      !snap.planDigest
+    )
+      throw Error('Publish a compatible approval workflow first.')
+    setQuick({ snapshot: snap, instance, inputs, prior })
+    return 'Choose a placement, then preview the change.'
+  }
+  const binding = options?.context?.targets.find(
+    (t) => t.placement.clipId === clip,
+  )?.placement
+  const source = options?.marks.find((x) => x.pin.assetId === mark)?.mark.source
+  const remedy = !quick
+    ? ''
+    : !r ||
+        r.archived ||
+        r.contentDigest !== quick.instance.recipe?.contentDigest
+      ? 'Ask the source project to restore access to this exact recipe.'
+      : !title.trim() || !/^[ -~]{1,100}$/.test(title)
+        ? 'Enter 1–100 printable Basic Latin characters for this font.'
+        : !source
+          ? 'Select or create an interest mark on the original video.'
+          : !binding ||
+              binding.artifactId !== source.artifactId ||
+              binding.streamId !== source.streamId ||
+              binding.contentDigest !== source.contentDigest
+            ? 'Choose a placement of the marked original stream.'
+            : ''
   async function act(task: () => Promise<string>) {
     lock(true)
     try {
@@ -243,16 +405,35 @@ export function Process({
       lock(false)
     }
   }
-  async function refresh(id: string) {
+  async function refresh(id: string, navigate = true) {
     previewRequest.current++
     inspect(undefined)
-    const value = await request<Detail>(endpoint + '/' + id)
+    const turn = previewRequest.current
+    const value = await request<Detail>(endpoint + '/' + encodeURIComponent(id))
+    if (turn !== previewRequest.current || value.handoff.run.id !== id)
+      return 'Selection changed.'
+    if (
+      mounted &&
+      navigate &&
+      new URLSearchParams(location.search).get('run') !== id
+    ) {
+      const link = new URL(location.href)
+      link.searchParams.set('run', id)
+      history.pushState(history.state, '', link)
+    }
+    setApplied(undefined)
     if (id !== origin) {
       plan(undefined)
       keep('ALL')
     }
     show(value)
     result(undefined)
+    if (mounted && value.transfer) {
+      const read = await request<ProposalOutcome>(
+        root + '/creative-proposals/' + value.transfer.proposalId + '/outcome',
+      )
+      if (turn === previewRequest.current) setApplied(read)
+    }
     return 'Run ' + id + ' · ' + value.handoff.run.status
   }
   async function readDecision(id: string, step: string, expected?: Release) {
@@ -269,13 +450,24 @@ export function Process({
     )
       throw Error('Conflicting decision. Reopen the run.')
     decided(value)
-    if (expected) remember(undefined)
+    if (expected) {
+      remember(undefined)
+      cache('decision')
+    }
     return refresh(id)
   }
   async function send(release: Release) {
     const { runId, ...body } = release
+    cache('decision', release)
     remember(release)
-    await request(endpoint + '/' + runId + '/control', 'POST', body)
+    try {
+      await request(endpoint + '/' + runId + '/control', 'POST', body)
+    } catch (e) {
+      if (!mounted) throw e
+      return readDecision(runId, body.stepId, release).catch(() => {
+        throw e
+      })
+    }
     return readDecision(runId, body.stepId, release)
   }
   function control(action: string) {
@@ -284,20 +476,39 @@ export function Process({
       if (action === 'APPROVE' || action === 'REJECT') {
         if (pending || !h?.pending[0]) return 'Reconcile the pending decision'
         const stepId = h.pending[0]
-        return send({ ...workflowControl(run, action, stepId), runId: run.id, stepId })
+        return send({
+          ...workflowControl(run, action, stepId),
+          runId: run.id,
+          stepId,
+        })
       }
-      await request(endpoint + '/' + run.id + '/control', 'POST', workflowControl(run, action, h?.pending[0]))
+      await request(
+        endpoint + '/' + run.id + '/control',
+        'POST',
+        workflowControl(run, action, h?.pending[0]),
+      )
       return refresh(run.id)
     })
   }
   async function submit(intent: Intent, readOnly = false) {
+    if (!readOnly) cache('start', intent)
     reconcile(intent)
     plan(undefined)
     const a = await request<{ id: string }>(
       endpoint + (readOnly ? '/receipt' : ''),
       'POST',
       intent,
-    )
+    ).catch(async (e) => {
+      if (!mounted || readOnly) throw e
+      return request<{ id: string }>(
+        endpoint + '/receipt',
+        'POST',
+        intent,
+      ).catch(() => {
+        throw e
+      })
+    })
+    cache('start')
     accepted(a.id)
     reconcile(undefined)
     historyRequest.current++
@@ -375,6 +586,115 @@ export function Process({
         {status}
       </p>
       <fieldset disabled={busy}>
+        {library && (
+          <>
+            <h3>Start from a private template</h3>
+            <nav>
+              {library.flatMap((def) =>
+                templates
+                  .filter((x) => eligible(x, def))
+                  .map((x) => (
+                    <button
+                      key={def.definitionId}
+                      onClick={() => void act(() => useTemplate(x, def))}
+                    >
+                      {def.name} v{def.versionNumber} · template v
+                      {x.file.pin.version} · recipe v{x.recipe?.version}
+                    </button>
+                  )),
+              )}
+              {quick && (
+                <button onClick={() => setQuick(undefined)}>
+                  Return to composer inputs
+                </button>
+              )}
+            </nav>
+            {!quick && (
+              <p>
+                Capture an animation recipe in the editor. Publish an approval
+                workflow in the composer below, share the recipe and install a
+                copy from another project in{' '}
+                <a href="#private-library">Portable templates</a>. Validate and
+                publish the copy.
+              </p>
+            )}
+            <RunShelf
+              ids={ids}
+              endpoint={endpoint}
+              active={detail}
+              select={(id) => void act(() => refresh(id))}
+            />
+            {detail && (
+              <p>
+                <strong>{stage(detail)}</strong> · {detail.intent.title} ·{' '}
+                {detail.intent.clipId}
+                {templates
+                  .filter(
+                    (x) =>
+                      x.definitionId === detail.intent.definitionId &&
+                      x.recipe?.contentDigest ===
+                        detail.intent.recipe?.contentDigest &&
+                      x.recipe,
+                  )
+                  .map((x) => (
+                    <button
+                      key={x.definitionId}
+                      onClick={() =>
+                        void act(() =>
+                          useTemplate(
+                            x,
+                            detail.snapshot.definition,
+                            detail.intent,
+                          ),
+                        )
+                      }
+                    >
+                      Correct inputs in a linked run
+                    </button>
+                  ))}
+              </p>
+            )}
+            {proposal && (
+              <nav>
+                <a
+                  href={
+                    editor +
+                    '#proposal=' +
+                    proposal.proposalId +
+                    '&version=' +
+                    proposal.version +
+                    '&run=' +
+                    origin
+                  }
+                >
+                  Open in Editor R2 · v{proposal.version}
+                </a>
+                {applied && applied.currentVersion !== proposal.version && (
+                  <a
+                    href={
+                      editor +
+                      '#proposal=' +
+                      proposal.proposalId +
+                      '&version=' +
+                      applied.currentVersion +
+                      '&run=' +
+                      origin
+                    }
+                  >
+                    Open revised proposal v{applied.currentVersion}
+                  </a>
+                )}
+                {applied?.receipt && (
+                  <strong>
+                    Adopted v{applied.acceptedVersion} ·{' '}
+                    {applied.receipt.status} · revision{' '}
+                    {applied.receipt.newRevisionId}
+                  </strong>
+                )}
+              </nav>
+            )}
+          </>
+        )}
         <nav>
           <button
             onClick={() =>
@@ -419,8 +739,10 @@ export function Process({
                     window.confirm(
                       'Check history first. A new start may create a separate run.',
                     )
-                  )
+                  ) {
+                    cache('start')
                     reconcile(undefined)
+                  }
                 }}
               >
                 Dismiss start lookup
@@ -483,46 +805,54 @@ export function Process({
         </nav>
         {ready && (
           <>
-            <button
-              onClick={() =>
-                void act(async () => {
-                  const turn = generation.current
-                  const v: Options =
-                    typed && !needsTarget
-                      ? {
-                          marks: await request<Options['marks']>(
-                            flows + '/evidence',
-                          ),
-                          shots: [],
-                        }
-                      : await request<Options>(
-                          flows + (typed ? '/placements' : '/options'),
-                        )
-                  if (turn !== generation.current)
-                    return 'Selection changed. Bind again.'
-                  bind({})
-                  load(v)
-                  plan(undefined)
-                  pick('')
-                  place('')
-                  choose('')
-                  chooseRecipe('')
-                  name(
-                    d.parameters.find((x) => x.parameterId === 'title')
-                      ?.defaultValueRef ?? '',
-                  )
-                  if (typed && needsTarget && !v.shots.length)
-                    return 'No matching candidate at this revision. Register a choice for a placed occurrence.'
-                  return (!typed || reads.length > 0) && !v.marks.length
-                    ? 'Create a source mark first'
-                    : !typed && !v.context?.targets.length
-                      ? 'Place an original video first'
-                      : 'Bind project inputs'
-                })
-              }
-            >
-              Bind inputs
-            </button>
+            {quick ? (
+              <p>
+                Animate one picture with {r?.name} ·{' '}
+                {quick.instance.font?.family} · approval prepares a proposal
+                only. Independent audio stays unchanged.
+              </p>
+            ) : (
+              <button
+                onClick={() =>
+                  void act(async () => {
+                    const turn = generation.current
+                    const v: Options =
+                      typed && !needsTarget
+                        ? {
+                            marks: await request<Options['marks']>(
+                              flows + '/evidence',
+                            ),
+                            shots: [],
+                          }
+                        : await request<Options>(
+                            flows + (typed ? '/placements' : '/options'),
+                          )
+                    if (turn !== generation.current)
+                      return 'Selection changed. Bind again.'
+                    bind({})
+                    load(v)
+                    plan(undefined)
+                    pick('')
+                    place('')
+                    choose('')
+                    chooseRecipe('')
+                    name(
+                      d.parameters.find((x) => x.parameterId === 'title')
+                        ?.defaultValueRef ?? '',
+                    )
+                    if (typed && needsTarget && !v.shots.length)
+                      return 'No matching candidate at this revision. Register a choice for a placed occurrence.'
+                    return (!typed || reads.length > 0) && !v.marks.length
+                      ? 'Create a source mark first'
+                      : !typed && !v.context?.targets.length
+                        ? 'Place an original video first'
+                        : 'Bind project inputs'
+                  })
+                }
+              >
+                Bind inputs
+              </button>
+            )}
             {options && (
               <>
                 {typed ? (
@@ -602,6 +932,7 @@ export function Process({
                       <label>
                         Shot option
                         <select
+                          disabled={!!quick}
                           value={shot}
                           onChange={(e) => pick(e.target.value)}
                         >
@@ -647,7 +978,8 @@ export function Process({
                                   key={t.placement.clipId}
                                   value={t.placement.clipId}
                                 >
-                                  {t.placement.clipId} [{t.start}, {t.end})
+                                  {t.placement.clipId} [{t.start}, {t.end}) ·{' '}
+                                  {t.placement.streamId?.split(':').pop()}
                                 </option>
                               ))}
                             </select>
@@ -655,6 +987,7 @@ export function Process({
                           <label>
                             Animation recipe
                             <select
+                              disabled={!!quick}
                               value={recipe}
                               onChange={(e) => chooseRecipe(e.target.value)}
                             >
@@ -695,7 +1028,8 @@ export function Process({
                   Local only · external calls and charges blocked · compute time
                   unmetered · sound preserved
                 </p>
-                <button onClick={() => void act(predict)}>
+                {remedy && <p role="status">{remedy}</p>}
+                <button disabled={!!remedy} onClick={() => void act(predict)}>
                   Preview impact
                 </button>
                 {prepared && !uncertain && (
@@ -889,7 +1223,14 @@ export function Process({
                       await request(
                         endpoint + '/' + run.id + '/handoff',
                         'POST',
-                      )
+                      ).catch(async (e) => {
+                        if (
+                          !mounted ||
+                          !(await request<Detail>(endpoint + '/' + run.id))
+                            .transfer
+                        )
+                          throw e
+                      })
                       return refresh(run.id)
                     })
                   }
@@ -897,7 +1238,7 @@ export function Process({
                   Save shared proposal
                 </button>
               )}
-            {proposal && (
+            {proposal && !library && (
               <>
                 <Inspect name="Proposal receipt" value={proposal} />
                 <nav>

@@ -1,3 +1,4 @@
+import { platformClient } from '../../foundation/platformClient'
 import { composed } from './Composition'
 import { useState, useRef, useLayoutEffect } from 'react'
 import {
@@ -85,6 +86,8 @@ export function Packages({
 }) {
   const { root, flows } = paths(scope),
     url = flows + '/packages'
+  const [sources, setSources] = useState<{ id: string; name: string }[]>([])
+  const [available, offer] = useState<FilePin[]>([])
   const [files, setFiles] = useState<FilePin[]>([]),
     [instances, setInstances] = useState<Instance[]>([])
   const [recipes, setRecipes] = useState<Recipe[]>([]),
@@ -231,9 +234,70 @@ export function Packages({
   const selection = () =>
     '{"sourceProject":' + JSON.stringify(source) + ',"file":' + manifest + '}'
   return (
-    <details>
+    <details id="private-library">
       <summary>Portable templates & instances</summary>
       <fieldset disabled={busy}>
+        <button
+          onClick={() =>
+            void act(async () => {
+              const home = await platformClient.workspace.getHome(
+                scope.workspace,
+              )
+              setSources(
+                home.recentProjects.filter((p) => p.id !== scope.project),
+              )
+              return 'Choose a recent project to import from, or share your recipe below.'
+            })
+          }
+        >
+          Find project templates
+        </button>
+        {sources.map((p) => (
+          <button
+            key={p.id}
+            disabled={!!pending}
+            onClick={() =>
+              void act(async () => {
+                resetInspection()
+                from(p.id)
+                to(p.id)
+                set('')
+                offer([])
+                const list = await request<FilePin[]>(
+                  paths({ ...scope, project: p.id }).flows + '/packages',
+                )
+                offer(list)
+                return list.length
+                  ? 'Inspect a template to bind its dependencies.'
+                  : 'No templates here. Publish one in the source project.'
+              })
+            }
+          >
+            {p.name}
+          </button>
+        ))}
+        {available.map((file) => (
+          <button
+            key={ref(file)}
+            disabled={!!pending}
+            onClick={() =>
+              void act(async () => {
+                resetInspection()
+                set(JSON.stringify(file))
+                const check = await request<Inspection>(
+                  url + '/inspect',
+                  'POST',
+                  JSON.stringify({ sourceProject: source, file }),
+                )
+                show(check)
+                return 'Bind local inputs · ' + check.missing.join(', ')
+              })
+            }
+          >
+            Inspect template v{file.pin.version} ·{' '}
+            {file.pin.assetId.slice(0, 8)}
+          </button>
+        ))}
         <p role="status" aria-label="Templates">
           {status}
         </p>
@@ -440,7 +504,10 @@ export function Packages({
         </button>
         {inspection && (
           <>
-            <pre>{JSON.stringify(inspection.manifest, null, 2)}</pre>
+            <details>
+              <summary>Template dependencies</summary>
+              <pre>{JSON.stringify(inspection.manifest, null, 2)}</pre>
+            </details>
             <label>
               Upgrade selection
               <select

@@ -40,7 +40,7 @@ describe('authenticated recent project browsing route', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Summary: Alpha' }))
     const dialog = within(screen.getByRole('dialog'))
     expect(dialog.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([
-      '/w/w/projects/a/edit?work=article', '/w/w/projects/a/edit?work=video',
+      '/w/w/projects/a/edit?work=article', '/w/w/projects/a/edit?work=video', '/w/w/projects/a/workflow',
     ])
     expect(dialog.queryByText(/entry is not yet available/)).toBeNull()
     expect(screen.getAllByRole('button', { name: 'Open project' }).every(button => (button as HTMLButtonElement).disabled)).toBe(true)
