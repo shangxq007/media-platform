@@ -22,7 +22,7 @@ import static com.example.platform.typedschema.jooq.generated.timeline.tables.Cr
 @Transactional
 public class ProjectCreativeVersions {
     public enum Kind { SURFACE_SCENE, SURFACE_MESH, SURFACE_MATERIAL, SOURCE_MARK, SOURCE_OBSERVATION, WORKFLOW_LAYOUT, WORKFLOW_TEMPLATE, WORKFLOW_INSTANCE,
-        ARTICLE, ARTICLE_RECEIPT, SOURCE_LABELS, BRIEF_TEMPLATE, BRIEF_RUN, BRIEF_DECISION, BRIEF_RECEIPT }
+        ARTICLE, ARTICLE_RECEIPT, SOURCE_LABELS }
     @io.swagger.v3.oas.annotations.media.Schema(name="ProjectCreativeVersionEntry",requiredProperties={"pin","title"})
     public record Entry(Pin pin, String title) {}
     private final DSLContext db;

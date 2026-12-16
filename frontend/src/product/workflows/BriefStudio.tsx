@@ -9,6 +9,7 @@ import {
 import type { PromptTemplate } from '../../types'
 import { node, ordered } from './Composition'
 import {
+  publishedReference,
   paths,
   request,
   type Definition,
@@ -269,9 +270,7 @@ function Workspace({ scope }: { scope: Scope }) {
       flows + '/' + d.definitionId + '/' + d.versionNumber,
     )
     const pub = await request<Publication>(url + '/templates', 'POST', {
-      definitionId: d.definitionId,
-      version: d.versionNumber,
-      planDigest: snap.planDigest,
+      ...publishedReference(snap),
       article,
       board,
     })

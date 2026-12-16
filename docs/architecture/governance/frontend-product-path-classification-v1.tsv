@@ -461,3 +461,7 @@ frontend/tsconfig.json	REUSE	VIABLE_BUILD_TEST_GOVERNANCE_FOUNDATION
 frontend/tsconfig.node.json	REUSE	VIABLE_BUILD_TEST_GOVERNANCE_FOUNDATION
 frontend/vite.config.ts	REUSE	VIABLE_BUILD_TEST_GOVERNANCE_FOUNDATION
 frontend/vitest.config.ts	REUSE	VIABLE_BUILD_TEST_GOVERNANCE_FOUNDATION
+frontend/src/product/workflows/BriefStudio.tsx	REUSE	PAIRED_CREATOR_OUTPUT_REVIEW
+frontend/src/product/workflows/BriefStudio.test.ts	REUSE	PAIRED_CREATOR_OUTPUT_REVIEW_TEST
+frontend/src/product/workflows/RunShelf.tsx	REUSE	PROJECT_RUN_HISTORY
+frontend/src/product/workflows/RunShelf.test.ts	REUSE	PROJECT_RUN_HISTORY_TEST

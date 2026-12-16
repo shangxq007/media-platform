@@ -302,11 +302,14 @@ export function unplannedDefinition(definition: Definition): Snapshot {
   return { definition, editableProfile: true }
 }
 
-export function workflowPlan(snapshot: Snapshot) {
+export function publishedReference(snapshot: Snapshot) {
   const { definition, planDigest } = snapshot
   if (!planDigest) throw new Error('Refresh the workflow before binding inputs')
-  return { key: crypto.randomUUID(), definitionId: definition.definitionId,
-    version: definition.versionNumber, planDigest, maxCalls: 0, maxCharge: 0 }
+  return { definitionId: definition.definitionId, version: definition.versionNumber, planDigest }
+}
+
+export function workflowPlan(snapshot: Snapshot) {
+  return { key: crypto.randomUUID(), ...publishedReference(snapshot), maxCalls: 0, maxCharge: 0 }
 }
 
 export function workflowControl(run: { workflowPlanDigest: string }, action: string, stepId?: string) {

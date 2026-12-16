@@ -10,7 +10,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-import static com.example.platform.creative.ProjectCreativeVersions.Kind.*;
+import static com.example.platform.creative.ProjectCreativeVersions.Kind.SOURCE_MARK;
+import static com.example.platform.creative.BriefRecords.*;
 
 /** The typed walk reads one versioned brief into two named observations. Decisions append
  * independently and commit in the same transaction as the respective domain revision. */
@@ -65,7 +66,8 @@ public class BriefWorkflow {
     public record Overview(BriefRun run,String status,List<Decision> articles,List<Decision> boards,boolean sourceAdvanced,int currentLabels) {}
 
     private final TimelineProjectAuthorizationService access;
-    private final ProjectCreativeVersions versions;
+    private final ProjectCreativeVersions assets;
+    private final BriefRecords versions;
     private final CreativeWorkflowCatalog catalog;
     private final CreativeProcess process;
     private final StagePromptPreview prompts;
@@ -74,10 +76,10 @@ public class BriefWorkflow {
     private final StoryboardLibrary boards;
     private final ProjectSources sources;
 
-    public BriefWorkflow(TimelineProjectAuthorizationService access,ProjectCreativeVersions versions,
+    public BriefWorkflow(TimelineProjectAuthorizationService access,ProjectCreativeVersions assets,BriefRecords versions,
                          CreativeWorkflowCatalog catalog, CreativeProcess process, StagePromptPreview prompts,
                          SourceInterest marks, IllustratedArticles articles, StoryboardLibrary boards, ProjectSources sources) {
-        this.access=access; this.versions=versions; this.catalog=catalog; this.process=process;
+        this.assets=assets; this.access=access; this.versions=versions; this.catalog=catalog; this.process=process;
         this.prompts=prompts; this.marks=marks; this.articles=articles; this.boards=boards; this.sources=sources;
     }
 
@@ -103,13 +105,13 @@ public class BriefWorkflow {
         for(Stage stage:List.of(input.article(),input.board()))
             prompts.preview(stage.templateId(),stage.version(),Map.of("title","Preview","facts","Preview","style",stage.style()));
         var key=id("publication",digest(input));
-        var saved=versions.versions(t,p,BRIEF_TEMPLATE,key);
+        var saved=versions.entries(t,p,BRIEF_TEMPLATE,key);
         var pin=saved.isEmpty()?versions.save(t,p,BRIEF_TEMPLATE,key,0,snap.definition().name(),input):saved.getFirst().pin();
         return new Publication(pin,input);
     }
     public List<Publication> templates(String t,String p) {
-        return versions.heads(t,p,BRIEF_TEMPLATE).stream().map(e->{
-            var input=versions.read(t,p,BRIEF_TEMPLATE,e.pin(),BriefTemplate.class);
+        return versions.entries(t,p,BRIEF_TEMPLATE,null).stream().map(e->{
+            var input=versions.read(t,p,BRIEF_TEMPLATE,e.pin());
             catalog.requireDefinitionRead(t,p,input.definitionId());
             return new Publication(e.pin(),input);
         }).toList();
@@ -117,14 +119,14 @@ public class BriefWorkflow {
     public BriefRun start(String t,String p,Assignment input) {
         var actor=access.requireWrite(t,p).actorId();
         marks.lockForReview(t,p);
-        var prior=versions.versions(t,p,BRIEF_RUN,input.key());
+        var prior=versions.entries(t,p,BRIEF_RUN,input.key());
         if(!prior.isEmpty()){
-            var run=versions.read(t,p,BRIEF_RUN,prior.getFirst().pin(),BriefRun.class);
+            var run=versions.read(t,p,BRIEF_RUN,prior.getFirst().pin());
             require(run.actor().equals(actor)&&run.assignment().equals(input));
             process.detail(t,p,run.runId());
             return run;
         }
-        var template=versions.read(t,p,BRIEF_TEMPLATE,input.publication(),BriefTemplate.class);
+        var template=versions.read(t,p,BRIEF_TEMPLATE,input.publication());
         var video=marks.current(t,p,input.source());
         require(video.decision()==SourceInterest.Decision.INTEREST);
         articles.requireImage(t,p,input.image());
@@ -139,20 +141,20 @@ public class BriefWorkflow {
     }
     public List<ProjectCreativeVersions.Entry> runs(String t,String p) {
         catalog.requireDefinitionRead(t,p);
-        return versions.heads(t,p,BRIEF_RUN);
+        return versions.entries(t,p,BRIEF_RUN,null);
     }
     private List<Decision> decisions(String t,String p,UUID key,Output output){
-        return versions.versions(t,p,BRIEF_DECISION,id(output.name(),key)).stream()
+        return versions.entries(t,p,BRIEF_DECISION,id(output.name(),key)).stream()
                 .sorted(Comparator.comparingInt(e->e.pin().version()))
-                .map(e->versions.read(t,p,BRIEF_DECISION,e.pin(),Decision.class)).toList();
+                .map(e->versions.read(t,p,BRIEF_DECISION,e.pin())).toList();
     }
     public Overview open(String t,String p,UUID key){
-        var pin=versions.versions(t,p,BRIEF_RUN,key).stream().findFirst().orElseThrow(CreativeWorkflowCatalog::unavailable).pin();
-        var run=versions.read(t,p,BRIEF_RUN,pin,BriefRun.class);
+        var pin=versions.entries(t,p,BRIEF_RUN,key).stream().findFirst().orElseThrow(CreativeWorkflowCatalog::unavailable).pin();
+        var run=versions.read(t,p,BRIEF_RUN,pin);
         var detail=process.detail(t,p,run.runId());
         require(detail.intent().sources().equals(Map.of("briefSource",run.brief())));
         var a=run.assignment();
-        var updated=versions.heads(t,p,SOURCE_MARK).stream().noneMatch(e->e.pin().equals(a.source()))
+        var updated=assets.heads(t,p,SOURCE_MARK).stream().noneMatch(e->e.pin().equals(a.source()))
                 || a.image().labelVersion()!=sources.currentVersion(t,p,a.image().artifactId(),a.image().digest());
         return new Overview(run,detail.handoff().run().status(),decisions(t,p,key,Output.ARTICLE),decisions(t,p,key,Output.BOARD),updated,sources.currentVersion(t,p,a.image().artifactId(),a.image().digest()));
     }
@@ -165,7 +167,7 @@ public class BriefWorkflow {
     private Proposal preview(String t,String p,Selection selection,Overview view){
         require("SUCCEEDED".equals(view.status()) && history(view,selection.output()).size()==selection.prior());
         var input=view.run().assignment();
-        var template=versions.read(t,p,BRIEF_TEMPLATE,input.publication(),BriefTemplate.class);
+        var template=versions.read(t,p,BRIEF_TEMPLATE,input.publication());
         var stage=selection.output()==Output.ARTICLE?template.article():template.board();
         var initial=new Draft(input.title(),input.facts(),null,null);
         var edit=selection.draft()==null?initial:selection.draft();
@@ -208,7 +210,7 @@ public class BriefWorkflow {
             }
         }
         var decision=new Decision(choice,actor,article,board);
-        versions.save(t,p,BRIEF_RECEIPT,id("decision",List.of(actor,choice.operation())),0,s.output().name(),Map.of("digest",digest(choice)));
+        versions.save(t,p,BRIEF_RECEIPT,id("decision",List.of(actor,choice.operation())),0,s.output().name(),new Operation(digest(choice)));
         versions.save(t,p,BRIEF_DECISION,id(s.output().name(),s.key()),s.prior(),s.output().name(),decision);
         return decision;
     }
