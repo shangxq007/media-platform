@@ -23,7 +23,7 @@ type Profile = {
   actions: Action[]
 }
 
-function node(kind: string, name: string): Step {
+export function node(kind: string, name: string): Step {
   const id = crypto.randomUUID()
   return {
     nodeId: id,

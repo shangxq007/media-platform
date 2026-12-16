@@ -1,0 +1,46 @@
+package com.example.platform.web.render;
+
+import com.example.platform.creative.BriefWorkflow;
+import com.example.platform.creative.BriefWorkflow.*;
+import com.example.platform.creative.ProjectCreativeVersions.Entry;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/tenants/{tenant}/projects/{project}/creative-workflows/briefs")
+public class BriefWorkflowController {
+    private final BriefWorkflow briefs;
+
+    public BriefWorkflowController(BriefWorkflow briefs) {
+        this.briefs=briefs;
+    }
+    @GetMapping("/templates")
+    public List<Publication> briefTemplates(@PathVariable String tenant,@PathVariable String project){
+        return briefs.templates(tenant,project);
+    }
+    @PostMapping("/templates")
+    public Publication publishBrief(@PathVariable String tenant,@PathVariable String project,@RequestBody BriefTemplate template){
+        return briefs.publish(tenant,project,template);
+    }
+    @PostMapping
+    public BriefRun launchBrief(@PathVariable String tenant,@PathVariable String project,@RequestBody Assignment assignment){
+        return briefs.start(tenant,project,assignment);
+    }
+    @GetMapping
+    public List<Entry> projectBriefs(@PathVariable String tenant,@PathVariable String project){
+        return briefs.runs(tenant,project);
+    }
+    @GetMapping("/{key}")
+    public Overview readBrief(@PathVariable String tenant,@PathVariable String project,@PathVariable UUID key){
+        return briefs.open(tenant,project,key);
+    }
+    @PostMapping("/preview")
+    public Proposal previewBranch(@PathVariable String tenant,@PathVariable String project,@RequestBody Selection selection){
+        return briefs.preview(tenant,project,selection);
+    }
+    @PostMapping("/decisions")
+    public Decision decideBranch(@PathVariable String tenant,@PathVariable String project,@RequestBody Choice choice){
+        return briefs.decide(tenant,project,choice);
+    }
+}

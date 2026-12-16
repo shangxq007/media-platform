@@ -30,6 +30,7 @@ import {
 import './composer.css'
 import { Packages } from './Packages'
 import { Process } from './Process'
+import { BriefStudio } from './BriefStudio'
 
 export function ComposerPage() {
   const { tenantId, projectId, workspaceId, status } = useProjectContext()
@@ -486,6 +487,7 @@ export function Composer(scope: Scope & { guardNavigation?: boolean }) {
       {scope.guardNavigation && d && (moved || pendingLayout) && (
         <LayoutNavigationGuard />
       )}
+      {scope.guardNavigation && <BriefStudio scope={scope} />}
       <Process
         scope={scope}
         library={scope.guardNavigation ? items : undefined}

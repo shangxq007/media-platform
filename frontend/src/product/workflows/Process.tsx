@@ -185,6 +185,7 @@ export function Process({
   const generation = useRef(0)
   const historyRequest = useRef(0)
   const previewRequest = useRef(0)
+  const runRead = useRef(0)
   const [review, inspect] = useState<Review>(),
     [outcome, result] = useState<unknown>()
   const d = snapshot?.definition,
@@ -408,9 +409,9 @@ export function Process({
   async function refresh(id: string, navigate = true) {
     previewRequest.current++
     inspect(undefined)
-    const turn = previewRequest.current
+    const turn = ++runRead.current
     const value = await request<Detail>(endpoint + '/' + encodeURIComponent(id))
-    if (turn !== previewRequest.current || value.handoff.run.id !== id)
+    if (turn !== runRead.current || value.handoff.run.id !== id)
       return 'Selection changed.'
     if (
       mounted &&
@@ -432,7 +433,7 @@ export function Process({
       const read = await request<ProposalOutcome>(
         root + '/creative-proposals/' + value.transfer.proposalId + '/outcome',
       )
-      if (turn === previewRequest.current) setApplied(read)
+      if (turn === runRead.current) setApplied(read)
     }
     return 'Run ' + id + ' · ' + value.handoff.run.status
   }

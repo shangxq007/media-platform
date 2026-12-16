@@ -78,7 +78,7 @@ public class IllustratedArticles {
         return versions.allVersions(tenant, project, ARTICLE);
     }
 
-    private void requireImage(String tenant, String project, Image image) {
+    void requireImage(String tenant, String project, Image image) {
         var info = facts.find(tenant, project, new ArtifactId(image.artifactId()), ContentDigest.sha256(image.digest()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (info.streams().stream().noneMatch(s -> s.stillImage()))
