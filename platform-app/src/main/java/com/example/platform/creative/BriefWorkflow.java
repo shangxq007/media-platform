@@ -248,7 +248,7 @@ public class BriefWorkflow {
         var actor=access.requireWrite(t,p).actorId();
         var view=open(t,p,key);
         if(operation==null)return new Recovery(actor,null,null);
-        var entries=versions.entries(t,p,BRIEF_REVIEW,operation(actor,operation));
+        var entries=versions.entries(t,p,BRIEF_REVIEW,id("review",operation(actor,operation)));
         if(entries.isEmpty())throw CreativeWorkflowCatalog.unavailable();
         var choice=versions.read(t,p,BRIEF_REVIEW,entries.getFirst().pin());
         require(choice.selection().key().equals(key) && choice.selection().output()==output);
@@ -272,13 +272,13 @@ public class BriefWorkflow {
             require(d.choice().equals(choice)); return d;
         }
         require(versions.entries(t,p,BRIEF_RECEIPT,op).isEmpty());
-        var prepared=versions.entries(t,p,BRIEF_REVIEW,op);
+        var prepared=versions.entries(t,p,BRIEF_REVIEW,id("review",op));
         if(!prepared.isEmpty())require(versions.read(t,p,BRIEF_REVIEW,prepared.getFirst().pin()).equals(choice));
         if(s.draft().refreshLabels()!=null)sources.lockLabelSelection(t,p);
         var proposal=preview(t,p,s,view);
         require(s.head()!=null && s.head()==proposal.head() && proposal.digest().equals(choice.digest()));
         if(prepare){
-            if(prepared.isEmpty())versions.save(t,p,BRIEF_REVIEW,op,0,s.output().name(),choice);
+            if(prepared.isEmpty())versions.save(t,p,BRIEF_REVIEW,id("review",op),0,s.output().name(),choice);
             return null;
         }
         IllustratedArticles.Receipt article=null;
