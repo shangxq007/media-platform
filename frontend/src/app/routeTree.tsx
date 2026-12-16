@@ -1,7 +1,6 @@
 import { Suspense, lazy, type ComponentType } from 'react'
 import { createRoute, createRootRoute, redirect, type RouteComponent } from '@tanstack/react-router'
 import RootLayout from './RootLayout.js'
-import { EditorPage } from '../editor/EditorPage.js'
 import { CapabilitiesPage } from '../shared/CapabilitiesPage.js'
 import { SmokeEditorPage } from '../pages/SmokeEditorPage.js'
 import { ObservabilityDashboard } from '../pages/ObservabilityDashboard.js'
@@ -57,7 +56,7 @@ export const implementedRouteInventory = [
 ] as const
 
 export const legacyRouteInventory = [
-  '/legacy/editor', '/render-jobs', '/capabilities', '/smoke-editor', '/observability',
+  '/render-jobs', '/capabilities', '/smoke-editor', '/observability',
   '/admin/storage-health',
   '/admin/render-jobs', '/dev/diagnostics', '/dev/storage-delivery-profiles',
   '/dev/ingest/preflight-policy',
@@ -100,7 +99,7 @@ const foundationRoutes = [
 ]
 
 const legacyRoutes = [
-  route('/legacy/editor', EditorPage), createRoute({ getParentRoute: () => rootRoute, path: '/render-jobs', beforeLoad: () => { throw redirect({ to: '/operations/renders', replace: true }) } }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/render-jobs', beforeLoad: () => { throw redirect({ to: '/operations/renders', replace: true }) } }),
   route('/capabilities', CapabilitiesPage), route('/smoke-editor', SmokeEditorPage),
   route('/observability', ObservabilityDashboard),
   route('/admin/storage-health', AdminStorageHealthPage),

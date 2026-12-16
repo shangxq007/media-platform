@@ -23,7 +23,6 @@ const requiredRoutes = [
   { path: '/operations/overview', component: 'OperationsOverviewPage' },
   { path: '/admin/organization', component: 'ManagementFoundationPage' },
   { path: '/developer/capabilities', component: 'ManagementFoundationPage' },
-  { path: '/legacy/editor', component: 'EditorPage' },
   {
     path: '/render-jobs',
     component: 'RenderJobDashboard',
@@ -32,8 +31,8 @@ const requiredRoutes = [
   { path: '/capabilities', component: 'CapabilitiesPage' },
   { path: '/smoke-editor', component: 'SmokeEditorPage' },
   { path: '/observability', component: 'ObservabilityDashboard' },
-  { path: '/app/renders', component: 'RenderResultsListPage' },
-  { path: '/app/renders/$productId', component: 'RenderResultDetailPage' },
+  { path: '/operations/renders', component: 'RenderPage' },
+  { path: '/w/$workspaceId/projects/$projectId/publication', component: 'PublicationPage' },
 ]
 
 function escapeRegExp(value) {
@@ -41,6 +40,7 @@ function escapeRegExp(value) {
 }
 
 try {
+  if (routeTree.includes('/legacy/editor') || /\bEditorPage\b/.test(routeTree)) throw new Error('Retired editor registered')
   for (const route of requiredRoutes) {
     const componentPattern = new RegExp(`(?:import[\\s\\S]{0,100}?\\b${route.component}\\b|const\\s+${route.component}\\s*=\\s*lazy)`)
     const routePattern = route.registrationPattern ?? new RegExp(

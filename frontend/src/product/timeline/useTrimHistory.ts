@@ -8,7 +8,7 @@ import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
 
 type Direction = 'Undo' | 'Redo'
-const editKinds = ['shared proposal', 'creative recipe', 'picture layer', 'source mask', 'match cut', 'trim', 'split', 'ripple delete', 'ripple insert', 'roll', 'slip', 'slide', 'opacity', 'position', 'scale', 'gain',
+const editKinds = ['delete', 'audio mix', 'effect', 'move', 'shared proposal', 'creative recipe', 'picture layer', 'source mask', 'match cut', 'trim', 'split', 'ripple delete', 'ripple insert', 'roll', 'slip', 'slide', 'opacity', 'position', 'scale', 'gain',
   'picture animation', 'spatial transform', 'audio fades', 'subtitle', 'subtitle animation', 'dissolve', 'wipe', 'push', 'audio crossfade', 'replace voiceover', 'shot rendition', 'transition replacement', 'transition duration', 'transition paste', 'transition removal', 'chapter-entry transition', 'cut suggestion', 'suggestion batch', 'rough cut', 'editorial template', 'portrait composition', 'animated reveal', 'constant rate', 'freeze frame', 'photo framing', 'photo easing', 'photo placement'] as const
 type EditKind = typeof editKinds[number]
 interface History {
@@ -55,6 +55,19 @@ function receiptKind(trace: RevisionEditReceipt): EditKind | undefined {
   if (trace.batchId.startsWith('p-') && trace.creativeRecipe) return 'shared proposal'
   if (trace.creativeRecipe) return 'creative recipe'
   switch (trace.steps[0]?.definitionId) {
+    case 'timeline.delete': return 'delete'
+    case 'audio.gain.set': return 'audio mix'
+    case 'timeline.clip.effect.set':
+    case 'timeline.clip.effect.remove': return 'effect'
+    case 'timeline.subtitle.cue.set':
+    case 'timeline.subtitle.cue.remove': return 'subtitle'
+    case 'timeline.clip.opacity.keyframes.set': return 'opacity'
+    case 'timeline.clip.position.keyframes.set': return 'position'
+    case 'timeline.clip.scale.keyframes.set': return 'scale'
+    case 'timeline.move': return trace.steps.every(step => step.definitionId === 'timeline.move') ? 'move' : undefined
+    case 'timeline.clip.relocate': return 'move'
+    case 'timeline.clip.split': return 'split'
+    case 'timeline.trim': return 'trim'
     case 'timeline.clip.shot-rendition.replace': return 'shot rendition'
     case 'timeline.clip.voiceover.replace': return 'replace voiceover'
     case 'timeline.temporal.set-rate': return 'constant rate'

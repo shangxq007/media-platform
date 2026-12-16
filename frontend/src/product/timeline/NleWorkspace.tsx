@@ -533,6 +533,10 @@ export function NleWorkspace({
     ? sharedTransitionCuts(tracks, 'VIDEO') : [], [loadedProjection, requestedProjection, tracks])
   const [keyframePlayhead, setKeyframePlayhead] = useState<Rational>(ZERO)
   const previewTime = toSeconds(keyframePlayhead)
+  const [toolNotice, setToolNotice] = useState('')
+  const [savedView, setSavedView] = useState(false)
+  const [scale, setScale] = useState(80)
+  const [locks, setLocks] = useState<string[]>([])
   const [snapEnabled, setSnapEnabled] = useState(false)
   const [initializing, setInitializing] = useState(false)
   const [initializeError, setInitializeError] = useState('')
@@ -927,6 +931,10 @@ export function NleWorkspace({
   const trimHistory = useTrimHistory(JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch]), editingHead,
     project.tenantId, trimHistoryAccess, loading || !!historyRevision || clipWriteLocked || trimHistoryAccess.blocked,
     () => loadHead('TRIM_HISTORY_READBACK'), defaultBranch ? undefined : editingBranch)
+  const audition = Boolean(picturePlan || pictureDraft || spatialDraft || layerDraft || recipePreview || holdPreview ||
+    ratePreview || revealPreview || portraitPreview || subtitlePlan || gainPlan || voiceoverPlan || fadePlan || dissolvePlan || audioCrossfadePlan)
+  const before = savedView && audition
+  useEffect(() => { setSavedView(false) }, [viewedRevision, audition])
   const selectedDetail = state.server.selected
   const undoSource = defaultBranch && editingHead && selectedDetail
     ? receiptUndoSource(selectedDetail, editingHead) : undefined
@@ -944,7 +952,7 @@ export function NleWorkspace({
       {reviewing && <RevisionComparison project={project.projectId} tenant={project.tenantId} editingBranch={editingBranch}
         preferenceScope={reviewKey} linkedComment={linkedComment} onClose={closeReview} />}
       <div className="ff-nle-layout" inert={reviewing} style={{ display: reviewing ? 'none' : undefined }}>
-        <Panel title="Canonical revision authority" actions={<Button onClick={() => void loadHead()} disabled={loading || revisionSelectionLocked}>Reload HEAD</Button>}>
+        <Panel className="cut-history" title="Canonical revision authority" actions={<Button onClick={() => void loadHead()} disabled={loading || revisionSelectionLocked}>Reload HEAD</Button>}>
           {state.server.head ? <div className="ff-head-identity"><Status label={`${historyRevision ? "Editing head" : "Viewing editing head"} · ${editingBranch}`} tone="success" /><PropertyRow label="Revision"><code>{state.server.head.revisionId}</code></PropertyRow><PropertyRow label="Content hash"><code>{state.server.head.contentHash}</code></PropertyRow></div> : <>
             <EmptyState title="HEAD unavailable" description={defaultBranch ? "Create a Timeline to start editing this project." : "This editing branch could not be loaded."} />
             {defaultBranch && <Button disabled={commandOwner !== null || !project.tenantId || initializing || loading} onClick={() => void initialize()}>Initialize Timeline</Button>}
@@ -996,68 +1004,53 @@ export function NleWorkspace({
               onRefresh={async message => { setRestoreMessage(message); await loadHead('RESTORE_READBACK') }} />}
           </div> : <p>Select a revision explicitly to load detail.</p>}
         </Panel>
-        <Panel title="Timeline media preview" className="ff-operation-panel">
+        <Panel title="Timeline media preview" className="ff-operation-panel cut-view">
+          {audition && <Button type="button" aria-pressed={before}
+            onClick={() => setSavedView(value => !value)}>{before ? 'Show draft' : 'Compare with saved picture and sound'}</Button>}
           <p>Previewing version <strong>{editingBranch}</strong>{historyRevision ? ' (historical revision)' : ''}.</p>
-          <TimelineMediaPreview layerDraft={layerDraft} pictureDraft={pictureDraft} spatialHost={spatialHost} spatialDraft={spatialDraft} portraitPreview={recipePreview ?? holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={maskPlan} matchPlan={matchPlan} suspended={reviewing} voiceoverPlan={voiceoverPlan} subtitlePlan={subtitlePlan} positionPreview={positionPreview} scalePreview={scalePreview} gainPreview={gainPreview} fadePreview={fadePreview} dissolvePlan={dissolvePlan} audioCrossfadePlan={audioCrossfadePlan} opacityPreview={opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
+          <TimelineMediaPreview fps={editingFps} cursorOnOpen={keyframePlayhead} layerDraft={before ? null : layerDraft} pictureDraft={before ? null : pictureDraft} spatialHost={spatialHost} spatialDraft={before ? null : spatialDraft} portraitPreview={before ? null : recipePreview ?? holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={before ? null : maskPlan} matchPlan={before ? null : matchPlan} suspended={reviewing} voiceoverPlan={before ? null : voiceoverPlan} subtitlePlan={before ? null : subtitlePlan} positionPreview={before ? null : positionPreview} scalePreview={before ? null : scalePreview} gainPreview={before ? null : gainPreview} fadePreview={before ? null : fadePreview} dissolvePlan={before ? null : dissolvePlan} audioCrossfadePlan={before ? null : audioCrossfadePlan} opacityPreview={before ? null : opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
         </Panel>
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
-          {(videoCutSelection || historyRevision) && <CutSuggestionReview key={'suggestions:' + cutScope + ':' + (historyRevision ?? '')}
-            historical={!!historyRevision} head={historyRevision ? historicalLabelView?.head ?? null : editingHead}
-            disabled={cutSelectionLocked}
-            timeline={historyRevision ? historicalLabelView?.timeline ?? null : verifiedSuggestionProjection?.timeline ?? null}
-            snapshotRejected={historyRevision ? (!historicalLabelView?.timeline && (historicalLabelView !== null || historicalLabelsError === historicalLabelScope))
-              : suggestionSnapshotRejected}
-            onReloadSnapshot={() => historyRevision ? setProjectionReload(previous => previous + 1) : void loadHead()}
-            onClear={() => setLocatedSuggestion(null)}
-            onBatchCuts={!historyRevision && defaultBranch ? suggestionBatch.setTransitions : undefined}
-            onLocate={(suggestion, basis) => {
-              setLocatedSuggestion(null)
-              if (!editingHead || !project.tenantId || !verifiedSuggestionProjection) throw new Error('Load a verified saved revision first.')
-              const target = locateCutSuggestion(suggestion, editingHead, project.tenantId, videoCuts, transitions)
-              if (!selectVideoCut(target.cutKey)) throw new Error('The cut selection is currently locked.')
-              setDurationChoice(null)
-              setLocatedSuggestion({ scope: cutScope, projection: verifiedSuggestionProjection.identity,
-                target: { ...target, basis, visit: ++suggestionVisit.current } })
-              requestAnimationFrame(() => document.getElementById(cutInspectorId)?.scrollIntoView?.({ block: 'nearest' }))
-            }} />}
-          {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <RoughCutSourcePreflight
-            key={JSON.stringify([project.tenantId, editingHead.projectId, editingHead.revisionId, editingHead.contentHash])}
-            pin={{ projectId: editingHead.projectId, baseRevisionId: editingHead.revisionId, baseContentHash: editingHead.contentHash }}
-            timeline={verifiedSuggestionProjection.timeline} onLocate={clip => {
-              setFocusClipId(clip.clipId)
-              setFocusClipVisit(visit => visit + 1)
-              dispatch({ type: 'TRACK_SELECTED', trackId: clip.trackId })
-              framingCanvas.current?.pause()
-              framingCanvas.current?.seek(clip.time)
-            }} />}
-          {defaultBranch && !historyRevision && editingHead && project.tenantId && <CreativeProposalPanel
-            drawCandidate={setRecipePreview} key={JSON.stringify(['shared-proposals',cutScope,editorSession])} head={editingHead} tenant={project.tenantId} timeline={verifiedSuggestionProjection?.timeline ?? null}
-            disabled={!verifiedSuggestionProjection || clipWriteLocked || state.phase.kind === 'Unavailable'} access={commandAccess('shared proposal')}
-            readback={() => loadHead('CREATIVE_RECIPE_READBACK')}
-            accepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'shared proposal')} />}
-          {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <CreativeRecipePanel
-            drawCandidate={setRecipePreview} key={'creative-recipe:' + batchScope} head={editingHead} tenant={project.tenantId} timeline={verifiedSuggestionProjection.timeline}
-            disabled={clipWriteLocked || state.phase.kind === 'Unavailable'} access={commandAccess('creative recipe')}
-            readback={() => loadHead('CREATIVE_RECIPE_READBACK')}
-            accepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'creative recipe')} />}
-          {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <EditorialTemplatePanel
-            key={'editorial-template:' + batchScope} head={editingHead} tenant={project.tenantId}
-            pin={{ projectId: editingHead.projectId, baseRevisionId: editingHead.revisionId, baseContentHash: editingHead.contentHash }}
-            timeline={verifiedSuggestionProjection.timeline}
-            disabled={clipWriteLocked || state.phase.kind === 'Unavailable'}
-            onStageCuts={suggestionBatch.stageCutProposals}
-            access={commandAccess('editorial template')} readback={() => loadHead('EDITORIAL_TEMPLATE_READBACK')}
-            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'editorial template')} />}
-          {defaultBranch && !historyRevision && editingHead && <EditSuggestionBatch key={'batch:' + batchScope}
-            head={editingHead} tenant={project.tenantId} review={suggestionBatch}
-            disabled={clipWriteLocked || state.phase.kind === 'Unavailable' || !verifiedSuggestionProjection}
-            access={commandAccess('suggestion batch')} readback={() => loadHead('SUGGESTION_BATCH_READBACK')}
-            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'suggestion batch')} />}
-          {defaultBranch && !historyRevision && <div className="ff-nle-clip-controls">
-            <label>Editing frame rate (fps) <Input type="number" min={1} step={1} value={editingFps}
+          {!historyRevision && <nav className="cut-jump" aria-label="Editing tools">
+            <label>Go to <select value="" onChange={event => {
+              if (!event.target.value) return
+              const panel = event.currentTarget.closest('.ff-nle-workspace-panel')
+              const dest = panel?.querySelector<HTMLElement>(event.target.value)
+              if (dest) {
+                dest.scrollIntoView({ block: 'center' })
+                dest.querySelector<HTMLElement>('button:enabled, input:enabled, select:enabled, textarea:enabled')?.focus({ preventScroll: true })
+                setToolNotice('')
+              } else setToolNotice('Select a compatible clip on the editing branch to use this tool.')
+            }}>
+              <option disabled value="">Choose an editing tool</option>
+              <option value=".cut-tools">Timeline and history</option>
+              <option value="[data-keyframe-inspector]">Keyframes and transform</option>
+              <option value=".ff-nle-effect-controls">Picture effects</option>
+              <option value=".ff-nle-transition-controls">Transition</option>
+              <option value='[aria-label="Shot rendition edit"]'>Shot comparison</option>
+              <option value='[aria-label="Replace voiceover edit"]'>Voice replacement</option>
+              <option value='[aria-label="Gain edit"]'>Gain automation</option>
+              <option value='[aria-label="Audio fades edit"]'>Audio fades</option>
+              <option value='[aria-label="Subtitle edit"]'>Subtitles</option>
+              <option value=".ff-creative-proposals">Shared proposals</option>
+            </select></label>
+            {toolNotice && <small role="status">{toolNotice}</small>}
+          </nav>}
+          <div className="cut-tools">
+            {defaultBranch && !historyRevision && <Button type="button" variant={snapEnabled ? "primary" : "secondary"} aria-pressed={snapEnabled}
+            disabled={loading || revisionSelectionLocked || selectionPending} onClick={() => setSnapEnabled(value => !value)}>
+            Snap
+          </Button>}
+            <label>Timeline zoom <select aria-label="Timeline zoom" value={scale} disabled={clipWriteLocked || !!commandOwner}
+              onChange={event => setScale(Number(event.target.value))}>
+              {[20,40,80,160,320].map(n => <option key={n} value={n}>{n / 80}×</option>)}
+            </select></label>
+            <output>{formatRational(keyframePlayhead)} s</output>
+            <strong role="status">{historyRevision ? 'Read only' : revisionSelectionLocked ? 'Command in progress' : loading ? 'Reading revision…' : !editingHead ? 'No active revision' : clipDraft || restoreDraft || (state.draft.command && state.phase.kind !== 'AppliedRevision') || audition ? 'Draft · not applied' : 'HEAD · ' + editingHead.revisionId.slice(0, 10)}</strong>
+            {defaultBranch && !historyRevision && <label>Editing frame rate (fps) <Input type="number" min={1} step={1} value={editingFps}
               disabled={!project.tenantId || cutSelectionLocked}
-              onChange={event => changeEditingFrameRate(event.target.valueAsNumber)} /></label>
-          </div>}
+              onChange={event => changeEditingFrameRate(event.target.valueAsNumber)} /></label>}
+          </div>
           {!historyRevision && <section aria-label={defaultBranch ? "Confirmed trim history" : "Confirmed alternate edit history"}>
             {(['Undo', 'Redo'] as const).map(direction => <Button key={direction}
               disabled={loading || revisionSelectionLocked || selectionPending || trimHistory.busy || !trimHistory.can(direction)}
@@ -1066,59 +1059,16 @@ export function NleWorkspace({
               onClick={() => void trimHistory.execute(trimHistory.retry!.direction, trimHistory.retry!)}>Retry {trimHistory.retry.direction.toLowerCase()} {trimHistory.kindFor(trimHistory.retry.direction, trimHistory.retry)}</Button>}
             {trimHistory.message && <p role={trimHistory.failed ? 'alert' : 'status'}>{trimHistory.message}</p>}
           </section>}
-          {!historyRevision && <ShotRenditionEdit project={project.projectId} tenant={project.tenantId} head={editingHead}
-            refId={defaultBranch ? undefined : editingBranch} tracks={tracks}
-            disabled={loading || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
-            access={commandAccess('shot rendition')} readback={() => loadHead('RANGE_READBACK')}
-            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'shot rendition')} />}
-          {!historyRevision && <ReplaceVoiceoverEdit key={JSON.stringify([project.projectId, editingBranch])}
-            project={project.projectId} refId={defaultBranch ? undefined : editingBranch} head={editingHead} tenant={project.tenantId} transitions={transitions}
-            tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
-            disabled={!!picturePlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!subtitlePlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
-            access={commandAccess('replace voiceover')} readback={() => loadHead('RANGE_READBACK')} onPreview={setVoiceoverPlan}
-            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'replace voiceover')} />}
-          {defaultBranch && !historyRevision && <DissolveEdit audio transitions={transitions} key={JSON.stringify(['audio crossfade', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
-            head={editingHead} tenant={project.tenantId} tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
-            disabled={!!picturePlan || !!voiceoverPlan || !!dissolvePlan || !!fadePlan || !!gainPlan || !!subtitlePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
-            access={commandAccess('audio crossfade')} readback={() => loadHead('RANGE_READBACK')} onPreview={setAudioCrossfadePlan}
-            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'audio crossfade')} />}
-          {defaultBranch && !historyRevision && <GainEdit key={JSON.stringify(['gain', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
-            head={editingHead} tenant={project.tenantId} tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
-            disabled={!!picturePlan || !!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!subtitlePlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
-            access={commandAccess('gain')} readback={() => loadHead('RANGE_READBACK')} onPreview={setGainPlan}
-            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'gain')} />}
-          {defaultBranch && !historyRevision && <AudioFadeEdit key={JSON.stringify(['audio fades', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
-            head={editingHead} tenant={project.tenantId} tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
-            disabled={!!picturePlan || !!voiceoverPlan || !!audioCrossfadePlan || !!gainPlan || !!subtitlePlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
-            access={commandAccess('audio fades')} readback={() => loadHead('RANGE_READBACK')} onPreview={setFadePlan}
-            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'audio fades')} />}
-          {!historyRevision && <SubtitleEdit key={JSON.stringify(['subtitle', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
-            head={editingHead} tenant={project.tenantId} refId={defaultBranch ? undefined : editingBranch} editingFps={editingFps} cues={loadedProjection && loadedProjection === requestedProjection ? subtitles : []}
-            disabled={!!picturePlan || !!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
-            access={commandAccess('subtitle')} readback={() => loadHead('RANGE_READBACK')} onPreview={setSubtitlePlan}
-            onAccepted={(base, hash, receipt, step) => trimHistory.recordEdit(base, hash, receipt,
-              step.definitionId === 'timeline.subtitle.cue.set' && step.parameters.animation ? 'subtitle animation' : 'subtitle')} />}
-          {defaultBranch && !historyRevision && (['roll', 'slip', 'slide'] as const).map(edit => <SourceRangeEdit edit={edit} key={JSON.stringify([edit, project.workspaceId, project.tenantId, project.projectId, editingBranch])}
-            head={editingHead} tenant={project.tenantId} tracks={loadedProjection === requestedProjection && loadedProjection ? tracks : []}
-            disabled={loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
-            access={commandAccess(edit)} readback={() => loadHead('RANGE_READBACK')}
-            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, edit)} />)}
-          {defaultBranch && <ClipClipboard key={JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch])}
-            head={editingHead} tenant={project.tenantId} tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
-            playhead={previewTime} exactEnd={parseRational(appendStart)} visible={!historyRevision}
-            disabled={loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
-            onRippleAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'ripple insert')}
-            access={commandAccess('paste')} readback={() => loadHead('PASTE_READBACK')} />}
-          {defaultBranch && !historyRevision && <Button type="button" variant={snapEnabled ? "primary" : "secondary"} aria-pressed={snapEnabled}
-            disabled={loading || revisionSelectionLocked || selectionPending} onClick={() => setSnapEnabled(value => !value)}>
-            Snap
-          </Button>}
-          <MultiClipMove key={JSON.stringify(['multi-move', project.projectId, editingBranch])}
+          <MultiClipMove pixels={scale} locks={locks}
+            accepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'move')}
+            key={JSON.stringify(['multi-move', project.projectId, editingBranch])}
             head={editingHead} tenant={project.tenantId} tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
             visible={defaultBranch && !historyRevision} disabled={loading || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
             snap={snapEnabled} playhead={snapPlayhead}
             access={commandAccess('multi-move')} readback={() => loadHead('MULTI_MOVE_READBACK')}>
-            {gesture => <ClipEditor key={JSON.stringify([project.projectId, historyRevision])}
+            {gesture => <ClipEditor fps={editingFps} pixels={scale} locks={locks} onLock={id => setLocks(old => old.includes(id) ? old.filter(k => k !== id) : [...old, id])}
+              onSeek={time => { framingCanvas.current?.pause(); framingCanvas.current?.seek(time) }}
+              exactTime={keyframePlayhead} key={JSON.stringify([project.projectId, historyRevision])}
               head={historyRevision ? null : editingHead} historicalRevisionId={historyRevision}
               editingBranch={editingBranch} trimAccess={commandAccess('trim')} onDraft={setClipDraft} onWriteLock={setClipWriteLocked} focusClipId={focusClipId} focusClipVisit={focusClipVisit} playhead={previewTime}
               snap={defaultBranch && snapEnabled} snapPlayhead={snapPlayhead} multiMove={gesture}
@@ -1243,13 +1193,111 @@ export function NleWorkspace({
               onSelectTrack={trackId => dispatch({ type: 'TRACK_SELECTED', trackId })}
               onRevisionChanged={async () => { await loadHead('CLIP_READBACK') }}
               onTransitionAccepted={defaultBranch ? trimHistory.recordEdit : undefined}
+              onCutAccepted={defaultBranch ? trimHistory.recordEdit : undefined}
               onTrimAccepted={defaultBranch ? (base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'trim') : undefined}
               onRippleAccepted={defaultBranch ? (base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'ripple delete') : undefined}
               onTrimReadback={() => loadHead('CLIP_READBACK')} />}
           </MultiClipMove>
+          {!historyRevision && <ShotRenditionEdit project={project.projectId} tenant={project.tenantId} head={editingHead}
+            refId={defaultBranch ? undefined : editingBranch} tracks={tracks}
+            disabled={loading || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
+            access={commandAccess('shot rendition')} readback={() => loadHead('RANGE_READBACK')}
+            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'shot rendition')} />}
+          {!historyRevision && <ReplaceVoiceoverEdit key={JSON.stringify([project.projectId, editingBranch])}
+            project={project.projectId} refId={defaultBranch ? undefined : editingBranch} head={editingHead} tenant={project.tenantId} transitions={transitions}
+            tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
+            disabled={!!picturePlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!subtitlePlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
+            access={commandAccess('replace voiceover')} readback={() => loadHead('RANGE_READBACK')} onPreview={setVoiceoverPlan}
+            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'replace voiceover')} />}
+          {defaultBranch && !historyRevision && <DissolveEdit audio transitions={transitions} key={JSON.stringify(['audio crossfade', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
+            head={editingHead} tenant={project.tenantId} tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
+            disabled={!!picturePlan || !!voiceoverPlan || !!dissolvePlan || !!fadePlan || !!gainPlan || !!subtitlePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
+            access={commandAccess('audio crossfade')} readback={() => loadHead('RANGE_READBACK')} onPreview={setAudioCrossfadePlan}
+            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'audio crossfade')} />}
+          {defaultBranch && !historyRevision && <GainEdit key={JSON.stringify(['gain', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
+            head={editingHead} tenant={project.tenantId} tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
+            disabled={!!picturePlan || !!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!subtitlePlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
+            access={commandAccess('gain')} readback={() => loadHead('RANGE_READBACK')} onPreview={setGainPlan}
+            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'gain')} />}
+          {defaultBranch && !historyRevision && <AudioFadeEdit key={JSON.stringify(['audio fades', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
+            head={editingHead} tenant={project.tenantId} tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
+            disabled={!!picturePlan || !!voiceoverPlan || !!audioCrossfadePlan || !!gainPlan || !!subtitlePlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
+            access={commandAccess('audio fades')} readback={() => loadHead('RANGE_READBACK')} onPreview={setFadePlan}
+            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'audio fades')} />}
+          {!historyRevision && <SubtitleEdit key={JSON.stringify(['subtitle', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
+            head={editingHead} tenant={project.tenantId} refId={defaultBranch ? undefined : editingBranch} editingFps={editingFps} cues={loadedProjection && loadedProjection === requestedProjection ? subtitles : []}
+            disabled={!!picturePlan || !!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
+            access={commandAccess('subtitle')} readback={() => loadHead('RANGE_READBACK')} onPreview={setSubtitlePlan}
+            onAccepted={(base, hash, receipt, step) => trimHistory.recordEdit(base, hash, receipt,
+              step.definitionId === 'timeline.subtitle.cue.set' && step.parameters.animation ? 'subtitle animation' : 'subtitle')} />}
+          {defaultBranch && !historyRevision && (['roll', 'slip', 'slide'] as const).map(edit => <SourceRangeEdit edit={edit} key={JSON.stringify([edit, project.workspaceId, project.tenantId, project.projectId, editingBranch])}
+            head={editingHead} tenant={project.tenantId} tracks={loadedProjection === requestedProjection && loadedProjection ? tracks : []}
+            disabled={loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
+            access={commandAccess(edit)} readback={() => loadHead('RANGE_READBACK')}
+            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, edit)} />)}
+          {defaultBranch && <ClipClipboard key={JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch])}
+            head={editingHead} tenant={project.tenantId} tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
+            playhead={previewTime} exactEnd={parseRational(appendStart)} visible={!historyRevision}
+            disabled={loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
+            onRippleAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'ripple insert')}
+            access={commandAccess('paste')} readback={() => loadHead('PASTE_READBACK')} />}
+
+          {(videoCutSelection || historyRevision) && <CutSuggestionReview key={'suggestions:' + cutScope + ':' + (historyRevision ?? '')}
+            historical={!!historyRevision} head={historyRevision ? historicalLabelView?.head ?? null : editingHead}
+            disabled={cutSelectionLocked}
+            timeline={historyRevision ? historicalLabelView?.timeline ?? null : verifiedSuggestionProjection?.timeline ?? null}
+            snapshotRejected={historyRevision ? (!historicalLabelView?.timeline && (historicalLabelView !== null || historicalLabelsError === historicalLabelScope))
+              : suggestionSnapshotRejected}
+            onReloadSnapshot={() => historyRevision ? setProjectionReload(previous => previous + 1) : void loadHead()}
+            onClear={() => setLocatedSuggestion(null)}
+            onBatchCuts={!historyRevision && defaultBranch ? suggestionBatch.setTransitions : undefined}
+            onLocate={(suggestion, basis) => {
+              setLocatedSuggestion(null)
+              if (!editingHead || !project.tenantId || !verifiedSuggestionProjection) throw new Error('Load a verified saved revision first.')
+              const target = locateCutSuggestion(suggestion, editingHead, project.tenantId, videoCuts, transitions)
+              if (!selectVideoCut(target.cutKey)) throw new Error('The cut selection is currently locked.')
+              setDurationChoice(null)
+              setLocatedSuggestion({ scope: cutScope, projection: verifiedSuggestionProjection.identity,
+                target: { ...target, basis, visit: ++suggestionVisit.current } })
+              requestAnimationFrame(() => document.getElementById(cutInspectorId)?.scrollIntoView?.({ block: 'nearest' }))
+            }} />}
+          {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <RoughCutSourcePreflight
+            key={JSON.stringify([project.tenantId, editingHead.projectId, editingHead.revisionId, editingHead.contentHash])}
+            pin={{ projectId: editingHead.projectId, baseRevisionId: editingHead.revisionId, baseContentHash: editingHead.contentHash }}
+            timeline={verifiedSuggestionProjection.timeline} onLocate={clip => {
+              setFocusClipId(clip.clipId)
+              setFocusClipVisit(visit => visit + 1)
+              dispatch({ type: 'TRACK_SELECTED', trackId: clip.trackId })
+              framingCanvas.current?.pause()
+              framingCanvas.current?.seek(clip.time)
+            }} />}
+          {defaultBranch && !historyRevision && editingHead && project.tenantId && <CreativeProposalPanel
+            drawCandidate={setRecipePreview} key={JSON.stringify(['shared-proposals',cutScope,editorSession])} head={editingHead} tenant={project.tenantId} timeline={verifiedSuggestionProjection?.timeline ?? null}
+            disabled={!verifiedSuggestionProjection || clipWriteLocked || state.phase.kind === 'Unavailable'} access={commandAccess('shared proposal')}
+            readback={() => loadHead('CREATIVE_RECIPE_READBACK')}
+            accepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'shared proposal')} />}
+          {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <CreativeRecipePanel
+            drawCandidate={setRecipePreview} key={'creative-recipe:' + batchScope} head={editingHead} tenant={project.tenantId} timeline={verifiedSuggestionProjection.timeline}
+            disabled={clipWriteLocked || state.phase.kind === 'Unavailable'} access={commandAccess('creative recipe')}
+            readback={() => loadHead('CREATIVE_RECIPE_READBACK')}
+            accepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'creative recipe')} />}
+          {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <EditorialTemplatePanel
+            key={'editorial-template:' + batchScope} head={editingHead} tenant={project.tenantId}
+            pin={{ projectId: editingHead.projectId, baseRevisionId: editingHead.revisionId, baseContentHash: editingHead.contentHash }}
+            timeline={verifiedSuggestionProjection.timeline}
+            disabled={clipWriteLocked || state.phase.kind === 'Unavailable'}
+            onStageCuts={suggestionBatch.stageCutProposals}
+            access={commandAccess('editorial template')} readback={() => loadHead('EDITORIAL_TEMPLATE_READBACK')}
+            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'editorial template')} />}
+          {defaultBranch && !historyRevision && editingHead && <EditSuggestionBatch key={'batch:' + batchScope}
+            head={editingHead} tenant={project.tenantId} review={suggestionBatch}
+            disabled={clipWriteLocked || state.phase.kind === 'Unavailable' || !verifiedSuggestionProjection}
+            access={commandAccess('suggestion batch')} readback={() => loadHead('SUGGESTION_BATCH_READBACK')}
+            onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'suggestion batch')} />}
+
         </Panel>
         {!defaultBranch && !historyRevision && <p>Source insertion is available on main.</p>}
-        {defaultBranch && !historyRevision && <><Panel title="Add media clip" className="ff-operation-panel">
+        {defaultBranch && !historyRevision && <><Panel title="Add media clip" className="ff-operation-panel cut-bin">
           <SourceBrowser tenantId={project.tenantId} project={project.projectId} onSelect={source => {
             const selectedTrack = tracks.find(track => track.trackId === state.presentation.selectedTrackId)
             const selectedStream = source.streams.find(item => item.kind === selectedTrack?.type)

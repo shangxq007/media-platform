@@ -98,8 +98,11 @@ export function NleRenderPanel({ head, version, fps, setFps, timelineEndMillis =
     try { await action() } catch (error) { setActionFailed(true); setMessage(error instanceof Error ? error.message : 'Render request failed.') }
     finally { setBusy(false) }
   }
+  const timingError = !Number.isSafeInteger(startMillis) || !Number.isSafeInteger(endMillis) ||
+    endMillis <= startMillis || startMillis < 0 ? 'Choose a positive range in whole milliseconds.'
+    : !Number.isSafeInteger(fps) || fps < 1 ? 'Use a positive whole frame rate.' : ''
   function submit() {
-    if (!head || !project.tenantId || rasterError) return
+    if (!head || !project.tenantId || rasterError || timingError) return
     const intent = { revisionId: head.revisionId, extent: { startMillis, endMillis,
       frameRateNumerator: fps, frameRateDenominator: 1, width, height }, outputFormat: 'MP4' as const, profile: outputProfile }
     void run(async () => {
@@ -128,8 +131,9 @@ export function NleRenderPanel({ head, version, fps, setFps, timelineEndMillis =
       onChange={event => setRaster({ aspect, width: Number(event.target.value), height })} /></label>
     <label>Output height <Input type="number" min={16} max={1920} step={2} value={height || ''}
       onChange={event => setRaster({ aspect, width, height: Number(event.target.value) })} /></label>
-    <Button type="button" disabled={!head || !project.tenantId || busy || endMillis <= 0 || endMillis <= startMillis || startMillis < 0 || !Number.isSafeInteger(fps) || fps <= 0 || !!rasterError} onClick={submit}>Submit RenderJob</Button>
+    <Button type="button" disabled={!head || !project.tenantId || busy || !!timingError || !!rasterError} onClick={submit}>Submit RenderJob</Button>
     </div>
+    {head && timingError && <p role="alert">{timingError}</p>}
     {head && rasterError && <p role="alert">{rasterError}</p>}
     <Button type="button" disabled={busy} onClick={() => void refresh()}>Refresh jobs</Button>
     {message && <p role={actionFailed ? 'alert' : 'status'}>{message}</p>}

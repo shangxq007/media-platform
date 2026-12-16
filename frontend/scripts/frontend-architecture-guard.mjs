@@ -149,7 +149,7 @@ export const DELETE_SHADOW_PATHS = [
 ]
 
 export const LEGACY_ROUTE_PATHS = [
-  '/legacy/editor', '/render-jobs', '/capabilities', '/smoke-editor', '/observability',
+  '/render-jobs', '/capabilities', '/smoke-editor', '/observability',
   '/dev/timeline-git', '/app/renders/$productId', '/admin/storage-health', '/app/renders',
   '/admin/render-jobs', '/dev/preview', '/dev/diagnostics', '/dev/storage-delivery-profiles',
   '/dev/ingest/preflight-policy',

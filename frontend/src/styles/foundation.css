@@ -309,3 +309,42 @@ kbd { padding: 1px var(--space-1); border: 1px solid var(--border-default); bord
 .ff-creative-proposals :is(input, textarea)::placeholder {
   color: var(--text-tertiary);
 }
+
+/* Independent source, monitor and cut panes. */
+.ff-nle-layout .cut-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding-block:6px; }
+.ff-nle-layout .cut-tools output { font-variant-numeric:tabular-nums; }
+.ff-nle-layout .cut-tools [aria-pressed=true] { background:#10655d; color:white; }
+.ff-nle-layout :focus-visible { outline:3px solid #35b8ab; outline-offset:2px; }
+.ff-nle-layout .cut-inspector { margin:0; padding:0; border:0; min-width:0; }
+.ff-nle-layout [aria-label="Timeline ruler"] { cursor:crosshair; }
+.ff-nle-layout [aria-label="Timeline trim"] { color:#e2e8f0; }
+.ff-nle-layout .ff-panel__body { min-width:0; overflow-wrap:anywhere; }
+.ff-nle-layout .cut-view { order:-3; }
+.ff-nle-layout .cut-bin { order:-2; }
+.ff-nle-layout .ff-nle-workspace-panel { order:-1; }
+@media (min-width:950px) {
+  .ff-nle-layout { grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:12px; }
+  .ff-nle-layout .cut-view { grid-column:1; grid-row:1; height:60vh; }
+  .ff-nle-layout .cut-bin { grid-column:1; grid-row:2; height:25vh; }
+  .ff-nle-layout .ff-nle-workspace-panel { grid-column:2; grid-row:1 / span 2; height:calc(85vh + 12px); }
+  .ff-nle-layout :is(.cut-view,.cut-bin,.ff-nle-workspace-panel) { overflow:auto; scrollbar-gutter:stable; }
+  .ff-nle-layout .ff-panel__body { padding:10px; }
+  .ff-nle-layout .ff-panel__header { padding:8px 12px; }
+  .ff-nle-layout .cut-view p { margin:4px 0; }
+  .ff-nle-layout .cut-view label { display:inline-flex; gap:4px; flex-wrap:wrap; }
+}
+.ff-nle-layout { color-scheme:dark; }
+.ff-nle-layout select, .ff-nle-layout input:not([type=checkbox],[type=range],[type=radio]) {
+  max-width:100%; background-color:#191e26; color:#edf2f9; border:1px solid #424c59; border-radius:5px; padding:5px;
+}
+.ff-nle-layout .cut-tools input[type=number] { width:68px; }
+.ff-nle-layout summary { cursor:pointer; color:#a4cfec; padding:4px 0; }
+.ff-nle-layout .cut-link { min-width:0; display:flex; align-items:center; flex-wrap:wrap; column-gap:8px; margin:6px 0; border:1px solid #344151; border-radius:8px; }
+.ff-nle-layout .cut-link p { margin:0; }
+.ff-nle-layout .cut-link input.ff-input { width:86px; display:inline-block; }
+.ff-nle-layout .cut-link label { max-width:100%; }
+.ff-nle-layout .ff-nle-clip-picker select { flex:1; }
+.ff-nle-layout .cut-view :has(>canvas) { margin-inline:auto; }
+.ff-nle-layout .cut-jump { position:sticky; top:0; z-index:6; background:var(--surface-1); padding:4px 0; }
+.ff-nle-layout .cut-jump small { display:block; color:var(--text-secondary); }
+.ff-nle-workspace-panel { scroll-padding-top:56px; }

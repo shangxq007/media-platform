@@ -13,7 +13,7 @@ import { Button } from '../../components/design-system'
 import { FormalRenderAPI } from '../../api/formal-render'
 import { discoverProxy, inspectSource, proxyBytes } from '../../api/source-representations'
 import { assetGateway } from '../../api/app/asset.gateway'
-import { parseRational, add, compare, subtract, toSeconds, formatRational, ZERO, type Rational } from './trim'
+import { rational, parseRational, add, compare, subtract, toSeconds, formatRational, ZERO, type Rational } from './trim'
 import { avcPreviewBlob } from './avc-preview-color'
 import { activeClipsAt, audioCrossfadePlacement, audioFadeEnvelope, decimalCursor, clockCursor, positionAt, scaleAt, sourceTimeAt, timelineDuration, transitionForIncoming, pushOffsetsAt, wipeRegionsAt, applySourceBoxBlur } from './timeline-preview'
 import { audioRouteFor, projectSnapshotJson, type ProjectedAudioFades, type ProjectedVideoEffect, type ProjectedClip, type ProjectedTransition, type ScaleKey, type TimelineProjection } from './timeline-projection'
@@ -201,7 +201,7 @@ export interface ComparisonPreview {
   onEnd(): void
 }
 
-export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
+export function TimelineMediaPreview({ fps = 24, cursorOnOpen, layerDraft, pictureDraft, spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
   revisionId: string | undefined
   portraitPreview?: { revisionId: string; canonicalTimelineJson: string; kind?: "reveal" | "rate" | "hold" | "recipe" } | null
   tenantId: string | null
@@ -221,6 +221,8 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
   scalePreview?: { revisionId: string; clipId: string; keys: readonly import('./timeline-projection').ScaleKey[] } | null
   gainPreview?: { revisionId: string; clipId: string; keys: readonly ScaleKey[] } | null
   fadePreview?: ({ revisionId: string; clipId: string } & Partial<ProjectedAudioFades>) | null
+  fps?: number
+  cursorOnOpen?: Rational
   onTime?: (time: number, exactTime: Rational) => void
   onStillPhotos?: (value: { tenantId: string; projectId: string; revisionId: string; clips: readonly string[]; pictureSizes?: Readonly<Record<string, [number, number]>>; audioStreamCounts: Readonly<Record<string, number>> }) => void
   transportRef?: Ref<PreviewTransport>
@@ -252,6 +254,24 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
   scaleDraft.current = scalePreview
   useEffect(() => { if (current.current?.projection) draw(current.current) }, [matchPlan, maskPlan, opacityPreview, dissolvePlan, positionPreview, scalePreview, spatialDraft, pictureDraft, layerDraft])
   useEffect(() => { if (current.current?.playing) pause() }, [matchPlan])
+  const initialCursor = useRef(cursorOnOpen ?? ZERO)
+  const [monitorTracks, setMonitorTracks] = useState<string[]>([])
+  const monitor = useRef({ muted: new Set<string>(), solo: '' })
+  const [, updateMonitor] = useState(0)
+  function changeMonitor(id: string, solo: boolean) {
+    const state = monitor.current
+    const resume = current.current?.playing
+    pause()
+    if (solo) state.solo = state.solo === id ? '' : id
+    else if (state.muted.has(id)) state.muted.delete(id)
+    else state.muted.add(id)
+    updateMonitor(n => n + 1)
+    if (resume) void play(false)
+  }
+  function stepFrame(direction: number) {
+    const at = pause()
+    if (at && Number.isSafeInteger(fps) && fps > 0) seek(add(at, rational(BigInt(direction), BigInt(fps))))
+  }
   const gainDraft = useRef(gainPreview)
   gainDraft.current = gainPreview
   const fadeDraft = useRef(fadePreview)
@@ -512,6 +532,11 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
     const raster = previewRaster(session.projection?.compositionAspectRatio ?? DEFAULT_COMPOSITION_ASPECT, hdPreview)
     if (!raster) return
     const { width, height } = raster
+    // Keep the hit surface the same size as the raster, including portrait projects.
+    if (!comparison && target.parentElement) {
+      const limit = `min(480px, ${32 * width / height}vh)`
+      if (target.parentElement.style.maxWidth !== limit) target.parentElement.style.maxWidth = limit
+    }
     if (target.width !== width || target.height !== height) {
       target.width = width
       target.height = height
@@ -808,7 +833,7 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
   }
 
   useEffect(() => {
-    const resumeAt = lastCursor.current?.revisionId === revisionId ? lastCursor.current?.time ?? ZERO : ZERO
+    const resumeAt = lastCursor.current?.revisionId === revisionId ? lastCursor.current?.time ?? ZERO : initialCursor.current
     const session: PreviewSession = {
       revisionId, controller: new AbortController(), urls: [], pictureOrigins: new Map(), displaySizes: new Map(), videos: new Map(), sharedFrames: [], photos: new Map(), subtitleBlocks: new Map(), audioClips: [], scheduled: [],
       duration: 0, end: ZERO, seekInputEnd: 0, cursor: toSeconds(resumeAt), cursorExact: resumeAt, origin: 0, playing: false, starting: false, playAttempt: 0,
@@ -1064,6 +1089,7 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
           }
         }
         session.projection = projection
+        setMonitorTracks([...new Set(session.audioClips.map(item => item.clip.trackId))])
         refreshComposition(session)
         setStatus('READY')
         comparisonRef.current?.onPrepared(session.end)
@@ -1107,7 +1133,8 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
         const { buffer, gain, mute, pan } = item
         const roll = reviewedRoll(session)
         const clip = roll ? rolledClip(item.clip, roll) : item.clip
-        if (mute) continue
+        if (mute || monitor.current.muted.has(clip.trackId) ||
+          (monitor.current.solo && monitor.current.solo !== clip.trackId)) continue
         const { end: playbackEnd, transitionFades } = audioCrossfadePlacement(clip, transitions)
         const clipStart = toSeconds(clip.start)
         const start = Math.max(session.cursor, clipStart)
@@ -1247,11 +1274,11 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
     {audition !== 'idle' && <p role="status">{audition === 'loading' ? 'Loading replacement audio…'
       : audition === 'ready' ? 'Auditioning replacement voiceover. Saved revision is unchanged.'
         : 'Replacement audio cannot be auditioned. The preview is playing saved media.'}</p>}
-    {!comparison && <label>Playback source <select aria-label="Playback source" value={quality} onChange={e => setQuality(e.target.value === 'proxy' ? 'proxy' : 'original')}>
-      <option value="original">Original</option><option value="proxy">Editing proxy</option></select></label>}
+    {!comparison && <details><summary>Quality &amp; source</summary><label>Playback source <select aria-label="Playback source" value={quality} onChange={e => setQuality(e.target.value === 'proxy' ? 'proxy' : 'original')}>
+      <option value="original">Original</option><option value="proxy">Editing proxy</option></select></label>
     {playingSources.length > 0 && <p aria-label="Playing representations">{playingSources.join(' · ')}</p>}
-    {!comparison && <label>Preview detail <select aria-label="Preview detail" value={hdPreview ? 'hd' : 'standard'} onChange={e=>setHdPreview(e.target.value === 'hd')}>
-      <option value="standard">Standard</option><option value="hd">Up to 1080p</option></select></label>}
+    <label>Preview detail <select aria-label="Preview detail" value={hdPreview ? 'hd' : 'standard'} onChange={e=>setHdPreview(e.target.value === 'hd')}>
+      <option value="standard">Standard</option><option value="hd">Up to 1080p</option></select></label></details>}
     <div ref={spatialHost} style={{ position: 'relative', width: '100%', maxWidth: 480 }}>
     <canvas ref={canvas} width={320} height={240} hidden={status === 'FAILED'} aria-label="Timeline preview canvas"
       style={{ display: status === 'FAILED' ? 'none' : 'block', width: '100%', maxWidth: 480, background: '#000', borderRadius: 4 }} />
@@ -1267,6 +1294,18 @@ export function TimelineMediaPreview({ layerDraft, pictureDraft, spatialHost, sp
         }} style={{ flex: 1, minWidth: 0 }} />
       <output aria-label="Timeline preview time">{time.toFixed(2)}s / {duration.toFixed(2)}s</output>
     </div>
+    <div className="cut-tools">
+      <Button type="button" disabled={!duration} onClick={() => stepFrame(-1)}>Previous frame</Button>
+      <Button type="button" disabled={!duration} onClick={() => stepFrame(1)}>Next frame</Button>
+      <span>{fps} fps</span>
+    </div>
+    {monitorTracks.length > 0 && <details><summary>Monitor only · does not change export</summary>
+      {monitorTracks.map(id => <div key={id} className="cut-tools">
+        <span>{id}</span>
+        <Button type="button" aria-pressed={monitor.current.muted.has(id)} onClick={() => changeMonitor(id, false)}>Mute {id}</Button>
+        <Button type="button" aria-pressed={monitor.current.solo === id} onClick={() => changeMonitor(id, true)}>Solo {id}</Button>
+      </div>)}
+    </details>}
     <details>
       <summary>Precise seek</summary>
       <label>Exact preview time (seconds) <input value={exactSeek} placeholder="1/24" maxLength={64}

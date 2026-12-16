@@ -57,6 +57,28 @@ beforeEach(() => {
 })
 
 describe('ClipEditor trim interaction', () => {
+  it('keeps the frame grid independent of zoom and cancels a keyboard trim without writing', async () => {
+    render(<ClipEditor head={head} onRevisionChanged={vi.fn()} pixels={320} fps={25} />)
+    const handle = await screen.findByLabelText('Trim end edge clip-0')
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' })
+    await screen.findByText('Cancel trim')
+    expect(api.previewOperation.mock.calls[0][2]).toMatchObject({ delta: '1/25', edge: 'END' })
+    fireEvent.keyDown(handle, { key: 'Escape' })
+    await screen.findByText('Trim preview discarded. No revision was written.')
+    expect(api.applyConfirmedClip).not.toHaveBeenCalled()
+  })
+
+  it('protects a locked placement from pointer and delete shortcuts', async () => {
+    render(<ClipEditor head={head} onRevisionChanged={vi.fn()} locks={['track-1']} />)
+    const clip = await screen.findByLabelText('Timeline clip clip-0')
+    expect(screen.queryByLabelText('Trim end edge clip-0')).toBeNull()
+    fireEvent.pointerDown(clip, { pointerId: 5, clientX: 10 })
+    fireEvent.pointerUp(clip, { pointerId: 5, clientX: 170 })
+    fireEvent.keyDown(clip, { key: 'Delete' })
+    expect(api.previewOperation).not.toHaveBeenCalled()
+    expect(api.applyConfirmedClip).not.toHaveBeenCalled()
+  })
+
   it('renders the clip strip with both edge handles from the canonical snapshot', async () => {
     renderEditor()
     await waitFor(() => expect(screen.getByLabelText('Timeline clip clip-0')).toBeTruthy())
@@ -367,8 +389,10 @@ describe('ClipEditor split interaction', () => {
     expect(preview.clipId).toBe('clip-0')
     expect(preview.splitTime).toBe('3/1')
     expect(preview.rightClipId).toMatch(/^[0-9a-f-]{36}$/)
-    await waitFor(() => expect(api.applyOperation).toHaveBeenCalledTimes(1))
-    const applied = api.applyOperation.mock.calls[0][2]
+    await waitFor(() => expect(api.applyConfirmedClip).toHaveBeenCalledTimes(1))
+    expect(api.applyOperation).not.toHaveBeenCalled()
+    expect(api.applyConfirmedClip.mock.calls[0][3]).toEqual((await api.previewOperation.mock.results[0].value).batchDigest)
+    const applied = api.applyConfirmedClip.mock.calls[0][2]
     expect(applied.commandId).toBe(preview.commandId)
     expect(applied.rightClipId).toBe(preview.rightClipId)
     expect(applied.splitTime).toBe('3/1')

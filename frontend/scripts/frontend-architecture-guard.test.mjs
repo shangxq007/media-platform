@@ -262,14 +262,14 @@ test('OLD_ROUTE_COUNT rejects an increase above the preserved compatibility ceil
   try {
     mkdirSync(join(root, 'app'))
     const paths = [
-      '/legacy/editor', '/render-jobs', '/capabilities', '/smoke-editor', '/observability',
+      '/render-jobs', '/capabilities', '/smoke-editor', '/observability',
       '/dev/timeline-git', '/app/renders/$productId', '/admin/storage-health', '/app/renders',
       '/admin/render-jobs', '/dev/preview', '/dev/diagnostics', '/dev/storage-delivery-profiles',
       '/dev/ingest/preflight-policy', '/render-jobs',
     ]
     writeFileSync(join(root, 'app/routeTree.tsx'), paths.map(path => `route('${path}', Component)`).join('\n'))
     const result = scanFrontendArchitecture(root)
-    assert.equal(result.cleanForwardCounts.OLD_ROUTE_COUNT, 15)
+    assert.equal(result.cleanForwardCounts.OLD_ROUTE_COUNT, 14)
     assert.equal(architectureGuardPassed(result), false)
   } finally {
     rmSync(root, { recursive: true, force: true })

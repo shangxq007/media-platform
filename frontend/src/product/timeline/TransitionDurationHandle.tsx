@@ -14,9 +14,9 @@ export interface TransitionDurationEdit {
 }
 
 /** Round an effective pointer move onto the frame grid without changing an untouched fraction. */
-export function draggedTransitionDuration(cut: Rational, duration: Rational, pixels: number, fps: number): Rational {
+export function draggedTransitionDuration(cut: Rational, duration: Rational, pixels: number, fps: number, scale = TIMELINE_PIXELS_PER_SECOND): Rational {
   if (!Number.isSafeInteger(fps) || fps <= 0 || !Number.isFinite(pixels)) return duration
-  const displacement = pixels / TIMELINE_PIXELS_PER_SECOND
+  const displacement = pixels / scale
   if (Math.abs(displacement * fps) < 0.5) return duration
   const rate = BigInt(fps)
   const shiftedEnd = add(add(cut, duration), rational(BigInt(Math.round(displacement * 1_000_000)), 1_000_000n))
@@ -26,7 +26,7 @@ export function draggedTransitionDuration(cut: Rational, duration: Rational, pix
   return subtract(rational(nearest < first ? first : nearest, rate), cut)
 }
 
-export function TransitionDurationHandle({ edit, top }: { edit: TransitionDurationEdit; top: number }) {
+export function TransitionDurationHandle({ pixels = TIMELINE_PIXELS_PER_SECOND, edit, top }: { pixels?: number; edit: TransitionDurationEdit; top: number }) {
   const start = useRef<{ pointer: number; x: number; duration: Rational } | null>(null)
   const [moving, setMoving] = useState<Rational | null>(null)
   const current = edit.draftDuration ?? edit.savedDuration
@@ -39,7 +39,7 @@ export function TransitionDurationHandle({ edit, top }: { edit: TransitionDurati
     if (!gesture || gesture.pointer !== event.pointerId) return
     start.current = null
     setMoving(null)
-    const duration = draggedTransitionDuration(edit.cut.time, gesture.duration, event.clientX - gesture.x, edit.framesPerSecond)
+    const duration = draggedTransitionDuration(edit.cut.time, gesture.duration, event.clientX - gesture.x, edit.framesPerSecond, pixels)
     if (compare(duration, gesture.duration) !== 0) edit.propose(compare(duration, edit.savedDuration) === 0 ? null : duration)
   }
 
@@ -51,18 +51,18 @@ export function TransitionDurationHandle({ edit, top }: { edit: TransitionDurati
     if (!event) edit.propose(null)
   }
 
-  function durationAt(pixels: number) {
-    return draggedTransitionDuration(edit.cut.time, current, pixels, edit.framesPerSecond)
+  function durationAt(distance: number) {
+    return draggedTransitionDuration(edit.cut.time, current, distance, edit.framesPerSecond, pixels)
   }
 
   return <>
     <i aria-hidden="true" className="ff-nle-transition-span" style={{
-      left: toSeconds(edit.cut.time) * TIMELINE_PIXELS_PER_SECOND, top: top + 11,
-      width: toSeconds(proposed) * TIMELINE_PIXELS_PER_SECOND,
+      left: toSeconds(edit.cut.time) * pixels, top: top + 11,
+      width: toSeconds(proposed) * pixels,
     }} />
     <button type="button" aria-label={label} title={label}
       className="ff-nle-transition-end" data-transition-end={edit.transitionId}
-      style={{ left: toSeconds(endpoint) * TIMELINE_PIXELS_PER_SECOND, top }}
+      style={{ left: toSeconds(endpoint) * pixels, top }}
       onPointerDown={event => {
         if (event.button !== 0 || !event.isPrimary || start.current) return
         event.currentTarget.focus()
@@ -73,7 +73,7 @@ export function TransitionDurationHandle({ edit, top }: { edit: TransitionDurati
       onPointerMove={event => {
         const gesture = start.current
         if (gesture?.pointer === event.pointerId) {
-          setMoving(draggedTransitionDuration(edit.cut.time, gesture.duration, event.clientX - gesture.x, edit.framesPerSecond))
+          setMoving(draggedTransitionDuration(edit.cut.time, gesture.duration, event.clientX - gesture.x, edit.framesPerSecond, pixels))
         }
       }}
       onPointerUp={finish}
@@ -83,7 +83,7 @@ export function TransitionDurationHandle({ edit, top }: { edit: TransitionDurati
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); discard(); return }
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
         event.preventDefault(); event.stopPropagation()
-        const duration = durationAt((event.key === 'ArrowLeft' ? -1 : 1) * TIMELINE_PIXELS_PER_SECOND / edit.framesPerSecond)
+        const duration = durationAt((event.key === 'ArrowLeft' ? -1 : 1) * pixels / edit.framesPerSecond)
         edit.propose(compare(duration, edit.savedDuration) === 0 ? null : duration)
       }}
     >↔</button>
