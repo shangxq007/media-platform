@@ -205,6 +205,79 @@ describe('authenticated recent project browsing route', () => {
 })
 
 describe('project article revision recovery', () => {
+  it.each(['open', 'uses retry'])('blocks stale adoption after %s and preserves a draft through incomplete reloads', async signal => {
+    const client = articles.articleApi('t', 'p')
+    vi.spyOn(articles, 'articleApi').mockReturnValue(client)
+    vi.spyOn(assetGateway, 'readSourceContent').mockReturnValue(new Promise(() => {}))
+    const pin = { assetId: 'article', version: 1, contentDigest: 'd'.repeat(64) }
+    const photo = { id: 'a', digest: 'a'.repeat(64), version: 2, name: 'a.jpg', type: 'IMAGE', labels: ['second'] }
+    const image = { artifactId: photo.id, digest: photo.digest, labelVersion: 2 }
+    const document = { title: 'Old', image, paragraphs: ['Paragraph'] }
+    const list = (...items: articles.Source[]): articles.Results =>
+      ({ coverage: 'INDEXED', matches: items.map(source => ({ source, rank: 0 })) })
+    const link = { article: pin, title: 'Old', labelVersion: 2, latest: 3, reason: 'IMAGE_LABELS_CHANGED' }
+    vi.spyOn(client, 'history').mockResolvedValue([{ pin, title: 'Old' }])
+    vi.spyOn(client, 'open').mockResolvedValue({ revision: pin, document, labels: photo.labels, currentLabelVersion: 3 })
+    const uses = vi.spyOn(client, 'uses').mockResolvedValue([])
+    const pending = deferred<articles.Use[]>()
+    if (signal === 'open') uses.mockReturnValueOnce(pending.promise)
+    else uses.mockRejectedValueOnce(offline()).mockResolvedValueOnce([link])
+    const reload = deferred<articles.Results>()
+    vi.spyOn(client, 'search').mockResolvedValueOnce(list(photo)).mockResolvedValueOnce(list())
+      .mockReturnValueOnce(reload.promise).mockResolvedValue(list(photo))
+    const click = async (name: string | RegExp) => {
+      const button = await screen.findByRole('button', { name })
+      await act(async () => { fireEvent.click(button) })
+    }
+    render(<ArticleStudio tenant="t" project="p" />)
+    await click(/a[.]jpg/)
+    await click(signal === 'open' ? /Open revision/ : 'Retry linked articles')
+    if (signal === 'open') expect(screen.getByText(/second · v2/)).toBeTruthy()
+    expect(screen.getByText('Current labels v3')).toBeTruthy()
+    await click(/New article/)
+    const use = screen.getByRole('button', { name: /Use this image/ })
+    expect(use.hasAttribute('disabled')).toBe(true)
+    fireEvent.change(screen.getByDisplayValue('second'), { target: { value: 'draft' } })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await click('Load current labels')
+    expect(screen.getByDisplayValue('draft')).toBeTruthy()
+    await click('Load current labels')
+    if (signal === 'open') await act(async () => pending.resolve([{ ...link, latest: 4 }]))
+    await act(async () => reload.resolve(list({ ...photo, labels: ['third'], version: signal === 'open' ? 3 : 2 })))
+    expect(confirm).not.toHaveBeenCalled()
+    expect(screen.getByText(signal === 'open' ? 'Current labels v4' : 'Current labels v3')).toBeTruthy()
+    expect(screen.getByDisplayValue('draft')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Load current labels' })).toBeTruthy()
+    expect(use.hasAttribute('disabled')).toBe(true)
+  })
+
+  it('attributes a late association to its original source and keeps the newer hint after an empty reply', async () => {
+    const client = articles.articleApi('t', 'p')
+    vi.spyOn(articles, 'articleApi').mockReturnValue(client)
+    vi.spyOn(client, 'history').mockResolvedValue([])
+    const a = { id: 'a', digest: 'a'.repeat(64), version: 2, name: 'a.jpg', type: 'IMAGE', labels: ['second'] }
+    const b = { ...a, id: 'b', name: 'b.jpg' }
+    vi.spyOn(client, 'search').mockResolvedValue({ coverage: 'INDEXED', matches: [a, b].map(source => ({ source, rank: 0 })) })
+    const late = deferred<articles.Use[]>()
+    vi.spyOn(client, 'uses').mockReturnValueOnce(late.promise).mockResolvedValue([])
+    const click = async (name: RegExp) => {
+      const button = await screen.findByRole('button', { name })
+      await act(async () => { fireEvent.click(button) })
+    }
+    render(<ArticleStudio tenant="t" project="p" />)
+    await click(/a[.]jpg/)
+    await click(/b[.]jpg/)
+    await act(async () => late.resolve([{
+      article: { assetId: 'old', version: 1, contentDigest: 'f'.repeat(64) },
+      title: 'Other', labelVersion: 2, latest: 3, reason: 'IMAGE_LABELS_CHANGED',
+    }]))
+    expect(screen.queryByText('Current labels v3')).toBeNull()
+    expect(screen.getByRole('button', { name: /Use this image/ }).hasAttribute('disabled')).toBe(false)
+    await click(/a[.]jpg/)
+    expect(screen.getByText('Current labels v3')).toBeTruthy()
+    expect(screen.getByDisplayValue('second')).toBeTruthy()
+  })
+
   it('keeps a newer label head through video and empty searches without changing the draft or another project', async () => {
     const client = articles.articleApi('t', 'p')
     vi.spyOn(articles, 'articleApi').mockReturnValue(client)

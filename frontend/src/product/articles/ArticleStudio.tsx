@@ -66,8 +66,18 @@ export function ArticleStudio(scope: Scope) {
   return <ArticleSession key={JSON.stringify([scope.tenant, scope.project])} {...scope} />
 }
 
-function sourceKey(source: Source) {
+type LabelHead = { version: number; loaded?: Source }
+
+function sourceKey(source: Pick<Source, 'id' | 'digest'>) {
   return JSON.stringify([source.id, source.digest])
+}
+
+function observedSource(item: Source) {
+  return { key: sourceKey(item), version: item.version, loaded: item }
+}
+
+function isBehind(item: Source, heads: ReadonlyMap<string, LabelHead>) {
+  return (heads.get(sourceKey(item))?.version ?? item.version) > item.version
 }
 
 function ArticleSession({ tenant, project }: Scope) {
@@ -80,27 +90,32 @@ function ArticleSession({ tenant, project }: Scope) {
   const [source, setSource] = useState<Source>()
   const [acknowledged, setAcknowledged] = useState<number>()
   const [unresolved, setUnresolved] = useState(new Set<string>())
-  // Filters change which sources are visible, never which versions this session has seen.
-  const [known, setKnown] = useState(new Map<string, Source>())
-  const remember = useCallback((items: Source[]) => {
-    setKnown(previous => {
-      let next = previous
-      for (const item of items) {
-        const key = sourceKey(item)
-        if ((next.get(key)?.version ?? -1) >= item.version) continue
-        if (next === previous) next = new Map(previous)
-        next.set(key, item)
-      }
-      return next
-    })
+  // A version hint never supplies a caption. Only a complete source can advance loaded.
+  const [known, setKnown] = useState(new Map<string, LabelHead>())
+  const observed = useRef(known)
+  const remember = useCallback((items: (LabelHead & { key: string })[]) => {
+    const previous = observed.current
+    let next = previous
+    for (const { key, version, loaded } of items) {
+      const old = next.get(key)
+      const full = loaded && (!old?.loaded || loaded.version > old.loaded.version) ? loaded : old?.loaded
+      if (old && old.version >= version && full === old.loaded) continue
+      if (next === previous) next = new Map(previous)
+      next.set(key, { version: Math.max(old?.version ?? 0, version), loaded: full })
+    }
+    if (next !== previous) {
+      // Pending reloads must see hints received after their render, even before React commits.
+      observed.current = next
+      setKnown(next)
+    }
   }, [])
   const loadSources = useCallback(async (text: string, filter: string) => {
     const result = await api.search(text, filter)
-    remember(result.matches.map(match => match.source))
+    remember(result.matches.map(match => observedSource(match.source)))
     return result
   }, [api, remember])
   function latest(item: Source) {
-    const head = known.get(sourceKey(item))
+    const head = known.get(sourceKey(item))?.loaded
     return head && head.version > item.version ? head : item
   }
   const [labels, setLabels] = useState<string[]>([])
@@ -119,8 +134,8 @@ function ArticleSession({ tenant, project }: Scope) {
   const pending = useRef<{ key: string; prior: number; draft: { title: string; paragraphs: string[]; image: ImagePin } } | undefined>(undefined)
   const exports = useRef(new Map<string, string>())
   const labelsChanged = source && JSON.stringify(labels) !== JSON.stringify(source.labels)
-  const current = source && latest(source)
-  const newer = source && current && current.version > source.version
+  const currentVersion = source && (known.get(sourceKey(source))?.version ?? source.version)
+  const newer = source && isBehind(source, known)
   const needsRefresh = source && (newer || unresolved.has(sourceKey(source)))
   const upload = useRef({ file: null as File | null, key: '' })
   const [file, setFile] = useState<File>()
@@ -150,11 +165,22 @@ function ArticleSession({ tenant, project }: Scope) {
     return readSearch(() => loadSources(text, filter))
   }
 
+  function refreshUses(item: Source, reset = false) {
+    return readUses(async () => {
+      const links = await api.uses(item)
+      if (links.length) {
+        const version = links.reduce((max, link) => Math.max(max, link.latest), item.version)
+        remember([{ key: sourceKey(item), version }])
+      }
+      return links
+    }, reset)
+  }
+
   function select(item: Source, confirmed = false) {
     if (!confirmed && labelsChanged && !window.confirm(copy.discard)) return
     setAcknowledged(undefined)
     setSource(item); setLabels(item.labels)
-    void readUses(() => api.uses(item), item.id !== source?.id || item.digest !== source?.digest)
+    void refreshUses(item, item.id !== source?.id || item.digest !== source?.digest)
   }
 
   function resolve(item: Source) {
@@ -174,7 +200,7 @@ function ArticleSession({ tenant, project }: Scope) {
       const current = await api.label(source, labels)
       if (sourceKey(current) !== sourceKey(source) || !Number.isInteger(current.version) || current.version < expected ||
         (current.version === expected && JSON.stringify(current.labels) !== JSON.stringify(labels))) throw Error()
-      remember([current])
+      remember([observedSource(current)])
       resolve(current)
       setAcknowledged(expected)
     } catch (err) {
@@ -188,7 +214,7 @@ function ArticleSession({ tenant, project }: Scope) {
     if (!source) return
     const result = await loadSources('', '')
     const current = result.matches.find(m => sourceKey(m.source) === sourceKey(source))?.source
-    if (!current || current.version < source.version) throw Error()
+    if (!current || current.version < source.version || isBehind(current, observed.current)) throw Error()
     if (labelsChanged && !window.confirm(copy.discard)) return
     resolve(current)
   }
@@ -205,6 +231,10 @@ function ArticleSession({ tenant, project }: Scope) {
   async function open(pin?: Pin) {
     if (dirty && !window.confirm(copy.discard)) return
     const version = pin && await api.open(pin)
+    if (version) {
+      const { artifactId, digest, labelVersion } = version.document.image
+      remember([{ key: sourceKey({ id: artifactId, digest }), version: Math.max(labelVersion, version.currentLabelVersion) }])
+    }
     pending.current = undefined; setUncertain(false)
     setId(pin?.assetId ?? crypto.randomUUID()); setSaved(pin)
     setTitle(version?.document.title ?? ''); setBody(version?.document.paragraphs ?? [''])
@@ -235,7 +265,7 @@ function ArticleSession({ tenant, project }: Scope) {
       return
     }
     void readHistory(api.history)
-    if (source) void readUses(() => api.uses(source))
+    if (source) void refreshUses(source)
   }
 
   async function download(pin: Pin) {
@@ -288,12 +318,15 @@ function ArticleSession({ tenant, project }: Scope) {
         <Strings items={labels} change={setLabels} name={copy.labels} rows={2} length={120}
           remove={copy.remove} add={copy.addLabel} limit={100} />
         <button disabled={labels.some(label => !label.trim())} onClick={() => void run(saveLabels)}>{copy.apply}</button>
-        {acknowledged && <p role="status">{copy.labelSaved} v{acknowledged} · {copy.current} v{newer ? current.version : source.version}</p>}
-        {needsRefresh && <p role="alert">{newer ? copy.reviewLabels + ' v' + current.version : copy.checkLabels}
+        {(acknowledged || newer) && <p role="status">
+          {acknowledged && <>{copy.labelSaved} v{acknowledged} · </>}{copy.current} v{currentVersion}
+        </p>}
+        {needsRefresh && <p role="alert">{newer ? copy.reviewLabels + ' v' + currentVersion : copy.checkLabels}
           <button onClick={() => void run(refreshLabels)}>{copy.refreshLabels}</button></p>}
         {usesFailed && <p role="alert">{copy.failedUses}
-          <button onClick={() => void readUses(() => api.uses(source))}>{copy.retryUses}</button></p>}
+          <button onClick={() => void refreshUses(source)}>{copy.retryUses}</button></p>}
         {source.type === 'IMAGE' && <button disabled={labelsChanged || uncertain || needsRefresh} onClick={() => {
+          if (isBehind(source, observed.current)) return
           setImage({ artifactId: source.id, digest: source.digest, labelVersion: source.version })
           setCaption(source.labels); setDirty(true); setReceipt('')
         }}>{copy.use}</button>}
