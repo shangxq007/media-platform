@@ -250,11 +250,12 @@ export function compareParagraphs(before: string[], after: string[]) {
   while (i < n || j < m) {
     if (i < n && j < m && before[i] === after[j])
       rows.push({ from: i++, to: j++, kind: 'Kept' })
+    // Prefer an in-place edit on ties so an appended paragraph stays insertable.
+    else if (i < n && j < m && costs[i][j] === 1 + costs[i + 1][j + 1])
+      rows.push({ from: i++, to: j++, kind: 'Changed' })
     else if (i < n && costs[i][j] === 1 + costs[i + 1][j])
       rows.push({ from: i++, to: j, kind: 'Removed' })
-    else if (j < m && costs[i][j] === 1 + costs[i][j + 1])
-      rows.push({ to: j++, kind: 'Added' })
-    else rows.push({ from: i++, to: j++, kind: 'Changed' })
+    else rows.push({ to: j++, kind: 'Added' })
   }
   return rows
 }

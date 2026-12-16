@@ -37,3 +37,11 @@ it('keeps repeated occurrences aligned across interior and edge edits', () => {
     ),
   ).toEqual(['Removed', 'Kept', 'Kept', 'Kept', 'Kept', 'Added'])
 })
+
+it('can restore a peer append without replacing the preceding local edit', () => {
+  expect(compareParagraphs(['one', 'two', 'peer'], ['one', 'mine'])).toEqual([
+    { from: 0, to: 0, kind: 'Kept' },
+    { from: 1, to: 1, kind: 'Changed' },
+    { from: 2, to: 2, kind: 'Removed' },
+  ])
+})
