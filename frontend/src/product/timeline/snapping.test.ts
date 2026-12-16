@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { formatRational, parseRational, type Rational } from './trim'
-import { movePlacement, nearestSnap, playheadTime, snapTargets, type SnapClip } from './snapping'
+import { movePlacement, nearestSnap, snapTargets, type SnapClip } from './snapping'
 
 const time = (s: string): Rational => parseRational(s)!
 const clip = (clipId: string, start: string, end: string, trackId = 'edited'): SnapClip =>
@@ -36,7 +36,14 @@ describe('editor snapping', () => {
 
   it('keeps an endpoint off the microsecond grid exact without snapping nearby playhead values to it', () => {
     const exact = time('61/30')
-    expect(playheadTime(61/30, exact)).toBe(exact)
-    expect(playheadTime(2.0333, exact)).not.toEqual(exact)
+    expect(snapTargets([], 'video', new Set(), exact)[0].time).toBe(exact)
+    expect(snapTargets([], 'video', new Set(), time('20333/10000'))[0].time).not.toEqual(exact)
+  })
+
+  it.each([[80,4],[160,8],[320,14]])('keeps the snapped frame exact at %i px/s', (scale, dx) => {
+    const frame = time('1/24')
+    const clips = [clip('A','0','3'), clip('B','0','2','sound')]
+    expect(movePlacement(clips, clips, dx, scale, true, frame).delta).toEqual(frame)
+    expect(movePlacement(clips, clips, dx, scale, false, frame).delta).not.toEqual(frame)
   })
 })

@@ -4,7 +4,7 @@ import { Button } from '../../components/design-system'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
 import type { ProjectedTrack } from './timeline-projection'
-import { compare, formatRational, parseRational, rational, subtract, toSeconds, type Rational } from './trim'
+import { compare, formatRational, parseRational, subtract, type Rational } from './trim'
 
 interface Clipboard {
   head: CanonicalHeadReference
@@ -22,29 +22,16 @@ const sameHead = (first: CanonicalHeadReference, second: CanonicalHeadReference 
   first.projectId === second?.projectId && first.revisionId === second.revisionId && first.contentHash === second.contentHash
 const MAX_COPY_CLIPS = 64
 
-function pastePosition(seconds: number, exactEnd: Rational | null): Rational | null {
-  if (!Number.isFinite(seconds) || seconds < 0) return null
-  // The preview clamps to this endpoint. Use its authored value, not its numeric rendering.
-  if (exactEnd && seconds === toSeconds(exactEnd)) return exactEnd
-  if (!Number.isSafeInteger(Math.floor(seconds * 1_000_000))) return null
-  if (seconds < 0.000001) return rational(0n, 1n)
-  // Keep interior placement at microsecond resolution without binary multiplication error.
-  // Truncate the decimal instead of rounding an interior position forward into a boundary.
-  const [whole, fraction = ''] = String(seconds).split('.')
-  return rational(BigInt(whole) * 1_000_000n + BigInt(fraction.slice(0, 6).padEnd(6, '0')), 1_000_000n)
-}
-
 function failure(error: unknown) {
   const response = (error as { response?: { status?: number; data?: { detail?: string } } })?.response
   return { status: response?.status, detail: response?.data?.detail }
 }
 
-export function ClipClipboard({ head, tenant, tracks, playhead, exactEnd, visible, disabled, access, readback, onRippleAccepted }: {
+export function ClipClipboard({ head, tenant, tracks, playhead, visible, disabled, access, readback, onRippleAccepted }: {
   head: CanonicalHeadReference | null
   tenant: string | null
   tracks: readonly ProjectedTrack[]
-  playhead: number
-  exactEnd: Rational | null
+  playhead: Rational
   visible: boolean
   disabled: boolean
   onRippleAccepted: (base: string, hash: string, receipt: { revisionId: string; contentHash: string }) => void
@@ -93,7 +80,7 @@ export function ClipClipboard({ head, tenant, tracks, playhead, exactEnd, visibl
   async function preview(ripple = false) {
     if (!canPrepare() || !clipboard || !freshCopy || !tenant || !head) return
     if (ripple && (!rippleContext || !source)) return
-    const destination = ripple ? position : pastePosition(playhead, exactEnd)
+    const destination = ripple ? position : playhead
     if (!destination) return
     const start = formatRational(destination)
     const body: SemanticBatch = {

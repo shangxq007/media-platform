@@ -29,7 +29,6 @@ import type {
 import { SemanticDiff } from './SemanticDiff'
 import { SourceBrowser } from './SourceBrowser'
 import { MultiClipMove } from './MultiClipMove'
-import { playheadTime } from './snapping'
 import { MatchCutEdit } from './MatchCutEdit'
 import { previewRaster } from './composition-raster'
 import { DissolveEdit, type CopiedVideoTransition, type TransitionCutSelection } from './DissolveEdit'
@@ -542,7 +541,10 @@ export function NleWorkspace({
   const [initializeError, setInitializeError] = useState('')
   const initializeCommand = useRef<{ projectId: string; id: string } | null>(null)
   const [appendStart, setAppendStart] = useState('0/1')
-  const snapPlayhead = playheadTime(previewTime, parseRational(appendStart))
+  const [timelineDock, setTimelineDock] = useState<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (timelineDock && window.innerWidth >= 950) timelineDock.parentElement?.scrollIntoView?.({ block: 'start' })
+  }, [timelineDock])
   const [focusClipId, setFocusClipId] = useState<string | null>(null)
   const [focusClipVisit, setFocusClipVisit] = useState(0)
   const [stableCommandId, setStableCommandId] = useState<ReturnType<typeof applyCommandId> | null>(null)
@@ -952,6 +954,7 @@ export function NleWorkspace({
       {reviewing && <RevisionComparison project={project.projectId} tenant={project.tenantId} editingBranch={editingBranch}
         preferenceScope={reviewKey} linkedComment={linkedComment} onClose={closeReview} />}
       <div className="ff-nle-layout" inert={reviewing} style={{ display: reviewing ? 'none' : undefined }}>
+        <div ref={setTimelineDock} className="cut-dock" />
         <Panel className="cut-history" title="Canonical revision authority" actions={<Button onClick={() => void loadHead()} disabled={loading || revisionSelectionLocked}>Reload HEAD</Button>}>
           {state.server.head ? <div className="ff-head-identity"><Status label={`${historyRevision ? "Editing head" : "Viewing editing head"} · ${editingBranch}`} tone="success" /><PropertyRow label="Revision"><code>{state.server.head.revisionId}</code></PropertyRow><PropertyRow label="Content hash"><code>{state.server.head.contentHash}</code></PropertyRow></div> : <>
             <EmptyState title="HEAD unavailable" description={defaultBranch ? "Create a Timeline to start editing this project." : "This editing branch could not be loaded."} />
@@ -1064,14 +1067,14 @@ export function NleWorkspace({
             key={JSON.stringify(['multi-move', project.projectId, editingBranch])}
             head={editingHead} tenant={project.tenantId} tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
             visible={defaultBranch && !historyRevision} disabled={loading || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
-            snap={snapEnabled} playhead={snapPlayhead}
+            snap={snapEnabled} playhead={keyframePlayhead}
             access={commandAccess('multi-move')} readback={() => loadHead('MULTI_MOVE_READBACK')}>
             {gesture => <ClipEditor fps={editingFps} pixels={scale} locks={locks} onLock={id => setLocks(old => old.includes(id) ? old.filter(k => k !== id) : [...old, id])}
               onSeek={time => { framingCanvas.current?.pause(); framingCanvas.current?.seek(time) }}
-              exactTime={keyframePlayhead} key={JSON.stringify([project.projectId, historyRevision])}
+              timelineDock={timelineDock} exactTime={keyframePlayhead} key={JSON.stringify([project.projectId, historyRevision])}
               head={historyRevision ? null : editingHead} historicalRevisionId={historyRevision}
               editingBranch={editingBranch} trimAccess={commandAccess('trim')} onDraft={setClipDraft} onWriteLock={setClipWriteLocked} focusClipId={focusClipId} focusClipVisit={focusClipVisit} playhead={previewTime}
-              snap={defaultBranch && snapEnabled} snapPlayhead={snapPlayhead} multiMove={gesture}
+              snap={defaultBranch && snapEnabled} snapPlayhead={keyframePlayhead} multiMove={gesture}
               videoCutSelection={videoCutSelection} transitionDurationEdit={cutSelectionLocked ? undefined : durationEdit}
               cutInspector={videoCutSelection && <div id={cutInspectorId} data-cut-inspector>
                 {videoCuts.filter(cut => cut.key === selectedVideoCut).map(cut => {
@@ -1237,7 +1240,7 @@ export function NleWorkspace({
             onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, edit)} />)}
           {defaultBranch && <ClipClipboard key={JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch])}
             head={editingHead} tenant={project.tenantId} tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
-            playhead={previewTime} exactEnd={parseRational(appendStart)} visible={!historyRevision}
+            playhead={keyframePlayhead} visible={!historyRevision}
             disabled={loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
             onRippleAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'ripple insert')}
             access={commandAccess('paste')} readback={() => loadHead('PASTE_READBACK')} />}

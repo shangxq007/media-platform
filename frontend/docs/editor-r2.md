@@ -16,3 +16,9 @@ Monitor only 的静音和独听仅供监听。要改变导出请用片段混音�
 出现冲突时重新加载 HEAD，核对素材版本与区间，恢复可用草稿，重新预览并确认。响应不明时只重放同一已确认请求，随后核对版本历史。不要重复创建相同的编辑。
 
 在 Render and delivery 核对版本、毫秒范围、尺寸和帧率。Submit RenderJob 会先检查能力。任务完成后选择 Create delivery 和 Download output video。导出绑定提交时的修订，不含监听设置和未确认草稿。当前字幕输出为烧录，其他组合以实际能力检查为准。
+
+## 笔记本操作
+
+视频编辑默认收起外侧面板，可用页面上方的面板按钮重新展开。左侧预览，右侧用 Go to 切换检查工具，下方时间尺可横向滚动。播放头吸附保留精确分数。关闭 Snap 后自由拖动按百分之一秒定位。锁定组选中的任一轨会取消待确认的移动，解锁后请重做预览。需要单独换轨时先取消联动选择，再用 Destination track 和 Exact time。向外拖动裁剪手柄不会延长素材。
+
+在 Keyframes and transform 选择 Opacity，用 Add key at playhead 创建关键帧。关键帧时间相对于片段起点，不能重复或落在终点。编辑后先 Preview 再 Confirm。Undo 和 Redo 需核对当前修订。

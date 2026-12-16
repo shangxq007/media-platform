@@ -534,7 +534,7 @@ export function TimelineMediaPreview({ fps = 24, cursorOnOpen, layerDraft, pictu
     const { width, height } = raster
     // Keep the hit surface the same size as the raster, including portrait projects.
     if (!comparison && target.parentElement) {
-      const limit = `min(480px, ${32 * width / height}vh)`
+      const limit = `min(480px, ${42 * width / height}vh)`
       if (target.parentElement.style.maxWidth !== limit) target.parentElement.style.maxWidth = limit
     }
     if (target.width !== width || target.height !== height) {

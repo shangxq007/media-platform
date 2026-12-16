@@ -61,6 +61,7 @@ function receiptKind(trace: RevisionEditReceipt): EditKind | undefined {
     case 'timeline.clip.effect.remove': return 'effect'
     case 'timeline.subtitle.cue.set':
     case 'timeline.subtitle.cue.remove': return 'subtitle'
+    case 'timeline.clip.picture-channels.set': return 'picture animation'
     case 'timeline.clip.opacity.keyframes.set': return 'opacity'
     case 'timeline.clip.position.keyframes.set': return 'position'
     case 'timeline.clip.scale.keyframes.set': return 'scale'

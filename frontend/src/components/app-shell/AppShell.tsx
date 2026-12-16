@@ -43,7 +43,8 @@ export function CenterWorkspace({ children }: { children: ReactNode }) { return 
 export function BottomPanel() { return <div className="ff-host-state"><strong>Timeline / activity</strong><p>Canonical command results will appear here when integrated.</p></div> }
 export function ActivityPanel() { return <aside className="ff-activity-panel" aria-label="Activity panel"><strong>Activity</strong><p>No scoped activity projection is available for this view.</p></aside> }
 
-export function ProductAppShell({ surfaceId, workspaceId, project, children, shortcutOverrides = {} }: {
+export function ProductAppShell({ compactPanels = false, surfaceId, workspaceId, project, children, shortcutOverrides = {} }: {
+  compactPanels?: boolean
   surfaceId: SurfaceId
   workspaceId?: string
   project?: ProjectContextValue
@@ -55,9 +56,9 @@ export function ProductAppShell({ surfaceId, workspaceId, project, children, sho
   const accessKeys = useMemo(() => commandRegistry.flatMap(command => command.requiredAccessKey ? [command.requiredAccessKey] : []), [])
   const access = useEffectiveAccessCatalog(accessKeys)
   const [paletteOpen, setPaletteOpen] = useState(false)
-  const [leftVisible, setLeftVisible] = useState(surface.shellRegions['asset-browser'] !== 'HIDDEN')
-  const [rightVisible, setRightVisible] = useState(surface.shellRegions.inspector !== 'HIDDEN')
-  const [bottomVisible, setBottomVisible] = useState(surface.shellRegions['bottom-panel'] !== 'HIDDEN')
+  const [leftVisible, setLeftVisible] = useState(!compactPanels && surface.shellRegions['asset-browser'] !== 'HIDDEN')
+  const [rightVisible, setRightVisible] = useState(!compactPanels && surface.shellRegions.inspector !== 'HIDDEN')
+  const [bottomVisible, setBottomVisible] = useState(!compactPanels && surface.shellRegions['bottom-panel'] !== 'HIDDEN')
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {

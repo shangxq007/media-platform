@@ -71,7 +71,7 @@ export function ProjectFrame({ surfaceId, children }: { surfaceId: SurfaceId; ch
 
 function ProjectFrameInner({ surfaceId, children }: { surfaceId: SurfaceId; children: ReactNode }) {
   const project = useProjectContext()
-  return <ProductAppShell surfaceId={surfaceId} workspaceId={project.workspaceId} project={project}><div className="ff-page ff-project-surface"><div className="ff-context-warning" role="note"><Badge tone="warning">{project.status}</Badge><span>{project.reason}</span></div>{children}</div></ProductAppShell>
+  return <ProductAppShell compactPanels={surfaceId === 'nle' && new URLSearchParams(window.location.search).get('work') !== 'article'} surfaceId={surfaceId} workspaceId={project.workspaceId} project={project}><div className="ff-page ff-project-surface"><div className="ff-context-warning" role="note"><Badge tone="warning">{project.status}</Badge><span>{project.reason}</span></div>{children}</div></ProductAppShell>
 }
 
 export function ProjectOverviewPage() {

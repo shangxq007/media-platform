@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { aspectLabel, type CompositionAspectRatio } from '../../contracts/app/composition-aspect'
 import { COMPOSITION_PRESETS, customCompositionAspect } from './composition-raster'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
@@ -21,6 +22,7 @@ import { TransitionDurationHandle, type TransitionDurationEdit } from './Transit
 interface Props {
   fps?: number
   pixels?: number
+  timelineDock?: HTMLDivElement | null
   locks?: readonly string[]
   onLock?: (id: string) => void
   onSeek?: (at: Rational) => void
@@ -108,7 +110,7 @@ function geometryOf(clips: readonly ProjectedClip[]): EditorClip[] {
   }))
 }
 
-export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER_SECOND, locks = [], onLock, onSeek, exactTime, head, historicalRevisionId, onRevisionChanged, onTrimReadback, onTrimAccepted, onCutAccepted, onRippleAccepted, onTransitionAccepted, focusClipId = null, focusClipVisit, playhead = 0,
+export function ClipEditor({ timelineDock, fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER_SECOND, locks = [], onLock, onSeek, exactTime, head, historicalRevisionId, onRevisionChanged, onTrimReadback, onTrimAccepted, onCutAccepted, onRippleAccepted, onTransitionAccepted, focusClipId = null, focusClipVisit, playhead = 0,
   selectedTrackId, onSelectTrack, renderKeyframes, videoCutSelection, transitionDurationEdit, cutInspector, snap = false, snapPlayhead = null, multiMove, editingBranch = 'main', onDraft, onWriteLock, trimAccess }: Props) {
   const project = useProjectContext()
   const trimOnly = editingBranch !== "main"
@@ -202,11 +204,15 @@ export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER
   const groupPointer = useRef<number | null>(null)
   const [moving, setMoving] = useState<{ clipId: string; start: Rational; match?: SnapMatch } | null>(null)
   const multiFeedback = multiMove?.feedback
+  const placementScope = JSON.stringify([locks, multiMove?.ids, project.tenantId, project.projectId, editingBranch])
+  const gestureEpoch = useRef(0)
+  useEffect(() => setDestinationTrackId(''), [selected, head?.revisionId])
   const currentSnap = pending?.match ?? moving?.match ?? multiFeedback?.match
-  useEffect(() => {
+  useLayoutEffect(() => {
+    gestureEpoch.current++
     trimDrag.current = null; moveDrag.current = null; groupPointer.current = null
     setPending(null); setPreviewed(null); setMoving(null)
-  }, [head?.revisionId, head?.contentHash, trimBlocked])
+  }, [head?.revisionId, head?.contentHash, trimBlocked, placementScope])
   useEffect(() => {
     onDraft?.(formChanged || pending !== null || previewed !== null || moving !== null || !!multiFeedback || !!visibleRipple)
     return () => onDraft?.(false)
@@ -279,16 +285,17 @@ export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER
     if (!head || !canEdit() || trimDrag.current || moveDrag.current || groupPointer.current !== null) return
     event.preventDefault() // Do not start a native text drag after moving or canceling an edge.
     setSelected(clip.clipId); setType('TRIM_CLIP')
-    setPreviewed(null)
+    setPreviewed(null); setMessage(''); setActionFailed(false)
     trimDrag.current = { clip, edge: trimEdge, x: event.clientX, pointer: event.pointerId }
     setPending({ edge: trimEdge, delta: ZERO })
     event.currentTarget.focus({ preventScroll: true })
     event.currentTarget.setPointerCapture?.(event.pointerId)
   }
 
-  function trimPlacement(drag: NonNullable<typeof trimDrag.current>, x: number): PendingTrim {
+  function trimPlacement(drag: NonNullable<typeof trimDrag.current>, x: number): PendingTrim | null {
     const { clip, edge } = drag
     const pixels = x - drag.x
+    if ((edge === 'START' ? pixels : -pixels) <= 0) return null
     const match = snap && !trimOnly ? nearestSnap(
       [{ time: edge === 'START' ? clip.start : clip.end, label: clip.clipId + (edge === 'START' ? ' start' : ' end') }],
       snapTargets(clips, clip.trackId, new Set([clip.clipId]), snapPlayhead), pixels, pixelsPerSecond) : undefined
@@ -323,7 +330,7 @@ export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER
     setSelected(clip.clipId); setType('TRIM_CLIP'); setEdge(side)
     if (compare(next, ZERO) <= 0) { void cancelTrim(); return }
     const proposed = projectTrim(clip, side, next)
-    if (!proposed.valid) { setActionFailed(true); setMessage('Keep at least one sample inside both clip boundaries.'); return }
+    if (!proposed.valid) { setPreviewed(null); setPending(null); setActionFailed(true); setMessage('Keep at least one sample inside both clip boundaries.'); return }
     void previewTrim(side, next, undefined, clip)
   }
 
@@ -334,6 +341,11 @@ export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER
     trimDrag.current = null
     if (Math.abs(event.clientX - drag.x) < DRAG_THRESHOLD_PX || !canEdit()) { setPending(null); return }
     const draft = trimPlacement(drag, event.clientX)
+    if (!draft || compare(draft.delta, ZERO) <= 0) {
+      setPending(null); setPreviewed(null)
+      setMessage('Only shortening is supported. Drag the start right or the end left.')
+      return
+    }
     setPending(draft)
     if (draft.match) {
       const projected = projectTrim(drag.clip, draft.edge, draft.delta)
@@ -372,6 +384,7 @@ export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER
     setPreviewed(null); setRetryCommand(null)
     if (compare(deltaValue, { numerator: 0n, denominator: 1n }) <= 0) { setPending(null); return }
     setBusy(true); setMessage(''); setActionFailed(false)
+    const epoch = gestureEpoch.current
     const commandId = commandIdFor(clip.clipId, 'TRIM_CLIP', deltaValue, trimEdge)
     const command: ClipEdit = {
       type: 'TRIM_CLIP', refId: trimOnly ? editingBranch : undefined,
@@ -380,7 +393,7 @@ export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER
     }
     try {
       const plan = await FormalRenderAPI.previewOperation(project.tenantId, project.projectId, command)
-      if (trimAccess?.canStart() === false) return
+      if (epoch !== gestureEpoch.current || trimAccess?.canStart() === false) return
       setPreviewed({ digest: plan.batchDigest, edge: trimEdge, delta: deltaValue, match, command })
       setPending({ edge: trimEdge, delta: deltaValue, match })
       const projected = projectTrim(clip, trimEdge, deltaValue)
@@ -398,7 +411,7 @@ export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER
   }
 
   async function applyTrim() {
-    if (!head || !project.tenantId || !active || !canEdit() || !previewed) return
+    if (!head || !project.tenantId || !active || !canEdit() || !previewed || placementLocked) return
     if (previewed.command.clipId !== active.clipId || previewed.command.baseRevisionId !== head.revisionId
         || previewed.command.baseContentHash !== head.contentHash) {
       setPreviewed(null); setActionFailed(true)
@@ -461,8 +474,15 @@ export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER
 
   async function applySimple() {
     if (!head || !project.tenantId || !selected || !canEdit()) return
+    if (type === 'MOVE_CLIP' && multiMove?.ids.includes(selected)) {
+      setActionFailed(true); setMessage('Clear the move selection before moving one linked clip.'); return
+    }
     if (placementLocked || (type === 'MOVE_CLIP' && locks.includes(destinationTrackId))) {
       setActionFailed(true); setMessage('Unlock the source and destination tracks before moving.'); return
+    }
+    if (type === 'MOVE_CLIP' && destinationTrackId && !tracks.some(t =>
+      t.trackId === destinationTrackId && t.trackId !== activeTrack?.trackId && t.type === activeTrack?.type)) {
+      setActionFailed(true); setMessage('Select a compatible destination for this clip.'); return
     }
     const intent = { type, baseRevisionId: head.revisionId, baseContentHash: head.contentHash, clipId: selected,
       ...(type === 'DELETE_CLIP' ? {} : { delta }), ...(type === 'MOVE_CLIP' ? { absolute, ...(destinationTrackId ? { destinationTrackId } : {}) } : {}) }
@@ -775,6 +795,7 @@ export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER
   async function previewAndCommit(command: ClipEdit, label: string, success: (revision: string) => string) {
     if (!project.tenantId || !canEdit()) return
     const tenant = project.tenantId
+    const epoch = gestureEpoch.current
     setBusy(true); setMessage(''); setActionFailed(false); setPending(null); setPreviewed(null)
     let claimed = false
     try {
@@ -787,7 +808,7 @@ export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER
         }
         return
       }
-      if (trimAccess?.claim() === false) return
+      if (epoch !== gestureEpoch.current || trimAccess?.claim() === false) return
       claimed = true
       const attempt = { command, label, digest: plan.batchDigest, tenantId: tenant, projectId: project.projectId, success }
       setRetryCommand(attempt)
@@ -992,22 +1013,11 @@ export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER
     && compare(splitCandidate, active.start) > 0 && compare(splitCandidate, active.end) < 0
     ? { clipId: active.clipId, at: splitCandidate } : null
 
-  return <section aria-label={historicalRevisionId ? "Historical timeline" : "Edit existing clip"}
-    data-viewed-revision={viewedRevisionId} tabIndex={historicalRevisionId ? undefined : 0}
-    onKeyDown={historicalRevisionId || trimOnly ? undefined : onSectionKeyDown} onChangeCapture={event => { if (!(event.target as Element).closest('[data-cut-inspector], [data-keyframe-inspector]') && canEdit()) setFormChanged(true) }}>
-    {!historicalRevisionId && <><div className="ff-nle-buttons">
-    <Button type="button" disabled={!head || editsDisabled} onClick={() => { if (canEdit()) void refresh() }}>Refresh clips</Button>
-    {!trimOnly && <><Button type="button" disabled={!head || editsDisabled || !project.tenantId} onClick={() => void addTrack('VIDEO')}>Add video track</Button>
-    <Button type="button" disabled={!head || editsDisabled || !project.tenantId} onClick={() => void addTrack('AUDIO')}>Add audio track</Button></>}
-    </div>
-    <label className="ff-nle-clip-picker">Clip <select className="ff-input" aria-label="Clip" disabled={editsDisabled || retryCommand !== null} value={selected} onChange={event => { if (!canEdit()) return; setSelected(event.target.value); setPending(null); setPreviewed(null); setRetryCommand(null) }}>
-      {clips.map(clip => <option key={clip.clipId} value={clip.clipId}>{clip.clipId} {clip.trackId && `(${clip.trackId})`}</option>)}
-    </select></label></>}
-
+  const timeline = <div className="cut-strip">
     {!historicalRevisionId && onLock && <div className="cut-tools">
       <span>Lock placement</span>
       {tracks.map(t => <Button type="button" key={t.trackId} aria-pressed={locks.includes(t.trackId)}
-        disabled={editsDisabled || !!pending || !!moving || !!multiMove?.feedback}
+        disabled={editsDisabled}
         onClick={() => onLock(t.trackId)}>{locks.includes(t.trackId) ? 'Unlock' : 'Lock'} {t.name}</Button>)}
       {placementLocked && <span role="status">Unlock this track to move, split or trim.</span>}
       {!trimOnly && exactTime && <Button type="button" disabled={editsDisabled || placementLocked || !active ||
@@ -1015,6 +1025,8 @@ export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER
         title="Place the playhead inside the selected clip, then confirm Split clip"
         onClick={() => { setType('SPLIT_CLIP'); setSplitTime(formatRational(exactTime)); setPending(null); setPreviewed(null) }}>Set split at playhead</Button>}
     </div>}
+    {multiMove?.ids.some(id => locks.includes(clips.find(c => c.clipId === id)?.trackId ?? '')) &&
+      <span role="status">Linked move locked. Unlock each selected track or clear the move selection.</span>}
     <div role="group" aria-label="Timeline trim" data-pixels-per-second={pixelsPerSecond}
          style={{ position: 'relative', marginTop: 8, marginBottom: 8, overflowX: 'auto',
                   background: '#111827', border: '1px solid #1f2937', borderRadius: 4 }}>
@@ -1086,13 +1098,13 @@ export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER
                   onKeyDown={event => nudgeTrim(event, clip, 'START')}
                   onPointerDown={event => beginTrim(clip, 'START', event)}
                   onPointerMove={moveTrim} onPointerUp={event => void endTrim(event)} onPointerCancel={cancelTrimDrag} onLostPointerCapture={cancelTrimDrag}
-                  style={{ position: 'absolute', left: -3, top: 0, width: 8, height: '100%', cursor: 'ew-resize',
+                  style={{ position: 'absolute', left: 0, top: 0, width: 12, height: '100%', cursor: 'ew-resize',
                            background: '#f59e0b', borderRadius: 2, touchAction: 'none', userSelect: 'none' }} />
             <span role="slider" tabIndex={editsDisabled ? -1 : 0} aria-disabled={editsDisabled} aria-label={`Trim end edge ${clip.clipId}`} aria-valuetext="trim end"
                   onKeyDown={event => nudgeTrim(event, clip, 'END')}
                   onPointerDown={event => beginTrim(clip, 'END', event)}
                   onPointerMove={moveTrim} onPointerUp={event => void endTrim(event)} onPointerCancel={cancelTrimDrag} onLostPointerCapture={cancelTrimDrag}
-                  style={{ position: 'absolute', right: -3, top: 0, width: 8, height: '100%', cursor: 'ew-resize',
+                  style={{ position: 'absolute', right: 0, top: 0, width: 12, height: '100%', cursor: 'ew-resize',
                            background: '#f59e0b', borderRadius: 2, touchAction: 'none', userSelect: 'none' }} /></>}
           </div>
         })}
@@ -1117,6 +1129,20 @@ export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER
       </div>
     </div>
 
+  </div>
+  return <section aria-label={historicalRevisionId ? "Historical timeline" : "Edit existing clip"}
+    data-viewed-revision={viewedRevisionId} tabIndex={historicalRevisionId ? undefined : 0}
+    onKeyDown={historicalRevisionId || trimOnly ? undefined : onSectionKeyDown} onChangeCapture={event => { if (!(event.target as Element).closest('[data-cut-inspector], [data-keyframe-inspector]') && canEdit()) setFormChanged(true) }}>
+    {!historicalRevisionId && <><div className="ff-nle-buttons">
+    <Button type="button" disabled={!head || editsDisabled} onClick={() => { if (canEdit()) void refresh() }}>Refresh clips</Button>
+    {!trimOnly && <><Button type="button" disabled={!head || editsDisabled || !project.tenantId} onClick={() => void addTrack('VIDEO')}>Add video track</Button>
+    <Button type="button" disabled={!head || editsDisabled || !project.tenantId} onClick={() => void addTrack('AUDIO')}>Add audio track</Button></>}
+    </div>
+    <label className="ff-nle-clip-picker">Clip <select className="ff-input" aria-label="Clip" disabled={editsDisabled || retryCommand !== null} value={selected} onChange={event => { if (!canEdit()) return; setSelected(event.target.value); setPending(null); setPreviewed(null); setRetryCommand(null) }}>
+      {clips.map(clip => <option key={clip.clipId} value={clip.clipId}>{clip.clipId} {clip.trackId && `(${clip.trackId})`}</option>)}
+    </select></label></>}
+
+    {timelineDock ? createPortal(timeline, timelineDock) : timeline}
     {cutInspector}
     {renderKeyframes && <div data-keyframe-inspector>{renderKeyframes(active?.clipId ?? '')}</div>}
     {currentSnap && <p role="status" data-snap-feedback>{snapDescription(currentSnap)}</p>}
@@ -1225,7 +1251,7 @@ export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER
     <label>Operation <select className="ff-input" aria-label="Clip operation" value={type} disabled={editsDisabled} onChange={event => { if (!canEdit()) return; setType(event.target.value as typeof type); setPending(null); setPreviewed(null); setRetryCommand(null) }}>
       <option value="MOVE_CLIP">Move</option><option value="TRIM_CLIP">Trim</option><option value="DELETE_CLIP">Delete</option><option value="SPLIT_CLIP">Split</option>
     </select></label>
-    {type !== 'DELETE_CLIP' && type !== 'SPLIT_CLIP' && <label>Exact time <Input aria-label="Exact time" disabled={editsDisabled} value={delta} onChange={event => setDelta(event.target.value)} /></label>}
+    {type !== 'DELETE_CLIP' && type !== 'SPLIT_CLIP' && <label>Exact time <Input aria-label="Exact time" disabled={editsDisabled} value={delta} onChange={event => { setDelta(event.target.value); setPreviewed(null); setPending(null) }} /></label>}
     {type === 'SPLIT_CLIP' && <label>Split time <Input aria-label="Split time" disabled={editsDisabled} value={splitTime} onChange={event => setSplitTime(event.target.value)} /></label>}
     {type === 'MOVE_CLIP' && <>
       <label><input type="checkbox" checked={absolute} disabled={editsDisabled} onChange={event => setAbsolute(event.target.checked)} /> Absolute position</label>
@@ -1235,7 +1261,7 @@ export function ClipEditor({ fps = 24, pixels: pixelsPerSecond = TRIM_PIXELS_PER
           <option key={track.trackId} value={track.trackId}>{track.name}</option>)}
       </select></label>
     </>}
-    {type === 'TRIM_CLIP' && <label>Edge <select className="ff-input" aria-label="Trim edge" disabled={editsDisabled} value={edge} onChange={event => setEdge(event.target.value as TrimEdge)}><option value="START">START</option><option value="END">END</option></select></label>}
+    {type === 'TRIM_CLIP' && <label>Edge <select className="ff-input" aria-label="Trim edge" disabled={editsDisabled} value={edge} onChange={event => { setEdge(event.target.value as TrimEdge); setPreviewed(null); setPending(null) }}><option value="START">START</option><option value="END">END</option></select></label>}
     {type === 'TRIM_CLIP'
       ? <>
           <Button type="button" disabled={!head || !selected || !project.tenantId || editsDisabled}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { FormalRenderAPI } from '../../api/formal-render'
 import { Button, Input } from '../../components/design-system'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
@@ -58,6 +58,9 @@ export function MultiClipMove({ pixels = TIMELINE_PIXELS_PER_SECOND, locks = [],
   const [message, setMessage] = useState('')
   const [failed, setFailed] = useState(false)
   const request = useRef<AbortController | null>(null)
+  // A lock round trip also invalidates a preview that is still in flight.
+  const placementEpoch = useRef(0)
+  const lockKey = JSON.stringify(locks)
   const drag = useRef<{ pointer: number; x: number; ids: readonly string[] } | null>(null)
   const [feedback, setFeedback] = useState<MultiMoveGesture['feedback']>(null)
   useEffect(() => () => request.current?.abort(), [])
@@ -65,6 +68,12 @@ export function MultiClipMove({ pixels = TIMELINE_PIXELS_PER_SECOND, locks = [],
     drag.current = null
     setFeedback(null); setMoveDraft(undefined); setPreview(null); setOffset(''); setInvalidOffset(false)
   }, [tenant, head?.revisionId, head?.contentHash, visible])
+  useLayoutEffect(() => {
+    placementEpoch.current++
+    drag.current = null
+    setFeedback(null)
+    setPreview(null)
+  }, [lockKey, tenant, head?.projectId, head?.revisionId, head?.contentHash, visible])
   const track = tracks.find(t => t.trackId === trackId) ?? tracks.find(t => t.clips.length > 0) ?? tracks[0]
   const ids = moveDraft?.revision === head?.revisionId && moveDraft?.hash === head?.contentHash
     ? moveDraft?.ids ?? [] : []
@@ -91,6 +100,7 @@ export function MultiClipMove({ pixels = TIMELINE_PIXELS_PER_SECOND, locks = [],
     }
     // A same-lane multi-selection is a standalone operation. Across lanes use
     // one batch of absolute placements, vacating occupied ranges first.
+    const epoch = placementEpoch.current
     const operations: SemanticBatch['operations'] = selected.every(c => c.trackId === selected[0].trackId)
       ? [{ definitionId: 'timeline.move', version: '1.0', target: { clipIds: ids },
         parameters: { delta: formatRational(delta), absolute: false } }]
@@ -108,7 +118,7 @@ export function MultiClipMove({ pixels = TIMELINE_PIXELS_PER_SECOND, locks = [],
           result.baseContentHash !== body.baseContentHash || !result.finalCandidateHash || result.steps.length !== operations.length)) {
         throw new Error('Unverified linked move')
       }
-      if (!controller.signal.aborted) setPreview({
+      if (!controller.signal.aborted && epoch === placementEpoch.current) setPreview({
         tenant, project: head.projectId, body, digest: result.batchDigest, hash: result.finalCandidateHash, ids, match,
         destinations: clips.filter(clip => ids.includes(clip.clipId)).map(clip => {
           const { start, end } = shiftedRange(clip, delta)
@@ -190,23 +200,23 @@ export function MultiClipMove({ pixels = TIMELINE_PIXELS_PER_SECOND, locks = [],
     return movePlacement(selected, clips, x - drag.current!.x, pixels, snap, playhead)
   }
 
-  const gesture: MultiMoveGesture | undefined = visible && ids.length > 1 && !protectedMove ? {
+  const gesture: MultiMoveGesture | undefined = visible && ids.length > 1 ? {
     ids, feedback, cancel,
     begin: (id, pointer, x) => {
-      if (!editable() || drag.current || !ids.includes(id)) return false
+      if (protectedMove || !editable() || drag.current || !ids.includes(id)) return false
       drag.current = { pointer, x, ids }
       setFeedback(null); setPreview(null); setMessage('')
       return true
     },
     move: (pointer, x) => {
       if (drag.current?.pointer !== pointer) return
-      if (!editable() || drag.current.ids !== ids) { cancel(pointer); return }
+      if (protectedMove || !editable() || drag.current.ids !== ids) { cancel(pointer); return }
       setFeedback(placement(x))
     },
     end: (pointer, x) => {
       const current = drag.current
       if (!current || current.pointer !== pointer) return
-      const eligible = editable() && current.ids === ids && Math.abs(x - current.x) >= DRAG_THRESHOLD_PX
+      const eligible = !protectedMove && editable() && current.ids === ids && Math.abs(x - current.x) >= DRAG_THRESHOLD_PX
       const final = eligible ? placement(x) : null
       cancel(pointer)
       if (!final) return
@@ -240,7 +250,7 @@ export function MultiClipMove({ pixels = TIMELINE_PIXELS_PER_SECOND, locks = [],
       </label>)}
       {protectedMove && <p role="status">Unlock the selected tracks before moving.</p>}
       <p role="status">{ids.length} selected{ids.length === 1 && '. Use the existing clip drag to move one clip.'}</p>
-      {ids.length >= 2 && <p>Drag any selected clip to move them together, or enter an exact offset.</p>}
+      {ids.length >= 2 && !protectedMove && <p>Drag any selected clip to move them together, or enter an exact offset.</p>}
       <Button type="button" disabled={!ids.length} onClick={() => { cancel(); setMoveDraft(undefined); setPreview(null) }}>Clear move selection</Button>
       <label>Move offset (seconds) <Input value={offset} aria-invalid={invalidOffset}
         onChange={event => {

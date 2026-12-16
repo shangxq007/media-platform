@@ -57,6 +57,18 @@ beforeEach(() => {
 })
 
 describe('ClipEditor trim interaction', () => {
+  it.each(['start', 'end'])('does not turn an outward %s drag into a shortening', async side => {
+    renderEditor()
+    const edge = await screen.findByLabelText('Trim ' + side + ' edge clip-0')
+    const sign = side === 'start' ? 1 : -1
+    fireEvent.pointerDown(edge, { clientX: 100, pointerId: 1 })
+    fireEvent.pointerMove(edge, { clientX: 100 + sign * 40, pointerId: 1 })
+    fireEvent.pointerUp(edge, { clientX: 100 - sign * 40, pointerId: 1 })
+    expect(screen.getByText(/Only shortening/)).toBeTruthy()
+    expect(api.previewOperation).not.toHaveBeenCalled()
+    expect(api.applyConfirmedClip).not.toHaveBeenCalled()
+  })
+
   it('keeps the frame grid independent of zoom and cancels a keyboard trim without writing', async () => {
     render(<ClipEditor head={head} onRevisionChanged={vi.fn()} pixels={320} fps={25} />)
     const handle = await screen.findByLabelText('Trim end edge clip-0')

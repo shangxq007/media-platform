@@ -1574,6 +1574,23 @@ describe('same-track multi-clip move', () => {
     expect(apply).not.toHaveBeenCalled()
   })
 
+  it('invalidates a linked preview across a lock round trip', async () => {
+    renderBranchWorkspace('main', '6', true)
+    const preview = vi.spyOn(FormalRenderAPI, 'previewBatch').mockResolvedValue({ batchDigest: HASH_C, steps: [] })
+    const apply = vi.spyOn(FormalRenderAPI, 'commitBatch')
+    fireEvent.click(await screen.findByLabelText('Select for move clip-0'))
+    fireEvent.click(screen.getByLabelText('Select for move clip-1'))
+    fireEvent.change(screen.getByLabelText('Move offset (seconds)'), { target: { value: '1/24' } })
+    fireEvent.click(screen.getByText('Preview selected move'))
+    await screen.findByText('Confirm selected move')
+    fireEvent.click(screen.getByText('Lock Video'))
+    expect(screen.queryByText('Confirm selected move')).toBeNull()
+    fireEvent.click(screen.getByText('Unlock Video'))
+    expect(screen.queryByText('Confirm selected move')).toBeNull()
+    expect(preview).toHaveBeenCalledTimes(1)
+    expect(apply).not.toHaveBeenCalled()
+  })
+
   it('projects a selected pair locally and cancels without previewing or writing', async () => {
     renderBranchWorkspace('main','6',true)
     const preview = vi.spyOn(FormalRenderAPI, 'previewBatch')

@@ -16,13 +16,6 @@ export interface SnapEdge { time: Rational; label: string }
 export interface SnapTarget extends SnapEdge { playhead?: boolean }
 export interface SnapMatch { moving: SnapEdge; target: SnapTarget; delta: Rational }
 
-export function playheadTime(seconds: number, exactEnd: Rational | null): Rational | null {
-  if (!Number.isFinite(seconds) || seconds < 0) return null
-  if (exactEnd && toSeconds(exactEnd) === seconds) return exactEnd
-  const micros = Math.round(seconds * 1_000_000)
-  return Number.isSafeInteger(micros) ? rational(BigInt(micros), 1_000_000n) : null
-}
-
 export function snapTargets(clips: readonly SnapClip[], track: string, excluded: ReadonlySet<string>,
   playhead: Rational | null): SnapTarget[] {
   const targets: SnapTarget[] = playhead ? [{ time: playhead, label: 'playhead', playhead: true }] : []
