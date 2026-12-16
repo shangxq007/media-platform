@@ -1,5 +1,5 @@
 import { Picture } from '../articles/ArticleStudio'
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   articleApi,
   type Pin,
@@ -39,7 +39,14 @@ type Draft = {
   refreshLabels?: number | null
   styleOverride: string | null
 }
-type Selection = { output: Output; prior: number; key: string; draft: Draft }
+type Selection = {
+  output: Output
+  prior: number
+  key: string
+  draft: Draft
+  reset?: boolean
+  head?: number
+}
 type Decision = {
   choice: {
     operation: string
@@ -51,7 +58,14 @@ type Decision = {
   article?: { revision: Pin }
   board?: { boardId: string; version: number; contentDigest: string }
 }
+type Choice = Decision['choice']
+type Recovery = { actor: string; choice?: Choice; receipt?: Decision }
 type Proposal = {
+  head: number
+  acceptedVersion: number
+  accepted: Draft
+  image: Run['assignment']['image']
+  target: Run['assignment']['image']
   original: Draft
   edited: Draft
   stage: Stage
@@ -75,6 +89,8 @@ type View = {
   status: string
   articles: Decision[]
   boards: Decision[]
+  acceptedLabels: number
+  videoAdvanced: boolean
   currentLabels: number
   sourceAdvanced: boolean
 }
@@ -191,7 +207,12 @@ export function BriefStudio({ scope }: { scope: Scope }) {
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>One brief · illustrated article &amp; storyboard</summary>
-      {open && <Workspace scope={scope} />}
+      {open && (
+        <Workspace
+          key={JSON.stringify([scope.tenant, scope.workspace, scope.project])}
+          scope={scope}
+        />
+      )}
     </details>
   )
 }
@@ -497,14 +518,15 @@ function Workspace({ scope }: { scope: Scope }) {
           <button onClick={() => void act(() => read(a.key))}>
             Refresh brief
           </button>
-          {view.sourceAdvanced && (
-            <p role="alert">
-              Source changed. Original article labels v{a.image.labelVersion} ·
-              now v{view.currentLabels}. Video uses stay pinned. Prepare a new
-              brief for a changed video, or review just the article to update
-              its labels.
-            </p>
-          )}
+          <p>
+            Original image labels v{a.image.labelVersion} · Article uses v
+            {view.acceptedLabels} · available v{view.currentLabels}.
+            {view.acceptedLabels !== view.currentLabels &&
+              ' Only the article can refresh its labels.'}{' '}
+            Storyboard uses video mark v{a.source.version}.{' '}
+            {view.videoAdvanced &&
+              'Video changed. Start a new brief to change the pinned footage.'}
+          </p>
           {view.status === 'SUCCEEDED' && (
             <div className="wf-grid">
               {(['ARTICLE', 'BOARD'] as const).map((output) => {
@@ -512,16 +534,17 @@ function Workspace({ scope }: { scope: Scope }) {
                   output === 'ARTICLE' ? view.articles : view.boards
                 return (
                   <Review
-                    key={a.key + output + history.length}
+                    key={a.key + output}
                     {...{ scope, history, output, url, act }}
                     stage={
                       output === 'ARTICLE' ? pinned?.article : pinned?.board
                     }
                     labels={
-                      view.currentLabels !== a.image.labelVersion
+                      view.currentLabels !== view.acceptedLabels
                         ? view.currentLabels
                         : undefined
                     }
+                    assignment={a}
                     job={a.key}
                     reload={() => read(a.key)}
                   />
@@ -537,6 +560,7 @@ function Workspace({ scope }: { scope: Scope }) {
 
 type Operation = (task: () => Promise<string>) => Promise<void>
 function Review({
+  assignment,
   labels,
   scope,
   stage,
@@ -548,6 +572,7 @@ function Review({
   reload,
 }: {
   scope: Scope
+  assignment: Run['assignment']
   labels?: number
   stage?: Stage
   job: string
@@ -559,50 +584,171 @@ function Review({
 }) {
   const [draft, edit] = useState<Draft>(),
     [review, setReview] = useState<Proposal>()
-  const [pending, remember] = useState<string>()
-  const selection = { key: job, output, prior: history.length, draft }
+  const [pending, remember] = useState<Choice>()
+  const [problem, message] = useState('')
+  const [reset, setReset] = useState(false)
+  const [confirmReset, askReset] = useState(false)
+  const [slot, setSlot] = useState('')
+  const [recovering, restore] = useState(true)
+  const [conflict, setConflict] = useState(false)
+  const [prior, position] = useState(history.length)
+  const active = useRef(false)
   const last = history[history.length - 1]
+  const accepted = history
+    .slice()
+    .reverse()
+    .find((d) => d.choice.verdict === 'ACCEPT')
+  const lookup = url + '/' + job + '/review/' + output
+  const slotFor = (actor: string) =>
+    'brief-review:' +
+    JSON.stringify([
+      scope.tenant,
+      scope.workspace,
+      scope.project,
+      actor,
+      job,
+      output,
+    ])
   function update(next: Draft) {
     edit(next)
     setReview(undefined)
   }
+  async function check() {
+    restore(true)
+    try {
+      const { actor } = await request<Recovery>(lookup)
+      if (!active.current) return
+      const key = slotFor(actor)
+      const operation = sessionStorage.getItem(key)
+      setSlot(key)
+      if (!operation) {
+        restore(false)
+        return
+      }
+      const found = await request<Recovery>(
+        lookup + '?operation=' + encodeURIComponent(operation),
+      )
+      if (
+        !active.current ||
+        found.actor !== actor ||
+        sessionStorage.getItem(key) !== operation
+      )
+        return
+      const choice = found.choice
+      if (
+        !choice ||
+        choice.operation !== operation ||
+        choice.selection.key !== job ||
+        choice.selection.output !== output
+      )
+        throw Error()
+      if (found.receipt) {
+        await reload()
+        if (!active.current || sessionStorage.getItem(key) !== operation) return
+        sessionStorage.removeItem(key)
+        remember(undefined)
+        edit(undefined)
+        setReview(undefined)
+        setReset(false)
+        message('Receipt verified · ' + choice.verdict + ' · ' + operation)
+      } else {
+        remember(choice)
+        message('No receipt yet. Check again or retry the same decision.')
+      }
+      restore(false)
+    } catch {
+      if (active.current) remember(undefined)
+      if (active.current)
+        message('Unable to check the receipt. Verify access and check again.')
+    }
+  }
+  useEffect(() => {
+    active.current = true
+    void check()
+    return () => {
+      active.current = false
+    }
+  }, [lookup, scope.workspace])
   async function preview() {
-    const proposal = await request<Proposal>(
-      url + '/preview',
-      'POST',
-      selection,
-    )
-    setReview(proposal)
-    edit(proposal.edited)
+    if (draft?.refreshLabels != null && draft.refreshLabels !== labels)
+      return 'The requested source moved. Keep the pinned version or select the available labels.'
+    const next = await request<Proposal>(url + '/preview', 'POST', {
+      key: job,
+      output,
+      prior: history.length,
+      draft,
+      reset,
+    })
+    position(history.length)
+    setReview(next)
+    edit(next.edited)
+    setConflict(false)
+    message('')
     return 'Inspect the changes. No output has been adopted.'
   }
-  async function decide(verdict: string) {
-    if (!review || !draft) return 'Preview again'
-    const operation = crypto.randomUUID()
-    remember(operation)
+  async function submit(choice: Choice, retry: boolean) {
+    const { operation, selection } = choice
     try {
-      await request(url + '/decisions', 'POST', {
-        selection,
-        operation,
+      if (retry) {
+        const { actor } = await request<Recovery>(lookup)
+        if (
+          slotFor(actor) !== slot ||
+          sessionStorage.getItem(slot) !== operation ||
+          !active.current
+        )
+          return 'Check access before retrying.'
+      }
+      if (!retry) {
+        const { actor } = await request<Recovery>(lookup)
+        if (slotFor(actor) !== slot || sessionStorage.getItem(slot))
+          return 'Reopen this brief to check the existing decision.'
+        if (
+          Object.keys(sessionStorage).filter((k) =>
+            k.startsWith('brief-review:'),
+          ).length >= 16
+        )
+          return 'Resolve an outstanding brief decision in this tab before starting another.'
+        await request(url + '/review', 'POST', choice)
+        if (!active.current) return 'Review saved. No decision sent.'
+        sessionStorage.setItem(slot, operation)
+        remember(choice)
+      }
+      await request(url + '/decisions', 'POST', choice)
+    } catch (error) {
+      if (!active.current) return 'Reopen to check your decision.'
+      const status = (error as { response?: { status?: number } }).response
+        ?.status
+      if (status === 409 || status === 400 || status === 422) {
+        if (sessionStorage.getItem(slot) === operation)
+          sessionStorage.removeItem(slot)
+        remember(undefined)
+        setReset(!!selection.reset)
+        update(selection.draft)
+        setConflict(true)
+        restore(false)
+        message(
+          'Draft retained. Compare with the current version before deciding again.',
+        )
+        await reload()
+        return 'Decision not applied. Review the current work.'
+      }
+      if (sessionStorage.getItem(slot) !== operation) throw error
+    }
+    if (active.current && sessionStorage.getItem(slot) === operation)
+      await check()
+    return 'Check the branch receipt before editing again.'
+  }
+  async function decide(verdict: string) {
+    if (!review || !draft || pending || confirmReset) return 'Preview again'
+    return submit(
+      {
+        operation: crypto.randomUUID(),
         verdict,
         digest: review.digest,
-      })
-    } catch (error) {
-      const state = await request<View>(url + '/' + job)
-      const rows = output === 'ARTICLE' ? state.articles : state.boards
-      if (
-        !rows.some(
-          (r) =>
-            r.choice.operation === operation &&
-            r.choice.digest === review.digest,
-        )
-      ) {
-        if ((error as { response?: unknown }).response) remember(undefined)
-        throw error
-      }
-    }
-    await reload()
-    return output + ' · ' + verdict + ' recorded'
+        selection: { key: job, output, prior, draft, reset, head: review.head },
+      },
+      false,
+    )
   }
   async function download(d: Decision) {
     const api = articleApi(scope.tenant, scope.project)
@@ -634,6 +780,15 @@ function Review({
       <h3>
         {stage?.name ?? output} · {last?.choice.verdict ?? 'Awaiting review'}
       </h3>
+      <p>
+        Accepted{' '}
+        {accepted
+          ? 'v' +
+            (accepted.article?.revision.version ?? accepted.board?.version)
+          : 'none'}{' '}
+        · {history.length} decisions
+      </p>
+      {problem && <p role="status">{problem}</p>}
       {history.map((d, i) => (
         <div key={d.choice.operation}>
           <details>
@@ -644,6 +799,17 @@ function Review({
               {d.choice.selection.draft.title} ·{' '}
               {d.choice.selection.draft.lines.join(' / ')} · {d.choice.digest}
             </p>
+            {d.choice.verdict === 'REJECT' && !pending && !recovering && (
+              <button
+                onClick={() => {
+                  setReset(!!d.choice.selection.reset)
+                  update(d.choice.selection.draft)
+                  message('Rejected draft restored for comparison only.')
+                }}
+              >
+                Resume rejected draft {i + 1}
+              </button>
+            )}
           </details>
           {d.article && (
             <button onClick={() => void act(() => download(d))}>
@@ -669,12 +835,59 @@ function Review({
           )}
         </div>
       ))}
-      {pending ? (
-        <button onClick={() => void act(reload)}>
-          Check decision receipt {pending}
-        </button>
+      {pending || recovering ? (
+        <>
+          <button
+            onClick={() =>
+              void act(async () => {
+                await check()
+                return 'Receipt check complete.'
+              })
+            }
+          >
+            Check decision receipt
+          </button>
+          {pending && (
+            <>
+              <p>
+                {pending.operation} · {pending.verdict} ·{' '}
+                {pending.selection.draft.title}
+              </p>
+              <button onClick={() => void act(() => submit(pending, true))}>
+                Retry same decision
+              </button>
+            </>
+          )}
+        </>
       ) : (
         <>
+          {accepted && !confirmReset && (
+            <button onClick={() => askReset(true)}>
+              Start again from original brief
+            </button>
+          )}
+          {confirmReset && (
+            <div role="alert">
+              Replace draft title, ordered text, style and source pins with the
+              original brief. Saved versions stay intact.
+              <button onClick={() => askReset(false)}>Cancel reset</button>
+              <button
+                onClick={() => {
+                  askReset(false)
+                  setReset(true)
+                  update({
+                    title: assignment.title,
+                    lines: assignment.facts,
+                    styleOverride: null,
+                    refreshLabels: null,
+                  })
+                }}
+              >
+                Use original draft
+              </button>
+            </div>
+          )}
+          {reset && <p>Using original brief · review all replacements.</p>}
           {draft && (
             <>
               <label>
@@ -730,6 +943,13 @@ function Review({
                   Refresh article labels to v{labels} only
                 </label>
               )}
+              {draft.refreshLabels != null && (
+                <button
+                  onClick={() => update({ ...draft, refreshLabels: null })}
+                >
+                  Keep pinned labels
+                </button>
+              )}
               <button onClick={() => update({ ...draft, styleOverride: null })}>
                 Restore default
               </button>
@@ -737,13 +957,44 @@ function Review({
           )}
           <button onClick={() => void act(preview)}>
             {draft
-              ? 'Review changes'
+              ? conflict
+                ? 'Compare with current version'
+                : 'Review changes'
               : last
                 ? 'Prepare new ' + label + ' attempt'
                 : 'Preview ' + label}
           </button>
-          {review && draft && (
+          {review && draft && !confirmReset && (
             <>
+              <p>
+                Accepted v{review.acceptedVersion} · current head v{review.head}
+                {review.head !== review.acceptedVersion &&
+                  ' · Independently edited. Confirm only after comparing the current head.'}
+              </p>
+              {review.head !== review.acceptedVersion && (
+                <p>
+                  Previously accepted · {review.accepted.title} ·{' '}
+                  {review.accepted.lines.join(' / ')}
+                </p>
+              )}
+              <p>
+                {output === 'ARTICLE' ? (
+                  <>
+                    Image {review.image.artifactId} · labels v
+                    {review.image.labelVersion} → {review.target.artifactId} ·
+                    labels v{review.target.labelVersion}
+                  </>
+                ) : (
+                  <>
+                    Keep source {assignment.source.assetId} v
+                    {assignment.source.version}
+                  </>
+                )}
+              </p>
+              <p>
+                Style {review.original.styleOverride ?? review.stage.style} →{' '}
+                {draft.styleOverride ?? review.stage.style}
+              </p>
               <p>
                 {review.stage.name} · {review.stage.version} ·{' '}
                 {draft.refreshLabels != null

@@ -48,6 +48,15 @@ public class BriefWorkflowController {
     public Proposal previewBranch(@PathVariable String tenant,@PathVariable String project,@RequestBody Selection selection){
         return briefs.preview(tenant,project,selection);
     }
+    @GetMapping("/{key}/review/{output}")
+    public Recovery reviewedDecision(@PathVariable String tenant,@PathVariable String project,@PathVariable UUID key,
+                                     @PathVariable Output output,@RequestParam(required=false) UUID operation){
+        return briefs.recover(tenant,project,key,output,operation);
+    }
+    @PostMapping("/review")
+    public void preserveReview(@PathVariable String tenant,@PathVariable String project,@RequestBody Choice choice){
+        briefs.prepare(tenant,project,choice);
+    }
     @PostMapping("/decisions")
     public Decision decideBranch(@PathVariable String tenant,@PathVariable String project,@RequestBody Choice choice){
         return briefs.decide(tenant,project,choice);

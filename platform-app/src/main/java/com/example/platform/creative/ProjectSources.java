@@ -99,6 +99,8 @@ public class ProjectSources {
         return current;
     }
 
+    void lockLabelSelection(String tenant, String project) { heads.lockProject(tenant, project); }
+
     List<String> labelsAt(String tenant, String project, String id, String digest, int revision) {
         if (revision == 0) return List.of();
         var pin = versions.versions(tenant, project, SOURCE_LABELS, key(id, digest)).stream()

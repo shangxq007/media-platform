@@ -51,19 +51,24 @@ public class BriefWorkflow {
         }
     }
     @io.swagger.v3.oas.annotations.media.Schema(name="CreatorSelection")
-    public record Selection(UUID key,Output output,int prior,Draft draft) {
+    public record Selection(UUID key,Output output,int prior,Draft draft,Boolean reset,Integer head) {
         public Selection {
             if(key==null||output==null||prior<0)throw new IllegalArgumentException("Select a branch and current attempt");
         }
     }
     @io.swagger.v3.oas.annotations.media.Schema(name="CreatorProposal")
-    public record Proposal(Draft original,Draft edited,Stage stage,String resolved,String digest) {}
+    public record Proposal(Draft original,Draft edited,Stage stage,String resolved,String digest,
+                           int acceptedVersion,int head,IllustratedArticles.Image image,IllustratedArticles.Image target,
+                           Draft accepted) {}
+    private record Basis(Draft accepted,Draft current,int version,int head,String identity,IllustratedArticles.Image image) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name="CreatorDecisionRecovery")
+    public record Recovery(String actor,Choice choice,Decision receipt) {}
     @io.swagger.v3.oas.annotations.media.Schema(name="CreatorChoice")
     public record Choice(Selection selection,UUID operation,String digest,Verdict verdict) {}
     @io.swagger.v3.oas.annotations.media.Schema(name="CreatorDecision")
     public record Decision(Choice choice,String actor,IllustratedArticles.Receipt article,StoryboardLibrary.Pin board) {}
     @io.swagger.v3.oas.annotations.media.Schema(name="CreatorOverview")
-    public record Overview(BriefRun run,String status,List<Decision> articles,List<Decision> boards,boolean sourceAdvanced,int currentLabels) {}
+    public record Overview(BriefRun run,String status,List<Decision> articles,List<Decision> boards,boolean sourceAdvanced,int currentLabels,Integer acceptedLabels,boolean videoAdvanced) {}
 
     private final TimelineProjectAuthorizationService access;
     private final ProjectCreativeVersions assets;
@@ -154,13 +159,51 @@ public class BriefWorkflow {
         var detail=process.detail(t,p,run.runId());
         require(detail.intent().sources().equals(Map.of("briefSource",run.brief())));
         var a=run.assignment();
-        var updated=assets.heads(t,p,SOURCE_MARK).stream().noneMatch(e->e.pin().equals(a.source()))
-                || a.image().labelVersion()!=sources.currentVersion(t,p,a.image().artifactId(),a.image().digest());
-        return new Overview(run,detail.handoff().run().status(),decisions(t,p,key,Output.ARTICLE),decisions(t,p,key,Output.BOARD),updated,sources.currentVersion(t,p,a.image().artifactId(),a.image().digest()));
+        var videoAdvanced=assets.heads(t,p,SOURCE_MARK).stream().noneMatch(e->e.pin().equals(a.source()));
+        var articleHistory=decisions(t,p,key,Output.ARTICLE);
+        var effective=accepted(articleHistory).map(d->assets.read(t,p,ProjectCreativeVersions.Kind.ARTICLE,
+                d.article().revision(),IllustratedArticles.Document.class).image()).orElse(a.image());
+        var current=sources.currentVersion(t,p,effective.artifactId(),effective.digest());
+        return new Overview(run,detail.handoff().run().status(),articleHistory,decisions(t,p,key,Output.BOARD),
+                videoAdvanced || current!=effective.labelVersion(),current,effective.labelVersion(),videoAdvanced);
     }
     private static List<Decision> history(Overview view,Output output){
         return output==Output.ARTICLE?view.articles():view.boards();
     }
+    static Optional<Decision> accepted(List<Decision> past) {
+        return past.reversed().stream().filter(d -> d.choice().verdict()==Verdict.ACCEPT).findFirst();
+    }
+
+    static Draft continueArticle(IllustratedArticles.Document doc,Draft accepted) {
+        // The saved image already includes the previous refresh. Do not replay that command.
+        return new Draft(doc.title(),doc.paragraphs(),accepted.styleOverride(),null);
+    }
+
+    private Basis basis(String t,String p,Selection s,Overview view,Draft original) {
+        var input=view.run().assignment();
+        var prior=accepted(history(view,s.output()));
+        if(prior.isEmpty())return new Basis(original,original,0,0,"initial",input.image());
+        var decision=prior.get();
+        var edit=decision.choice().selection().draft();
+        if(s.output()==Output.ARTICLE){
+            var pin=decision.article().revision();
+            var head=assets.versions(t,p,ProjectCreativeVersions.Kind.ARTICLE,pin.assetId()).getFirst().pin();
+            var doc=articles.open(t,p,head).document();
+            var current=continueArticle(doc,edit);
+            return new Basis(edit,current,pin.version(),head.version(),head.contentDigest(),doc.image());
+        }
+        var board=decision.board();
+        var latest=boards.versions(t,p,board.boardId()).getLast();
+        var current=edit;
+        if(latest.version()!=board.version()){
+            // Only round-trip the brief profile. Never flatten an independent shot plan.
+            var draft=latest.draft();
+            current=new Draft(draft.title(),draft.shots().stream().map(StoryboardDraft.Intent::action).toList(),
+                    draft.shots().getFirst().motion(),null);
+        }
+        return new Basis(edit,current,board.version(),latest.version(),latest.contentDigest(),input.image());
+    }
+
     public Proposal preview(String t,String p,Selection selection) {
         return preview(t,p,selection,open(t,p,selection.key()));
     }
@@ -170,47 +213,91 @@ public class BriefWorkflow {
         var template=versions.read(t,p,BRIEF_TEMPLATE,input.publication());
         var stage=selection.output()==Output.ARTICLE?template.article():template.board();
         var initial=new Draft(input.title(),input.facts(),null,null);
-        var edit=selection.draft()==null?initial:selection.draft();
-        require(edit.lines().size()==input.facts().size());
-        if(edit.refreshLabels()!=null)require(selection.output()==Output.ARTICLE && edit.refreshLabels()==view.currentLabels());
+        var base=basis(t,p,selection,view,initial);
+        boolean reset=Boolean.TRUE.equals(selection.reset());
+        var edit=selection.draft()==null?(reset?initial:base.current()):selection.draft();
+        var image=reset?input.image():base.image();
+        if(selection.output()==Output.ARTICLE){
+            if(edit.refreshLabels()!=null){
+                require(edit.refreshLabels()==sources.currentVersion(t,p,image.artifactId(),image.digest()));
+                image=new IllustratedArticles.Image(image.artifactId(),image.digest(),edit.refreshLabels());
+            }
+            articles.requireImage(t,p,image);
+            sources.labelsAt(t,p,image.artifactId(),image.digest(),image.labelVersion());
+        }else{
+            require(edit.refreshLabels()==null && edit.lines().size()==input.facts().size());
+            if(base.head()!=base.version()){
+                var pin=accepted(view.boards()).orElseThrow().board();
+                var current=boards.read(t,p,pin.boardId(),base.head()).draft();
+                if(!current.equals(storyboard(selection.key(),marks.current(t,p,view.run().brief()),base.current(),stage)))
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,"The shot plan has independent changes. Open the storyboard to preserve its sources.");
+            }
+        }
         var style=edit.styleOverride()==null?stage.style():edit.styleOverride();
         var rendered=prompts.preview(stage.templateId(),stage.version(),
                 Map.of("title",edit.title(),"facts",String.join("\n",edit.lines()),"style",style));
-        var hash=digest(List.of(t,p,access.requireRead(t,p).actorId(),view.run(),selection.output(),selection.prior(),stage,edit,rendered));
-        return new Proposal(initial,edit,stage,rendered,hash);
+        var hash=digest(List.of(t,p,access.requireWrite(t,p).actorId(),view.run(),selection.output(),selection.prior(),
+                base,reset,image,stage,edit,rendered));
+        return new Proposal(base.current(),edit,stage,rendered,hash,base.version(),base.head(),base.image(),image,base.accepted());
     }
-    public Decision decide(String t,String p,Choice choice){
+
+    private UUID operation(String actor,UUID key){return id("decision",List.of(actor,key));}
+
+    // Only the opaque operation id goes into the tab. Reviewed payloads stay under project authorization.
+    public Recovery recover(String t,String p,UUID key,Output output,UUID operation) {
+        var actor=access.requireWrite(t,p).actorId();
+        var view=open(t,p,key);
+        if(operation==null)return new Recovery(actor,null,null);
+        var entries=versions.entries(t,p,BRIEF_REVIEW,operation(actor,operation));
+        if(entries.isEmpty())throw CreativeWorkflowCatalog.unavailable();
+        var choice=versions.read(t,p,BRIEF_REVIEW,entries.getFirst().pin());
+        require(choice.selection().key().equals(key) && choice.selection().output()==output);
+        var receipt=history(view,output).stream().filter(d->d.actor().equals(actor)&&d.choice().equals(choice)).findFirst();
+        return new Recovery(actor,choice,receipt.orElse(null));
+    }
+
+    public Decision decide(String t,String p,Choice choice){return submit(t,p,choice,false);}
+    public void prepare(String t,String p,Choice choice){submit(t,p,choice,true);}
+
+    private Decision submit(String t,String p,Choice choice,boolean prepare){
         var actor=access.requireWrite(t,p).actorId();
         if(choice==null||choice.operation()==null||choice.selection()==null||choice.verdict()==null||choice.selection().draft()==null)
             throw new IllegalArgumentException("Review an explicit draft and decision");
         var s=choice.selection();
+        var op=operation(actor,choice.operation());
+        assets.lockArticleCommand(op);
         var view=open(t,p,s.key());
         var past=history(view,s.output());
-        for(var d:past)if(d.choice().operation().equals(choice.operation())){
-            require(d.actor().equals(actor)&&d.choice().equals(choice)); return d;
+        for(var d:past)if(d.actor().equals(actor)&&d.choice().operation().equals(choice.operation())){
+            require(d.choice().equals(choice)); return d;
         }
+        require(versions.entries(t,p,BRIEF_RECEIPT,op).isEmpty());
+        var prepared=versions.entries(t,p,BRIEF_REVIEW,op);
+        if(!prepared.isEmpty())require(versions.read(t,p,BRIEF_REVIEW,prepared.getFirst().pin()).equals(choice));
+        if(s.draft().refreshLabels()!=null)sources.lockLabelSelection(t,p);
         var proposal=preview(t,p,s,view);
-        require(proposal.digest().equals(choice.digest()));
+        require(s.head()!=null && s.head()==proposal.head() && proposal.digest().equals(choice.digest()));
+        if(prepare){
+            if(prepared.isEmpty())versions.save(t,p,BRIEF_REVIEW,op,0,s.output().name(),choice);
+            return null;
+        }
         IllustratedArticles.Receipt article=null;
         StoryboardLibrary.Pin board=null;
         if(choice.verdict()==Verdict.ACCEPT){
-            var prior=past.reversed().stream().filter(d->d.choice().verdict()==Verdict.ACCEPT).findFirst();
             if(s.output()==Output.ARTICLE){
-                var image=view.run().assignment().image();
-                if(s.draft().refreshLabels()!=null)image=new IllustratedArticles.Image(image.artifactId(),image.digest(),s.draft().refreshLabels());
-                var doc=new IllustratedArticles.Document(s.draft().title(),s.draft().lines(),image);
+                var doc=new IllustratedArticles.Document(s.draft().title(),s.draft().lines(),proposal.target());
                 article=articles.save(t,p,id("adopt",choice.operation()),new IllustratedArticles.Edit(id("document",s.key()),
-                        prior.map(d->d.article().revision().version()).orElse(0),doc));
+                        proposal.head(),doc));
             } else {
                 marks.lockForReview(t,p);
                 var mark=marks.current(t,p,view.run().brief());
-                var version=boards.save(t,p,prior.map(d->d.board().boardId()).orElse(null),prior.map(d->d.board().version()).orElse(0),
+                var version=boards.save(t,p,accepted(past).map(d->d.board().boardId()).orElse(null),proposal.head(),
                         storyboard(s.key(),mark,s.draft(),proposal.stage()));
                 board=new StoryboardLibrary.Pin(version.boardId(),version.version(),version.contentDigest(),StoryboardLibrary.SelectionMode.PINNED_HISTORY);
             }
         }
         var decision=new Decision(choice,actor,article,board);
-        versions.save(t,p,BRIEF_RECEIPT,id("decision",List.of(actor,choice.operation())),0,s.output().name(),new Operation(digest(choice)));
+        versions.save(t,p,BRIEF_RECEIPT,op,0,s.output().name(),new Operation(digest(choice)));
         versions.save(t,p,BRIEF_DECISION,id(s.output().name(),s.key()),s.prior(),s.output().name(),decision);
         return decision;
     }

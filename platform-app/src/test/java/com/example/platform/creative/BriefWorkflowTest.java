@@ -8,6 +8,23 @@ import org.junit.jupiter.api.Test;
 
 class BriefWorkflowTest {
     @Test
+    void rejectionNeverBecomesTheAcceptedBaseOrReissuesAnOldRefresh() {
+        var draft = new BriefWorkflow.Draft("Edited", List.of("One", "Two"), "Concise", 1);
+        var key = UUID.randomUUID();
+        var selection = new BriefWorkflow.Selection(key, BriefWorkflow.Output.ARTICLE, 1, draft, false, 1);
+        var accept = new BriefWorkflow.Decision(new BriefWorkflow.Choice(selection, UUID.randomUUID(),
+                "first", BriefWorkflow.Verdict.ACCEPT), "author", null, null);
+        var reject = new BriefWorkflow.Decision(new BriefWorkflow.Choice(selection, UUID.randomUUID(),
+                "second", BriefWorkflow.Verdict.REJECT), "author", null, null);
+        assertThat(BriefWorkflow.accepted(List.of(reject))).isEmpty();
+        assertThat(BriefWorkflow.accepted(List.of(accept, reject))).contains(accept);
+        var image = new IllustratedArticles.Image("photo", "1".repeat(64), 1);
+        var doc = new IllustratedArticles.Document("Saved", List.of("One", "Three"), image);
+        assertThat(BriefWorkflow.continueArticle(doc, draft))
+                .isEqualTo(new BriefWorkflow.Draft("Saved", doc.paragraphs(), "Concise", null));
+    }
+
+    @Test
     void createsOrderedCardsWithUsableDurationAndStableOccurrenceIdentity() {
         var mark = new SourceInterest.Mark(
                 new SourceInterest.Source("video", "1".repeat(64), "stream"),
