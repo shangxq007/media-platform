@@ -162,3 +162,31 @@
 .wf .wf-grid section { min-width: 0; padding: 12px; border-inline-start: 3px solid #46b9aa; }
 .wf .wf-grid textarea { display: block; width: 100%; box-sizing: border-box; }
 .wf nav[aria-label="Recent project runs"] button { text-align: left; white-space: normal; max-width: 300px; }
+
+/* Brief authoring has two outputs. The graph inspector's third column stays
+   available only in the graph editor. */
+.wf .wf-grid:has(> section[aria-label='article review']) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+.wf .wf-grid > label textarea,
+.wf .wf-grid section[aria-label$=' review'] textarea {
+  background: Canvas;
+  color: CanvasText;
+  border: 1px solid #81919680;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  min-height: 5em;
+  margin: 4px 0 8px;
+  padding: 7px 9px;
+  resize: vertical;
+}
+.wf .wf-grid section[aria-label$=' review'] input[type='checkbox'] {
+  width: auto;
+  display: inline-block;
+  margin-inline-end: 6px;
+}
+.wf .wf-grid section[aria-label$=' review'] button {
+  margin: 3px 4px 3px 0;
+}
