@@ -10,9 +10,9 @@
             "extension :: domain",
             "render :: renderplan",
             "timeline :: effect",
-            "shared :: capability",
             "shared :: digest",
             "shared :: identity",
+            "contract :: media",
             "shared :: time"
 ,
             "graph :: api",

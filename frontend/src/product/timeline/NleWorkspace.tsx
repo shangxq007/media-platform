@@ -73,6 +73,8 @@ import { RestoreRevisionControl } from './RestoreRevisionControl'
 import { RevisionEditReceiptDetails, receiptUndoSource } from './RevisionEditReceiptDetails'
 import { useTrimHistory } from './useTrimHistory'
 import { CreateEditingBranch } from './CreateEditingBranch'
+import { ArticleStudio } from '../articles/ArticleStudio'
+import { articleCopy } from '../../localization/articleCopy'
 import { useTranslation } from '../../localization'
 import {
   ADD_MEDIA_CLIP_DEFINITION,
@@ -237,12 +239,19 @@ type EditorNavigateEvent = Event & {
 }
 
 function EditingBranchWorkspace() {
+  const copy = articleCopy[useTranslation().locale.startsWith('zh') ? 'zh' : 'en']
   const project = useProjectContext()
   if (project.status === 'LOADING') return <p role="status">Verifying project access…</p>
   if (project.status !== 'RESOLVED' || !project.tenantId) {
     return <p role="alert">Editor unavailable for this project.</p>
   }
-  return <ProjectEditingBranches key={JSON.stringify([project.tenantId, project.projectId])} />
+  const article = new URLSearchParams(window.location.search).get('work') === 'article'
+  const key = JSON.stringify([project.tenantId, project.projectId])
+  return <>
+    <nav><a href={article ? '?work=video' : '?work=article'}>{article ? copy.video : copy.articles}</a></nav>
+    {article ? <ArticleStudio key={key} tenant={project.tenantId} project={project.projectId} />
+      : <ProjectEditingBranches key={key} />}
+  </>
 }
 
 function ProjectEditingBranches() {

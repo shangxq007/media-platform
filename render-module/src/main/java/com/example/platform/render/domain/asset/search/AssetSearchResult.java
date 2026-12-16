@@ -12,12 +12,12 @@ public record AssetSearchResult(
         String filename,
         String storageKey,
         String checksum,
-        int score,
+        double score,
         List<MatchedField> matchedFields) {
 
     public static AssetSearchResult of(String assetId, String assetVersion, String assetType,
                                          String filename, String storageKey, String checksum,
-                                         int score, List<MatchedField> matchedFields) {
+                                         double score, List<MatchedField> matchedFields) {
         return new AssetSearchResult(assetId, assetVersion, assetType, filename, storageKey,
                 checksum, score, matchedFields);
     }

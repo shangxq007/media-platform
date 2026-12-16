@@ -4,7 +4,7 @@
             "shared :: postgres",
             "execution :: declaration",
             // Native inventory and bound task demand use versioned contracts.
-            "shared :: capability", "execution :: composition", "extension :: domain",
+            "execution :: composition", "extension :: domain",
             // Workflow worker installation and verification of admitted media.
             "workflow", "config :: mediaexecution", "render :: renderplan",
             "persistence :: binding",

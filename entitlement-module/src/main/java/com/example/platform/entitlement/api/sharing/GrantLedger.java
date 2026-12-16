@@ -14,6 +14,10 @@ public interface GrantLedger extends SharingRelationships {
     record Outcome(String action, String result, String grantId, Instant completedAt) {}
     record CreateIntent(String type, String id, String name, String recipient, String permission) {}
 
+    boolean issueReadOption(CanonicalActor issuer, ShareTarget target, String delegate, String recipient,
+                            Instant expiresAt, String option);
+    boolean withdrawReadOption(CanonicalActor issuer, String projectId, String optionId);
+
     Optional<Outcome> outcome(CanonicalActor actor, String key);
     Outcome createOnce(CanonicalActor actor, String key, CreateIntent intent, Supplier<String> authorizedCreate);
     Outcome withdrawOnce(CanonicalActor actor, String key, String grantId, Runnable authorizedWithdrawal);

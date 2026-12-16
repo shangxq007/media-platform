@@ -36,19 +36,19 @@ public class GraphRenderLifecycleService implements GraphRenderLifecycle {
         TenantGuard.assertSameTenant(tenant);
         var job = jobs.requireScopedJobForUpdate(tenant, jobId);
         String current = job.get("graph_preparation_stage", String.class);
-        if (!"QUEUED".equals(job.get("status", String.class)) || current == null) {
+        if (job.get("status", RenderJobStatus.class) != RenderJobStatus.QUEUED || current == null) {
             throw new IllegalStateException("graph preparation no longer current");
         }
         if (stage.ordinal() < PreparationStage.valueOf(current).ordinal()) {
             throw new IllegalArgumentException("graph preparation cannot move backwards");
         }
-        jobs.graphPreparationStage(tenant, jobId, stage.name());
+        jobs.graphPreparationStage(tenant, jobId, stage);
     }
     @Override @Transactional
     public void failPreparation(String tenant, String jobId, PreparationStage stage) {
         TenantGuard.assertSameTenant(tenant);
         var job = jobs.requireScopedJobForUpdate(tenant, jobId);
-        if (!"QUEUED".equals(job.get("status", String.class))) return;
+        if (job.get("status", RenderJobStatus.class) != RenderJobStatus.QUEUED) return;
         String current = job.get("graph_preparation_stage", String.class);
         if (current == null || !current.equals(stage.name())) return;
         String project = job.get("project_id", String.class);
@@ -101,7 +101,7 @@ public class GraphRenderLifecycleService implements GraphRenderLifecycle {
     @Override @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public void requireExecuting(Execution e) {
         locked(e);
-        if (!"EXECUTING".equals(jobs.requireScopedJobForUpdate(e.tenantId(), e.jobId()).get("status", String.class)))
+        if (jobs.requireScopedJobForUpdate(e.tenantId(), e.jobId()).get("status", RenderJobStatus.class) != RenderJobStatus.EXECUTING)
             throw new IllegalStateException("Render execution no longer accepts publication");
     }
     @Override @Transactional
@@ -111,7 +111,7 @@ public class GraphRenderLifecycleService implements GraphRenderLifecycle {
         String previous = job.get("incremental_reference_job_id", String.class);
         if (previous == null) return Optional.empty();
         var reference = jobs.requireScopedJobForUpdate(e.tenantId(), previous);
-        if (!e.projectId().equals(reference.get("project_id", String.class)) || !"COMPLETED".equals(reference.get("status", String.class)))
+        if (!e.projectId().equals(reference.get("project_id", String.class)) || reference.get("status", RenderJobStatus.class) != RenderJobStatus.COMPLETED)
             throw new IllegalStateException("Incremental reference scope or terminal proof changed");
         return Optional.of(new IncrementalReference(previous, reference.get("timeline_revision_id", String.class)));
     }
@@ -119,8 +119,8 @@ public class GraphRenderLifecycleService implements GraphRenderLifecycle {
     @Override @Transactional
     public void bindOutput(Execution e,Output o) {
         Record row=locked(e);requireOutput(e,o,row);
-        String status=jobs.requireScopedJobForUpdate(e.tenantId(),e.jobId()).get("status",String.class);
-        if(!Set.of("EXECUTING","COMPLETING","COMPLETED").contains(status))throw new IllegalStateException("execution no longer accepts output");
+        var status=jobs.requireScopedJobForUpdate(e.tenantId(),e.jobId()).get("status",RenderJobStatus.class);
+        if(!Set.of(RenderJobStatus.EXECUTING,RenderJobStatus.COMPLETING,RenderJobStatus.COMPLETED).contains(status))throw new IllegalStateException("execution no longer accepts output");
         if(row.get("expected_artifact_id")==null)executions.bind(e,o);
     }
     @Override @Transactional

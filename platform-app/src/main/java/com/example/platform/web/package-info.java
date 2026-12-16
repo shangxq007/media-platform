@@ -56,7 +56,7 @@
             "fonttext :: text",
             "ingest :: diagnostics",
             "outbox :: app",
-            "render :: asset",
+            "render :: asset", "render :: project-sources",
             "operation :: application",
             "render :: product",
             "render :: search",

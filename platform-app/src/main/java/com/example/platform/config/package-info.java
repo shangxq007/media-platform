@@ -4,7 +4,7 @@
             "shared :: postgres",
             // Authenticated source operations and exact clip windows for frame/receipt projections.
             "security", "timeline :: clip", "timeline :: temporal", "artifact :: contract",
-            "media :: probe",
+            "media :: probe", "contract :: media",
             "media :: stream",
             "bmfprovider",
             "render :: renderplan",
@@ -55,8 +55,7 @@
             "shared :: time",
             "shared :: web"
         ,
-            "shared :: authorization",
-            "shared :: capability"
+            "shared :: authorization"
         }
 )
 package com.example.platform.config;

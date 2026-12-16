@@ -15,6 +15,12 @@ public class WorkflowEvidence {
         this.progress = progress;
         this.marks = marks;
     }
+    String planDigest(String tenant, String project, UUID id) {
+        return progress.proposalSource(tenant, project, id)
+                .map(source -> ReviewedContent.decode(source.intent(), CreativeProcess.Intent.class).planDigest())
+                .orElse(null);
+    }
+
     boolean linked(String tenant, String project, UUID id) {
         return progress.proposalSource(tenant,project,id).isPresent();
     }

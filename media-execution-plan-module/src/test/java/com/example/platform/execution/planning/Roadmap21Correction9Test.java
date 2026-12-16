@@ -2,10 +2,10 @@ package com.example.platform.execution.planning;
 
 import com.example.platform.execution.domain.ExecutionEdgeId;
 import com.example.platform.execution.domain.ExecutionPlanId;
-import com.example.platform.shared.capability.CapabilityId;
+import com.example.platform.shared.identity.CapabilityId;
 import com.example.platform.extension.domain.CapabilityRequirement;
-import com.example.platform.shared.capability.ContractVersion;
-import com.example.platform.shared.capability.ContractVersionRange;
+import com.example.platform.shared.identity.ContractVersion;
+import com.example.platform.shared.identity.ContractVersionRange;
 import com.example.platform.render.domain.renderplan.EffectSemanticReference;
 import com.example.platform.render.domain.renderplan.RenderComponentKind;
 import com.example.platform.render.domain.renderplan.RenderComponentPath;

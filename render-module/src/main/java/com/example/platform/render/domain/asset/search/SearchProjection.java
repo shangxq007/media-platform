@@ -22,7 +22,7 @@ public record SearchProjection(
         String license,
         String publishStatus,
         String searchText,
-        int score) {
+        double score) {
 
     public static SearchProjection empty(String assetId) {
         return new SearchProjection(assetId, null, null, null, null, null,

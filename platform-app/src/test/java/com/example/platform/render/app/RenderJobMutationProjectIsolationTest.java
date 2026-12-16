@@ -1,5 +1,9 @@
 package com.example.platform.render.app;
 
+import com.example.platform.render.domain.RenderJobKey;
+import com.example.platform.render.domain.RenderJobKey.*;
+import com.example.platform.render.domain.RenderJobStatus;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -80,9 +84,9 @@ class RenderJobMutationProjectIsolationTest extends PostgresTestContainerSupport
         }
         repository = new RenderJobRepository(dsl);
         RenderInitiator initiator = RenderInitiator.restore(ActorType.USER, "user-1", TENANT);
-        repository.create(JOB_A, PROJECT_A, TENANT, "snap_a", "default_1080p", "QUEUED", initiator,
+        repository.create(new RenderJobKey(new Tenant(TENANT), new Project(PROJECT_A), new Job(JOB_A)), "snap_a", "default_1080p", RenderJobStatus.QUEUED, initiator,
                 OffsetDateTime.now());
-        repository.create(JOB_B, PROJECT_B, TENANT, "snap_b", "default_1080p", "QUEUED", initiator,
+        repository.create(new RenderJobKey(new Tenant(TENANT), new Project(PROJECT_B), new Job(JOB_B)), "snap_b", "default_1080p", RenderJobStatus.QUEUED, initiator,
                 OffsetDateTime.now());
 
         authorizedProjects.clear();

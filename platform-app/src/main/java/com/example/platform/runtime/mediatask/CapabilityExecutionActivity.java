@@ -49,7 +49,7 @@ public class CapabilityExecutionActivity implements CapabilityExecutionActivitie
         var graph=new ProviderBindingEntryService().bind(inputs.physicalPlan(),inputs.candidates(),inputs.transitionDeclarations()).executableTaskGraph();
         if(!graph.digest().equals(inputs.expectedExecutableTaskGraphDigest()))throw new IllegalArgumentException("Binding changed");
         var extent=inputs.physicalPlan().propagatedExtent().raster();
-        return com.example.platform.runtime.nodes.NativeWorkerDispatch.Demand.of(tenant,project,execution+":"+generation,
+        return routing.demand(tenant,project,execution+":"+generation,
                 graph,extent.width(),extent.height());
     }
     @Override public com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute locateCapability(String tenant,String project,String execution,long generation) {

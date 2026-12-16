@@ -25,7 +25,7 @@
         ,
             "shared :: time"
         ,
-            "shared :: capability"
+            "shared :: identity"
         }
 )
 package com.example.platform.bmf;

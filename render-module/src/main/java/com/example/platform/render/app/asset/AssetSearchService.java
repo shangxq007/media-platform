@@ -51,17 +51,14 @@ public class AssetSearchService {
 
     public AssetSearchResponse search(AssetSearchRequest request, String tenantId, String projectId) {
         assetRepository.requireReadScope(tenantId, projectId);
-        String query = request.query();
-
-        if (query != null && !query.isBlank()) {
-            List<SearchProjection> projections = projectionRepo.ftsSearch(query, tenantId, projectId, 100);
-            if (!projections.isEmpty()) {
-                log.info("Search FTS hit: query='{}' results={}", query, projections.size());
-                return toResponse(projections, request);
-            }
-            log.warn("Search FTS miss — falling back to direct scan: query='{}'", query);
-        }
-        return fallbackSearch(request, tenantId, projectId);
+        // Missing projections alone permit a registry scan. A failed query propagates.
+        var assets = assetRepository.listByProject(tenantId, projectId);
+        if (assets.stream().anyMatch(asset -> projectionRepo.findByAssetId(
+                tenantId, projectId, asset.id()).isEmpty())) return fallbackSearch(request, tenantId, projectId);
+        var allowed = assets.stream().filter(a -> matchesAssetFilters(a, request))
+                .map(com.example.platform.media.api.Asset::id).collect(Collectors.toSet());
+        return toResponse(projectionRepo.ftsSearch(request.query(), tenantId, projectId,
+                Integer.MAX_VALUE).stream().filter(p -> allowed.contains(p.assetId())).toList(), request);
     }
 
     private AssetSearchResponse toResponse(List<SearchProjection> projections, AssetSearchRequest request) {
@@ -78,6 +75,7 @@ public class AssetSearchService {
         if (request.assetTypes() != null && !request.assetTypes().isEmpty()) {
             if (!request.assetTypes().contains(p.assetType())) return false;
         }
+        if (request.license() != null && !request.license().equals(p.license())) return false;
         if (request.classification() != null && !request.classification().equals(p.classification())) return false;
         return true;
     }
@@ -120,7 +118,7 @@ public class AssetSearchService {
                         asset.filename(), asset.storageKey(), asset.checksum(), score, dedupeFields(matched)));
             }
         }
-        results.sort((a, b) -> Integer.compare(b.score(), a.score()));
+        results.sort(Comparator.comparingDouble(AssetSearchResult::score).reversed().thenComparing(AssetSearchResult::assetId));
         return paginate(results, request.page(), request.pageSize());
     }
 
@@ -133,6 +131,7 @@ public class AssetSearchService {
 
     private boolean matchesAssetFilters(com.example.platform.media.api.Asset a, AssetSearchRequest r) {
         if (r.assetTypes() != null && !r.assetTypes().isEmpty() && !r.assetTypes().contains(a.mediaType())) return false;
+        if (r.license() != null && !r.license().equals(a.license())) return false;
         if (r.classification() != null && !r.classification().equals(a.classification())) return false;
         if (r.aiGenerated() != null && a.aiGenerated() != r.aiGenerated()) return false;
         return r.containsPii() == null || a.containsPii() == r.containsPii();
@@ -149,8 +148,8 @@ public class AssetSearchService {
 
     private AssetSearchResponse paginate(List<AssetSearchResult> results, int page, int pageSize) {
         int total = results.size();
-        int from = Math.min((page - 1) * pageSize, total);
-        int to = Math.min(from + pageSize, total);
+        int from = (int) Math.min((page - 1L) * pageSize, total);
+        int to = (int) Math.min((long) from + pageSize, total);
         return new AssetSearchResponse(total, page, pageSize,
                 from < total ? results.subList(from, to) : List.of());
     }
@@ -165,6 +164,7 @@ public class AssetSearchService {
     }
 
     private static String excerpt(String text, String query, int radius) {
+        if (query == null || query.isBlank()) return "";
         int idx = text.indexOf(query);
         if (idx < 0) return query;
         int start = Math.max(0, idx - radius);

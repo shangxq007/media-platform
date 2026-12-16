@@ -18,7 +18,7 @@ import com.example.platform.extension.domain.PluginRuntimeRequirement;
 import com.example.platform.extension.domain.ResourceRequirement;
 import com.example.platform.providerplugin.ProviderPluginContribution;
 import com.example.platform.providerplugin.ProviderPluginRuntimeContext;
-import com.example.platform.shared.capability.CapabilityId;
+import com.example.platform.shared.identity.CapabilityId;
 import com.example.platform.workerfabric.domain.ExecutionBackend;
 import com.example.platform.workerfabric.domain.ProviderBackendExecutionSupport;
 import com.example.platform.workerfabric.domain.ProviderHardwareRequirement;
@@ -61,7 +61,7 @@ import com.example.platform.bmf.BmfStagePlacement;
  * requirements and runtime dependencies are owned by {@link BmfCpuProvider}. The contribution publishes the capability
  * profile and execution contract derived from the native operations. The Worker form requires an exact verified runtime bundle.
  */
-public final class BmfProviderExtension implements ProviderPluginContribution {
+public final class BmfProviderExtension implements ProviderPluginContribution, com.example.platform.providerplugin.NativeRuntimePolicy {
 
     public static final String PLUGIN_ID = "media.bmf.cpu";
     public static final CapabilityId TRANSCODE_CAPABILITY = CapabilityId.of("media.transcode");
@@ -110,10 +110,9 @@ public final class BmfProviderExtension implements ProviderPluginContribution {
         return policy.mandatoryRestriction(capability, restrictions);
     }
 
-    public static java.util.Set<String> usedStages(ProviderBindingPin pin,
-            com.example.platform.execution.planning.PhysicalExecutionPlan.PhysicalPlanUnit unit) {
-        return pin.providerImplementationId().equals(BmfCpuProvider.IMPLEMENTATION_ID)
-                ? BmfStagePlacement.usedStages(unit) : java.util.Set.of();
+    @Override
+    public java.util.Set<String> usedStages(com.example.platform.execution.composition.ExecutableTaskMembership member) {
+        return BmfStagePlacement.usedStages(member.physicalPlanUnit());
     }
 
     public BmfProviderExtension(Path runtimeRoot, String bundleDigest, long reverseWorkspaceBytes,
@@ -277,9 +276,6 @@ public final class BmfProviderExtension implements ProviderPluginContribution {
                         dependency("python", "3.9.2", Optional.empty(), List.of(), List.of())));
         return Optional.of(new RuntimeObservation(hardware, dependencies));
     }
-
-    public record RuntimeObservation(ProviderHardwareObservation hardware,
-            RuntimeDependencyObservation dependencies) {}
 
     private static RuntimeDependencyObservedDependency dependency(String coordinate, String version,
             Optional<RuntimeDependencyAbi> abi, List<String> features, List<String> flags) {

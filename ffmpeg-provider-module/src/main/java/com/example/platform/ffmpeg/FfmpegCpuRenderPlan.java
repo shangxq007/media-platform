@@ -29,7 +29,7 @@ public record FfmpegCpuRenderPlan(
         ExecutionInputId inputId,
         ExecutionOutputId outputId,
         Optional<SourceWindow> sourceWindow,
-        Optional<com.example.platform.shared.capability.MediaFrameExtractParametersV1> frameParameters,
+        Optional<com.example.platform.contract.media.MediaFrameExtractParametersV1> frameParameters,
         java.util.List<TimedInput> compositeInputs,
         Optional<MediaTime> compositeDuration,
         Optional<FrameRate> outputFrameRate,
@@ -129,7 +129,7 @@ public record FfmpegCpuRenderPlan(
     public FfmpegCpuRenderPlan(ExecutableTaskId executableTaskId, ProviderBindingPin providerBindingPin,
             Operation operation, ExecutionInputId inputId, ExecutionOutputId outputId,
             Optional<SourceWindow> sourceWindow,
-            Optional<com.example.platform.shared.capability.MediaFrameExtractParametersV1> frameParameters) {
+            Optional<com.example.platform.contract.media.MediaFrameExtractParametersV1> frameParameters) {
         this(executableTaskId,providerBindingPin,operation,inputId,outputId,sourceWindow,frameParameters,
                 java.util.List.of(),Optional.empty(),Optional.empty(),Optional.empty());
     }

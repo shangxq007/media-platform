@@ -1,6 +1,6 @@
 package com.example.platform.render.domain.renderplan;
 
-import com.example.platform.shared.capability.CapabilityId;
+import com.example.platform.shared.identity.CapabilityId;
 import org.junit.jupiter.api.Test;
 
 import java.util.Set;

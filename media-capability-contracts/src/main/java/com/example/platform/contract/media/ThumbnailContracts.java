@@ -1,9 +1,9 @@
 package com.example.platform.contract.media;
 
-import com.example.platform.shared.capability.FrameWidth;
-import com.example.platform.shared.capability.JpegQuality;
-import com.example.platform.shared.capability.MediaFrameExtractParametersV1;
-import com.example.platform.shared.capability.RasterImageEncoding;
+import com.example.platform.contract.media.FrameWidth;
+import com.example.platform.contract.media.JpegQuality;
+import com.example.platform.contract.media.MediaFrameExtractParametersV1;
+import com.example.platform.contract.media.RasterImageEncoding;
 import java.math.BigDecimal;
 import java.util.Locale;
 

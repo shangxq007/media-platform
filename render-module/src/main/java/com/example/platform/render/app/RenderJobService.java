@@ -1,5 +1,8 @@
 package com.example.platform.render.app;
 
+import com.example.platform.render.domain.RenderJobKey;
+import com.example.platform.render.domain.RenderJobKey.*;
+
 import com.example.platform.render.app.dto.CreateRenderJobRequest;
 import com.example.platform.render.app.dto.RenderJobResponse;
 import com.example.platform.render.app.dto.StatusHistoryResponse;
@@ -67,8 +70,8 @@ public class RenderJobService {
         var prepared=acceptance.prepare(tenantId,projectId,initiator,request.workspaceId(),request.allocationMode());
 
         var id = ("rj_" + java.util.UUID.randomUUID().toString().replace("-", ""));
-        renderJobRepository.create(id, projectId, tenantId,
-                request.timelineSnapshotId(), request.profile(), "QUEUED", initiator, OffsetDateTime.now());
+        renderJobRepository.create(new RenderJobKey(new Tenant(tenantId), new Project(projectId), new Job(id)),
+                request.timelineSnapshotId(), request.profile(), RenderJobStatus.QUEUED, initiator, OffsetDateTime.now());
         acceptance.persist(id, request.timelineSnapshotId(), prepared);
         historyRepository.record(id, null, "QUEUED", "Job created", null);
         publisher.publishEvent(new RenderJobCreatedEvent(id, projectId, request.timelineSnapshotId(), request.profile(), initiator, java.time.Instant.now()));
@@ -86,7 +89,7 @@ public class RenderJobService {
 
     /** Pins the exact Timeline revision on an existing graph-preparation job. */
     public void pinRevision(String tenantId, String projectId, String jobId, String revisionId) {
-        renderJobRepository.pinRevision(tenantId, projectId, jobId, revisionId);
+        renderJobRepository.pinRevision(new RenderJobKey(new Tenant(tenantId), new Project(projectId), new Job(jobId)), revisionId);
     }
 
     /** Authenticated reference validation precedes any incremental idempotency lookup. */
@@ -98,7 +101,7 @@ public class RenderJobService {
     }
     public void pinIncrementalReference(String tenant, String project, String job, String previous, String revision) {
         requireIncrementalReference(tenant, project, previous, revision);
-        renderJobRepository.pinIncrementalReference(tenant, project, job, previous);
+        renderJobRepository.pinIncrementalReference(new RenderJobKey(new Tenant(tenant), new Project(project), new Job(job)), new Job(previous));
     }
 
     public RenderJobResponse getById(String jobId) {

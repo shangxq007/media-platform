@@ -4,9 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.example.platform.shared.capability.MediaFrameExtractParametersV1;
-import com.example.platform.shared.capability.CapabilityId;
-import com.example.platform.shared.capability.ContractVersion;
+import com.example.platform.contract.media.MediaFrameExtractParametersV1;
+import com.example.platform.shared.identity.CapabilityId;
+import com.example.platform.shared.identity.ContractVersion;
 import org.junit.jupiter.api.Test;
 
 class CapabilityContractDescriptorTest {

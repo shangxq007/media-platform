@@ -9,7 +9,7 @@
         displayName = "BMF Provider Bridge",
         allowedDependencies = {
             // Consume the bound physical unit in the plugin bridge.
-            "execution :: planning",
+            "execution :: planning", "execution :: composition",
             "bmf",
             "execution",
             "execution :: compatibility",
@@ -26,7 +26,7 @@
             "workerfabric :: providernative",
             "workerfabric :: runtime"
         ,
-            "shared :: capability"
+            "shared :: identity"
         }
 )
 package com.example.platform.bmfprovider;

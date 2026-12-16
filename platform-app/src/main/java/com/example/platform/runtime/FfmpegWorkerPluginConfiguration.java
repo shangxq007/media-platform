@@ -116,8 +116,8 @@ public class FfmpegWorkerPluginConfiguration {
             }
             ProviderNativeRuntimeBinding<?> binding = contribution.createRuntimeBinding(
                     new ProviderPluginRuntimeContext(
-                            contribution instanceof BmfProviderExtension bmf
-                                    ? bmf.runtimeExecutable() : executable,
+                            contribution instanceof com.example.platform.providerplugin.NativeRuntimePolicy policy
+                                    ? policy.runtimeExecutable() : executable,
                             workspace, Duration.parse(timeout),
                             captureBudget, SandboxCancellation.never(), fontFile));
             if (bindings.putIfAbsent(contribution.providerBindingPin(), binding) != null) {

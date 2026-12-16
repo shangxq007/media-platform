@@ -1,8 +1,8 @@
 package com.example.platform.execution.domain.provider;
 
-import com.example.platform.shared.capability.CapabilityId;
+import com.example.platform.shared.identity.CapabilityId;
 import com.example.platform.extension.domain.CapabilityImplementationId;
-import com.example.platform.shared.capability.ContractVersionRange;
+import com.example.platform.shared.identity.ContractVersionRange;
 import java.util.Objects;
 import java.util.Optional;
 

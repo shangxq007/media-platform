@@ -2,7 +2,9 @@ package com.example.platform.render.infrastructure.asset;
 
 import com.example.platform.render.domain.asset.search.SearchProjection;
 import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
+import org.jooq.impl.DSL;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import java.util.*;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -22,26 +24,29 @@ public class SearchProjectionRepository {
     public void upsert(SearchProjection proj) {
         LocalDateTime now = LocalDateTime.now();
         String searchText = proj.searchText() != null ? proj.searchText() : "";
-        dsl.execute(
-                "INSERT INTO analytics.search_projection (artifact_id, tenant_id, project_id, filename, asset_type, "
-                        + "transcript_text, scene_labels, objects, brands, people, "
-                        + "classification, license, publish_status, search_text, search_vector, updated_at) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, to_tsvector('english', ?), ?) "
-                        + "ON CONFLICT (artifact_id) DO UPDATE SET "
-                        + "filename = EXCLUDED.filename, asset_type = EXCLUDED.asset_type, "
-                        + "transcript_text = EXCLUDED.transcript_text, scene_labels = EXCLUDED.scene_labels, "
-                        + "objects = EXCLUDED.objects, brands = EXCLUDED.brands, people = EXCLUDED.people, "
-                        + "classification = EXCLUDED.classification, license = EXCLUDED.license, "
-                        + "publish_status = EXCLUDED.publish_status, search_text = EXCLUDED.search_text, "
-                        + "search_vector = to_tsvector('english', ?), updated_at = ?",
-                proj.assetId(), proj.tenantId(), proj.projectId(),
-                proj.filename(), proj.assetType(),
-                proj.transcriptText(), toString(proj.sceneLabels()),
-                toString(proj.objects()), toString(proj.brands()),
-                toString(proj.people()),
-                proj.classification(), proj.license(),
-                proj.publishStatus(), searchText, searchText, now,
-                searchText, now);
+        var t = SEARCH_PROJECTION;
+        // Only the PostgreSQL full-text functions need native expressions. Bind all text.
+        var vector = DSL.field("to_tsvector('simple', {0})", t.SEARCH_VECTOR.getDataType(), DSL.val(searchText));
+        var row = dsl.newRecord(t.fields());
+        row.set(t.ARTIFACT_ID, proj.assetId());
+        row.set(t.TENANT_ID, proj.tenantId());
+        row.set(t.PROJECT_ID, proj.projectId());
+        row.set(t.FILENAME, proj.filename());
+        row.set(t.ASSET_TYPE, proj.assetType());
+        row.set(t.TRANSCRIPT_TEXT, proj.transcriptText());
+        row.set(t.SCENE_LABELS, encode(proj.sceneLabels()));
+        row.set(t.OBJECTS, encode(proj.objects()));
+        row.set(t.BRANDS, encode(proj.brands()));
+        row.set(t.PEOPLE, encode(proj.people()));
+        row.set(t.CLASSIFICATION, proj.classification());
+        row.set(t.LICENSE, proj.license());
+        row.set(t.PUBLISH_STATUS, proj.publishStatus());
+        row.set(t.SEARCH_TEXT, searchText);
+        row.set(t.UPDATED_AT, now);
+        if (dsl.insertInto(t).set(row).set(t.SEARCH_VECTOR, vector)
+                .onConflict(t.ARTIFACT_ID).doUpdate().set(row).set(t.SEARCH_VECTOR, vector)
+                .where(t.TENANT_ID.eq(proj.tenantId()), t.PROJECT_ID.eq(proj.projectId()))
+                .execute() != 1) throw new IllegalStateException("Projection scope mismatch");
     }
 
     public Optional<SearchProjection> findByAssetId(String tenantId, String projectId, String assetId) {
@@ -49,41 +54,29 @@ public class SearchProjectionRepository {
                 .where(SEARCH_PROJECTION.ARTIFACT_ID.eq(assetId))
                 .and(SEARCH_PROJECTION.TENANT_ID.eq(tenantId))
                 .and(SEARCH_PROJECTION.PROJECT_ID.eq(projectId)).fetchOne();
-        return r == null ? Optional.empty() : Optional.of(map(r));
+        return r == null || !current(r) ? Optional.empty() : Optional.of(map(r));
     }
 
-    @SuppressWarnings("unchecked")
     public List<SearchProjection> ftsSearch(String query, String tenantId, String projectId, int limit) {
         if (query == null || query.isBlank()) return listByProject(tenantId, projectId, limit);
-        try {
-            var results = dsl.fetch(
-                    "SELECT *, ts_rank(search_vector, plainto_tsquery('english', ?)) as rank "
-                            + "FROM analytics.search_projection "
-                            + "WHERE search_vector @@ plainto_tsquery('english', ?) "
-                            + "AND tenant_id = ? AND project_id = ? "
-                            + "ORDER BY rank DESC LIMIT ?",
-                    query, query, tenantId, projectId, limit);
-            return results.map(r -> {
-                var p = map(r);
-                Double rankVal = r.get("rank", Double.class);
-                return new SearchProjection(p.assetId(), p.tenantId(), p.projectId(),
-                        p.filename(), p.assetType(), p.transcriptText(),
-                        p.sceneLabels(), p.objects(), p.brands(), p.people(),
-                        p.classification(), p.license(), p.publishStatus(),
-                        p.searchText(), rankVal != null ? rankVal.intValue() : 0);
-            });
-        } catch (Exception e) {
-            return List.of();
-        }
+        var t = SEARCH_PROJECTION;
+        var terms = DSL.field("plainto_tsquery('simple', {0})", Object.class, DSL.val(query));
+        var score = DSL.field("ts_rank({0}, {1})", Double.class, t.SEARCH_VECTOR, terms);
+        return dsl.select(t.fields()).select(score).from(t)
+                .where(t.TENANT_ID.eq(tenantId), t.PROJECT_ID.eq(projectId))
+                .and(DSL.condition("{0} @@ {1}", t.SEARCH_VECTOR, terms).or(t.SEARCH_TEXT.containsIgnoreCase(query)))
+                .orderBy(score.desc(), t.ARTIFACT_ID.asc()).limit(limit)
+                .fetch().stream().filter(SearchProjectionRepository::current)
+                .map(row -> map(row, row.get(score))).toList();
     }
 
     public List<SearchProjection> listByProject(String tenantId, String projectId, int limit) {
         return dsl.select().from(SEARCH_PROJECTION)
                 .where(SEARCH_PROJECTION.PROJECT_ID.eq(projectId))
                 .and(SEARCH_PROJECTION.TENANT_ID.eq(tenantId))
-                .orderBy(SEARCH_PROJECTION.UPDATED_AT.desc())
+                .orderBy(SEARCH_PROJECTION.UPDATED_AT.desc(), SEARCH_PROJECTION.ARTIFACT_ID.asc())
                 .limit(limit)
-                .fetch().map(SearchProjectionRepository::map);
+                .fetch().stream().filter(SearchProjectionRepository::current).map(SearchProjectionRepository::map).toList();
     }
 
     public void delete(String assetId) {
@@ -91,7 +84,9 @@ public class SearchProjectionRepository {
                 .where(SEARCH_PROJECTION.ARTIFACT_ID.eq(assetId)).execute();
     }
 
-    private static SearchProjection map(Record r) {
+    private static SearchProjection map(Record r) { return map(r, 0); }
+
+    private static SearchProjection map(Record r, double score) {
         return new SearchProjection(
                 r.get(SEARCH_PROJECTION.ARTIFACT_ID),
                 r.get(SEARCH_PROJECTION.TENANT_ID),
@@ -106,15 +101,33 @@ public class SearchProjectionRepository {
                 r.get(SEARCH_PROJECTION.CLASSIFICATION),
                 r.get(SEARCH_PROJECTION.LICENSE),
                 r.get(SEARCH_PROJECTION.PUBLISH_STATUS),
-                r.get(SEARCH_PROJECTION.SEARCH_TEXT), 0);
+                r.get(SEARCH_PROJECTION.SEARCH_TEXT), score);
     }
 
-    private static String toString(List<String> list) {
-        return list != null && !list.isEmpty() ? String.join(",", list) : null;
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String PREFIX = "json.v1:";
+
+    // Legacy comma-delimited data is ambiguous. Require an authoritative rebuild.
+    private static boolean current(Record row) {
+        var t = SEARCH_PROJECTION;
+        return List.of(t.SCENE_LABELS, t.OBJECTS, t.BRANDS, t.PEOPLE).stream()
+                .allMatch(field -> row.get(field) != null && row.get(field).startsWith(PREFIX));
     }
 
-    private static List<String> parseList(String str) {
-        if (str == null || str.isBlank()) return List.of();
-        return Arrays.asList(str.split(","));
+    private static String encode(List<String> values) {
+        try {
+            return PREFIX + JSON.writeValueAsString(values);
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalArgumentException("Invalid search labels", invalid);
+        }
+    }
+
+    private static List<String> parseList(String text) {
+        try {
+            return JSON.readValue(text.substring(PREFIX.length()),
+                    new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {});
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalStateException("Invalid projection payload", invalid);
+        }
     }
 }

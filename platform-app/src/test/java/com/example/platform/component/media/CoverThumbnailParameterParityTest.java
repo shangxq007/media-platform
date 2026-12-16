@@ -5,10 +5,10 @@ import com.example.platform.contract.media.CoverImageContracts;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.example.platform.shared.capability.FrameWidth;
-import com.example.platform.shared.capability.JpegQuality;
-import com.example.platform.shared.capability.MediaFrameExtractParametersV1;
-import com.example.platform.shared.capability.RasterImageEncoding;
+import com.example.platform.contract.media.FrameWidth;
+import com.example.platform.contract.media.JpegQuality;
+import com.example.platform.contract.media.MediaFrameExtractParametersV1;
+import com.example.platform.contract.media.RasterImageEncoding;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.contract.media.ThumbnailContracts;
 import com.example.platform.thumbnail.ThumbnailController;

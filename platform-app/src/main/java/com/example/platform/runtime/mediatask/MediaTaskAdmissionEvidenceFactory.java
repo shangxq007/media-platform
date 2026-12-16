@@ -3,7 +3,7 @@ package com.example.platform.runtime.mediatask;
 import com.example.platform.execution.domain.provider.ProviderImplementationId;
 import com.example.platform.providerplugin.ProviderPluginCatalog;
 import com.example.platform.providerplugin.ProviderPluginContribution;
-import com.example.platform.bmfprovider.BmfProviderExtension;
+import com.example.platform.providerplugin.NativeRuntimePolicy;
 import com.example.platform.runtime.CpuArchitectureProbe;
 import com.example.platform.runtime.ProviderExecutableDependencyProbe;
 import com.example.platform.runtime.ExecutableIdentity;
@@ -103,15 +103,15 @@ public final class MediaTaskAdmissionEvidenceFactory implements AdmissionEvidenc
         Instant observedAt = clock.instant();
         Instant expiresAt = observedAt.plus(validity);
         for (ProviderPluginContribution contribution : catalog.contributions()) {
-            if (contribution instanceof BmfProviderExtension bmf
+            if (contribution instanceof NativeRuntimePolicy policy
                     && contribution.providerDescriptor().providerImplementationId()
                             .equals(providerImplementationId)) {
-                Optional<BmfProviderExtension.RuntimeObservation> observation =
-                        architectureProbe.probe().flatMap(architecture -> bmf.observeRuntime(
+                Optional<NativeRuntimePolicy.RuntimeObservation> observation =
+                        architectureProbe.probe().flatMap(architecture -> policy.observeRuntime(
                                 workerRuntimeId, physicalHostId, architecture, observedAt, expiresAt));
                 return new Evidence(runtimeSupportAdvertisement(workerRuntimeId),
-                        observation.map(BmfProviderExtension.RuntimeObservation::hardware),
-                        observation.map(BmfProviderExtension.RuntimeObservation::dependencies));
+                        observation.map(NativeRuntimePolicy.RuntimeObservation::hardware),
+                        observation.map(NativeRuntimePolicy.RuntimeObservation::dependencies));
             }
         }
         return new Evidence(

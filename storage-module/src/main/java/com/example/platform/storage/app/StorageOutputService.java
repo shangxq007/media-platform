@@ -27,7 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Storage write-intent orchestration. External bytes survive downstream database rollback. */
 @Service
-public class StorageOutputService implements StorageOutputPort, StoragePlacementQuery, StorageSourceUploadPort {
+public class StorageOutputService implements StorageOutputPort, StoragePlacementQuery, StorageSourceUploadPort, DocumentStorage {
     private static final long MAX_SOURCE_BYTES = 64L * 1024 * 1024;
     private final BlobStorage backend;
     private final StorageWriteIntentRecovery recovery;
@@ -106,6 +106,18 @@ public class StorageOutputService implements StorageOutputPort, StoragePlacement
     @Transactional(propagation=Propagation.NOT_SUPPORTED)
     public WrittenOutput writeSource(StorageOwnershipScope owner, IssuanceIdempotencyKey key,
             InputStream content, long declaredLength, String contentType) {
+        return writeStream(owner, key, content, declaredLength, contentType, NamespaceClass.SOURCE);
+    }
+
+    @Override
+    @Transactional(propagation=Propagation.NOT_SUPPORTED)
+    public WrittenOutput writeHtml(StorageOwnershipScope owner, IssuanceIdempotencyKey key, byte[] html) {
+        return writeStream(owner, key, new java.io.ByteArrayInputStream(html), html.length,
+                "text/html", NamespaceClass.DERIVED);
+    }
+
+    private WrittenOutput writeStream(StorageOwnershipScope owner, IssuanceIdempotencyKey key,
+            InputStream content, long declaredLength, String contentType, NamespaceClass namespace) {
         TenantGuard.assertSameTenant(owner.tenantId());
         if (owner.projectId() == null || owner.projectId().isBlank()
                 || content == null || declaredLength <= 0 || declaredLength > MAX_SOURCE_BYTES) {
@@ -118,7 +130,7 @@ public class StorageOutputService implements StorageOutputPort, StoragePlacement
                 long copied=copyBounded(content,staged,MAX_SOURCE_BYTES);
                 if (copied != declaredLength) throw new IllegalArgumentException("source length differs from declaration");
                 return writeWithNamespace(new OutputCommand(owner, key,
-                        root.relativize(staged).toString(), contentType), NamespaceClass.SOURCE);
+                        root.relativize(staged).toString(), contentType), namespace);
             } finally {
                 Files.deleteIfExists(staged);
             }

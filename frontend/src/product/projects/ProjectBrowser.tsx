@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Badge, Button, EmptyState, Panel, PropertyRow, Search, Skeleton, Status } from '../../components/design-system'
 import { AsyncStatePanel } from '../../foundation/errors'
+import { useTranslation } from '../../localization'
+import { articleCopy } from '../../localization/articleCopy'
 import { useWorkspaceHome } from '../../foundation/platformClient'
 import { useWorkspaceBinding } from '../../foundation/workspaceSession'
 import { InteractionDialog } from '../../interaction/InteractionDialog'
@@ -14,6 +16,7 @@ export function ProjectBrowser({ workspaceId }: { workspaceId: string }) {
 function BrowserSession({ workspaceId }: { workspaceId: string }) {
   const { binding } = useWorkspaceBinding()
   const home = useWorkspaceHome(workspaceId)
+  const copy = articleCopy[useTranslation().locale.startsWith('zh') ? 'zh' : 'en']
   const [browsing, setBrowsing] = useState(() => binding?.browsing ?? defaultProjectBrowsing())
   const [summaryOpen, setSummaryOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -84,6 +87,13 @@ function BrowserSession({ workspaceId }: { workspaceId: string }) {
     </> : null}
     {summaryOpen && selected ? <InteractionDialog className="ff-project-summary" title="Project summary" onClose={() => setSummaryOpen(false)}>
       <PropertyRow label="Name">{selected.name}</PropertyRow><PropertyRow label="Description">{selected.description || 'No description available.'}</PropertyRow><PropertyRow label="Status">{selected.status || 'Unavailable'}</PropertyRow><PropertyRow label="Created">{selected.createdAt || 'Unavailable'}</PropertyRow><p>Read-only summary from recent projects. Project entry is not yet available.</p>
+      {home.data?.workspace.id === workspaceId && selected.status === 'ACTIVE' && !home.error &&
+        <nav className="ff-project-card-actions">
+          {(['article', 'video'] as const).map(work => <a key={work}
+            href={'/w/' + encodeURIComponent(workspaceId) + '/projects/' + encodeURIComponent(selected.id) + '/edit?work=' + work}>
+            {work === 'article' ? copy.articles : copy.video}
+          </a>)}
+        </nav>}
     </InteractionDialog> : null}
   </div>
 }

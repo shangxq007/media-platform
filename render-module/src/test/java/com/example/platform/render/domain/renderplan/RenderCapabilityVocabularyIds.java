@@ -1,6 +1,6 @@
 package com.example.platform.render.domain.renderplan;
 
-import com.example.platform.shared.capability.CapabilityId;
+import com.example.platform.shared.identity.CapabilityId;
 import java.util.List;
 import java.util.stream.Stream;
 

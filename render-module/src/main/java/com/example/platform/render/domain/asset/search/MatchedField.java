@@ -6,9 +6,9 @@ package com.example.platform.render.domain.asset.search;
 public record MatchedField(
         String field,
         String value,
-        int scoreContribution) {
+        double scoreContribution) {
 
-    public static MatchedField of(String field, String value, int score) {
+    public static MatchedField of(String field, String value, double score) {
         return new MatchedField(field, value, score);
     }
 }

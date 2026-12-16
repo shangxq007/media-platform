@@ -68,8 +68,8 @@ public final class RegistryAvailabilityProjection implements CompositionProvider
     private boolean dispatchAvailable(CapabilityAvailability contract) {
         if (PENDING_PLATFORM_DISPATCH.containsKey(contract.capabilityId()+":"+contract.version())) return false;
         var matches=capabilities.findImplementationsForContractVersion(
-                com.example.platform.shared.capability.CapabilityId.of(contract.capabilityId()),
-                com.example.platform.shared.capability.ContractVersion.parse(contract.version()));
+                com.example.platform.shared.identity.CapabilityId.of(contract.capabilityId()),
+                com.example.platform.shared.identity.ContractVersion.parse(contract.version()));
         return matches.stream().anyMatch(implementation -> providers.findByPluginId(implementation.pluginId())
                 .filter(manifest -> manifest.capabilities().stream().anyMatch(c -> c.capabilityId().equals(contract.capabilityId())
                         && c.capabilityContractVersion().equals(contract.version())

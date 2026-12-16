@@ -21,7 +21,8 @@ import static com.example.platform.typedschema.jooq.generated.timeline.tables.Cr
 @Service
 @Transactional
 public class ProjectCreativeVersions {
-    public enum Kind { SURFACE_SCENE, SURFACE_MESH, SURFACE_MATERIAL, SOURCE_MARK, SOURCE_OBSERVATION, WORKFLOW_LAYOUT, WORKFLOW_TEMPLATE, WORKFLOW_INSTANCE }
+    public enum Kind { SURFACE_SCENE, SURFACE_MESH, SURFACE_MATERIAL, SOURCE_MARK, SOURCE_OBSERVATION, WORKFLOW_LAYOUT, WORKFLOW_TEMPLATE, WORKFLOW_INSTANCE,
+        ARTICLE, ARTICLE_RECEIPT, SOURCE_LABELS }
     @io.swagger.v3.oas.annotations.media.Schema(name="ProjectCreativeVersionEntry",requiredProperties={"pin","title"})
     public record Entry(Pin pin, String title) {}
     private final DSLContext db;
@@ -115,6 +116,10 @@ public class ProjectCreativeVersions {
     }
 
     // A row lock on an immutable prior version cannot exclude a new head.
+    void lockArticleCommand(UUID operation) {
+        db.fetch("select pg_advisory_xact_lock(hashtextextended(?, 0))", "article-command:" + operation);
+    }
+
     void lockSourceMarks(String tenant, String project) {
         db.fetch("select pg_advisory_xact_lock(hashtextextended(?, 0))",
                 "source-mark:" + tenant + ":" + project);

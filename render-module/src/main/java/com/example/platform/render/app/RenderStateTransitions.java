@@ -1,5 +1,8 @@
 package com.example.platform.render.app;
 
+import com.example.platform.render.domain.RenderJobKey;
+import com.example.platform.render.domain.RenderJobKey.*;
+
 import com.example.platform.render.domain.*;
 import com.example.platform.render.infrastructure.RenderJobRepository;
 import com.example.platform.render.api.event.RenderLifecycleEvents;
@@ -20,7 +23,7 @@ public class RenderStateTransitions {
         new RenderJobStateMachine().validateTransition(from,to);
         var job=jobs.requireJobRecord(jobId);var initiator=RenderJobRepository.initiatorFrom(job);
         if(!projectId.equals(job.get("project_id",String.class)))throw new IllegalArgumentException("Render project mismatch");
-        if(jobs.compareAndSetStatus(jobId,projectId,initiator.tenantId(),from.name(),to.name())!=1)throw new IllegalStateException("stale Render transition");
+        if(jobs.compareAndSetStatus(new RenderJobKey(new Tenant(initiator.tenantId()), new Project(projectId), new Job(jobId)),from,to)!=1)throw new IllegalStateException("stale Render transition");
         history.record(jobId,from.name(),to.name(),null,code);
         events.publishEvent(new RenderJobStatusChangedEvent(jobId,projectId,from,to,Instant.now(),initiator));
     }

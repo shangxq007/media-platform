@@ -12,7 +12,7 @@ import com.example.platform.render.domain.renderplan.RenderPlanningDiagnosticCod
 import com.example.platform.render.domain.renderplan.RenderPlanningResult;
 import com.example.platform.render.domain.renderplan.RenderSourceResolutionState;
 import com.example.platform.render.domain.renderplan.SourceResolutionInput;
-import com.example.platform.shared.capability.CapabilityId;
+import com.example.platform.shared.identity.CapabilityId;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.render.domain.renderplan.RenderOutputRequirement;
 import com.example.platform.render.domain.renderplan.RenderOutputRole;

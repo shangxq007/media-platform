@@ -60,7 +60,7 @@ public class MediaTaskActivitiesAdapter implements MediaTaskActivities {
         requirePrepared(ref,tenant);
         var input=activity.prepareTask(new BoundGraphReference(tenant,ref.renderJobId(),ref.planRef(),ref.planDigest(),ref.expectedExecutableTaskGraphDigest()),tenant);
         var raster=input.boundGraphInputs().physicalPlan().propagatedExtent().raster();
-        return com.example.platform.runtime.nodes.NativeWorkerDispatch.Demand.of(tenant,ref.execution().projectId(),"render:"+ref.renderJobId(),
+        return routing.demand(tenant,ref.execution().projectId(),"render:"+ref.renderJobId(),
                 input.executableTaskGraph(),raster.width(),raster.height());
     }
     @Override public com.example.platform.workflow.temporal.mediatask.NativeWorkerRoute locateRender(PreparedTaskRef prepared,String tenant) {

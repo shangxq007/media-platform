@@ -96,9 +96,9 @@ public final class PhysicalPlanningEntryService {
                 java.util.List.of(new com.example.platform.render.domain.renderplan.RenderArtifactReference.FinalArtifactExpectation(
                         com.example.platform.render.domain.renderplan.RenderOutputRole.DERIVED_MEDIA)));
         var capability = com.example.platform.extension.domain.CapabilityRequirement.of(
-                com.example.platform.shared.capability.CapabilityId.of(request.capabilityId()),
-                com.example.platform.shared.capability.ContractVersionRange.exactly(
-                        com.example.platform.shared.capability.ContractVersion.of(1, 0)));
+                com.example.platform.shared.identity.CapabilityId.of(request.capabilityId()),
+                com.example.platform.shared.identity.ContractVersionRange.exactly(
+                        com.example.platform.shared.identity.ContractVersion.of(1, 0)));
         // This intent supplies no resource/runtime preferences. #21 must not manufacture GPU,
         // memory or CPU constraints; #22/provider registration and the sandbox enforce execution.
         var unit = new PhysicalExecutionPlan.PhysicalPlanUnit(step, logical, node,

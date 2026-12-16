@@ -19,7 +19,7 @@ const plan = z.object({ batchId: id, batchDigest: id, baseRevisionId: id, baseCo
 const review = z.object({ version, approvingActor: id, reviewDigest: id, baseTimelineJson: id, defaults: step.array(), effective: z.object({ operations: step.array(),
   changes: z.array(z.object({ adjustment: change, defaultValue: z.number() })) }), preview: plan })
 const receipt = z.object({ status: id, batchId: id, batchDigest: id, baseRevisionId: id, newRevisionId: nullable, newContentHash: id, replayed: z.boolean() })
-const outcome = z.object({ proposalId: id, currentVersion: z.number().int(), closed: z.boolean(), acceptedVersion: z.number().nullish(), acceptedBy: nullable, receipt: receipt.nullish() })
+const outcome = z.object({ proposalId: id, currentVersion: z.number().int(), closed: z.boolean(), acceptedVersion: z.number().nullish(), acceptedBy: nullable, receipt: receipt.nullish(), workflowPlanDigest: id.nullish() })
 const suggestion = z.object({ status: id, message: id, expectedVersion: z.number().int(), proposalId: nullable, draft: draft.nullish() })
 export type ProposalVersion = z.infer<typeof version>
 export type ProposalDraft = z.infer<typeof draft>

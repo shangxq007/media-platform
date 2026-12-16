@@ -1,5 +1,9 @@
 package com.example.platform.render.app;
 
+import com.example.platform.render.domain.RenderJobKey;
+import com.example.platform.render.domain.RenderJobKey.*;
+import com.example.platform.render.domain.RenderJobStatus;
+
 import com.example.platform.render.app.dto.CreateRenderJobRequest;
 import com.example.platform.render.infrastructure.RenderJobRepository;
 import com.example.platform.render.api.request.RenderInitiator;
@@ -34,9 +38,9 @@ class RenderJobServiceTest {
         var result=service.createForGraphPreparation("tenant","project",request,actor);
         assertTrue(result.id().startsWith("rj_"));assertEquals("QUEUED",result.status());assertEquals("project",result.projectId());
         verify(acceptance).prepare("tenant","project",actor,"workspace","TENANT_ORGANIZATION");
-        verify(jobs).create(eq(result.id()),eq("project"),eq("tenant"),eq("snapshot"),eq("default"),eq("QUEUED"),eq(actor),any(OffsetDateTime.class));
+        verify(jobs).create(eq(new RenderJobKey(new Tenant("tenant"), new Project("project"), new Job(result.id()))),eq("snapshot"),eq("default"),eq(RenderJobStatus.QUEUED),eq(actor),any(OffsetDateTime.class));
         var order=inOrder(jobs,acceptance,history,events);
-        order.verify(jobs).create(anyString(),anyString(),anyString(),anyString(),anyString(),anyString(),eq(actor),any());
+        order.verify(jobs).create(any(RenderJobKey.class),anyString(),anyString(),any(RenderJobStatus.class),eq(actor),any());
         order.verify(acceptance).persist(eq(result.id()),eq("snapshot"),isNull());
         order.verify(history).record(result.id(),null,"QUEUED","Job created",null);
         order.verify(events).publishEvent(any(RenderJobCreatedEvent.class));

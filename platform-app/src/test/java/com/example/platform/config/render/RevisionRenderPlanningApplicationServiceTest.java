@@ -16,7 +16,7 @@ import com.example.platform.render.domain.renderplan.RenderExtent;
 import com.example.platform.render.domain.renderplan.RenderOutputRole;
 import com.example.platform.render.domain.renderplan.RenderSourceResolutionState;
 import com.example.platform.shared.authorization.ActorType;
-import com.example.platform.shared.capability.CapabilityId;
+import com.example.platform.shared.identity.CapabilityId;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.shared.time.FrameRate;
 import com.example.platform.shared.time.MediaTime;

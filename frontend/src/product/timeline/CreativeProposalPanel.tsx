@@ -237,8 +237,11 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
       {saved && <label>Version <select aria-label="Proposal version" value={saved.version} onChange={e => { if (canLeave()) adoptVersion(versions.find(v => v.version === Number(e.target.value))) }}>
         {versions.map(v => <option key={v.version} value={v.version}>v{v.version} · {v.origin} · {v.authorId}</option>)}</select></label>}
       {!timeline && <p role="status">Waiting for a verified timeline. Your proposal is still open.</p>}
+      {outcome?.workflowPlanDigest && <p>Workflow proposal · plan <code>{outcome.workflowPlanDigest}</code>.
+        Approval releases the workflow. Review and confirm separately to edit the timeline.</p>}
       {timeline && editable && stale && <p role="status">Timeline advanced to <code>{head.revisionId}</code>.
-        {bindingsCurrent ? ' Rebind this draft, save a new version and review it, or choose another proposal.' : ' This draft cannot be rebound.'}</p>}
+        {outcome?.workflowPlanDigest ? ' Your draft is preserved. Run the workflow on the new revision and review its new proposal.'
+          : bindingsCurrent ? ' Rebind this draft, save a new version and review it, or choose another proposal.' : ' This draft cannot be rebound.'}</p>}
       {timeline && !bindingsCurrent && <p role="alert">The placement source changed. Choose new bindings before review.</p>}
       {draft?.recipe && <div aria-label="Bound recipe">
         {draft.recipe.template && <p>Template {draft.recipe.template.pin.assetId} · v{draft.recipe.template.pin.version}
@@ -271,7 +274,7 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
           <Button type="button" onClick={() => {
             invalidate(); setPosition(''); if (!draft?.recipe) { setTarget(split?.placement.clipId ?? ''); setTime(split?.timelineTime ?? '') }
           }}>Restore staged fields</Button></>}
-        {draft && !competing && !suggestion?.draft && !fieldsChanged && stale && <Button type="button" disabled={!bindingsCurrent} onClick={() => edit({ ...draft,baseRevisionId:head.revisionId,baseContentHash:head.contentHash })}>Rebind draft to current timeline</Button>}
+        {draft && !competing && !suggestion?.draft && !fieldsChanged && stale && !outcome?.workflowPlanDigest && <Button type="button" disabled={!bindingsCurrent} onClick={() => edit({ ...draft,baseRevisionId:head.revisionId,baseContentHash:head.contentHash })}>Rebind draft to current timeline</Button>}
         <Button type="button" disabled={!draft || !!stale || !bindingsCurrent || !staged || fieldsChanged || !!suggestion?.draft || !!competing || refreshRequired || historyBehind} onClick={() => { if (draft) void save(draft,'MANUAL') }}>Save proposal version</Button>
         <label>Ask page AI <textarea aria-label="Proposal conversation" disabled={!!suggestion?.draft} value={prompt} onChange={e => { invalidate(); setPrompt(e.target.value) }} /></label>
         <Button type="button" disabled={!!draft?.storyboard || !prompt.trim() || pending || !!competing || refreshRequired || historyBehind} onClick={() => void ask()}>Suggest adjustment</Button>

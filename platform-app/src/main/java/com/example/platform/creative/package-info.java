@@ -3,7 +3,7 @@
  * catalog and proposal transactions. Timeline writes remain canonical Operation batches.
  */
 @org.springframework.modulith.ApplicationModule(allowedDependencies = {
-        "security", "identity :: authorization", "shared :: authorization",
+        "security", "identity :: authorization", "identity :: projects", "render :: project-sources", "shared :: authorization",
         "artifact :: app", "artifact :: contract", "shared :: digest", "shared :: identity", "shared :: time",
         "operation :: application", "operation :: batch", "operation :: operation",
         "timeline :: canonical", "timeline :: revision", "timeline :: clip", "timeline :: temporal",

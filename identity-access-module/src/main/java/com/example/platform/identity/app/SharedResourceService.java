@@ -138,8 +138,7 @@ public class SharedResourceService {
         var intent = new GrantLedger.CreateIntent(
                 request.resourceType() == null ? "project" : request.resourceType(),
                 request.resourceId(), request.resourceName() == null ? request.resourceId() : request.resourceName(),
-                request.sharedWithUserId(), request.permission() == null ? "READ"
-                        : request.permission().toUpperCase(java.util.Locale.ROOT));
+                request.sharedWithUserId(), ShareOperation.requestedPermission(request.permission()));
         return Receipt.from(repository().createOnce(actor, key, intent, () -> create(actor, request).grantId()));
     }
 
@@ -170,7 +169,7 @@ public class SharedResourceService {
             throw denied();
         }
         String type = request.resourceType() == null ? "project" : request.resourceType();
-        String permission = request.permission() == null ? "READ" : request.permission();
+        String permission = ShareOperation.requestedPermission(request.permission());
         if (!("project".equals(type) || "export".equals(type))
                 || !("READ".equalsIgnoreCase(permission) || "WRITE".equalsIgnoreCase(permission)
                     || "ADMIN".equalsIgnoreCase(permission))) {

@@ -4,9 +4,9 @@ import com.example.platform.execution.domain.provider.ProviderCapabilityContract
 import com.example.platform.execution.domain.provider.ProviderCapabilitySupport;
 import com.example.platform.execution.domain.provider.ProviderExecutionContract;
 import com.example.platform.execution.domain.provider.ProviderExecutionContractSchemaVersion;
-import com.example.platform.shared.capability.CapabilityId;
-import com.example.platform.shared.capability.ContractVersion;
-import com.example.platform.shared.capability.ContractVersionRange;
+import com.example.platform.shared.identity.CapabilityId;
+import com.example.platform.shared.identity.ContractVersion;
+import com.example.platform.shared.identity.ContractVersionRange;
 
 import com.example.platform.execution.compatibility.ProviderStaticCompatibility;
 import com.example.platform.execution.compatibility.StaticCompatibilityConstraint;

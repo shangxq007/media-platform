@@ -29,6 +29,27 @@ public enum ShareOperation {
         return Optional.empty();
     }
 
+    /** Frozen persisted receipt codes. The remaining selectors are never commands. */
+    public String receiptCode() {
+        return switch (this) {
+            case CREATE -> "CREATE";
+            case WITHDRAW -> "WITHDRAW";
+            default -> throw new IllegalStateException("No receipt for this selector");
+        };
+    }
+
+    public static ShareOperation receiptOperation(String code) {
+        return switch (code) {
+            case "CREATE" -> CREATE;
+            case "WITHDRAW" -> WITHDRAW;
+            default -> throw new IllegalStateException("Unknown sharing receipt");
+        };
+    }
+
+    public static String requestedPermission(String value) {
+        return value == null ? "READ" : value.toUpperCase(java.util.Locale.ROOT);
+    }
+
     public String managementPermission() {
         return switch (this) {
             case CURRENT, HISTORY, REVOKE -> "SHARE_" + name();

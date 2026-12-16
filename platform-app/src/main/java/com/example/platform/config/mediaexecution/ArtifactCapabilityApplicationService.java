@@ -11,7 +11,7 @@ import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.identity.api.project.ProjectScopeQueries;
 import com.example.platform.providerplugin.*;
 import com.example.platform.config.providerinteroperability.ProviderInteroperabilityAuthority;
-import com.example.platform.shared.capability.MediaFrameExtractParametersV1;
+import com.example.platform.contract.media.MediaFrameExtractParametersV1;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.shared.web.TenantGuard;
 import io.temporal.client.WorkflowClient;

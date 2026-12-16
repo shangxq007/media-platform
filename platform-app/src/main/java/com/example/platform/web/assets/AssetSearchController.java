@@ -75,7 +75,7 @@ public class AssetSearchController {
 
     public record SearchResultDto(String assetId, String assetVersion, String assetType,
                                     String filename, String checksum,
-                                    int score, List<MatchedFieldDto> matchedFields) {}
+                                    double score, List<MatchedFieldDto> matchedFields) {}
 
-    public record MatchedFieldDto(String field, String value, int scoreContribution) {}
+    public record MatchedFieldDto(String field, String value, double scoreContribution) {}
 }

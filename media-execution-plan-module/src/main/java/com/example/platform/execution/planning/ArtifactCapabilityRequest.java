@@ -1,7 +1,8 @@
 package com.example.platform.execution.planning;
 
 import com.example.platform.artifact.app.ArtifactPinService.ArtifactPin;
-import com.example.platform.shared.capability.*;
+import com.example.platform.shared.identity.*;
+import com.example.platform.contract.media.*;
 import java.util.Objects;
 
 /** Artifact-sourced input to #21. A scoped request identity is supplied by Execution admission. */

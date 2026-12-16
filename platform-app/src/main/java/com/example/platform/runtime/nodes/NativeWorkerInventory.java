@@ -57,6 +57,13 @@ public final class NativeWorkerInventory {
         try{return json.readValue(Files.readAllBytes(settings),Local.class);}
         catch(IOException e){throw new IllegalStateException("Worker local policy unavailable");}
     }
+    Set<String> usedStages(ProviderBindingPin pin,
+            com.example.platform.execution.composition.ExecutableTaskMembership member) {
+        var contribution = catalog.find(pin).orElseThrow(() -> new IllegalArgumentException("Unknown provider binding"));
+        return contribution instanceof com.example.platform.providerplugin.NativeRuntimePolicy policy
+                ? policy.usedStages(member) : Set.of();
+    }
+
     public static String binding(ProviderBindingPin pin) {
         try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(ProviderCanonicalCodec.serialize(pin)));}
         catch(NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
@@ -119,11 +126,11 @@ public final class NativeWorkerInventory {
                 if(local.disclose()!=null&&!local.disclose().contains(cap))continue;
                 var range=support.contractVersionRange();
                 String version=range.min().major()+"."+range.min().minor()+"–"+range.max().major()+"."+range.max().minor();
-                var restrictions = plugin instanceof com.example.platform.bmfprovider.BmfProviderExtension bmf
-                        ? bmf.stageRestrictions(!Boolean.FALSE.equals(local.allowCpuFallback()))
+                var restrictions = plugin instanceof com.example.platform.providerplugin.NativeRuntimePolicy policy
+                        ? policy.stageRestrictions(!Boolean.FALSE.equals(local.allowCpuFallback()))
                         : Map.<String,String>of();
-                String mandatory = plugin instanceof com.example.platform.bmfprovider.BmfProviderExtension bmf
-                        ? bmf.mandatoryRestriction(cap, restrictions) : null;
+                String mandatory = plugin instanceof com.example.platform.providerplugin.NativeRuntimePolicy policy
+                        ? policy.mandatoryRestriction(cap, restrictions) : null;
                 boolean allowed=mandatory==null && approved.contains(impl.value())&&!local.exclude().contains(cap)
                         &&(local.hosts()==null||local.hosts().contains(node.host()))
                         &&(!local.mode().equals("allowlist")||local.allow().contains(cap));

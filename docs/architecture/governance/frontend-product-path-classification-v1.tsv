@@ -82,6 +82,7 @@ frontend/src/api/app/products.client.ts	REUSE	CONTRACT_FIRST_DATA_FOUNDATION
 frontend/src/api/app/timeline-query.gateway.test.ts	REUSE	CANONICAL_HEAD_QUERY_TRANSPORT_EVIDENCE
 frontend/src/api/app/timeline-query.gateway.ts	REUSE	READ_ONLY_CANONICAL_TIMELINE_QUERY_GATEWAY
 frontend/src/api/app/versionless-api.ts	REUSE	AUTH_PRESERVING_VERSIONLESS_APPLICATION_TRANSPORT
+frontend/src/api/articles.ts	REUSE	SCOPED_ARTICLE_AND_PROJECT_SOURCE_CLIENT
 frontend/src/api/cache-boundaries.ts	MIGRATE	HANDWRITTEN_OR_LEGACY_CLIENT_TO_PLATFORM_CLIENT
 frontend/src/api/camera-assets.ts	REUSE	AUTHENTICATED_CONTRACT_CLIENT
 frontend/src/api/commerce.ts	MIGRATE	HANDWRITTEN_OR_LEGACY_CLIENT_TO_PLATFORM_CLIENT
@@ -197,6 +198,7 @@ frontend/src/interaction/SelectionContext.test.tsx	REUSE	CANVAS_GEOMETRY_SELECTI
 frontend/src/interaction/SelectionContext.tsx	REUSE	active frontend product source or presentation surface
 frontend/src/interaction/model.ts	REUSE	active frontend product source or presentation surface
 frontend/src/localization/LocalizationProvider.tsx	REUSE	PRODUCT_UI_LOCALIZATION_RUNTIME_FOUNDATION
+frontend/src/localization/articleCopy.ts	REUSE	ARTICLE_STUDIO_LOCALIZED_LABELS
 frontend/src/localization/catalog.ts	REUSE	STRICT_PLATFORM_LOCALIZATION_CATALOG_CONTRACT
 frontend/src/localization/catalogs.ts	REUSE	BUNDLED_EN_SOURCE_AND_ZH_CN_FALLBACK_CATALOGS
 frontend/src/localization/index.ts	REUSE	LOCALIZATION_FOUNDATION_PUBLIC_BOUNDARY
@@ -216,6 +218,8 @@ frontend/src/pages/RenderJobDashboard.tsx	MIGRATE	REHOME_CANONICAL_RENDER_PROJEC
 frontend/src/pages/SmokeEditorPage.tsx	DEFER	MISSING_CANONICAL_APPLICATION_PROJECTION
 frontend/src/pages/WorkerNodesPage.tsx	REUSE	AUTHENTICATED_NATIVE_WORKER_ADMINISTRATION
 frontend/src/pages/compositionEditors.tsx	REUSE	EXISTING_COMPOSITION_EDITOR
+frontend/src/product/articles/ArticleStudio.tsx	REUSE	PROJECT_ARTICLE_REVISION_AND_EXPORT_EDITOR
+frontend/src/product/articles/articles.css	REUSE	RESPONSIVE_ARTICLE_STUDIO_STYLES
 frontend/src/product/canvas/WorkspaceCanvas.test.tsx	REUSE	CANVAS_GEOMETRY_SELECTION_LIFETIME_AND_LOCAL_HISTORY_VERIFICATION
 frontend/src/product/canvas/WorkspaceCanvas.tsx	REUSE	ACCESSIBLE_PRESENTATION_ONLY_INFINITE_CANVAS
 frontend/src/product/canvas/model.test.ts	REUSE	CANVAS_GEOMETRY_SELECTION_LIFETIME_AND_LOCAL_HISTORY_VERIFICATION

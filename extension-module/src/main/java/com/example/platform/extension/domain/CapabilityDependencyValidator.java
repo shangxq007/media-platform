@@ -1,7 +1,7 @@
 package com.example.platform.extension.domain;
 
-import com.example.platform.shared.capability.CapabilityId;
-import com.example.platform.shared.capability.ContractVersion;
+import com.example.platform.shared.identity.CapabilityId;
+import com.example.platform.shared.identity.ContractVersion;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;

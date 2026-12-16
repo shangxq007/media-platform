@@ -1,7 +1,6 @@
 package com.example.platform.web.collaboration;
 
 import com.example.platform.identity.app.SharedResourceService;
-import com.example.platform.identity.app.BoundedSharing;
 import com.example.platform.identity.app.SharedResourceCollaborationAccessAdapter;
 import com.example.platform.identity.app.GrantSharedResourceRequest;
 import com.example.platform.entitlement.api.collaboration.ShareTarget;
@@ -22,7 +21,6 @@ import com.example.platform.shared.web.TenantContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Instant;
 import java.util.*;
@@ -92,15 +90,15 @@ class CanonicalSharingDecisionTest {
 
     @Test
     void internalCommandsCannotOverrideDenial() {
-        var jdbc = mock(JdbcTemplate.class);
         var projectStore = mock(ProjectRepository.class);
         var projects = new TenantProjectService(null, projectStore, users, null, actors, deny, null);
-        var options = new BoundedSharing(jdbc, actors, deny);
+        var options = sharing.options(actors, deny);
         assertThrows(PlatformException.class, () -> options.issueRead(target, "d", "b", Instant.now().plusSeconds(60)));
         assertThrows(PlatformException.class, () -> options.withdrawOption("p", "o"));
         assertThrows(PlatformException.class, () -> projects.transferOwnership("p", "d"));
         assertEquals(List.of(ShareOperation.ISSUE, ShareOperation.CANCEL, ShareOperation.TRANSFER), requests);
-        verifyNoInteractions(jdbc, projectStore);
+        sharing.assertUnused();
+        verifyNoInteractions(projectStore);
     }
 
     @Test

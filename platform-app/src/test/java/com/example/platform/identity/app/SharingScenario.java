@@ -37,6 +37,10 @@ public final class SharingScenario {
                 mock(com.example.platform.auditcontract.api.AuditPort.class));
     }
 
+    public BoundedSharing options(CanonicalActorResolver actors, AuthorizationDecisionPort authority) {
+        return new BoundedSharing(store, actors, authority);
+    }
+
     public void assertUnused() { verifyNoInteractions(store); }
     public void assertNoWrites() { verify(store, never()).save(any(), any()); }
     public void assertSaved(ShareTarget target) { verify(store).save(any(), eq(target)); }

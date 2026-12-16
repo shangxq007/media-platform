@@ -1,7 +1,7 @@
 package com.example.platform.extension.domain;
 
-import com.example.platform.shared.capability.CapabilityId;
-import com.example.platform.shared.capability.ContractVersion;
+import com.example.platform.shared.identity.CapabilityId;
+import com.example.platform.shared.identity.ContractVersion;
 
 /**
  * Platform (platform-reserved {@code media.*}) capability model-layer declarations
@@ -22,7 +22,7 @@ public final class MediaCapabilityContracts {
     public static final CapabilityContractDescriptor FRAME_EXTRACT = new CapabilityContractDescriptor(
             CapabilityId.of("media.frame-extract"),
             ContractVersion.of(1, 0),
-            com.example.platform.shared.capability.MediaFrameExtractParametersV1.class,
+            com.example.platform.contract.media.MediaFrameExtractParametersV1.class,
             "MediaFrameSourceRef",
             "RasterFrameImage");
 

@@ -1,5 +1,9 @@
 package com.example.platform.render.infrastructure;
 
+import com.example.platform.render.domain.RenderJobKey;
+import com.example.platform.render.domain.RenderJobKey.*;
+import com.example.platform.render.domain.RenderJobStatus;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -45,7 +49,7 @@ class RenderJobRepositoryTest extends PostgresTestContainerSupport {
 
     @Test
     void createAndFindById() {
-        repository.create("rj-1", "proj-1", "tenant-1", "snap-1", "social_1080p", "QUEUED", RenderInitiatorFixtures.user("tenant-1"), OffsetDateTime.now());
+        repository.create(new RenderJobKey(new Tenant("tenant-1"), new Project("proj-1"), new Job("rj-1")), "snap-1", "social_1080p", RenderJobStatus.QUEUED, RenderInitiatorFixtures.user("tenant-1"), OffsetDateTime.now());
 
         Optional<RenderJobResponse> found = repository.findById("rj-1");
         assertTrue(found.isPresent());
@@ -64,7 +68,7 @@ class RenderJobRepositoryTest extends PostgresTestContainerSupport {
 
     @Test
     void findByIdAndProjectAndTenant() {
-        repository.create("rj-2", "proj-2", "tenant-2", "snap-2", "standard", "QUEUED", RenderInitiatorFixtures.user("tenant-2"), OffsetDateTime.now());
+        repository.create(new RenderJobKey(new Tenant("tenant-2"), new Project("proj-2"), new Job("rj-2")), "snap-2", "standard", RenderJobStatus.QUEUED, RenderInitiatorFixtures.user("tenant-2"), OffsetDateTime.now());
 
         Optional<RenderJobResponse> found = repository.findByIdAndProjectAndTenant("rj-2", "proj-2", "tenant-2");
         assertTrue(found.isPresent());
@@ -73,7 +77,7 @@ class RenderJobRepositoryTest extends PostgresTestContainerSupport {
 
     @Test
     void findByIdAndProjectAndTenantRejectsWrongTenant() {
-        repository.create("rj-3", "proj-3", "tenant-3", "snap-3", "standard", "QUEUED", RenderInitiatorFixtures.user("tenant-3"), OffsetDateTime.now());
+        repository.create(new RenderJobKey(new Tenant("tenant-3"), new Project("proj-3"), new Job("rj-3")), "snap-3", "standard", RenderJobStatus.QUEUED, RenderInitiatorFixtures.user("tenant-3"), OffsetDateTime.now());
 
         Optional<RenderJobResponse> found = repository.findByIdAndProjectAndTenant("rj-3", "proj-3", "wrong-tenant");
         assertFalse(found.isPresent());
@@ -81,34 +85,26 @@ class RenderJobRepositoryTest extends PostgresTestContainerSupport {
 
     @Test
     void findByIdAndProjectAndTenantRejectsWrongProject() {
-        repository.create("rj-4", "proj-4", "tenant-4", "snap-4", "standard", "QUEUED", RenderInitiatorFixtures.user("tenant-4"), OffsetDateTime.now());
+        repository.create(new RenderJobKey(new Tenant("tenant-4"), new Project("proj-4"), new Job("rj-4")), "snap-4", "standard", RenderJobStatus.QUEUED, RenderInitiatorFixtures.user("tenant-4"), OffsetDateTime.now());
 
         Optional<RenderJobResponse> found = repository.findByIdAndProjectAndTenant("rj-4", "wrong-proj", "tenant-4");
         assertFalse(found.isPresent());
     }
 
-
-
     @Test
     void listByProjectAndTenant() {
-        repository.create("rj-7a", "proj-7", "tenant-7", "snap-7a", "standard", "QUEUED", RenderInitiatorFixtures.user("tenant-7"), OffsetDateTime.now());
-        repository.create("rj-7b", "proj-7", "tenant-7", "snap-7b", "social_1080p", "RUNNING", RenderInitiatorFixtures.user("tenant-7"), OffsetDateTime.now());
-        repository.create("rj-8", "proj-8", "tenant-7", "snap-8", "standard", "QUEUED", RenderInitiatorFixtures.user("tenant-7"), OffsetDateTime.now());
+        repository.create(new RenderJobKey(new Tenant("tenant-7"), new Project("proj-7"), new Job("rj-7a")), "snap-7a", "standard", RenderJobStatus.QUEUED, RenderInitiatorFixtures.user("tenant-7"), OffsetDateTime.now());
+        repository.create(new RenderJobKey(new Tenant("tenant-7"), new Project("proj-7"), new Job("rj-7b")), "snap-7b", "social_1080p", RenderJobStatus.EXECUTING, RenderInitiatorFixtures.user("tenant-7"), OffsetDateTime.now());
+        repository.create(new RenderJobKey(new Tenant("tenant-7"), new Project("proj-8"), new Job("rj-8")), "snap-8", "standard", RenderJobStatus.QUEUED, RenderInitiatorFixtures.user("tenant-7"), OffsetDateTime.now());
 
         List<RenderJobResponse> proj7Jobs = repository.listByProjectAndTenant("proj-7", "tenant-7");
         assertEquals(2, proj7Jobs.size());
         assertTrue(proj7Jobs.stream().allMatch(j -> j.projectId().equals("proj-7")));
     }
 
-
-
-
-
-
-
     @Test
     void findTenantIdById() {
-        repository.create("rj-12", "proj-12", "tenant-12", "snap-12", "standard", "QUEUED", RenderInitiatorFixtures.user("tenant-12"), OffsetDateTime.now());
+        repository.create(new RenderJobKey(new Tenant("tenant-12"), new Project("proj-12"), new Job("rj-12")), "snap-12", "standard", RenderJobStatus.QUEUED, RenderInitiatorFixtures.user("tenant-12"), OffsetDateTime.now());
 
         Optional<String> tenantId = repository.findTenantIdById("rj-12");
         assertTrue(tenantId.isPresent());
@@ -121,18 +117,13 @@ class RenderJobRepositoryTest extends PostgresTestContainerSupport {
         assertFalse(tenantId.isPresent());
     }
 
-
-
-
-
-
     @Test void compareAndSetRequiresExactOwnerAndExpectedStatus() {
-        repository.create("cas-job","cas-project","cas-tenant","snapshot","default","QUEUED",RenderInitiatorFixtures.user("cas-tenant"),OffsetDateTime.now());
-        assertEquals(0,repository.compareAndSetStatus("cas-job","cas-project","foreign","QUEUED","CANCELLED"));
-        assertEquals(0,repository.compareAndSetStatus("cas-job","foreign","cas-tenant","QUEUED","CANCELLED"));
-        assertEquals(0,repository.compareAndSetStatus("cas-job","cas-project","cas-tenant","EXECUTING","CANCELLED"));
-        assertEquals(1,repository.compareAndSetStatus("cas-job","cas-project","cas-tenant","QUEUED","CANCELLED"));
-        assertEquals(0,repository.compareAndSetStatus("cas-job","cas-project","cas-tenant","QUEUED","EXECUTING"));
+        repository.create(new RenderJobKey(new Tenant("cas-tenant"), new Project("cas-project"), new Job("cas-job")),"snapshot","default",RenderJobStatus.QUEUED,RenderInitiatorFixtures.user("cas-tenant"),OffsetDateTime.now());
+        assertEquals(0,repository.compareAndSetStatus(new RenderJobKey(new Tenant("foreign"), new Project("cas-project"), new Job("cas-job")),RenderJobStatus.QUEUED,RenderJobStatus.CANCELLED));
+        assertEquals(0,repository.compareAndSetStatus(new RenderJobKey(new Tenant("cas-tenant"), new Project("foreign"), new Job("cas-job")),RenderJobStatus.QUEUED,RenderJobStatus.CANCELLED));
+        assertEquals(0,repository.compareAndSetStatus(new RenderJobKey(new Tenant("cas-tenant"), new Project("cas-project"), new Job("cas-job")),RenderJobStatus.EXECUTING,RenderJobStatus.CANCELLED));
+        assertEquals(1,repository.compareAndSetStatus(new RenderJobKey(new Tenant("cas-tenant"), new Project("cas-project"), new Job("cas-job")),RenderJobStatus.QUEUED,RenderJobStatus.CANCELLED));
+        assertEquals(0,repository.compareAndSetStatus(new RenderJobKey(new Tenant("cas-tenant"), new Project("cas-project"), new Job("cas-job")),RenderJobStatus.QUEUED,RenderJobStatus.EXECUTING));
         assertEquals("CANCELLED",repository.findById("cas-job").orElseThrow().status());
     }
 }

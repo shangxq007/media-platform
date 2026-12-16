@@ -157,10 +157,10 @@ public final class FfmpegCpuRenderAdapter implements RuntimeAdapter<FfmpegCpuRen
         if (plan.frameParameters().isPresent()) {
             var parameters=plan.frameParameters().orElseThrow();
             arguments.addAll(List.of("-frames:v","1"));
-            if (parameters.width() instanceof com.example.platform.shared.capability.FrameWidth.ExplicitPixels width) {
+            if (parameters.width() instanceof com.example.platform.contract.media.FrameWidth.ExplicitPixels width) {
                 arguments.addAll(List.of("-vf","scale="+width.pixels()+":-1"));
             }
-            if (parameters.encoding() instanceof com.example.platform.shared.capability.RasterImageEncoding.Jpeg jpeg) {
+            if (parameters.encoding() instanceof com.example.platform.contract.media.RasterImageEncoding.Jpeg jpeg) {
                 int quality=jpeg.quality().orElseThrow().value();
                 int qscale=Math.max(1,Math.min(31,(int)Math.round(31.0-quality*0.3)));
                 arguments.addAll(List.of("-c:v","mjpeg","-pix_fmt","yuvj420p","-q:v",Integer.toString(qscale)));

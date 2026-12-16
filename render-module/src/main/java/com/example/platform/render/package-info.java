@@ -67,8 +67,7 @@
             "timeline :: selection",
             "timeline :: temporal"
         ,
-            "shared :: authorization",
-            "shared :: capability"
+            "shared :: authorization"
 ,
             "graph :: api",
             "graph :: result"

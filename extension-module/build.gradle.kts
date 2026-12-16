@@ -1,6 +1,7 @@
 plugins { id("java-library") }
 
 dependencies {
+    api(project(":media-capability-contracts"))
     implementation(project(":audit-contract-module")) // owner-published audit ports
     api(project(":usage-contract-module")) // owner-published observation/ingestion contracts
     // `api`: the published CapabilityContractDescriptor references the shared

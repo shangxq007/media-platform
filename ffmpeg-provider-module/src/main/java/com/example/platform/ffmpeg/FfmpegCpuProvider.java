@@ -17,9 +17,9 @@ import com.example.platform.execution.compatibility.StaticCompatibilityConstrain
 import com.example.platform.workerfabric.domain.RuntimeLifecycleKind;
 import com.example.platform.workerfabric.domain.RuntimeSupportIdentifier;
 import com.example.platform.workerfabric.domain.WorkerRuntimeSupportRequirement;
-import com.example.platform.shared.capability.CapabilityId;
-import com.example.platform.shared.capability.ContractVersion;
-import com.example.platform.shared.capability.ContractVersionRange;
+import com.example.platform.shared.identity.CapabilityId;
+import com.example.platform.shared.identity.ContractVersion;
+import com.example.platform.shared.identity.ContractVersionRange;
 import com.example.platform.execution.domain.provider.ProviderImplementationContent;
 import com.example.platform.execution.binding.ProviderCandidateCanonicalCodec;
 import java.util.List;

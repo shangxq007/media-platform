@@ -1,5 +1,9 @@
 package com.example.platform.render.infrastructure;
 
+import com.example.platform.render.domain.RenderJobKey;
+import com.example.platform.render.domain.RenderJobKey.*;
+import com.example.platform.render.domain.RenderJobStatus;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.example.platform.render.testsupport.RenderTestSchemaFixture;
@@ -44,8 +48,8 @@ class RenderJobInitiatorRepositoryTest extends PostgresTestContainerSupport {
         RenderInitiator p1 = RenderInitiator.from(
                 CanonicalActor.user("principal-p1", "tenant-1", Set.of("ADMIN"), "jwt"));
 
-        repository.create("rj-accepted", "project-1", "tenant-1", "snapshot-1",
-                "default", "QUEUED", p1, OffsetDateTime.now());
+        repository.create(new RenderJobKey(new Tenant("tenant-1"), new Project("project-1"), new Job("rj-accepted")), "snapshot-1",
+                "default", RenderJobStatus.QUEUED, p1, OffsetDateTime.now());
         assertEquals(p1, RenderJobRepository.initiatorFrom(repository.requireJobRecord("rj-accepted")));
     }
 
@@ -56,8 +60,8 @@ class RenderJobInitiatorRepositoryTest extends PostgresTestContainerSupport {
         RenderInitiator system = RenderInitiator.from(
                 CanonicalActor.system("workflow-render-service", "tenant-1"));
 
-        repository.create("rj-system", "project-1", "tenant-1", "snapshot-1",
-                "default", "QUEUED", system, OffsetDateTime.now());
+        repository.create(new RenderJobKey(new Tenant("tenant-1"), new Project("project-1"), new Job("rj-system")), "snapshot-1",
+                "default", RenderJobStatus.QUEUED, system, OffsetDateTime.now());
 
         assertEquals(system, RenderJobRepository.initiatorFrom(repository.requireJobRecord("rj-system")));
     }

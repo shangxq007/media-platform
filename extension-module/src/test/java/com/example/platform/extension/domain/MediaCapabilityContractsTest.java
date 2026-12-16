@@ -3,9 +3,9 @@ package com.example.platform.extension.domain;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.example.platform.shared.capability.CapabilityParameterContract;
-import com.example.platform.shared.capability.MediaFrameExtractParametersV1;
-import com.example.platform.shared.capability.ContractVersion;
+import com.example.platform.contract.media.CapabilityParameterContract;
+import com.example.platform.contract.media.MediaFrameExtractParametersV1;
+import com.example.platform.shared.identity.ContractVersion;
 import org.junit.jupiter.api.Test;
 
 class MediaCapabilityContractsTest {

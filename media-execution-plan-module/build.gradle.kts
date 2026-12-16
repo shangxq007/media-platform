@@ -25,6 +25,7 @@ tasks.withType<JavaCompile>().configureEach {
 }
 
 dependencies {
+    api(project(":media-capability-contracts"))
     api(project(":artifact-module")) // Public ArtifactCapabilityRequest carries the owning typed Artifact pin.
     api(project(":render-plan-contracts"))
     implementation(project(":extension-module"))

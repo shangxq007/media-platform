@@ -1,5 +1,10 @@
 package com.example.platform.render.infrastructure;
+
+import com.example.platform.render.domain.RenderJobKey;
+import com.example.platform.render.domain.RenderJobKey.*;
 import org.jooq.impl.DSL;
+import com.example.platform.render.api.GraphRenderLifecycle.PreparationStage;
+import com.example.platform.render.domain.RenderJobStatus;
 
 import com.example.platform.render.app.dto.RenderJobResponse;
 import java.time.LocalDateTime;
@@ -23,17 +28,17 @@ public class RenderJobRepository {
         this.dsl = dsl;
     }
 
-    public void create(String id, String projectId, String tenantId,
-            String timelineSnapshotId, String profile, String status,
+    public void create(RenderJobKey key,
+            String timelineSnapshotId, String profile, RenderJobStatus status,
             RenderInitiator initiator, OffsetDateTime createdAt) {
-        requireInitiatorTenant(tenantId, initiator);
+        requireInitiatorTenant(key.tenant().value(), initiator);
         dsl.insertInto(RENDER_JOB)
                 .columns(RENDER_JOB.ID, RENDER_JOB.PROJECT_ID, RENDER_JOB.TENANT_ID,
                         RENDER_JOB.TIMELINE_SNAPSHOT_ID, RENDER_JOB.PROFILE,
                         RENDER_JOB.STATUS, RENDER_JOB.INITIATOR_TYPE, RENDER_JOB.INITIATOR_ID,
                         RENDER_JOB.INITIATOR_TENANT_ID, RENDER_JOB.CREATED_AT)
-                .values(id, projectId, tenantId,
-                        timelineSnapshotId, profile, status, initiator.actorType().name(),
+                .values(key.job().value(), key.project().value(), key.tenant().value(),
+                        timelineSnapshotId, profile, status.name(), initiator.actorType().name(),
                         initiator.actorId(), initiator.tenantId(), createdAt.toLocalDateTime())
                 .execute();
     }
@@ -75,30 +80,45 @@ public class RenderJobRepository {
     }
 
     public Record requireScopedJobForUpdate(String tenantId,String jobId) {
-        return dsl.fetchOptional("select * from render.render_job where id=? and tenant_id=? for update", jobId, tenantId)
-                .orElseThrow(()->new IllegalArgumentException("Render job not found for tenant"));
+        return dsl.selectFrom(RENDER_JOB)
+                .where(RENDER_JOB.TENANT_ID.eq(tenantId), RENDER_JOB.ID.eq(jobId))
+                .forUpdate().fetchOptional()
+                .orElseThrow(() -> new IllegalArgumentException("Render job not found for tenant"));
+    }
+
+    private static org.jooq.Condition scoped(String tenant, String job) {
+        return RENDER_JOB.TENANT_ID.eq(tenant).and(RENDER_JOB.ID.eq(job));
     }
 
     public void markGraphPreparation(String tenantId, String jobId) {
-        if (dsl.execute("""
-                update render.render_job set graph_preparation_stage='INPUTS',
-                    graph_preparation_deadline=clock_timestamp()+interval '10 minutes'
-                 where tenant_id=? and id=? and status='QUEUED' and graph_preparation_stage is null
-                """, tenantId, jobId) != 1) throw new IllegalStateException("graph preparation could not be recorded");
-    }
-    public void graphPreparationStage(String tenantId, String jobId, String stage) {
-        if (dsl.execute("update render.render_job set graph_preparation_stage=? where tenant_id=? and id=? and status='QUEUED' and graph_preparation_deadline is not null",
-                stage, tenantId, jobId) != 1) throw new IllegalStateException("graph preparation no longer current");
-    }
-    public void closeGraphPreparation(String tenantId, String jobId, String failureCode) {
-        dsl.execute("update render.render_job set graph_preparation_stage=null, graph_preparation_deadline=null, error_message=? where tenant_id=? and id=?",
-                failureCode, tenantId, jobId);
+        // Measure the deadline from the database wall clock, not the JVM or transaction start.
+        if (dsl.update(RENDER_JOB).set(RENDER_JOB.GRAPH_PREPARATION_STAGE, PreparationStage.INPUTS.name())
+                .set(RENDER_JOB.GRAPH_PREPARATION_DEADLINE,
+                        DSL.field("clock_timestamp() + interval '10 minutes'", java.time.Instant.class))
+                .where(scoped(tenantId, jobId), RENDER_JOB.STATUS.eq(RenderJobStatus.QUEUED.name()),
+                        RENDER_JOB.GRAPH_PREPARATION_STAGE.isNull()).execute() != 1)
+            throw new IllegalStateException("graph preparation could not be recorded");
     }
 
-    public int compareAndSetStatus(String jobId,String projectId,String tenantId,String from,String to) {
-        return dsl.update(RENDER_JOB).set(RENDER_JOB.STATUS,to).set(RENDER_JOB.UPDATED_AT,java.time.Instant.now())
-            .where(RENDER_JOB.ID.eq(jobId)).and(RENDER_JOB.PROJECT_ID.eq(projectId)).and(RENDER_JOB.TENANT_ID.eq(tenantId))
-            .and(RENDER_JOB.STATUS.eq(from)).execute();
+    public void graphPreparationStage(String tenantId, String jobId, PreparationStage stage) {
+        if (dsl.update(RENDER_JOB).set(RENDER_JOB.GRAPH_PREPARATION_STAGE, stage.name())
+                .where(scoped(tenantId, jobId), RENDER_JOB.STATUS.eq(RenderJobStatus.QUEUED.name()),
+                        RENDER_JOB.GRAPH_PREPARATION_DEADLINE.isNotNull()).execute() != 1)
+            throw new IllegalStateException("graph preparation no longer current");
+    }
+
+    public void closeGraphPreparation(String tenantId, String jobId, String failureCode) {
+        dsl.update(RENDER_JOB).setNull(RENDER_JOB.GRAPH_PREPARATION_STAGE)
+                .setNull(RENDER_JOB.GRAPH_PREPARATION_DEADLINE)
+                .set(RENDER_JOB.ERROR_MESSAGE, failureCode).where(scoped(tenantId, jobId)).execute();
+    }
+
+    public int compareAndSetStatus(RenderJobKey key,
+                                   RenderJobStatus from, RenderJobStatus to) {
+        return dsl.update(RENDER_JOB).set(RENDER_JOB.STATUS, to.name())
+                .set(RENDER_JOB.UPDATED_AT, java.time.Instant.now())
+                .where(scoped(key),
+                        RENDER_JOB.STATUS.eq(from.name())).execute();
     }
 
     public Optional<String> findTenantIdById(String jobId) {
@@ -124,19 +144,23 @@ public class RenderJobRepository {
         return job;
     }
 
-    public void pinIncrementalReference(String tenant, String project, String job, String previous) {
-        int n = dsl.execute("update render.render_job set incremental_reference_job_id=? where id=? and tenant_id=? and project_id=? "
-                + "and status='QUEUED' and graph_preparation_stage='DISPATCH' and incremental_reference_job_id is null", previous, job, tenant, project);
+    private static org.jooq.Condition scoped(RenderJobKey key) {
+        return scoped(key.tenant().value(), key.job().value()).and(RENDER_JOB.PROJECT_ID.eq(key.project().value()));
+    }
+
+    public void pinIncrementalReference(RenderJobKey key, Job previous) {
+        int n = dsl.update(RENDER_JOB).set(RENDER_JOB.INCREMENTAL_REFERENCE_JOB_ID, previous.value())
+                .where(scoped(key),
+                        RENDER_JOB.STATUS.eq(RenderJobStatus.QUEUED.name()),
+                        RENDER_JOB.GRAPH_PREPARATION_STAGE.eq(PreparationStage.DISPATCH.name()),
+                        RENDER_JOB.INCREMENTAL_REFERENCE_JOB_ID.isNull()).execute();
         if (n != 1) throw new IllegalStateException("Incremental reference already frozen or Job no longer preparing");
     }
 
-    public void pinRevision(String tenantId, String projectId, String jobId, String revisionId) {
+    public void pinRevision(RenderJobKey key, String revisionId) {
         if (dsl.update(RENDER_JOB)
                 .set(RENDER_JOB.TIMELINE_REVISION_ID, revisionId)
-                .where(RENDER_JOB.ID.eq(jobId))
-                .and(RENDER_JOB.PROJECT_ID.eq(projectId))
-                .and(RENDER_JOB.TENANT_ID.eq(tenantId))
-                .and(RENDER_JOB.TIMELINE_REVISION_ID.isNull())
+                .where(scoped(key), RENDER_JOB.TIMELINE_REVISION_ID.isNull())
                 .execute() != 1) {
             throw new IllegalStateException("render job revision could not be pinned");
         }

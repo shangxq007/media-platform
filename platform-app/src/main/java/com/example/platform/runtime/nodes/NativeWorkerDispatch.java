@@ -20,23 +20,24 @@ public class NativeWorkerDispatch {
     public NativeWorkerDispatch(DSLContext db,WorkerNodeStore store,NativeWorkerInventory local,LocalHostRegistrationLoop process) {
         this.db=db;this.store=store;this.local=local;this.process=process;
     }
-    public record Demand(String tenant,String project,String work,Set<String> keys,Map<String,Set<String>> stages,int width,int height) {
-        public static Demand of(String tenant,String project,String work,ProviderBoundExecutableTaskGraph graph,int width,int height) {
-            var keys=new TreeSet<String>();
-            var stages=new HashMap<String,Set<String>>();
-            for (var task : graph.tasks()) for (var member : task.memberships()) {
-                var unit=member.physicalPlanUnit();
-                for (var ref : unit.capabilityRequirementRefs()) {
-                    String key=ref.declaration().capabilityId().value()+"@"+NativeWorkerInventory.binding(task.providerBindingPin());
-                    keys.add(key);
-                    stages.computeIfAbsent(key, ignored -> new TreeSet<>()).addAll(
-                            com.example.platform.bmfprovider.BmfProviderExtension.usedStages(task.providerBindingPin(),unit));
-                }
+    public record Demand(String tenant,String project,String work,Set<String> keys,Map<String,Set<String>> stages,int width,int height) {}
+
+    public Demand demand(String tenant,String project,String work,ProviderBoundExecutableTaskGraph graph,int width,int height) {
+        var keys=new TreeSet<String>();
+        var stages=new HashMap<String,Set<String>>();
+        for (var task : graph.tasks()) for (var member : task.memberships()) {
+            var unit=member.physicalPlanUnit();
+            for (var ref : unit.capabilityRequirementRefs()) {
+                String key=ref.declaration().capabilityId().value()+"@"+NativeWorkerInventory.binding(task.providerBindingPin());
+                keys.add(key);
+                stages.computeIfAbsent(key, ignored -> new TreeSet<>()).addAll(
+                        local.usedStages(task.providerBindingPin(),member));
             }
-            if(keys.isEmpty())throw new IllegalArgumentException("Bound graph has no capability requirements");
-            return new Demand(tenant,project,work,Set.copyOf(keys),Map.copyOf(stages),width,height);
         }
+        if(keys.isEmpty())throw new IllegalArgumentException("Bound graph has no capability requirements");
+        return new Demand(tenant,project,work,Set.copyOf(keys),Map.copyOf(stages),width,height);
     }
+
     private String workspace(Demand demand) {
         var id=db.fetchOptional("select workspace_id from identity.project where id=? and tenant_id=?",demand.project(),demand.tenant()).map(r->r.get(0,String.class)).orElse(null);
         if(id==null)throw new IllegalArgumentException("Bound project scope unavailable");

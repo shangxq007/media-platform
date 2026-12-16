@@ -6,8 +6,8 @@
 
 | ID | Decision | Status | Scope | Exception / condition |
 |---|---|---|---|---|
-| OD-001 | Canonical Timeline is the only editing authority. | ACTIVE | Product, Web, Agent, MCP, rendering | None. |
-| OD-002 | Timeline changes only through canonical Operation. | ACTIVE | All editing entry points | Migration/repair tooling requires explicit Owner approval. |
+| OD-001 | Canonical Timeline is the only editing authority for time-based works. Untimed documents own their structure and independent revision commands. | ACTIVE | Product, Web, Agent, MCP, rendering | None. |
+| OD-002 | Timeline changes only through canonical Operation. Document commands cannot write Timeline and must preserve equivalent authorization, explicit adoption, CAS and replay. | ACTIVE | All editing entry points | Migration/repair tooling requires explicit Owner approval. |
 | OD-003 | Revisions preserve CAS, idempotent replay and deterministic identity. | ACTIVE | Operation apply, Revision persistence | No silent retry or non-CAS write. |
 | OD-004 | BMF is the preferred provider for new media-graph processing. | ACTIVE | New audio/video graph capabilities | Existing FFmpeg functionality is preserved; no implicit fallback. |
 | OD-005 | Formal path is RenderPlanning → PhysicalPlanning → ProviderBinding → Temporal → Provider → Artifact/Delivery. | ACTIVE | All render features | No parallel RenderJob or independent mix task. |

@@ -35,7 +35,8 @@ public class CreativeProposalService {
     public record Summary(UUID proposalId,int currentVersion,String title,boolean closed,Integer acceptedVersion) {}
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Schema(name="CreativeProposalOutcome", requiredProperties={"proposalId","currentVersion","closed"})
-    public record Outcome(UUID proposalId,int currentVersion,boolean closed,Integer acceptedVersion,String acceptedBy,BatchCommitResult receipt) {}
+    public record Outcome(UUID proposalId,int currentVersion,boolean closed,Integer acceptedVersion,String acceptedBy,BatchCommitResult receipt,
+                          String workflowPlanDigest) {}
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Schema(name="CreativeProposalTarget", requiredProperties={"placement","start","end"})
     public record Target(Binding placement,String start,String end) {}
@@ -212,7 +213,8 @@ public class CreativeProposalService {
         auth.requireRead(tenant,project);
         var row=lineage(tenant,project,id,false);
         return new Outcome(id,row.getCurrentVersion(),row.getClosed(),row.getAcceptedVersion(),row.getAcceptedBy(),
-                row.getReceipt()==null?null:decode(row.getReceipt(),BatchCommitResult.class));
+                row.getReceipt()==null?null:decode(row.getReceipt(),BatchCommitResult.class),
+                workflowEvidence.planDigest(tenant, project, id));
     }
 
     public BatchPreview undoReview(String tenant,String project,UUID id) {

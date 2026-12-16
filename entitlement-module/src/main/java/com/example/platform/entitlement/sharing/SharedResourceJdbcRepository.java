@@ -1,6 +1,10 @@
 package com.example.platform.entitlement.sharing;
 
 import java.util.Optional;
+import org.jooq.DSLContext;
+import org.jooq.impl.DSL;
+import static com.example.platform.typedschema.jooq.generated.identity.tables.ShareOption.SHARE_OPTION;
+import static com.example.platform.typedschema.jooq.generated.entitlement.tables.SharedResourceGrant.SHARED_RESOURCE_GRANT;
 import com.example.platform.entitlement.api.sharing.GrantLedger;
 import com.example.platform.entitlement.api.collaboration.SharedResourceGrant;
 import com.example.platform.shared.authorization.CanonicalActor;
@@ -23,6 +27,7 @@ public class SharedResourceJdbcRepository implements GrantLedger {
 
     private final JdbcTemplate jdbc;
 
+    private final DSLContext db;
     private final Clock clock;
     private final ShareOutcomes outcomes;
 
@@ -38,13 +43,13 @@ public class SharedResourceJdbcRepository implements GrantLedger {
     @Override
     public Outcome createOnce(CanonicalActor actor, String key, CreateIntent intent,
                               java.util.function.Supplier<String> authorizedCreate) {
-        return outcomes.commit(actor, key, "CREATE", authorizedCreate, intent.type(), intent.id(),
+        return outcomes.commit(actor, key, ShareOperation.CREATE, authorizedCreate, intent.type(), intent.id(),
                 intent.name(), intent.recipient(), intent.permission());
     }
 
     @Override
     public Outcome withdrawOnce(CanonicalActor actor, String key, String grantId, Runnable authorizedWithdrawal) {
-        return outcomes.commit(actor, key, "WITHDRAW", () -> {
+        return outcomes.commit(actor, key, ShareOperation.WITHDRAW, () -> {
             authorizedWithdrawal.run();
             return grantId;
         }, grantId);
@@ -63,7 +68,10 @@ public class SharedResourceJdbcRepository implements GrantLedger {
     public SharedResourceJdbcRepository(JdbcTemplate jdbc, Clock clock) {
         this.jdbc = jdbc;
         this.clock = clock;
-        this.outcomes = new ShareOutcomes(jdbc, clock);
+        // Join the caller's Spring transaction for both proof statements and generated DSL.
+        this.db = DSL.using(new org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy(
+                java.util.Objects.requireNonNull(jdbc.getDataSource())), org.jooq.SQLDialect.POSTGRES);
+        this.outcomes = new ShareOutcomes(jdbc, clock, db);
     }
 
     private static final String RECIPIENT_GRANTS = SharingFacts.RECIPIENT;
@@ -93,10 +101,10 @@ public class SharedResourceJdbcRepository implements GrantLedger {
 
     @Override
     public Optional<String> optionIssuer(String tenant, String project, String optionId) {
-        return jdbc.query("""
-                SELECT issuer_id FROM identity.share_option
-                WHERE tenant_id=? AND project_id=? AND option_id=? AND withdrawn_at IS NULL
-                """, (r, n) -> r.getString(1), tenant, project, optionId).stream().findFirst();
+        var t = SHARE_OPTION;
+        return db.select(t.ISSUER_ID).from(t)
+                .where(t.TENANT_ID.eq(tenant), t.PROJECT_ID.eq(project), t.OPTION_ID.eq(optionId),
+                        t.WITHDRAWN_AT.isNull()).fetchOptional(t.ISSUER_ID);
     }
 
     @Override
@@ -127,13 +135,12 @@ public class SharedResourceJdbcRepository implements GrantLedger {
 
     @Override
     public void save(SharedResourceGrant grant, ShareTarget target) {
-        jdbc.update("""
-                INSERT INTO entitlement.shared_resource_grant
-                (grant_id,tenant_id,resource_type,resource_id,resource_name,resource_status,
-                 shared_by_user_id,shared_with_user_id,permission,status,created_at)
-                VALUES (?,?,?,?,?,'ACTIVE',?,?,'READ','ACTIVE',?)
-                """, grant.grantId(), grant.tenantId(), grant.resourceType(), grant.resourceId(),
-                grant.resourceName(), grant.sharedByUserId(), grant.sharedWithUserId(), Timestamp.from(grant.createdAt()));
+        var t = SHARED_RESOURCE_GRANT;
+        db.insertInto(t, t.GRANT_ID, t.TENANT_ID, t.RESOURCE_TYPE, t.RESOURCE_ID, t.RESOURCE_NAME,
+                        t.RESOURCE_STATUS, t.SHARED_BY_USER_ID, t.SHARED_WITH_USER_ID, t.PERMISSION, t.STATUS, t.CREATED_AT)
+                .values(grant.grantId(), grant.tenantId(), grant.resourceType(), grant.resourceId(), grant.resourceName(),
+                        "ACTIVE", grant.sharedByUserId(), grant.sharedWithUserId(), "READ", "ACTIVE",
+                        Timestamp.from(grant.createdAt()).toLocalDateTime()).execute();
         confirm(grant, target);
     }
 
@@ -171,7 +178,7 @@ public class SharedResourceJdbcRepository implements GrantLedger {
 
     @Override
     public List<ExportParent> exportParents(String tenantId, String resourceId) {
-        return jdbc.query("SELECT * FROM (" + com.example.platform.entitlement.api.sharing.SharingSnapshot.EXPORTS + ") s WHERE tenant_id=? AND id=?",
+        return jdbc.query("SELECT * FROM (" + SharingFacts.EXPORTS + ") s WHERE tenant_id=? AND id=?",
                 (row, n) -> new ExportParent(row.getString("project_id"), row.getString("workspace_id"),
                         ShareTarget.Kind.valueOf(row.getString("kind")),
                         row.getObject("share_instance", java.util.UUID.class)), tenantId, resourceId);
@@ -179,11 +186,16 @@ public class SharedResourceJdbcRepository implements GrantLedger {
 
     @Override
     public List<SharedResourceGrant> lockOwn(String tenantId, String grantorId, String grantId) {
-        return jdbc.query("""
-                SELECT * FROM entitlement.shared_resource_grant
-                WHERE tenant_id = ? AND shared_by_user_id = ? AND grant_id = ? AND status = 'ACTIVE'
-                FOR UPDATE
-                """, this::map, tenantId, grantorId, grantId);
+        var t = SHARED_RESOURCE_GRANT;
+        return db.select(t.fields()).from(t)
+                .where(t.TENANT_ID.eq(tenantId), t.SHARED_BY_USER_ID.eq(grantorId),
+                        t.GRANT_ID.eq(grantId), t.STATUS.eq("ACTIVE"))
+                .forUpdate().fetch(r -> new SharedResourceGrant(r.get(t.GRANT_ID), r.get(t.TENANT_ID),
+                        r.get(t.RESOURCE_TYPE), r.get(t.RESOURCE_ID), r.get(t.RESOURCE_NAME),
+                        r.get(t.RESOURCE_DESCRIPTION), r.get(t.RESOURCE_STATUS), r.get(t.SHARED_BY_USER_ID),
+                        r.get(t.SHARED_WITH_USER_ID), r.get(t.PERMISSION), r.get(t.STATUS),
+                        Timestamp.valueOf(r.get(t.CREATED_AT)).toInstant(),
+                        r.get(t.EXPIRES_AT) == null ? null : Timestamp.valueOf(r.get(t.EXPIRES_AT)).toInstant()));
     }
 
     @Override
@@ -233,5 +245,43 @@ public class SharedResourceJdbcRepository implements GrantLedger {
                 rs.getString("status"),
                 rs.getTimestamp("created_at").toInstant(),
                 expires != null ? expires.toInstant() : null);
+    }
+
+    @Override
+    public boolean issueReadOption(CanonicalActor issuer, ShareTarget target, String delegate,
+                                   String recipient, Instant expiresAt, String option) {
+        int count = jdbc.update(SharingFacts.TARGETS + """
+                INSERT INTO identity.share_option
+                    (option_id,tenant_id,workspace_id,project_id,project_instance,project_epoch,
+                     source_kind,resource_id,source_instance,issuer_id,delegate_id,recipient_id,
+                     issuer_proof,delegate_proof,recipient_proof,expires_at)
+                SELECT ?,t.tenant_id,t.workspace_id,t.id,t.share_instance,t.share_epoch,t.kind,
+                       t.resource_id,t.source_instance,i.user_id,d.user_id,r.id,
+                       concat_ws('/',i.proof,ir.proof),d.proof,r.proof,?
+                FROM targets t
+                JOIN qualified i ON i.tenant_id=t.tenant_id AND i.project_id=t.id
+                  AND i.user_id=? AND i.permission_key='SHARE_ISSUE'
+                JOIN qualified ir ON ir.tenant_id=t.tenant_id AND ir.project_id=t.id
+                  AND ir.user_id=i.user_id AND ir.permission_key='READ'
+                JOIN qualified d ON d.tenant_id=t.tenant_id AND d.project_id=t.id
+                  AND d.user_id=? AND d.permission_key='READ'
+                JOIN members r ON r.tenant_id=t.tenant_id AND r.id=?
+                WHERE
+                """ + SharingFacts.EXACT + " ORDER BY i.proof, ir.proof, d.proof LIMIT 1",
+                option, Timestamp.from(expiresAt), issuer.actorId(), delegate, recipient, issuer.tenantId(),
+                target.projectId(), target.workspaceId(), target.kind().name(), target.id(),
+                target.instance(), target.projectInstance(), target.epoch());
+        return count == 1;
+    }
+
+    @Override
+    public boolean withdrawReadOption(CanonicalActor issuer, String projectId, String optionId) {
+        return jdbc.update(SharingFacts.TARGETS + """
+                UPDATE identity.share_option o SET withdrawn_at=clock_timestamp()
+                WHERE o.tenant_id=? AND o.project_id=? AND o.issuer_id=? AND o.option_id=?
+                  AND o.withdrawn_at IS NULL AND EXISTS (
+                    SELECT 1 FROM qualified i WHERE i.tenant_id=o.tenant_id AND i.project_id=o.project_id
+                      AND i.user_id=o.issuer_id AND i.permission_key='SHARE_ISSUE')
+                """, issuer.tenantId(), projectId, issuer.actorId(), optionId) == 1;
     }
 }
