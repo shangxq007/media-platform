@@ -1,3 +1,6 @@
+import { selector } from '../contracts/revision.generated'
+import { FormalRenderAPI } from '../api/formal-render'
+import { storyboardLibrary, type Trace } from '../api/storyboards'
 import { useRef, useState } from 'react'
 import { articleApi } from '../api/articles'
 import {
@@ -137,7 +140,9 @@ export function RevisionPanel(props: Props) {
 function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
   const api = creativeRevisions(tenant, project)
   const [view, setView] = useState<RevisionView>(),
-    [upstream, setUpstream] = useState<RevisionPoint>()
+    [editions, setEditions] = useState<RevisionPoint[]>([]),
+    [trace, setTrace] = useState<Trace>()
+  const upstream = editions.slice(-1)[0]
   const [selected, select] = useState(1),
     [slot, setSlot] = useState(''),
     [paragraph, setParagraph] = useState(0)
@@ -177,11 +182,25 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
     }
   }
   async function read(n = selected) {
-    const data = await api.read(target, n)
+    const data = await api.read(selector.parse(target), n)
     const linked = article
-      ? (await api.read({ domain: 'ARTICLE', id: article })).history.slice(-1)[0]
+      ? (await api.read(selector.parse({ domain: 'ARTICLE', id: article })))
+          .history
       : undefined
-    setUpstream(linked)
+    setEditions(linked ?? [])
+    setTrace(undefined)
+    if (linked) {
+      try {
+        const cut = await FormalRenderAPI.head(project)
+        const uses = await storyboardLibrary(tenant, project).trace(
+          cut.revisionId,
+        )
+        if (uses.projectId === project && uses.revisionId === cut.revisionId)
+          setTrace(uses)
+      } catch {
+        /* An article connection never requires a Timeline. */
+      }
+    }
     setView(data)
     select(n)
     setConfirm(undefined)
@@ -280,7 +299,10 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
         </button>
       )}
       {head && view && source && (
-        <fieldset disabled={busy || !!pending || disabled}>
+        <fieldset
+          onChange={() => setConfirm(undefined)}
+          disabled={busy || !!pending || disabled}
+        >
           <legend>当前 {id(head)}</legend>
           <label>
             比较版本
@@ -327,7 +349,14 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
           </label>
           <label>
             {isArticle ? '段落' : '镜头卡片'}
-            <select value={slot} onChange={(e) => setSlot(e.target.value)}>
+            <select
+              value={slot}
+              onChange={(e) => {
+                setSlot(e.target.value)
+                resolve('')
+                setConfirm(undefined)
+              }}
+            >
               <option value="">请选择</option>
               {isArticle
                 ? source.paragraphs.map((p, i) => (
@@ -440,6 +469,56 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
           )}
           {upstream && (
             <section>
+              <h4>
+                已确认的引用 ·{' '}
+                {trace ? '剪辑 ' + trace.revisionId : '未取得剪辑证据'}
+              </h4>
+              {head.shots.map((shot) => {
+                const link = view.decisions
+                  .slice()
+                  .reverse()
+                  .find((r) => r.intent.connection?.card === shot.card)
+                const edge = link?.intent.connection
+                const before =
+                  edge &&
+                  editions.find(
+                    (x) =>
+                      x.pin.assetId === edge.article.assetId &&
+                      x.pin.version === edge.article.version &&
+                      x.pin.contentDigest === edge.article.contentDigest,
+                  )
+                const uses = trace?.pictures.filter(
+                  (x) =>
+                    x.adoption?.board.boardId === target.id &&
+                    x.adoption.occurrenceId === shot.card,
+                )
+                return (
+                  <article key={shot.card}>
+                    <strong>
+                      {shot.shot} · 当前备注「{shot.notes}」
+                    </strong>
+                    {edge && before ? (
+                      <p>
+                        历史引用 · 分镜 v{link?.result.version} 取自图文 v
+                        {before.pin.version} 段落 {edge.paragraph + 1}「
+                        {before.paragraphs[edge.paragraph]}」。同位置当前值「
+                        {upstream.paragraphs[edge.paragraph] ?? '已删除'}
+                        」。段落可能重排，请核对后重新选择。
+                      </p>
+                    ) : (
+                      <p>同一简报，尚无已核实的段落引用。</p>
+                    )}
+                    {uses?.map((x) => (
+                      <p key={x.clipId}>
+                        片段 {x.trackId} / {x.clipId} · {x.membership} ·{' '}
+                        {x.lineage} · 采用分镜 v{x.adoption?.board.version}
+                        ，位置 {x.placement.start} 至 {x.placement.end}。
+                        {x.impact?.changes.join('、')}
+                      </p>
+                    ))}
+                  </article>
+                )
+              })}
               <h4>同一简报 · 引用图文 v{upstream.pin.version}</h4>
               <p>
                 选择上方镜头卡片。只更新所选卡片备注，剪辑和已导出影片保持原版本。

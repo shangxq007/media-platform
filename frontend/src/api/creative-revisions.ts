@@ -4,7 +4,12 @@ import { versionlessApi } from './app/versionless-api'
 import { sessionBoundRequest } from './oidc-transport'
 
 const uuid = z.string().uuid()
-const domain = z.enum(['ARTICLE', 'BOARD'])
+import {
+  action,
+  resolution,
+  domain,
+  type RevisionTarget,
+} from '../contracts/revision.generated'
 const index = z.number().int().nonnegative()
 const point = z.object({
   pin,
@@ -32,21 +37,14 @@ const link = z.object({
   article: pin,
   paragraph: index,
   card: uuid,
-  resolution: z.enum(['KEEP_AND_APPEND', 'REPLACE']),
+  resolution,
 })
 const decision = z
   .object({
     domain,
     expected: pin,
     sequence: index,
-    action: z.enum([
-      'PROPOSE',
-      'ADOPT',
-      'REJECT',
-      'RESTORE',
-      'LABELS',
-      'CONNECT',
-    ]),
+    action,
     source: pin.nullish(),
     edit: edit.nullish(),
     candidate: uuid.nullish(),
@@ -54,6 +52,26 @@ const decision = z
     connection: link.nullish(),
   })
   .strict()
+  .refine((d) => {
+    if (d.source && d.source.assetId !== d.expected.assetId) return false
+    if (
+      d.edit &&
+      ((d.edit.paragraph != null) !== (d.domain === 'ARTICLE') ||
+        (d.edit.card != null) !== (d.domain === 'BOARD'))
+    )
+      return false
+    return (
+      (d.edit != null) === (d.action === 'PROPOSE') &&
+      (d.source != null) ===
+        (d.action === 'PROPOSE' || d.action === 'RESTORE') &&
+      (d.candidate != null) ===
+        (d.action === 'ADOPT' || d.action === 'REJECT') &&
+      (d.labels != null) === (d.action === 'LABELS') &&
+      (d.connection != null) === (d.action === 'CONNECT') &&
+      (d.action !== 'LABELS' || d.domain === 'ARTICLE') &&
+      (d.action !== 'CONNECT' || d.domain === 'BOARD')
+    )
+  })
 const record = z.object({ decision: uuid, intent: decision, result: pin })
 const view = z.object({
   actor: z.string().min(1),
@@ -79,7 +97,7 @@ export function creativeRevisions(tenant: string, project: string) {
     '/revisions'
   const path = (key: string) => root + '/decisions/' + uuid.parse(key)
   return {
-    async read(target: Target, selected = 1) {
+    async read(target: RevisionTarget, selected = 1) {
       const url =
         root +
         '/' +
@@ -119,8 +137,27 @@ export function creativeRevisions(tenant: string, project: string) {
   }
 }
 
-export async function timelineRejection(tenant:string,project:string,revision:string,digest:string,reject=false){
- const url='/tenants/'+encodeURIComponent(tenant)+'/projects/'+encodeURIComponent(project)+'/revisions/timeline/rejection'
- const pin={revision,digest}
- return z.boolean().parse(await sessionBoundRequest(c=>reject?versionlessApi.post(url,pin,c):versionlessApi.get(url,{...c,params:pin})))
+export async function timelineRejection(
+  tenant: string,
+  project: string,
+  revision: string,
+  digest: string,
+  reject = false,
+) {
+  const url =
+    '/tenants/' +
+    encodeURIComponent(tenant) +
+    '/projects/' +
+    encodeURIComponent(project) +
+    '/revisions/timeline/rejection'
+  const pin = { revision, digest }
+  return z
+    .boolean()
+    .parse(
+      await sessionBoundRequest((c) =>
+        reject
+          ? versionlessApi.post(url, pin, c)
+          : versionlessApi.get(url, { ...c, params: pin }),
+      ),
+    )
 }

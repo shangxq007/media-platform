@@ -352,3 +352,4 @@ frontend/src/product/workflows/RunShelf.tsx	ACTIVE	POST_H4_ADDITION	CURRENT_GOVE
 frontend/src/api/creative-revisions.ts	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY
 frontend/src/product/RevisionPanel.tsx	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY
 frontend/src/product/revisions.css	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY
+frontend/src/contracts/revision.generated.ts	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY

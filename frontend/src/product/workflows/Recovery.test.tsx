@@ -335,7 +335,8 @@ it('requires a fresh personal review after a draft edit and undo', async () => {
 })
 
 vi.mock('../articles/ArticleStudio', () => ({ Picture: () => null }))
-vi.mock('../../api/articles', () => ({
+vi.mock('../../api/articles', async (original) => ({
+  ...await original<typeof import('../../api/articles')>(),
   articleApi: () => ({ search: async () => ({ matches: [] }) }),
 }))
 

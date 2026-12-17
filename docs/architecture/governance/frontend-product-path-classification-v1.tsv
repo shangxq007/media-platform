@@ -468,3 +468,4 @@ frontend/src/product/workflows/RunShelf.test.ts	REUSE	PROJECT_RUN_HISTORY_TEST
 frontend/src/api/creative-revisions.ts	REUSE	CREATOR_REVISION_REVIEW
 frontend/src/product/RevisionPanel.tsx	REUSE	CREATOR_REVISION_REVIEW
 frontend/src/product/revisions.css	REUSE	CREATOR_REVISION_REVIEW
+frontend/src/contracts/revision.generated.ts	REUSE	PLATFORM_CONTRACT_PROJECTION
