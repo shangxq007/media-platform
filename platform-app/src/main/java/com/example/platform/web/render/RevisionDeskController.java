@@ -19,6 +19,16 @@ public class RevisionDeskController {
         this.timeline = timeline;
     }
 
+    @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
+            IllegalArgumentException.class})
+    public org.springframework.http.ProblemDetail invalidSelection() {
+        var problem = org.springframework.http.ProblemDetail.forStatusAndDetail(
+                org.springframework.http.HttpStatus.BAD_REQUEST,
+                "Choose a valid revision, digest and matching edit target.");
+        problem.setProperty("code", Problem.INVALID_SELECTION.name());
+        return problem;
+    }
+
     @GetMapping("/timeline/rejection")
     public boolean rejectedSnapshot(@PathVariable String tenant, @PathVariable String project,
             @RequestParam String revision, @RequestParam String digest) {
