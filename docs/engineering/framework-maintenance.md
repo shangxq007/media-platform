@@ -54,3 +54,43 @@ python3 scripts/api/generate-revision-types.py
 ```
 
 RevisionText defines the shared nonblank pattern (Java whitespace) and 80/4000 Unicode code point limits. Keep spelling intact, including surrounding spaces and combining marks. RevisionContract exports these rules for both edit variants and both timeline rejection methods. Regenerate as above. RevisionPanel uses generated checks and counters because native maxlength counts UTF-16 units. A resolution is either closed with a null receipt or open with a matching committed receipt. Invalid pairs remain pending. Redact by outcome on access loss and forget the outcome on session retirement.
+
+## Source picture generations
+
+In the packaged editor, import a zero-origin, upright SDR video under Source media.
+Place the video twice and add sound separately. Seek from a frame in SourceQuality.
+Create monochrome master requests a full-size picture. Save picture to library
+checks the digest and imports a separate source with a predecessor pin. Choose a
+placement and compare before preview and confirmation. A proxy is for editing only.
+A changed head requires another review. Existing audio remains independent.
+
+SourceRepresentations serves GET inspection and GET/POST representations under
+`/api/tenants/{tenantId}/projects/{projectId}/source-media/{artifactId}`.
+Change eligibility in RepresentationService and the profile in SourceRepresentationProfile.
+Keep the spelling and raster policy in sync with BmfSandboxExecutionPolicyResolver
+and gbmf_v1/representation.py. SourceMediaContract projects the wire types.
+With Python 3 at the root, run `python3 -B scripts/api/generate-revision-types.py`
+then `git diff --exit-code -- frontend/src/contracts` to verify regeneration.
+After changing the contract, export the running OpenAPI document first with
+scripts/api/export-openapi.sh. With the declared Node dependencies installed,
+run `cd frontend && npm run typecheck && npm run architecture:guard`.
+Product verification also needs authenticated project access, PostgreSQL, storage,
+Temporal, a registered CPU worker with BMF and the sandboxed FFmpeg tools.
+
+For an authorized diagnostic, match the original source ID, digest, stream,
+purpose and generation to the family key in RepresentationService.create.
+Look up plan_facts ->> 'userKey' on execution.platform_execution_admission
+within the tenant and project. Use execution_id and ownership_generation to
+inspect Temporal history for capability:<tenant>:<execution_id>:<generation>.
+Follow scheduled task IDs to worker_fabric.wf_execution_assignment for attempts.
+GET representations returns the processing receipt. Match its artifact ID and
+output digest to artifacts.artifact and the verified frame count. Read content
+through the scoped execution route. The library copy is a different ID with
+the same digest. ArtifactSourceFactsStore records sourceUploadV1.previous.
+Only timeline.clip.picture-source.replace changes a placement.
+
+On a lost response, reread the same family first. Retry only the identical
+request with its original generation if still unresolved. Never infer a write
+from elapsed time. A terminal failure needs a new explicit action. A changed
+source needs its own inspection and confirmation. The probe shares decoded
+frame timings with the representation plan. The worker decodes pixels separately.
