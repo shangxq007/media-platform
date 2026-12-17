@@ -480,3 +480,14 @@ it('keeps an orphaned key on a receipt miss and preserves new draft work through
     sessionStorage.removeItem(storage)
   }
 })
+
+it('accepts both project refusal and platform permission denial without treating a proxy failure as either', () => {
+  const forbidden = revisions.decideRevision.errors[403]
+  const denied = {status:403,errorCode:'SECURITY-403-001',title:'Forbidden',detail:'Write denied',
+    instance:'/api/tenants/t/projects/p/revisions/preview',type:'https://example.com/problems/SECURITY-403-001',
+    timestamp:'2026-12-17T22:00:00+08:00',traceId:'trace'}
+  expect(forbidden.parse(denied)).toEqual(denied)
+  expect(forbidden.parse({status:403,code:'HTTP_403'}).status).toBe(403)
+  expect(forbidden.safeParse({...denied,status:503}).success).toBe(false)
+  expect(forbidden.safeParse('Proxy error').success).toBe(false)
+})

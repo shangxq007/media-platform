@@ -40,7 +40,7 @@ def render(schema, key=""):
         value = {"integer": "z.number().int()", "string": "z.string()", "boolean": "z.boolean()", "null": "z.null()"}[kind]
     if schema.get("format") == "uuid":
         value += ".uuid()"
-    for attr, method in [("minimum","min"),("minLength","min"),("maxLength","max"),("minItems","min")]:
+    for attr, method in [("minimum","min"),("maximum","max"),("minLength","min"),("maxLength","max"),("minItems","min")]:
         if attr in schema:
             value += f".{method}({schema[attr]})"
     if "pattern" in schema:
@@ -51,8 +51,8 @@ def render(schema, key=""):
 
 
 def body(response):
-    content, = response["content"].values()
-    return render(content["schema"])
+    variants = [render(c["schema"]) for c in response["content"].values()]
+    return variants[0] if len(variants) == 1 else "z.union([" + ", ".join(variants) + "])"
 
 
 operations = {}

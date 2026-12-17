@@ -103,6 +103,22 @@ final class RevisionContract implements GlobalOpenApiCustomizer {
             model.setRequired(new ArrayList<>(model.getProperties().keySet()));
             model.setAdditionalProperties(false);
         }
+        // The platform permission handler uses RFC 9457. Project refusals use RevisionFailure.
+        var denied = object().addProperty("status",new IntegerSchema().minimum(BigDecimal.valueOf(403))
+                .maximum(BigDecimal.valueOf(403))).addProperty("errorCode",tag("SECURITY-403-001"));
+        for (String field : List.of("type","title","detail","instance","traceId","timestamp"))
+            denied.addProperty(field,new StringSchema());
+        denied.setRequired(new ArrayList<>(denied.getProperties().keySet()));
+        schemas.put("RevisionAccessDenied",denied);
+        api.getPaths().forEach((path,item) -> {
+            if (!path.startsWith("/api/tenants/{tenant}/projects/{project}/revisions/")) return;
+            item.readOperations().forEach(operation -> {
+                var forbidden = operation.getResponses().get("403");
+                forbidden.setContent(new Content()
+                        .addMediaType("application/json",new MediaType().schema(ref("RevisionFailure")))
+                        .addMediaType("application/problem+json",new MediaType().schema(ref("RevisionAccessDenied"))));
+            });
+        });
         // The interface is also used directly as the preview request body.
         api.getPaths().get("/api/tenants/{tenant}/projects/{project}/revisions/preview").getPost()
                 .getRequestBody().getContent().values().forEach(v -> v.setSchema(ref("RevisionDecision")));
