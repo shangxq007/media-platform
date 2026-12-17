@@ -96,16 +96,42 @@ const attempt = z.number().int().positive().brand<'Attempt'>()
 const decisionIdentity = z.object({
   runId: runIdSchema,
   stepId: stepIdSchema,
-  planDigest: z.string().min(1),
   releaseId: z.string().min(1).brand<'Release'>(),
 })
-const decisionReceipt = decisionIdentity.extend({
-  approved: z.boolean(),
-  actorId: z.string().min(1),
-})
-const releaseIntent = decisionIdentity.extend({
-  action: z.enum(['APPROVE', 'REJECT']),
-})
+// The workflow authority supplies the plan digest. Validate and retain it verbatim.
+function withPlan<T extends object>(identity: T, raw: unknown) {
+  if (
+    !raw ||
+    typeof raw !== 'object' ||
+    !('planDigest' in raw) ||
+    typeof raw.planDigest !== 'string' ||
+    !raw.planDigest
+  )
+    throw Error('Refresh the workflow plan')
+  const { planDigest } = raw
+  return { ...identity, planDigest }
+}
+const decisionReceipt = z.unknown().transform((raw) =>
+  withPlan(
+    decisionIdentity
+      .extend({
+        approved: z.boolean(),
+        actorId: z.string().min(1),
+      })
+      .parse(raw),
+    raw,
+  ),
+)
+const releaseIntent = z.unknown().transform((raw) =>
+  withPlan(
+    decisionIdentity
+      .extend({
+        action: z.enum(['APPROVE', 'REJECT']),
+      })
+      .parse(raw),
+    raw,
+  ),
+)
 type Decision = z.infer<typeof decisionReceipt>
 type Release = z.infer<typeof releaseIntent>
 const executionOutput = z
