@@ -1,6 +1,9 @@
 import { subscribeOidcSessionRetirement } from '../auth/oidcClient'
 import {
   selector,
+  ParagraphEdit,
+  nameLimit,
+  textLimit,
   type Preview,
   operation,
   type Operation,
@@ -167,6 +170,10 @@ function Changes({ before, after }: Pick<Preview, 'before' | 'after'>) {
     <p>完整内容一致</p>
   )
 }
+type Outcome =
+  | { kind: 'pending'; job: Job }
+  | { kind: 'closed' }
+  | { kind: 'saved'; actor: string; detail?: string }
 type Job = { key: Operation; body?: Decision; binding?: string }
 const recovery = new Map<string, Job>()
 function same(a: RevisionPoint['pin'], b: RevisionPoint['pin']) {
@@ -266,17 +273,19 @@ function Desk({
     [resolution, resolve] = useState<'' | 'KEEP_AND_APPEND' | 'REPLACE'>('')
   const [notice, say] = useState(''),
     [busy, setBusy] = useState(false),
-    [pending, setPending] = useState<Job>()
+    [outcome, setOutcome] = useState<Outcome>()
   const [confirm, setConfirm] = useState<Decision>()
   const [preview, setPreview] = useState<Preview>()
-  const [receipt, received] = useState('')
+  const pending = outcome?.kind === 'pending' ? outcome.job : undefined
+  const validDraft =
+    ParagraphEdit.shape.name.safeParse(name).success &&
+    ParagraphEdit.shape.text.safeParse(text).success
   const active = useRef(true)
-  function revoke() {
+  function revoke(retired = false) {
     if (view) recovery.delete(keyFor(view))
     setView(undefined)
     setEditions([])
     setTrace(undefined)
-    setPending(undefined)
     setConfirm(undefined)
     setPreview(undefined)
     setName('')
@@ -284,7 +293,10 @@ function Desk({
     setSlot('')
     resolve('')
     setParagraph(0)
-    received((x) => (x ? '已确认保存' : ''))
+    setOutcome((last) => {
+      if (retired || last?.kind !== 'saved') return undefined
+      return { kind: 'saved', actor: last.actor }
+    })
     say('读取权限已失效，已清除内容。')
   }
   useEffect(() => {
@@ -292,7 +304,7 @@ function Desk({
     const off = subscribeOidcSessionRetirement(() => {
       recovery.clear()
       active.current = false
-      revoke()
+      revoke(true)
     })
     return () => {
       active.current = false
@@ -342,7 +354,7 @@ function Desk({
       (view && view.actor !== data.actor) ||
       (linked && (linked.actor !== data.actor || linked.domain !== 'ARTICLE'))
     ) {
-      revoke()
+      revoke(true)
       return
     }
     setEditions(linked?.history ?? [])
@@ -367,13 +379,19 @@ function Desk({
     resolve('')
     const key = operation.safeParse(sessionStorage.getItem(keyFor(data)))
     const saved = recovery.get(keyFor(data))
-    setPending(
-      key.success
-        ? saved?.key === key.data
-          ? saved
-          : { key: key.data }
-        : undefined,
-    )
+    setOutcome((last) => {
+      if (key.success)
+        return {
+          kind: 'pending',
+          job: saved?.key === key.data ? saved : { key: key.data },
+        }
+      if (
+        last?.kind === 'closed' ||
+        (last?.kind === 'saved' && last.actor === data.actor)
+      )
+        return last
+      return undefined
+    })
   }
   function stage(plan: Plan) {
     if (!head || !view) return
@@ -412,50 +430,49 @@ function Desk({
       }
       if (recovery.size >= 16) recovery.delete(Array.from(recovery.keys())[0])
       recovery.set(storage, job)
-      setPending(job)
-      received('')
+      setOutcome({ kind: 'pending', job })
     }
     const current = () =>
       active.current && sessionStorage.getItem(storage) === job.key
-    function clear() {
+    function clear(result?: Outcome) {
       sessionStorage.removeItem(storage)
       recovery.delete(storage)
-      setPending(undefined)
+      setOutcome(result)
       setConfirm(undefined)
       setPreview(undefined)
     }
     try {
-      const result =
+      const resolution =
         mode === 'resolve'
-          ? (await api.resolve(job.key, selector.parse(target))).receipt
-          : mode === 'lookup' || !job.body || !job.binding
-            ? await api.lookup(job.key)
-            : await api.send(job.key, job.body, job.binding)
+          ? await api.resolve(job.key, selector.parse(target))
+          : undefined
       if (!current()) return
-      if (!result) {
-        clear()
-        received('旧操作已结束，迟到的请求不会保存。请重新比较后再保存草稿。')
-        await refreshConfirmed('旧操作已结束')
+      if (resolution?.closed) {
+        clear({ kind: 'closed' })
+        await refreshConfirmed('上次操作已结束，未保存')
         return
       }
+      const result = resolution
+        ? resolution.receipt
+        : mode === 'lookup' || !job.body || !job.binding
+          ? await api.lookup(job.key)
+          : await api.send(job.key, job.body, job.binding)
+      if (!current()) return
       if (
         result.result.assetId !== target.id ||
+        result.intent.expected.assetId !== target.id ||
         result.intent.domain !== target.domain
       )
         throw Error()
-      clear()
+      clear({
+        kind: 'saved',
+        actor: view.actor,
+        detail: `原始回执 · ${captions[result.intent.action]} · v${result.result.version} · ${result.decision}`,
+      })
       if (!retry && result.intent.action === 'PROPOSE') {
         setName('')
         setText('')
       }
-      received(
-        '原始回执 · ' +
-          captions[result.intent.action] +
-          ' · v' +
-          result.result.version +
-          ' · ' +
-          result.decision,
-      )
     } catch (error) {
       if (!current()) return
       const code = failureStatus(error)
@@ -513,7 +530,10 @@ function Desk({
       >
         读取{heading}历史
       </button>
-      {receipt && <p>{receipt}</p>}
+      {outcome?.kind === 'closed' && (
+        <p>上次操作已结束，未保存。请重新比较后再保存草稿。</p>
+      )}
+      {outcome?.kind === 'saved' && <p>{outcome.detail ?? '已确认保存'}</p>}
       {notice && <p role="status">{notice}</p>}
       {pending?.body && (
         <button disabled={busy} onClick={() => void run(() => commit(pending))}>
@@ -580,11 +600,7 @@ function Desk({
           <h4>从 v{selected} 建立候选</h4>
           <label>
             候选名称
-            <input
-              value={name}
-              maxLength={80}
-              onChange={(e) => setName(e.target.value)}
-            />
+            <input value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <label>
             {isArticle ? '段落' : '镜头卡片'}
@@ -612,18 +628,19 @@ function Desk({
           </label>
           <label>
             候选正文
-            <textarea
-              value={text}
-              maxLength={4000}
-              onChange={(e) => setText(e.target.value)}
-            />
+            <textarea value={text} onChange={(e) => setText(e.target.value)} />
           </label>
+          <small>
+            名称 {Array.from(name).length}/{nameLimit} · 正文{' '}
+            {Array.from(text).length}/{textLimit}
+            {!validDraft && ' · 请填写非空名称和正文，且不要超过字数限制。'}
+          </small>
           <button
-            disabled={!slot || !name.trim() || !text.trim()}
+            disabled={!slot || !validDraft}
             onClick={() =>
               stage({
                 action: 'PROPOSE',
-                name: name.trim(),
+                name,
                 text,
                 slot,
               })

@@ -475,6 +475,13 @@ it('keeps an orphaned key on a receipt miss and preserves new draft work through
     expect(transport.mock.calls[2][0]).toMatchObject({method:'post',url:expect.stringContaining(key+'/resolve')})
     expect(sessionStorage.getItem(storage)).toBeNull()
     expect(screen.getByDisplayValue('Later draft')).toBeTruthy()
+    await screen.findByText(/上次操作已结束，未保存/)
+    transport.mockRejectedValueOnce({response:{status:403,data:{status:403,code:'HTTP_403'}}})
+    click('读取图文历史')
+    await screen.findByText(/读取权限已失效/)
+    expect(screen.queryByText(/已确认保存/)).toBeNull()
+    expect(screen.queryByDisplayValue('Later draft')).toBeNull()
+    expect(transport).toHaveBeenCalledTimes(5)
   } finally {
     transport.mockRestore()
     sessionStorage.removeItem(storage)
@@ -490,4 +497,30 @@ it('accepts both project refusal and platform permission denial without treating
   expect(forbidden.parse({status:403,code:'HTTP_403'}).status).toBe(403)
   expect(forbidden.safeParse({...denied,status:503}).success).toBe(false)
   expect(forbidden.safeParse('Proxy error').success).toBe(false)
+})
+
+it('requires proof of closure or a committed receipt and checks opaque timeline ids', () => {
+  const resolution = revisions.resolveRevision.success
+  for (const malformed of [{closed:false,receipt:null},{closed:true},{closed:'true',receipt:null},{closed:false,receipt:{}}])
+    expect(resolution.safeParse(malformed).success).toBe(false)
+  for (const revision of [undefined,'',' ','\t','　']) {
+    const pin = {revision,digest:'test'}
+    expect(revisions.rejectedSnapshot.params.safeParse({...pin,tenant:'t',project:'p'}).success).toBe(false)
+    expect(revisions.rejectSnapshot.body.safeParse(pin).success).toBe(false)
+  }
+  const pin = {revision:' opaque ',digest:'test'}
+  expect(revisions.rejectSnapshot.body.parse(pin)).toEqual(pin)
+})
+
+it('uses code points for both candidate fields without trimming or normalizing', () => {
+  for (const shape of [revisions.ParagraphEdit.shape,revisions.OccurrenceEdit.shape]) {
+    for (const [field,limit] of [[shape.name,80],[shape.text,4000]] as const) {
+      for (const count of [41,limit-1,limit]) {
+        const value = '图e\u0301' + '🌱'.repeat(count-3)
+        expect(field.parse(value)).toBe(value)
+      }
+      expect(field.safeParse('🌱'.repeat(limit+1)).success).toBe(false)
+      expect(field.safeParse('\t　').success).toBe(false)
+    }
+  }
 })

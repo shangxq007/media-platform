@@ -38,7 +38,7 @@ public class IllustratedArticles {
         static void validateText(String title, List<String> paragraphs) {
             if (title == null || title.isBlank() || title.length() > 120 || paragraphs == null
                     || paragraphs.isEmpty() || paragraphs.size() > 100
-                    || paragraphs.stream().anyMatch(p -> p == null || p.isBlank() || p.length() > 4000))
+                    || paragraphs.stream().anyMatch(p -> !RevisionText.valid(p, RevisionText.TEXT_LIMIT)))
                 throw new IllegalArgumentException("Provide a title, paragraphs and a project image");
         }
     }

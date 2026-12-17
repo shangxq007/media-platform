@@ -5,6 +5,7 @@ import com.example.platform.creative.RevisionDesk.Domain;
 import io.swagger.v3.oas.models.media.*;
 import java.math.BigDecimal;
 import java.util.*;
+import static com.example.platform.creative.RevisionText.*;
 import org.springdoc.core.customizers.GlobalOpenApiCustomizer;
 import org.springframework.stereotype.Component;
 
@@ -43,9 +44,14 @@ final class RevisionContract implements GlobalOpenApiCustomizer {
         schema.setRequired(required);
         return schema;
     }
+    private static Schema<?> resolution(boolean closed) {
+        return object().addProperty("closed",new BooleanSchema()._const(closed))
+                .addProperty("receipt",closed ? nil() : ref("RevisionRecord"))
+                .required(List.of("closed","receipt"));
+    }
     private static Schema<?> edit(boolean article) {
-        return object().addProperty("name",new StringSchema().minLength(1).maxLength(80).pattern("\\S"))
-                .addProperty("text",new StringSchema().minLength(1).maxLength(4000).pattern("\\S"))
+        return object().addProperty("name",new StringSchema().minLength(1).maxLength(NAME_LIMIT).pattern(NONBLANK))
+                .addProperty("text",new StringSchema().minLength(1).maxLength(TEXT_LIMIT).pattern(NONBLANK))
                 .addProperty("paragraph",article ? number(0) : nil())
                 .addProperty("card",article ? nil() : uuid())
                 .required(List.of("name","text",article ? "paragraph" : "card"));
@@ -96,9 +102,15 @@ final class RevisionContract implements GlobalOpenApiCustomizer {
         schemas.put("RevisionRecord",records);
         schemas.get("ShotNote").addProperty("shot",nullable(new StringSchema()));
         schemas.get("RevisionPreview").addProperty("binding",digest());
-        schemas.get("OperationResolution").addProperty("receipt",nullable(ref("RevisionRecord")));
+        schemas.put("OperationResolution",new ComposedSchema()
+                .addOneOfItem(resolution(true)).addOneOfItem(resolution(false)));
+        var revision = new StringSchema().minLength(1).pattern(NONBLANK);
+        schemas.get("TimelineSelection").addProperty("revision",revision);
+        api.getPaths().get("/api/tenants/{tenant}/projects/{project}/revisions/timeline/rejection")
+                .getGet().getParameters().stream().filter(p -> "revision".equals(p.getName()))
+                .forEach(p -> p.schema(revision).required(true));
         for (String name : List.of("SourceChoice","RevisionConfirmation","RevisionPreview","ShotNote",
-                "ReviewField","TimelineSelection","RevisionFailure","OperationResolution","ResolutionTarget")) {
+                "ReviewField","TimelineSelection","RevisionFailure","ResolutionTarget")) {
             Schema<?> model = schemas.get(name);
             model.setRequired(new ArrayList<>(model.getProperties().keySet()));
             model.setAdditionalProperties(false);

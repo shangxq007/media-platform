@@ -22,6 +22,8 @@ def render(schema, key=""):
         return name
     if "oneOf" in schema:
         return "z.union([" + ", ".join(render(v) for v in schema["oneOf"]) + "])"
+    if "const" in schema:
+        return "z.literal(" + json.dumps(schema["const"]) + ")"
     if "enum" in schema:
         return "z.enum(" + json.dumps(schema["enum"]) + ")"
     kind = schema["type"]
@@ -40,13 +42,16 @@ def render(schema, key=""):
         value = {"integer": "z.number().int()", "string": "z.string()", "boolean": "z.boolean()", "null": "z.null()"}[kind]
     if schema.get("format") == "uuid":
         value += ".uuid()"
-    for attr, method in [("minimum","min"),("maximum","max"),("minLength","min"),("maxLength","max"),("minItems","min")]:
+    for attr, method in [("minimum","min"),("maximum","max"),("minItems","min")]:
         if attr in schema:
             value += f".{method}({schema[attr]})"
     if "pattern" in schema:
         value += ".regex(new RegExp(" + json.dumps(schema["pattern"]) + "))"
+    for attr, op in [("minLength", ">="), ("maxLength", "<=")]:
+        if attr in schema:
+            value += f".refine(v => Array.from(v).length {op} {schema[attr]})"
     if key in brands and kind == "string":
-        value += f".min(1).brand<'{brands[key]}'>()"
+        value += f".brand<'{brands[key]}'>()"
     return value
 
 
@@ -61,7 +66,12 @@ for path, methods in spec["paths"].items():
         continue
     for verb, op in methods.items():
         name = op["operationId"]
-        parameters = ", ".join(p["name"] + ": " + render(p["schema"], p["name"]) for p in op["parameters"])
+        def parameter(p):
+            rule = p["schema"]
+            if p["in"] == "path" and rule.get("type") == "string":
+                rule = {"minLength": 1, **rule}
+            return p["name"] + ": " + render(rule, p["name"])
+        parameters = ", ".join(map(parameter, op["parameters"]))
         query = [p["name"] for p in op["parameters"] if p["in"] == "query"]
         data = body(op["requestBody"]) if "requestBody" in op else "z.undefined()"
         responses = op["responses"]
@@ -72,6 +82,10 @@ for path, methods in spec["paths"].items():
                             f"body: {data}, success: {success}, errors: {{ {errors} }} }} as const")
 assert len(operations) == 7
 lines.extend(operations.values())
+for field in ("name", "text"):
+    article = schemas["ParagraphEdit"]["properties"][field]
+    assert article == schemas["OccurrenceEdit"]["properties"][field]
+    lines.append(f"export const {field}Limit = {article['maxLength']}")
 lines.extend(["export const operation = decideRevision.params.shape.key",
               "export const projectId = creativeHistory.params.shape.project",
               "export const tenantId = creativeHistory.params.shape.tenant",

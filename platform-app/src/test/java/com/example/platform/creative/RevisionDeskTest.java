@@ -53,4 +53,27 @@ class RevisionDeskTest {
         assertNotEquals(RevisionDesk.fields(Map.of("script","")),RevisionDesk.fields(Map.of()));
         assertNotEquals(RevisionDesk.fields(Map.of("camera",List.of(2))),RevisionDesk.fields(Map.of("camera",List.of(5))));
     }
+
+    @Test void resolutionRequiresExactlyOneTerminalFact() {
+        var intent = new ArticleDecision(Domain.ARTICLE,two,0,Action.RESTORE,one,null,null,null,null);
+        var receipt = new RevisionRecord(id,intent,new Pin(id,3,one.contentDigest()));
+        assertTrue(new OperationResolution(true,null).closed());
+        assertEquals(receipt,new OperationResolution(false,receipt).receipt());
+        assertThrows(IllegalArgumentException.class, () -> new OperationResolution(false,null));
+        assertThrows(IllegalArgumentException.class, () -> new OperationResolution(true,receipt));
+    }
+
+    @Test void editsCountUnicodeCodePointsAndPreserveSpelling() {
+        String name = "中🌱é".repeat(20), text = "🌱".repeat(4000);
+        for (UUID card : Arrays.asList(null,id)) {
+            Integer paragraph = card == null ? 0 : null;
+            var edit = new RevisionEdit(name,paragraph,card,text);
+            assertEquals(name,edit.name());
+            assertEquals(text,edit.text());
+            assertThrows(IllegalArgumentException.class, () -> new RevisionEdit(name+"a",paragraph,card,text));
+            assertThrows(IllegalArgumentException.class, () -> new RevisionEdit(name,paragraph,card,text+"a"));
+            assertThrows(IllegalArgumentException.class, () -> new RevisionEdit("　 ",paragraph,card,text));
+        }
+        IllustratedArticles.Document.validateText(name,List.of(text));
+    }
 }

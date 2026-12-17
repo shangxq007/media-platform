@@ -46,7 +46,7 @@ public class TimelineCandidateReview {
     }
 
     private UUID identity(String t, String p, String actor, TimelineSelection selection) {
-        if (selection.revision() == null || selection.revision().isBlank() || selection.digest() == null)
+        if (!RevisionText.present(selection.revision()) || selection.digest() == null)
             throw new IllegalArgumentException("Select a saved revision");
         revisions.findById(p,t,selection.revision()).filter(r -> selection.digest().equals(r.contentHash()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));

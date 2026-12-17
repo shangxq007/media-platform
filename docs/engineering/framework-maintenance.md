@@ -52,3 +52,5 @@ python3 scripts/api/generate-revision-types.py
 ./gradlew :platform-app:test --tests '*RevisionDesk*'
 (cd frontend && npm run typecheck && npm run test -- src/product/workflows/Recovery.test.tsx)
 ```
+
+RevisionText defines the shared nonblank pattern (Java whitespace) and 80/4000 Unicode code point limits. Keep spelling intact, including surrounding spaces and combining marks. RevisionContract exports these rules for both edit variants and both timeline rejection methods. Regenerate as above. RevisionPanel uses generated checks and counters because native maxlength counts UTF-16 units. A resolution is either closed with a null receipt or open with a matching committed receipt. Invalid pairs remain pending. Redact by outcome on access loss and forget the outcome on session retirement.

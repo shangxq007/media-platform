@@ -94,8 +94,8 @@ public class RevisionDesk {
     public record ShotNote(UUID card, String shot, String action, String notes, List<String> takes) {}
     public record RevisionEdit(String name, Integer paragraph, UUID card, String text) {
         public RevisionEdit {
-            require(name != null && !name.isBlank() && name.length() <= 80 && text != null
-                    && !text.isBlank() && text.length() <= 4000 && (paragraph == null || paragraph >= 0) && (paragraph == null) != (card == null));
+            require(RevisionText.valid(name, RevisionText.NAME_LIMIT) && RevisionText.valid(text, RevisionText.TEXT_LIMIT)
+                    && (paragraph == null || paragraph >= 0) && (paragraph == null) != (card == null));
         }
     }
     public record SourceChoice(ArticlePin article, Integer paragraph, UUID card, Resolution resolution) {
@@ -267,7 +267,9 @@ public class RevisionDesk {
     public record ResolutionTarget(Domain domain, UUID id) {
         public ResolutionTarget { require(domain != null && id != null); }
     }
-    public record OperationResolution(boolean closed, RevisionRecord receipt) {}
+    public record OperationResolution(boolean closed, RevisionRecord receipt) {
+        public OperationResolution { require(closed == (receipt == null)); }
+    }
     private static final Family<ResolutionTarget> CLOSED = new Family<>("REVISION_CLOSED",ResolutionTarget.class);
 
     private Optional<ResolutionTarget> closed(String t,String p,UUID op) {
