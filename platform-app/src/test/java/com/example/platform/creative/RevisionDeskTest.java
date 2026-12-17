@@ -12,8 +12,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class RevisionDeskTest {
     private final UUID id = UUID.randomUUID();
     private final Scope scope = new Scope(new Tenant("t"),new Workspace("w"),new Project("p"));
-    private final Pin one = new Pin(id,1,"a".repeat(64));
-    private final Pin two = new Pin(id,2,one.contentDigest());
+    private final ArticlePin one = new ArticlePin(id,1,"a".repeat(64));
+    private final ArticlePin two = new ArticlePin(id,2,one.contentDigest());
 
     @Test void contentIsNotIdentity() {
         var a = new ArticleRef(scope,new ArticleId(id),one);
@@ -23,18 +23,28 @@ class RevisionDeskTest {
         assertTrue(graph.isAncestor(a,b));
         assertFalse(graph.isAncestor(b,a));
         assertEquals(Set.of(a),graph.bestBases(a,b));
-        assertThrows(IllegalArgumentException.class, () -> new BoardRef(scope,new BoardId(UUID.randomUUID()),one));
+        assertThrows(IllegalArgumentException.class, () -> new BoardRef(scope,new BoardId(UUID.randomUUID()),new BoardPin(id,1,one.contentDigest())));
         assertFalse(graph.isAncestor(new ArticleRef(new Scope(scope.tenant(),scope.workspace(),new Project("other")),new ArticleId(id),one),b));
     }
 
     @Test void rejectsMixedDecisionsAndRetainsAmbiguousBases() {
-        assertThrows(IllegalArgumentException.class, () -> new RevisionDecision(Domain.BOARD,two,0,
+        assertThrows(IllegalArgumentException.class, () -> new BoardDecision(Domain.BOARD,new BoardPin(id,2,two.contentDigest()),0,
                 Action.LABELS,null,null,null,3,null));
         assertThrows(IllegalArgumentException.class, () -> new RevisionEdit("cut",1,id,"notes"));
         var graph = new RevisionGraph<Integer>(i -> i > 2 ? List.of(1,2) : List.of());
         assertEquals(Set.of(1,2),graph.bestBases(3,4));
         assertTrue(Arrays.stream(TimelineRevisionQueries.class.getMethods())
                 .noneMatch(m -> m.getName().equals("updateAnnotation")));
+    }
+
+    @Test void persistedIntentKeepsItsDomainAndRejectsMixedCommands() throws Exception {
+        var command = new ArticleDecision(Domain.ARTICLE,two,0,Action.RESTORE,one,null,null,null,null);
+        var stored = new RevisionRecord(id,command,new Pin(id,3,one.contentDigest()));
+        assertEquals(stored,ReviewedContent.decode(ReviewedContent.value(stored),RevisionRecord.class));
+        assertThrows(IllegalArgumentException.class, () -> new ArticleDecision(Domain.ARTICLE,two,0,Action.CONNECT,
+                null,null,null,null,new SourceChoice(one,0,id,Resolution.REPLACE)));
+        assertThrows(IllegalArgumentException.class, () -> new ArticleDecision(Domain.ARTICLE,two,null,Action.RESTORE,
+                one,null,null,null,null));
     }
 
     @Test void scalarScopePreservesStoredKeysAndNestedDifferences() {

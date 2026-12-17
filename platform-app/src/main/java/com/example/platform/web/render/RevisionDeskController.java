@@ -69,6 +69,12 @@ public class RevisionDeskController {
         return desk.history(tenant, project, domain, id, selected);
     }
 
+    @PostMapping("/decisions/{key}/resolve")
+    public OperationResolution resolveRevision(@PathVariable String tenant,@PathVariable String project,
+            @PathVariable UUID key,@RequestBody ResolutionTarget target) {
+        return desk.resolve(tenant,project,new Operation(key),target);
+    }
+
     @GetMapping("/decisions/{key}")
     public RevisionRecord revisionReceipt(@PathVariable String tenant, @PathVariable String project, @PathVariable UUID key) {
         return desk.receipt(tenant, project, new Operation(key));

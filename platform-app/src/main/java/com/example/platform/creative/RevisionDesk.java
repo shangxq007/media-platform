@@ -8,6 +8,7 @@ import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.timeline.api.revision.RevisionGraph;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import com.fasterxml.jackson.annotation.*;
 import java.util.function.Function;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -20,9 +21,18 @@ import org.springframework.web.server.ResponseStatusException;
 @Transactional(readOnly = true)
 public class RevisionDesk {
     public enum Domain { ARTICLE, BOARD }
-    public enum Action { PROPOSE, REJECT, ADOPT, RESTORE, LABELS, CONNECT }
+    public enum Action {
+        PROPOSE("source","edit"), REJECT("candidate"), ADOPT("candidate"), RESTORE("source"),
+        LABELS("labels"), CONNECT("connection");
+        public final Set<String> inputs;
+        Action(String... inputs) { this.inputs = Set.of(inputs); }
+        public boolean supports(Domain domain) {
+            return this != LABELS && this != CONNECT || this == LABELS && domain == Domain.ARTICLE
+                    || this == CONNECT && domain == Domain.BOARD;
+        }
+    }
     public enum Resolution { KEEP_AND_APPEND, REPLACE }
-    public enum Problem { STALE_HEAD, STALE_DECISION, OPERATION_REUSED, INVALID_SELECTION }
+    public enum Problem { STALE_HEAD, STALE_DECISION, OPERATION_REUSED, OPERATION_CLOSED, INVALID_SELECTION }
     record Tenant(@com.fasterxml.jackson.annotation.JsonValue String value) { Tenant { require(!value.isBlank()); } }
     record Workspace(@com.fasterxml.jackson.annotation.JsonValue String value) { Workspace { require(!value.isBlank()); } }
     record Project(@com.fasterxml.jackson.annotation.JsonValue String value) { Project { require(!value.isBlank()); } }
@@ -60,10 +70,22 @@ public class RevisionDesk {
     }
     record ArticleId(UUID value) { ArticleId { Objects.requireNonNull(value); } }
     record BoardId(UUID value) { BoardId { Objects.requireNonNull(value); } }
-    record ArticleRef(Scope scope, ArticleId article, Pin pin) {
+    public sealed interface RevisionPin permits ArticlePin, BoardPin {
+        UUID assetId();
+        int version();
+        String contentDigest();
+    }
+    public record ArticlePin(UUID assetId, int version, String contentDigest) implements RevisionPin {
+        public ArticlePin { new Pin(assetId,version,contentDigest); }
+        Pin stored() { return new Pin(assetId,version,contentDigest); }
+    }
+    public record BoardPin(UUID assetId, int version, String contentDigest) implements RevisionPin {
+        public BoardPin { new Pin(assetId,version,contentDigest); }
+    }
+    record ArticleRef(Scope scope, ArticleId article, ArticlePin pin) {
         ArticleRef { require(article.value().equals(pin.assetId())); }
     }
-    record BoardRef(Scope scope, BoardId board, Pin pin) {
+    record BoardRef(Scope scope, BoardId board, BoardPin pin) {
         BoardRef { require(board.value().equals(pin.assetId())); }
     }
     public record Operation(UUID value) { public Operation { Objects.requireNonNull(value); } }
@@ -73,24 +95,50 @@ public class RevisionDesk {
     public record RevisionEdit(String name, Integer paragraph, UUID card, String text) {
         public RevisionEdit {
             require(name != null && !name.isBlank() && name.length() <= 80 && text != null
-                    && !text.isBlank() && text.length() <= 4000 && (paragraph == null) != (card == null));
+                    && !text.isBlank() && text.length() <= 4000 && (paragraph == null || paragraph >= 0) && (paragraph == null) != (card == null));
         }
     }
-    public record SourceChoice(Pin article, int paragraph, UUID card, Resolution resolution) {}
-    public record RevisionDecision(Domain domain, Pin expected, int sequence, Action action,
-            Pin source, RevisionEdit edit, UUID candidate, Integer labels, SourceChoice connection) {
-        public RevisionDecision {
-            require(domain != null && expected != null && sequence >= 0 && action != null);
-            require((source != null) == (action == Action.PROPOSE || action == Action.RESTORE)
-                    && (edit != null) == (action == Action.PROPOSE)
-                    && (candidate != null) == (action == Action.REJECT || action == Action.ADOPT)
-                    && (labels != null) == (action == Action.LABELS && domain == Domain.ARTICLE)
-                    && (connection != null) == (action == Action.CONNECT && domain == Domain.BOARD));
-            if (edit != null) require((domain == Domain.ARTICLE) == (edit.paragraph() != null));
-            if (source != null) require(source.assetId().equals(expected.assetId()));
-            if (action == Action.LABELS) require(labels != null);
-            if (action == Action.CONNECT) require(connection != null && connection.article() != null
-                    && connection.resolution() != null && connection.card() != null);
+    public record SourceChoice(ArticlePin article, Integer paragraph, UUID card, Resolution resolution) {
+        public SourceChoice { require(article != null && paragraph != null && paragraph >= 0 && card != null && resolution != null); }
+    }
+
+    @JsonTypeInfo(use=JsonTypeInfo.Id.NAME, include=JsonTypeInfo.As.EXISTING_PROPERTY, property="domain",visible=true)
+    @JsonSubTypes({@JsonSubTypes.Type(value=ArticleDecision.class,name="ARTICLE"),
+            @JsonSubTypes.Type(value=BoardDecision.class,name="BOARD")})
+    public sealed interface RevisionDecision permits ArticleDecision, BoardDecision {
+        Domain domain();
+        RevisionPin expected();
+        Integer sequence();
+        Action action();
+        RevisionPin source();
+        RevisionEdit edit();
+        UUID candidate();
+        Integer labels();
+        SourceChoice connection();
+        @JsonAnySetter default void unknown(String name, Object ignored) { throw new IllegalArgumentException("Unknown decision field"); }
+    }
+    private static void validate(Domain domain, RevisionPin expected, Integer sequence, Action action,
+            RevisionPin source, RevisionEdit edit, UUID candidate, Integer labels, SourceChoice connection) {
+        require(expected != null && sequence != null && sequence >= 0 && action != null && action.supports(domain));
+        require((source != null) == action.inputs.contains("source") && (edit != null) == action.inputs.contains("edit")
+                && (candidate != null) == action.inputs.contains("candidate") && (labels != null) == action.inputs.contains("labels")
+                && (connection != null) == action.inputs.contains("connection"));
+        if (edit != null) require((domain == Domain.ARTICLE) == (edit.paragraph() != null));
+        if (source != null) require(source.assetId().equals(expected.assetId()));
+        if (labels != null) require(labels > 0);
+    }
+    public record ArticleDecision(Domain domain, ArticlePin expected, Integer sequence, Action action,
+            ArticlePin source, RevisionEdit edit, UUID candidate, Integer labels, SourceChoice connection) implements RevisionDecision {
+        public ArticleDecision {
+            require(domain == Domain.ARTICLE);
+            validate(domain,expected,sequence,action,source,edit,candidate,labels,connection);
+        }
+    }
+    public record BoardDecision(Domain domain, BoardPin expected, Integer sequence, Action action,
+            BoardPin source, RevisionEdit edit, UUID candidate, Integer labels, SourceChoice connection) implements RevisionDecision {
+        public BoardDecision {
+            require(domain == Domain.BOARD);
+            validate(domain,expected,sequence,action,source,edit,candidate,labels,connection);
         }
     }
     public record RevisionRecord(UUID decision, RevisionDecision intent, Pin result) {}
@@ -183,7 +231,7 @@ public class RevisionDesk {
             var points = boards.versions(t,p,id).stream().map(RevisionDesk::point).toList();
             if (points.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             return new RevisionView(actor, domain, points, log, 0, List.of(),
-                    common(points, selected, pin -> new BoardRef(s, new BoardId(id), pin)));
+                    common(points, selected, pin -> new BoardRef(s, new BoardId(id), new BoardPin(id,pin.version(),pin.contentDigest()))));
         }
         var points = store.versions(t,p,ProjectCreativeVersions.Kind.ARTICLE,id).reversed().stream().map(entry -> {
             var edition = articles.open(t,p,entry.pin());
@@ -195,7 +243,7 @@ public class RevisionDesk {
         int latest = sources.currentVersion(t,p,image.artifactId(),image.digest());
         return new RevisionView(actor, domain, points, log, latest,
                 sources.labelsAt(t,p,image.artifactId(),image.digest(),latest),
-                common(points, selected, pin -> new ArticleRef(s, new ArticleId(id), pin)));
+                common(points, selected, pin -> new ArticleRef(s, new ArticleId(id), new ArticlePin(id,pin.version(),pin.contentDigest()))));
     }
 
     private record ReceiptKey(Scope owner, UUID value) {}
@@ -216,7 +264,41 @@ public class RevisionDesk {
         return recorded(operation(t,p,key)).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
-    private void current(String t, String p, Pin pin, boolean lock) {
+    public record ResolutionTarget(Domain domain, UUID id) {
+        public ResolutionTarget { require(domain != null && id != null); }
+    }
+    public record OperationResolution(boolean closed, RevisionRecord receipt) {}
+    private static final Family<ResolutionTarget> CLOSED = new Family<>("REVISION_CLOSED",ResolutionTarget.class);
+
+    private Optional<ResolutionTarget> closed(String t,String p,UUID op) {
+        return store.entries(t,p,CLOSED,op).stream().findFirst().map(e -> store.read(t,p,CLOSED,e.pin()));
+    }
+
+    // An unresolved lookup is never a cancellation. Both writers take the same transaction lock.
+    @Transactional
+    public OperationResolution resolve(String t,String p,Operation key,ResolutionTarget target) {
+        var receipt = operation(t,p,key);
+        var op = receipt.value();
+        store.lockCreativeCommand(op);
+        var prior = recorded(receipt);
+        if (prior.isPresent()) {
+            var intent = prior.get().intent();
+            if (intent.domain() != target.domain() || !intent.expected().assetId().equals(target.id()))
+                throw conflict(Problem.OPERATION_REUSED);
+            return new OperationResolution(false,prior.get());
+        }
+        var stopped = closed(t,p,op);
+        if (stopped.isEmpty()) {
+            if (target.domain() == Domain.ARTICLE
+                    ? store.versions(t,p,ProjectCreativeVersions.Kind.ARTICLE,target.id()).isEmpty()
+                    : boards.versions(t,p,target.id()).isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            store.save(t,p,CLOSED,op,0,"Closed revision operation",target);
+        } else if (!stopped.get().equals(target)) throw conflict(Problem.OPERATION_REUSED);
+        return new OperationResolution(true,null);
+    }
+
+    private void current(String t, String p, ArticlePin article, boolean lock) {
+        var pin = article.stored();
         if (lock) store.lockArticleHead(t,p,pin.assetId());
         if (store.versions(t,p,ProjectCreativeVersions.Kind.ARTICLE,pin.assetId()).stream()
                 .findFirst().filter(e -> pin.equals(e.pin())).isEmpty()) throw conflict(Problem.STALE_HEAD);
@@ -234,11 +316,12 @@ public class RevisionDesk {
             if (!prior.get().intent().equals(command)) throw conflict(Problem.OPERATION_REUSED);
             return prior.get();
         }
+        if (closed(t,p,op).isPresent()) throw conflict(Problem.OPERATION_CLOSED);
         var plan = prepare(t,p,command,true);
         if (!confirmation.binding().equals(plan.preview().binding())) throw conflict(Problem.STALE_DECISION);
         var head = command.expected();
         var id = head.assetId();
-        var result = head;
+        var result = new Pin(id,head.version(),head.contentDigest());
         if (command.action() != Action.PROPOSE && command.action() != Action.REJECT) {
             if (plan.after() instanceof Document doc)
                 result = articles.save(t,p,op,new IllustratedArticles.Edit(id,head.version(),doc)).revision();
@@ -269,12 +352,12 @@ public class RevisionDesk {
         var id = head.assetId();
         if (lock && command.action() == Action.LABELS) sources.lockLabelSelection(t,p);
         if (command.connection() != null) current(t,p,command.connection().article(),lock);
-        if (command.domain() == Domain.ARTICLE) current(t,p,head,lock);
+        if (command instanceof ArticleDecision article) current(t,p,article.expected(),lock);
         else {
             if (lock) boards.lockHead(t,p,id);
             var versions = boards.versions(t,p,id);
             if (versions.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-            if (!pin(versions.getLast()).equals(head)) throw conflict(Problem.STALE_HEAD);
+            if (!pin(versions.getLast()).equals(new Pin(id,head.version(),head.contentDigest()))) throw conflict(Problem.STALE_HEAD);
         }
         var log = events(s,command.domain(),id);
         if (log.size() != command.sequence()) throw conflict(Problem.STALE_DECISION);
@@ -286,23 +369,27 @@ public class RevisionDesk {
                     .map(RevisionRecord::intent).filter(i -> i.action() == Action.PROPOSE).findFirst()
                     .orElseThrow(() -> conflict(Problem.STALE_DECISION));
         }
-        var source = proposal.source() == null ? head : proposal.source();
         Object before, after;
+        Pin source;
         boolean reject = command.action() == Action.REJECT;
-        if (command.domain() == Domain.ARTICLE) {
-            before = articles.open(t,p,head).document();
-            after = reject ? before : article(new ArticleRef(s,new ArticleId(id),source),proposal);
-        } else {
+        if (command instanceof ArticleDecision a && proposal instanceof ArticleDecision edit) {
+            var selected = edit.source() == null ? a.expected() : edit.source();
+            source = selected.stored();
+            before = articles.open(t,p,a.expected().stored()).document();
+            after = reject ? before : article(new ArticleRef(s,new ArticleId(id),selected),edit);
+        } else if (command instanceof BoardDecision b && proposal instanceof BoardDecision edit) {
+            var selected = edit.source() == null ? b.expected() : edit.source();
+            source = new Pin(id,selected.version(),selected.contentDigest());
             before = boards.read(t,p,id,head.version()).draft();
-            after = reject ? before : board(new BoardRef(s,new BoardId(id),source),proposal);
-        }
+            after = reject ? before : board(new BoardRef(s,new BoardId(id),selected),edit);
+        } else throw conflict(Problem.INVALID_SELECTION);
         var binding = ReviewedContent.fingerprint(List.of(s,actor.actorId(),command,proposal,source,before,after));
         return new Prepared(new RevisionPreview(binding,source,fields(before),fields(after)),after);
     }
 
-    private Document article(ArticleRef ref, RevisionDecision plan) {
+    private Document article(ArticleRef ref, ArticleDecision plan) {
         var s = ref.scope();
-        var edition = articles.open(s.tenant().value(),s.project().value(),ref.pin());
+        var edition = articles.open(s.tenant().value(),s.project().value(),ref.pin().stored());
         var d = edition.document();
         var lines = new ArrayList<>(d.paragraphs());
         if (plan.edit() != null) {
@@ -323,10 +410,10 @@ public class RevisionDesk {
         return n;
     }
 
-    private StoryboardDraft board(BoardRef ref, RevisionDecision plan) {
+    private StoryboardDraft board(BoardRef ref, BoardDecision plan) {
         var s = ref.scope();
         var v = boards.read(s.tenant().value(),s.project().value(),ref.board().value(),ref.pin().version());
-        require(pin(v).equals(ref.pin()));
+        require(v.contentDigest().equals(ref.pin().contentDigest()));
         var d = v.draft();
         if (plan.action() == Action.RESTORE) return d;
         var link = plan.connection();
@@ -336,7 +423,7 @@ public class RevisionDesk {
         String text;
         if (link == null) text = plan.edit().text();
         else {
-            var lines = articles.open(s.tenant().value(),s.project().value(),link.article()).document().paragraphs();
+            var lines = articles.open(s.tenant().value(),s.project().value(),link.article().stored()).document().paragraphs();
             var incoming = lines.get(index(link.paragraph(),lines.size()));
             text = link.resolution() == Resolution.REPLACE ? incoming : old.notes() + "\n" + incoming;
         }

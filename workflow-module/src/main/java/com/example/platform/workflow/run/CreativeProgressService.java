@@ -51,33 +51,21 @@ class CreativeProgressService implements CreativeProgress {
         });
     }
 
-    record RunId(String value) {
-        RunId { if (value == null || value.isBlank()) throw new IllegalArgumentException("Missing run"); }
-    }
-    record Attempt(int value) {
-        Attempt { if (value < 1) throw new IllegalArgumentException("Invalid execution attempt"); }
-    }
-    record Output(RunId run, String step, Attempt attempt, CreativeResults.Result result) {
-        Output {
-            if (step.isBlank() || attempt.value() != result.attempt() || !result.intact())
-                throw new IllegalArgumentException("Origin integrity failed");
-        }
-        Reusable reuse(RunId expected, String action) {
-            if (!expected.equals(run) || !result.action().equals(action))
-                throw new IllegalArgumentException("Wrong origin");
-            return new Reusable(result.value(),result.digest());
-        }
-    }
-    private static Output output(RunId run, java.util.Map<String,?> row) {
-        var result = read((String)row.get("result_json"), CreativeResults.Result.class);
-        return new Output(run,row.get("step_id").toString(),new Attempt(result.attempt()),result);
+    // steps(runId) filters by the persisted owner. The digest covers action and value,
+    // not Temporal's attempt, which is recorded metadata with no independent counter here.
+    private static CreativeResults.Result output(java.util.Map<String,?> row) {
+        var result = read((String)row.get("result_json"),CreativeResults.Result.class);
+        if (result.attempt() < 1 || !result.intact()) throw new IllegalArgumentException("Origin integrity failed");
+        return result;
     }
 
     public Reusable reusable(com.example.platform.workflow.CreativeRuns.View view, String node, String action) {
-        var row = view.steps().stream().filter(step -> step.get("step_id").toString().startsWith(node + ":")
+        var run = runs.creativeRun(view.tenantId(),view.projectId(),view.id()).orElseThrow();
+        var row = store.steps(run.id()).stream().filter(step -> step.get("step_id").toString().startsWith(node + ":")
                 && "COMPLETED".equals(step.get("status"))).findFirst().orElseThrow();
-        var owner = new RunId(view.id());
-        return output(owner,row).reuse(owner,action);
+        var result = output(row);
+        if (!result.action().equals(action)) throw new IllegalArgumentException("Wrong origin");
+        return new Reusable(result.value(),result.digest());
     }
 
     /** The caller saves the manual draft inside the same row lock and transaction as the receipt. */
@@ -90,8 +78,8 @@ class CreativeProgressService implements CreativeProgress {
             throw new IllegalArgumentException("Successful run required");
         return transfer(id).orElseGet(() -> {
             var result = store.steps(id).stream().filter(step -> step.get("result_json") != null)
-                    .map(step -> output(new RunId(id),step).result())
-                    .filter(value -> value.action().equals("PREPARE_PROPOSAL") && value.intact()).findFirst()
+                    .map(CreativeProgressService::output)
+                    .filter(value -> value.action().equals("PREPARE_PROPOSAL")).findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("No approved proposal"));
             var receipt = save.apply(new Prepared(result.value().required("draft"), result.digest()));
             if (!id.equals(receipt.run()) || !result.digest().equals(receipt.stepDigest()))
