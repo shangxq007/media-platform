@@ -64,7 +64,7 @@ async function request(
     const status = failureStatus(error)
     if (status === 400 || status === 403 || status === 404 || status === 409) {
       const data = z
-        .object({ response: z.object({ data: endpoint.errors[status] }) })
+        .object({ response: z.object({ status: z.literal(status), data: endpoint.errors[status] }) })
         .safeParse(error)
       if (data.success && data.data.response.data.status === status)
         throw data.data

@@ -421,3 +421,17 @@ it('preserves unassigned occurrences and validates confirmation bindings at the 
   expect(revisions.decideRevision.body.parse({intent,binding:'c'.repeat(64)}).intent.source?.version).toEqual(1)
   expect(revisions.revisionReceipt.errors[404].parse({code:'HTTP_404',status:404}).status).toEqual(404)
 })
+
+import { creativeRevisions, failureStatus } from '../../api/creative-revisions'
+import { versionlessApi } from '../../api/app/versionless-api'
+it('retains HTTP status after validation of revision refusal', async () => {
+  const transport = vi.spyOn(versionlessApi, 'request')
+  const {tenantId,projectId,operation}=revisions
+  const desk=creativeRevisions(tenantId.parse('t'),projectId.parse('p'))
+  try {
+    for(const status of [403,404,409]){
+      transport.mockRejectedValueOnce({response:{status,data:{status,code:'HTTP_'+status}}})
+      expect(await desk.lookup(operation.parse(crypto.randomUUID())).catch(failureStatus)).toBe(status)
+    }
+  } finally {transport.mockRestore()}
+})
