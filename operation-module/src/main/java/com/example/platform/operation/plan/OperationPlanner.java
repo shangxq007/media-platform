@@ -15,6 +15,7 @@ import com.example.platform.timeline.semantics.effect.GainKeys;
 import com.example.platform.timeline.semantics.effect.ClipAudioFades;
 import com.example.platform.timeline.semantics.effect.BasicVideoEffect;
 import com.example.platform.timeline.canonicalmodel.CanonicalTransition;
+import com.example.platform.timeline.canonicalmodel.CanonicalAutomationCurve;
 import com.example.platform.timeline.canonicalmodel.TimelineClipEffect;
 import com.example.platform.audio.domain.mix.AudioRoute;
 import com.example.platform.operation.operation.OperationInstance;
@@ -108,8 +109,7 @@ public final class OperationPlanner {
             case "timeline.clip.gain.keyframes.set" -> planGain(instance, base, changes);
             case "timeline.clip.picture-layer.set" -> planPictureLayer(instance, base, changes);
             case "timeline.clip.picture-channels.set" -> planPictureChannels(instance, base, changes);
-            case "timeline.clip.scale.keyframes.set" -> planScale(instance, base, changes);
-            case "timeline.clip.position.keyframes.set" -> planPosition(instance, base, changes);
+            case "timeline.clip.scale.keyframes.set", "timeline.clip.position.keyframes.set" -> planMotion(instance, base, changes);
             case "timeline.clip.opacity.keyframes.set" -> planOpacity(instance, base, changes);
             case "timeline.clip.transform.set" -> planVideoTransform(instance, base, changes);
             case "timeline.clip.effect.set", "timeline.clip.mask.set" -> planVideoEffectSet(instance, base, changes);
@@ -1453,73 +1453,58 @@ public final class OperationPlanner {
         }
         if (curves.equals(base.getAutomations())) return base;
         changes.add(new PlannedChange.PictureChannelsSet(id));
-        return new TimelineDocument(doc.getSchemaVersion(), doc.getTracks(), doc.getMetadata(), doc.getAudioMix(),
-                doc.getSemanticRelationships(), doc.getTextElements(), doc.getTransitions(), curves);
+        return withCurves(doc, curves);
     }
 
-    private TimelineDocument planScale(OperationInstance instance, TimelineDocument base, List<PlannedChange> changes) {
+    private static TimelineDocument withCurves(TimelineDocument base, List<CanonicalAutomationCurve> curves) {
+        return new TimelineDocument(base.getSchemaVersion(), base.getTracks(), base.getMetadata(), base.getAudioMix(),
+                base.getSemanticRelationships(), base.getTextElements(), base.getTransitions(), curves);
+    }
+
+    private TimelineDocument planMotion(OperationInstance instance, TimelineDocument base, List<PlannedChange> changes) {
         var id = scopeOf(instance).getFirst();
         var clip = clipOf(base, id);
+        boolean scale = instance.parameters() instanceof OperationParameters.ScaleParameters;
+        String label = scale ? "Scale" : "Position";
         if (!"MEDIA_STREAM".equals(clip.getSourceKind()) || base.getTracks().stream().noneMatch(t ->
                 t.type() == com.example.platform.timeline.canonical.TrackType.VIDEO && t.clips().contains(clip))) {
-            throw new PlanException(PlanErrorCode.INVALID_PLAN, "Scale keys require a video media clip");
+            throw new PlanException(PlanErrorCode.INVALID_PLAN, label + " keys require a video media clip");
         }
-        var keys = ((OperationParameters.ScaleParameters) instance.parameters()).keys();
         var curves = new ArrayList<>(base.getAutomations());
+        var prior = curves.stream().filter(c -> id.value().equals(c.targetEntityId())
+                && (scale ? ScaleKeys.isScale(c) : PositionKeys.isPosition(c))).toList();
+        var next = new ArrayList<CanonicalAutomationCurve>();
         try {
-            keys.requireInside(clip.getStartTime(), clip.getEndTime());
-            keys.requireBounds(clip.getTransform());
-            var previous = ScaleKeys.forClip(curves, id.value());
-            if (previous.map(keys::equals).orElseGet(() -> keys.keys().isEmpty())) return base;
-            var old = curves.stream().filter(c -> ScaleKeys.isScale(c) && id.value().equals(c.targetEntityId())).findFirst();
-            old.ifPresent(curves::remove);
-            if (!keys.keys().isEmpty()) {
-                var curve = keys.curve(id.value(), old.orElse(null));
+            if (instance.parameters() instanceof OperationParameters.ScaleParameters params) {
+                var keys = params.keys();
+                keys.requireInside(clip.getStartTime(), clip.getEndTime());
+                keys.requireBounds(clip.getTransform());
+                if (ScaleKeys.forClip(curves, id.value()).map(keys::equals).orElseGet(() -> keys.keys().isEmpty())) return base;
+                if (!keys.keys().isEmpty()) next.add(keys.curve(id.value(), prior.isEmpty() ? null : prior.getFirst()));
+            } else {
+                var keys = ((OperationParameters.PositionParameters) instance.parameters()).keys();
+                keys.requireInside(clip.getStartTime(), clip.getEndTime());
+                if (PositionKeys.forClip(curves, id.value()).map(keys::equals).orElseGet(() -> keys.keys().isEmpty())) return base;
+                if (!keys.keys().isEmpty()) {
+                    for (boolean x : List.of(true, false)) {
+                        var old = prior.stream().filter(c -> c.parameterPath().equals(x ? PositionKeys.X : PositionKeys.Y))
+                                .findFirst().orElse(null);
+                        next.add(keys.curve(id.value(), x, old));
+                    }
+                }
+            }
+            curves.removeAll(prior);
+            for (var curve : next) {
                 if (curves.stream().anyMatch(c -> c.automationId().equals(curve.automationId()))) {
-                    throw new IllegalArgumentException("Scale channel identity already in use");
+                    throw new IllegalArgumentException(label + " channel identity already in use");
                 }
                 curves.add(curve);
             }
         } catch (IllegalArgumentException invalid) {
             throw new PlanException(PlanErrorCode.INVALID_PLAN, invalid.getMessage());
         }
-        changes.add(new PlannedChange.ScaleKeysSet(id));
-        return new TimelineDocument(base.getSchemaVersion(), base.getTracks(), base.getMetadata(), base.getAudioMix(),
-                base.getSemanticRelationships(), base.getTextElements(), base.getTransitions(), curves);
-    }
-
-    private TimelineDocument planPosition(OperationInstance instance, TimelineDocument base, List<PlannedChange> changes) {
-        var id = scopeOf(instance).getFirst();
-        var clip = clipOf(base, id);
-        if (!"MEDIA_STREAM".equals(clip.getSourceKind()) || base.getTracks().stream().noneMatch(t ->
-                t.type() == com.example.platform.timeline.canonical.TrackType.VIDEO && t.clips().contains(clip))) {
-            throw new PlanException(PlanErrorCode.INVALID_PLAN, "Position keys require a video media clip");
-        }
-        var keys = ((OperationParameters.PositionParameters) instance.parameters()).keys();
-        var curves = new ArrayList<>(base.getAutomations());
-        try {
-            keys.requireInside(clip.getStartTime(), clip.getEndTime());
-            var previous = PositionKeys.forClip(curves, id.value());
-            if (previous.map(keys::equals).orElseGet(() -> keys.keys().isEmpty())) return base;
-            var prior = curves.stream().filter(c -> PositionKeys.isPosition(c) && id.value().equals(c.targetEntityId())).toList();
-            curves.removeAll(prior);
-            if (!keys.keys().isEmpty()) {
-                for (boolean x : List.of(true, false)) {
-                    var old = prior.stream().filter(c -> c.parameterPath().equals(x ? PositionKeys.X : PositionKeys.Y))
-                            .findFirst().orElse(null);
-                    var curve = keys.curve(id.value(), x, old);
-                    if (curves.stream().anyMatch(c -> c.automationId().equals(curve.automationId()))) {
-                        throw new IllegalArgumentException("Position channel identity already in use");
-                    }
-                    curves.add(curve);
-                }
-            }
-        } catch (IllegalArgumentException invalid) {
-            throw new PlanException(PlanErrorCode.INVALID_PLAN, invalid.getMessage());
-        }
-        changes.add(new PlannedChange.PositionKeysSet(id));
-        return new TimelineDocument(base.getSchemaVersion(), base.getTracks(), base.getMetadata(), base.getAudioMix(),
-                base.getSemanticRelationships(), base.getTextElements(), base.getTransitions(), curves);
+        changes.add(scale ? new PlannedChange.ScaleKeysSet(id) : new PlannedChange.PositionKeysSet(id));
+        return withCurves(base, curves);
     }
 
     private TimelineDocument planOpacity(OperationInstance instance, TimelineDocument base, List<PlannedChange> changes) {
@@ -1567,8 +1552,7 @@ public final class OperationPlanner {
         curves.remove(previous);
         curves.add(curve);
         changes.add(new PlannedChange.OpacityKeysSet(id, curveId));
-        return new TimelineDocument(doc.getSchemaVersion(), doc.getTracks(), doc.getMetadata(), doc.getAudioMix(),
-                doc.getSemanticRelationships(), doc.getTextElements(), doc.getTransitions(), curves);
+        return withCurves(doc, curves);
     }
 
     private TimelineDocument planVideoTransform(OperationInstance inst, TimelineDocument base,
