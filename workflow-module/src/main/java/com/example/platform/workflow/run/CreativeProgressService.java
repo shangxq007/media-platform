@@ -51,12 +51,33 @@ class CreativeProgressService implements CreativeProgress {
         });
     }
 
+    record RunId(String value) {
+        RunId { if (value == null || value.isBlank()) throw new IllegalArgumentException("Missing run"); }
+    }
+    record Attempt(int value) {
+        Attempt { if (value < 1) throw new IllegalArgumentException("Invalid execution attempt"); }
+    }
+    record Output(RunId run, String step, Attempt attempt, CreativeResults.Result result) {
+        Output {
+            if (step.isBlank() || attempt.value() != result.attempt() || !result.intact())
+                throw new IllegalArgumentException("Origin integrity failed");
+        }
+        Reusable reuse(RunId expected, String action) {
+            if (!expected.equals(run) || !result.action().equals(action))
+                throw new IllegalArgumentException("Wrong origin");
+            return new Reusable(result.value(),result.digest());
+        }
+    }
+    private static Output output(RunId run, java.util.Map<String,?> row) {
+        var result = read((String)row.get("result_json"), CreativeResults.Result.class);
+        return new Output(run,row.get("step_id").toString(),new Attempt(result.attempt()),result);
+    }
+
     public Reusable reusable(com.example.platform.workflow.CreativeRuns.View view, String node, String action) {
         var row = view.steps().stream().filter(step -> step.get("step_id").toString().startsWith(node + ":")
                 && "COMPLETED".equals(step.get("status"))).findFirst().orElseThrow();
-        var result = read((String)row.get("result_json"), CreativeResults.Result.class);
-        if (!result.intact() || !result.action().equals(action)) throw new IllegalArgumentException("Origin integrity failed");
-        return new Reusable(result.value(), result.digest());
+        var owner = new RunId(view.id());
+        return output(owner,row).reuse(owner,action);
     }
 
     /** The caller saves the manual draft inside the same row lock and transaction as the receipt. */
@@ -69,7 +90,7 @@ class CreativeProgressService implements CreativeProgress {
             throw new IllegalArgumentException("Successful run required");
         return transfer(id).orElseGet(() -> {
             var result = store.steps(id).stream().filter(step -> step.get("result_json") != null)
-                    .map(step -> read((String)step.get("result_json"), CreativeResults.Result.class))
+                    .map(step -> output(new RunId(id),step).result())
                     .filter(value -> value.action().equals("PREPARE_PROPOSAL") && value.intact()).findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("No approved proposal"));
             var receipt = save.apply(new Prepared(result.value().required("draft"), result.digest()));

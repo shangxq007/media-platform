@@ -5,9 +5,19 @@ import com.example.platform.creative.TimelineCandidateReview;
 import com.example.platform.creative.TimelineCandidateReview.TimelineSelection;
 import com.example.platform.creative.RevisionDesk.*;
 import java.util.UUID;
+import io.swagger.v3.oas.annotations.responses.*;
+import io.swagger.v3.oas.annotations.media.*;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
+@ApiResponses({
+    @ApiResponse(responseCode="400",description="Invalid choice",content=@Content(schema=@Schema(implementation=RevisionDeskController.RevisionFailure.class))),
+    @ApiResponse(responseCode="403",description="Forbidden",content=@Content(schema=@Schema(implementation=RevisionDeskController.RevisionFailure.class))),
+    @ApiResponse(responseCode="404",description="Missing snapshot or receipt",content=@Content(schema=@Schema(implementation=RevisionDeskController.RevisionFailure.class))),
+    @ApiResponse(responseCode="409",description="Decision conflict",content=@Content(schema=@Schema(implementation=RevisionDeskController.RevisionFailure.class)))
+})
 @RequestMapping("/api/tenants/{tenant}/projects/{project}/revisions")
 public class RevisionDeskController {
     private final RevisionDesk desk;
@@ -21,12 +31,24 @@ public class RevisionDeskController {
 
     @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
             IllegalArgumentException.class})
-    public org.springframework.http.ProblemDetail invalidSelection() {
-        var problem = org.springframework.http.ProblemDetail.forStatusAndDetail(
-                org.springframework.http.HttpStatus.BAD_REQUEST,
-                "Choose a valid revision, digest and matching edit target.");
-        problem.setProperty("code", Problem.INVALID_SELECTION.name());
-        return problem;
+    public ResponseEntity<RevisionFailure> invalidSelection() {
+        return ResponseEntity.badRequest().body(new RevisionFailure(400,Problem.INVALID_SELECTION.name()));
+    }
+
+    public record RevisionFailure(int status, String code) {}
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<RevisionFailure> refusal(ResponseStatusException failure) {
+        var status = failure.getStatusCode();
+        var code = java.util.Arrays.stream(Problem.values()).map(Enum::name)
+                .filter(name -> name.equals(failure.getReason())).findFirst().orElse("HTTP_" + status.value());
+        return ResponseEntity.status(status).body(new RevisionFailure(status.value(),code));
+    }
+
+    @PostMapping("/preview")
+    public RevisionPreview previewDecision(@PathVariable String tenant, @PathVariable String project,
+            @RequestBody RevisionDecision decision) {
+        return desk.preview(tenant,project,decision);
     }
 
     @GetMapping("/timeline/rejection")
@@ -54,7 +76,7 @@ public class RevisionDeskController {
 
     @PostMapping("/decisions/{key}")
     public RevisionRecord decideRevision(@PathVariable String tenant, @PathVariable String project,
-            @PathVariable UUID key, @RequestBody RevisionDecision decision) {
+            @PathVariable UUID key, @RequestBody RevisionConfirmation decision) {
         return desk.decide(tenant, project, key, decision);
     }
 }
