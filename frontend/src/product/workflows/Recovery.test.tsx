@@ -406,3 +406,18 @@ it('retains the newer comparison pin while editing a refresh on an open brief', 
     }),
   )
 })
+
+import * as revisions from '../../contracts/revision.generated'
+
+it('preserves unassigned occurrences and validates confirmation bindings at the wire boundary', () => {
+  const card = crypto.randomUUID()
+  const item = {card, action:'未分配镜头',notes:'保留文本',takes:[]}
+  expect(revisions.ShotNote.parse({...item,shot:null}).card).toEqual(card)
+  expect(revisions.ShotNote.parse(item).notes).toEqual('保留文本')
+  expect(revisions.ShotNote.safeParse({...item,card:'1'}).success).toBe(false)
+  const expected = {assetId:crypto.randomUUID(),version:2,contentDigest:'a'.repeat(64)}
+  const intent = {domain:'BOARD',expected,sequence:0,action:'RESTORE',source:{...expected,version:1}}
+  expect(revisions.decideRevision.body.safeParse({intent}).success).toBe(false)
+  expect(revisions.decideRevision.body.parse({intent,binding:'c'.repeat(64)}).intent.source?.version).toEqual(1)
+  expect(revisions.revisionReceipt.errors[404].parse({code:'HTTP_404',status:404}).status).toEqual(404)
+})

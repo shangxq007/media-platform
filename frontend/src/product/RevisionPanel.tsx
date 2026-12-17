@@ -1,10 +1,19 @@
-import { selector } from '../contracts/revision.generated'
+import { subscribeOidcSessionRetirement } from '../auth/oidcClient'
+import {
+  selector,
+  type Preview,
+  operation,
+  type Operation,
+  projectId,
+  tenantId,
+} from '../contracts/revision.generated'
 import { FormalRenderAPI } from '../api/formal-render'
 import { storyboardLibrary, type Trace } from '../api/storyboards'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { articleApi } from '../api/articles'
 import {
   creativeRevisions,
+  failureStatus,
   type Decision,
   type RevisionPoint,
   type RevisionView,
@@ -17,6 +26,7 @@ type Props = {
   project: string
   target: Target
   article?: string
+  workspace?: string
   disabled?: boolean
   onSave?: () => void
 }
@@ -39,69 +49,39 @@ type Plan = Pick<
   Decision,
   'action' | 'source' | 'edit' | 'candidate' | 'connection' | 'labels'
 >
-function Changes({
-  head,
-  other,
-  edit,
-}: {
-  head: RevisionPoint
-  other: RevisionPoint
-  edit?: Decision['edit']
-}) {
-  const rows: [string, string, string][] = [['标题', head.title, other.title]]
-  if (head.image && other.image) {
-    rows.push([
-      '插图与标签',
-      head.image.artifactId +
-        ' v' +
-        head.image.labelVersion +
-        ' ' +
-        head.labels.join('、'),
-      other.image.artifactId +
-        ' v' +
-        other.image.labelVersion +
-        ' ' +
-        other.labels.join('、'),
-    ])
-    for (
-      let i = 0;
-      i < Math.max(head.paragraphs.length, other.paragraphs.length);
-      i++
-    )
-      rows.push([
-        '段落 ' + (i + 1),
-        head.paragraphs[i] ?? '',
-        edit?.paragraph === i ? edit.text : (other.paragraphs[i] ?? ''),
-      ])
-  } else {
-    const line = (
-      point: RevisionPoint,
-      key: string,
-      patch?: Decision['edit'],
-    ) => {
-      const n = point.shots.findIndex((x) => x.card === key),
-        shot = point.shots[n]
-      return shot
-        ? [
-            n + 1,
-            shot.shot,
-            shot.action,
-            patch?.card === key ? patch.text : shot.notes,
-            ...shot.takes,
-          ].join(' · ')
-        : ''
-    }
-    for (const key of new Set(
-      [...head.shots, ...other.shots].map((x) => x.card),
-    ))
-      rows.push([
-        '镜头 ' + key.slice(0, 8),
-        line(head, key),
-        line(other, key, edit),
-      ])
-  }
-  const changed = rows.filter(([, a, b]) => a !== b)
-  return changed.length ? (
+const labels: Record<string, string> = {
+  script: '剧本',
+  title: '标题',
+  cards: '卡片',
+  plannedDuration: '计划时长',
+  order: '顺序',
+  shotId: '镜头分配',
+  panels: '画面',
+  shots: '镜头',
+  scenes: '场景',
+  notes: '备注',
+  camera: '摄影机',
+  paragraphs: '段落',
+  action: '动作',
+  image: '插图',
+  candidates: '素材候选',
+  sceneId: '所属场景',
+}
+function Changes({ before, after }: Pick<Preview, 'before' | 'after'>) {
+  const left = new Map(before.map((x) => [x.path, x.value]))
+  const right = new Map(after.map((x) => [x.path, x.value]))
+  const keys = Array.from(new Set([...left.keys(), ...right.keys()])).filter(
+    (k) => left.get(k) !== right.get(k),
+  )
+  const show = (x?: string) =>
+    x === undefined
+      ? '不存在'
+      : x === 'null'
+        ? '未设置'
+        : x === '""'
+          ? '空文本'
+          : x
+  return keys.length ? (
     <table>
       <thead>
         <tr>
@@ -111,18 +91,81 @@ function Changes({
         </tr>
       </thead>
       <tbody>
-        {changed.map(([field, a, b]) => (
-          <tr key={field}>
-            <th>{field}</th>
-            <td>{a || '—'}</td>
-            <td>{b || '—'}</td>
+        {keys.map((k) => (
+          <tr key={k}>
+            <th>
+              {k
+                .split('/')
+                .slice(1)
+                .map((x) => labels[x] ?? x)
+                .join(' › ')}
+            </th>
+            <td>{show(left.get(k))}</td>
+            <td>{show(right.get(k))}</td>
           </tr>
         ))}
       </tbody>
     </table>
   ) : (
-    <p>所列字段一致。完整版本以摘要为准。</p>
+    <p>完整内容一致</p>
   )
+}
+type Job = { key: Operation; body?: Decision; binding?: string }
+const recovery = new Map<string, Job>()
+function same(a: RevisionPoint['pin'], b: RevisionPoint['pin']) {
+  return (
+    a.assetId === b.assetId &&
+    a.version === b.version &&
+    a.contentDigest === b.contentDigest
+  )
+}
+function placementSource(
+  view: RevisionView,
+  editions: RevisionPoint[],
+  placement: Trace['pictures'][number],
+) {
+  const use = placement.adoption
+  if (!use) return '无法确认'
+  const point = view.history[use.board.version - 1]
+  if (
+    !point ||
+    point.pin.assetId !== use.board.boardId ||
+    point.pin.contentDigest !== use.board.contentDigest
+  )
+    return '未核实的固定版本'
+  const edge = origin(view, point.pin, use.occurrenceId)?.intent.connection
+  if (!edge || !editions.some((a) => same(a.pin, edge.article)))
+    return '段落来源无法证明'
+  return (
+    '来自图文 v' +
+    edge.article.version +
+    ' 第 ' +
+    (edge.paragraph + 1) +
+    ' 段 → 卡片 ' +
+    use.occurrenceId
+  )
+}
+function origin(view: RevisionView, pin: RevisionPoint['pin'], card: string) {
+  for (let i = 0; i < view.history.length; i++) {
+    const event = view.decisions.find(
+      (r) =>
+        same(r.result, pin) &&
+        ['ADOPT', 'RESTORE', 'CONNECT'].includes(r.intent.action),
+    )
+    if (!event) return
+    const intent = event.intent
+    if (intent.connection) {
+      if (intent.connection.card === card) return event
+      pin = intent.expected
+    } else if (intent.action === 'RESTORE' && intent.source) pin = intent.source
+    else {
+      const proposal = view.decisions.find(
+        (x) => x.decision === intent.candidate,
+      )?.intent
+      if (!proposal?.source || proposal.edit?.card === card) return
+      pin = proposal.source
+    }
+  }
 }
 export function RevisionPanel(props: Props) {
   return (
@@ -132,13 +175,26 @@ export function RevisionPanel(props: Props) {
         props.project,
         props.target.domain,
         props.target.id,
+        props.article,
+        props.workspace,
       ])}
       {...props}
     />
   )
 }
-function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
-  const api = creativeRevisions(tenant, project)
+function Desk({
+  tenant,
+  project,
+  target,
+  article,
+  workspace,
+  disabled,
+  onSave,
+}: Props) {
+  const api = creativeRevisions(
+    tenantId.parse(tenant),
+    projectId.parse(project),
+  )
   const [view, setView] = useState<RevisionView>(),
     [editions, setEditions] = useState<RevisionPoint[]>([]),
     [trace, setTrace] = useState<Trace>()
@@ -151,8 +207,39 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
     [resolution, resolve] = useState<'' | 'KEEP_AND_APPEND' | 'REPLACE'>('')
   const [notice, say] = useState(''),
     [busy, setBusy] = useState(false),
-    [pending, setPending] = useState<{ key: string; body?: Decision }>()
+    [pending, setPending] = useState<Job>()
   const [confirm, setConfirm] = useState<Decision>()
+  const [preview, setPreview] = useState<Preview>()
+  const [receipt, received] = useState('')
+  const active = useRef(true)
+  function revoke() {
+    if (view) recovery.delete(keyFor(view))
+    setView(undefined)
+    setEditions([])
+    setTrace(undefined)
+    setPending(undefined)
+    setConfirm(undefined)
+    setPreview(undefined)
+    setName('')
+    setText('')
+    setSlot('')
+    resolve('')
+    setParagraph(0)
+    received((x) => (x ? '已确认保存' : ''))
+    say('读取权限已失效，已清除内容。')
+  }
+  useEffect(() => {
+    active.current = true
+    const off = subscribeOidcSessionRetirement(() => {
+      recovery.clear()
+      active.current = false
+      revoke()
+    })
+    return () => {
+      active.current = false
+      off()
+    }
+  }, [])
   const working = useRef(false)
   const isArticle = target.domain === 'ARTICLE',
     heading = isArticle ? '图文' : '分镜'
@@ -174,8 +261,13 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
     say('')
     try {
       await fn()
-    } catch {
-      say('未能确认，请重新读取。已保留草稿。')
+    } catch (error) {
+      const status = failureStatus(error)
+      if (status === 401 || status === 403) revoke()
+      else if (status === 409) {
+        setConfirm(undefined)
+        say('版本或决定已变化，草稿已保留。请重新比较并确认。')
+      } else say('读取失败，已保留草稿。请重新读取。')
     } finally {
       working.current = false
       setBusy(false)
@@ -187,6 +279,11 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
       ? (await api.read(selector.parse({ domain: 'ARTICLE', id: article })))
           .history
       : undefined
+    if (!active.current) return
+    if (view && view.actor !== data.actor) {
+      revoke()
+      return
+    }
     setEditions(linked ?? [])
     setTrace(undefined)
     if (linked) {
@@ -197,48 +294,84 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
         )
         if (uses.projectId === project && uses.revisionId === cut.revisionId)
           setTrace(uses)
-      } catch {
+      } catch (error) {
+        if ([401, 403].includes(failureStatus(error))) throw error
         /* An article connection never requires a Timeline. */
       }
     }
+    if (!active.current) return
     setView(data)
     select(n)
     setConfirm(undefined)
     resolve('')
-    const key = sessionStorage.getItem(keyFor(data))
-    if (key) setPending((old) => (old?.key === key ? old : { key }))
+    const key = operation.safeParse(sessionStorage.getItem(keyFor(data)))
+    const saved = recovery.get(keyFor(data))
+    setPending(
+      key.success
+        ? saved?.key === key.data
+          ? saved
+          : { key: key.data }
+        : undefined,
+    )
   }
   function stage(plan: Plan) {
-    if (head && view)
-      setConfirm({
-        ...plan,
-        expected: head.pin,
-        sequence: view.decisions.length,
-        domain: target.domain,
-      })
+    if (!head || !view) return
+    const body = {
+      ...plan,
+      expected: head.pin,
+      sequence: view.decisions.length,
+      domain: target.domain,
+    }
+    void run(async () => {
+      setConfirm(undefined)
+      const review = await api.preview(body)
+      if (active.current) {
+        setPreview(review)
+        setConfirm(body)
+      }
+    })
   }
-  async function commit(job: { key: string; body?: Decision }) {
+  async function commit(job: Job, lookup = false) {
     if (!view) return
     const storage = keyFor(view)
-    sessionStorage.setItem(storage, job.key)
-    setPending(job)
+    if (!lookup) {
+      try {
+        sessionStorage.setItem(storage, job.key)
+      } catch {
+        say('无法记录操作编号，尚未发送。')
+        return
+      }
+      if (recovery.size >= 16) recovery.delete(Array.from(recovery.keys())[0])
+      recovery.set(storage, job)
+      setPending(job)
+      received('')
+    }
+    const current = () =>
+      active.current && sessionStorage.getItem(storage) === job.key
+    function clear() {
+      sessionStorage.removeItem(storage)
+      recovery.delete(storage)
+      setPending(undefined)
+      setConfirm(undefined)
+      setPreview(undefined)
+    }
     try {
-      const result = job.body
-        ? await api.send(job.key, job.body)
-        : await api.lookup(job.key)
+      const result =
+        lookup || !job.body || !job.binding
+          ? await api.lookup(job.key)
+          : await api.send(job.key, job.body, job.binding)
+      if (!current()) return
       if (
         result.result.assetId !== target.id ||
         result.intent.domain !== target.domain
       )
         throw Error()
-      sessionStorage.removeItem(storage)
-      setPending(undefined)
-      setConfirm(undefined)
+      clear()
       if (result.intent.action === 'PROPOSE') {
         setName('')
         setText('')
       }
-      say(
+      received(
         '原始回执 · ' +
           captions[result.intent.action] +
           ' · v' +
@@ -246,28 +379,35 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
           ' · ' +
           result.decision,
       )
-      onSave?.()
-      await read()
     } catch (error) {
-      const code = (error as { response?: { status: number } }).response?.status
-      if (
-        code === 409 ||
-        code === 400 ||
-        code === 403 ||
-        (!job.body && code === 404)
-      ) {
-        sessionStorage.removeItem(storage)
-        setPending(undefined)
-        setConfirm(undefined)
+      if (!current()) return
+      const code = failureStatus(error)
+      if (code === 403 || code === 401) {
+        revoke()
+        return
+      }
+      if (!lookup && [400, 404, 409].includes(code)) {
+        clear()
         if (code === 409) await read()
         say(
           code === 409
             ? '版本或决定已变化，草稿已保留。请重新比较并确认。'
-            : code === 404
-              ? '暂未找到已提交回执，请核对历史。'
-              : '操作被拒绝，请检查权限和选择。',
+            : '操作被拒绝，未保存。请核对选择。',
         )
-      } else say('结果未知，请重试原请求。')
+      } else
+        say(
+          lookup && code === 404
+            ? '暂未找到已提交回执，结果仍未知。'
+            : '结果未知，请核对原始回执或重试原请求。',
+        )
+      return
+    }
+    onSave?.()
+    try {
+      await read()
+    } catch (error) {
+      if ([401, 403].includes(failureStatus(error))) revoke()
+      else say('保存已确认，刷新失败。请只重新读取历史。')
     }
   }
   async function download(point: RevisionPoint) {
@@ -292,10 +432,19 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
       >
         读取{heading}历史
       </button>
+      {receipt && <p>{receipt}</p>}
       {notice && <p role="status">{notice}</p>}
-      {pending && (
+      {pending?.body && (
         <button disabled={busy} onClick={() => void run(() => commit(pending))}>
-          {pending.body ? '重试原请求' : '核对原始回执'}
+          重试原请求
+        </button>
+      )}
+      {pending && (
+        <button
+          disabled={busy}
+          onClick={() => void run(() => commit(pending, true))}
+        >
+          核对原始回执
         </button>
       )}
       {head && view && source && (
@@ -325,7 +474,7 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
             共同祖先 v{view.commonBase.version} · 所选摘要{' '}
             {source.pin.contentDigest}
           </p>
-          <Changes head={head} other={source} />
+          <Changes before={head.fields} after={source.fields} />
           {isArticle && (
             <button onClick={() => void run(() => download(source))}>
               下载所选 HTML
@@ -366,7 +515,7 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
                   ))
                 : source.shots.map((s) => (
                     <option key={s.card} value={s.card}>
-                      {s.shot} · {s.notes.slice(0, 42)}
+                      {s.shot ?? '未分配镜头'} · {s.notes.slice(0, 42)}
                     </option>
                   ))}
             </select>
@@ -406,7 +555,7 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
                 <strong>
                   {d.edit.name} · 来自 v{origin.pin.version}
                 </strong>
-                <Changes head={head} other={origin} edit={d.edit} />
+                <p>拟修改为「{d.edit.text}」，采纳前将显示完整比较。</p>
                 {done ? (
                   <p>
                     已{captions[done.intent.action]} · v{done.result.version}
@@ -474,10 +623,13 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
                 {trace ? '剪辑 ' + trace.revisionId : '未取得剪辑证据'}
               </h4>
               {head.shots.map((shot) => {
-                const link = view.decisions
-                  .slice()
-                  .reverse()
-                  .find((r) => r.intent.connection?.card === shot.card)
+                const effective = origin(view, head.pin, shot.card)
+                const link =
+                  effective ??
+                  view.decisions
+                    .slice()
+                    .reverse()
+                    .find((r) => r.intent.connection?.card === shot.card)
                 const edge = link?.intent.connection
                 const before =
                   edge &&
@@ -495,11 +647,14 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
                 return (
                   <article key={shot.card}>
                     <strong>
-                      {shot.shot} · 当前备注「{shot.notes}」
+                      {shot.shot ?? '未分配镜头'} · 当前备注「{shot.notes}」
                     </strong>
                     {edge && before ? (
                       <p>
-                        历史引用 · 分镜 v{link?.result.version} 取自图文 v
+                        {effective
+                          ? '有效引用'
+                          : '历史引用，当前关系无法证明，请重新关联'}{' '}
+                        · 分镜 v{link?.result.version} 取自图文 v
                         {before.pin.version} 段落 {edge.paragraph + 1}「
                         {before.paragraphs[edge.paragraph]}」。同位置当前值「
                         {upstream.paragraphs[edge.paragraph] ?? '已删除'}
@@ -510,15 +665,41 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
                     )}
                     {uses?.map((x) => (
                       <p key={x.clipId}>
-                        片段 {x.trackId} / {x.clipId} · {x.membership} ·{' '}
+                        {x.adoption?.board.version === head.pin.version &&
+                        x.adoption.board.contentDigest ===
+                          head.pin.contentDigest
+                          ? '当前分镜'
+                          : '历史固定版本'}{' '}
+                        · 片段 {x.trackId} / {x.clipId} · {x.membership} ·{' '}
                         {x.lineage} · 采用分镜 v{x.adoption?.board.version}
                         ，位置 {x.placement.start} 至 {x.placement.end}。
+                        {placementSource(view, editions, x)} ·{' '}
                         {x.impact?.changes.join('、')}
                       </p>
                     ))}
                   </article>
                 )
               })}
+              {workspace && (
+                <a
+                  href={
+                    '/w/' +
+                    encodeURIComponent(workspace) +
+                    '/projects/' +
+                    encodeURIComponent(project) +
+                    '/storyboard#board=' +
+                    target.id +
+                    '&version=' +
+                    head.pin.version +
+                    '&shot=' +
+                    encodeURIComponent(
+                      note?.shot ?? head.shots.find((s) => s.shot)?.shot ?? '',
+                    )
+                  }
+                >
+                  打开分镜 v{head.pin.version}，选择剪辑位置并审阅提案
+                </a>
+              )}
               <h4>同一简报 · 引用图文 v{upstream.pin.version}</h4>
               <p>
                 选择上方镜头卡片。只更新所选卡片备注，剪辑和已导出影片保持原版本。
@@ -577,7 +758,7 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
               )}
             </section>
           )}
-          {confirm && (
+          {confirm && preview && (
             <aside>
               <p>
                 确认{captions[confirm.action]} · 目标 v
@@ -599,13 +780,19 @@ function Desk({ tenant, project, target, article, disabled, onSave }: Props) {
                     ' · ' +
                     upstream?.paragraphs[confirm.connection.paragraph]}
               </p>
-              {confirm.action === 'ADOPT' && (
-                <p>将以候选完整内容新增版本，请核对全部差异。</p>
+              <p>已核对来源 v{preview.source.version}</p>
+              <Changes before={preview.before} after={preview.after} />
+              {['ADOPT', 'RESTORE'].includes(confirm.action) && (
+                <p>将整版替换并新增版本，请核对全部差异。</p>
               )}
               <button
                 onClick={() =>
                   void run(() =>
-                    commit({ key: crypto.randomUUID(), body: confirm }),
+                    commit({
+                      key: operation.parse(crypto.randomUUID()),
+                      body: confirm,
+                      binding: preview.binding,
+                    }),
                   )
                 }
               >
