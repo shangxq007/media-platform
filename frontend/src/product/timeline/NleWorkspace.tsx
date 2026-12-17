@@ -1305,14 +1305,19 @@ export function NleWorkspace({
         </Panel>
         {!defaultBranch && !historyRevision && <p>Source insertion is available on main.</p>}
         {defaultBranch && !historyRevision && <><Panel title="Add media clip" className="ff-operation-panel cut-bin">
-          <SourceBrowser tenantId={project.tenantId} project={project.projectId} onSelect={source => {
+          <SourceBrowser tenantId={project.tenantId} project={project.projectId}
+            review={{ tenant: project.tenantId, head: editingHead, tracks,
+              disabled: loading || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection,
+              access: commandAccess('shot rendition'), readback: () => loadHead('RANGE_READBACK'),
+              onAccepted: (base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'picture update') }}
+            onSelect={(source, streamId) => {
             const selectedTrack = tracks.find(track => track.trackId === state.presentation.selectedTrackId)
-            const selectedStream = source.streams.find(item => item.kind === selectedTrack?.type)
+            const selectedStream = source.streams.find(item => streamId ? item.streamId === streamId : item.kind === selectedTrack?.type)
             const stream = selectedStream ?? source.streams.find(item => item.kind === 'VIDEO') ?? source.streams[0]
             const duration = stream.stillImageAspect ? { numerator: 4n, denominator: 1n }
               : parseRational(stream.duration) ?? { numerator: 0n, denominator: 1n }
             const start = parseRational(appendStart) ?? { numerator: 0n, denominator: 1n }
-            const preferred = selectedStream ? selectedTrack : tracks.find(track => track.type === stream.kind)
+            const preferred = selectedTrack?.type === stream.kind ? selectedTrack : tracks.find(track => track.type === stream.kind)
             setPhotoSource(stream.stillImageAspect ? { tenant: project.tenantId, project: project.projectId, artifact: source.artifactId, stream: stream.streamId,
               digest: source.contentDigest, aspect: stream.stillImageAspect } : null)
             const clipId = `clip-${crypto.randomUUID()}`

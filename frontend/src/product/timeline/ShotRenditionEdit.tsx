@@ -12,7 +12,7 @@ function shotId(row: AssetSourcePin) {
   return row.shotRendition?.intent?.shotId ?? row.shotRendition?.cameraSource?.shotId
 }
 
-function PicturePair({ tenant, project, clip, a, b, availability }: {
+export function PicturePair({ tenant, project, clip, a, b, availability }: {
   tenant: string; project: string; clip: ProjectedClip; a: AssetSourcePin; b: AssetSourcePin; availability: (value: boolean) => void
 }) {
   const left = useRef<HTMLVideoElement>(null)
@@ -76,7 +76,7 @@ function PicturePair({ tenant, project, clip, a, b, availability }: {
   return <fieldset>
     <legend>A/B · timeline {time(position)} s · source {seconds.toFixed(3)} s</legend>
     {[a, b].map((row, i) => <figure key={row.artifactId} style={{ display:'inline-block', width:'46%', margin:'1%' }}>
-      <figcaption style={{overflowWrap:'anywhere'}}>{i ? 'B' : 'A'} · {row.shotRendition?.shotVersion} · {row.artifactId} · {row.mediaStreamId}</figcaption>
+      <figcaption style={{overflowWrap:'anywhere'}}>{i ? 'B' : 'A'} · {row.shotRendition?.shotVersion ?? row.contentDigest.slice(0,12)} · {row.artifactId} · {row.mediaStreamId}</figcaption>
       <video aria-label={i ? 'Picture B' : 'Picture A'} ref={i ? right : left} muted playsInline preload="auto"
         style={{ width:'100%', visibility: ready || playing ? 'visible' : 'hidden' }}
         onError={() => fail(true)} onLoadedMetadata={sync} onLoadedData={sync} onSeeked={sync} />

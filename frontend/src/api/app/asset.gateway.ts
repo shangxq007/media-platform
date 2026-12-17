@@ -1,3 +1,4 @@
+import { SourcePredecessor } from '../../contracts/source-media.generated'
 import type { AssetGateway, AssetSourcePin } from '../../product/timeline/gateways'
 import { artifactId, exactMediaTime, mediaAssetId, mediaStreamId, sourceContentDigest } from '../../product/timeline/types'
 import { gatewayFailure, responseValidationFailure } from './gateway-error'
@@ -8,6 +9,7 @@ import { z } from 'zod'
 export const shotRenditionPass = z.enum(['PREVIS', 'FINAL'])
 const CameraPosition = z.object({ x: z.number().int(), y: z.number().int(), z: z.number().int() })
 const Source = z.object({
+  previous: SourcePredecessor.optional(),
   shotRendition: z.object({ shotVersion: z.string().regex(/^[0-9a-f]{64}$/), pass: shotRenditionPass,
     intent: z.object({ format: z.literal('camera-shot.v1'), shotId: z.string().min(1), duration: z.string().min(1),
       startMm: CameraPosition, endMm: CameraPosition, horizontalFovMillidegrees: z.number().int().positive() }).optional(),
@@ -30,6 +32,7 @@ function pin(value: z.infer<typeof Source>): AssetSourcePin {
   if (value.mediaAssetId !== value.artifactId) throw new Error('Artifact-native source identity mismatch')
   return {
     artifactId: artifactId(value.artifactId), mediaAssetId: mediaAssetId(value.mediaAssetId),
+    ...(value.previous ? { previous: value.previous } : {}),
     name: value.name, contentDigest: sourceContentDigest(value.contentDigest),
     ...(value.shotRendition ? { shotRendition: value.shotRendition } : {}),
     byteLength: value.byteLength, duration: exactMediaTime(value.duration),
@@ -70,13 +73,14 @@ export const assetGateway: AssetGateway = {
       return { ok: true, value: parsed.data.map(pin) }
     } catch (error) { return gatewayFailure(error) }
   },
-  async uploadSource(tenantId, projectId, file, idempotencyKey, onProgress) {
+  async uploadSource(tenantId, projectId, file, idempotencyKey, onProgress, previous) {
     if (!tenantId || !projectId || !file || !/^[A-Za-z0-9._:-]{1,128}$/.test(idempotencyKey)) {
       return responseValidationFailure('Project, file and bounded upload command ID are required.')
     }
     try {
       const body = new FormData()
       body.append('file', file)
+      if (previous) body.append('previous', new Blob([JSON.stringify(SourcePredecessor.parse(previous))], { type: 'application/json' }))
       const response = await versionlessApi.post(path(tenantId, projectId), body, {
         headers: { 'Content-Type': undefined, 'Idempotency-Key': idempotencyKey },
         onUploadProgress: event => { if (event.total) onProgress?.(Math.round(100 * event.loaded / event.total)) },

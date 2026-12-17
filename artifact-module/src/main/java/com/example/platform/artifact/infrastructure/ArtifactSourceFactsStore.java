@@ -186,13 +186,17 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
     }
 
     @Override
-    public void recordUpload(String tenant, String project, ArtifactId id, ContentDigest digest, String name, ShotRendition rendition) {
+    public void recordUpload(String tenant, String project, ArtifactId id, ContentDigest digest, String name, ShotRendition rendition, SourcePredecessor previous) {
         TenantGuard.assertSameTenant(tenant);
         if (name == null || name.isBlank() || name.length() > 256 || name.chars().anyMatch(Character::isISOControl)) {
             throw new IllegalArgumentException("bounded source display name required");
         }
         var metadata = JSON.createObjectNode().put("name", name);
         if (rendition != null) metadata.set("shotRendition", JSON.valueToTree(rendition));
+        if (previous != null) {
+            if (id.value().equals(previous.artifactId())) throw new IllegalArgumentException("A version cannot precede itself");
+            metadata.set("previous", JSON.valueToTree(previous));
+        }
         String value = metadata.toString();
         int changed = dsl.execute("""
                 update artifacts.artifact set audit_provenance=jsonb_set(audit_provenance,'{sourceUploadV1}',
@@ -239,6 +243,8 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                 select id,content_digest,byte_length,
                        coalesce(audit_provenance->'sourceUploadV1'->>'name',id) as display_name,
                        (audit_provenance->'sourceUploadV1'->'shotRendition')::text as shot,
+                       audit_provenance #>> '{sourceUploadV1,previous,artifactId}' as prior_id,
+                       audit_provenance #>> '{sourceUploadV1,previous,contentDigest}' as prior_digest,
                        (audit_provenance->'sourceProbeV1')::text as source_facts
                 from artifacts.artifact where tenant_id=? and project_id=? and artifact_kind='SOURCE_MEDIA'
                   and state='AVAILABLE' and jsonb_exists(audit_provenance,'sourceProbeV1')
@@ -250,7 +256,8 @@ public class ArtifactSourceFactsStore implements ArtifactSourceFactsQuery, Artif
                 new ArtifactId(row.get("id", String.class)),
                 ContentDigest.sha256(row.get("content_digest", String.class)),
                 row.get("byte_length", Long.class), row.get("display_name", String.class),
-                decode(row.get("source_facts", String.class)), readRendition(row.get("shot", String.class))));
+                decode(row.get("source_facts", String.class)), readRendition(row.get("shot", String.class)),
+                row.get("prior_id") == null ? null : new SourcePredecessor(row.get("prior_id", String.class), row.get("prior_digest", String.class))));
     }
 
     private static String encode(ArtifactSourceFacts facts, boolean includeDisplayAspect, boolean includeCounts,

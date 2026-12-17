@@ -11,7 +11,7 @@ import { previewRaster } from './composition-raster'
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { Button } from '../../components/design-system'
 import { FormalRenderAPI } from '../../api/formal-render'
-import { discoverProxy, inspectSource, proxyBytes } from '../../api/source-representations'
+import { discoverRepresentation, inspectSource, representationBytes } from '../../api/source-representations'
 import { assetGateway } from '../../api/app/asset.gateway'
 import { rational, parseRational, add, compare, subtract, toSeconds, formatRational, ZERO, type Rational } from './trim'
 import { avcPreviewBlob } from './avc-preview-color'
@@ -937,7 +937,7 @@ export function TimelineMediaPreview({ fps = 24, cursorOnOpen, layerDraft, pictu
             if (!stream || stream.stillImageAspect) continue
             const pin = { tenant, project: projectId, artifactId: id, streamId: stream.streamId, contentDigest: source.contentDigest }
             try {
-              const view = await discoverProxy(pin, signal)
+              const view = await discoverRepresentation(pin, signal)
               if (signal.aborted) return
               if (view.state !== 'COMPLETED') throw new Error(view.reason ?? view.state.toLowerCase())
               const origin = parseRational(view.sourcePlaybackStart)
@@ -945,7 +945,7 @@ export function TimelineMediaPreview({ fps = 24, cursorOnOpen, layerDraft, pictu
               const grid = session.displaySizes.get(id)
               if (grid && (view.displayWidth !== grid[0] || view.displayHeight !== grid[1]))
                 throw new Error('proxy geometry differs from the pinned source')
-              const bytes = await proxyBytes(pin, view, signal)
+              const bytes = await representationBytes(pin, view, signal)
               if (signal.aborted) return
               playback.set(id, bytes)
               session.pictureOrigins.set(id, origin)

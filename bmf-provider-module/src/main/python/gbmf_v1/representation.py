@@ -12,6 +12,8 @@ def main():
     picture = graph.decode({'input_path': source, 'dec_params': {'threads': '2'}})['video']
     picture = ff.ff_filter(picture,'scale',w+':'+h+':flags=lanczos:in_color_matrix='+matrix+':in_range='+level+
                            ':out_color_matrix=bt601:out_range=tv')
+    if role == 'MONOCHROME_MASTER_V1':
+        picture = ff.ff_filter(picture, 'hue', 's=0')
     picture = ff.ff_filter(picture,'setsar','1')
     picture = ff.ff_filter(picture,'setparams','range=limited:colorspace=bt470bg:color_primaries=bt709:color_trc=bt709')
     picture = ff.ff_filter(picture, 'setpts', 'PTS-STARTPTS')

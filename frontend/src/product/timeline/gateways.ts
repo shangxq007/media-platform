@@ -180,6 +180,7 @@ export interface OperationGateway {
 }
 
 export interface AssetSourcePin {
+  readonly previous?: import('zod').infer<typeof import('../../contracts/source-media.generated').SourcePredecessor>
   readonly shotRendition?: { readonly shotVersion: string; readonly pass: 'PREVIS' | 'FINAL'; readonly cameraSource?: { shotId:string; duration:string; motionVersion:{assetId:string;version:number;contentDigest:string}; manifestDigest:string }; readonly intent?: {
     readonly format: 'camera-shot.v1'; readonly shotId: string; readonly duration: string
     readonly startMm: { x: number; y: number; z: number }; readonly endMm: { x: number; y: number; z: number }
@@ -198,7 +199,7 @@ export interface AssetSourcePin {
 export interface AssetGateway {
   listSourcePins(tenantId: string, projectId: ProjectId, signal?: AbortSignal): Promise<GatewayResult<readonly AssetSourcePin[]>>
   uploadSource(tenantId: string, projectId: ProjectId, file: File, idempotencyKey: string,
-    onProgress?: (percentage: number) => void): Promise<GatewayResult<AssetSourcePin>>
+    onProgress?: (percentage: number) => void, previous?: AssetSourcePin['previous']): Promise<GatewayResult<AssetSourcePin>>
   readSourceContent(tenantId: string, projectId: string, artifactId: string, signal?: AbortSignal): Promise<GatewayResult<Blob>>
 }
 

@@ -313,6 +313,7 @@ frontend/src/product/timeline/ShotLabelEditor.tsx	REUSE	SHOT_SOURCE_REVIEW_AND_B
 frontend/src/product/timeline/ShotLabelReuse.tsx	REUSE	SHOT_SOURCE_REVIEW_AND_BINDING
 frontend/src/product/timeline/ShotRenditionEdit.tsx	REUSE	SHOT_SOURCE_REVIEW_AND_BINDING
 frontend/src/product/timeline/SourceBrowser.tsx	REUSE	SOURCE_ARTIFACT_BROWSER_AND_UPLOAD_UI
+frontend/src/product/timeline/PictureUpdate.tsx	REUSE	SELECTIVE_PICTURE_UPDATE_UI
 frontend/src/product/timeline/SourceMaskEdit.tsx	REUSE	PINNED_EDIT_PREVIEW_AND_CONFIRMATION
 frontend/src/product/timeline/SourceQuality.tsx	REUSE	SHOT_SOURCE_REVIEW_AND_BINDING
 frontend/src/product/timeline/SourceRangeEdit.tsx	REUSE	PINNED_EDIT_PREVIEW_AND_CONFIRMATION
@@ -469,3 +470,4 @@ frontend/src/api/creative-revisions.ts	REUSE	CREATOR_REVISION_REVIEW
 frontend/src/product/RevisionPanel.tsx	REUSE	CREATOR_REVISION_REVIEW
 frontend/src/product/revisions.css	REUSE	CREATOR_REVISION_REVIEW
 frontend/src/contracts/revision.generated.ts	REUSE	PLATFORM_CONTRACT_PROJECTION
+frontend/src/contracts/source-media.generated.ts	REUSE	PLATFORM_CONTRACT_PROJECTION

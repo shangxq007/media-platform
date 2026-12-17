@@ -74,7 +74,8 @@ public class SourceMediaUploadController {
     public UploadResult upload(@PathVariable String tenantId, @PathVariable String projectId,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @RequestPart("file") MultipartFile file,
-            @RequestPart(value = "shotRendition", required = false) ShotRendition rendition) throws IOException {
+            @RequestPart(value = "shotRendition", required = false) ShotRendition rendition,
+            @RequestPart(value = "previous", required = false) ArtifactSourceCatalog.SourcePredecessor previous) throws IOException {
         if (idempotencyKey == null || !idempotencyKey.matches("[A-Za-z0-9._:-]{1,128}")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "bounded Idempotency-Key required");
         }
@@ -86,6 +87,11 @@ public class SourceMediaUploadController {
                 || project.workspaceId() == null || project.workspaceId().isBlank()
                 || !"ACTIVE".equals(project.status())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "project scope unavailable");
+        }
+        if (previous != null) {
+            authorization.requireRead(tenantId, projectId);
+            sourceFacts.find(tenantId, projectId, new ArtifactId(previous.artifactId()), ContentDigest.sha256(previous.contentDigest()))
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Previous project source unavailable"));
         }
         if (file.isEmpty() || file.getSize() > MAX_BYTES) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "source must contain at most 64 MiB");
@@ -186,7 +192,7 @@ public class SourceMediaUploadController {
                     throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, issue);
                 });
             }
-            sourceCatalog.recordUpload(tenantId, projectId, accepted.artifactId(), placement.committedDigest(), name, rendition);
+            sourceCatalog.recordUpload(tenantId, projectId, accepted.artifactId(), placement.committedDigest(), name, rendition, previous);
             return accepted;
         });
         var acceptedFacts = sourceFacts.find(tenantId, projectId, result.artifactId(), placement.committedDigest())
@@ -195,7 +201,7 @@ public class SourceMediaUploadController {
         return new UploadResult(result.artifactId().value(), result.artifactId().value(), displayName,
                 placement.committedDigest().canonicalValue(), placement.committedLength(),
                 acceptedFacts.duration().toString(), acceptedFacts.streams().stream()
-                        .map(SourceMediaUploadController::sourceStream).toList(), rendition);
+                        .map(SourceMediaUploadController::sourceStream).toList(), rendition, previous);
     }
 
     @GetMapping
@@ -218,7 +224,7 @@ public class SourceMediaUploadController {
     private static UploadResult sourceResult(ArtifactSourceCatalog.SourceEntry item) {
         return new UploadResult(item.artifactId().value(), item.artifactId().value(), item.name(),
                         item.digest().canonicalValue(), item.byteLength(), item.facts().duration().toString(),
-                        item.facts().streams().stream().map(SourceMediaUploadController::sourceStream).toList(), item.shotRendition());
+                        item.facts().streams().stream().map(SourceMediaUploadController::sourceStream).toList(), item.shotRendition(), item.previous());
     }
 
     @GetMapping("/{artifactId}/display-aspect")
@@ -249,7 +255,9 @@ public class SourceMediaUploadController {
 
     public record UploadResult(String artifactId, String mediaAssetId, String name, String contentDigest, long byteLength,
                                String duration, List<SourceStream> streams,
-                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) ShotRendition shotRendition) {}
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) ShotRendition shotRendition,
+                               @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                               ArtifactSourceCatalog.SourcePredecessor previous) {}
     private static String audioPlaybackStart(com.example.platform.artifact.contract.ArtifactSourceFacts.Stream stream) {
         return stream.nativeSampleRate() == null || stream.playbackInterval() == null
                 ? null : stream.playbackInterval().start().toString();

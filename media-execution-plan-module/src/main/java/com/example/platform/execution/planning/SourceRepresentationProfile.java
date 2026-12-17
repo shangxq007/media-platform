@@ -10,7 +10,7 @@ import java.util.Objects;
 public record SourceRepresentationProfile(Purpose purpose, int generation, String streamId, int streamIndex,
         String originFactsHash, int displayWidth, int displayHeight, int rotation, RenderRaster raster,
         MediaTime sourceDuration,String inputMatrix,String inputRange) {
-    public enum Purpose { EDIT_PROXY_V1, NORMALIZED_MASTER_V1 }
+    public enum Purpose { EDIT_PROXY_V1, NORMALIZED_MASTER_V1, MONOCHROME_MASTER_V1 }
 
     public SourceRepresentationProfile {
         if (!List.of("bt709","bt601").contains(inputMatrix) || !List.of("tv","pc").contains(inputRange))
@@ -24,7 +24,7 @@ public record SourceRepresentationProfile(Purpose purpose, int generation, Strin
             throw new IllegalArgumentException("Invalid pinned source representation");
         if (purpose == Purpose.EDIT_PROXY_V1 && Math.max(raster.width(), raster.height()) > 480)
             throw new IllegalArgumentException("Editing proxy exceeds its profile");
-        if (purpose == Purpose.NORMALIZED_MASTER_V1 && (raster.width() < displayWidth || raster.height() < displayHeight))
+        if (purpose != Purpose.EDIT_PROXY_V1 && (raster.width() < displayWidth || raster.height() < displayHeight))
             throw new IllegalArgumentException("Normalized master would reduce the displayed raster");
     }
 

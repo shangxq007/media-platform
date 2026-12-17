@@ -64,6 +64,8 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
             }
             var frames = origin != null && !jpeg
                     ? decodedFrames(workspace, source) : null;
+            if (frames != null) System.getLogger(SourceMediaSandboxProbe.class.getName()).log(
+                    System.Logger.Level.INFO, "Decoded source frame index {0} ({1} observations)", id.value(), frames.size());
             var streams = new java.util.ArrayList<ArtifactSourceFacts.Stream>();
             for (var stream : normalized.streams()) {
                 if (stream.kind() != StreamKind.VIDEO && stream.kind() != StreamKind.AUDIO) continue;
@@ -140,7 +142,12 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
                 samples.clear(); break;
             }
             samples.add(new com.example.platform.artifact.contract.SourceStreamEvidence.Sample(pts.longValue(),units.longValue(),
-                    audio && frame.path("sample_pts").isIntegralNumber() ? frame.get("sample_pts").longValue() : null));
+                    audio && frame.path("sample_pts").isIntegralNumber() ? frame.get("sample_pts").longValue() : null,
+                    audio ? null : switch (frame.path("pict_type").asText()) {
+                        case "I" -> Boolean.TRUE;
+                        case "P", "B" -> Boolean.FALSE;
+                        default -> null;
+                    }));
         }
         Integer angle = audio ? null : SourceDisplayAspect.quarterTurn(stream).orElse(null);
         Integer width = null, height = null;
@@ -178,7 +185,7 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
     private static JsonNode decodedFrames(Path workspace, Path source) {
         var args = List.of("ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-err_detect", "explode",
                 "-max_alloc", "67108864", "-threads", "2", "-show_frames", "-show_entries",
-                "frame=stream_index,pts,nb_samples,duration,pkt_duration,sample_rate", "-of", "json", source.toString());
+                "frame=stream_index,pict_type,pts,nb_samples,duration,pkt_duration,sample_rate", "-of", "json", source.toString());
         try {
             var result = LocalSandboxProcess.execute(args, workspace, workspace, Set.of(source),
                     Map.of("PATH", "/usr/bin:/bin", "LANG", "C", "LC_ALL", "C",

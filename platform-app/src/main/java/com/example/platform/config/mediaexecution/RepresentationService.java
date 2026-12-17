@@ -45,12 +45,16 @@ public class RepresentationService {
         this.contents=contents;
     }
 
+    @io.swagger.v3.oas.annotations.media.Schema(name="SourceInspection")
     public record Inspection(String artifactId,String contentDigest,String streamId,String kind,String duration,
             ArtifactSourceFacts.NativePictureRaster codedRaster,String displayAspect,SourceStreamEvidence observation,
             boolean inspectable,boolean spatialEditing,boolean deliverable,String reason,String from,String to,
-            List<Interval> usableIntervals) {}
+            List<Interval> usableIntervals, String observationHash, String sourcePlaybackStart) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name="SourceCoverageInterval")
     public record Interval(String start,String end) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name="SourceCreate")
     public record Create(String contentDigest,String streamId,Purpose purpose,int generation) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name="SourceView")
     public record View(String state,String reason,String sourceArtifactId,String sourceDigest,String streamId,
             String purpose,int generation,String executionId,String artifactId,String outputDigest,Long byteLength,
             Integer width,Integer height,Integer displayWidth,Integer displayHeight,String sourcePlaybackStart,String observationHash,ArtifactRepresentationEvidence.Proof verification) {}
@@ -78,7 +82,7 @@ public class RepresentationService {
         }
         return new Inspection(artifactId,contentDigest,streamId,stream.kind().name(),stream.duration().toString(),
                 stream.nativePictureRaster(),stream.displayAspectRatio(),e,true,geometry,issue == null,issue,
-                start.toString(),end.toString(),spans.stream().map(s->new Interval(s.start().toString(),s.end().toString())).toList());
+                start.toString(),end.toString(),spans.stream().map(s->new Interval(s.start().toString(),s.end().toString())).toList(), e == null ? null : hash(e), playbackStart(stream));
     }
 
     public View discover(String tenantId,String projectId,String artifactId,
@@ -87,26 +91,31 @@ public class RepresentationService {
         var stream = stream(facts,streamId);
         var issue = issue(facts,stream);
         var family = family(artifactId,contentDigest,streamId,purpose);
-        var latest = history.latest(tenantId,projectId,artifactId,family)
-                .flatMap(id->executions.find(tenantId,projectId,id,"media.transcode"));
+        var latest = latest(tenantId,projectId,artifactId,family);
         if (latest.isPresent()) return view(tenantId,projectId,latest.get(),stream);
         return new View(issue == null ? "ABSENT" : "UNAVAILABLE",issue,artifactId,contentDigest,streamId,purpose.name(),
                 0,null,null,null,null,null,null,null,null,playbackStart(stream),null,null);
     }
 
+    private Optional<CapabilityExecution> latest(String tenant,String project,String source,String family) {
+        return history.latest(tenant,project,source,family)
+                .flatMap(id -> executions.find(tenant,project,id,"media.transcode"));
+    }
+
     public View create(String tenantId,String projectId,String artifactId,
             Create body) {
         access.requireWrite(tenantId,projectId);
-        if (body.purpose()==null || body.generation()<1 || body.generation()>1000000)
+        if (body == null || body.purpose()==null || body.generation()<1 || body.generation()>1000000)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"A versioned purpose and positive generation are required");
         var facts = facts(tenantId,projectId,artifactId,body.contentDigest());
         var stream = stream(facts,body.streamId());
         var issue = issue(facts,stream);
+        if (body.purpose() == Purpose.MONOCHROME_MASTER_V1 && !"0/1".equals(playbackStart(stream)))
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"A picture starting at playback zero is required");
         if (issue != null) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,issue);
         var e=stream.evidence();
         var family=family(artifactId,body.contentDigest(),body.streamId(),body.purpose());
-        int previous = history.latest(tenantId,projectId,artifactId,family)
-                .flatMap(id->executions.find(tenantId,projectId,id,"media.transcode"))
+        int previous = latest(tenantId,projectId,artifactId,family)
                 .map(x->x.plan().request().representation().generation()).orElse(0);
         if (body.generation() > previous+1) throw new ResponseStatusException(HttpStatus.CONFLICT,"Representation generation was skipped");
         int w=e.displayWidth(), h=e.displayHeight();

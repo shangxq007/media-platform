@@ -12,6 +12,7 @@ lines.extend("""function textRule(pattern: string, min: number, max = Infinity) 
     return count >= min && count <= max
   })
 }""".splitlines())
+preamble = lines.copy()
 text_rules = {}
 done = set()
 brands = {"tenant": "Tenant", "project": "Project", "key": "Operation", "revision": "TimelineRevision"}
@@ -109,3 +110,18 @@ for name in schemas["ResolutionTarget"]["properties"]["domain"]["enum"]:
     lines.append(f"  z.object({{ domain: z.literal('{name}'), id: creativeHistory.params.shape.id.brand<'{name}'>() }}),")
 lines.extend(["])", "export type RevisionTarget = z.infer<typeof selector>", ""])
 (root / "frontend/src/contracts/revision.generated.ts").write_text("\n".join(lines))
+
+# Source observation and derivative commands use the same 3.1 renderer as the revision desk.
+lines = preamble.copy()
+done.clear()
+text_rules.clear()
+source = "/api/tenants/{tenantId}/projects/{projectId}/source-media/{artifactId}"
+representations = spec["paths"][source + "/representations"]
+render({"$ref": "#/components/schemas/SourcePredecessor"})
+for variant in ("SourceCreate", "SourceView", "SourceInspection"):
+    assert schemas[variant]["properties"]
+assert body(representations["post"]["requestBody"]) == "SourceCreate"
+assert body(representations["get"]["responses"]["200"]) == "SourceView"
+assert body(representations["post"]["responses"]["200"]) == "SourceView"
+assert body(spec["paths"][source + "/inspection"]["get"]["responses"]["200"]) == "SourceInspection"
+(root / "frontend/src/contracts/source-media.generated.ts").write_text("\n".join(lines) + "\n")

@@ -182,7 +182,7 @@ public final class BmfSandboxExecutionPolicyResolver implements SandboxExecution
             if (arguments.size() != 13 || !arguments.get(4).equals(ProviderNativeOutputFiles.RENDER_OUTPUT)
                     || !"source-representation".equals(arguments.get(5)) || !"0".equals(arguments.get(6))
                     || !"0".equals(arguments.get(7)) || !List.of("0","90","180","270").contains(arguments.get(9))
-                    || !List.of("EDIT_PROXY_V1","NORMALIZED_MASTER_V1").contains(arguments.get(10))
+                    || !List.of("EDIT_PROXY_V1","NORMALIZED_MASTER_V1","MONOCHROME_MASTER_V1").contains(arguments.get(10))
                     || !List.of("bt601","bt709").contains(arguments.get(11)) || !List.of("tv","pc").contains(arguments.get(12)))
                 return rejected("Invalid pinned source representation");
             raster = parseRaster(arguments.get(8));

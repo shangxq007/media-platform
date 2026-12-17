@@ -106,6 +106,7 @@ export const POST_H7_GOVERNED_PATHS = [
   'product/timeline/ClipEditor.tsx',
   'product/timeline/ConstantRateEdit.tsx',
   'product/timeline/SourceQuality.tsx',
+  'product/timeline/PictureUpdate.tsx',
   'product/timeline/SpatialHandles.tsx',
   'product/timeline/SpatialTransformEdit.tsx',
   'product/timeline/spatial-geometry.ts',
