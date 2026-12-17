@@ -465,3 +465,6 @@ frontend/src/product/workflows/BriefStudio.tsx	REUSE	PAIRED_CREATOR_OUTPUT_REVIE
 frontend/src/product/workflows/BriefStudio.test.ts	REUSE	PAIRED_CREATOR_OUTPUT_REVIEW_TEST
 frontend/src/product/workflows/RunShelf.tsx	REUSE	PROJECT_RUN_HISTORY
 frontend/src/product/workflows/RunShelf.test.ts	REUSE	PROJECT_RUN_HISTORY_TEST
+frontend/src/api/creative-revisions.ts	REUSE	CREATOR_REVISION_REVIEW
+frontend/src/product/RevisionPanel.tsx	REUSE	CREATOR_REVISION_REVIEW
+frontend/src/product/revisions.css	REUSE	CREATOR_REVISION_REVIEW

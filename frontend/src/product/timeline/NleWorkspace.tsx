@@ -68,7 +68,7 @@ import { EditSuggestionBatch } from './EditSuggestionBatch'
 import { useEditSuggestionDraft } from './edit-suggestion-batch'
 import { verifySavedSnapshotContent } from './snapshot-integrity'
 import { locateCutSuggestion, suggestionPinIssue, type LocatedCutSuggestion } from './cut-suggestions'
-import { RestoreRevisionControl } from './RestoreRevisionControl'
+import { RestoreRevisionControl, TimelineCandidates } from './RestoreRevisionControl'
 import { RevisionEditReceiptDetails, receiptUndoSource } from './RevisionEditReceiptDetails'
 import { useTrimHistory } from './useTrimHistory'
 import { CreateEditingBranch } from './CreateEditingBranch'
@@ -974,6 +974,9 @@ export function NleWorkspace({
               <Button onClick={() => setSwitchTarget(null)}>Stay on this branch</Button>
             </section>}
           </>}
+          {defaultBranch && !historyRevision && editingHead && project.tenantId && branches.some(b => b !== "main") && <TimelineCandidates
+            key={editingHead.revisionId} branches={branches} head={editingHead} tenantId={project.tenantId} access={commandAccess("restore")} onDraft={setRestoreDraft}
+            onRefresh={async message => { setRestoreMessage(message); await loadHead("RESTORE_READBACK") }} />}
           <h3>Revision history</h3>
           {historyRevision && <PropertyRow label="Viewing revision"><code data-viewed-revision={viewedRevision}>{viewedRevision}</code></PropertyRow>}
           {historyRevision && <>

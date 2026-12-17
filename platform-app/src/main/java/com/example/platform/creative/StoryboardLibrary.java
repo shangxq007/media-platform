@@ -100,6 +100,13 @@ public class StoryboardLibrary {
                         .and(STORYBOARD_VERSION.BOARD_ID.eq(id)))
                 .orderBy(STORYBOARD_VERSION.VERSION).fetch(r->read(tenant,project,id,r.value1()));
     }
+    void lockHead(String tenant, String project, UUID id) {
+        access.requireWrite(tenant, project);
+        if (db.select(STORYBOARD.CURRENT_VERSION).from(STORYBOARD)
+                .where(key(tenant, project, id).and(STORYBOARD.ARCHIVED.isFalse()))
+                .forUpdate().fetchOne() == null) throw missing();
+    }
+
     public Version save(String tenant,String project,UUID id,int expected,StoryboardDraft draft) {
         var actor=access.requireWrite(tenant,project);
         if (draft==null) throw new IllegalArgumentException("Provide a storyboard draft");

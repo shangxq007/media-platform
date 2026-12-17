@@ -349,3 +349,6 @@ frontend/src/product/workflows/graph.ts	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED
 frontend/src/surfaces/ShareOperations.tsx	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY
 frontend/src/product/workflows/BriefStudio.tsx	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY
 frontend/src/product/workflows/RunShelf.tsx	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY
+frontend/src/api/creative-revisions.ts	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY
+frontend/src/product/RevisionPanel.tsx	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY
+frontend/src/product/revisions.css	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY

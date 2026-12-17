@@ -3,8 +3,8 @@ import { versionlessApi as http } from './app/versionless-api'
 import { sessionBoundRequest as request } from './oidc-transport'
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
-const pin = z.object({ assetId: z.string().uuid(), version: z.number().int().positive(), contentDigest: digest })
-const image = z.object({ artifactId: z.string(), digest, labelVersion: z.number().int() })
+export const pin = z.object({ assetId: z.string().uuid(), version: z.number().int().positive(), contentDigest: digest })
+export const image = z.object({ artifactId: z.string(), digest, labelVersion: z.number().int() })
 const document = z.object({ title: z.string(), paragraphs: z.array(z.string()), image })
 const source = z.object({ id: z.string(), digest, name: z.string(), type: z.string(), version: z.number(), labels: z.array(z.string()) })
 const entry = z.object({ pin, title: z.string() })

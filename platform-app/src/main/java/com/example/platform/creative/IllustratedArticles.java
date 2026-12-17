@@ -117,7 +117,7 @@ public class IllustratedArticles {
     }
 
     private Receipt replay(String tenant, String project, UUID operation, String intent) {
-        versions.lockArticleCommand(operation);
+        versions.lockCreativeCommand(operation);
         var prior = versions.versions(tenant, project, ARTICLE_RECEIPT, operation);
         if (prior.isEmpty()) return null;
         var saved = versions.read(tenant, project, ARTICLE_RECEIPT, prior.getFirst().pin(), Receipt.class);

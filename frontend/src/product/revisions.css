@@ -1,0 +1,59 @@
+.revision-desk {
+  grid-column: 1/-1;
+  padding: 0.65rem;
+  margin: 0.4rem 0;
+  background: #172431;
+  color: #f1f6fa;
+  border: 1px solid #455869;
+  border-radius: 0.6rem;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.revision-desk summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #95e5d3;
+}
+.revision-desk fieldset,
+.revision-desk article,
+.revision-desk aside {
+  min-width: 0;
+  padding: 0.6rem;
+  border: 1px solid #536776;
+  margin: 0.6rem 0;
+}
+.revision-desk table {
+  table-layout: fixed;
+  width: 100%;
+  text-align: left;
+  white-space: pre-wrap;
+}
+.revision-desk td {
+  padding: 0.4rem;
+  vertical-align: top;
+  background: #233746;
+}
+.revision-desk label {
+  display: block;
+  margin: 0.45rem 0;
+}
+.revision-desk :is(select, input, textarea, button) {
+  background: #243c4b;
+  color: #eef8ff;
+  max-width: 100%;
+  padding: 0.4rem;
+  border: 1px solid #62849b;
+  border-radius: 0.35rem;
+  margin: 0.2rem;
+}
+.revision-desk textarea {
+  display: block;
+  width: 95%;
+  min-height: 5rem;
+}
+.revision-desk button:disabled {
+  opacity: 0.55;
+}
+.revision-desk aside {
+  border-color: #92e2cd;
+}

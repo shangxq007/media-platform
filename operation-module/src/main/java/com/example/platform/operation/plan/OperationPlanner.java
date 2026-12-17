@@ -1634,6 +1634,13 @@ public final class OperationPlanner {
                 doc.getSemanticRelationships(), doc.getTextElements(), doc.getTransitions(), kept);
     }
 
+    private record EffectInstance(TimelineClipId clip, String id) {
+        EffectInstance {
+            if (id == null || id.isBlank())
+                throw new PlanException(PlanErrorCode.INVALID_PLAN, "Effect identity is missing");
+        }
+    }
+
     private TimelineDocument planVideoEffectSet(OperationInstance inst, TimelineDocument base,
             List<PlannedChange> changes) {
         List<TimelineClipId> scope = scopeOf(inst);
@@ -1652,9 +1659,16 @@ public final class OperationPlanner {
             default -> throw new PlanException(PlanErrorCode.INVALID_PLAN, "video effect parameters required");
         };
         List<TimelineClipEffect> effects = new ArrayList<>(clip.getEffects());
-        var previous = effects.stream().filter(e -> replacement.effectKey().equals(e.effectKey())).findFirst();
-        if (previous.isPresent()) effects.set(effects.indexOf(previous.get()), replacement);
-        else effects.add(replacement);
+        // The wire contract selects a singleton slot on a pinned clip. Never pick
+        // a stack member by order, or rename an existing keyframe target.
+        var matches = effects.stream().filter(e -> replacement.effectKey().equals(e.effectKey())).toList();
+        if (matches.size() > 1) throw new PlanException(PlanErrorCode.INVALID_PLAN, "Ambiguous effect slot");
+        var target = new EffectInstance(scope.getFirst(), matches.isEmpty() ? replacement.id() : matches.getFirst().id());
+        if (effects.stream().anyMatch(e -> target.id().equals(e.id()) && !replacement.effectKey().equals(e.effectKey())))
+            throw new PlanException(PlanErrorCode.INVALID_PLAN, "Conflicting effect identity");
+        if (matches.isEmpty()) effects.add(replacement);
+        else effects.set(effects.indexOf(matches.getFirst()),
+                new TimelineClipEffect(target.id(), replacement.effectKey(), replacement.parameters()));
         TimelineClip updated = new TimelineClip(clip.getClipId().value(), clip.getMediaAssetId(),
                 clip.getMediaStreamId(), clip.getArtifactId(), clip.getContentDigest(),
                 clip.getStartTime(), clip.getEndTime(), clip.getTrimStart(), clip.getTrimEnd(),

@@ -144,8 +144,13 @@ public class ProjectCreativeVersions {
     }
 
     // A row lock on an immutable prior version cannot exclude a new head.
-    void lockArticleCommand(UUID operation) {
+    void lockCreativeCommand(UUID operation) {
         db.fetch("select pg_advisory_xact_lock(hashtextextended(?, 0))", "article-command:" + operation);
+    }
+
+    void lockArticleHead(String tenant, String project, UUID id) {
+        db.fetch("select pg_advisory_xact_lock(hashtextextended(?, 0))",
+                "article-head:" + tenant + ":" + project + ":" + id);
     }
 
     void lockSourceMarks(String tenant, String project) {
@@ -165,6 +170,7 @@ public class ProjectCreativeVersions {
             throw new IllegalArgumentException("An identity, prior version and bounded title are required");
         var t = CREATIVE_ASSET_VERSION;
         if (Kind.SOURCE_MARK.name().equals(kind)) lockSourceMarks(tenant, project);
+        if (Kind.ARTICLE.name().equals(kind)) lockArticleHead(tenant, project, id);
         var identity = scope(tenant, project, kind).and(t.ASSET_ID.eq(id));
         if (prior > 0 && !db.fetchExists(t, identity.and(t.VERSION.eq(prior)).and(t.ARCHIVED.isFalse())))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Prior version unavailable");

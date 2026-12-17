@@ -1,3 +1,4 @@
+import { RevisionPanel } from '../RevisionPanel'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import { useRouter } from '@tanstack/react-router'
@@ -173,6 +174,7 @@ function Workspace({tenant,project,editURL}:{tenant:string;project:string;editUR
     {base&&!current?.archived&&!historical&&<details><summary>Archive board</summary><button disabled={busy||dirty||cameraProtected} onClick={()=>void perform(async()=>{
       await boards.archive(base);setRows(await boards.list());say('Archived. Earlier versions remain readable.')})}>Confirm archive</button></details>}
     </header>
+    {base && <RevisionPanel tenant={tenant} project={project} disabled={dirty||busy||cameraProtected} target={{domain:"BOARD",id:base.boardId}}/>}
     <SourceInterestPanel tenant={tenant} project={project} assets={assets}
       targets={shots.map(s=>({shotId:s.shotId,label:s.intent.subject||s.shotId,occurrences:s.occurrences.map((c,i)=>({id:c.id,label:'Occurrence '+(i+1)+' '+(c.notes||'')}))}))}
       promote={!historical && !current?.archived && !busy && !cameraProtected && !dirty

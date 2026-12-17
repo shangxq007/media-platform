@@ -1,3 +1,4 @@
+import { RevisionPanel } from '../RevisionPanel'
 import { Picture } from '../articles/ArticleStudio'
 import { useState, useEffect, useRef } from 'react'
 import {
@@ -623,6 +624,8 @@ function Workspace({ scope, memory }: { scope: Scope; memory: Memory }) {
             {view.videoAdvanced &&
               'Video changed. Start a new brief to change the pinned footage.'}
           </p>
+          {view.articles.filter(d=>d.article).slice(-1).map(d=><RevisionPanel key={d.article!.revision.assetId} {...scope} target={{domain:"ARTICLE",id:d.article!.revision.assetId}}/>)}
+          {view.boards.filter(d=>d.board).slice(-1).map(d=><RevisionPanel key={d.board!.boardId} {...scope} target={{domain:"BOARD",id:d.board!.boardId}} article={view.articles.find(item=>item.article)?.article?.revision.assetId}/>)}
           {view.status === 'SUCCEEDED' && (
             <div className="wf-grid">
               {(['ARTICLE', 'BOARD'] as const).map((output) => {

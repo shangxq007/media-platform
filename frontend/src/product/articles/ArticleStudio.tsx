@@ -1,3 +1,4 @@
+import { RevisionPanel } from '../RevisionPanel'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { articleApi, type Entry, type ImagePin, type Pin, type Results, type Source, type Use } from '../../api/articles'
 import { assetGateway } from '../../api/app/asset.gateway'
@@ -353,6 +354,7 @@ function ArticleSession({ tenant, project }: Scope) {
     </fieldset>
     <fieldset disabled={busy}>
       <legend>{copy.history}</legend>
+      {saved && <RevisionPanel tenant={tenant} project={project} disabled={dirty||uncertain} target={{domain:"ARTICLE",id:saved.assetId}} onSave={()=>void readHistory(api.history)}/>}
       {historyFailed && <p role="alert">{copy.failedHistory}
         <button onClick={() => void readHistory(api.history)}>{copy.retryHistory}</button></p>}
       <button onClick={() => void run(() => open())}>＋ {copy.fresh}</button>

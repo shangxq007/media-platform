@@ -282,7 +282,7 @@ public class BriefWorkflow {
             throw new IllegalArgumentException("Review an explicit draft and decision");
         var s=choice.selection();
         var op=operation(actor,choice.operation());
-        assets.lockArticleCommand(op);
+        assets.lockCreativeCommand(op);
         var view=open(t,p,s.key());
         var past=history(view,s.output());
         for(var d:past)if(d.actor().equals(actor)&&d.choice().operation().equals(choice.operation())){
