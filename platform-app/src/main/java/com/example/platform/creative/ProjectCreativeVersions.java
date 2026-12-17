@@ -43,9 +43,17 @@ public class ProjectCreativeVersions {
                 value.get("version").intValue(), value.get("contentDigest").textValue());
     }
 
+    record Family<T>(String name, Class<T> type, boolean series) {
+        Family(String name, Class<T> type) { this(name, type, false); }
+    }
+
     private Condition scope(String tenant, String project, Kind kind) {
+        return scope(tenant, project, kind.name());
+    }
+
+    private Condition scope(String tenant, String project, String kind) {
         var t = CREATIVE_ASSET_VERSION;
-        return t.TENANT_ID.eq(tenant).and(t.PROJECT_ID.eq(project)).and(t.KIND.eq(kind.name()));
+        return t.TENANT_ID.eq(tenant).and(t.PROJECT_ID.eq(project)).and(t.KIND.eq(kind));
     }
 
     // Serialize the first generation too, when there is no row to lock yet.
@@ -78,10 +86,21 @@ public class ProjectCreativeVersions {
     }
 
     public List<Entry> versions(String tenant,String project,Kind kind,UUID id) {
+        return history(tenant, project, kind.name(), java.util.Objects.requireNonNull(id), false);
+    }
+
+    List<Entry> entries(String tenant, String project, Family<?> kind, UUID id) {
+        return history(tenant, project, kind.name(), id, true);
+    }
+
+    private List<Entry> history(String tenant, String project, String kind, UUID id, boolean active) {
         access.requireRead(tenant,project);
         var t=CREATIVE_ASSET_VERSION;
+        var filter = scope(tenant, project, kind);
+        if (id != null) filter = filter.and(t.ASSET_ID.eq(id));
+        if (active) filter = filter.and(t.ARCHIVED.isFalse());
         return db.select(t.ASSET_ID,t.VERSION,t.CONTENT_DIGEST,t.TITLE).from(t)
-                .where(scope(tenant,project,kind).and(t.ASSET_ID.eq(id))).orderBy(t.VERSION.desc())
+                .where(filter).orderBy(t.ASSET_ID,t.VERSION.desc())
                 .fetch(r->new Entry(new Pin(r.value1(),r.value2(),r.value3()),r.value4()));
     }
 
@@ -94,11 +113,20 @@ public class ProjectCreativeVersions {
     }
 
     public <T> T read(String tenant, String project, Kind kind, Pin pin, Class<T> type) {
+        return load(tenant, project, kind.name(), pin, type, false);
+    }
+
+    <T> T read(String tenant, String project, Family<T> kind, Pin pin) {
+        return load(tenant, project, kind.name(), pin, kind.type(), true);
+    }
+
+    private <T> T load(String tenant, String project, String kind, Pin pin, Class<T> type, boolean active) {
         access.requireRead(tenant, project);
         var t = CREATIVE_ASSET_VERSION;
         JSONB body = db.select(t.DEFINITION).from(t).where(scope(tenant, project, kind))
                 .and(t.ASSET_ID.eq(pin.assetId())).and(t.VERSION.eq(pin.version()))
-                .and(t.CONTENT_DIGEST.eq(pin.contentDigest())).fetchOne(t.DEFINITION);
+                .and(t.CONTENT_DIGEST.eq(pin.contentDigest()))
+                .and(active ? t.ARCHIVED.isFalse() : org.jooq.impl.DSL.noCondition()).fetchOne(t.DEFINITION);
         if (body == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Project asset version unavailable");
         try {
             return mapper.readValue(body.data(), type);
@@ -108,11 +136,11 @@ public class ProjectCreativeVersions {
     }
 
     public Pin save(String tenant, String project, Kind kind, UUID id, int prior, String title, Object definition) {
-        return append(tenant, project, kind, id, prior, title, definition, false);
+        return append(tenant, project, kind.name(), id, prior, title, definition, false, false);
     }
 
     public Pin archive(String tenant, String project, Kind kind, Pin prior, String title, Object definition) {
-        return append(tenant, project, kind, prior.assetId(), prior.version(), title, definition, true);
+        return append(tenant, project, kind.name(), prior.assetId(), prior.version(), title, definition, true, false);
     }
 
     // A row lock on an immutable prior version cannot exclude a new head.
@@ -125,18 +153,23 @@ public class ProjectCreativeVersions {
                 "source-mark:" + tenant + ":" + project);
     }
 
-    private Pin append(String tenant, String project, Kind kind, UUID id, int prior, String title,
-                       Object definition, boolean archived) {
+    <T> Pin save(String tenant, String project, Family<T> kind, UUID id, int prior, String title, T value) {
+        if (!kind.series() && prior != 0) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        return append(tenant, project, kind.name(), id, prior, title, value, false, true);
+    }
+
+    private Pin append(String tenant, String project, String kind, UUID id, int prior, String title,
+                       Object definition, boolean archived, boolean strict) {
         String actor = access.requireWrite(tenant, project).actorId();
         if (id == null || prior < 0 || prior >= Integer.MAX_VALUE || title == null || title.isBlank() || title.length() > 120)
             throw new IllegalArgumentException("An identity, prior version and bounded title are required");
         var t = CREATIVE_ASSET_VERSION;
-        if (kind == Kind.SOURCE_MARK) lockSourceMarks(tenant, project);
+        if (Kind.SOURCE_MARK.name().equals(kind)) lockSourceMarks(tenant, project);
         var identity = scope(tenant, project, kind).and(t.ASSET_ID.eq(id));
         if (prior > 0 && !db.fetchExists(t, identity.and(t.VERSION.eq(prior)).and(t.ARCHIVED.isFalse())))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Prior version unavailable");
         String digest = CreativeRecipeDefinition.digest(archived
-                ? List.of(kind.name(), title, definition, "archived") : List.of(kind.name(), title, definition));
+                ? List.of(kind, title, definition, "archived") : List.of(kind, title, definition));
         int version = prior + 1;
         JSONB body;
         try {
@@ -147,9 +180,9 @@ public class ProjectCreativeVersions {
         int count = db.insertInto(t, t.TENANT_ID, t.PROJECT_ID, t.ASSET_ID, t.VERSION, t.PRIOR_VERSION,
                         t.KIND, t.TITLE, t.ARCHIVED, t.AUTHOR_ID, t.CONTENT_DIGEST, t.DEFINITION)
                 .values(tenant, project, id, version, prior == 0 ? null : Integer.valueOf(prior),
-                        kind.name(), title, archived, actor, digest, body).onConflictDoNothing().execute();
-        if (count == 0 && !db.fetchExists(t, identity.and(t.VERSION.eq(version))
-                .and(t.CONTENT_DIGEST.eq(digest)).and(t.AUTHOR_ID.eq(actor))))
+                        kind, title, archived, actor, digest, body).onConflictDoNothing().execute();
+        if (count == 0 && (strict || !db.fetchExists(t, identity.and(t.VERSION.eq(version))
+                .and(t.CONTENT_DIGEST.eq(digest)).and(t.AUTHOR_ID.eq(actor)))))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Conflicting version. Reopen and review your draft.");
         return new Pin(id, version, digest);
     }

@@ -43,6 +43,7 @@ class TimelineRevisionServiceTest extends PostgresTestContainerSupport {
 
     private static DataSource dataSource;
     private static DSLContext dsl;
+    private com.example.platform.timeline.app.TimelineAnnotationService annotations;
     private TimelineRevisionQueryService revisionQueryService;
     private TimelineSnapshotService snapshotService;
     private TimelineRevisionRefMutation revisionRefMutation;
@@ -79,6 +80,7 @@ class TimelineRevisionServiceTest extends PostgresTestContainerSupport {
                         com.example.platform.timeline.version.TimelineRevisionSemanticContextStore.class),
                 new DefaultTimelineRevisionPersistence(),
                 new TimelineRevisionRefHeadUpdateAdapter(revisionRefMutation), com.example.platform.render.testsupport.TimelineMutationTestSupport.ALLOW_ALL, org.mockito.Mockito.mock(com.example.platform.outbox.app.OutboxEventService.class));
+        annotations = new com.example.platform.timeline.app.TimelineAnnotationService(repo);
         revisionQueryService = new TimelineRevisionQueryService(
                 repo, snapshotService, diffService);
     }
@@ -116,13 +118,13 @@ class TimelineRevisionServiceTest extends PostgresTestContainerSupport {
     void updateAnnotationPersistsMessage() throws Exception {
         String headId = saveRevision("prj-note", "ten-1", "sync", null, null, "before");
 
-        var updated = revisionQueryService.updateAnnotation(
+        var updated = annotations.updateAnnotation(
                 "prj-note", "ten-1", headId, "  release candidate  ", List.of("review", "release"));
         assertTrue(updated.isPresent());
         assertEquals("release candidate", updated.get().message());
         assertEquals(List.of("review", "release"), updated.get().labels());
 
-        var cleared = revisionQueryService.updateAnnotation("prj-note", "ten-1", headId, "   ", List.of());
+        var cleared = annotations.updateAnnotation("prj-note", "ten-1", headId, "   ", List.of());
         assertTrue(cleared.isPresent());
         assertTrue(cleared.get().message() == null || cleared.get().message().isBlank());
     }
@@ -132,10 +134,10 @@ class TimelineRevisionServiceTest extends PostgresTestContainerSupport {
         String headId = saveRevision("prj-note2", "ten-1", "sync", null, null, "before");
 
         // wrong project: no update, no leak
-        assertTrue(revisionQueryService.updateAnnotation(
+        assertTrue(annotations.updateAnnotation(
                 "prj-other", "ten-1", headId, "x", List.of()).isEmpty());
         // wrong tenant: no update, no leak
-        assertTrue(revisionQueryService.updateAnnotation(
+        assertTrue(annotations.updateAnnotation(
                 "prj-note2", "ten-9", headId, "x", List.of()).isEmpty());
     }
 

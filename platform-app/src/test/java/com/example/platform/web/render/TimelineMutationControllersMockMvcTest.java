@@ -149,7 +149,7 @@ class TimelineMutationControllersMockMvcTest {
     @Test
     void directMergeCannotBypassOperation() throws Exception {
         var mergeEngine = mock(com.example.platform.timeline.app.TimelineMergeEngine.class);
-        var controller = new TimelineRevisionController(
+        var controller = new TimelineRevisionController(org.mockito.Mockito.mock(com.example.platform.timeline.api.revision.TimelineAnnotations.class),
                 mock(TimelineRevisionQueryService.class),
                 mock(TimelineRevisionDiffQuery.class),
                 authorization);
@@ -173,7 +173,7 @@ class TimelineMutationControllersMockMvcTest {
     void directRevisionRestoreCannotBypassOperation() throws Exception {
         var mergeEngine = mock(com.example.platform.timeline.app.TimelineMergeEngine.class);
         var queries = mock(TimelineRevisionQueryService.class);
-        var controller = new TimelineRevisionController(queries,
+        var controller = new TimelineRevisionController(org.mockito.Mockito.mock(com.example.platform.timeline.api.revision.TimelineAnnotations.class),queries,
                 mock(TimelineRevisionDiffQuery.class),
                 authorization);
         mvc(controller).perform(post("/api/render/projects/project-a/timeline/revisions/history-1/restore"))
@@ -184,7 +184,7 @@ class TimelineMutationControllersMockMvcTest {
     @Test
     void mergeAuthorizationDenialPrecedesMergeHydrationAndMutation() throws Exception {
         var mergeEngine = mock(com.example.platform.timeline.app.TimelineMergeEngine.class);
-        var controller = new TimelineRevisionController(
+        var controller = new TimelineRevisionController(org.mockito.Mockito.mock(com.example.platform.timeline.api.revision.TimelineAnnotations.class),
                 mock(TimelineRevisionQueryService.class),
                 mock(TimelineRevisionDiffQuery.class),
                 authorization);

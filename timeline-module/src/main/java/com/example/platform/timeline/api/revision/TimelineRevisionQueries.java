@@ -22,9 +22,6 @@ List<RevisionInfo> listHistory(String projectId, String tenantId, int limit);
 List<RevisionInfo> listHistory(
             String projectId, String tenantId, String editSessionId, String authorUserId, String source, int limit);
 
-Optional<RevisionInfo> updateAnnotation(
-            String projectId, String tenantId, String revisionId, String message, List<String> labels);
-
 RevisionFacets listFacets(String projectId, String tenantId);
 
 List<EditSessionInfo> listEditSessions(String projectId, String tenantId, int limit);

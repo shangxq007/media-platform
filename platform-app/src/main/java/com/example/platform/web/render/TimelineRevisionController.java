@@ -46,10 +46,13 @@ public class TimelineRevisionController {
     private final com.example.platform.timeline.app.TimelineRevisionDiffQuery revisionDiffQuery;
     private final TimelineProjectAuthorizationService projectAuthorization;
 
+    private final com.example.platform.timeline.api.revision.TimelineAnnotations annotations;
     public TimelineRevisionController(
+            com.example.platform.timeline.api.revision.TimelineAnnotations annotations,
             com.example.platform.timeline.api.revision.TimelineRevisionQueries revisionQueryService,
             com.example.platform.timeline.app.TimelineRevisionDiffQuery revisionDiffQuery,
                                        TimelineProjectAuthorizationService projectAuthorization) {
+        this.annotations = annotations;
         this.revisionQueryService = revisionQueryService;
         this.revisionDiffQuery = revisionDiffQuery;
         this.projectAuthorization = projectAuthorization;
@@ -93,7 +96,7 @@ public class TimelineRevisionController {
             @RequestBody AnnotationRequest body) {
         String tenantId = TenantContext.get();
         projectAuthorization.requireWrite(tenantId, projectId);
-        return revisionQueryService
+        return annotations
                 .updateAnnotation(
                         projectId, tenantId,
                         revisionId,

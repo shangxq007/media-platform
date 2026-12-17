@@ -2,7 +2,7 @@ package com.example.platform.timeline.version;
 
 /**
  * Identifier for a timeline commit.
- * Internal domain model. Distinct from diff.TimelineCommitId.
+ * Internal domain model. Shared by branch pointers and semantic comparisons.
  */
 public record TimelineCommitId(String value) {
     public TimelineCommitId {

@@ -10,7 +10,7 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+
 
 /**
  * CFRH-I2 ownership-scoped timeline revision query authority.
@@ -20,8 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
  * participates in the persistence query — no ambient-global lookup, no
  * load-then-check ownership. This service is a non-authoritative projection /
  * application read authority: it never creates revisions and never mutates
- * canonical semantic state (updateAnnotation is a bounded metadata command
- * that does not touch the semantic digest).
+ * canonical semantic state.
  */
 @Service
 public class TimelineRevisionQueryService implements TimelineRevisionQueries {
@@ -99,22 +98,6 @@ public class TimelineRevisionQueryService implements TimelineRevisionQueries {
                 .toList();
     }
 
-    @Transactional
-    public Optional<RevisionInfo> updateAnnotation(
-            String projectId, String tenantId, String revisionId, String message, List<String> labels) {
-        String trimmed = message == null ? "" : message.trim();
-        if (trimmed.length() > 512) {
-            trimmed = trimmed.substring(0, 512);
-        }
-        String labelsJson = TimelineRevisionLabelsJson.toJson(TimelineRevisionLabelsJson.normalize(labels));
-        if (!revisionRepository.updateOwnedAnnotation(
-                revisionId, projectId, tenantId, trimmed.isEmpty() ? null : trimmed, labelsJson)) {
-            return Optional.empty();
-        }
-        return revisionRepository.findOwnedById(revisionId, projectId, tenantId)
-                .map(TimelineRevisionQueryService::toInfo);
-    }
-
     public RevisionFacets listFacets(String projectId, String tenantId) {
         List<String> sources = revisionRepository.listOwnedDistinctSources(projectId, tenantId);
         List<AuthorFacet> authors = revisionRepository.listOwnedAuthorFacets(projectId, tenantId, 30).stream()
@@ -159,7 +142,7 @@ public class TimelineRevisionQueryService implements TimelineRevisionQueries {
         }
     }
 
-    private static RevisionInfo toInfo(TimelineRevisionRepository.RevisionRow row) {
+    static RevisionInfo toInfo(TimelineRevisionRepository.RevisionRow row) {
         return new RevisionInfo(
                 row.id(),
                 row.projectId(),

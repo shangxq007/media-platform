@@ -30,7 +30,7 @@ class TimelineControllerAuthorizationPreparationTest {
         when(authorization.requireRead("tenant-1", "project-1"))
                 .thenThrow(new ResponseStatusException(
                         org.springframework.http.HttpStatus.FORBIDDEN, "denied"));
-        TimelineRevisionController controller = new TimelineRevisionController(
+        TimelineRevisionController controller = new TimelineRevisionController(org.mockito.Mockito.mock(com.example.platform.timeline.api.revision.TimelineAnnotations.class),
                 query, mock(TimelineRevisionDiffQuery.class), authorization);
 
         assertThrows(ResponseStatusException.class,

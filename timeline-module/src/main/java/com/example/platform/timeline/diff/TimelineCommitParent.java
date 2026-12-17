@@ -1,5 +1,7 @@
 package com.example.platform.timeline.diff;
 
+import com.example.platform.timeline.version.TimelineCommitId;
+
 /**
  * Parent reference in a timeline commit.
  * Internal domain model.
