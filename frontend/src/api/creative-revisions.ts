@@ -3,32 +3,14 @@ import { versionlessApi } from './app/versionless-api'
 import { sessionBoundRequest } from './oidc-transport'
 import * as api from '../contracts/revision.generated'
 
-const decision = api.RevisionDecision.refine((d) => {
-  if (d.source && d.source.assetId !== d.expected.assetId) return false
-  if (
-    d.edit &&
-    ((d.edit.paragraph != null) !== (d.domain === 'ARTICLE') ||
-      (d.edit.card != null) !== (d.domain === 'BOARD'))
-  )
-    return false
-  return (
-    (d.edit != null) === (d.action === 'PROPOSE') &&
-    (d.source != null) === (d.action === 'PROPOSE' || d.action === 'RESTORE') &&
-    (d.candidate != null) === (d.action === 'ADOPT' || d.action === 'REJECT') &&
-    (d.labels != null) === (d.action === 'LABELS') &&
-    (d.connection != null) === (d.action === 'CONNECT') &&
-    (d.action !== 'LABELS' || d.domain === 'ARTICLE') &&
-    (d.action !== 'CONNECT' || d.domain === 'BOARD')
-  )
-})
-
 export type RevisionView = z.infer<typeof api.RevisionView>
-export type RevisionPoint = z.infer<typeof api.RevisionPoint>
-export type Decision = z.infer<typeof decision>
+export type RevisionPoint = RevisionView['history'][number]
+export type Decision = z.infer<typeof api.RevisionDecision>
 export type Target = z.input<typeof api.selector>
 type Endpoint =
   | typeof api.creativeHistory
   | typeof api.revisionReceipt
+  | typeof api.resolveRevision
   | typeof api.decideRevision
   | typeof api.previewDecision
   | typeof api.rejectSnapshot
@@ -123,7 +105,7 @@ export function creativeRevisions(
 
     async preview(body: Decision) {
       return api.previewDecision.success.parse(
-        await request(api.previewDecision, scope, decision.parse(body)),
+        await request(api.previewDecision, scope, body),
       )
     },
     async send(key: api.Operation, body: Decision, binding: string) {
@@ -131,8 +113,13 @@ export function creativeRevisions(
         await request(
           api.decideRevision,
           { ...scope, key },
-          { intent: decision.parse(body), binding },
+          { intent: body, binding },
         ),
+      )
+    },
+    async resolve(key: api.Operation, target: api.RevisionTarget) {
+      return api.resolveRevision.success.parse(
+        await request(api.resolveRevision, { ...scope, key }, target),
       )
     },
     async lookup(key: api.Operation) {

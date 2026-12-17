@@ -56,6 +56,8 @@ final class RevisionContract implements GlobalOpenApiCustomizer {
         if (!schemas.containsKey("RevisionView")) return;
         var union = new ComposedSchema();
         var views = new ComposedSchema();
+        var records = new ComposedSchema();
+        schemas.put("RevisionArticleImage",copy(schemas.get("ArticleImage")));
         var view = schemas.get("RevisionView");
         var point = schemas.get("RevisionPoint");
         schemas.put("ParagraphEdit",edit(true));
@@ -67,11 +69,16 @@ final class RevisionContract implements GlobalOpenApiCustomizer {
                     .addProperty("contentDigest",digest()).required(List.of("assetId","version","contentDigest"));
             identity.addExtension("x-brand",pin);
             schemas.put(pin,identity);
+            var actions = new ComposedSchema();
             for (var action : Action.values()) if (action.supports(domain))
-                union.addOneOfItem(decision(domain,action,pin));
+                actions.addOneOfItem(decision(domain,action,pin));
+            schemas.put(name+"Decision",actions);
+            union.addOneOfItem(ref(name+"Decision"));
+            records.addOneOfItem(object().addProperty("decision",uuid()).addProperty("intent",ref(name+"Decision"))
+                    .addProperty("result",ref(pin)).required(List.of("decision","intent","result")));
             var snapshot = copy(point);
             snapshot.addProperty("pin",ref(pin));
-            snapshot.addProperty("image",domain == Domain.ARTICLE ? ref("ArticleImage") : nil());
+            snapshot.addProperty("image",domain == Domain.ARTICLE ? ref("RevisionArticleImage") : nil());
             schemas.put(name+"RevisionPoint",snapshot);
             var history = copy(view);
             history.addProperty("domain",tag(domain.name()));
@@ -86,11 +93,11 @@ final class RevisionContract implements GlobalOpenApiCustomizer {
                 .addProperty("resolution",new StringSchema()._enum(Arrays.stream(
                         com.example.platform.creative.RevisionDesk.Resolution.values()).map(Enum::name).toList())));
         schemas.put("RevisionConfirmation",object().addProperty("intent",ref("RevisionDecision")).addProperty("binding",digest()));
-        schemas.get("RevisionRecord").addProperty("intent",ref("RevisionDecision"));
+        schemas.put("RevisionRecord",records);
         schemas.get("ShotNote").addProperty("shot",nullable(new StringSchema()));
         schemas.get("RevisionPreview").addProperty("binding",digest());
         schemas.get("OperationResolution").addProperty("receipt",nullable(ref("RevisionRecord")));
-        for (String name : List.of("SourceChoice","RevisionConfirmation","RevisionRecord","RevisionPreview","ShotNote",
+        for (String name : List.of("SourceChoice","RevisionConfirmation","RevisionPreview","ShotNote",
                 "ReviewField","TimelineSelection","RevisionFailure","OperationResolution","ResolutionTarget")) {
             Schema<?> model = schemas.get(name);
             model.setRequired(new ArrayList<>(model.getProperties().keySet()));

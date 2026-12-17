@@ -22,6 +22,22 @@ class RevisionDeskControllerTest {
                 {"domain":"ARTICLE","expected":{"assetId":"f57e738d-8718-4beb-a71c-7cab84f938fb",
                   "version":1,"contentDigest":"bad"},"sequence":0,"action":"LABELS","labels":1}
                 """)).andExpect(status().isBadRequest());
+        String pin = """
+                {"assetId":"f57e738d-8718-4beb-a71c-7cab84f938fb","version":1,"contentDigest":"%s"}
+                """.formatted("a".repeat(64));
+        for (String intent : java.util.List.of("{}", """
+                {"domain":"BOARD","expected":%s,"sequence":0,"action":"LABELS","labels":1}
+                """.formatted(pin), """
+                {"domain":"ARTICLE","expected":%s,"sequence":0,"action":"CONNECT",
+                "connection":{"article":%s,"card":"f57e738d-8718-4beb-a71c-7cab84f938fb","paragraph":0,"resolution":"REPLACE"}}
+                """.formatted(pin,pin))) {
+            mvc.perform(post("/api/tenants/t/projects/p/revisions/preview")
+                    .contentType(MediaType.APPLICATION_JSON).content(intent)).andExpect(status().isBadRequest());
+            mvc.perform(post("/api/tenants/t/projects/p/revisions/decisions/" + UUID.randomUUID())
+                    .contentType(MediaType.APPLICATION_JSON).content("""
+                    {"intent":%s,"binding":"%s"}
+                    """.formatted(intent,"a".repeat(64)))).andExpect(status().isBadRequest());
+        }
         verifyNoInteractions(desk,review);
     }
 }

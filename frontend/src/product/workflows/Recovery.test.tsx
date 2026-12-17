@@ -413,7 +413,7 @@ it('preserves unassigned occurrences and validates confirmation bindings at the 
   const card = crypto.randomUUID()
   const item = {card, action:'未分配镜头',notes:'保留文本',takes:[]}
   expect(revisions.ShotNote.parse({...item,shot:null}).card).toEqual(card)
-  expect(revisions.ShotNote.parse(item).notes).toEqual('保留文本')
+  expect(revisions.ShotNote.safeParse(item).success).toBe(false)
   expect(revisions.ShotNote.safeParse({...item,card:'1'}).success).toBe(false)
   const expected = {assetId:crypto.randomUUID(),version:2,contentDigest:'a'.repeat(64)}
   const intent = {domain:'BOARD',expected,sequence:0,action:'RESTORE',source:{...expected,version:1}}
@@ -434,4 +434,49 @@ it('retains HTTP status after validation of revision refusal', async () => {
       expect(await desk.lookup(operation.parse(crypto.randomUUID())).catch(failureStatus)).toBe(status)
     }
   } finally {transport.mockRestore()}
+})
+
+it('rejects incompatible domains before preview and confirmation', () => {
+  const pin = {assetId:crypto.randomUUID(),version:1,contentDigest:'a'.repeat(64)}
+  const labels = {domain:'ARTICLE',expected:pin,sequence:0,action:'LABELS',labels:1}
+  const connect = {domain:'BOARD',expected:pin,sequence:0,action:'CONNECT',
+    connection:{article:pin,paragraph:0,card:crypto.randomUUID(),resolution:'REPLACE'}}
+  for (const valid of [labels,connect]) expect(revisions.previewDecision.body.parse(valid)).toEqual(valid)
+  for (const intent of [{},{...labels,domain:'BOARD'},{...connect,domain:'ARTICLE'},{...connect,expected:undefined}]) {
+    expect(revisions.previewDecision.body.safeParse(intent).success).toBe(false)
+    expect(revisions.decideRevision.body.safeParse({intent,binding:'c'.repeat(64)}).success).toBe(false)
+  }
+})
+
+import { RevisionPanel } from '../RevisionPanel'
+it('keeps an orphaned key on a receipt miss and preserves new draft work through explicit resolution', async () => {
+  const id = crypto.randomUUID(), key = crypto.randomUUID()
+  const storage = JSON.stringify(['revision.v1','t','p','author','ARTICLE',id])
+  sessionStorage.setItem(storage,key)
+  const pin = {assetId:id,version:1,contentDigest:'a'.repeat(64)}
+  const view = {actor:'author',domain:'ARTICLE',commonBase:pin,decisions:[],latestLabels:1,availableLabels:[],
+    history:[{pin,title:'Morning',paragraphs:['Water'],shots:[],labels:[],fields:[],
+      image:{artifactId:'photo',digest:'a'.repeat(64),labelVersion:1}}]}
+  const transport = vi.spyOn(versionlessApi,'request')
+    .mockResolvedValueOnce(view)
+    .mockRejectedValueOnce({response:{status:404,data:{status:404,code:'HTTP_404'}}})
+    .mockResolvedValueOnce({closed:true,receipt:null})
+    .mockResolvedValueOnce(view)
+  try {
+    render(<RevisionPanel tenant="t" project="p" target={{domain:'ARTICLE',id}}/>)
+    click('图文版本与候选')
+    click('读取图文历史')
+    fireEvent.click(await screen.findByText('核对原始回执'))
+    await screen.findByText(/结果仍未知/)
+    expect(sessionStorage.getItem(storage)).toBe(key)
+    change('候选正文','Later draft')
+    click('核对并结束待定操作')
+    await waitFor(() => expect(transport).toHaveBeenCalledTimes(4))
+    expect(transport.mock.calls[2][0]).toMatchObject({method:'post',url:expect.stringContaining(key+'/resolve')})
+    expect(sessionStorage.getItem(storage)).toBeNull()
+    expect(screen.getByDisplayValue('Later draft')).toBeTruthy()
+  } finally {
+    transport.mockRestore()
+    sessionStorage.removeItem(storage)
+  }
 })

@@ -30,6 +30,8 @@ public class RevisionDeskController {
     }
 
     @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class,
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
             IllegalArgumentException.class})
     public ResponseEntity<RevisionFailure> invalidSelection() {
         return ResponseEntity.badRequest().body(new RevisionFailure(400,Problem.INVALID_SELECTION.name()));

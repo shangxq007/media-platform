@@ -39,3 +39,16 @@ post-change data and confirm the old build can read and replay the current state
 If it cannot, isolate versioned workers or finish outstanding runs on the compatible
 build before switching. Verify queue ownership and receipts after startup. Never
 restore a stale database over newer work or use migration repair for a rollback.
+
+### Revision decisions
+
+Trace a save from RevisionPanel through creative-revisions, RevisionDeskController and RevisionDesk. Preview binds the selected head and decision sequence. Confirmation uses a fresh operation UUID. Correlate only that UUID and status in the authenticated project. Never log drafts, tokens or storage dumps. A receipt miss is inconclusive. Retry the identical in-memory intent or explicitly resolve under the same command lock before submitting another edit. Once confirmed, retry only history reads.
+
+Change the record and Action rules in RevisionDesk and the scoped Spring schema in RevisionContract together. With the updated local app running, regenerate and check from the repository root:
+
+```sh
+bash scripts/api/export-openapi.sh http://127.0.0.1:8080 docs/api/openapi-preview-current.json
+python3 scripts/api/generate-revision-types.py
+./gradlew :platform-app:test --tests '*RevisionDesk*'
+(cd frontend && npm run typecheck && npm run test -- src/product/workflows/Recovery.test.tsx)
+```

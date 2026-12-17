@@ -47,10 +47,65 @@ const captions = {
   LABELS: '更新图片标签',
   CONNECT: '引用段落',
 }
-type Plan = Pick<
-  Decision,
-  'action' | 'source' | 'edit' | 'candidate' | 'connection' | 'labels'
->
+type Plan =
+  | { action: 'PROPOSE'; name: string; text: string; slot: string }
+  | { action: 'RESTORE' }
+  | { action: 'ADOPT' | 'REJECT'; candidate: string }
+  | { action: 'CONNECT'; connection: NonNullable<Decision['connection']> }
+  | { action: 'LABELS'; labels: number }
+
+// Select the source and head from the same narrowed history. No scalar pin conversion in the editor.
+function command(view: RevisionView, selected: number, plan: Plan): Decision {
+  const sequence = view.decisions.length
+  if (view.domain === 'ARTICLE') {
+    const context = {
+      domain: view.domain,
+      expected: view.history[view.history.length - 1].pin,
+      sequence,
+    }
+    const source = view.history[selected - 1].pin
+    switch (plan.action) {
+      case 'CONNECT':
+        throw Error()
+      case 'PROPOSE':
+        return {
+          ...context,
+          action: plan.action,
+          source,
+          edit: {
+            name: plan.name,
+            text: plan.text,
+            paragraph: Number(plan.slot),
+          },
+        }
+      case 'RESTORE':
+        return { ...context, ...plan, source }
+      default:
+        return { ...context, ...plan }
+    }
+  }
+  const context = {
+    domain: view.domain,
+    expected: view.history[view.history.length - 1].pin,
+    sequence,
+  }
+  const source = view.history[selected - 1].pin
+  switch (plan.action) {
+    case 'LABELS':
+      throw Error()
+    case 'PROPOSE':
+      return {
+        ...context,
+        action: plan.action,
+        source,
+        edit: { name: plan.name, text: plan.text, card: plan.slot },
+      }
+    case 'RESTORE':
+      return { ...context, ...plan, source }
+    default:
+      return { ...context, ...plan }
+  }
+}
 const labels: Record<string, string> = {
   script: '剧本',
   title: '标题',
@@ -198,7 +253,9 @@ function Desk({
     projectId.parse(project),
   )
   const [view, setView] = useState<RevisionView>(),
-    [editions, setEditions] = useState<RevisionPoint[]>([]),
+    [editions, setEditions] = useState<
+      Extract<RevisionView, { domain: 'ARTICLE' }>['history']
+    >([]),
     [trace, setTrace] = useState<Trace>()
   const upstream = editions.slice(-1)[0]
   const [selected, select] = useState(1),
@@ -278,15 +335,17 @@ function Desk({
   async function read(n = selected) {
     const data = await api.read(selector.parse(target), n)
     const linked = article
-      ? (await api.read(selector.parse({ domain: 'ARTICLE', id: article })))
-          .history
+      ? await api.read(selector.parse({ domain: 'ARTICLE', id: article }))
       : undefined
     if (!active.current) return
-    if (view && view.actor !== data.actor) {
+    if (
+      (view && view.actor !== data.actor) ||
+      (linked && (linked.actor !== data.actor || linked.domain !== 'ARTICLE'))
+    ) {
       revoke()
       return
     }
-    setEditions(linked ?? [])
+    setEditions(linked?.history ?? [])
     setTrace(undefined)
     if (linked) {
       try {
@@ -318,12 +377,11 @@ function Desk({
   }
   function stage(plan: Plan) {
     if (!head || !view) return
-    const body = {
-      ...plan,
-      expected: head.pin,
-      sequence: view.decisions.length,
-      domain: target.domain,
+    if (pending) {
+      say('请先核对或结束待定操作，草稿会保留。')
+      return
     }
+    const body = command(view, selected, plan)
     void run(async () => {
       setConfirm(undefined)
       const review = await api.preview(body)
@@ -333,10 +391,19 @@ function Desk({
       }
     })
   }
-  async function commit(job: Job, lookup = false) {
+  async function commit(
+    job: Job,
+    mode: 'send' | 'lookup' | 'resolve' = 'send',
+  ) {
     if (!view) return
     const storage = keyFor(view)
-    if (!lookup) {
+    const retry = !!pending
+    if (mode === 'send' && !retry && sessionStorage.getItem(storage)) {
+      await read()
+      say('有待定操作，请先核对。')
+      return
+    }
+    if (mode === 'send') {
       try {
         sessionStorage.setItem(storage, job.key)
       } catch {
@@ -359,17 +426,25 @@ function Desk({
     }
     try {
       const result =
-        lookup || !job.body || !job.binding
-          ? await api.lookup(job.key)
-          : await api.send(job.key, job.body, job.binding)
+        mode === 'resolve'
+          ? (await api.resolve(job.key, selector.parse(target))).receipt
+          : mode === 'lookup' || !job.body || !job.binding
+            ? await api.lookup(job.key)
+            : await api.send(job.key, job.body, job.binding)
       if (!current()) return
+      if (!result) {
+        clear()
+        received('旧操作已结束，迟到的请求不会保存。请重新比较后再保存草稿。')
+        await refreshConfirmed('旧操作已结束')
+        return
+      }
       if (
         result.result.assetId !== target.id ||
         result.intent.domain !== target.domain
       )
         throw Error()
       clear()
-      if (result.intent.action === 'PROPOSE') {
+      if (!retry && result.intent.action === 'PROPOSE') {
         setName('')
         setText('')
       }
@@ -385,10 +460,11 @@ function Desk({
       if (!current()) return
       const code = failureStatus(error)
       if (code === 403 || code === 401) {
+        if (!retry && mode === 'send') clear()
         revoke()
         return
       }
-      if (!lookup && [400, 404, 409].includes(code)) {
+      if (!retry && mode === 'send' && [400, 404, 409].includes(code)) {
         clear()
         if (code === 409) await read()
         say(
@@ -398,18 +474,21 @@ function Desk({
         )
       } else
         say(
-          lookup && code === 404
+          mode === 'lookup' && code === 404
             ? '暂未找到已提交回执，结果仍未知。'
             : '结果未知，请核对原始回执或重试原请求。',
         )
       return
     }
     onSave?.()
+    await refreshConfirmed('保存已确认')
+  }
+  async function refreshConfirmed(message: string) {
     try {
       await read()
     } catch (error) {
       if ([401, 403].includes(failureStatus(error))) revoke()
-      else say('保存已确认，刷新失败。请只重新读取历史。')
+      else say(message + '，刷新失败。请只重新读取历史。')
     }
   }
   async function download(point: RevisionPoint) {
@@ -444,15 +523,26 @@ function Desk({
       {pending && (
         <button
           disabled={busy}
-          onClick={() => void run(() => commit(pending, true))}
+          onClick={() => void run(() => commit(pending, 'lookup'))}
         >
           核对原始回执
         </button>
       )}
+      {pending && (
+        <div role="status">
+          上次保存结果待定。可以继续编辑草稿，核对后再保存。结束待定操作会取回已保存的回执，或阻止尚未提交的请求。
+          <button
+            disabled={busy || disabled}
+            onClick={() => void run(() => commit(pending, 'resolve'))}
+          >
+            核对并结束待定操作
+          </button>
+        </div>
+      )}
       {head && view && source && (
         <fieldset
           onChange={() => setConfirm(undefined)}
-          disabled={busy || !!pending || disabled}
+          disabled={busy || disabled}
         >
           <legend>当前 {id(head)}</legend>
           <label>
@@ -483,9 +573,7 @@ function Desk({
             </button>
           )}
           {selected !== head.pin.version && (
-            <button
-              onClick={() => stage({ action: 'RESTORE', source: source.pin })}
-            >
+            <button onClick={() => stage({ action: 'RESTORE' })}>
               恢复所选版本
             </button>
           )}
@@ -535,12 +623,9 @@ function Desk({
             onClick={() =>
               stage({
                 action: 'PROPOSE',
-                source: source.pin,
-                edit: {
-                  name: name.trim(),
-                  text,
-                  ...(isArticle ? { paragraph: Number(slot) } : { card: slot }),
-                },
+                name: name.trim(),
+                text,
+                slot,
               })
             }
           >
@@ -752,7 +837,7 @@ function Desk({
               )}
             </section>
           )}
-          {confirm && preview && (
+          {!pending && confirm && preview && (
             <aside>
               <p>
                 确认{captions[confirm.action]} · 目标 v
