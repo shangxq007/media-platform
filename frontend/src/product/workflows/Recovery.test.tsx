@@ -458,10 +458,10 @@ it('keeps an orphaned key on a receipt miss and preserves new draft work through
     history:[{pin,title:'Morning',paragraphs:['Water'],shots:[],labels:[],fields:[],
       image:{artifactId:'photo',digest:'a'.repeat(64),labelVersion:1}}]}
   const transport = vi.spyOn(versionlessApi,'request')
-    .mockResolvedValueOnce(view)
+    .mockResolvedValueOnce({data:view})
     .mockRejectedValueOnce({response:{status:404,data:{status:404,code:'HTTP_404'}}})
-    .mockResolvedValueOnce({closed:true,receipt:null})
-    .mockResolvedValueOnce(view)
+    .mockResolvedValueOnce({data:{closed:true,receipt:null}})
+    .mockResolvedValueOnce({data:view})
   try {
     render(<RevisionPanel tenant="t" project="p" target={{domain:'ARTICLE',id}}/>)
     click('图文版本与候选')
