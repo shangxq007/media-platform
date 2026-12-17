@@ -66,7 +66,7 @@ public class RevisionDesk {
     record BoardRef(Scope scope, BoardId board, Pin pin) {
         BoardRef { require(board.value().equals(pin.assetId())); }
     }
-    record Operation(UUID value) { Operation { Objects.requireNonNull(value); } }
+    public record Operation(UUID value) { public Operation { Objects.requireNonNull(value); } }
     public record RevisionPoint(Pin pin, String title, List<String> paragraphs, List<ShotNote> shots,
                                 IllustratedArticles.Image image, List<String> labels, List<ReviewField> fields) {}
     public record ShotNote(UUID card, String shot, String action, String notes, List<String> takes) {}
@@ -198,17 +198,22 @@ public class RevisionDesk {
                 common(points, selected, pin -> new ArticleRef(s, new ArticleId(id), pin)));
     }
 
-    private Optional<RevisionRecord> recorded(String t, String p, UUID op) {
+    private record ReceiptKey(Scope owner, UUID value) {}
+
+    private Optional<RevisionRecord> recorded(ReceiptKey key) {
+        String t = key.owner().tenant().value(), p = key.owner().project().value();
+        var op = key.value();
         return store.entries(t,p,RECEIPTS,op).stream().findFirst().map(e -> store.read(t,p,RECEIPTS,e.pin()));
     }
 
-    private UUID operation(String t, String p, UUID key) {
+    private ReceiptKey operation(String t, String p, Operation key) {
         var actor = access.requireWrite(t,p);
-        return key("decision.v1",scope(t,p),actor.actorId(),new Operation(key));
+        var owner = scope(t,p);
+        return new ReceiptKey(owner,key("decision.v1",owner,actor.actorId(),key));
     }
 
-    public RevisionRecord receipt(String t, String p, UUID key) {
-        return recorded(t,p,operation(t,p,key)).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    public RevisionRecord receipt(String t, String p, Operation key) {
+        return recorded(operation(t,p,key)).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     private void current(String t, String p, Pin pin, boolean lock) {
@@ -219,11 +224,12 @@ public class RevisionDesk {
     }
 
     @Transactional
-    public RevisionRecord decide(String t, String p, UUID key, RevisionConfirmation confirmation) {
+    public RevisionRecord decide(String t, String p, Operation key, RevisionConfirmation confirmation) {
         var command = confirmation.intent();
-        var op = operation(t,p,key);
+        var receipt = operation(t,p,key);
+        var op = receipt.value();
         store.lockCreativeCommand(op);
-        var prior = recorded(t,p,op);
+        var prior = recorded(receipt);
         if (prior.isPresent()) {
             if (!prior.get().intent().equals(command)) throw conflict(Problem.OPERATION_REUSED);
             return prior.get();
@@ -243,7 +249,7 @@ public class RevisionDesk {
             }
         }
         var event = new RevisionRecord(UUID.randomUUID(),command,result);
-        var stream = key("decisions.v1",scope(t,p),command.domain(),id);
+        var stream = key("decisions.v1",receipt.owner(),command.domain(),id);
         store.save(t,p,EVENTS,stream,command.sequence(),command.action().name(),event);
         store.save(t,p,RECEIPTS,op,0,"Revision receipt",event);
         return event;

@@ -64,13 +64,38 @@ async function request(
     const status = failureStatus(error)
     if (status === 400 || status === 403 || status === 404 || status === 409) {
       const data = z
-        .object({ response: z.object({ status: z.literal(status), data: endpoint.errors[status] }) })
+        .object({
+          response: z.object({
+            status: z.literal(status),
+            data: endpoint.errors[status],
+          }),
+        })
         .safeParse(error)
       if (data.success && data.data.response.data.status === status)
         throw data.data
     }
     throw error
   }
+}
+export const workspaceId = z.string().min(1).brand<'Workspace'>()
+export function storyboardPath(
+  workspace: z.infer<typeof workspaceId>,
+  project: z.infer<typeof api.projectId>,
+  pin: RevisionPoint['pin'],
+  shot: string,
+) {
+  return (
+    '/w/' +
+    encodeURIComponent(workspace) +
+    '/projects/' +
+    encodeURIComponent(project) +
+    '/storyboard#board=' +
+    pin.assetId +
+    '&version=' +
+    pin.version +
+    '&shot=' +
+    encodeURIComponent(shot)
+  )
 }
 export function creativeRevisions(
   tenant: z.infer<typeof api.tenantId>,

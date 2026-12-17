@@ -13,6 +13,8 @@ import { useEffect, useRef, useState } from 'react'
 import { articleApi } from '../api/articles'
 import {
   creativeRevisions,
+  workspaceId,
+  storyboardPath,
   failureStatus,
   type Decision,
   type RevisionPoint,
@@ -682,20 +684,12 @@ function Desk({
               })}
               {workspace && (
                 <a
-                  href={
-                    '/w/' +
-                    encodeURIComponent(workspace) +
-                    '/projects/' +
-                    encodeURIComponent(project) +
-                    '/storyboard#board=' +
-                    target.id +
-                    '&version=' +
-                    head.pin.version +
-                    '&shot=' +
-                    encodeURIComponent(
-                      note?.shot ?? head.shots.find((s) => s.shot)?.shot ?? '',
-                    )
-                  }
+                  href={storyboardPath(
+                    workspaceId.parse(workspace),
+                    projectId.parse(project),
+                    head.pin,
+                    note?.shot ?? head.shots.find((s) => s.shot)?.shot ?? '',
+                  )}
                 >
                   打开分镜 v{head.pin.version}，选择剪辑位置并审阅提案
                 </a>

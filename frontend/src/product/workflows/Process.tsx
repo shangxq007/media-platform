@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { RunShelf, eligible, stage, type Installation } from './RunShelf'
 import type { ProposalOutcome } from '../../api/creative-proposals'
 import type { Definition } from './graph'
@@ -89,15 +90,46 @@ type Step = {
   result_json?: string
   approved?: boolean
 }
-type Decision = {
-  runId: string
-  stepId: string
-  planDigest: string
-  releaseId: string
-  approved: boolean
-  actorId: string
+const runIdSchema = z.string().min(1).brand<'WorkflowRun'>()
+const stepIdSchema = z.string().min(1).brand<'WorkflowStep'>()
+const attempt = z.number().int().positive().brand<'Attempt'>()
+const decisionIdentity = z.object({
+  runId: runIdSchema,
+  stepId: stepIdSchema,
+  planDigest: z.string().min(1),
+  releaseId: z.string().min(1).brand<'Release'>(),
+})
+const decisionReceipt = decisionIdentity.extend({
+  approved: z.boolean(),
+  actorId: z.string().min(1),
+})
+const releaseIntent = decisionIdentity.extend({
+  action: z.enum(['APPROVE', 'REJECT']),
+})
+type Decision = z.infer<typeof decisionReceipt>
+type Release = z.infer<typeof releaseIntent>
+const executionOutput = z
+  .object({
+    attempt,
+    action: z.string().min(1),
+    digest: z.string().min(1),
+    reusedFrom: runIdSchema.nullish(),
+  })
+  .passthrough()
+function outputFor(run: Decision['runId'], step: Step) {
+  if (!step.result_json) return
+  try {
+    const parsed = executionOutput.safeParse(JSON.parse(step.result_json))
+    if (parsed.success)
+      return {
+        run,
+        step: stepIdSchema.parse(step.step_id),
+        result: parsed.data,
+      }
+  } catch {
+    return
+  }
 }
-type Release = Omit<Decision, 'approved' | 'actorId'> & { action: string }
 export type Detail = {
   snapshot: Snapshot
   intent: Intent
@@ -325,8 +357,11 @@ export function Process({
             undefined,
         )
         remember(
-          JSON.parse(sessionStorage.getItem(key + 'decision') || 'null') ??
-            undefined,
+          releaseIntent
+            .nullish()
+            .parse(
+              JSON.parse(sessionStorage.getItem(key + 'decision') || 'null'),
+            ) ?? undefined,
         )
       })
       .catch(() => {
@@ -438,9 +473,15 @@ export function Process({
     }
     return 'Run ' + id + ' · ' + value.handoff.run.status
   }
-  async function readDecision(id: string, step: string, expected?: Release) {
-    const value = await request<Decision>(
-      endpoint + '/' + id + '/decision?stepId=' + encodeURIComponent(step),
+  async function readDecision(
+    id: Decision['runId'],
+    step: Decision['stepId'],
+    expected?: Release,
+  ) {
+    const value = decisionReceipt.parse(
+      await request<unknown>(
+        endpoint + '/' + id + '/decision?stepId=' + encodeURIComponent(step),
+      ),
     )
     if (
       value.runId !== id ||
@@ -478,11 +519,13 @@ export function Process({
       if (action === 'APPROVE' || action === 'REJECT') {
         if (pending || !h?.pending[0]) return 'Reconcile the pending decision'
         const stepId = h.pending[0]
-        return send({
-          ...workflowControl(run, action, stepId),
-          runId: run.id,
-          stepId,
-        })
+        return send(
+          releaseIntent.parse({
+            ...workflowControl(run, action, stepId),
+            runId: run.id,
+            stepId,
+          }),
+        )
       }
       await request(
         endpoint + '/' + run.id + '/control',
@@ -794,7 +837,14 @@ export function Process({
             .map((s) => (
               <button
                 key={s.step_id}
-                onClick={() => void act(() => readDecision(run.id, s.step_id))}
+                onClick={() =>
+                  void act(() =>
+                    readDecision(
+                      runIdSchema.parse(run.id),
+                      stepIdSchema.parse(s.step_id),
+                    ),
+                  )
+                }
               >
                 Read my decision
               </button>
@@ -1173,27 +1223,33 @@ export function Process({
                 requestDigest: h.requestDigest,
               }}
             />
-            {run.steps.map((s) => (
-              <div key={s.step_id}>
-                <strong>{s.step_id.split(':')[0]}</strong> · {s.status}{' '}
-                {s.wait_kind} {s.deadline_at}{' '}
-                {s.approved === true
-                  ? 'Approved'
-                  : s.approved === false
-                    ? 'Rejected'
-                    : ''}
-                {s.result_json && (
-                  <Inspect
-                    name={
-                      JSON.parse(s.result_json).reusedFrom
-                        ? 'Reused result'
-                        : 'Executed result'
-                    }
-                    value={JSON.parse(s.result_json)}
-                  />
-                )}
-              </div>
-            ))}
+            {run.steps.map((s) => {
+              const output = outputFor(runIdSchema.parse(run.id), s)
+              return (
+                <div key={s.step_id}>
+                  <strong>{s.step_id.split(':')[0]}</strong> · {s.status}{' '}
+                  {s.wait_kind} {s.deadline_at}{' '}
+                  {s.approved === true
+                    ? 'Approved'
+                    : s.approved === false
+                      ? 'Rejected'
+                      : ''}
+                  {s.result_json && !output && (
+                    <p>无法核对步骤结果，请重新读取。</p>
+                  )}
+                  {output && (
+                    <Inspect
+                      name={
+                        output.result.reusedFrom
+                          ? 'Reused result'
+                          : 'Executed result'
+                      }
+                      value={output}
+                    />
+                  )}
+                </div>
+              )
+            })}
             {active && (
               <nav>
                 <button onClick={() => control(paused ? 'RESUME' : 'PAUSE')}>
@@ -1216,8 +1272,8 @@ export function Process({
               !proposal &&
               run.steps.some(
                 (s) =>
-                  s.result_json &&
-                  JSON.parse(s.result_json).action === 'PREPARE_PROPOSAL',
+                  outputFor(runIdSchema.parse(run.id), s)?.result.action ===
+                  'PREPARE_PROPOSAL',
               ) && (
                 <button
                   onClick={() =>

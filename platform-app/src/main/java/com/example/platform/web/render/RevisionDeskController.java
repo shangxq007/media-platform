@@ -71,12 +71,12 @@ public class RevisionDeskController {
 
     @GetMapping("/decisions/{key}")
     public RevisionRecord revisionReceipt(@PathVariable String tenant, @PathVariable String project, @PathVariable UUID key) {
-        return desk.receipt(tenant, project, key);
+        return desk.receipt(tenant, project, new Operation(key));
     }
 
     @PostMapping("/decisions/{key}")
     public RevisionRecord decideRevision(@PathVariable String tenant, @PathVariable String project,
             @PathVariable UUID key, @RequestBody RevisionConfirmation decision) {
-        return desk.decide(tenant, project, key, decision);
+        return desk.decide(tenant, project, new Operation(key), decision);
     }
 }
