@@ -26,7 +26,7 @@ function Library({ workspace, tenantId, project, onSelect, review, existingAudio
   const generation = useRef(0)
   const selection = useRef(onSelect)
   selection.current = onSelect
-  async function refresh() {
+  async function refresh(afterVerifiedCopy = false) {
     if (!tenantId || !project) return
     const owned = ++generation.current
     const result = await assetGateway.listSourcePins(tenantId, projectId(project))
@@ -34,7 +34,7 @@ function Library({ workspace, tenantId, project, onSelect, review, existingAudio
     if (result.ok) { setSources(result.value); setMessage(''); setUploadFailed(false) }
     else {
       if (['UNAUTHENTICATED','AUTHORIZATION_DENIED','NOT_FOUND'].includes(result.code)) setSources([])
-      setMessage('List unavailable. Use Refresh sources to read again. ' + result.code)
+      setMessage((afterVerifiedCopy ? 'Library version verified. ' : '') + 'List unavailable. Use Refresh sources to read again. ' + result.code)
       setUploadFailed(false)
     }
   }
@@ -100,7 +100,7 @@ function Library({ workspace, tenantId, project, onSelect, review, existingAudio
           && <strong> · Related versions: {sources.filter(r => r.previous?.artifactId === source.artifactId && r.previous.contentDigest === source.contentDigest).map(r => <button key={r.artifactId} type="button" onClick={() => { setSelected(r.artifactId); onSelect(r) }}>Review {r.name} · {r.artifactId}</button>)}</strong>}</small></li>)}</ul>}
     {review && chosen && chosen.streams.map(s => <button key={s.streamId} type="button"
       onClick={() => onSelect(chosen, s.streamId)}>Use {s.kind.toLowerCase()} stream · {s.streamId.split(':').pop()}</button>)}
-    {tenantId && actor && chosen && picture && <SourceQuality actor={actor} workspace={workspace} onImported={refresh} key={JSON.stringify([tenantId,workspace,actor,project,chosen.artifactId,chosen.contentDigest,picture.streamId])}
+    {tenantId && actor && chosen && picture && <SourceQuality actor={actor} workspace={workspace} onImported={() => refresh(true)} key={JSON.stringify([tenantId,workspace,actor,project,chosen.artifactId,chosen.contentDigest,picture.streamId])}
       pin={{ tenant: tenantId, project, artifactId: chosen.artifactId, contentDigest: chosen.contentDigest, streamId: picture.streamId }} />}
     {chosen && picture && review && <PictureUpdate key={chosen.artifactId} {...review} sources={sources} selected={chosen} />}
   </section>
