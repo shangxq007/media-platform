@@ -1,6 +1,7 @@
+import { z } from 'zod'
 import { useEffect, useRef, useState } from 'react'
 import { assetGateway } from '../../api/app/asset.gateway'
-import { createRepresentation, discoverRepresentation, inspectSource, representationBytes,
+import { copyPin, mediaActor, createRepresentation, discoverRepresentation, inspectSource, representationBytes,
   type Inspection, type Representation, type SourcePin, type Purpose } from '../../api/source-representations'
 import { projectId } from './types'
 import { parseRational, toSeconds } from './trim'
@@ -78,85 +79,146 @@ function FrameIndex({ pin, inspection }: { pin: SourcePin; inspection: Inspectio
   </details>
 }
 
-function Generation({ pin, purpose, onImported, analysis }: {
-  pin: SourcePin; purpose: Purpose; onImported: () => Promise<void>; analysis: Inspection
+const intent = z.discriminatedUnion('kind', [
+  z.object({ kind:z.literal('create'), generation:z.number().int().positive() }),
+  z.object({ kind:z.literal('copy'), output:copyPin, filename:z.string().min(1), key:z.string().min(1) }),
+])
+type Intent = z.infer<typeof intent>
+const processing = (v: Representation) => ['ADMITTED','RUNNING','RETRYING'].includes(v.state)
+
+function recover(key: string): Intent | undefined {
+  const raw = sessionStorage.getItem(key)
+  if (!raw) return
+  const parsed = intent.parse(JSON.parse(raw))
+  if (parsed.kind === 'copy' && parsed.key !== 'master-' + parsed.output.executionId) throw Error()
+  return parsed
+}
+
+function Generation({ pin, purpose, onImported, analysis, actor, workspace }: {
+  pin: SourcePin; purpose: Purpose; onImported: () => Promise<void>; analysis: Inspection; actor: string; workspace?: string
 }) {
   const master = purpose === 'MONOCHROME_MASTER_V1'
+  const index = JSON.stringify(['picture-request-v1',actor,pin.tenant,workspace,pin.project,pin.artifactId,pin.contentDigest,pin.streamId,purpose])
   const [view, setView] = useState<Representation>()
   const [message, report] = useState('')
   const [busy, setBusy] = useState(false)
-  const [pending, hold] = useState<number>()
+  const [receipt, confirm] = useState('')
+  const [pending, hold] = useState<Intent | null | undefined>(() => {
+    try { return recover(index) } catch { return null }
+  })
   const active = useRef<AbortController | null>(null)
-  const running = view && ['ADMITTED','RUNNING','RETRYING'].includes(view.state)
+  const [reading, refresh] = useState(1)
+
+  function remember(command?: Intent) {
+    if (command) sessionStorage.setItem(index, JSON.stringify(command))
+    else sessionStorage.removeItem(index)
+    hold(command)
+  }
   useEffect(() => {
+    if (!reading) return
     const request = new AbortController()
-    if (!busy) active.current = request
+    active.current = request
     let timer: ReturnType<typeof setTimeout>
+    let remaining = 12
     async function read() {
       try {
         const result = await discoverRepresentation(pin, request.signal, purpose)
         if (request.signal.aborted) return
         setView(result)
-        if (pending && result.generation >= pending) {
-          hold(undefined)
-          report(result.generation === pending ? 'Generation found.' : 'A newer generation exists. Review it before continuing.')
+        const command = recover(index)
+        if (command?.kind === 'create' && result.generation === command.generation && result.executionId) {
+          remember()
+          report('Generation found. ' + result.executionId)
         }
-        if (['ADMITTED','RUNNING','RETRYING'].includes(result.state) || (pending && result.generation < pending))
-          timer = setTimeout(read, 1600)
-      } catch { if (!request.signal.aborted) report('Unable to read status. Reopen the source to check again.') }
+        if (processing(result)) {
+          if (--remaining) timer = setTimeout(read, 1600)
+          else report('Processing still pending. Check status again.')
+        }
+      } catch { if (!request.signal.aborted) report('Status unavailable. Check access and read again.') }
     }
-    if (!busy) void read()
+    void read()
     return () => { clearTimeout(timer); request.abort() }
-  }, [pin, purpose, pending, busy])
-  async function submit(importFile: boolean) {
-    if (!view || busy) return
-    const request = new AbortController()
+  }, [pin, purpose, reading, index])
+  useEffect(() => () => active.current?.abort(), [])
+
+  async function submit(command: Intent) {
+    if (busy) return
     active.current?.abort()
+    refresh(0)
+    const request = new AbortController()
     active.current = request
+    const { signal } = request
     setBusy(true)
     report('')
-    const generation = pending ?? view.generation + 1
+    let admission = false
     try {
-      if (!importFile) {
-        const accepted = await createRepresentation(pin, purpose, generation, request.signal)
-        if (!request.signal.aborted) { hold(undefined); setView(accepted) }
+      if (await mediaActor(pin.tenant, signal) !== actor) {
+        if (!signal.aborted) report('Session changed. Reopen the project.')
         return
       }
-      if (!master || !view.executionId || view.observationHash !== analysis.observationHash || !view.verification)
-        throw Error()
-      const bytes = await representationBytes(pin, view, request.signal)
-      if (request.signal.aborted) return
-      const file = new File([bytes], 'Mono ' + pin.contentDigest.slice(0,12) + ' v' + view.generation + '.mp4', { type: 'video/mp4' })
-      const saved = await assetGateway.uploadSource(pin.tenant, projectId(pin.project), file, 'master-' + view.executionId,
-        undefined, { artifactId: pin.artifactId, contentDigest: pin.contentDigest })
-      if (request.signal.aborted) return
-      if (!saved.ok || saved.value.contentDigest !== view.outputDigest) throw Error()
-      report('Library version verified · ' + saved.value.artifactId + '. Review one occurrence below.')
-      await onImported()
-    } catch {
-      if (!request.signal.aborted) {
-        if (!importFile) hold(generation)
-        report(importFile ? 'Library copy unconfirmed. Check sources or retry this exact copy.' : 'Request unconfirmed. Checking the same generation.')
+      if (signal.aborted) return
+      remember(command)
+      if (command.kind === 'create') {
+        admission = true
+        const accepted = await createRepresentation(pin, purpose, command.generation, signal)
+        if (signal.aborted) return
+        remember()
+        report('Generation admitted · ' + accepted.executionId)
+        if (!view || accepted.generation >= view.generation) setView(accepted)
+        if (processing(accepted)) refresh(1)
+        return
       }
-    } finally { if (!request.signal.aborted) setBusy(false) }
+      const { output, filename, key } = command
+      if (!master || !analysis.observationHash || output.observationHash !== analysis.observationHash) throw Error()
+      const bytes = await representationBytes(pin, output, signal)
+      if (signal.aborted) return
+      const file = new File([bytes],filename,{ type:'video/mp4' })
+      const saved = await assetGateway.uploadSource(pin.tenant,projectId(pin.project),file,key,undefined,
+        { artifactId:pin.artifactId, contentDigest:pin.contentDigest }, signal)
+      if (signal.aborted) return
+      if (!saved.ok || saved.value.contentDigest !== output.outputDigest ||
+          saved.value.previous?.artifactId !== pin.artifactId || saved.value.previous.contentDigest !== pin.contentDigest) throw Error()
+      confirm('Library version verified · generation ' + output.generation + ' · ' + saved.value.artifactId)
+      remember()
+      await onImported()
+    } catch (error) {
+      if (signal.aborted) return
+      const status = (error as { response?: { status?: number } })?.response?.status
+      if (!pending && admission && status && [400,401,403,404,409,422].includes(status)) {
+        remember()
+        report('Request rejected (HTTP ' + status + '). Check permissions, source and generation.')
+      } else {
+        report('Not confirmed. Check access and status before retrying the original request.')
+      }
+    } finally { if (!signal.aborted) setBusy(false) }
   }
-  useEffect(() => () => active.current?.abort(), [])
   const label = master ? 'Monochrome master' : 'Editing proxy'
+  const output = copyPin.safeParse(view)
+  const blocked = busy || pending !== undefined
   return <div>
-    {view && <p>{label} {view.state.toLowerCase()}{view.width && ' · ' + view.width + '×' + view.height}
+    {view && <p>Latest · {label} {view.state.toLowerCase()}{view.width && ' · ' + view.width + '×' + view.height}
       {view.generation > 0 && ' · generation ' + view.generation}{view.reason && ' · ' + view.reason}</p>}
     {master && view?.executionId && <details><summary>Processing receipt</summary><p style={{overflowWrap:'anywhere'}}>
       {view.executionId} · {view.outputDigest ?? 'No committed picture'} · {view.verification?.frames ?? 0} frames</p></details>}
-    {view && view.state !== 'UNAVAILABLE' && <button type="button" disabled={busy || running}
-      onClick={() => void submit(false)}>{pending ? 'Retry generation ' + pending : master ? 'Create monochrome master' : view.generation ? 'Regenerate editing proxy' : 'Create editing proxy'}</button>}
-    {master && view?.state === 'COMPLETED' && view.verification && <button type="button" disabled={busy || !!pending}
-      onClick={() => void submit(true)}>Save picture to library</button>}
+    {view && view.state !== 'UNAVAILABLE' && <button type="button" disabled={blocked || processing(view)}
+      onClick={() => void submit({kind:'create', generation:view.generation + 1})}>{master ? 'Create monochrome master' : view.generation ? 'Regenerate editing proxy' : 'Create editing proxy'}</button>}
+    {master && output.success && view?.verification && <button type="button" disabled={blocked}
+      onClick={() => void submit({kind:'copy', output:output.data, key:'master-' + output.data.executionId,
+        filename:'Mono ' + pin.contentDigest.slice(0,12) + ' v' + output.data.generation + '.mp4'})}>Save picture to library</button>}
+    <button type="button" disabled={busy} onClick={() => refresh(n => n+1)}>Check {label} status</button>
+    {pending === null && <p>Cannot read the recovery record. Check the library before continuing.</p>}
+    {pending && <div>Unconfirmed {pending.kind} · generation {pending.kind === 'copy'
+      ? <>{pending.output.generation} · {pending.filename} · {pending.output.executionId} · {pending.output.outputDigest}</> : pending.generation}
+      <button type="button" disabled={busy} onClick={() => void submit(pending)}>Retry original {pending.kind}</button>
+      <button type="button" disabled={busy} onClick={() => { remember(); report('Reminder dismissed. The server result is unchanged and unconfirmed.') }}>Dismiss reminder</button>
+    </div>}
+    {receipt && <p role="status">{receipt}</p>}
     {message && <p role="status">{message}</p>}
   </div>
 }
 
 // The owning SourceBrowser keys this subtree by the complete source pin.
-export function SourceQuality({ pin: source, onImported }: { pin: SourcePin; onImported: () => Promise<void> }) {
+export function SourceQuality({ pin: source, onImported, actor, workspace }: { actor: string; workspace?: string; pin: SourcePin; onImported: () => Promise<void> }) {
   const [pin] = useState(source)
   const [inspection, setInspection] = useState<Inspection>()
   const [error, fail] = useState(false)
@@ -174,10 +236,10 @@ export function SourceQuality({ pin: source, onImported }: { pin: SourcePin; onI
       {inspection.codedRaster && <p>Coded {inspection.codedRaster.width}×{inspection.codedRaster.height} · Display {obs?.displayWidth ?? '?'}×{obs?.displayHeight ?? '?'} ·
         {' '}Rotation {obs?.displayRotationDegrees ?? '?'}° · SAR {obs?.sampleAspectRatio ?? 'unknown'} · Color {obs?.matrix ?? 'unknown'} / {obs?.colorRange ?? 'unknown'}</p>}
       <FrameIndex inspection={inspection} pin={pin}/>
-      <Generation pin={pin} analysis={inspection} purpose="EDIT_PROXY_V1" onImported={onImported}/>
+      <Generation actor={actor} workspace={workspace} pin={pin} analysis={inspection} purpose="EDIT_PROXY_V1" onImported={onImported}/>
       {inspection.sourcePlaybackStart === '0/1' && <>
         <p>Full-size black and white picture. Keep sound on its own track.</p>
-        <Generation pin={pin} analysis={inspection} purpose="MONOCHROME_MASTER_V1" onImported={onImported}/>
+        <Generation actor={actor} workspace={workspace} pin={pin} analysis={inspection} purpose="MONOCHROME_MASTER_V1" onImported={onImported}/>
       </>}
     </>}
   </section>

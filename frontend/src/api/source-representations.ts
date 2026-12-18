@@ -1,4 +1,4 @@
-import type { z } from 'zod'
+import { z } from 'zod'
 import { SourceInspection, SourceView, SourceCreate } from '../contracts/source-media.generated'
 import { versionlessApi } from './app/versionless-api'
 
@@ -25,7 +25,7 @@ export async function createRepresentation(pin: SourcePin, purpose: Purpose, gen
   if (view.generation !== generation || !view.executionId) throw new Error('Unconfirmed generation')
   return view
 }
-export async function representationBytes(pin: SourcePin, v: Representation, signal: AbortSignal) {
+export async function representationBytes(pin: SourcePin, v: Pick<Representation, "state" | "executionId" | "outputDigest" | "artifactId" | "byteLength">, signal: AbortSignal) {
   if (v.state !== 'COMPLETED' || !v.executionId || !v.outputDigest || !v.artifactId) throw new Error('Picture version is unavailable.')
   const r = await versionlessApi.get(endpoint(pin) + '/representations/' + encodeURIComponent(v.executionId) + '/content',
     { responseType: 'blob', signal })
@@ -46,3 +46,14 @@ export async function inspectSource(pin: SourcePin, signal: AbortSignal) {
     throw new Error('Source inspection no longer matches the selection.')
   return result
 }
+
+export async function mediaActor(tenant: string, signal: AbortSignal) {
+  const r = await versionlessApi.get('/identity/session', { signal })
+  const actor = z.object({ actorId: z.string().min(1), tenantId: z.literal(tenant) }).parse(r.data)
+  return actor.actorId
+}
+
+// Only immutable, non-content fields enter the tab-local recovery index.
+export const copyPin = SourceView.pick({ state:true, generation:true, executionId:true, artifactId:true,
+  byteLength:true, outputDigest:true, observationHash:true }).refine(v =>
+  v.state === 'COMPLETED' && v.generation > 0 && !!v.executionId && !!v.artifactId && !!v.outputDigest && !!v.byteLength)

@@ -94,3 +94,22 @@ request with its original generation if still unresolved. Never infer a write
 from elapsed time. A terminal failure needs a new explicit action. A changed
 source needs its own inspection and confirmation. The probe shares decoded
 frame timings with the representation plan. The worker decodes pixels separately.
+
+### Media recovery checks
+
+In SourceQuality, keep discovery separate from the pending session command and the
+server acknowledgement. To diagnose a lost library response, compare the actor,
+scope, original execution, output artifact, digest and upload key before retrying.
+A newer generation even with identical bytes requires a separate choice. Check the
+library after dismissal. For picture impact inspect the explicit predecessor on
+both pins and the current timeline head before confirming a single placement.
+
+For native processing correlate the Temporal execution history with assignment,
+incarnation, lease and byte receipt. New capability-reselect-v1 histories locate
+the worker again on retryable execution failures (15 s heartbeat, 2 min
+start-to-close, three execution attempts). Preserve the old marker on replay.
+A timeout alone cannot prove process exit. Verify the exact worker and children
+are gone before physical release via ExecutionLifecycleBoundary. Keep the hold
+if uncertain. Check the replacement queue, inactive old lease and one output
+before declaring success. Run the workflow-module CapabilityExecutionRetryTest
+and the frontend asset.gateway test when changing these boundaries.

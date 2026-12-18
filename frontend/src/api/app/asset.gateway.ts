@@ -73,7 +73,7 @@ export const assetGateway: AssetGateway = {
       return { ok: true, value: parsed.data.map(pin) }
     } catch (error) { return gatewayFailure(error) }
   },
-  async uploadSource(tenantId, projectId, file, idempotencyKey, onProgress, previous) {
+  async uploadSource(tenantId, projectId, file, idempotencyKey, onProgress, previous, signal) {
     if (!tenantId || !projectId || !file || !/^[A-Za-z0-9._:-]{1,128}$/.test(idempotencyKey)) {
       return responseValidationFailure('Project, file and bounded upload command ID are required.')
     }
@@ -81,11 +81,12 @@ export const assetGateway: AssetGateway = {
       const body = new FormData()
       body.append('file', file)
       if (previous) body.append('previous', new Blob([JSON.stringify(SourcePredecessor.parse(previous))], { type: 'application/json' }))
-      const response = await versionlessApi.post(path(tenantId, projectId), body, {
+      const data = await sessionBoundRequest(config => versionlessApi.post(path(tenantId, projectId), body, {
+        ...config,
         headers: { 'Content-Type': undefined, 'Idempotency-Key': idempotencyKey },
         onUploadProgress: event => { if (event.total) onProgress?.(Math.round(100 * event.loaded / event.total)) },
-      })
-      const parsed = Source.safeParse(response.data)
+      }), signal)
+      const parsed = Source.safeParse(data)
       if (!parsed.success) return responseValidationFailure('Source upload response did not contain a valid logical Artifact pin.')
       return { ok: true, value: pin(parsed.data) }
     } catch (error) { return gatewayFailure(error) }

@@ -199,7 +199,7 @@ export interface AssetSourcePin {
 export interface AssetGateway {
   listSourcePins(tenantId: string, projectId: ProjectId, signal?: AbortSignal): Promise<GatewayResult<readonly AssetSourcePin[]>>
   uploadSource(tenantId: string, projectId: ProjectId, file: File, idempotencyKey: string,
-    onProgress?: (percentage: number) => void, previous?: AssetSourcePin['previous']): Promise<GatewayResult<AssetSourcePin>>
+    onProgress?: (percentage: number) => void, previous?: AssetSourcePin['previous'], signal?: AbortSignal): Promise<GatewayResult<AssetSourcePin>>
   readSourceContent(tenantId: string, projectId: string, artifactId: string, signal?: AbortSignal): Promise<GatewayResult<Blob>>
 }
 

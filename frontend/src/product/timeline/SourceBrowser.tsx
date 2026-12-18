@@ -1,13 +1,20 @@
 import { PictureUpdate, type PictureReview } from './PictureUpdate'
 import { useEffect, useRef, useState } from 'react'
+import { subscribeOidcSessionRetirement } from '../../auth/oidcClient'
+import { mediaActor } from '../../api/source-representations'
 import { assetGateway } from '../../api/app/asset.gateway'
 import { SourceQuality } from './SourceQuality'
 import type { AssetSourcePin } from './gateways'
 import { projectId } from './types'
 
-interface Props { tenantId: string | null; project: string; onSelect: (source: AssetSourcePin, streamId?: string) => void; existingAudioOnly?: boolean; review?: PictureReview }
+interface Props { workspace?: string; tenantId: string | null; project: string; onSelect: (source: AssetSourcePin, streamId?: string) => void; existingAudioOnly?: boolean; review?: PictureReview }
 
-export function SourceBrowser({ tenantId, project, onSelect, review, existingAudioOnly = false }: Props) {
+export function SourceBrowser(props: Props) {
+  return <Library key={JSON.stringify([props.tenantId, props.workspace, props.project])} {...props} />
+}
+
+function Library({ workspace, tenantId, project, onSelect, review, existingAudioOnly = false }: Props) {
+  const [actor, identify] = useState('')
   const [sources, setSources] = useState<readonly AssetSourcePin[]>([])
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
@@ -25,26 +32,50 @@ export function SourceBrowser({ tenantId, project, onSelect, review, existingAud
     const result = await assetGateway.listSourcePins(tenantId, projectId(project))
     if (owned !== generation.current) return
     if (result.ok) { setSources(result.value); setMessage(''); setUploadFailed(false) }
-    else { setSources([]); setMessage(`${result.code}: ${result.message}`); setUploadFailed(false) }
+    else {
+      if (['UNAUTHENTICATED','AUTHORIZATION_DENIED','NOT_FOUND'].includes(result.code)) setSources([])
+      setMessage('List unavailable. Use Refresh sources to read again. ' + result.code)
+      setUploadFailed(false)
+    }
   }
-  useEffect(() => { setSources([]); setSelected(''); setFile(null); key.current = null; void refresh()
-    return () => { generation.current += 1 }
-  }, [tenantId, project])
+  const session = useRef(new AbortController())
+  useEffect(() => {
+    const controller = new AbortController()
+    session.current = controller
+    const retire = () => {
+      controller.abort()
+      generation.current++
+      identify('')
+      setSources([])
+      setMessage('')
+      setSelected('')
+    }
+    const unsubscribe = subscribeOidcSessionRetirement(retire)
+    if (tenantId && !existingAudioOnly) {
+      void mediaActor(tenantId, controller.signal).then(id => {
+        if (!controller.signal.aborted) identify(id)
+      }).catch(() => { if (!controller.signal.aborted) setMessage('Reopen this project to verify your session.') })
+    }
+    void refresh()
+    return () => { unsubscribe(); controller.abort(); generation.current++ }
+  }, [tenantId, project, existingAudioOnly])
   async function upload(previous?: AssetSourcePin) {
     if (!tenantId || !project || !file || busy) return
+    const signal = session.current.signal
     const intent = previous?.artifactId ?? 'original'
     const commandId = key.current?.startsWith(intent + '.') ? key.current.slice(intent.length+1) : `source-${crypto.randomUUID()}`
     key.current = intent + "." + commandId
     setBusy(true); setMessage(''); setUploadFailed(false); setProgress(0)
     try {
       const result = await assetGateway.uploadSource(tenantId, projectId(project), file, commandId, setProgress, previous && { artifactId: previous.artifactId, contentDigest: previous.contentDigest })
+      if (signal.aborted) return
       if (!result.ok) { setMessage(`${result.code}: ${result.message}`); setUploadFailed(true); return }
       setMessage(`Accepted ${result.value.name} as Source Artifact ${result.value.artifactId}.`)
       setSelected(result.value.artifactId)
       selection.current(result.value)
       const listed = await assetGateway.listSourcePins(tenantId, projectId(project))
-      if (listed.ok) setSources(listed.value)
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Source upload failed.'); setUploadFailed(true) }
+      if (!signal.aborted && listed.ok) setSources(listed.value)
+    } catch (error) { if (signal.aborted) return; setMessage(error instanceof Error ? error.message : 'Source upload failed.'); setUploadFailed(true) }
     finally { setBusy(false) }
   }
   const choices = existingAudioOnly ? sources.filter(source => source.streams.some(stream => stream.kind === 'AUDIO')) : sources
@@ -66,10 +97,10 @@ export function SourceBrowser({ tenantId, project, onSelect, review, existingAud
       </button><small> Artifact {source.artifactId}
         {source.previous && <span> · based on {source.previous.artifactId} · {source.previous.contentDigest.slice(0,12)}</span>}
         {sources.some(r => r.previous?.artifactId === source.artifactId && r.previous.contentDigest === source.contentDigest)
-          && <strong> · New version available. Review placements.</strong>}</small></li>)}</ul>}
+          && <strong> · Related versions: {sources.filter(r => r.previous?.artifactId === source.artifactId && r.previous.contentDigest === source.contentDigest).map(r => <button key={r.artifactId} type="button" onClick={() => { setSelected(r.artifactId); onSelect(r) }}>Review {r.name} · {r.artifactId}</button>)}</strong>}</small></li>)}</ul>}
     {review && chosen && chosen.streams.map(s => <button key={s.streamId} type="button"
       onClick={() => onSelect(chosen, s.streamId)}>Use {s.kind.toLowerCase()} stream · {s.streamId.split(':').pop()}</button>)}
-    {tenantId && chosen && picture && <SourceQuality onImported={refresh} key={[tenantId,project,chosen.artifactId,chosen.contentDigest,picture.streamId].join('/')}
+    {tenantId && actor && chosen && picture && <SourceQuality actor={actor} workspace={workspace} onImported={refresh} key={JSON.stringify([tenantId,workspace,actor,project,chosen.artifactId,chosen.contentDigest,picture.streamId])}
       pin={{ tenant: tenantId, project, artifactId: chosen.artifactId, contentDigest: chosen.contentDigest, streamId: picture.streamId }} />}
     {chosen && picture && review && <PictureUpdate key={chosen.artifactId} {...review} sources={sources} selected={chosen} />}
   </section>

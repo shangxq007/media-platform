@@ -34,3 +34,18 @@ describe('Artifact-native source browser', () => {
     expect(result.ok).toBe(false)
   })
 })
+
+describe('Pinned source representations', () => {
+  it('keeps the original execution and output when another generation has identical bytes', async () => {
+    const { copyPin, representationBytes } = await import('../source-representations')
+    const pin = { tenant:'t', project:'p', artifactId:'a', contentDigest:source.contentDigest, streamId:'s' }
+    const first = copyPin.parse({ state:'COMPLETED', generation:1, executionId:'exe_1', artifactId:'out1',
+      outputDigest:'b'.repeat(64), observationHash:'c'.repeat(64), byteLength:32 })
+    const later = { ...first, generation:2, executionId:'exe_2', artifactId:'out2' }
+    const get = vi.spyOn(versionlessApi,'get').mockResolvedValue({ data:{ type:'video/mp4',size:32 },
+      headers:{ 'x-artifact-id':later.artifactId } })
+    await expect(representationBytes(pin,first,new AbortController().signal)).rejects.toThrow('committed artifact')
+    expect(get.mock.calls[0][0]).toMatch(/representations\/exe_1\/content$/)
+    expect(copyPin.safeParse({ ...later, executionId:null }).success).toBe(false)
+  })
+})
