@@ -1,6 +1,7 @@
 # Verification workflow (L1 / L2 / L3)
 
 > **Status:** CURRENT (2026-11-15). Entry point: [`scripts/dev/verify`](../../scripts/dev/verify).
+Use the [build baseline](../development/canonical-baseline.md) for JDK 25, Gradle 9.1.0 and Spring Boot 4.2.0. Install frontend dependencies with `npm ci`. Record the default host result separately from a disposable PostgreSQL 18 run.
 
 This defines how much verification a change needs and how to run it without rediscovering commands.
 Agents must run the narrowest level that proves the change, and never start a heavy level while its

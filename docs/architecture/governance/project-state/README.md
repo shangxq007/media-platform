@@ -8,7 +8,7 @@ Persisted by: PROJECT_ARCHITECTURE_STATE_V1 CONSOLIDATED GOVERNANCE BOOTSTRAP RE
 
 The repository is the durable project-memory authority. Long-running
 conversation memory is a convenience cache, not project authority. A future
-Hermes/ChatGPT session must be able to read the repository and answer "where
+Codex session must be able to read the repository and answer "where
 are we, what is closed, what is next, which architecture is adopted, which
 technologies are adopted vs POC vs reference, what was consciously deferred,
 which validation projects prove the platform" without depending on

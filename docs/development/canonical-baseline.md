@@ -1,7 +1,7 @@
 # Canonical development baseline
 
 Open this repository root in VS Code. Select a JDK25 installation through Java: Configure Java
-Runtime. The Gradle wrapper pins9.1.0; SpringBoot4.0.4, JDBC42.7.14, Flyway11.20.3 and jOOQ3.21.9
+Runtime. The Gradle wrapper pins 9.1.0. Spring Boot 4.2.0, JDBC42.7.14, Flyway11.20.3 and jOOQ3.21.9
 are declared by the build. No machine-specific SDK path or credential belongs in VS Code settings.
 
 ## Build
@@ -103,3 +103,9 @@ native RECOVERY_HOLD capacity recovery, production Neon/BWS permission scopes an
 remain separate gates. BMF/advanced editing are outside the minimum FFmpeg closure.
 
 Formal product ingress and legacy retirement: [Unified execution](../testing/unified-execution-r1e.md).
+
+## Packaging and scope
+
+Default settings declare 56 direct names and the graph subproject. Gradle adds the implicit platform-algorithms parent. The optional spring-ai-adapter remains on hold. These are build paths, not runtime modules. PostgreSQL 18 runs the reviewed Flyway baseline and forward migrations through V14. Authentik has its own PostgreSQL lifecycle. Keep old local PostgreSQL 16 volumes separate.
+
+Use repository-root contexts for the API, remote render and sandbox images. Each stages its own bootJar via stageContainerJar. The API also supports the Compose migration entry. The standalone Dockerfile.ffmpeg-worker needs the prebuilt platform-app.jar and its file-specific ignore rules. The isolated thumbnail runtime uses infra/docker/Dockerfile.ffmpeg-worker with platform-ffmpeg-worker.jar and the pinned [runtime contract](../dev/ffmpeg-worker-runtime-contract.md). The Natron script in infra/natron is an experimental fallback only. JavaCV and OFX are retired under [ADR 007](../render/adr/ADR-007-deprecate-ofx-javacv-natron.md).

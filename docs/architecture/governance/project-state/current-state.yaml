@@ -1,21 +1,22 @@
 creation_handoff:
-  verified_at: "2026-12-13"
-  last_integrated_product: N95-F2
-  current_owner_task: G-MODULE-R1
+  verified_at: "2026-12-19"
+  last_integrated_product: G-ARCHITECTURE-R4-MEDIA-R2
+  current_owner_task: G-PRODUCTION-R2
   review_decision: pending_independent_candidate_review
-  integrated_commit: 249a6f4cf70c79103dd35053cb6414f83672b856
-  integrated_tree: 431ffc29523ca5a6272b54812ebd9aea1cd54da7
-  integration_evidence: N95_F2
-  integrated_governance: G-FRAMEWORK-R1
-  integrated_main_commit: 11e242c5a897ad6020894734e45c33f663881512
-  integrated_main_tree: 15d42873b9c40ab6fcd259bd755fd458afac7e5c
-  governance_integration_evidence: G_FRAMEWORK_R1_MAIN_INTEGRATION_RECEIPT.json
+  integrated_commit: 3ce5d0f58bf56186433b240405a51d402470f5c5
+  integrated_tree: af1edd2d358224ad78eec3418b5e55559fc4fcb0
+  integration_evidence: G_ARCHITECTURE_R4_MEDIA_R2_INTEGRATION_RECEIPT.json
+  integrated_governance: G-ARCHITECTURE-R4
+  integrated_main_commit: 3ce5d0f58bf56186433b240405a51d402470f5c5
+  integrated_main_tree: af1edd2d358224ad78eec3418b5e55559fc4fcb0
+  governance_integration_evidence: G_ARCHITECTURE_R4_MEDIA_R2_INTEGRATION_RECEIPT.json
   roadmap: creation-roadmap.md
   capabilities: creation-capabilities.md
-  candidate_ref: task/g-module-governance-r1
-  pending_candidates: verify_G_MODULE_R1_DELIVERY_RECEIPT_json_and_remote_refs
-  deployment: no_environment_observation
-  next_decision: review_only_no_N96_authorization
+  candidate_ref: task/g-production-r2
+  pending_candidates: G_PRODUCTION_R2_RECEIPT.json
+  deployment: STAGING_NOT_READY
+  release: "CI 50465320009 and Foundation 50465320013 passed. Three images verified. PR 123 open, proxy tag absent, placeholders remain."
+  next_decision: independent_review
   historical_fields_scope: Roadmap_22_bootstrap_and_phase_19
 
 # The original machine-consumed Roadmap 22 checkpoint follows. Its main, next
