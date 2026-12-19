@@ -87,3 +87,6 @@ platform-app/docs/architecture/maps/generated/
 # Python bytecode produced by guard scripts
 __pycache__/
 *.pyc
+
+# Workstation-local Wrangler state
+/.wrangler/

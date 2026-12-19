@@ -2537,3 +2537,17 @@ tasks.register("verifyUnifiedRenderExecutionRetirement") {
         println("OK: R1E legacy source/schema retirement and retained authorities")
     }
 }
+
+// Stage exactly the executable archive, independent of version and sibling worker jars.
+listOf(":platform-app", ":remote-render-worker", ":sandbox-worker").forEach { path ->
+    project(path) {
+        plugins.withId("org.springframework.boot") {
+            tasks.register<Sync>("stageContainerJar") {
+                val executable = tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar")
+                from(executable.flatMap { it.archiveFile })
+                into(layout.buildDirectory.dir("container"))
+                rename { "app.jar" }
+            }
+        }
+    }
+}

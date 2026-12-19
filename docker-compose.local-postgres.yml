@@ -6,7 +6,7 @@
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: media-platform-postgres
     environment:
       POSTGRES_DB: platform
@@ -15,7 +15,7 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - media-platform-postgres-data:/var/lib/postgresql/data
+      - media-platform-postgres18-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U platform -d platform"]
       interval: 5s
@@ -23,4 +23,4 @@ services:
       retries: 10
 
 volumes:
-  media-platform-postgres-data:
+  media-platform-postgres18-data:

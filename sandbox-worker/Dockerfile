@@ -1,13 +1,7 @@
-# syntax=docker/dockerfile:1
-
-# -----------------------------------------------------------------------------
-# Sandbox Worker — Python execution service
-# -----------------------------------------------------------------------------
-
 FROM gradle:9.1-jdk25-noble AS build
 WORKDIR /workspace
 COPY . .
-RUN gradle :sandbox-worker:bootJar --no-daemon
+RUN ./gradlew :sandbox-worker:stageContainerJar --no-daemon
 
 FROM eclipse-temurin:25-jre-jammy
 
@@ -23,7 +17,7 @@ RUN apt-get update && \
 WORKDIR /app
 
 # Copy JAR from build stage
-COPY --from=build /workspace/sandbox-worker/build/libs/*.jar app.jar
+COPY --from=build /workspace/sandbox-worker/build/container/app.jar app.jar
 
 # Create /tmp directory for sandbox execution
 RUN mkdir -p /tmp/sandbox && chown -R sandbox:sandbox /tmp/sandbox

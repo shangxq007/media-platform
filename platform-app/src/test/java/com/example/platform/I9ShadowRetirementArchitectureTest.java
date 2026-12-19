@@ -34,7 +34,7 @@ class I9ShadowRetirementArchitectureTest {
         assertFalse(Files.exists(root.resolve("quota-billing-module")));
         for (String buildPath : List.of(
                 "settings.gradle.kts", "platform-app/build.gradle.kts", "Dockerfile",
-                "Dockerfile.optimized",
+                "remote-render-worker/Dockerfile", "sandbox-worker/Dockerfile",
                 "platform-app/src/main/java/com/example/platform/PlatformApplication.java")) {
             assertFalse(read(root.resolve(buildPath)).contains("quota-billing-module")
                             || read(root.resolve(buildPath)).contains("com.example.platform.quota"),
@@ -56,13 +56,14 @@ class I9ShadowRetirementArchitectureTest {
         assertFalse(Files.exists(root.resolve(
                 "render-module/src/main/java/com/example/platform/render/infrastructure/billing")));
         String submission = read(root.resolve(
-                "render-module/src/main/java/com/example/platform/render/app/RenderJobSubmissionService.java"));
+                "render-module/src/main/java/com/example/platform/render/app/RenderAcceptanceContextService.java"));
         String lifecycle = read(root.resolve(
-                "render-module/src/main/java/com/example/platform/render/infrastructure/unified/RequestLifecycleEngine.java"));
+                "render-module/src/main/java/com/example/platform/render/app/GraphRenderLifecycleService.java"));
         assertFalse(submission.contains("BillingDecisionEngine") || submission.contains("RenderQuotaService"));
         assertTrue(submission.contains("CommercialAdmissionPort"));
         assertFalse(lifecycle.contains("BillingDecisionEngine") || lifecycle.contains("BillingDecisionRequest"));
-        assertTrue(lifecycle.contains("CommercialDecision"));
+        assertTrue(submission.contains("CommercialDecision") && submission.contains("admission.decideForAcceptance("));
+        assertTrue(lifecycle.contains("quota.consume("));
     }
 
     @Test
@@ -74,10 +75,12 @@ class I9ShadowRetirementArchitectureTest {
         assertFalse(build.contains("project(\":billing-module\")"));
         assertTrue(build.contains("project(\":entitlement-module\")"),
                 "EP28 requires the Entitlement owner's published admission/quota contracts");
-        String submission = read(root.resolve("render-module/src/main/java/com/example/platform/render/app/RenderJobSubmissionService.java"));
-        String execution = read(root.resolve("render-module/src/main/java/com/example/platform/render/app/RenderJobExecutionService.java"));
-        assertTrue(submission.contains("com.example.platform.entitlement.api.commercial.CommercialAdmissionPort"));
-        assertTrue(execution.contains("com.example.platform.entitlement.api.commercial.QuotaConsumptionPort"));
+        String submission = read(root.resolve("render-module/src/main/java/com/example/platform/render/app/RenderAcceptanceContextService.java"));
+        String execution = read(root.resolve("render-module/src/main/java/com/example/platform/render/app/GraphRenderLifecycleService.java"));
+        assertTrue(submission.contains("import com.example.platform.entitlement.api.commercial.*;")
+                && submission.contains("CommercialAdmissionPort"));
+        assertTrue(execution.contains("import com.example.platform.entitlement.api.commercial.*;")
+                && execution.contains("QuotaConsumptionPort"));
         assertFalse(submission.contains("import com.example.platform.entitlement.app."));
         assertFalse(execution.contains("import com.example.platform.entitlement.app."));
         Path main = root.resolve("render-module/src/main/java");
