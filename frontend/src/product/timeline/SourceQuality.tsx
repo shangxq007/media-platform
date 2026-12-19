@@ -150,16 +150,22 @@ function Generation({ pin, purpose, onImported, analysis, actor, workspace }: {
     const { signal } = request
     setBusy(true)
     report('')
-    let admission = false
+    let dispatched = false
+    let beforeWrite = 'Cannot verify the current session. Check access and try again.'
+    function arm() {
+      beforeWrite = 'Cannot record this operation safely. Check browser storage and reopen the project.'
+      if (JSON.stringify(recover(index)) !== JSON.stringify(pending)) throw Error()
+      if (!pending) remember(command)
+      dispatched = true
+    }
     try {
       if (await mediaActor(pin.tenant, signal) !== actor) {
         if (!signal.aborted) report('Session changed. Reopen the project.')
         return
       }
       if (signal.aborted) return
-      remember(command)
       if (command.kind === 'create') {
-        admission = true
+        arm()
         const accepted = await createRepresentation(pin, purpose, command.generation, signal)
         if (signal.aborted) return
         remember()
@@ -169,22 +175,39 @@ function Generation({ pin, purpose, onImported, analysis, actor, workspace }: {
         return
       }
       const { output, filename, key } = command
+      beforeWrite = 'Cannot read or verify the original picture. Check source access and try again.'
       if (!master || !analysis.observationHash || output.observationHash !== analysis.observationHash) throw Error()
       const bytes = await representationBytes(pin, output, signal)
       if (signal.aborted) return
       const file = new File([bytes],filename,{ type:'video/mp4' })
+      arm()
       const saved = await assetGateway.uploadSource(pin.tenant,projectId(pin.project),file,key,undefined,
         { artifactId:pin.artifactId, contentDigest:pin.contentDigest }, signal)
       if (signal.aborted) return
-      if (!saved.ok || saved.value.contentDigest !== output.outputDigest ||
+      // Authorization precedes idempotency lookup. A refused retry says nothing about the first write.
+      if (!saved.ok) {
+        if (!pending && ['AUTHORIZATION_DENIED', 'UNAUTHENTICATED', 'AUTHORIZATION_CONTEXT_MISMATCH',
+          'TENANT_CONTEXT_MISMATCH'].includes(saved.code)) {
+          remember()
+          report('Upload refused. Check project access and upload allowance before saving again.')
+          return
+        }
+        throw Error()
+      }
+      if (saved.value.contentDigest !== output.outputDigest || saved.value.byteLength !== output.byteLength ||
+          saved.value.name !== filename ||
           saved.value.previous?.artifactId !== pin.artifactId || saved.value.previous.contentDigest !== pin.contentDigest) throw Error()
       confirm('Library version verified · generation ' + output.generation + ' · ' + saved.value.artifactId)
       remember()
-      await onImported()
+      await onImported().catch(() => {
+        if (!signal.aborted) report('List unavailable. Use Refresh sources to read again.')
+      })
     } catch (error) {
       if (signal.aborted) return
       const status = (error as { response?: { status?: number } })?.response?.status
-      if (!pending && admission && status && [400,401,403,404,409,422].includes(status)) {
+      if (!dispatched) {
+        report(beforeWrite + (pending ? ' The original operation remains unconfirmed.' : ' No write sent.'))
+      } else if (!pending && command.kind === 'create' && status && [400,401,403,404,409,422].includes(status)) {
         remember()
         report('Request rejected (HTTP ' + status + '). Check permissions, source and generation.')
       } else {

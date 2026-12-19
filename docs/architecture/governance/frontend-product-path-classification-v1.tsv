@@ -315,6 +315,7 @@ frontend/src/product/timeline/ShotRenditionEdit.tsx	REUSE	SHOT_SOURCE_REVIEW_AND
 frontend/src/product/timeline/SourceBrowser.tsx	REUSE	SOURCE_ARTIFACT_BROWSER_AND_UPLOAD_UI
 frontend/src/product/timeline/PictureUpdate.tsx	REUSE	SELECTIVE_PICTURE_UPDATE_UI
 frontend/src/product/timeline/SourceMaskEdit.tsx	REUSE	PINNED_EDIT_PREVIEW_AND_CONFIRMATION
+frontend/src/product/timeline/SourceQuality.test.tsx	REUSE	EDITORIAL_AND_AUTH_REGRESSION_TEST
 frontend/src/product/timeline/SourceQuality.tsx	REUSE	SHOT_SOURCE_REVIEW_AND_BINDING
 frontend/src/product/timeline/SourceRangeEdit.tsx	REUSE	PINNED_EDIT_PREVIEW_AND_CONFIRMATION
 frontend/src/product/timeline/SpatialHandles.tsx	REUSE	CANVAS_POINTER_COORDINATE_EDITING
