@@ -3,7 +3,8 @@ import type * as wire from "../contracts/revision.generated";
 import type { Delivery } from "../api/delivery";
 
 export type Output = z.infer<typeof wire.ProductionOutput>;
-type Version = z.infer<typeof wire.ProductionVersion>;
+export type Version = z.infer<typeof wire.ProductionVersion>;
+export const pinKey = (pin: Version["pin"]) => pin.assetId + ":" + pin.version;
 class ProofError extends Error {
   override name = "ProofError";
 }

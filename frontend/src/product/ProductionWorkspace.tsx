@@ -1,21 +1,20 @@
 import { useLayoutEffect, useEffect, useMemo, useState, useRef } from "react";
 import type { z } from "zod";
-import { articleApi, type Pin } from "../api/articles";
+import type { Pin } from "../api/articles";
 import { productionSets, failureStatus } from "../api/creative-revisions";
-import { DeliveryAPI } from "../api/delivery";
 import { subscribeOidcSessionRetirement } from "../auth/oidcClient";
-import { verifyBytes, checkOutput } from "./productionProof";
+import { pinKey, type Version } from "./productionProof";
+import { ProductionExports } from "./ProductionExports";
+import { ProductionUpdates } from "./ProductionUpdates";
 import { Panel } from "../components/design-system";
 import * as wire from "../contracts/revision.generated";
 import { useProjectContext } from "../foundation/projectContext";
 
 type Catalog = z.infer<typeof wire.ProductionCatalog>;
-type Version = Catalog["history"][number];
 type Draft = Version["draft"];
 type Review = z.infer<typeof wire.ProductionReview>;
 type Command = z.infer<typeof wire.ProductionCommand>;
 type Scope = { tenant: string; project: string };
-const identity = (pin: Pin) => pin.assetId + ":" + pin.version;
 const filmId = (item: Draft["film"][number]) => item.revisionId;
 const boardId = (item: Draft["board"][number]) =>
   item.boardId + ":" + item.version;
@@ -29,7 +28,11 @@ function Choice<T>({
   display,
   historical = [],
   historyLabel,
+  linkLabel,
+  href,
 }: {
+  linkLabel: string;
+  href: (item: T) => string;
   historical?: T[];
   historyLabel?: string;
   label: string;
@@ -43,41 +46,44 @@ function Choice<T>({
   const known =
     selected && historical.some((item) => id(item) === id(selected));
   return (
-    <label>
-      {label}{" "}
-      <select
-        style={{ maxWidth: "100%" }}
-        value={selected ? id(selected) : ""}
-        onChange={(event) =>
-          change(values.filter((item) => id(item) === event.target.value))
-        }
-      >
-        <option value="">未关联 · 保留原作</option>
-        {outside && (
-          <option value={id(selected)} disabled>
-            {known
-              ? historyLabel + " · " + display(selected)
-              : "已固定 · 当前不可用"}
-          </option>
-        )}
-        {values.map((item) => (
-          <option key={id(item)} value={id(item)}>
-            {display(item)}
-          </option>
-        ))}
-      </select>
-    </label>
+    <>
+      <label>
+        {label}{" "}
+        <select
+          className="ff-input"
+          value={selected ? id(selected) : ""}
+          onChange={(event) =>
+            change(values.filter((item) => id(item) === event.target.value))
+          }
+        >
+          <option value="">未关联 · 保留原作</option>
+          {outside && (
+            <option value={id(selected)} disabled>
+              {known
+                ? historyLabel + " · " + display(selected)
+                : "已固定 · 当前不可用"}
+            </option>
+          )}
+          {values.map((item) => (
+            <option key={id(item)} value={id(item)}>
+              {display(item)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {selected && <a href={href(selected)}>{linkLabel}</a>}
+    </>
   );
 }
 
 function Inputs({ review }: { review: Review }) {
   const groups = new Map<string, string[]>();
-  for (const row of review.inputs) {
-    const key = row.source + " · " + row.digest;
-    groups.set(key, [
-      ...(groups.get(key) ?? []),
-      row.field + " · " + row.detail,
-    ]);
+  for (const { source, digest, field, detail } of review.inputs) {
+    const key = source + " · " + digest;
+    const use = field + " · " + detail;
+    const uses = groups.get(key);
+    if (uses) uses.push(use);
+    else groups.set(key, [use]);
   }
   return (
     <section>
@@ -132,7 +138,7 @@ function Collection({ tenant, project }: Scope) {
   const [selected, setSelected] = useState<Version>();
   const [dirty, setDirty] = useState(false);
   const head = catalog?.history.find((item) => item.pin.assetId === id);
-  // The keyed Collection owns the form even after Updates unmounts.
+  // The keyed Collection owns the form even after ProductionUpdates unmounts.
   // A round trip to the same selection is still a different edit.
   const generation = useRef(0);
   function begin(): Current {
@@ -228,7 +234,7 @@ function Collection({ tenant, project }: Scope) {
     if (!current()) return;
     const version = data.history.find(
       (v) =>
-        identity(v.pin) === identity(pin) &&
+        pinKey(v.pin) === pinKey(pin) &&
         v.pin.contentDigest === pin.contentDigest,
     );
     if (!version) throw new Error("Missing version");
@@ -301,15 +307,29 @@ function Collection({ tenant, project }: Scope) {
     }
     if (current()) await saved(current, pin, pending);
   }
-  const change = (patch: Partial<Draft>) => {
-    if (!draft) return;
+  function edit(next: Draft) {
     generation.current++;
-    setDraft({ ...draft, approval: "", ...patch });
+    setDraft(next);
     setPreview(undefined);
     setSelected(undefined);
     setDirty(true);
     setMessage("");
-  };
+  }
+  function change(patch: Partial<Draft>) {
+    if (draft) edit({ ...draft, approval: "", ...patch });
+  }
+  async function reviewSelection(current: Current) {
+    if (!draft) return;
+    setPreview(undefined);
+    const command = {
+      id,
+      expected: head?.pin.version ?? 0,
+      operation: crypto.randomUUID(),
+      draft,
+    };
+    const result = await api.preview(command);
+    if (current()) setPreview({ command, result });
+  }
   const article = draft?.article[0],
     board = draft?.board[0],
     film = draft?.film[0];
@@ -346,14 +366,14 @@ function Collection({ tenant, project }: Scope) {
             <button onClick={() => void run(refresh)}>刷新集合历史</button>
           ))}
         {catalog && pending && (
-          <button disabled={busy} onClick={() => void run(recover)}>
-            核对待定操作 · 无回执时仅重试原请求
-          </button>
-        )}
-        {catalog && pending && (
-          <button disabled={busy} onClick={() => void run(closePending)}>
-            核对并结束未送达操作
-          </button>
+          <>
+            <button disabled={busy} onClick={() => void run(recover)}>
+              核对待定操作 · 无回执时仅重试原请求
+            </button>
+            <button disabled={busy} onClick={() => void run(closePending)}>
+              核对并结束未送达操作
+            </button>
+          </>
         )}
         {catalog && (
           <fieldset
@@ -362,20 +382,21 @@ function Collection({ tenant, project }: Scope) {
           >
             <legend>选择作品和版本</legend>
             <select
+              className="ff-input"
               aria-label="集合历史"
-              value={selected ? identity(selected.pin) : ""}
+              value={selected ? pinKey(selected.pin) : ""}
               onChange={(e) => {
                 if (!dirty || window.confirm("放弃未保存的选择？"))
                   select(
                     catalog.history.find(
-                      (v) => identity(v.pin) === e.target.value,
+                      (v) => pinKey(v.pin) === e.target.value,
                     ),
                   );
               }}
             >
               <option value="">{dirty ? "正在编辑草稿" : "新建集合"}</option>
               {catalog.history.map((v) => (
-                <option value={identity(v.pin)} key={identity(v.pin)}>
+                <option value={pinKey(v.pin)} key={pinKey(v.pin)}>
                   {v.draft.title} · v{v.pin.version} ·{" "}
                   {v.draft.approval || "草稿"}
                 </option>
@@ -385,35 +406,33 @@ function Collection({ tenant, project }: Scope) {
             <label>
               关联简报{" "}
               <select
-                value={draft ? identity(draft.brief) : ""}
+                className="ff-input"
+                value={draft ? pinKey(draft.brief) : ""}
                 onChange={(e) => {
                   const entry = catalog.briefs.find(
-                    (item) => identity(item.pin) === e.target.value,
+                    (item) => pinKey(item.pin) === e.target.value,
                   );
                   if (!entry) return;
-                  if (draft)
-                    change({ brief: wire.BriefSelection.parse(entry.pin) });
-                  else {
-                    generation.current++;
-                    setDraft({
+                  const brief = wire.BriefSelection.parse(entry.pin);
+                  if (draft) change({ brief });
+                  else
+                    edit({
+                      brief,
                       title: entry.title,
                       endMillis: 3000,
-                      brief: wire.BriefSelection.parse(entry.pin),
                       approval: "",
                       article: [],
                       board: [],
                       film: [],
                     });
-                    setDirty(true);
-                  }
                 }}
               >
                 <option disabled value="">
                   请选择
                 </option>
                 {catalog.briefs.map((b) => (
-                  <option key={identity(b.pin)} value={identity(b.pin)}>
-                    {b.title} · {identity(b.pin)}
+                  <option key={pinKey(b.pin)} value={pinKey(b.pin)}>
+                    {b.title} · {pinKey(b.pin)}
                   </option>
                 ))}
               </select>
@@ -423,6 +442,7 @@ function Collection({ tenant, project }: Scope) {
                 <label>
                   集合名称{" "}
                   <input
+                    className="ff-input"
                     maxLength={120}
                     value={draft.title}
                     onChange={(e) => change({ title: e.target.value })}
@@ -434,56 +454,38 @@ function Collection({ tenant, project }: Scope) {
                     wire.ArticleSelection.parse(e.pin),
                   )}
                   selected={article}
-                  id={(pin) => identity(pin)}
+                  linkLabel="查看所选图文"
+                  href={(pin) => "edit?work=article#article=" + pin.assetId + "&version=" + pin.version}
+                  id={(pin) => pinKey(pin)}
                   display={(pin) =>
                     catalog.articles.find(
-                      (a) => identity(a.pin) === identity(pin),
+                      (a) => pinKey(a.pin) === pinKey(pin),
                     )?.title +
                     " · " +
-                    identity(pin)
+                    pinKey(pin)
                   }
                   change={(article) => change({ article })}
                 />
-                {article && (
-                  <a
-                    href={
-                      "edit?work=article#article=" +
-                      article.assetId +
-                      "&version=" +
-                      article.version
-                    }
-                  >
-                    查看所选图文
-                  </a>
-                )}
                 <Choice
                   label="分镜版本"
                   historical={catalog.archived}
                   historyLabel="已归档"
                   values={catalog.boards}
                   selected={board}
+                  linkLabel="查看所选分镜"
+                  href={(pin) => "storyboard#board=" + pin.boardId + "&version=" + pin.version}
                   id={boardId}
                   display={boardId}
                   change={(board) => change({ board })}
                 />
-                {board && (
-                  <a
-                    href={
-                      "storyboard#board=" +
-                      board.boardId +
-                      "&version=" +
-                      board.version
-                    }
-                  >
-                    查看所选分镜
-                  </a>
-                )}
                 <Choice
                   label="时间线修订"
                   historical={catalog.historical}
                   historyLabel="已固定历史"
                   values={catalog.films}
                   selected={film}
+                  linkLabel="查看所选时间线"
+                  href={(pin) => "edit#revision=" + encodeURIComponent(pin.revisionId)}
                   id={filmId}
                   display={(f) =>
                     (f.revisionId === catalog.films[0]?.revisionId
@@ -492,18 +494,10 @@ function Collection({ tenant, project }: Scope) {
                   }
                   change={(film) => change({ film })}
                 />
-                {film && (
-                  <a
-                    href={
-                      "edit#revision=" + encodeURIComponent(film.revisionId)
-                    }
-                  >
-                    查看所选时间线
-                  </a>
-                )}
                 <label>
                   视频终点（毫秒，320×240，24 fps）
                   <input
+                    className="ff-input"
                     type="number"
                     min={1}
                     max={2147483647}
@@ -516,6 +510,7 @@ function Collection({ tenant, project }: Scope) {
                 <label>
                   交付集名称（留空保存草稿）{" "}
                   <input
+                    className="ff-input"
                     maxLength={100}
                     value={draft.approval}
                     onChange={(e) => change({ approval: e.target.value })}
@@ -533,19 +528,7 @@ function Collection({ tenant, project }: Scope) {
                     (!!draft.approval &&
                       (!article || !film || !draft.approval.trim()))
                   }
-                  onClick={() =>
-                    void run(async (current) => {
-                      setPreview(undefined);
-                      const command = {
-                        id,
-                        expected: head?.pin.version ?? 0,
-                        operation: crypto.randomUUID(),
-                        draft,
-                      };
-                      const result = await api.preview(command);
-                      if (current()) setPreview({ command, result });
-                    })
-                  }
+                  onClick={() => void run(reviewSelection)}
                 >
                   核对选择
                 </button>
@@ -576,8 +559,8 @@ function Collection({ tenant, project }: Scope) {
           </fieldset>
         )}
         {selected && !pending && !busy && (
-          <Updates
-            key={"updates:" + identity(selected.pin)}
+          <ProductionUpdates
+            key={"updates:" + pinKey(selected.pin)}
             api={api}
             base={selected.pin}
             apply={apply}
@@ -585,8 +568,9 @@ function Collection({ tenant, project }: Scope) {
           />
         )}
         {selected?.draft.approval && !pending && (
-          <Exports
-            key={"exports:" + identity(selected.pin)}
+          <ProductionExports
+            api={api}
+            key={"exports:" + pinKey(selected.pin)}
             tenant={tenant}
             project={project}
             version={selected}
@@ -595,379 +579,5 @@ function Collection({ tenant, project }: Scope) {
         )}
       </div>
     </Panel>
-  );
-}
-
-function download(blob: Blob, name: string) {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-}
-type Output = z.infer<typeof wire.ProductionOutput>;
-type Slot = Output["slot"];
-const slots = ["HTML", "MP4"] as const;
-type Evidence = { output: Output; verifiedAt: string };
-type Item = {
-  result?: Output;
-  proof?: Evidence;
-  busy?: boolean;
-  error?: string;
-  note?: string;
-};
-const same = (a: unknown, b: unknown) =>
-  JSON.stringify(a) === JSON.stringify(b);
-function Exports({
-  tenant,
-  project,
-  version,
-  onDenied,
-}: Scope & { version: Version; onDenied: (error: unknown) => boolean }) {
-  const api = useMemo(() => productionSets(tenant, project), [tenant, project]);
-  const request = useRef({ HTML: 0, MP4: 0, manifest: 0 });
-  const [items, setItems] = useState<Record<Slot, Item>>({ HTML: {}, MP4: {} });
-  const [checking, setChecking] = useState(false);
-  const [message, setMessage] = useState("");
-  const invalidate = () => {
-    const n = request.current;
-    n.HTML++;
-    n.MP4++;
-    n.manifest++;
-  };
-  const status = async (slot: Slot) => {
-    const o = await api.output({
-      approval: version.pin,
-      slot,
-      action: "STATUS",
-      observed: "",
-    });
-    checkOutput(o, tenant, project, version, slot);
-    return o;
-  };
-  async function refused(error: unknown, current: () => boolean) {
-    if (!current()) return true;
-    if (failureStatus(error) === 403) {
-      // An object can be forbidden even when the project is still available.
-      try {
-        await api.catalog();
-        return !current();
-      } catch {
-        if (!current()) return true;
-      }
-    }
-    if (onDenied(error)) {
-      invalidate();
-      return true;
-    }
-    return false;
-  }
-  async function load(slot: Slot, previous?: Output) {
-    const id = ++request.current[slot];
-    const current = () => id === request.current[slot];
-    request.current.manifest++;
-    setChecking(false);
-    setMessage("");
-    const update = (value: Item) =>
-      setItems((old) => ({ ...old, [slot]: value }));
-    const history = items[slot].proof;
-    update({ proof: history, busy: true });
-    try {
-      const retry = previous && terminal(previous);
-      const o =
-        previous && previous.status !== "READY"
-          ? await api.output({
-              approval: version.pin,
-              slot,
-              action: retry ? "RETRY" : "PREPARE",
-              observed: previous.operation,
-            })
-          : await status(slot);
-      if (!current()) return;
-      checkOutput(o, tenant, project, version, slot);
-      if (previous?.operation && !retry && previous.operation !== o.operation)
-        throw Error("changed");
-      const proof = history && same(history.output, o) ? history : undefined;
-      if (previous?.status !== "READY") {
-        update({ result: o, proof });
-        return;
-      }
-      if (!same(previous, o)) throw Error("changed");
-      if (slot === "MP4") {
-        const delivery = await DeliveryAPI.get(project, o.delivery);
-        if (!current()) return;
-        checkOutput(o, tenant, project, version, slot, delivery);
-      }
-      const blob =
-        slot === "MP4"
-          ? await DeliveryAPI.download(project, o.delivery)
-          : await articleApi(tenant, project).download(o.delivery);
-      if (!current()) return;
-      await verifyBytes(o, blob);
-      if (!current()) return;
-      const confirmed = await status(slot);
-      if (!current()) return;
-      if (!same(o, confirmed)) throw Error("changed");
-      download(blob, identity(version.pin) + "." + slot.toLowerCase());
-      update({
-        result: o,
-        proof: { output: o, verifiedAt: new Date().toISOString() },
-        note: "已核验并发起浏览器下载，请在下载目录确认。",
-      });
-    } catch (error) {
-      if ((await refused(error, current)) || !current()) return;
-      const code = failureStatus(error);
-      const restricted = code === 403 || code === 404;
-      const invalid =
-        error instanceof Error &&
-        ["ZodError", "ProofError"].includes(error.name);
-      update({
-        proof: restricted ? undefined : history,
-        error: restricted
-          ? "无权访问此项或文件已不可用。"
-          : invalid
-            ? "文件或凭据核验失败，未发起下载。请刷新核对原记录。"
-            : code === 409
-              ? "版本已变化，请重新读取。"
-              : "请求未完成，当前状态未知。请单独刷新此项。",
-      });
-    }
-  }
-  function terminal(o: Output) {
-    return ["FAILED", "CANCELLED", "REJECTED"].includes(o.status);
-  }
-  useLayoutEffect(() => {
-    for (const slot of slots) void load(slot);
-    return invalidate;
-  }, [api, version]);
-  async function manifest() {
-    const id = ++request.current.manifest;
-    const current = () => id === request.current.manifest;
-    setChecking(true);
-    setMessage("");
-    try {
-      const files: Record<string, unknown> = {};
-      let complete = true;
-      for (const slot of slots) {
-        const o = await status(slot);
-        if (!current()) return;
-        const item = items[slot];
-        if (!same(o, item.result)) throw Error("changed");
-        const proof = item.proof;
-        const verified =
-          !!proof && same(proof.output, o) && o.status === "READY";
-        if (!verified) complete = false;
-        files[slot.toLowerCase()] = {
-          ...o,
-          verified,
-          verifiedAt: verified ? proof.verifiedAt : undefined,
-          downloadInitiated: verified,
-        };
-      }
-      const latest = await api.catalog();
-      if (!current()) return;
-      const approved = latest.history.find((v) => same(v, version));
-      if (!approved) throw Error("changed");
-      const report = {
-        project,
-        version: approved,
-        files,
-        complete,
-        clientCheckedAt: new Date().toISOString(),
-      };
-      download(
-        new Blob([JSON.stringify(report, null, 2)], {
-          type: "application/json",
-        }),
-        "manifest.json",
-      );
-      setMessage(
-        complete ? "清单已核对。" : "清单未完成，仍有文件未在本页核验。",
-      );
-    } catch (error) {
-      if ((await refused(error, current)) || !current()) return;
-      setMessage("本次清单未生成。请刷新并核对权限与两项记录。");
-    } finally {
-      if (current()) setChecking(false);
-    }
-  }
-  return (
-    <fieldset>
-      <legend>已批准 · {version.draft.approval}</legend>
-      {slots.map((slot) => {
-        const { busy, result: o, error, note, proof } = items[slot];
-        const retry = o && terminal(o);
-        return (
-          <div key={slot}>
-            <strong>{slot}</strong> ·{" "}
-            {busy
-              ? "核对中…"
-              : retry
-                ? "任务已终止"
-                : (o?.status ?? "状态未知")}{" "}
-            <button onClick={() => void load(slot)}>刷新 {slot}</button>{" "}
-            {o &&
-              (retry ||
-                ["NEW", "RESERVED", "COMPLETED", "READY"].includes(
-                  o.status,
-                )) && (
-                <button onClick={() => void load(slot, o)}>
-                  {(retry
-                    ? "重试失败的 "
-                    : o.status === "READY"
-                      ? "下载 "
-                      : o.status === "NEW"
-                        ? "生成 "
-                        : "继续准备 ") + slot}
-                </button>
-              )}
-            <div role="status">
-              {error ?? note}
-              {proof &&
-                !note &&
-                (o ? " 本页已核验" : " 先前已核验，当前待核对")}
-            </div>
-          </div>
-        );
-      })}
-      <button
-        onClick={() => {
-          for (const slot of slots) void load(slot);
-        }}
-      >
-        刷新交付状态
-      </button>{" "}
-      <button
-        disabled={checking || slots.some((s) => !items[s].result)}
-        onClick={() => void manifest()}
-      >
-        下载本次清单
-      </button>
-      <div role="status">{checking ? "正在复核权限与交付记录…" : message}</div>
-      <small>
-        单项不可用时请先刷新该项。重新生成请另行命名并批准新版本，旧版文件保留。
-      </small>
-    </fieldset>
-  );
-}
-
-type Change = z.infer<typeof wire.ProductionChange>;
-type Choice = z.infer<typeof wire.UpdateDecision>["choice"];
-function Updates({
-  api,
-  base,
-  apply,
-  onDenied,
-}: {
-  api: ReturnType<typeof productionSets>;
-  base: Pin;
-  apply: (review: string) => Promise<void>;
-  onDenied: (error: unknown) => boolean;
-}) {
-  const [options, setOptions] = useState<Change[]>();
-  const [pending, setPending] = useState<Change>();
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  const stamp = useRef(0);
-  useLayoutEffect(
-    () => () => {
-      stamp.current++;
-    },
-    [],
-  );
-  async function review(item?: Change, choice?: Choice) {
-    const id = ++stamp.current;
-    setBusy(true);
-    setMessage("");
-    setPending(undefined);
-    try {
-      if (item && choice) {
-        if (choice === "APPLY") {
-          setOptions(undefined);
-          await apply(item.review);
-          return;
-        }
-        await api.decide({ base, review: item.review, choice });
-        if (id !== stamp.current) return;
-      }
-      const data = await api.changes(base);
-      if (id === stamp.current) setOptions(data.changes);
-    } catch (error) {
-      if (id !== stamp.current || onDenied(error)) return;
-      setOptions(undefined);
-      setMessage(
-        failureStatus(error) === 409
-          ? "版本或决定已变化。原选择保留，请重新检查。"
-          : "无法确认结果，请刷新集合历史并核对新草稿。",
-      );
-    } finally {
-      if (id === stamp.current) setBusy(false);
-    }
-  }
-  return (
-    <fieldset disabled={busy}>
-      <legend>逐处更新</legend>
-      <button onClick={() => void review()}>检查位置决定</button>
-      <span role="status">
-        {message ||
-          (busy
-            ? " 正在读取…"
-            : options?.length === 0
-              ? " 暂无可单独更新的位置。"
-              : "")}
-      </span>
-      {!!options?.length && (
-        <p>
-          保留当前内容或拒绝本次提议均不改作品。稍后处理可再次打开。仅应用到最新集合的新草稿，仍需另行批准。
-        </p>
-      )}
-      {options?.map((item) => (
-        <section key={item.review} aria-label={item.location}>
-          <strong>{item.location}</strong> ·{" "}
-          {item.state === "OPEN"
-            ? "待决定"
-            : item.state === "DEFER"
-              ? "已延期"
-              : item.state === "DECLINE"
-                ? "已拒绝"
-                : item.state === "APPLY"
-                  ? "已应用"
-                  : "已保留"}
-          <p>
-            直接使用 · {item.before} → {item.after}
-            <br />
-            下游影响 · {item.impact}
-          </p>
-          {["OPEN", "DEFER"].includes(item.state) &&
-            (pending === item ? (
-              <>
-                <button onClick={() => void review(item, "APPLY")}>
-                  确认应用到新草稿
-                </button>{" "}
-                <button onClick={() => setPending(undefined)}>取消</button>
-              </>
-            ) : (
-              <>
-                <button onClick={() => void review(item, "KEEP")}>
-                  保留当前
-                </button>{" "}
-                <button onClick={() => void review(item, "DECLINE")}>
-                  拒绝本次提议
-                </button>{" "}
-                {item.state === "OPEN" && (
-                  <button onClick={() => void review(item, "DEFER")}>
-                    稍后处理
-                  </button>
-                )}{" "}
-                {item.applicable && (
-                  <button onClick={() => setPending(item)}>
-                    {item.state === "DEFER" ? "继续应用" : "仅应用此处"}
-                  </button>
-                )}
-              </>
-            ))}
-        </section>
-      ))}
-    </fieldset>
   );
 }

@@ -10,6 +10,7 @@ import { ProductionWorkspace } from "./ProductionWorkspace";
 
 const api = vi.hoisted(() => ({
   catalog: vi.fn(),
+  output: vi.fn(),
   changes: vi.fn(),
   decide: vi.fn(),
   preview: vi.fn(),
@@ -252,4 +253,34 @@ it("keeps the ordinary receipt when readback does not match the accepted digest"
   );
   expect(title().value).toBe("new text");
   expect(screen.queryByText(/已确认保存/)).toBeNull();
+});
+
+it.each([
+  ["NEW", "生成 MP4", "PREPARE"],
+  ["RESERVED", "继续准备 MP4", "PREPARE"],
+  ["COMPLETED", "继续准备 MP4", "PREPARE"],
+  ["FAILED", "重试失败的 MP4", "RETRY"],
+  ["CANCELLED", "重试失败的 MP4", "RETRY"],
+  ["REJECTED", "重试失败的 MP4", "RETRY"],
+])("binds the visible %s action to the observed operation", async (status, label, action) => {
+  const view = catalog(3);
+  const current = view.history[0];
+  const article = { ...current.pin, assetId: "c408807f-700c-4a7e-9f5b-fca45dd03ac8" };
+  const film = { revisionId: "timeline", digest: "b".repeat(64) };
+  Object.assign(current.draft, { approval: "press", article: [article], film: [film] });
+  api.catalog.mockResolvedValue(view);
+  const observed = status === "NEW" ? "" : "original";
+  api.output.mockImplementation(async ({ slot }: { slot: string }) => ({
+    tenant: "t", project, approval: current.pin, slot,
+    specification: slot === "MP4" ? "default:320x240:24/1:0-1000" : "article.html.v1",
+    revision: slot === "MP4" ? film : article,
+    status: slot === "MP4" ? status : "UNRECOGNIZED",
+    operation: observed, delivery: "", job: "", bytes: 0, sha256: "", artifact: "",
+  }));
+  render(<ProductionWorkspace />);
+  await screen.findByText(label);
+  expect(screen.queryByRole("button", { name: /^(生成|继续准备|下载|重试失败的) HTML$/ })).toBeNull();
+  await click(label);
+  const writes = api.output.mock.calls.map(([body]) => body).filter((b) => b.action !== "STATUS");
+  expect(writes).toEqual([{ approval: current.pin, slot: "MP4", action, observed }]);
 });
