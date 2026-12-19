@@ -109,3 +109,30 @@ Formal product ingress and legacy retirement: [Unified execution](../testing/uni
 Default settings declare 56 direct names and the graph subproject. Gradle adds the implicit platform-algorithms parent. The optional spring-ai-adapter remains on hold. These are build paths, not runtime modules. PostgreSQL 18 runs the reviewed Flyway baseline and forward migrations through V14. Authentik has its own PostgreSQL lifecycle. Keep old local PostgreSQL 16 volumes separate.
 
 Use repository-root contexts for the API, remote render and sandbox images. Each stages its own bootJar via stageContainerJar. The API also supports the Compose migration entry. The obsolete once-mode runner was removed by the clean-forward guard. Do not use the API JAR as a one-shot worker. The isolated thumbnail runtime uses infra/docker/Dockerfile.ffmpeg-worker with platform-ffmpeg-worker.jar and the pinned [runtime contract](../dev/ffmpeg-worker-runtime-contract.md). The former Natron example required a missing renderer and passed an unsupported fallback flag. Natron, JavaCV and OFX are retired under [ADR 007](../render/adr/ADR-007-deprecate-ofx-javacv-natron.md).
+
+### Private startup and recovery
+
+For an offline CPU run, start from a clean checkout. Use the verified Linux Gradle distribution, a read-only Gradle dependency cache containing the pinned worker codec, and the two approved container archives. Set the variables below to absolute paths. The launcher checks the PostgreSQL and Temporal image IDs as a pair. It expects a new output directory and a host that supports unprivileged user namespaces. The default test profile provisions its own temporary issuer, accounts and synthetic project.
+
+```sh
+python3 -I -B scripts/dev/first-render --offline --output "$NEW_OUTPUT" \
+  --gradle "$GRADLE_HOME/bin/gradle" --cache "$CACHE_ROOT/modules-2" \
+  --postgres-archive "$PG_ARCHIVE" --temporal-archive "$TEMPORAL_ARCHIVE"
+```
+
+Check the product and cleanup results under the chosen output directory. On failure inspect the last recorded command, then check the exact run labels and live processes before any cleanup. Keep results and stop only services owned by that run.
+
+For an interactive session use an OIDC-configured API and the project account on that installation. Open the API origin, sign in and select a project where the account can edit, submit renders, read artifacts and manage deliveries. Check the workspace and project in the navigation bar. Follow the [two creator tasks](../../README.md#two-creator-tasks). A second login must use the same actor to recover private output reservations. The automatic launcher exits after validation and its test accounts expire.
+
+The optional development Compose file exercises services separately. It does not issue interactive OIDC accounts or start a Temporal cluster. Supply independent private values for POSTGRES_PASSWORD, SPRING_FLYWAY_PASSWORD, SPRING_DATASOURCE_PASSWORD, WORKER_DATASOURCE_PASSWORD, APP_JWT_SECRET and APP_REMOTE_WORKER_API_KEY in the shell. Use a unique project name, a fresh APP_REMOTE_WORKER_INCARNATION_ID for each start and a private Linux host. Do not print resolved configuration containing those values.
+
+```sh
+docker compose -p "$PRIVATE_PROJECT" -f docker-compose.dev.yml config --quiet
+docker compose -p "$PRIVATE_PROJECT" -f docker-compose.dev.yml up --build
+# After stopping foreground services
+docker compose -p "$PRIVATE_PROJECT" -f docker-compose.dev.yml down
+```
+
+Local worker endpoints use loopback ports 8090 and 8091. The development target packages the FFmpeg plugin and the exact Linux GPL runtime. It accepts authenticated, bound execution requests against inputs already materialized under its workspace. The release image expects the deployment to supply runtime identities, plugins and executables. An HTTP health check alone cannot verify execution. Both CPU sandbox probes require a non-setuid bubblewrap installation with working nested unprivileged user, mount and PID namespaces and private proc mounts. If that probe is denied, keep the restriction and use a supported isolated host. Never add privileged mode.
+
+The optional Vite development server uses port 3000 and proxies API requests to localhost:8088 in its own network namespace. For a private test, run it alongside the local backend in that namespace. Serve the packaged UI from the API for the authenticated walkthrough. The OpenCue smoke example requires a separately supplied RQD base and is outside this route.

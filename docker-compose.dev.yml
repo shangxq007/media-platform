@@ -1,5 +1,5 @@
 # Media Platform — Local Development Runtime
-# Usage: docker compose up --build
+# Usage: docker compose -f docker-compose.dev.yml up --build
 #
 # Services:
 #   db              - PostgreSQL 18 (always starts)
@@ -83,23 +83,15 @@ services:
     build:
       context: .
       dockerfile: remote-render-worker/Dockerfile
+      target: development
     ports:
-      - "8090:8090"
+      - "127.0.0.1:8090:8090"
     environment:
-      SPRING_PROFILES_ACTIVE: dev
-      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/platform
-      SPRING_DATASOURCE_USERNAME: mp_worker
-      SPRING_DATASOURCE_PASSWORD: ${WORKER_DATASOURCE_PASSWORD:?Supply the Worker password}
-      APP_STORAGE_LOCAL_ROOT: /data/platform
-      APP_REMOTE_WORKER_API_KEY: ${APP_REMOTE_WORKER_API_KEY:-dev-worker-key}
-      APP_REMOTE_WORKER_CALLBACK_URL: http://app:8080
-    volumes:
-      - mediadata:/data/platform
-    depends_on:
-      db:
-        condition: service_healthy
-      app:
-        condition: service_healthy
+      APP_REMOTE_WORKER_API_KEY: ${APP_REMOTE_WORKER_API_KEY:?Supply a private local worker key}
+      APP_REMOTE_WORKER_RUNTIME_KIND: EPHEMERAL_TASK
+      APP_REMOTE_WORKER_RUNTIME_ID: local-transcode
+      APP_REMOTE_WORKER_PHYSICAL_HOST_ID: local-cpu
+      APP_REMOTE_WORKER_INCARNATION_ID: ${APP_REMOTE_WORKER_INCARNATION_ID:?Supply a fresh local worker incarnation}
     healthcheck:
       test: ["CMD", "sh", "/app/healthcheck.sh"]
       interval: 10s
@@ -112,7 +104,7 @@ services:
       context: .
       dockerfile: sandbox-worker/Dockerfile
     ports:
-      - "8091:8091"
+      - "127.0.0.1:8091:8091"
     environment:
       SANDBOX_WORKER_MAX_EXECUTION_SECONDS: "5"
       SANDBOX_WORKER_MAX_OUTPUT_BYTES: "1048576"

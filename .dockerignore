@@ -17,7 +17,7 @@
 **/out
 **/bin
 *.class
-# *.jar
+**/*.jar
 *.war
 *.nar
 hs_err_pid*
