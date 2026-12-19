@@ -84,7 +84,7 @@ flowchart TD
 | BMF、FFmpeg、原生 Worker | BMF 作为已准入媒体图承载解码、变换、组合或编码；2× 增强实现使用 CPU。保留既有 FFmpeg 路径。 | 仅在格式、PTS、色域、采样策略和隔离均等价时共用解码。分开选择 CPU/计算、硬解与硬编。GPU 支持须独立实测，缓冲句柄、硬件名和图语法留在执行层。[BMF 执行](bmf-operator-execution.md)、[bmf_super_resolution_2x.py](../../../scripts/workflows/bmf_super_resolution_2x.py) |
 | Workflow 与 Temporal | 镜头制作复用 WorkflowRun 和 Temporal 活动；原生执行另有既有规划、绑定、Worker Fabric。 | Workflow 拥有生命周期，Temporal 的重试只恢复已固化的意图；执行域、容量和 Artifact 验收仍由各自服务维护。[执行原则](execution-architecture-principles.md) |
 | Spring AI / LiteLLM | Spring AI 适配器由构建开关隔离，应用默认未依赖它。LiteLLM 租户凭据有 Vault 引用与开发配置，撤销删除是尽力而为。 | 激活延期。先独测运行时主体隔离、凭据轮换失败、脱敏、计费及中断，不能把代理或 SDK 变成授权服务。[settings.gradle.kts](../../../settings.gradle.kts)、[TenantLitellmKeyCredentialService.java](../../../platform-app/src/main/java/com/example/platform/app/ai/TenantLitellmKeyCredentialService.java) |
-| Embabel、AgentScope、Hermes | 既有路线把 Embabel 列为可替换的有界实验。可执行产品路径未发现 Embabel/AgentScope 调用；Hermes 文件是仓库工具适配说明。 | Embabel 仅在基础门槛后试只读应用规划。AgentScope 仅作外部多 Agent 实验。激活前证明无写工具、可移交、可退出。框架都不持有工作流或平台状态。[既有延期表](../governance/project-state/deferred-items.yaml)、[工具适配](../../../.hermes.md) |
+| Embabel、AgentScope、Hermes | 既有路线把 Embabel 列为可替换的有界实验。可执行产品路径未发现 Embabel/AgentScope 调用；Hermes 运维回执服务单独管理。 | Embabel 仅在基础门槛后试只读应用规划。AgentScope 仅作外部多 Agent 实验。激活前证明无写工具、可移交、可退出。框架都不持有工作流或平台状态。[既有延期表](../governance/project-state/deferred-items.yaml)、[工具适配](../../../.hermes.md) |
 
 ## 共享语义的互操作比较
 

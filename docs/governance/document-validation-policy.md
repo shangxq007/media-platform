@@ -24,7 +24,7 @@ The following code artifacts are the **ground truth** for documentation validati
 
 | Validation | Frequency | Responsible |
 |-----------|-----------|-------------|
-| Tier 0 docs (`AGENTS.md`, `.kilo/agents/main.md`) | Every PR touching modules | CI (recommended) |
+| Tier 0 docs (`AGENTS.md`) | Every PR touching modules | CI (recommended) |
 | Tier 1 docs (architecture, boundaries) | Monthly | Architect |
 | Tier 2 docs (blueprints, ADRs) | Quarterly | Architect |
 | Tier 3 docs (historical) | Never (archived) | — |

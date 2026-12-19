@@ -2,7 +2,7 @@
 
 ## Start here
 
-Read the [repository instructions](../AGENTS.md) and [effective Owner decisions](governance/OWNER_DECISIONS.md). Tool-specific adapters defer to the root instructions. The [architecture entry](architecture/current/architecture-entrypoint.md) locates accepted semantics and source evidence. For integrated creation capabilities, remaining work, and session recovery, use the [project-state index](architecture/governance/project-state/README.md).
+Read the [repository instructions](../AGENTS.md) and [effective Owner decisions](governance/OWNER_DECISIONS.md). The [architecture entry](architecture/current/architecture-entrypoint.md) locates accepted semantics and source evidence. For integrated creation capabilities, remaining work, and session recovery, use the [project-state index](architecture/governance/project-state/README.md).
 
 The catalogue below dates from June 2026. Verify each observation at the revision being reviewed.
 

@@ -1,7 +1,7 @@
 # Document Lifecycle Policy
 
 > **Last Updated:** 2026-06-22  
-> **Scope:** All documentation in `docs/`, `AGENTS.md`, `.kilo/agents/main.md`
+> **Scope:** All documentation in `docs/`, `AGENTS.md`
 
 ## Document States
 

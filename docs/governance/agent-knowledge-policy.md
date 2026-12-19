@@ -7,7 +7,7 @@
 
 ### Repository entry
 
-Follow the [root instructions](../../AGENTS.md) and consult the [effective decision register](OWNER_DECISIONS.md). Read an applicable tool adapter for tool mechanics. Use the [project-state index](../architecture/governance/project-state/README.md) for scope, capability evidence and handoff. Tier 0 below refers to this entry. The remaining tiers are a dated reading catalogue.
+Follow the [root instructions](../../AGENTS.md) and consult the [effective decision register](OWNER_DECISIONS.md). Use the [project-state index](../architecture/governance/project-state/README.md) for scope, capability evidence and handoff. Tier 0 below refers to this entry. The remaining tiers are a dated reading catalogue.
 
 ### Tier 1: Load by Context
 
