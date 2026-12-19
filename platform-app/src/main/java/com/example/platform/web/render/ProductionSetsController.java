@@ -4,6 +4,7 @@ import com.example.platform.artifact.contract.CreativeAsset.Pin;
 import com.example.platform.creative.ProductionSets;
 import com.example.platform.creative.ProductionSets.*;
 import com.example.platform.creative.ProductionOutputs;
+import com.example.platform.creative.ProductionUpdates;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.*;
 
@@ -13,6 +14,19 @@ public class ProductionSetsController {
     private final ProductionSets sets;
 
     private final ProductionOutputs outputs;
+    private final ProductionUpdates updates;
+
+    @PostMapping("/changes")
+    public ProductionUpdates.ProductionChanges productionChanges(@PathVariable String tenant, @PathVariable String project,
+                                                                 @RequestBody Pin base) {
+        return updates.changes(tenant,project,base);
+    }
+
+    @PostMapping("/decide")
+    public Pin decideProductionUse(@PathVariable String tenant, @PathVariable String project,
+                                   @RequestBody ProductionUpdates.UpdateDecision decision) {
+        return updates.decide(tenant,project,decision);
+    }
 
     @PostMapping("/output")
     public ProductionOutputs.ProductionOutput productionOutput(@PathVariable String tenant, @PathVariable String project,
@@ -20,7 +34,8 @@ public class ProductionSetsController {
         return outputs.resolve(tenant,project,request);
     }
 
-    public ProductionSetsController(ProductionSets sets, ProductionOutputs outputs) {
+    public ProductionSetsController(ProductionSets sets, ProductionOutputs outputs, ProductionUpdates updates) {
+        this.updates = updates;
         this.outputs = outputs;
         this.sets = sets;
     }

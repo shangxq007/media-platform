@@ -8,6 +8,8 @@ import com.example.platform.config.render.RenderJobExtentHttpRequest;
 import com.example.platform.config.render.RenderJobSubmissionHttpRequest;
 import com.example.platform.config.render.RevisionRenderSubmissionService;
 import com.example.platform.creative.ProductionSets.ProductionDraft;
+import com.example.platform.creative.ProductionSets.ArticleSelection;
+import com.example.platform.creative.ProductionSets.FilmChoice;
 import com.example.platform.delivery.app.DeliveryService;
 import com.example.platform.render.api.request.RenderInitiator;
 import com.example.platform.render.app.RenderJobService;
@@ -31,12 +33,26 @@ public class ProductionOutputs {
     public enum OutputAction { STATUS, PREPARE, RETRY }
     @Schema(requiredProperties={"approval","slot","action","observed"})
     public record OutputRequest(Pin approval, Slot slot, OutputAction action, String observed) {}
-    @Schema(requiredProperties={"tenant","project","approval","slot","specification","revision","digest",
-            "operation","job","status","artifact","delivery","bytes","sha256"})
-    public record ProductionOutput(String tenant,String project,Pin approval,Slot slot,String specification,
-            String revision,String digest,String operation,String job,String status,String artifact,
-            String delivery,long bytes,String sha256) {}
-    private record Intent(String owner, UUID operation, UUID reservation, String job) {}
+    @Schema(oneOf={HtmlOutput.class,FilmOutput.class})
+    public sealed interface ProductionOutput permits HtmlOutput, FilmOutput {}
+    public record HtmlOutput(String tenant,String project,Pin approval,Slot slot,String specification,
+            ArticleSelection revision,String operation,String job,String status,String artifact,
+            String delivery,long bytes,String sha256) implements ProductionOutput {
+        public HtmlOutput { require(slot==Slot.HTML && revision!=null && job.isEmpty()); }
+    }
+    public record FilmOutput(String tenant,String project,Pin approval,Slot slot,String specification,
+            FilmChoice revision,String operation,String job,String status,String artifact,
+            String delivery,long bytes,String sha256) implements ProductionOutput {
+        public FilmOutput { require(slot==Slot.MP4 && revision!=null); }
+    }
+    record Intent(String owner, UUID operation, UUID reservation, String job) {
+        Intent accepted(String observed,String acceptedJob) {
+            require(operation.toString().equals(observed) && !acceptedJob.isBlank());
+            if (job.isEmpty()) return new Intent(owner,operation,reservation,acceptedJob);
+            require(job.equals(acceptedJob));
+            return this;
+        }
+    }
     private static final ProjectCreativeVersions.Family<Intent> OUTPUT =
             new ProjectCreativeVersions.Family<>("PRODUCTION_OUTPUT",Intent.class,true);
     private static final Set<String> FAILED = Set.of("FAILED","REJECTED","CANCELLED");
@@ -69,14 +85,19 @@ public class ProductionOutputs {
         if (!valid) throw new ResponseStatusException(HttpStatus.CONFLICT,"Refresh the approved output");
     }
 
+    // Preserve the v1 stable fingerprint for already accepted submissions. Never expose its scalar key as a revision.
     private record Target(String tenant,String project,Pin approval,Slot slot,String spec,String revision,String digest) {
-        ProductionOutput result(Intent intent,String status,String artifact,String delivery,long bytes,String sha) {
-            return new ProductionOutput(tenant,project,approval,slot,spec,revision,digest,
-                    intent==null ? "" : intent.operation().toString(),intent==null ? "" : intent.job(),
-                    status,artifact,delivery,bytes,sha);
+        ProductionOutput result(ProductionDraft draft,Intent intent,String status,String artifact,String delivery,long bytes,String sha) {
+            String operation=intent==null ? "" : intent.operation().toString();
+            return switch(slot) {
+                case HTML -> new HtmlOutput(tenant,project,approval,slot,spec,draft.article().getFirst(),
+                        operation,"",status,artifact,delivery,bytes,sha);
+                case MP4 -> new FilmOutput(tenant,project,approval,slot,spec,draft.film().getFirst(),
+                        operation,intent==null ? "" : intent.job(),status,artifact,delivery,bytes,sha);
+            };
         }
-        ProductionOutput pending(Intent intent,String status) {
-            return result(intent,status,"","",0,"");
+        ProductionOutput pending(ProductionDraft draft,Intent intent,String status) {
+            return result(draft,intent,status,"","",0,"");
         }
     }
 
@@ -106,12 +127,9 @@ public class ProductionOutputs {
             if (request.action()==OutputAction.STATUS) return previous;
             Intent next;
             if (acceptedJob!=null) {
-                require(previous!=null && previous.operation().toString().equals(request.observed()));
-                if (!previous.job().isEmpty()) {
-                    require(previous.job().equals(acceptedJob));
-                    return previous;
-                }
-                next=new Intent(owner,previous.operation(),previous.reservation(),acceptedJob);
+                require(previous!=null);
+                next=previous.accepted(request.observed(),acceptedJob);
+                if (next==previous) return previous;
             } else {
                 if (request.action()==OutputAction.RETRY) {
                     require(previous!=null && previous.operation().toString().equals(request.observed())
@@ -136,18 +154,18 @@ public class ProductionOutputs {
         var target=target(t,p,request,draft);
         String owner=ReviewedContent.fingerprint(List.of(actor.actorId(),target));
         var intent=reserve(target,owner,request,null);
-        if (intent==null) return target.pending(null,"NEW");
+        if (intent==null) return target.pending(draft,null,"NEW");
         if (request.slot()==Slot.HTML) {
             var pin=draft.article().getFirst().stored();
             var receipt=request.action()==OutputAction.STATUS
                     ? articles.exportReceipt(t,p,intent.operation()) : articles.export(t,p,intent.operation(),pin);
-            if (receipt==null) return target.pending(intent,"RESERVED");
+            if (receipt==null) return target.pending(draft,intent,"RESERVED");
             require(receipt.revision().equals(pin) && receipt.delivery()!=null);
             var html=receipt.delivery();
-            return target.result(intent,"READY",html.artifactId(),intent.operation().toString(),html.byteLength(),html.digest());
+            return target.result(draft,intent,"READY",html.artifactId(),intent.operation().toString(),html.byteLength(),html.digest());
         }
         if (intent.job().isEmpty()) {
-            if (request.action()==OutputAction.STATUS) return target.pending(intent,"RESERVED");
+            if (request.action()==OutputAction.STATUS) return target.pending(draft,intent,"RESERVED");
             var extent=new RenderJobExtentHttpRequest(0L,(long)draft.endMillis(),24,1,320,240);
             var body=new RenderJobSubmissionHttpRequest(target.revision(),extent,OutputFormat.MP4,"default");
             String operation=intent.operation().toString();
@@ -156,16 +174,16 @@ public class ProductionOutputs {
                     accepted.response().renderJobId());
         }
         var job=jobs.getByIdAndProject(t,p,intent.job());
-        if (!"COMPLETED".equals(job.status())) return target.pending(intent,job.status());
+        if (!"COMPLETED".equals(job.status())) return target.pending(draft,intent,job.status());
         String key="production-"+intent.reservation();
         var view=request.action()==OutputAction.STATUS ? deliveries.findSelection(p,key)
                 : deliveries.create(p,job.id(),null,key).delivery();
-        if (view==null) return target.pending(intent,"COMPLETED");
+        if (view==null) return target.pending(draft,intent,"COMPLETED");
         require(job.id().equals(view.sourceRenderJobId()) && p.equals(view.projectId())
                 && target.revision().equals(view.timelineRevisionId()) && "READY".equals(view.status()));
         var artifact=artifacts.findArtifact(new ArtifactScope(t,p,job.id()),new ArtifactId(view.artifactId())).orElseThrow();
         access.requireWrite(t,p);
-        return target.result(intent,"READY",view.artifactId(),view.deliveryId(),
+        return target.result(draft,intent,"READY",view.artifactId(),view.deliveryId(),
                 artifact.byteLength(),artifact.contentDigest().canonicalValue());
     }
 }

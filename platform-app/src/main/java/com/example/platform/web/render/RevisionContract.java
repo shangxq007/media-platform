@@ -71,6 +71,19 @@ final class RevisionContract implements GlobalOpenApiCustomizer {
             selection.addExtension("x-brand",kind);
             schemas.put(kind,selection);
         }
+        var output = new ComposedSchema();
+        for (var slot : com.example.platform.creative.ProductionOutputs.Slot.values()) {
+            String type = slot.name().equals("HTML") ? "HtmlOutput" : "FilmOutput";
+            var variant = copy(schemas.get(type));
+            variant.addProperty("slot",tag(slot.name()));
+            schemas.put(type,variant);
+            output.addOneOfItem(ref(type));
+        }
+        schemas.put("ProductionOutput",output);
+        var film = object().addProperty("revisionId",new StringSchema().pattern(NONBLANK))
+                .addProperty("digest",new StringSchema().pattern(NONBLANK)).required(List.of("revisionId","digest"));
+        film.addExtension("x-brand","FilmChoice");
+        schemas.put("FilmChoice",film);
         var point = schemas.get("RevisionPoint");
         schemas.put("ParagraphEdit",edit(true));
         schemas.put("OccurrenceEdit",edit(false));
