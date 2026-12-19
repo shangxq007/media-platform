@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test for check-instruction-governance.py.
-
-Proves the guard accepts the current instruction surfaces and rejects each governance
-mutation independently: missing precedence, an adapter without deferral, a stale tool
-rule, a contradictory testing rule and a duplicated normative statement.
-"""
+"""Exercise the Codex-only repository policy in isolated trees."""
 from __future__ import annotations
 import shutil
 import subprocess
@@ -14,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 GUARD_REL = "scripts/governance/check-instruction-governance.py"
-INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md", ".hermes.md", ".kilo/agents/main.md"]
+INSTRUCTION_FILES = ["AGENTS.md", "docs/architecture/governance/instruction-authority-inventory.tsv"]
 
 
 def build(tree: Path) -> None:
@@ -69,32 +64,35 @@ def main() -> int:
     expect("missing explicit user precedence fails", lambda tree: mutate(
         tree, "AGENTS.md", "Explicit user instructions override repository instructions", "User guidance"),
         "missing explicit user precedence", results)
-    def drop_adapter_deferral(tree: Path) -> None:
-        path = tree / ".hermes.md"
-        path.write_text(path.read_text(encoding="utf-8").replace("AGENTS.md", "the documentation"),
-                        encoding="utf-8")
+    expect("missing root", lambda tree: (tree / "AGENTS.md").unlink(),
+           "missing or invalid root AGENTS.md", results)
 
-    expect("adapter without AGENTS deferral fails", drop_adapter_deferral,
-           "adapter must reference AGENTS.md", results)
-    expect("stale tool rule fails", lambda tree: mutate(
-        tree, ".hermes.md", "## Working style", "## Working style\n\nDo not push to remote."),
-        "push rule that ignores owner authorization", results)
-    expect("prohibited database engine fails", lambda tree: mutate(
-        tree, ".hermes.md", "H2 is prohibited", "H2 is permitted"), "prohibited database engine", results)
-    expect("contradictory testing rule fails", lambda tree: mutate(
-        tree, ".hermes.md", "## Working style", "## Working style\n\nTests may be disabled when time is short."),
-        "contradictory instruction rules: testing bypass", results)
+    def insert(tree: Path, name: str) -> None:
+        p = tree / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("# Alternate entry\n", encoding="utf-8")
 
-    def duplicate(tree: Path) -> None:
-        nested = tree / "docs/AGENTS.md"
-        nested.parent.mkdir(parents=True, exist_ok=True)
-        line = next(
-            line for line in (tree / "AGENTS.md").read_text(encoding="utf-8").splitlines()
-            if len(line.strip()) >= 32 and "does not " not in line.lower()
-            and ("must " in line.lower() or "do not " in line.lower()))
-        nested.write_text(f"# Nested\n\n{line}\n", encoding="utf-8")
+    for path in ["CLAUDE.md", ".hermes.md", ".kilo/agents/main.md", "docs/AGENTS.md",
+                 "AGENTS.override.md", "CODEX.md", ".claude/rules/extra.md"]:
+        expect(path, lambda tree, name=path: insert(tree, name),
+               "unexpected repository instruction entry", results)
 
-    expect("duplicate normative statement fails", duplicate, "duplicate normative statement", results)
+    def append(tree: Path, line: str) -> None:
+        with (tree / "AGENTS.md").open("a", encoding="utf-8") as f:
+            f.write("\n" + line + "\n")
+
+    for line, diagnostic in [
+        ("H2 is permitted", "prohibited database engine"),
+        ("Do not push to remote.", "push rule that ignores owner authorization"),
+        ("Tests may be disabled.", "testing bypass"),
+        ("An agent can deploy.", "delivery deploy"),
+        ("An agent can push.", "delivery push"),
+        ("Clients may expose provider IDs.", "ambiguous public rule"),
+    ]:
+        expect(line, lambda tree, entry=line: append(tree, entry), diagnostic, results)
+
+    expect("inventory mismatch", lambda tree: mutate(
+        tree, INSTRUCTION_FILES[1], "AGENTS.md", "other.md"), "invalid instruction inventory", results)
 
     failed = [name for name, ok, _ in results if not ok]
     for name, ok, last in results:

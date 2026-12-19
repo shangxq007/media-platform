@@ -437,9 +437,7 @@ fi
 echo ""
 echo "--- Deferred Status ---"
 
-# Deferred capability status is asserted in the accepted architecture records, not in a
-# tool adapter. These replace the retired .hermes.md string checks (tool adapters now defer
-# to AGENTS.md and carry no independent status facts).
+# Check deferred capabilities against the accepted architecture records.
 if grep -q 'FUT-001 | OpenCue remains NOT_STARTED' docs/architecture/current/architecture-assertions.md 2>/dev/null; then
     pass "OpenCue canonical status is NOT_STARTED (architecture-assertions FUT-001)"
 else

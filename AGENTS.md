@@ -10,32 +10,22 @@ record and its external evidence package, never here.
 1. System and developer instructions have highest precedence.
 2. Explicit user instructions override repository instructions; the task-scoped user/owner instruction
    for the current task wins over durable repository guidance.
-3. This root `AGENTS.md` is the canonical repository instruction authority.
-4. A nested `AGENTS.md` applies only to its directory subtree. It may narrow or add scope detail,
-   but it may not contradict, broaden or weaken this file's safety, security, API, domain, testing
-   or delivery rules.
-5. `CLAUDE.md`, `.hermes.md` and `.kilo/agents/*.md` are tool-specific adapters. They may describe
-   tool or runtime usage and must defer to this file; they must not define architecture, API,
-   security, domain, persistence, deployment or delivery authority.
-6. Where instructions conflict, the higher-precedence source wins and the conflict is recorded.
-
-Before work, read this file and every applicable nested `AGENTS.md` between the repository root and
-the target path, plus the adapter for the tool in use. For governed or safety-sensitive work, record
-the instruction inventory, scopes and precedence in task evidence.
-
-If a user instruction conflicts with a higher-precedence system or developer instruction, follow the
-higher one and record the conflict. If repository instruction files conflict with each other, stop implementation, record a governance finding with exact paths and statements, apply the higher-scope authority provisionally, and schedule instruction alignment before resuming feature work. Do not silently edit an instruction file to conceal an unresolved conflict.
+3. Root `AGENTS.md` is the sole canonical repository instruction authority for Codex. No other
+   repository instruction entry, nested override or tool adapter is active.
+4. If instructions conflict, follow the higher-scope authority. For unresolved repository conflicts,
+   stop implementation, record a governance finding with the exact paths and statements, and resolve
+   the conflict before resuming the affected work. Do not conceal conflicts through silent edits.
 
 ## Effective Owner decisions and task authority
 
 The current Owner decisions are indexed in
 [`docs/governance/OWNER_DECISIONS.md`](docs/governance/OWNER_DECISIONS.md). That index is the
-single durable decision register; this file and tool adapters reference it rather than duplicating it.
+single durable decision register. Consult its applicable entries directly.
 
 Before a governed or safety-sensitive task:
 
 1. Read the effective Owner decisions and record the applicable decision IDs in the task evidence.
-2. Read this `AGENTS.md` and every applicable nested `AGENTS.md`, plus the active tool adapter.
+2. Read the root instructions and check for conflicting repository entry points.
 3. If an older architecture/governance document conflicts with a current Owner decision, report the
    exact conflict and follow the current decision; do not silently restore the older path.
 4. Do not infer broader authority from a failed Agent run or from an old task record.
@@ -151,23 +141,10 @@ Do not place credentials, secrets, private environment dumps or hidden reasoning
 or evidence. Evidence must be sufficient to verify scope, hashes, commands and outcomes without
 unrelated private data.
 
-## Nested instruction files and adapters
-
-Nested `AGENTS.md` files are valid only when their scope is explicit from their path and their content
-narrows this authority without contradiction. A missing nested file means the root rules apply. Do not
-create nested instruction files for completeness. Retired instruction content must stay in history or
-be retained as clearly marked governance evidence, recording why it moved and what replaced it.
-
-Tool adapters (`.hermes.md`, `.kilo/agents/*.md`, `CLAUDE.md`) carry only tool/runtime mechanics and
-short repository orientation. They must point at this file instead of restating normative rules.
-Historical task reports and dated review documents are not instruction sources.
-
 ## Instruction governance guard
 
-The repository maintains a fail-closed inventory and conflict check over every tracked instruction
-surface: `AGENTS.md`, `CLAUDE.md`, `.hermes.md` and `.kilo/agents/*.md`. The guard reports each file's
-scope and audience and fails when precedence declarations are missing, an adapter redefines authority,
-or contradictory normative rules appear. It runs through
-[scripts/governance/check-instruction-governance.py](scripts/governance/check-instruction-governance.py)
-and must be part of `scripts/dev/verify guards`. It is a governance check only and must not inspect or
-execute product runtime behaviour.
+Keep only the root `AGENTS.md` as the repository entry for Codex. Do not add alternate instructions,
+overrides or per-tool copies. Historical reports and product Agent contracts have no authority over
+repository work. The [instruction guard](scripts/governance/check-instruction-governance.py) and its
+self-test run through `scripts/dev/verify guards`. They check the instruction inventory, precedence
+and contradictory rules independently of product runtime behaviour.

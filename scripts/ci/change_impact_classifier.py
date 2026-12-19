@@ -118,7 +118,9 @@ def classify_path(raw_path: str) -> tuple[str, ...]:
     elif _under(path, ".semgrep/") or path == ".semgrepignore":
         categories.add("semgrep")
     elif (
-        path in {"AGENTS.md", ".hermes.md"}
+        # Route reintroduction of forbidden entries through the instruction guard.
+        basename.casefold() in {"agents.md", "claude.md", ".hermes.md", "agents.override.md", "codex.md"}
+        or _under(path, ".kilo/agents/")
         or _under(path, "docs/architecture/governance/")
         or _under(path, "docs/architecture/current/")
         or _under(path, "contracts/governance/")
