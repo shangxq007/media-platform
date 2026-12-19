@@ -4,3 +4,8 @@ dist
 *.md
 .env
 .env.*
+
+.npmrc
+*.pem
+*.key
+coverage

@@ -1,5 +1,8 @@
 # Natron Worker POC
 
+> Historical implementation record. The CLI runner and Natron container are retired. For supported execution use the [worker contract](../dev/ffmpeg-worker-runtime-contract.md). Commands below describe a former implementation.
+
+
 > **Effect key:** `video.natron_vignette`  
 > **Profiles:** `natron_poc_1080p`, `natron_poc_720p` (auto-selected when Natron enabled)  
 > **Last Updated:** 2026-05-20

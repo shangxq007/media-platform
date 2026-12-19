@@ -1,5 +1,8 @@
 # FFmpeg Render Worker
 
+> Historical implementation record. The CLI runner and Natron container are retired. For supported execution use the [worker contract](../dev/ffmpeg-worker-runtime-contract.md). Commands below describe a former implementation.
+
+
 **Date:** 2026-07-09
 **Status:** PARTIAL
 **Authority:** RENDER-WORKER-FFMPEG.0
