@@ -473,5 +473,6 @@ frontend/src/product/revisions.css	REUSE	CREATOR_REVISION_REVIEW
 frontend/src/contracts/revision.generated.ts	REUSE	PLATFORM_CONTRACT_PROJECTION
 frontend/src/contracts/source-media.generated.ts	REUSE	PLATFORM_CONTRACT_PROJECTION
 frontend/src/product/ProductionWorkspace.tsx	REUSE	CREATOR_REVISION_REVIEW
+frontend/src/product/ProductionWorkspace.test.tsx	REUSE	CREATOR_REVISION_REVIEW
 frontend/src/product/productionProof.ts	REUSE	CREATOR_REVISION_REVIEW
 frontend/src/product/productionProof.test.ts	REUSE	CREATOR_REVISION_REVIEW

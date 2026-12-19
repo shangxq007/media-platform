@@ -114,6 +114,8 @@ export function ProductionWorkspace() {
   );
 }
 
+type Current = () => boolean;
+
 function Collection({ tenant, project }: Scope) {
   const api = useMemo(() => productionSets(tenant, project), [tenant, project]);
   const storage = JSON.stringify(["production", tenant, project]);
@@ -130,7 +132,16 @@ function Collection({ tenant, project }: Scope) {
   const [selected, setSelected] = useState<Version>();
   const [dirty, setDirty] = useState(false);
   const head = catalog?.history.find((item) => item.pin.assetId === id);
+  // The keyed Collection owns the form even after Updates unmounts.
+  // A round trip to the same selection is still a different edit.
+  const generation = useRef(0);
+  function begin(): Current {
+    const ticket = ++generation.current;
+    return () => generation.current === ticket;
+  }
   function select(item?: Version) {
+    generation.current++;
+    setBusy(false);
     setId(item?.pin.assetId ?? crypto.randomUUID());
     setSelected(item);
     setDraft(item?.draft);
@@ -145,12 +156,12 @@ function Collection({ tenant, project }: Scope) {
     setMessage("无权使用该项目的创作集合。");
     return true;
   }
-  useEffect(() => {
-    let active = true;
+  useLayoutEffect(() => {
+    const current = begin();
     api
       .catalog()
       .then((data) => {
-        if (!active) return;
+        if (!current()) return;
         setCatalog(data);
         select(
           data.history.find(
@@ -158,11 +169,12 @@ function Collection({ tenant, project }: Scope) {
           ) ?? data.history[0],
         );
       })
-      .catch(() => {
-        if (active) setMessage("无法读取创作集合，请核对项目编辑权限并刷新。");
+      .catch((error) => {
+        if (current() && !denied(error))
+          setMessage("无法读取创作集合，请核对项目编辑权限并刷新。");
       });
     return () => {
-      active = false;
+      generation.current++;
     };
   }, [api]);
   useEffect(() => {
@@ -174,83 +186,124 @@ function Collection({ tenant, project }: Scope) {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  async function run(action: () => Promise<void>) {
+  async function refresh(current: Current) {
+    const data = await api.catalog();
+    if (current()) setCatalog(data);
+  }
+  async function run(action: (current: Current) => Promise<void>) {
+    const current = begin();
     setBusy(true);
     setMessage("");
     try {
-      await action();
+      await action(current);
     } catch (error) {
-      if (denied(error)) return;
+      if (!current() || denied(error)) return;
       if (failureStatus(error) === 409) {
         setPreview(undefined);
         setMessage("版本已变化，保留草稿。请重新核对并明确确认。");
         try {
-          setCatalog(await api.catalog());
+          await refresh(current);
         } catch (e) {
-          denied(e);
+          if (current()) denied(e);
         }
       } else setMessage("请求未完成，请检查网络和输入。待核对操作请先查回执。");
     } finally {
-      setBusy(false);
+      if (current()) setBusy(false);
     }
   }
-  async function saved(pin: Pin) {
+  function ownsReceipt(operation: string) {
+    const stored = sessionStorage.getItem(storage) ?? "";
+    if (stored === operation) return true;
+    setPending(stored);
+    return false;
+  }
+  function settle(operation: string) {
+    if (!ownsReceipt(operation)) return false;
+    sessionStorage.removeItem(storage);
+    setPending("");
+    return true;
+  }
+  async function saved(current: Current, pin: Pin, operation?: string) {
     const data = await api.catalog();
+    if (!current()) return;
     const version = data.history.find(
       (v) =>
         identity(v.pin) === identity(pin) &&
         v.pin.contentDigest === pin.contentDigest,
     );
     if (!version) throw new Error("Missing version");
-    sessionStorage.removeItem(storage);
-    setPending("");
+    // APPLY has no ordinary confirmation receipt to consume.
+    if (operation ? !settle(operation) : !ownsReceipt("")) return;
     setCatalog(data);
     select(version);
     location.hash = pin.assetId;
     setMessage("已确认保存 · v" + pin.version);
   }
-  async function confirm() {
-    if (!preview) return;
-    const { command, result } = preview;
-    sessionStorage.setItem(storage, command.operation);
-    setPending(command.operation);
+  async function apply(review: string) {
+    if (!selected || !ownsReceipt("")) return;
+    const current = begin();
+    setMessage("");
     try {
-      await saved(await api.confirm({ command, review: result.review }));
+      const pin = await api.decide({
+        base: selected.pin,
+        review,
+        choice: "APPLY",
+      });
+      if (current()) await saved(current, pin);
     } catch (error) {
-      if ([400, 409].includes(failureStatus(error))) {
-        sessionStorage.removeItem(storage);
-        setPending("");
-      }
-      throw error;
+      if (current()) throw error;
     }
   }
-  async function closePending() {
-    if (!(await api.close(pending))) {
-      await saved(await api.receipt(pending));
+  async function confirm(current: Current) {
+    if (!preview || !ownsReceipt(pending)) return;
+    const { command, result } = preview;
+    const operation = command.operation;
+    sessionStorage.setItem(storage, operation);
+    setPending(operation);
+    let pin: Pin;
+    try {
+      pin = await api.confirm({ command, review: result.review });
+    } catch (error) {
+      if (!current() || !ownsReceipt(operation)) return;
+      if ([400, 409].includes(failureStatus(error))) settle(operation);
+      throw error;
+    }
+    if (current() && ownsReceipt(operation))
+      await saved(current, pin, operation);
+  }
+  async function closePending(current: Current) {
+    if (!ownsReceipt(pending)) return;
+    const closed = await api.close(pending);
+    if (!current() || !ownsReceipt(pending)) return;
+    if (!closed) {
+      const pin = await api.receipt(pending);
+      if (current()) await saved(current, pin, pending);
       return;
     }
-    sessionStorage.removeItem(storage);
-    setPending("");
+    if (!settle(pending)) return;
     setPreview(undefined);
     setMessage("上次操作已结束，未保存。");
   }
-  async function recover() {
+  async function recover(current: Current) {
+    if (!ownsReceipt(pending)) return;
     let pin: Pin;
     try {
       pin = await api.receipt(pending);
     } catch (error) {
+      if (!current() || !ownsReceipt(pending)) return;
       if (failureStatus(error) !== 404) throw error;
       if (preview?.command.operation === pending) {
-        await confirm();
+        await confirm(current);
         return;
       }
       setMessage("尚无回执。请稍后再次核对，原操作可能仍在处理。");
       return;
     }
-    await saved(pin);
+    if (current()) await saved(current, pin, pending);
   }
   const change = (patch: Partial<Draft>) => {
     if (!draft) return;
+    generation.current++;
     setDraft({ ...draft, approval: "", ...patch });
     setPreview(undefined);
     setSelected(undefined);
@@ -276,6 +329,22 @@ function Collection({ tenant, project }: Scope) {
           <a href="storyboard">分镜编辑</a> · <a href="edit">时间线编辑</a>
         </nav>
         <p role="status">{busy ? "处理中…" : message}</p>
+        {catalog &&
+          (busy ? (
+            <button
+              onClick={() => {
+                generation.current++;
+                setBusy(false);
+                setMessage(
+                  "已停止等待。写入可能已受理，请先核对回执或刷新集合历史。",
+                );
+              }}
+            >
+              停止等待
+            </button>
+          ) : (
+            <button onClick={() => void run(refresh)}>刷新集合历史</button>
+          ))}
         {catalog && pending && (
           <button disabled={busy} onClick={() => void run(recover)}>
             核对待定操作 · 无回执时仅重试原请求
@@ -325,6 +394,7 @@ function Collection({ tenant, project }: Scope) {
                   if (draft)
                     change({ brief: wire.BriefSelection.parse(entry.pin) });
                   else {
+                    generation.current++;
                     setDraft({
                       title: entry.title,
                       endMillis: 3000,
@@ -464,7 +534,7 @@ function Collection({ tenant, project }: Scope) {
                       (!article || !film || !draft.approval.trim()))
                   }
                   onClick={() =>
-                    void run(async () => {
+                    void run(async (current) => {
                       setPreview(undefined);
                       const command = {
                         id,
@@ -472,10 +542,8 @@ function Collection({ tenant, project }: Scope) {
                         operation: crypto.randomUUID(),
                         draft,
                       };
-                      setPreview({
-                        command,
-                        result: await api.preview(command),
-                      });
+                      const result = await api.preview(command);
+                      if (current()) setPreview({ command, result });
                     })
                   }
                 >
@@ -512,7 +580,7 @@ function Collection({ tenant, project }: Scope) {
             key={"updates:" + identity(selected.pin)}
             api={api}
             base={selected.pin}
-            saved={saved}
+            apply={apply}
             onDenied={denied}
           />
         )}
@@ -788,12 +856,12 @@ type Choice = z.infer<typeof wire.UpdateDecision>["choice"];
 function Updates({
   api,
   base,
-  saved,
+  apply,
   onDenied,
 }: {
   api: ReturnType<typeof productionSets>;
   base: Pin;
-  saved: (pin: Pin) => Promise<void>;
+  apply: (review: string) => Promise<void>;
   onDenied: (error: unknown) => boolean;
 }) {
   const [options, setOptions] = useState<Change[]>();
@@ -814,12 +882,13 @@ function Updates({
     setPending(undefined);
     try {
       if (item && choice) {
-        const pin = await api.decide({ base, review: item.review, choice });
-        if (id !== stamp.current) return;
         if (choice === "APPLY") {
-          await saved(pin);
+          setOptions(undefined);
+          await apply(item.review);
           return;
         }
+        await api.decide({ base, review: item.review, choice });
+        if (id !== stamp.current) return;
       }
       const data = await api.changes(base);
       if (id === stamp.current) setOptions(data.changes);
@@ -829,7 +898,7 @@ function Updates({
       setMessage(
         failureStatus(error) === 409
           ? "版本或决定已变化。原选择保留，请重新检查。"
-          : "无法确认结果，请重新检查位置决定。",
+          : "无法确认结果，请刷新集合历史并核对新草稿。",
       );
     } finally {
       if (id === stamp.current) setBusy(false);
