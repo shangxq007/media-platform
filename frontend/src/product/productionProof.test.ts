@@ -30,8 +30,7 @@ const output = ProductionOutput.parse({
   approval: pin,
   slot: "MP4",
   specification: "default:320x240:24/1:0-6500",
-  revision: "r",
-  digest: "d",
+  revision: { revisionId: "r", digest: "d" },
   operation: "operation",
   job: "job",
   status: "READY",
@@ -100,8 +99,51 @@ it("rejects empty, broken, wrong type, substituted and truncated bytes", async (
 });
 it("keeps identical wire primitives distinct in commands", () => {
   const brief = BriefSelection.parse(pin);
+  expect(brief).toEqual(pin);
   const article = ArticleSelection.parse(pin);
   // @ts-expect-error An article cannot replace the brief.
   const invalid: typeof brief = article;
   expect(invalid).toEqual(pin);
+});
+it("narrows the actual wire revisions before a download or pending response", () => {
+  const html = ProductionOutput.parse({
+    ...output,
+    slot: "HTML",
+    revision: pin,
+    job: "",
+    delivery: output.operation,
+    specification: "article.html.v1",
+  });
+  if (html.slot !== "HTML" || output.slot !== "MP4") throw Error();
+  checkOutput(html, "t", "p", version, "HTML");
+  for (const status of ["READY", "RESERVED", "NEW"]) {
+    const current = {
+      status,
+      ...(status === "READY"
+        ? {}
+        : { job: "", artifact: "", delivery: "", sha256: "", bytes: 0 }),
+    };
+    for (const [item, wrong] of [
+      [html, output],
+      [output, html],
+    ] as const) {
+      expect(ProductionOutput.safeParse({ ...item, ...current }).success).toBe(
+        true,
+      );
+      for (const revision of [
+        wrong.revision,
+        null,
+        "r",
+        { ...item.revision, ...wrong.revision },
+      ])
+        expect(
+          ProductionOutput.safeParse({ ...item, ...current, revision }).success,
+        ).toBe(false);
+    }
+  }
+  // @ts-expect-error An article selection cannot be consumed as a film.
+  const invalidFilm: typeof output.revision = html.revision;
+  // @ts-expect-error A timeline revision cannot be consumed as an article.
+  const invalidArticle: typeof html.revision = output.revision;
+  expect(invalidArticle).not.toEqual(invalidFilm);
 });

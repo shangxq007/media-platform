@@ -4,6 +4,9 @@ import type { Delivery } from "../api/delivery";
 
 export type Output = z.infer<typeof wire.ProductionOutput>;
 type Version = z.infer<typeof wire.ProductionVersion>;
+class ProofError extends Error {
+  override name = "ProofError";
+}
 export function checkOutput(
   o: Output,
   tenant: string,
@@ -15,7 +18,7 @@ export function checkOutput(
   const { pin, draft } = version;
   const film = draft.film[0],
     article = draft.article[0];
-  const video = slot === "MP4";
+  const video = o.slot === "MP4";
   if (
     o.tenant !== tenant ||
     o.project !== project ||
@@ -23,13 +26,18 @@ export function checkOutput(
     o.approval.assetId !== pin.assetId ||
     o.approval.version !== pin.version ||
     o.approval.contentDigest !== pin.contentDigest ||
-    o.revision !==
-      (video ? film.revisionId : article.assetId + ":" + article.version) ||
-    o.digest !== (video ? film.digest : article.contentDigest) ||
+    (video
+      ? !film ||
+        o.revision.revisionId !== film.revisionId ||
+        o.revision.digest !== film.digest
+      : !article ||
+        o.revision.assetId !== article.assetId ||
+        o.revision.version !== article.version ||
+        o.revision.contentDigest !== article.contentDigest) ||
     o.specification !==
       (video ? "default:320x240:24/1:0-" + draft.endMillis : "article.html.v1")
   )
-    throw Error("selection");
+    throw new ProofError("selection");
   if (o.status !== "READY") return;
   if (
     !o.operation ||
@@ -40,17 +48,18 @@ export function checkOutput(
     !/^[0-9a-f]{64}$/.test(o.sha256) ||
     (video ? !o.job : o.job !== "" || o.delivery !== o.operation)
   )
-    throw Error("proof");
+    throw new ProofError("proof");
   if (
     delivery &&
     (delivery.status !== "READY" ||
       delivery.deliveryId !== o.delivery ||
       delivery.projectId !== project ||
       delivery.sourceRenderJobId !== o.job ||
-      delivery.timelineRevisionId !== o.revision ||
+      !video ||
+      delivery.timelineRevisionId !== o.revision.revisionId ||
       delivery.artifactId !== o.artifact)
   )
-    throw Error("binding");
+    throw new ProofError("binding");
 }
 
 export async function verifyBytes(o: Output, blob: Blob) {
@@ -61,12 +70,12 @@ export async function verifyBytes(o: Output, blob: Blob) {
     blob.type.split(";")[0] !==
       (o.slot === "MP4" ? "video/mp4" : "application/octet-stream")
   )
-    throw Error("representation");
+    throw new ProofError("representation");
   const sum = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
   if (
     Array.from(new Uint8Array(sum), (b) =>
       b.toString(16).padStart(2, "0"),
     ).join("") !== o.sha256
   )
-    throw Error("digest");
+    throw new ProofError("digest");
 }

@@ -8,6 +8,8 @@ export type RevisionPoint = RevisionView['history'][number]
 export type Decision = z.infer<typeof api.RevisionDecision>
 export type Target = z.input<typeof api.selector>
 type ProductionEndpoint =
+  | typeof api.productionChanges
+  | typeof api.decideProductionUse
   | typeof api.productionOutput
   | typeof api.productionCatalog
   | typeof api.previewProduction
@@ -158,6 +160,8 @@ export async function timelineRejection(
 export function productionSets(tenant: string, project: string) {
   const scope = { tenant, project }
   return {
+    changes: async (base: z.input<typeof api.ProjectCreativeVersionPin>) => api.productionChanges.success.parse(await request(api.productionChanges,scope,base)),
+    decide: async (input:z.input<typeof api.UpdateDecision>) => api.decideProductionUse.success.parse(await request(api.decideProductionUse,scope,input)),
     output: async (input: z.input<typeof api.OutputRequest>) => api.productionOutput.success.parse(await request(api.productionOutput,scope,input)),
     close: async (operation: string) => api.closeProduction.success.parse(await request(api.closeProduction, { ...scope, operation })),
     catalog: async () => api.productionCatalog.success.parse(await request(api.productionCatalog, scope)),
