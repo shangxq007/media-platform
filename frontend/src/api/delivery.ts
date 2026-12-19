@@ -31,7 +31,7 @@ export const DeliveryAPI = {
     return z.array(Delivery).parse(data)
   },
   async download(projectId: string, deliveryId: string, signal?: AbortSignal): Promise<Blob> {
-    const data = await sessionRequest(c => api.get<Blob>(`${root(projectId)}/${encodeURIComponent(deliveryId)}/result`, { ...c, responseType: 'blob' }), signal)
+    const data = await sessionRequest(c => api.get<Blob>(`${root(projectId)}/${encodeURIComponent(deliveryId)}/result`, { ...c, responseType: 'blob', validateStatus: status => status === 200 }), signal)
     return data
   },
 }

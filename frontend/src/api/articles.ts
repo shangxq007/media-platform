@@ -29,7 +29,7 @@ export function articleApi(tenant: string, project: string) {
     save: (key: string, articleId: string, prior: number, draft: z.infer<typeof document>) =>
       command('', key, { articleId, prior, document: draft }),
     export: (key: string, revision: Pin) => command('/exports', key, revision),
-    download: (key: string) => request(c => http.get<Blob>(base + '/exports/' + key, { ...c, responseType: 'blob' })),
+    download: (key: string) => request(c => http.get<Blob>(base + '/exports/' + key, { ...c, responseType: 'blob', validateStatus: status => status === 200 })),
     search: (q: string, type: string) => request(c => http.get(base + '/sources', { ...c, params: { q, type } })).then(data => results.parse(data)),
     rebuild: () => request(c => http.post(base + '/sources/index', null, c)),
     uses: (s: Source) => request(c => http.get(base + '/uses', { ...c, params: { artifactId: s.id, digest: s.digest } })).then(data => use.array().parse(data)),
