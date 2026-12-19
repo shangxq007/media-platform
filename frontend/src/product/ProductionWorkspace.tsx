@@ -507,6 +507,15 @@ function Collection({ tenant, project }: Scope) {
             )}
           </fieldset>
         )}
+        {selected && !pending && !busy && (
+          <Updates
+            key={identity(selected.pin)}
+            api={api}
+            base={selected.pin}
+            saved={saved}
+            onDenied={denied}
+          />
+        )}
         {selected?.draft.approval && !pending && (
           <Exports
             key={identity(selected.pin)}
@@ -531,6 +540,16 @@ function download(blob: Blob, name: string) {
 type Output = z.infer<typeof wire.ProductionOutput>;
 type Slot = Output["slot"];
 const slots = ["HTML", "MP4"] as const;
+type Evidence = { output: Output; verifiedAt: string };
+type Item = {
+  result?: Output;
+  proof?: Evidence;
+  busy?: boolean;
+  error?: string;
+  note?: string;
+};
+const same = (a: unknown, b: unknown) =>
+  JSON.stringify(a) === JSON.stringify(b);
 function Exports({
   tenant,
   project,
@@ -538,159 +557,348 @@ function Exports({
   onDenied,
 }: Scope & { version: Version; onDenied: (error: unknown) => boolean }) {
   const api = useMemo(() => productionSets(tenant, project), [tenant, project]);
-  const active = useRef(0);
-  const [results, setResults] = useState<Partial<Record<Slot, Output>>>({});
-  const [verified, setVerified] = useState<Partial<Record<Slot, Output>>>({});
-  const [errors, setErrors] = useState<Partial<Record<Slot, string>>>({});
-  const [busy, setBusy] = useState(false);
+  const request = useRef({ HTML: 0, MP4: 0, manifest: 0 });
+  const [items, setItems] = useState<Record<Slot, Item>>({ HTML: {}, MP4: {} });
+  const [checking, setChecking] = useState(false);
   const [message, setMessage] = useState("");
-  const [refresh, setRefresh] = useState(0);
-  useEffect(() => {
-    const generation = ++active.current;
-    setBusy(true);
-    setMessage("正在查询已批准的交付记录…");
-    Promise.all(
-      slots.map(async (slot) => {
-        const o = await api.output({
-          approval: version.pin,
-          slot,
-          action: "STATUS",
-          observed: "",
-        });
-        checkOutput(o, tenant, project, version, slot);
-        return o;
-      }),
-    )
-      .then(([HTML, MP4]) => {
-        if (generation !== active.current) return;
-        setResults({ HTML, MP4 });
-        setMessage("已读取服务器记录。下载时将重新校验文件。");
-      })
-      .catch((error) => {
-        if (generation !== active.current) return;
-        setResults({});
-        if (!onDenied(error)) setMessage("交付记录暂不可用，请刷新后再操作。");
-      })
-      .finally(() => {
-        if (generation === active.current) setBusy(false);
-      });
-    return () => {
-      active.current++;
-    };
-  }, [api, tenant, project, version, refresh, onDenied]);
-  async function act(o: Output, retry: boolean) {
-    const generation = active.current,
-      slot = o.slot;
-    setBusy(true);
-    setMessage("正在核对 " + slot);
+  const invalidate = () => {
+    const n = request.current;
+    n.HTML++;
+    n.MP4++;
+    n.manifest++;
+  };
+  const status = async (slot: Slot) => {
+    const o = await api.output({
+      approval: version.pin,
+      slot,
+      action: "STATUS",
+      observed: "",
+    });
+    checkOutput(o, tenant, project, version, slot);
+    return o;
+  };
+  async function refused(error: unknown, current: () => boolean) {
+    if (!current()) return true;
+    if (failureStatus(error) === 403) {
+      // An object can be forbidden even when the project is still available.
+      try {
+        await api.catalog();
+        return !current();
+      } catch {
+        if (!current()) return true;
+      }
+    }
+    if (onDenied(error)) {
+      invalidate();
+      return true;
+    }
+    return false;
+  }
+  async function load(slot: Slot, previous?: Output) {
+    const id = ++request.current[slot];
+    const current = () => id === request.current[slot];
+    request.current.manifest++;
+    setChecking(false);
+    setMessage("");
+    const update = (value: Item) =>
+      setItems((old) => ({ ...old, [slot]: value }));
+    const history = items[slot].proof;
+    update({ proof: history, busy: true });
     try {
-      const current = await api.output({
-        approval: version.pin,
-        slot,
-        action: o.status === "READY" ? "STATUS" : retry ? "RETRY" : "PREPARE",
-        observed: o.operation,
-      });
-      if (generation !== active.current) return;
-      checkOutput(current, tenant, project, version, slot);
-      if (!retry && o.operation && current.operation !== o.operation)
-        throw Error();
-      if (o.status !== "READY") {
-        setResults((old) => ({ ...old, [slot]: current }));
-        setMessage(
-          current.status === "READY"
-            ? "文件已就绪，请下载核验。"
-            : "已记录请求。请刷新查看进度。",
-        );
+      const retry = previous && terminal(previous);
+      const o =
+        previous && previous.status !== "READY"
+          ? await api.output({
+              approval: version.pin,
+              slot,
+              action: retry ? "RETRY" : "PREPARE",
+              observed: previous.operation,
+            })
+          : await status(slot);
+      if (!current()) return;
+      checkOutput(o, tenant, project, version, slot);
+      if (previous?.operation && !retry && previous.operation !== o.operation)
+        throw Error("changed");
+      const proof = history && same(history.output, o) ? history : undefined;
+      if (previous?.status !== "READY") {
+        update({ result: o, proof });
         return;
       }
-      if (JSON.stringify(o) !== JSON.stringify(current)) throw Error();
+      if (!same(previous, o)) throw Error("changed");
       if (slot === "MP4") {
         const delivery = await DeliveryAPI.get(project, o.delivery);
+        if (!current()) return;
         checkOutput(o, tenant, project, version, slot, delivery);
       }
-      if (generation !== active.current) return;
       const blob =
         slot === "MP4"
           ? await DeliveryAPI.download(project, o.delivery)
           : await articleApi(tenant, project).download(o.delivery);
+      if (!current()) return;
       await verifyBytes(o, blob);
-      const confirmed = await api.output({
-        approval: version.pin,
-        slot,
-        action: "STATUS",
-        observed: o.operation,
-      });
-      if (generation !== active.current) return;
-      if (JSON.stringify(o) !== JSON.stringify(confirmed)) throw Error();
+      if (!current()) return;
+      const confirmed = await status(slot);
+      if (!current()) return;
+      if (!same(o, confirmed)) throw Error("changed");
       download(blob, identity(version.pin) + "." + slot.toLowerCase());
-      setVerified((old) => ({ ...old, [slot]: o }));
-      setErrors((old) => ({ ...old, [slot]: undefined }));
-      setMessage(slot + " 已核验，已发起浏览器下载。请在下载目录确认。");
+      update({
+        result: o,
+        proof: { output: o, verifiedAt: new Date().toISOString() },
+        note: "已核验并发起浏览器下载，请在下载目录确认。",
+      });
     } catch (error) {
-      if (generation !== active.current || onDenied(error)) return;
-      const failure = slot + " 请求或核验失败，未发起下载。请刷新核对原记录。";
-      setErrors((old) => ({ ...old, [slot]: failure }));
-      setMessage(failure);
-    } finally {
-      if (generation === active.current) setBusy(false);
+      if ((await refused(error, current)) || !current()) return;
+      const code = failureStatus(error);
+      const restricted = code === 403 || code === 404;
+      const invalid =
+        error instanceof Error &&
+        ["ZodError", "ProofError"].includes(error.name);
+      update({
+        proof: restricted ? undefined : history,
+        error: restricted
+          ? "无权访问此项或文件已不可用。"
+          : invalid
+            ? "文件或凭据核验失败，未发起下载。请刷新核对原记录。"
+            : code === 409
+              ? "版本已变化，请重新读取。"
+              : "请求未完成，当前状态未知。请单独刷新此项。",
+      });
     }
   }
-  function manifest() {
-    const files = Object.fromEntries(
-      slots.map((slot) => [
-        slot.toLowerCase(),
-        {
-          ...results[slot],
-          verified:
-            !!verified[slot] &&
-            JSON.stringify(verified[slot]) === JSON.stringify(results[slot]),
-          downloadInitiated: !!verified[slot],
-          lastFailure: errors[slot],
-        },
-      ]),
-    );
-    const complete = Object.values(files).every(
-      (f) => f.verified && !f.lastFailure,
-    );
-    download(
-      new Blob(
-        [JSON.stringify({ project, version, files, complete }, null, 2)],
-        { type: "application/json" },
-      ),
-      "manifest.json",
-    );
+  function terminal(o: Output) {
+    return ["FAILED", "CANCELLED", "REJECTED"].includes(o.status);
+  }
+  useEffect(() => {
+    for (const slot of slots) void load(slot);
+    return invalidate;
+  }, [api, version]);
+  async function manifest() {
+    const id = ++request.current.manifest;
+    const current = () => id === request.current.manifest;
+    setChecking(true);
+    setMessage("");
+    try {
+      const files: Record<string, unknown> = {};
+      let complete = true;
+      for (const slot of slots) {
+        const o = await status(slot);
+        if (!current()) return;
+        const item = items[slot];
+        if (!same(o, item.result)) throw Error("changed");
+        const proof = item.proof;
+        const verified =
+          !!proof && same(proof.output, o) && o.status === "READY";
+        if (!verified) complete = false;
+        files[slot.toLowerCase()] = {
+          ...o,
+          verified,
+          verifiedAt: verified ? proof.verifiedAt : undefined,
+          downloadInitiated: verified,
+        };
+      }
+      const latest = await api.catalog();
+      if (!current()) return;
+      const approved = latest.history.find((v) => same(v, version));
+      if (!approved) throw Error("changed");
+      const report = {
+        project,
+        version: approved,
+        files,
+        complete,
+        clientCheckedAt: new Date().toISOString(),
+      };
+      download(
+        new Blob([JSON.stringify(report, null, 2)], {
+          type: "application/json",
+        }),
+        "manifest.json",
+      );
+      setMessage(
+        complete ? "清单已核对。" : "清单未完成，仍有文件未在本页核验。",
+      );
+    } catch (error) {
+      if ((await refused(error, current)) || !current()) return;
+      setMessage("本次清单未生成。请刷新并核对权限与两项记录。");
+    } finally {
+      if (current()) setChecking(false);
+    }
+  }
+  return (
+    <fieldset>
+      <legend>已批准 · {version.draft.approval}</legend>
+      {slots.map((slot) => {
+        const { busy, result: o, error, note, proof } = items[slot];
+        const retry = o && terminal(o);
+        return (
+          <div key={slot}>
+            <strong>{slot}</strong> ·{" "}
+            {busy
+              ? "核对中…"
+              : retry
+                ? "任务已终止"
+                : (o?.status ?? "状态未知")}{" "}
+            <button onClick={() => void load(slot)}>刷新 {slot}</button>{" "}
+            {o &&
+              (retry ||
+                ["NEW", "RESERVED", "COMPLETED", "READY"].includes(
+                  o.status,
+                )) && (
+                <button onClick={() => void load(slot, o)}>
+                  {(retry
+                    ? "重试失败的 "
+                    : o.status === "READY"
+                      ? "下载 "
+                      : o.status === "NEW"
+                        ? "生成 "
+                        : "继续准备 ") + slot}
+                </button>
+              )}
+            <div role="status">
+              {error ?? note}
+              {proof &&
+                !note &&
+                (o ? " 本页已核验" : " 先前已核验，当前待核对")}
+            </div>
+          </div>
+        );
+      })}
+      <button
+        onClick={() => {
+          for (const slot of slots) void load(slot);
+        }}
+      >
+        刷新交付状态
+      </button>{" "}
+      <button
+        disabled={checking || slots.some((s) => !items[s].result)}
+        onClick={() => void manifest()}
+      >
+        下载本次清单
+      </button>
+      <div role="status">{checking ? "正在复核权限与交付记录…" : message}</div>
+      <small>
+        单项不可用时请先刷新该项。重新生成请另行命名并批准新版本，旧版文件保留。
+      </small>
+    </fieldset>
+  );
+}
+
+type Change = z.infer<typeof wire.ProductionChange>;
+type Choice = z.infer<typeof wire.UpdateDecision>["choice"];
+function Updates({
+  api,
+  base,
+  saved,
+  onDenied,
+}: {
+  api: ReturnType<typeof productionSets>;
+  base: Pin;
+  saved: (pin: Pin) => Promise<void>;
+  onDenied: (error: unknown) => boolean;
+}) {
+  const [options, setOptions] = useState<Change[]>();
+  const [pending, setPending] = useState<Change>();
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const stamp = useRef(0);
+  useEffect(
+    () => () => {
+      stamp.current++;
+    },
+    [],
+  );
+  async function review(item?: Change, choice?: Choice) {
+    const id = ++stamp.current;
+    setBusy(true);
+    setMessage("");
+    setPending(undefined);
+    try {
+      if (item && choice) {
+        const pin = await api.decide({ base, review: item.review, choice });
+        if (id !== stamp.current) return;
+        if (choice === "APPLY") {
+          await saved(pin);
+          return;
+        }
+      }
+      const data = await api.changes(base);
+      if (id === stamp.current) setOptions(data.changes);
+    } catch (error) {
+      if (id !== stamp.current || onDenied(error)) return;
+      setOptions(undefined);
+      setMessage(
+        failureStatus(error) === 409
+          ? "版本或决定已变化。原选择保留，请重新检查。"
+          : "无法确认结果，请重新检查位置决定。",
+      );
+    } finally {
+      if (id === stamp.current) setBusy(false);
+    }
   }
   return (
     <fieldset disabled={busy}>
-      <legend>已批准 · {version.draft.approval}</legend>
-      <button onClick={() => setRefresh((n) => n + 1)}>刷新交付状态</button>
-      {slots.map((slot) => {
-        const o = results[slot];
-        if (!o) return null;
-        const retry = ["FAILED", "CANCELLED", "REJECTED"].includes(o.status);
-        return (
-          <p key={slot}>
-            {slot} · {o.status} {o.job} {verified[slot] ? " · 本页已核验" : ""}
-            {["NEW", "RESERVED", "COMPLETED", "READY"].includes(o.status) ||
-            retry ? (
-              <button onClick={() => void act(o, retry)}>
-                {(retry
-                  ? "重试失败的 "
-                  : o.status === "READY"
-                    ? "下载 "
-                    : o.status === "NEW"
-                      ? "生成 "
-                      : "继续准备 ") + slot}
-              </button>
-            ) : null}
+      <legend>逐处更新</legend>
+      <button onClick={() => void review()}>检查位置决定</button>
+      <span role="status">
+        {message ||
+          (busy
+            ? " 正在读取…"
+            : options?.length === 0
+              ? " 暂无可单独更新的位置。"
+              : "")}
+      </span>
+      {!!options?.length && (
+        <p>
+          保留当前内容或拒绝本次提议均不改作品。稍后处理可再次打开。仅应用到最新集合的新草稿，仍需另行批准。
+        </p>
+      )}
+      {options?.map((item) => (
+        <section key={item.review} aria-label={item.location}>
+          <strong>{item.location}</strong> ·{" "}
+          {item.state === "OPEN"
+            ? "待决定"
+            : item.state === "DEFER"
+              ? "已延期"
+              : item.state === "DECLINE"
+                ? "已拒绝"
+                : item.state === "APPLY"
+                  ? "已应用"
+                  : "已保留"}
+          <p>
+            直接使用 · {item.before} → {item.after}
+            <br />
+            下游影响 · {item.impact}
           </p>
-        );
-      })}
-      <p role="status">{message}</p>
-      <button disabled={!results.HTML || !results.MP4} onClick={manifest}>
-        下载本次清单
-      </button>
-      <p>重新生成请另行命名并批准新版本。旧版文件保留。</p>
+          {["OPEN", "DEFER"].includes(item.state) &&
+            (pending === item ? (
+              <>
+                <button onClick={() => void review(item, "APPLY")}>
+                  确认应用到新草稿
+                </button>{" "}
+                <button onClick={() => setPending(undefined)}>取消</button>
+              </>
+            ) : (
+              <>
+                <button onClick={() => void review(item, "KEEP")}>
+                  保留当前
+                </button>{" "}
+                <button onClick={() => void review(item, "DECLINE")}>
+                  拒绝本次提议
+                </button>{" "}
+                {item.state === "OPEN" && (
+                  <button onClick={() => void review(item, "DEFER")}>
+                    稍后处理
+                  </button>
+                )}{" "}
+                {item.applicable && (
+                  <button onClick={() => setPending(item)}>
+                    {item.state === "DEFER" ? "继续应用" : "仅应用此处"}
+                  </button>
+                )}
+              </>
+            ))}
+        </section>
+      ))}
     </fieldset>
   );
 }
