@@ -8,7 +8,16 @@ owner: platform
 
 # Platform Coordination Blueprint
 
-> **Reality Check (2026-06-24):** Outbox infrastructure exists (`outbox_events`, `OutboxEventService`, `OutboxEventDispatcher`) with 6 render event types. Notification and audit consumers exist. But no coordination layer exists between domain events and multi-step workflows. Asset enrichment (probe → ASR → OCR → vision → embedding) needs fan-out/fan-in. Search reindex needs barrier. Marketplace listing needs multi-check validation. This blueprint defines the coordination model that bridges events and workflows.
+BriefWorkflow coordinates human decisions. Temporal runs durable tasks. See the [current contract](../current/current-product-execution-paths.md).
+
+Test interruption at each human review step. Recover each accepted decision by its original receipt before continuing a dependent output.
+
+## Earlier design context
+
+The following material records the original design assumptions. Its examples and implementation dates are historical.
+
+
+
 
 ---
 

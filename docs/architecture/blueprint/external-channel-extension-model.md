@@ -8,6 +8,15 @@ owner: platform
 
 # External Channel Extension Model
 
+Channel publication requires independent consent and policy. See the [current contract](../current/architecture-entrypoint.md).
+
+Reopen when channel-specific authorization, revocation and a publication receipt have an approved owner.
+
+## Earlier design context
+
+The following material records the original design assumptions. Its examples and implementation dates are historical.
+
+
 > **Purpose:** Reserve future extension points for external input/output channels without implementing them.
 > **Scope:** Documentation-only reservation. No code, no tables, no controllers, no APIs.
 > **Cross-references:** [Storage Runtime](../storage-runtime.md), [OTIO Render Platform Blueprint](otio-render-platform-blueprint.md), [Platform Constitution](../platform-constitution-v1.md)

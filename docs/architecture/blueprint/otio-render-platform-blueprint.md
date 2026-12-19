@@ -8,6 +8,15 @@ owner: platform
 
 # OTIO-first Semantic Video Rendering Platform Blueprint
 
+Interchange remains distinct from compiled rendering. Preserve future formats. See the [current contract](../current/storyboard-interchange.md).
+
+Round-trip supported timing and source references. Report unsupported transitions and style controls explicitly before proposing any interchange expansion.
+
+## Earlier design context
+
+The following material records the original design assumptions. Its examples and implementation dates are historical.
+
+
 > **Current Reality Check (2026-06-29):**
 >
 > **Planning Chain (P2X.0 complete):** The internal planning flow is fully validated:

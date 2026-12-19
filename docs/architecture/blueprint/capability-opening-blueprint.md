@@ -8,9 +8,18 @@ owner: platform
 
 # Capability Opening Blueprint
 
+Capability contracts remain public. New providers require registration. See the [current contract](../current/execution-architecture-principles.md).
+
+Test eligibility by capability version and supported input. Reject any proposal that makes callers resolve the executing provider.
+
+## Earlier design context
+
+The following material records the original design assumptions. Its examples and implementation dates are historical.
+
+
 > **⚠️ BLUEPRINT ONLY** - This document describes the target architecture for progressive system capability opening. It is not implemented.
 
-> **Reality Check (2026-06-22):** Contract skeletons exist in shared-kernel (SystemAction, ExtensionPoint, ExtensionProvider interfaces). Extension-module has 55 files with sandbox execution and CLI tools. Sandbox-runtime-module has 15 files with Groovy/JS/Python execution. Marketplace and plugin security sandbox remain unimplemented. See [blueprint-reality-mapping-report.md](../../review/blueprint-reality-mapping-report.md).
+
 
 ---
 

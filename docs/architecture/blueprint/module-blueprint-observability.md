@@ -8,7 +8,16 @@ owner: platform
 
 # Module Blueprint: Observability
 
-> **Reality Check (2026-06-22):** Prometheus metrics + Actuator endpoints are implemented. Sentry error tracking is integrated. OTLP export is configured. Structured JSON logging with MDC propagation exists. ThirdPartyProviderHealthService has circuit breaker logic. No Grafana dashboards in repo. No distributed tracing (Zipkin/Jaeger). No log aggregation (ELK/Loki). Alerting is basic (audit burst detection only).
+Scoped telemetry exists. Operational coverage remains incomplete. See the [current contract](../current/architecture-entrypoint.md).
+
+Trace a failed operation from its request to a worker attempt and an authorized receipt. Verify redaction before extending diagnostic access.
+
+## Earlier design context
+
+The following material records the original design assumptions. Its examples and implementation dates are historical.
+
+
+
 
 ## 1. Purpose
 

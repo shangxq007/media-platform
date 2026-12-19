@@ -8,7 +8,16 @@ owner: platform
 
 # System Blueprint — Target Architecture
 
-> **Reality Check (2026-06-22):** Module count updated to 35. Frontend confirmed React 19. Flyway is 1 consolidated baseline (V1, 133 tables). Temporal and LiteFlow are implemented. See [Source of Truth Validation Report](../../review/source-of-truth-validation-report.md).
+Use current build settings and project state for counts and release evidence. See the [current contract](../current/architecture-entrypoint.md).
+
+This historical snapshot predates domain schemas and later migrations. Use settings.gradle.kts for modules and the migration directory for database state.
+
+## Earlier design context
+
+The following material records the original design assumptions. Its examples and implementation dates are historical.
+
+
+
 
 ## 1. System Overview
 

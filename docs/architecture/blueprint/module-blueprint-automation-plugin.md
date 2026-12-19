@@ -8,6 +8,15 @@ owner: platform
 
 # Module Blueprint: Automation & Plugin Platform
 
+No new plugin runtime. Operations remain capability mediated. See the [current contract](../current/ai-operations-and-agents.md).
+
+Reopen when a capability contract can express an isolated extension with a bounded lifetime, cancellation and an independent audit record.
+
+## Earlier design context
+
+The following material records the original design assumptions. Its examples and implementation dates are historical.
+
+
 > **⚠️ BLUEPRINT ONLY** - This module is not implemented. It describes the target architecture for future development.
 
 ## 1. Purpose

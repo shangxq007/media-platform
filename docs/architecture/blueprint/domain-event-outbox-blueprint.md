@@ -8,7 +8,16 @@ owner: platform
 
 # Domain Event & Outbox Blueprint
 
-> **Reality Check (2026-06-24):** `outbox_events` table, `OutboxEventService`, `OutboxEventDispatcher`, and 18 shared-kernel render domain events exist. But only 6 event types have outbox routing. Timeline, Review, Asset, Search, and Marketplace events are completely absent. This blueprint defines how to extend the existing infrastructure to cover all domains.
+Outbox events belong to transactions. Cross-owner replay still needs individual receipts. See the [current contract](../current/current-product-execution-paths.md).
+
+Before adding another subscriber, specify its own deduplication key and demonstrate redelivery after a crash without a second domain mutation.
+
+## Earlier design context
+
+The following material records the original design assumptions. Its examples and implementation dates are historical.
+
+
+
 
 ---
 

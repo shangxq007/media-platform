@@ -1,5 +1,14 @@
 # Open-source Capability Extension Blueprint
 
+New extension lifecycle and external integrations need separate gates. See the [current contract](../current/execution-architecture-principles.md).
+
+Reopen when registration, version negotiation and removal of a capability can be tested without changing existing application definitions.
+
+## Earlier design context
+
+The following material records the original design assumptions. Its examples and implementation dates are historical.
+
+
 **Date:** 2026-07-08
 **Status:** REFERENCE
 **Authority:** OPEN-SOURCE-CAPABILITY-REFERENCE.0

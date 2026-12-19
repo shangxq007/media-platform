@@ -8,7 +8,16 @@ owner: platform
 
 # Platform Composition Blueprint
 
-> **Reality Check (2026-06-22):** Temporal integration is implemented in workflow-module (20 files). LiteFlow integration exists in render-module (7 files). Contract skeletons are implemented in shared-kernel. Extension-module has 55 files with sandbox execution and CLI tools. Marketplace and plugin security sandbox remain unimplemented.
+Composition owns creative inputs. Additional styles require pinned versions. See the [current contract](../current/canonical-composition-semantics.md).
+
+Preserve a versioned style separately for each output. Require a preview that names the affected occurrence and proves a sibling remains unchanged.
+
+## Earlier design context
+
+The following material records the original design assumptions. Its examples and implementation dates are historical.
+
+
+
 
 This document explains how core platform abstractions relate to each other and what users can compose.
 

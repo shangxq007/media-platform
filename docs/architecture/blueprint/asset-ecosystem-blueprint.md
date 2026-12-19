@@ -8,7 +8,16 @@ owner: platform
 
 # Asset Ecosystem Blueprint
 
-> **Reality Check (2026-06-24):** Asset Registry Phase 1 is complete — identity, versioning, governance, XMP sidecar records, and JSON-LD exporter exist within `render-module`. Asset ingestion (upload, ASR, OCR, vision), search, and marketplace are not implemented. This blueprint describes the **target architecture** — the fifth platform pillar.
+Media owns representations. Additional carriers must define pin and edit semantics. See the [current contract](../current/creative-source-production.md).
+
+Require a new carrier to preserve immutable asset identity through an edit and recover its prior edition. A style change must leave other uses pinned.
+
+## Earlier design context
+
+The following material records the original design assumptions. Its examples and implementation dates are historical.
+
+
+
 
 ---
 

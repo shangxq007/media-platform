@@ -8,6 +8,15 @@ owner: platform
 
 # Module Blueprint: Security & Identity
 
+Authenticated project scope is enforced. New access policy requires review. See the [current contract](../current/architecture-entrypoint.md).
+
+Require denial tests for stale grants and cross-project collisions before opening any new authorization surface. The configured OIDC issuer owns claim mapping.
+
+## Earlier design context
+
+The following material records the original design assumptions. Its examples and implementation dates are historical.
+
+
 ## 1. Purpose
 
 The Security & Identity module manages authentication, authorization, tenant isolation, and access control across the platform.

@@ -8,7 +8,16 @@ owner: platform
 
 # Timeline Git Productization Blueprint
 
-> **Reality Check (2026-06-24):** Timeline Git engine is 80% implemented (revision, snapshot, patch, diff, merge, conflict, resolution, restore, AI proposal — 22 tests passing). Product APIs for merge, asset version, and governance are missing. No review workflow, comment system, approval workflow, or frontend UX exists. This blueprint defines the **product surface** — the APIs and UX that make the engine usable.
+RevisionDesk and the editor support comparison and recovery. Cross-carrier UX remains bounded. See the [current contract](../current/current-timeline-git-status.md).
+
+Exercise two concurrent editors. A stale proposal must preserve the draft, identify the changed head and require a new confirmation for each selected occurrence.
+
+## Earlier design context
+
+The following material records the original design assumptions. Its examples and implementation dates are historical.
+
+
+
 
 ---
 
