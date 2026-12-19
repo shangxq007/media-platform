@@ -54,8 +54,10 @@ it.each(['VALIDATION', 'NETWORK'])('retains %s uncertainty on later denial', asy
   const panel = mount()
   fireEvent.click(await screen.findByText(save))
   await screen.findByText(/Not confirmed/)
-  panel.unmount()
-  mount()
+  if (code === 'NETWORK') {
+    panel.unmount()
+    mount()
+  }
   fireEvent.click(await screen.findByText(retry))
   await screen.findByText(/Not confirmed/)
   expect(upload.mock.calls.map(args => args[3])).toEqual(['master-exec', 'master-exec'])

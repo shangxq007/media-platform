@@ -154,7 +154,11 @@ function Generation({ pin, purpose, onImported, analysis, actor, workspace }: {
     let beforeWrite = 'Cannot verify the current session. Check access and try again.'
     function arm() {
       beforeWrite = 'Cannot record this operation safely. Check browser storage and reopen the project.'
-      if (JSON.stringify(recover(index)) !== JSON.stringify(pending)) throw Error()
+      // Compare decoded pins. Object property order can differ after schema decoding.
+      const current = recover(index)
+      if (current?.kind !== pending?.kind ||
+          (current?.kind === 'create' && pending?.kind === 'create' && current.generation !== pending.generation) ||
+          (current?.kind === 'copy' && pending?.kind === 'copy' && current.key !== pending.key)) throw Error()
       if (!pending) remember(command)
       dispatched = true
     }
