@@ -22,8 +22,16 @@ public class ProductionSets {
     public record BoardChoice(UUID boardId, int version, String contentDigest) {}
     @Schema(requiredProperties={"revisionId","digest"})
     public record FilmChoice(String revisionId, String digest) {}
+    public record BriefSelection(UUID assetId,int version,String contentDigest) {
+        public BriefSelection { new Pin(assetId,version,contentDigest); }
+        Pin stored() { return new Pin(assetId,version,contentDigest); }
+    }
+    public record ArticleSelection(UUID assetId,int version,String contentDigest) {
+        public ArticleSelection { new Pin(assetId,version,contentDigest); }
+        Pin stored() { return new Pin(assetId,version,contentDigest); }
+    }
     @Schema(requiredProperties={"title","approval","endMillis","brief","article","board","film"})
-    public record ProductionDraft(String title, String approval, int endMillis, Pin brief, List<Pin> article,
+    public record ProductionDraft(String title, String approval, int endMillis, BriefSelection brief, List<ArticleSelection> article,
                                   List<BoardChoice> board, List<FilmChoice> film) {
         public ProductionDraft {
             if (endMillis < 1 || title == null || title.isBlank() || title.length() > 120 || approval == null ||
@@ -52,13 +60,13 @@ public class ProductionSets {
     public record ProductionReview(String review, List<ProductionInput> inputs, List<String> heads) {}
     @Schema(requiredProperties={"pin","draft"})
     public record ProductionVersion(Pin pin, ProductionDraft draft) {}
-    @Schema(requiredProperties={"history","briefs","articles","boards","films"})
+    @Schema(requiredProperties={"history","briefs","articles","boards","films","archived","historical"})
     public record ProductionCatalog(List<ProductionVersion> history, List<Entry> briefs, List<Entry> articles,
-                                    List<BoardChoice> boards, List<FilmChoice> films) {}
+                                    List<BoardChoice> boards, List<FilmChoice> films, List<BoardChoice> archived, List<FilmChoice> historical) {}
     private record Receipt(String actor, String intent, Pin saved) {}
     private record Closed(String actor) {}
     private static final Family<Closed> CLOSED = new Family<>("PRODUCTION_CLOSED", Closed.class);
-    private static final Family<ProductionDraft> SETS = new Family<>("PRODUCTION_SET", ProductionDraft.class, true);
+    static final Family<ProductionDraft> SETS = new Family<>("PRODUCTION_SET", ProductionDraft.class, true);
     private static final Family<Receipt> RECEIPTS = new Family<>("PRODUCTION_RECEIPT", Receipt.class);
     private final TimelineProjectAuthorizationService access;
     private final ProjectCreativeVersions assets;
@@ -84,12 +92,20 @@ public class ProductionSets {
 
     public ProductionCatalog catalog(String t, String p) {
         access.requireWrite(t,p);
-        return new ProductionCatalog(assets.entries(t,p,SETS,null).stream()
-                .map(e -> new ProductionVersion(e.pin(), assets.read(t,p,SETS,e.pin()))).toList(),
-                assets.entries(t,p,BriefRecords.BRIEF_RUN,null), articles.history(t,p),
-                boards.list(t,p).stream().filter(b -> !b.archived())
+        var history = assets.entries(t,p,SETS,null).stream()
+                .map(e -> new ProductionVersion(e.pin(), assets.read(t,p,SETS,e.pin()))).toList();
+        var library = boards.list(t,p);
+        var recent = revisions.listHistory(p,t,100).stream().map(r -> new FilmChoice(r.id(),r.contentHash())).toList();
+        var older = history.stream().flatMap(v -> v.draft().film().stream()).distinct()
+                .filter(f -> !recent.contains(f) && revisions.findById(p,t,f.revisionId())
+                        .filter(r -> r.contentHash().equals(f.digest())).isPresent()).toList();
+        var archived = history.stream().flatMap(v -> v.draft().board().stream()).distinct()
+                .filter(b -> library.stream().anyMatch(row -> row.archived() && row.boardId().equals(b.boardId())))
+                .filter(b -> b.equals(choice(boards.read(t,p,b.boardId(),b.version())))).toList();
+        return new ProductionCatalog(history, assets.entries(t,p,BriefRecords.BRIEF_RUN,null), articles.history(t,p),
+                library.stream().filter(b -> !b.archived())
                         .flatMap(b -> boards.versions(t,p,b.boardId()).stream()).map(ProductionSets::choice).toList(),
-                revisions.listHistory(p,t,100).stream().map(r -> new FilmChoice(r.id(),r.contentHash())).toList());
+                recent, archived, older);
     }
 
     private static ResponseStatusException conflict() {
@@ -109,7 +125,7 @@ public class ProductionSets {
         var history = assets.entries(t,p,SETS,command.id());
         if ((history.isEmpty() ? 0 : history.getFirst().pin().version()) != command.expected()) throw conflict();
         var draft = command.draft();
-        var run = assets.read(t,p,BriefRecords.BRIEF_RUN,draft.brief());
+        var run = assets.read(t,p,BriefRecords.BRIEF_RUN,draft.brief().stored());
         var inputs = new ArrayList<ProductionInput>();
         var heads = new ArrayList<String>();
         inputs.add(image("简报 · 插图",run.assignment().image()));
@@ -122,7 +138,7 @@ public class ProductionSets {
                     "模板风格 · " + stage.style()));
         inputs.add(pin("素材",run.assignment().source()));
         for (var article : draft.article()) {
-            var edition = articles.open(t,p,article);
+            var edition = articles.open(t,p,article.stored());
             inputs.add(image("图文 · 插图",edition.document().image()));
             heads.add("图文 v" + assets.versions(t,p,ProjectCreativeVersions.Kind.ARTICLE,article.assetId())
                     .getFirst().pin().version() + " · 标签 v" + edition.currentLabelVersion());
@@ -130,9 +146,9 @@ public class ProductionSets {
         for (var board : draft.board()) {
             var selected = boards.read(t,p,board.boardId(),board.version());
             if (!choice(selected).equals(board)) throw conflict();
-            var current = boards.list(t,p).stream().filter(b -> !b.archived() && b.boardId().equals(board.boardId()))
+            var current = boards.list(t,p).stream().filter(b -> b.boardId().equals(board.boardId()))
                     .findFirst().orElseThrow(ProductionSets::conflict);
-            heads.add("分镜 v" + current.currentVersion());
+            heads.add((current.archived() ? "已归档分镜 v" : "分镜 v") + current.currentVersion());
             for (var card : selected.draft().cards())
                 if (card.reference() != null) inputs.add(source("卡片 " + card.id(),card.reference()));
             for (var candidate : selected.draft().candidates())

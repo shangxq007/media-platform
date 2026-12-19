@@ -95,7 +95,7 @@ for path, methods in spec["paths"].items():
         operations[name] = (f"export const {name} = {{ method: '{verb}', path: '{path[4:]}', "
                             f"params: z.object({{ {parameters} }}), query: {json.dumps(query)}, "
                             f"body: {data}, success: {success}, errors: {{ {errors} }} }} as const")
-production = {"productionCatalog", "previewProduction", "confirmProduction", "productionReceipt", "closeProduction"}
+production = {"productionOutput", "productionCatalog", "previewProduction", "confirmProduction", "productionReceipt", "closeProduction"}
 assert production <= operations.keys() and len(operations.keys() - production) == 7
 lines.extend(operations.values())
 for field in ("name", "text"):

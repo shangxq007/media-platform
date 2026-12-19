@@ -65,6 +65,12 @@ final class RevisionContract implements GlobalOpenApiCustomizer {
         var records = new ComposedSchema();
         schemas.put("RevisionArticleImage",copy(schemas.get("ArticleImage")));
         var view = schemas.get("RevisionView");
+        for (String kind : List.of("BriefSelection","ArticleSelection")) {
+            var selection = object().addProperty("assetId",uuid()).addProperty("version",number(1))
+                    .addProperty("contentDigest",digest()).required(List.of("assetId","version","contentDigest"));
+            selection.addExtension("x-brand",kind);
+            schemas.put(kind,selection);
+        }
         var point = schemas.get("RevisionPoint");
         schemas.put("ParagraphEdit",edit(true));
         schemas.put("OccurrenceEdit",edit(false));

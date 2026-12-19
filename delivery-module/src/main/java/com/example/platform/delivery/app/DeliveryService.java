@@ -75,6 +75,11 @@ public class DeliveryService {
         if(!r.requestHash().equals(hash))throw failure(HttpStatus.CONFLICT,"IDEMPOTENCY_CONFLICT");
         return new Accepted(view(r),false);
     }
+    public View findSelection(String project,String key) {
+        String tenant=TenantContext.get();
+        authorize(tenant,project,false);
+        return records.byKey(tenant,project,key).map(r -> get(project,r.id())).orElse(null);
+    }
     public View get(String project,String id) {return view(require(project,id));}
     public List<View> list(String project,int limit) {
         String tenant=TenantContext.get();authorize(tenant,project,false);

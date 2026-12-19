@@ -161,11 +161,15 @@ public class IllustratedArticles {
         return record(tenant, project, operation, new Receipt(intent, pin, delivery));
     }
 
-    public byte[] download(String tenant, String project, UUID key) {
+    Receipt exportReceipt(String tenant, String project, UUID key) {
         var operation = operation(tenant, project, key);
         var prior = versions.versions(tenant, project, ARTICLE_RECEIPT, operation);
-        if (prior.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        var receipt = versions.read(tenant, project, ARTICLE_RECEIPT, prior.getFirst().pin(), Receipt.class);
+        return prior.isEmpty() ? null : versions.read(tenant, project, ARTICLE_RECEIPT, prior.getFirst().pin(), Receipt.class);
+    }
+
+    public byte[] download(String tenant, String project, UUID key) {
+        var receipt = exportReceipt(tenant,project,key);
+        if (receipt == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         if (receipt.delivery() == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         open(tenant, project, receipt.revision());
         return artifacts.download(new ArtifactProjectScope(tenant, project), receipt.delivery());

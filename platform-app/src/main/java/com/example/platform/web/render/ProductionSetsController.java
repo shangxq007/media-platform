@@ -3,6 +3,7 @@ package com.example.platform.web.render;
 import com.example.platform.artifact.contract.CreativeAsset.Pin;
 import com.example.platform.creative.ProductionSets;
 import com.example.platform.creative.ProductionSets.*;
+import com.example.platform.creative.ProductionOutputs;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.*;
 
@@ -11,7 +12,16 @@ import org.springframework.web.bind.annotation.*;
 public class ProductionSetsController {
     private final ProductionSets sets;
 
-    public ProductionSetsController(ProductionSets sets) {
+    private final ProductionOutputs outputs;
+
+    @PostMapping("/output")
+    public ProductionOutputs.ProductionOutput productionOutput(@PathVariable String tenant, @PathVariable String project,
+                                                               @RequestBody ProductionOutputs.OutputRequest request) {
+        return outputs.resolve(tenant,project,request);
+    }
+
+    public ProductionSetsController(ProductionSets sets, ProductionOutputs outputs) {
+        this.outputs = outputs;
         this.sets = sets;
     }
 
