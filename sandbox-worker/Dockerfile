@@ -10,7 +10,8 @@ RUN groupadd --gid 10003 sandbox && useradd --uid 10003 --gid 10003 sandbox
 
 # Install Python 3
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends python3 && \
+    apt-get install -y --no-install-recommends python3 bubblewrap && \
+    chmod 0755 /usr/bin/bwrap && \
     ln -sf /usr/bin/python3 /usr/bin/python && \
     rm -rf /var/lib/apt/*
 
