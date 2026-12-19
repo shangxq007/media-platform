@@ -229,6 +229,15 @@ function ArticleSession({ tenant, project }: Scope) {
     await search('', '')
   }
 
+  const followed = useRef(false)
+  useEffect(() => {
+    if (followed.current || !history.length || busy || dirty) return
+    followed.current = true
+    const args = new URLSearchParams(location.hash.slice(1))
+    const item = history.find(({ pin }) => pin.assetId === args.get('article') && pin.version === Number(args.get('version')))
+    if (item) void run(() => open(item.pin))
+  }, [history, busy, dirty])
+
   async function open(pin?: Pin) {
     if (dirty && !window.confirm(copy.discard)) return
     const version = pin && await api.open(pin)

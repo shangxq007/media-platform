@@ -76,7 +76,8 @@ def body(response):
 
 operations = {}
 for path, methods in spec["paths"].items():
-    if not path.startswith("/api/tenants/{tenant}/projects/{project}/revisions/"):
+    if not path.startswith(("/api/tenants/{tenant}/projects/{project}/revisions/",
+                            "/api/tenants/{tenant}/projects/{project}/production-sets")):
         continue
     for verb, op in methods.items():
         name = op["operationId"]
@@ -94,7 +95,8 @@ for path, methods in spec["paths"].items():
         operations[name] = (f"export const {name} = {{ method: '{verb}', path: '{path[4:]}', "
                             f"params: z.object({{ {parameters} }}), query: {json.dumps(query)}, "
                             f"body: {data}, success: {success}, errors: {{ {errors} }} }} as const")
-assert len(operations) == 7
+production = {"productionCatalog", "previewProduction", "confirmProduction", "productionReceipt"}
+assert production <= operations.keys() and len(operations.keys() - production) == 7
 lines.extend(operations.values())
 for field in ("name", "text"):
     article = schemas["ParagraphEdit"]["properties"][field]

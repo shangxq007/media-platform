@@ -7,7 +7,13 @@ export type RevisionView = z.infer<typeof api.RevisionView>
 export type RevisionPoint = RevisionView['history'][number]
 export type Decision = z.infer<typeof api.RevisionDecision>
 export type Target = z.input<typeof api.selector>
+type ProductionEndpoint =
+  | typeof api.productionCatalog
+  | typeof api.previewProduction
+  | typeof api.confirmProduction
+  | typeof api.productionReceipt
 type Endpoint =
+  | ProductionEndpoint
   | typeof api.creativeHistory
   | typeof api.revisionReceipt
   | typeof api.resolveRevision
@@ -44,7 +50,7 @@ async function request(
     )
   } catch (error) {
     const status = failureStatus(error)
-    if (status === 400 || status === 403 || status === 404 || status === 409) {
+    if ('400' in endpoint.errors && (status === 400 || status === 403 || status === 404 || status === 409)) {
       const data = z
         .object({
           response: z.object({
@@ -145,4 +151,17 @@ export async function timelineRejection(
       reject ? pin : undefined,
     ),
   )
+}
+
+export function productionSets(tenant: string, project: string) {
+  const scope = { tenant, project }
+  return {
+    catalog: async () => api.productionCatalog.success.parse(await request(api.productionCatalog, scope)),
+    preview: async (command: z.input<typeof api.ProductionCommand>) =>
+      api.previewProduction.success.parse(await request(api.previewProduction, scope, command)),
+    confirm: async (confirmation: z.input<typeof api.ProductionConfirmation>) =>
+      api.confirmProduction.success.parse(await request(api.confirmProduction, scope, confirmation)),
+    receipt: async (operation: string) =>
+      api.productionReceipt.success.parse(await request(api.productionReceipt, { ...scope, operation })),
+  }
 }

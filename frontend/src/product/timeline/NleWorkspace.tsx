@@ -854,10 +854,11 @@ export function NleWorkspace({
   useEffect(()=>{
     const args=new URLSearchParams(window.location.hash.slice(1))
     const revision=args.get('revision'),clipId=args.get('clip')
-    if(!revision||!clipId||!editingHead||!state.server.revisions.some(r=>r.id===revision)||!loadedProjection||loadedProjection!==requestedProjection)return
+    if(!revision||!editingHead||!state.server.revisions.some(r=>r.id===revision)||!loadedProjection||loadedProjection!==requestedProjection)return
     const key=JSON.stringify([project.projectId,revision,clipId])
     if(locatedBoardClip.current===key)return
     if(viewedRevision!==revision){if(!selectionPending)void selectRevision(revision);return}
+    if(!clipId){locatedBoardClip.current=key;return}
     const v=tracks.flatMap(track=>track.clips.map(clip=>({track,clip}))).find(v=>v.clip.clipId===clipId)
     if(!v)return
     locatedBoardClip.current=key;setFocusClipId(clipId);setFocusClipVisit(visit=>visit+1)

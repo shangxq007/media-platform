@@ -1,10 +1,11 @@
+import { ProductionWorkspace } from '../product/ProductionWorkspace'
 import { ShareOperations } from './ShareOperations'
 import { ComposerPage } from '../product/workflows/Composer'
 import { ProjectBrowser } from '../product/projects/ProjectBrowser'
 import { useState, type ReactNode } from 'react'
 import { Link, useLocation, useParams } from '@tanstack/react-router'
 import { ProductAppShell } from '../components/app-shell/AppShell'
-import { Badge, Button, EmptyState, Input, Panel, PropertyRow, Search, Skeleton } from '../components/design-system'
+import { Badge, Button, EmptyState, Panel, PropertyRow, Search, Skeleton } from '../components/design-system'
 import { AsyncStatePanel, classifyPlatformError } from '../foundation/errors'
 import { AccessStatus, getEffectiveAccess } from '../foundation/effectiveAccess'
 import { ProjectContextProvider, useProjectContext } from '../foundation/projectContext'
@@ -66,7 +67,7 @@ export function ProjectListPage() {
 export function ProjectFrame({ surfaceId, children }: { surfaceId: SurfaceId; children: ReactNode }) {
   const { workspaceId = '', projectId = '' } = routeParams()
   const scopeKey = `${workspaceId}\u0000${projectId}`
-  return <ProjectContextProvider key={scopeKey} workspaceId={workspaceId} projectId={projectId} resolveProject={['nle','storyboard','screenplay','workflow'].includes(surfaceId)}><ProjectFrameInner surfaceId={surfaceId}>{children}</ProjectFrameInner></ProjectContextProvider>
+  return <ProjectContextProvider key={scopeKey} workspaceId={workspaceId} projectId={projectId} resolveProject={['nle','storyboard','screenplay','workflow','production'].includes(surfaceId)}><ProjectFrameInner surfaceId={surfaceId}>{children}</ProjectFrameInner></ProjectContextProvider>
 }
 
 function ProjectFrameInner({ surfaceId, children }: { surfaceId: SurfaceId; children: ReactNode }) {
@@ -107,8 +108,7 @@ function PublicationPageContent() {
 }
 
 export function ProductionPage() {
-  const [filter, setFilter] = useState('')
-  return <ProjectFrame surfaceId="production"><PageHeading eyebrow="Production management" title="Production overview" description="A projection/control surface that owns neither Timeline nor Workflow." /><div className="ff-table-toolbar"><Search value={filter} onChange={event => setFilter(event.target.value)} label="Search production items" /><Input aria-label="Filter status" value="NOT_INTEGRATED" readOnly /><Button disabled>Sort</Button></div><Panel title="Shots, assets, and tasks"><EmptyState title="NOT_INTEGRATED" description="Canonical Shot, Scene, Task, assignment, milestone, and workload projections do not exist in the accepted application API (FB-GAP-007)." /></Panel><Panel title="Review and render status"><EmptyState title="Projection unavailable" description="No client-side joins are used to reconstruct production truth." /></Panel></ProjectFrame>
+  return <ProjectFrame surfaceId="production"><ProductionWorkspace /></ProjectFrame>
 }
 
 const operationsCards = [
