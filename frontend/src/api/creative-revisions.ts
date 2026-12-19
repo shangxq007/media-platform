@@ -12,6 +12,7 @@ type ProductionEndpoint =
   | typeof api.previewProduction
   | typeof api.confirmProduction
   | typeof api.productionReceipt
+  | typeof api.closeProduction
 type Endpoint =
   | ProductionEndpoint
   | typeof api.creativeHistory
@@ -156,6 +157,7 @@ export async function timelineRejection(
 export function productionSets(tenant: string, project: string) {
   const scope = { tenant, project }
   return {
+    close: async (operation: string) => api.closeProduction.success.parse(await request(api.closeProduction, { ...scope, operation })),
     catalog: async () => api.productionCatalog.success.parse(await request(api.productionCatalog, scope)),
     preview: async (command: z.input<typeof api.ProductionCommand>) =>
       api.previewProduction.success.parse(await request(api.previewProduction, scope, command)),

@@ -159,14 +159,13 @@ function Collection({ tenant, project }: Scope) {
     }
   }
   async function saved(pin: Pin) {
-    sessionStorage.removeItem(storage)
-    setPending('')
-    setPreview(undefined)
     const data = await api.catalog()
     const version = data.history.find(
       (v) => identity(v.pin) === identity(pin) && v.pin.contentDigest === pin.contentDigest,
     )
     if (!version) throw new Error('Missing version')
+    sessionStorage.removeItem(storage)
+    setPending('')
     setCatalog(data)
     select(version)
     location.hash = pin.assetId
@@ -186,6 +185,16 @@ function Collection({ tenant, project }: Scope) {
       }
       throw error
     }
+  }
+  async function closePending() {
+    if (!(await api.close(pending))) {
+      await saved(await api.receipt(pending))
+      return
+    }
+    sessionStorage.removeItem(storage)
+    setPending('')
+    setPreview(undefined)
+    setMessage('上次操作已结束，未保存。')
   }
   async function recover() {
     let pin: Pin
@@ -226,6 +235,11 @@ function Collection({ tenant, project }: Scope) {
             核对待定操作 · 无回执时仅重试原请求
           </button>
         )}
+        {catalog && pending && (
+          <button disabled={busy} onClick={() => void run(closePending)}>
+            核对并结束未送达操作
+          </button>
+        )}
         {catalog && (
           <fieldset disabled={busy || !!pending} style={{ display: 'grid', gap: 12, minWidth: 0 }}>
             <legend>选择作品和版本</legend>
@@ -256,6 +270,7 @@ function Collection({ tenant, project }: Scope) {
                   else {
                     setDraft({
                       title: entry.title,
+                      endMillis: 3000,
                       brief: entry.pin,
                       approval: '',
                       article: [],
@@ -322,6 +337,16 @@ function Collection({ tenant, project }: Scope) {
                 />
                 {film && <a href={'edit#revision=' + encodeURIComponent(film.revisionId)}>查看所选时间线</a>}
                 <label>
+                  视频终点（毫秒，320×240，24 fps）
+                  <input
+                    type="number"
+                    min={1}
+                    max={2147483647}
+                    value={draft.endMillis}
+                    onChange={(e) => change({ endMillis: Number(e.target.value) })}
+                  />
+                </label>
+                <label>
                   交付集名称（留空保存草稿）{' '}
                   <input
                     maxLength={100}
@@ -332,7 +357,11 @@ function Collection({ tenant, project }: Scope) {
                 {selected && <button onClick={() => change({})}>恢复选择为新草稿</button>}
                 <button
                   disabled={
-                    !draft.title.trim() || (!!draft.approval && (!article || !film || !draft.approval.trim()))
+                    !Number.isSafeInteger(draft.endMillis) ||
+                    draft.endMillis < 1 ||
+                    draft.endMillis > 2147483647 ||
+                    !draft.title.trim() ||
+                    (!!draft.approval && (!article || !film || !draft.approval.trim()))
                   }
                   onClick={() =>
                     void run(async () => {
@@ -392,7 +421,7 @@ function Exports({ tenant, project, version }: Scope & { version: Version }) {
   const [files, setFiles] = useState<Partial<Record<'html' | 'mp4', FileRecord>>>({})
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
-  const [endMillis, setEnd] = useState(3000)
+  const endMillis = version.draft.endMillis
   const scope = JSON.stringify([tenant, project, version.pin])
   function key(item: string) {
     const name = scope + item
@@ -467,12 +496,17 @@ function Exports({ tenant, project, version }: Scope & { version: Version }) {
         return
       }
       const operation = JSON.stringify(intent)
-      const { renderJobId } = await FormalRenderAPI.submit(intent, key(operation))
+      const jobKey = scope + 'renderJob'
+      const renderJobId =
+        sessionStorage.getItem(jobKey) ?? (await FormalRenderAPI.submit(intent, key(operation))).renderJobId
+      sessionStorage.setItem(jobKey, renderJobId)
       const job = await FormalRenderAPI.lifecycle(tenant, project, renderJobId)
       if (job.timelineRevisionId !== film.revisionId) throw new Error()
       if (job.status !== 'COMPLETED' || !job.finalArtifactId) {
-        if (['FAILED', 'CANCELLED', 'REJECTED'].includes(job.status))
+        if (['FAILED', 'CANCELLED', 'REJECTED'].includes(job.status)) {
           sessionStorage.removeItem(scope + operation)
+          sessionStorage.removeItem(jobKey)
+        }
         setStatus('视频任务 ' + renderJobId + ' · ' + job.status + ' · 再次点击查询或重试')
         return
       }
@@ -499,18 +533,7 @@ function Exports({ tenant, project, version }: Scope & { version: Version }) {
     <fieldset disabled={busy}>
       <legend>已批准 · {version.draft.approval}</legend>
       <button onClick={() => void exportFile('html')}>下载 HTML</button>
-      <label>
-        视频终点（毫秒，320×240，24 fps）
-        <input
-          type="number"
-          min={1}
-          value={endMillis}
-          onChange={(e) => {
-            setEnd(Number(e.target.value))
-            setFiles({ html: files.html })
-          }}
-        />
-      </label>
+      <span>320×240 · 24 fps · {endMillis} ms</span>
       <button
         disabled={!Number.isSafeInteger(endMillis) || endMillis < 1}
         onClick={() => void exportFile('mp4')}

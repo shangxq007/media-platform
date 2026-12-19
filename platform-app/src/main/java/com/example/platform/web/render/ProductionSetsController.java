@@ -37,4 +37,10 @@ public class ProductionSetsController {
                                  @PathVariable UUID operation) {
         return sets.receipt(tenant,project,operation);
     }
+
+    @PostMapping("/receipts/{operation}/close")
+    public boolean closeProduction(@PathVariable String tenant, @PathVariable String project,
+                                   @PathVariable UUID operation) {
+        return sets.close(tenant,project,operation);
+    }
 }

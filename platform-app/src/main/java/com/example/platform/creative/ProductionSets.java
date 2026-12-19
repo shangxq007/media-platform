@@ -22,13 +22,16 @@ public class ProductionSets {
     public record BoardChoice(UUID boardId, int version, String contentDigest) {}
     @Schema(requiredProperties={"revisionId","digest"})
     public record FilmChoice(String revisionId, String digest) {}
-    @Schema(requiredProperties={"title","approval","brief","article","board","film"})
-    public record ProductionDraft(String title, String approval, Pin brief, List<Pin> article,
+    @Schema(requiredProperties={"title","approval","endMillis","brief","article","board","film"})
+    public record ProductionDraft(String title, String approval, int endMillis, Pin brief, List<Pin> article,
                                   List<BoardChoice> board, List<FilmChoice> film) {
         public ProductionDraft {
-            if (title == null || title.isBlank() || title.length() > 120 || approval == null ||
+            if (endMillis < 1 || title == null || title.isBlank() || title.length() > 120 || approval == null ||
                     approval.length() > 100 || (!approval.isEmpty() && approval.isBlank()) || brief == null ||
                     article == null || board == null || film == null ||
+                    article.stream().anyMatch(java.util.Objects::isNull) ||
+                    board.stream().anyMatch(java.util.Objects::isNull) ||
+                    film.stream().anyMatch(java.util.Objects::isNull) ||
                     article.size() > 1 || board.size() > 1 || film.size() > 1 ||
                     (!approval.isEmpty() && (article.isEmpty() || film.isEmpty())))
                 throw new IllegalArgumentException("Check brief, title and delivery slots");
@@ -53,6 +56,8 @@ public class ProductionSets {
     public record ProductionCatalog(List<ProductionVersion> history, List<Entry> briefs, List<Entry> articles,
                                     List<BoardChoice> boards, List<FilmChoice> films) {}
     private record Receipt(String actor, String intent, Pin saved) {}
+    private record Closed(String actor) {}
+    private static final Family<Closed> CLOSED = new Family<>("PRODUCTION_CLOSED", Closed.class);
     private static final Family<ProductionDraft> SETS = new Family<>("PRODUCTION_SET", ProductionDraft.class, true);
     private static final Family<Receipt> RECEIPTS = new Family<>("PRODUCTION_RECEIPT", Receipt.class);
     private final TimelineProjectAuthorizationService access;
@@ -109,7 +114,12 @@ public class ProductionSets {
         var heads = new ArrayList<String>();
         inputs.add(image("简报 · 插图",run.assignment().image()));
         inputs.add(pin("模板",run.assignment().publication()));
-        inputs.add(pin("提示",run.brief()));
+        inputs.add(pin("简报标记",run.brief()));
+        var template = assets.read(t,p,BriefRecords.BRIEF_TEMPLATE,run.assignment().publication());
+        inputs.add(new ProductionInput("流程定义",template.definitionId(),template.planDigest(),"v" + template.version()));
+        for (var stage : List.of(template.article(),template.board()))
+            inputs.add(new ProductionInput("提示 · " + stage.name(),stage.templateId(),stage.version(),
+                    "模板风格 · " + stage.style()));
         inputs.add(pin("素材",run.assignment().source()));
         for (var article : draft.article()) {
             var edition = articles.open(t,p,article);
@@ -158,9 +168,25 @@ public class ProductionSets {
         return receipt.saved();
     }
 
+    /** Serializes with confirm even before the first receipt exists. Never unpins a saved selection. */
+    public boolean close(String t, String p, UUID operation) {
+        var actor = access.requireWrite(t,p).actorId();
+        assets.lockCreativeCommand(operation);
+        if (prior(t,p,operation) != null) return false;
+        var existing = assets.entries(t,p,CLOSED,operation);
+        if (existing.isEmpty()) {
+            assets.save(t,p,CLOSED,operation,0,"Closed production command",new Closed(actor));
+        } else if (!assets.read(t,p,CLOSED,existing.getFirst().pin()).actor().equals(actor)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return true;
+    }
+
     public Pin confirm(String t, String p, ProductionConfirmation confirmation) {
         var actor = access.requireWrite(t,p).actorId();
         var command = confirmation.command();
+        if (command == null || confirmation.review() == null)
+            throw new IllegalArgumentException("Missing preview");
         var intent = ReviewedContent.fingerprint(confirmation);
         assets.lockCreativeCommand(command.operation());
         var previous = prior(t,p,command.operation());
@@ -168,6 +194,7 @@ public class ProductionSets {
             if (!intent.equals(previous.intent())) throw conflict();
             return previous.saved();
         }
+        if (!assets.entries(t,p,CLOSED,command.operation()).isEmpty()) throw conflict();
         if (!preview(t,p,command).review().equals(confirmation.review())) throw conflict();
         var saved = assets.save(t,p,SETS,command.id(),command.expected(),command.draft().title(),command.draft());
         assets.save(t,p,RECEIPTS,command.operation(),0,"Production",new Receipt(actor,intent,saved));
