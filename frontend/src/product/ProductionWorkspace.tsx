@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useLayoutEffect, useEffect, useMemo, useState, useRef } from "react";
 import type { z } from "zod";
 import { articleApi, type Pin } from "../api/articles";
 import { productionSets, failureStatus } from "../api/creative-revisions";
@@ -509,7 +509,7 @@ function Collection({ tenant, project }: Scope) {
         )}
         {selected && !pending && !busy && (
           <Updates
-            key={identity(selected.pin)}
+            key={"updates:" + identity(selected.pin)}
             api={api}
             base={selected.pin}
             saved={saved}
@@ -518,7 +518,7 @@ function Collection({ tenant, project }: Scope) {
         )}
         {selected?.draft.approval && !pending && (
           <Exports
-            key={identity(selected.pin)}
+            key={"exports:" + identity(selected.pin)}
             tenant={tenant}
             project={project}
             version={selected}
@@ -668,7 +668,7 @@ function Exports({
   function terminal(o: Output) {
     return ["FAILED", "CANCELLED", "REJECTED"].includes(o.status);
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     for (const slot of slots) void load(slot);
     return invalidate;
   }, [api, version]);
@@ -801,7 +801,7 @@ function Updates({
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const stamp = useRef(0);
-  useEffect(
+  useLayoutEffect(
     () => () => {
       stamp.current++;
     },
