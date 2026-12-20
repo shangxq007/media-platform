@@ -106,15 +106,35 @@ public class CreativeProposalService {
                 CreativeRecipeDefinition.digest(draft),draft),false);
     }
 
+    public Version create(String tenant,String project,UUID requestId,CreativeProposalDraft.Origin origin,CreativeProposalDraft draft) {
+        if (requestId!=null && origin!=CreativeProposalDraft.Origin.MANUAL && origin!=CreativeProposalDraft.Origin.PAGE_AI)
+            throw new IllegalArgumentException("Only manual and page AI creations support requestId");
+        return persist(tenant,project,null,0,origin,draft,requestId);
+    }
+
     public Version save(String tenant,String project,UUID id,int expected,CreativeProposalDraft.Origin origin,CreativeProposalDraft draft) {
+        return persist(tenant,project,id,expected,origin,draft,null);
+    }
+
+    private Version persist(String tenant,String project,UUID id,int expected,CreativeProposalDraft.Origin origin,
+                            CreativeProposalDraft draft,UUID requestId) {
         var actor=auth.requireWrite(tenant,project);
         if (draft == null || origin == null) throw new IllegalArgumentException("Supply the proposal draft and origin");
         int next=Math.incrementExact(expected);
         var p=CREATIVE_PROPOSAL;
         if (id == null) {
             if (expected != 0) throw conflict("New proposal must start at version one");
-            id=UUID.randomUUID();
-            db.insertInto(p,p.TENANT_ID,p.PROJECT_ID,p.PROPOSAL_ID,p.CURRENT_VERSION).values(tenant,project,id,1).execute();
+            id=requestId==null ? UUID.randomUUID() : requestId;
+            int claimed=db.insertInto(p,p.TENANT_ID,p.PROJECT_ID,p.PROPOSAL_ID,p.CURRENT_VERSION)
+                    .values(tenant,project,id,1).onConflict(p.TENANT_ID,p.PROJECT_ID,p.PROPOSAL_ID).doNothing().execute();
+            if (claimed==0) {
+                // A separate READ COMMITTED statement sees the winner after the unique-key wait.
+                auth.requireRead(tenant,project);
+                var original=load(tenant,project,id,1);
+                if (requestId==null || !actor.actorId().equals(original.authorId()) || origin!=original.origin()
+                        || !draft.equals(original.draft())) throw conflict("Creation request does not match");
+                return original;
+            }
         } else {
             var lineage=lineage(tenant,project,id,true);
             editable(lineage,expected);

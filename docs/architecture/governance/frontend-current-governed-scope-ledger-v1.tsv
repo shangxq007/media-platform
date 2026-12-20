@@ -318,6 +318,7 @@ frontend/src/product/timeline/photo-keyframe-easing.ts	ACTIVE	POST_H4_ADDITION	C
 frontend/src/product/timeline/picture-channel-edit.ts	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY
 frontend/src/product/timeline/picture-channels.ts	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY
 frontend/src/product/timeline/picture-layer.ts	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY
+frontend/src/product/timeline/proposal-actions.ts	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY
 frontend/src/product/timeline/proposal-basis.ts	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY
 frontend/src/product/timeline/proposal-reconciliation.ts	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY
 frontend/src/product/timeline/shot-label-reuse.ts	ACTIVE	POST_H4_ADDITION	CURRENT_GOVERNED_IDENTITY

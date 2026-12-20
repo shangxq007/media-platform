@@ -11,9 +11,9 @@ it('keeps the manual draft when a delayed suggestion arrives after the selection
   const draft: service.ProposalDraft = { title:'Window',refId:'main',baseRevisionId:'head',baseContentHash:'hash',
     recipe:{ recipeId:'r',version:1,contentDigest:'digest',bindings:[binding] },adjustments:[] }
   const v = { proposalId:'p',version:1,contentDigest:'d',authorId:'u',origin:'MCP',draft }
-  let resolve!: (value: { status:string; message:string; expectedVersion:number; proposalId:string; draft:service.ProposalDraft }) => void
+  let resolve!: (value: { status:'SUGGESTED'; message:string; expectedVersion:number; proposalId:string; draft:service.ProposalDraft }) => void
   const save = vi.fn().mockRejectedValue(new Error('Version superseded'))
-  const api: ReturnType<typeof service.proposalLibrary> = { ...service.proposalLibrary('tenant','project'),list:async () => [{ proposalId:'p',title:'Window',currentVersion:1,closed:false }],
+  const api: ReturnType<typeof service.proposalLibrary> = { ...service.proposalLibrary('tenant','project'),actor:async () => 'u',list:async () => [{ proposalId:'p',title:'Window',currentVersion:1,closed:false }],
     outcome:async () => ({ proposalId:'p',currentVersion:1,closed:false }),history:async () => [v],
     ask:() => new Promise(done => { resolve = done }),save }
   vi.spyOn(service,'proposalLibrary').mockReturnValue(api)

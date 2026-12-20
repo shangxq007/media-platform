@@ -357,6 +357,7 @@ frontend/src/product/timeline/picture-channels.test.ts	REUSE	SHARED_INTERVAL_EAS
 frontend/src/product/timeline/picture-channels.ts	REUSE	PLACEMENT_LOCAL_NUMERIC_CHANNEL_PROJECTION
 frontend/src/product/timeline/picture-layer.test.ts	REUSE	SOURCE_SPACE_PIXEL_CENTER_AND_CHANNEL_REGRESSIONS
 frontend/src/product/timeline/picture-layer.ts	REUSE	SOURCE_SPACE_COVERAGE_AND_LAYER_DRAFT
+frontend/src/product/timeline/proposal-actions.ts	REUSE	TYPED_EDITORIAL_DRAFT_AND_BINDINGS
 frontend/src/product/timeline/proposal-basis.test.ts	REUSE	EDITORIAL_AND_AUTH_REGRESSION_TEST
 frontend/src/product/timeline/proposal-basis.ts	REUSE	TYPED_EDITORIAL_DRAFT_AND_BINDINGS
 frontend/src/product/timeline/proposal-reconciliation.test.ts	REUSE	EDITORIAL_AND_AUTH_REGRESSION_TEST

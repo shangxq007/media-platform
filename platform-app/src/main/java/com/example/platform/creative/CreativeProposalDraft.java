@@ -77,10 +77,20 @@ public record CreativeProposalDraft(String title, String refId, String baseRevis
     }
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Schema(name="CreativeProposalSplit", requiredProperties={"placement","timelineTime"})
-    public record Split(Binding placement, String timelineTime) {
+    public record Split(Binding placement, String timelineTime, SplitSource suggestion) {
+        public Split(Binding placement, String timelineTime) { this(placement,timelineTime,null); }
         public Split {
             if (placement == null || timelineTime == null) throw invalid("Select a picture and an exact timeline time");
             MediaTime.parse(timelineTime);
+        }
+    }
+    /** Descriptive provenance only. Never used to choose an operation, authorize or approve it. */
+    @Schema(name="CreativeSplitSource", requiredProperties={"promptDigest","temperature","tokenLimit","fromVersion","proposedTime"})
+    public record SplitSource(String promptDigest, int temperature, int tokenLimit, int fromVersion, String proposedTime) {
+        public SplitSource {
+            if (promptDigest==null || !promptDigest.matches("[0-9a-f]{64}") || temperature!=0 || tokenLimit!=1500
+                    || fromVersion<0 || proposedTime==null) throw invalid("Invalid split suggestion source");
+            MediaTime.parse(proposedTime);
         }
     }
     @JsonInclude(JsonInclude.Include.NON_NULL)

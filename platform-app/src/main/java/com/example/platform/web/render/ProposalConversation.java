@@ -26,8 +26,8 @@ public class ProposalConversation {
     public record Suggestion(String status,String message,UUID proposalId,int expectedVersion,CreativeProposalDraft draft,
                              Usage inference) {}
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    @Schema(name="CreativeProposalUsage", requiredProperties={"elapsedMillis","inputTokens","outputTokens"})
-    public record Usage(long elapsedMillis,int inputTokens,int outputTokens) {}
+    @Schema(name="CreativeProposalUsage", requiredProperties={"elapsedMillis"})
+    public record Usage(long elapsedMillis,Integer inputTokens,Integer outputTokens) {}
     private record Choice(String name,CreativeProposalDraft.Field field,String keyTime) {}
     private final CreativeProposalService proposals;
     private final LocalProposalInference model;
@@ -43,7 +43,8 @@ public class ProposalConversation {
         List<CreativeProposalService.Target> targets=context.targets();
         if (input.proposalId()!=null) {
             var latest=proposals.history(tenant,project,input.proposalId()).getFirst();
-            if (latest.version()!=input.expectedVersion() || !latest.draft().baseRevisionId().equals(context.revisionId())) throw changed();
+            if (latest.version()!=input.expectedVersion() || !latest.draft().baseRevisionId().equals(context.revisionId())
+                    || !latest.draft().baseContentHash().equals(context.contentHash())) throw changed();
             draft=latest.draft();
             if (draft.storyboard()!=null) throw new IllegalArgumentException("Open the storyboard to review its occurrence selections");
             List<String> ids=draft.recipe()!=null?draft.recipe().bindings().stream().map(CreativeRecipeDefinition.Binding::clipId).toList()
@@ -77,7 +78,11 @@ public class ProposalConversation {
         }
         var choice=choices.stream().filter(c -> c.name().equals(response.action())).findFirst();
         if ("不支持".equals(response.action())) return result(input,"UNSUPPORTED","当前操作无法表达这项修改。",null,response);
-        if (targets.size()!=1 || choice.isEmpty() || response.value()==null || !statedQuantity(input.text(),response.value(),choice.get().field()==null))
+        boolean grounded = targets.size()==1 && choice.isPresent() && response.value()!=null
+                && (choice.get().field()==null
+                    ? statedSplit(input.text(), response.value(), context.targets().indexOf(targets.getFirst()) + 1)
+                    : statedPercent(input.text(), response.value()));
+        if (!grounded)
             return result(input,"CLARIFY","请选择一个画面，说明要修改的参数及百分数或切分秒数。",null,response);
         var op=choice.get();
         var target=targets.getFirst().placement();
@@ -92,7 +97,8 @@ public class ProposalConversation {
                 if (point.compareTo(MediaTime.parse(targets.getFirst().start()))<=0 || point.compareTo(MediaTime.parse(targets.getFirst().end()))>=0)
                     throw new IllegalArgumentException("Split time outside selected placement");
                 candidate=new CreativeProposalDraft(draft==null?"Split "+target.clipId():draft.title(),"main",context.revisionId(),context.contentHash(),
-                        null,new CreativeProposalDraft.Split(target,time),List.of());
+                        null,new CreativeProposalDraft.Split(target,time,new CreativeProposalDraft.SplitSource(
+                                response.promptDigest(),LocalProposalInference.TEMPERATURE,LocalProposalInference.TOKEN_LIMIT,input.expectedVersion(),time)),List.of());
             } else {
                 int micros=response.value().movePointRight(4).intValueExact();
                 var replacement=new CreativeProposalDraft.Adjustment(target.clipId(),op.field(),op.keyTime(),micros);
@@ -106,15 +112,36 @@ public class ProposalConversation {
         }
         return result(input,"SUGGESTED",op.name()+" → "+response.value().toPlainString()+(op.field()==null?" 秒":"%"),candidate,response);
     }
-    static boolean statedQuantity(String text,BigDecimal value,boolean seconds) {
-        String number="(-?[0-9]+(?:\\.[0-9]+)?)";
-        String units=seconds ? "(?:秒|seconds?\\b|s\\b)" : "(?:%|％|percent\\b)";
-        var suffix=Pattern.compile("(?<![0-9./a-zA-Z])"+number+"\\s*"+units,Pattern.CASE_INSENSITIVE).matcher(text);
-        while (suffix.find()) if (new BigDecimal(suffix.group(1)).compareTo(value)==0) return true;
-        if (!seconds) {
-            var prefix=Pattern.compile("百分之\\s*"+number+"(?![0-9.])").matcher(text);
-            while (prefix.find()) if (new BigDecimal(prefix.group(1)).compareTo(value)==0) return true;
+
+    // Each pattern consumes the whole request. An ordinal identifies a placement, never a time.
+    private static final String POINT = "(?<point>[0-9]++(?:\\.[0-9]++)?)\\s*+";
+    private static final String ORDINAL = "(?<clip>[1-9][0-9]*+)";
+    private static final Pattern ENGLISH_SPLIT = Pattern.compile(
+            "(?:please\\s++)?(?:(?:split|cut)\\s++(?:clip\\s++" + ORDINAL + "\\s++)?at\\s++)?"
+            + POINT + "(?:seconds?|s)[.!]?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern CHINESE_SPLIT = Pattern.compile(
+            "(?:请\\s*+)?(?:在\\s*+)?(?:第\\s*+" + ORDINAL + "\\s*+个?片段\\s*+"
+            + "(?:的|[，,]\\s*+(?:在\\s*+)?)?)?\\s*+(?:切分时间为\\s*+)?"
+            + POINT + "秒(?:\\s*+(?:处\\s*+)?(?:切开|切分|剪开))?[。！!]?");
+
+    static boolean statedSplit(String text, BigDecimal seconds, int selectedOrdinal) {
+        String request = text.strip();
+        var match = ENGLISH_SPLIT.matcher(request);
+        if (!match.matches()) {
+            match = CHINESE_SPLIT.matcher(request);
+            if (!match.matches()) return false;
         }
+        String clip = match.group("clip");
+        return (clip == null || clip.equals(Integer.toString(selectedOrdinal)))
+                && new BigDecimal(match.group("point")).compareTo(seconds) == 0;
+    }
+
+    static boolean statedPercent(String text, BigDecimal value) {
+        String number="(-?[0-9]+(?:\\.[0-9]+)?)";
+        var suffix=Pattern.compile("(?<![0-9./a-zA-Z])"+number+"\\s*(?:%|％|percent\\b)",Pattern.CASE_INSENSITIVE).matcher(text);
+        while (suffix.find()) if (new BigDecimal(suffix.group(1)).compareTo(value)==0) return true;
+        var prefix=Pattern.compile("百分之\\s*"+number+"(?![0-9.])").matcher(text);
+        while (prefix.find()) if (new BigDecimal(prefix.group(1)).compareTo(value)==0) return true;
         return false;
     }
     private static Suggestion result(Prompt input,String status,String message,CreativeProposalDraft draft,LocalProposalInference.Answer answer) {

@@ -1,3 +1,4 @@
+import { matchesConfirmation, matchesPlan, proposalActions } from './proposal-actions'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as service from '../../api/creative-proposals'
@@ -5,7 +6,7 @@ import { CreativeProposalPanel } from './CreativeProposalPanel'
 import type { TimelineProjection } from './timeline-projection'
 import type { CanonicalHeadReference } from './gateways'
 
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); sessionStorage.clear(); vi.restoreAllMocks() })
 const pin = (id: string) => ({ slot:id,clipId:id,artifactId:'asset-'+id,contentDigest:'bytes-'+id,streamId:'video' })
 const head = {projectId:'project',revisionId:'head',contentHash:'basis'} as CanonicalHeadReference
 const timeline = {tracks:[{type:'VIDEO',clips:['A','B'].map(id => ({...pin(id),mediaStreamId:'video',
@@ -22,13 +23,13 @@ const click = (name:string) => fireEvent.click(button(name))
 async function mount(draft:service.ProposalDraft) {
   const db = [version(draft,1)]
   const list = vi.fn(async () => [{proposalId:'p',title:'Study',currentVersion:db[0].version,closed:false}])
-  const history = vi.fn(async () => [...db])
+  const history = vi.fn<ReturnType<typeof service.proposalLibrary>['history']>(async () => [...db])
   const save = vi.fn<ReturnType<typeof service.proposalLibrary>['save']>(async (d,origin,parent) => {
     if (db[0].version !== parent?.version) throw Object.assign(Error('Version superseded'),{response:{status:409}})
     const v={...version(d,db[0].version+1),origin}; db.unshift(v); return v
   })
-  const ask = vi.fn<ReturnType<typeof service.proposalLibrary>['ask']>(async () => ({status:'SUGGESTED',message:'Suggested feather',expectedVersion:1,proposalId:'p',draft:{...draft,adjustments:[feather(210000)]}}))
-  vi.spyOn(service,'proposalLibrary').mockReturnValue({...service.proposalLibrary('t','p'),list,history,save,ask,
+  const ask = vi.fn<ReturnType<typeof service.proposalLibrary>['ask']>(async () => ({status:'SUGGESTED' as const,message:'Suggested feather',expectedVersion:1,proposalId:'p',draft:{...draft,adjustments:[feather(210000)]}}))
+  vi.spyOn(service,'proposalLibrary').mockReturnValue({...service.proposalLibrary('t','p'),actor:async () => 'u',list,history,save,ask,
     outcome:async()=>({proposalId:'p',currentVersion:db[0].version,closed:false})})
   const panel = (basis: CanonicalHeadReference, projection: TimelineProjection | null) =>
     <CreativeProposalPanel head={basis} tenant="tenant" timeline={projection} disabled={!projection}
@@ -75,7 +76,9 @@ it.each(['manual','page AI'])('recovers a rejected %s edit against the winner an
 it('retains the acknowledged write when history fails and reloads it without a second write',async () => {
   const {history,save}=await mount(split)
   change('Proposal picture','B');click('Stage split')
-  history.mockRejectedValueOnce(Error('history unavailable'));click('Save proposal version')
+  history.mockRejectedValueOnce(Error('history unavailable'))
+  const submit = button('Save proposal version')
+  await act(async()=>{submit.click();submit.click()})
   await screen.findByText('Saved proposal version 2. Refresh proposals to reload history.')
   expect(button('Review shared proposal').disabled).toBe(true)
   click('Refresh proposals');await waitFor(()=>expect(button('Review shared proposal').disabled).toBe(false))
@@ -107,4 +110,241 @@ it('holds a pinned proposal across a refresh and only rebinds compatible placeme
   await waitFor(()=>expect(save).toHaveBeenCalledTimes(1))
   expect(save.mock.calls[0][0]).toMatchObject({baseRevisionId:'winner',baseContentHash:'new',recipe:recipe.recipe,
     adjustments:[{clipId:'A',value:12345}]})
+})
+
+it.each(['clip','prompt','project','revision'])('held %s',async kind=>{
+ const {ask,save,refresh}=await mount(recipe)
+ let release!:()=>void
+ const gate=new Promise<void>(r=>release=r)
+ const reply=ask.getMockImplementation()!
+ ask.mockImplementation(async(...args)=>{await gate;return reply(...args)})
+ change('Proposal conversation','feather 21%')
+ click('Suggest adjustment');click('Suggest adjustment')
+ if(kind==='clip')change('Proposal picture','B')
+ if(kind==='prompt')change('Proposal conversation','other')
+ if(kind==='project')refresh({...head,projectId:'other' as typeof head.projectId},timeline)
+ if(kind==='revision')refresh({...head,revisionId:'later' as typeof head.revisionId},timeline)
+ await act(async()=>release())
+ expect(ask).toHaveBeenCalledTimes(1)
+ expect(screen.queryByRole('button',{name:'Save AI suggestion as version'})).toBeNull()
+ expect(save).not.toHaveBeenCalled()
+})
+
+it('hides the proposal on loss of access until an authorized refresh',async()=>{
+  const {ask,save}=await mount(recipe)
+  ask.mockRejectedValueOnce({response:{status:403}})
+  change('Proposal conversation','21%')
+  click('Suggest adjustment')
+  await screen.findByRole('alert')
+  expect(screen.queryByLabelText('Proposal version')).toBeNull()
+  click('Refresh proposals')
+  await screen.findByLabelText('Proposal version')
+  expect(save).not.toHaveBeenCalled()
+})
+
+const receipt = { status:'APPLIED',batchId:'batch',batchDigest:'digest',baseRevisionId:'head',newRevisionId:'next',newContentHash:'after',replayed:false }
+const intent = { kind:'confirm' as const,intent:'request',actor:'u',version:1,contentDigest:'v1',reviewDigest:'review',
+  proposalId:'p',baseRevisionId:'head',baseContentHash:'basis',batchId:'batch',batchDigest:'digest',finalCandidateHash:'after',noOp:false }
+const accepted = { proposalId:'p',currentVersion:1,acceptedVersion:1,acceptedBy:'u',closed:false,receipt }
+
+it('requires the exact reviewed version, principal and command, including delayed receipts',()=>{
+  const history=[version(split,1)]
+  expect(matchesConfirmation(intent,'u',history,accepted)).toBe(true)
+  for (const mismatch of [{proposalId:'other'},{acceptedVersion:2},{acceptedBy:'someone'},{receipt:null}])
+    expect(matchesConfirmation(intent,'u',history,{...accepted,...mismatch})).toBe(false)
+  for (const mismatch of [{batchId:'other'},{batchDigest:'other'},{baseRevisionId:'other'},{newContentHash:'other'},
+    {newRevisionId:''},{newRevisionId:'head'},{status:'NO_OP'}])
+    expect(matchesConfirmation(intent,'u',history,{...accepted,receipt:{...receipt,...mismatch}})).toBe(false)
+  expect(matchesConfirmation(intent,'peer',history,accepted)).toBe(false)
+  expect(matchesConfirmation(intent,'u',[{...history[0],contentDigest:'changed'}],accepted)).toBe(false)
+  expect(matchesPlan({...intent,noOp:true},{...receipt,status:'NO_OP',newRevisionId:null})).toBe(true)
+  expect(matchesPlan({...intent,noOp:true},receipt)).toBe(false)
+})
+
+it('retains tab-local claims on re-entry and never clears a successor or another principal',()=>{
+  const local=proposalActions('tenant','project','u')
+  local.reserve(intent)
+  expect(()=>local.reserve(intent)).toThrow()
+  for (const other of [proposalActions('t','project','u'),proposalActions('tenant','p','u'),proposalActions('tenant','project','x')]) {
+    expect(other.read()).toEqual([])
+    other.finish(intent)
+  }
+  expect(proposalActions('tenant','project','u').read()).toEqual([intent])
+  local.finish(intent)
+  local.reserve({...intent,intent:'later'})
+  local.finish(intent)
+  expect(local.read()[0].intent).toBe('later')
+})
+
+it('keeps an unacknowledged first save reserved across list refresh and remount',async()=>{
+  const {save}=await mount(split)
+  change('Project proposal','')
+  change('Proposal picture','A')
+  change('Split at timeline seconds (ticks/scale)','1/1')
+  click('Stage split')
+  save.mockRejectedValueOnce(Error('lost'))
+  click('Save proposal version')
+  await screen.findByText(/First save unresolved/)
+  click('Refresh proposals')
+  await screen.findByText(/First save unresolved/)
+  expect(button('Save proposal version').disabled).toBe(true)
+  expect(save).toHaveBeenCalledTimes(1)
+  cleanup()
+  vi.restoreAllMocks()
+  await mount(split)
+  expect(button('Review shared proposal').disabled).toBe(false)
+  change('Project proposal','')
+  await screen.findByText(/First save unresolved/)
+})
+
+it('reads historical splits, optional provenance and absent or measured zero usage separately',async()=>{
+  const {versionlessApi}=await import('../../api/app/versionless-api')
+  const api=service.proposalLibrary('tenant','project')
+  const legacy=version(split,1)
+  vi.spyOn(versionlessApi,'get').mockResolvedValueOnce({data:[legacy]})
+  expect((await api.history('p'))[0].draft.split?.suggestion).toBeUndefined()
+  const source={promptDigest:'1'.repeat(64),temperature:0,tokenLimit:1500,fromVersion:1,proposedTime:'3/2'}
+  const suggestion={status:'SUGGESTED',message:'split',expectedVersion:1,proposalId:'p',
+    draft:{...split,split:{...split.split,suggestion:source}}}
+  const post=vi.spyOn(versionlessApi,'post')
+  for (const inference of [{elapsedMillis:1},{elapsedMillis:2,inputTokens:0,outputTokens:0}]) {
+    post.mockResolvedValueOnce({data:{...suggestion,inference}})
+    const result=await api.ask('split','head','A',legacy)
+    expect(result.draft?.split?.suggestion).toEqual(source)
+    expect(result.inference).toStrictEqual(inference)
+  }
+  post.mockResolvedValueOnce({data:{...suggestion,inference:{elapsedMillis:1,inputTokens:-1}}})
+  await expect(api.ask('split','head','A',legacy)).rejects.toThrow()
+})
+
+it.each(['MANUAL','PAGE_AI'] as const)('refuses a substituted first %s split', async origin => {
+  const {save,ask}=await mount(split)
+  change('Project proposal','')
+  change('Proposal picture','A')
+  if (origin==='MANUAL') {
+    change('Split at timeline seconds (ticks/scale)','5/4')
+    click('Stage split')
+  } else {
+    const suggestion={promptDigest:'a'.repeat(64),temperature:0 as const,tokenLimit:1500 as const,fromVersion:0,proposedTime:'1/1'}
+    ask.mockResolvedValueOnce({status:'SUGGESTED',message:'Suggested',expectedVersion:0,
+      draft:{...split,split:{...split.split!,timelineTime:'1/1',suggestion}}})
+    change('Proposal conversation','split at one second')
+    click('Suggest adjustment')
+    await screen.findByText('Suggested')
+  }
+  save.mockImplementationOnce(async (draft,origin,...rest) => ({
+    ...version({...draft,split:{...draft.split!,timelineTime:origin==='MANUAL'?'1/1':'3/2'}},1),
+    proposalId:String(rest[1] ?? 'p'),authorId:'u',origin,predecessor:null,
+  }))
+  click(origin==='MANUAL'?'Save proposal version':'Save AI suggestion as version')
+  await waitFor(()=>expect(save).toHaveBeenCalledTimes(1))
+  await waitFor(()=>expect(button('Shared proposals').disabled).toBe(false))
+  expect(screen.queryByText('Saved proposal version 1')).toBeNull()
+  expect(screen.getByText(/First save unresolved/)).toBeTruthy()
+})
+
+it.each([false,true])('pins the direct revision before a conflicting outcome, remount=%s',async remount=>{
+  const snapshots=await import('./snapshot-integrity')
+  vi.spyOn(snapshots,'verifySavedSnapshotContent').mockResolvedValue(true)
+  const {db}=await mount(split)
+  const api=service.proposalLibrary('tenant','project')
+  const result={...accepted,receipt:{...receipt,newRevisionId:'conflict'}}
+  api.preview=vi.fn(async()=>({version:db[0],approvingActor:'u',reviewDigest:'review',baseTimelineJson:'{"tracks":[]}',
+    preview:{...intent,canonicalTimelineJson:'{}'},defaults:[{definitionId:'timeline.clip.split',version:'1',parameters:{}}],
+    effective:{changes:[],operations:[{definitionId:'timeline.clip.split',version:'1',target:{clipId:'A'},parameters:{splitTimelineTime:'3/2'}}]}}))
+  api.confirm=vi.fn(async()=>receipt)
+  api.outcome=vi.fn(async()=>remount?{proposalId:'p',currentVersion:1,closed:false}:result)
+  click('Review shared proposal')
+  fireEvent.click(await screen.findByRole('button',{name:'Confirm shared proposal'}))
+  await waitFor(()=>expect(button('Shared proposals').disabled).toBe(false))
+  expect(api.confirm).toHaveBeenCalledTimes(1)
+  if(remount){
+    cleanup();vi.restoreAllMocks()
+    await mount(split)
+    service.proposalLibrary('tenant','project').outcome=vi.fn(async()=>result)
+    click('Refresh proposals')
+  }
+  await screen.findByText(/does not match this confirmation/)
+  expect(screen.queryByText('conflict')).toBeNull()
+  service.proposalLibrary('tenant','project').outcome=vi.fn(async()=>accepted)
+  click('Refresh proposals')
+  await screen.findByText('next')
+  expect(proposalActions('tenant','project','u').read()).toEqual([])
+})
+
+it('requires consistent proposal version, branch and parent even when timeline HEAD advances',()=>{
+  const history=[version(split,3)]
+  const pin={...intent,version:3,contentDigest:'v3',revision:'next'}
+  const outcome={...accepted,acceptedVersion:3,currentVersion:3,
+    receipt:{...receipt,parentRevisionId:'head',targetRefId:'main'}}
+  expect(matchesConfirmation(pin,'u',history,outcome)).toBe(true)
+  expect(matchesConfirmation(pin,'u',history,{...outcome,currentVersion:4})).toBe(false)
+  for (const mismatch of [{parentRevisionId:'other'},{targetRefId:'other'},{newRevisionId:'other'}])
+    expect(matchesConfirmation(pin,'u',history,{...outcome,receipt:{...outcome.receipt,...mismatch}})).toBe(false)
+})
+
+it.each(['MANUAL','PAGE_AI'] as const)('verifies all %s creation fields on direct and historical replies',async origin=>{
+  const {matchesCreation}=await import('./proposal-actions')
+  const suggestion={promptDigest:'a'.repeat(64),temperature:0 as const,tokenLimit:1500 as const,fromVersion:0,proposedTime:'3/2'}
+  const content={...split.split!,suggestion}
+  const draft={...split,split:content}
+  const pin={kind:'create' as const,origin,intent:'creation',fingerprint:await service.draftFingerprint(draft)}
+  const v={...version(draft,1),proposalId:pin.intent,authorId:'u',origin,predecessor:null}
+  expect(await matchesCreation(pin,'u',v)).toBe(true)
+  expect(await matchesCreation(pin,'u',{...v,draft:{...draft,recipe:null}})).toBe(true)
+  for(const mismatch of [{version:2},{authorId:'peer'},{proposalId:'other'},{origin:'HTTP'}])
+    expect(await matchesCreation(pin,'u',{...v,...mismatch})).toBe(false)
+  for(const mismatch of [{title:'Other'},{baseRevisionId:'other'},{baseContentHash:'other'},
+    {split:{...content,placement:{...content.placement,clipId:"B"}}},{split:{...content,suggestion:{...suggestion,fromVersion:1}}},
+    {split:{...content,timelineTime:'1/1'}},{split:{...content,suggestion:undefined}}])
+    expect(await matchesCreation(pin,'u',{...v,draft:{...draft,...mismatch}})).toBe(false)
+})
+
+it('treats an old local marker as unresolvable and never sends it to history',async()=>{
+  proposalActions('tenant','project','u').reserve({kind:'create',origin:'MANUAL',intent:'legacy'})
+  const {history}=await mount(split)
+  change('Project proposal','')
+  click('Refresh proposals')
+  await screen.findByText(/no server key/)
+  expect(history.mock.calls).toEqual([['p']])
+})
+
+it('does not post if the tab cannot persist the request',async()=>{
+  const {save}=await mount(split)
+  change('Project proposal','')
+  change('Proposal picture','A')
+  change('Split at timeline seconds (ticks/scale)','1/1')
+  click('Stage split')
+  vi.stubGlobal('sessionStorage',{getItem:()=>null,setItem:()=>{throw Error('Session storage unavailable')}})
+  try {
+    click('Save proposal version')
+    await screen.findByText(/Session storage unavailable/)
+  } finally { vi.unstubAllGlobals() }
+  expect(save).not.toHaveBeenCalled()
+})
+
+it.each([false,true])('recovers immutable v1 under v2 without replacing newer edits, edited=%s',async edited=>{
+  const {history,save,list}=await mount(split)
+  change('Project proposal','')
+  change('Proposal picture','A')
+  const field='Split at timeline seconds (ticks/scale)'
+  change(field,'1/1')
+  click('Stage split')
+  save.mockRejectedValueOnce(Error('lost'))
+  click('Save proposal version')
+  await screen.findByText(/First save unresolved/)
+  const [draft,origin,,id]=save.mock.calls[0]
+  expect(id).toBeTruthy()
+  const original={...version(draft,1),proposalId:id!,origin,authorId:'u',predecessor:null}
+  const advanced={...original,version:2,predecessor:1,draft:split}
+  list.mockResolvedValue([{proposalId:id!,title:'Study',currentVersion:2,closed:false}])
+  history.mockResolvedValue([advanced,original])
+  if(edited)change(field,'5/4')
+  click('Refresh proposals')
+  await screen.findByText(edited?/newer draft/:/Latest saved version 2/)
+  if(edited)expect((screen.getByLabelText(field) as HTMLInputElement).value).toBe('5/4')
+  else expect(screen.getByText(/"timelineTime": "1\/1"/)).toBeTruthy()
+  if(!edited)expect((screen.getByLabelText('Proposal version') as HTMLSelectElement).value).toBe('1')
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(proposalActions('tenant','project','u').read()).toEqual([])
 })

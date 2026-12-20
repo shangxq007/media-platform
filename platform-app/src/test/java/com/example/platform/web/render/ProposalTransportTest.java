@@ -6,9 +6,12 @@ import com.example.platform.operation.application.CreativeRecipeDefinition.Bindi
 import com.example.platform.operation.application.TimelineBatchCommand.Target;
 import com.example.platform.operation.application.TimelineOperationStep;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ProposalTransportTest {
@@ -33,13 +36,89 @@ class ProposalTransportTest {
         var schema=json.valueToTree(LocalProposalInference.outputFormat(List.of("最后羽化关键帧","需要澄清","不支持")));
         assertEquals(List.of("操作","数值"),schema.path("properties").propertyStream().map(Map.Entry::getKey).toList());
     }
+    @Test void unknownUsageIsNotZero() throws Exception {
+        assertNull(LocalProposalInference.count(json.readTree("null")));
+        assertNull(LocalProposalInference.count(json.readTree("-1")));
+        assertEquals(0,LocalProposalInference.count(json.readTree("0")));
+        assertEquals("{\"elapsedMillis\":2}",json.writeValueAsString(new ProposalConversation.Usage(2,null,null)));
+    }
     @Test void modelNumbersMustBeGroundedInTheRequestedUnit() {
-        var value=new java.math.BigDecimal("21.0");
-        assertTrue(ProposalConversation.statedQuantity("将末帧羽化调至21%",value,false));
-        assertTrue(ProposalConversation.statedQuantity("位置设为百分之21",value,false));
-        assertTrue(ProposalConversation.statedQuantity("切分时间为 21 秒",value,true));
-        assertFalse(ProposalConversation.statedQuantity("羽化设为21像素",value,false));
-        assertFalse(ProposalConversation.statedQuantity("切分 21%",value,true));
-        assertFalse(ProposalConversation.statedQuantity("移动 121%",value,false));
+        var value=new BigDecimal("21.0");
+        assertTrue(ProposalConversation.statedPercent("将末帧羽化调至21%", value));
+        assertTrue(ProposalConversation.statedPercent("位置设为百分之21", value));
+        assertTrue(ProposalConversation.statedSplit("切分时间为 21 秒", value, 1));
+        assertFalse(ProposalConversation.statedPercent("羽化设为21像素", value));
+        assertFalse(ProposalConversation.statedSplit("切分 21%", value, 1));
+        assertFalse(ProposalConversation.statedSplit("21 秒还是 22 秒", value, 1));
+        assertFalse(ProposalConversation.statedPercent("移动 121%", value));
+    }
+    @Test void sharedSecondsAreNotAnUnambiguousTime() {
+        var point=new BigDecimal("1.50");
+        for (String text:List.of("1 or 1.5 seconds","1 or 1.5 s","1.5 seconds or 1.75 seconds",
+                "split between 1 and 1.5 seconds","在 1 到 1.5 秒之间切开","在 1 或 1.5 秒切开",
+                "在 1.5 秒或 1 切开","第 1 个片段，在 1 或 1.5 秒切开","1.5%"))
+            assertFalse(ProposalConversation.statedSplit(text, point, 1),text);
+        for (String text:List.of("第 1 个片段，在 1.5 秒切开","Split clip 1 at 1.5 seconds","1.5 s"))
+            assertTrue(ProposalConversation.statedSplit(text, point, 1),text);
+        assertFalse(ProposalConversation.statedSplit("在 1.5 秒切开", BigDecimal.TWO, 1));
+    }
+    @Test void mixedDurationsDoNotAuthorizeTruncationOrChoice() {
+        for (String text:List.of("一秒或1.5秒","半秒到1.5秒","one second or 1.5 seconds","1.5s or half a second"))
+            assertFalse(ProposalConversation.statedSplit(text, new BigDecimal("1.5"), 1));
+        assertFalse(ProposalConversation.statedSplit("在 1 秒半切开", BigDecimal.ONE, 1));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "在一和 1.5 秒之间选一个切点",
+            "在零点五和 1.5 秒之间选一个切点",
+            "在 1.5 秒或半处切开",
+            "在一还是 1.5 秒处切开",
+            "split between a quarter and 1.5 seconds",
+            "在一分 1.5 秒处切开",
+            "在一小时 1.5 秒处切开",
+            "split at 1.5 seconds or a quarter",
+            "在两分钟 1.5 秒处切开",
+            "不要在 1.5 秒切开",
+            "do not split at 1.5 seconds",
+            "split at 1.5 seconds or later",
+            "请在三分之一或 1.5 秒处切开。",
+            "Please split at 1.5 seconds unless the clip is short."
+    })
+    void anIsolatedNumberCannotAuthorizeASplit(String text) {
+        assertFalse(ProposalConversation.statedSplit(text, new BigDecimal("1.5"), 1));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "请在第 1 个片段的 1.5000000 秒处切开！",
+            "Please split clip 1 at 1.50 s.",
+            "在第 1 个片段，1.5 秒处切开",
+            "1.5 seconds"
+    })
+    void aSingleAbsolutePointCanBeConfirmed(String text) {
+        assertTrue(ProposalConversation.statedSplit(text, new BigDecimal("1.5"), 1));
+    }
+
+    @Test void anOrdinalMustMatchTheSelectedPlacement() {
+        var seconds = BigDecimal.valueOf(3);
+        for (String request : List.of("Split clip 2 at 3 seconds", "在第 2 个片段的 3 秒处切开")) {
+            assertTrue(ProposalConversation.statedSplit(request, seconds, 2));
+            assertFalse(ProposalConversation.statedSplit(request, seconds, 1));
+        }
+        assertFalse(ProposalConversation.statedSplit("split at 3 seconds",
+                new BigDecimal("3.0000000000000001"), 2));
+        assertFalse(ProposalConversation.statedSplit("split at " + "3".repeat(1190) + " s", seconds, 2));
+    }
+
+    @Test void onlyCreationDecodesAnOptionalCanonicalKey() {
+        var type=CreativeProposalController.Create.class;
+        assertNull(CreativeProposalDraft.decode("{}",type).key());
+        var id=java.util.UUID.randomUUID();
+        String field="\"requestId\":\""+id+"\"";
+        assertEquals(id,CreativeProposalDraft.decode("{"+field+"}",type).key());
+        assertThrows(IllegalArgumentException.class,()->CreativeProposalDraft.decode("{"+field+"}",CreativeProposalController.Save.class));
+        for (String body:List.of("{"+field+","+field+"}","{\"requestId\":null}","{\"requestId\":\"1-2-3-4-5\"}","{\"extra\":1}"))
+            assertThrows(IllegalArgumentException.class,()->CreativeProposalDraft.decode(body,type).key());
     }
 }

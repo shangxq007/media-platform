@@ -2,13 +2,19 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { ProposalSelection } from '../storyboard/ProposalSelection'
 import { Button, Input } from '../../components/design-system'
-import { proposalLibrary, type ProposalDraft, type ProposalReview, type ProposalOutcome, type ProposalVersion, type ProposalSummary } from '../../api/creative-proposals'
+import { draftFingerprint, proposalLibrary, type ProposalDraft, type ProposalReview, type ProposalOutcome, type ProposalVersion, type ProposalSummary } from '../../api/creative-proposals'
 import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
 import type { TimelineProjection } from './timeline-projection'
 import { reconcileProposal, splitTimeError, type ConflictChoices } from './proposal-reconciliation'
 import { formatRational, parseRational } from './trim'
 import { verifySavedSnapshotContent } from './snapshot-integrity'
+import { matchesCreation, confirmation, matchesConfirmation, matchesPlan, proposalActions } from './proposal-actions'
 
+type Journal = ReturnType<typeof proposalActions>
+function statusOf(error: unknown) { return (error as { response?: { status?: number } })?.response?.status }
+function refused(error: unknown) {
+  return [400,401,403,409,412,422].includes(statusOf(error) ?? 0)
+}
 interface Props {
   head: CanonicalHeadReference; tenant: string; timeline: TimelineProjection | null; disabled: boolean; access: EditorCommandAccess
   drawCandidate: (v: { revisionId: string; canonicalTimelineJson: string; kind: 'recipe' } | null) => void
@@ -19,7 +25,10 @@ function failure(err: unknown) {
   const e = err as { response?: { data?: { detail?: string } }; message?: string }
   return e.response?.data?.detail || e.message || 'Proposal request failed'
 }
-export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,drawCandidate,accepted,readback }: Props) {
+export function CreativeProposalPanel(props: Props) {
+  return <ProposalEditor key={JSON.stringify([props.tenant,props.head.projectId])} {...props} />
+}
+function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,accepted,readback }: Props) {
   const router = useRouter({warn:false})
   const api = useMemo(() => proposalLibrary(tenant,head.projectId),[tenant,head.projectId])
   const [open,setOpen] = useState(false)
@@ -34,6 +43,28 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
   const [outcome,setOutcome] = useState<ProposalOutcome>()
   const [undo,setUndo] = useState<Awaited<ReturnType<typeof api.undoReview>>>()
   const [suggestion,setSuggestion] = useState<Awaited<ReturnType<typeof api.ask>>>()
+  // The editor permits re-entry by the command owner. Reserve before React renders disabled buttons.
+  const writing = useRef(false)
+  const inFlight = useRef(false)
+  const [asking,setAsking] = useState(false)
+  const [denied,setDenied] = useState(false)
+  const [journal,setJournal] = useState<Journal>()
+  const [actions,setActions] = useState<ReturnType<Journal['read']>>([])
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  },[])
+  function bind(actor: string) {
+    if (journal && journal.actor !== actor) {
+      setDenied(true)
+      throw Error('Session changed. Reopen the editor.')
+    }
+    const scope = journal ?? proposalActions(tenant,head.projectId,actor)
+    setActions(scope.read())
+    setJournal(scope)
+    return scope
+  }
   const [target,setTarget] = useState('')
   const [time,setTime] = useState('')
   const [localHint,hint]=useState(false)
@@ -57,7 +88,10 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
   const competing = saved && latest && latest.version > saved.version
   const current = rows.find(p => p.proposalId === selectedId)
   const historyBehind = !!saved && (current?.currentVersion ?? 0) > (latest?.version ?? 0)
-  const active = !current?.closed && !current?.acceptedVersion && !outcome?.closed && !outcome?.acceptedVersion
+  const uncertain = actions.find(a => a.kind === 'confirm' && a.proposalId === selectedId)
+  const creation = actions.find(a => a.kind === 'create')
+  const creating = !selectedId && !!creation
+  const active = !!journal && !uncertain && !current?.closed && !current?.acceptedVersion && !outcome?.closed && !outcome?.acceptedVersion
   const editable = active && (!selectedId || !!saved) && (!competing || pending)
   const splitError = draft?.recipe || draft?.storyboard ? '' : splitTimeError(selectedClip,time)
   const splitMatches = !split || (!splitError && split.placement.clipId === target && split.timelineTime === time
@@ -71,7 +105,13 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
   const local = suggestion?.draft ?? draft
   const reconciliation = competing && local && pending ? reconcileProposal(saved.draft,local,latest.draft,head,clips,choices) : undefined
   function invalidate() { compare(false); epoch.current++; setReview(undefined); setUndo(undefined); setMessage('') }
-  useLayoutEffect(() => { invalidate(); return () => { epoch.current++; listRequest.current++ } },[head.revisionId,head.contentHash,disabled,access.blocked])
+  useLayoutEffect(() => { invalidate(); return () => { epoch.current++; listRequest.current++ } },[tenant,head.projectId,head.revisionId,head.contentHash,disabled,access.blocked])
+  function report(error: unknown) {
+    const status = (error as {response?:{status?:number}}).response?.status
+    if (status === 401 || status === 403) {
+      invalidate(); listRequest.current++; setDenied(true)
+    } else setMessage(failure(error))
+  }
   useEffect(() => {
     if (!pending) return
     if (router?.history) return router.history.block({enableBeforeUnload:true,blockerFn:() => {
@@ -91,8 +131,12 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
   useEffect(() => {
     if (!open) return
     const request = ++listRequest.current
-    void api.list().then(values => { if (request === listRequest.current) setRows(values) })
-      .catch(e => { if (request === listRequest.current) setMessage(failure(e)) })
+    void Promise.all([api.actor(),api.list()]).then(([actor,values]) => {
+      if (request !== listRequest.current) return
+      const scope = bind(actor); setRows(values)
+      if (!selectedId && !link.has('proposal')) return recoverCreation(scope,request)
+    })
+      .catch(e => { if (request === listRequest.current) report(e) })
     return () => { listRequest.current++ }
   },[open,api])
   function edit(next: ProposalDraft) { invalidate(); setChoices({}); setDraft(next) }
@@ -106,41 +150,90 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
     setMessage('Save or discard pending changes before switching proposals or versions.')
     return false
   }
+  function inspect(scope: Journal, id: string, all: ProposalVersion[], result: ProposalOutcome) {
+    if (result.proposalId !== id || all.some(v => v.proposalId !== id)) throw Error('Wrong proposal returned.')
+    const pin = scope.read().find(a => a.kind === 'confirm' && a.proposalId === id)
+    if (pin?.kind === 'confirm' && matchesConfirmation(pin,scope.actor,all,result)) {
+      scope.finish(pin)
+      setActions(scope.read())
+      void Promise.resolve(readback()).catch(() => undefined)
+    }
+    setVersions(all); setOutcome(result)
+  }
   async function openId(id: string,pin?:number) {
-    if (!canLeave()) return
+    if (!journal || !canLeave() || writing.current) return
     listRequest.current++; adoptVersion(); setSelectedId(id); setVersions([]); setOutcome(undefined)
     if (!id) return
     const visit = epoch.current
     try {
       const [all,result] = await Promise.all([api.history(id),api.outcome(id)])
       if (visit !== epoch.current) return
-      setVersions(all); setOutcome(result)
+      inspect(journal,id,all,result)
       const choice=pin===undefined?all[0]:all.find(v=>v.version===pin)
       adoptVersion(choice)
       if(!choice)setMessage('Requested version unavailable. Check proposal history.')
       if(pin)document.querySelector('.ff-creative-proposals')?.scrollIntoView?.({block:'nearest'})
-    } catch (e) { if (visit === epoch.current) setMessage(failure(e)) }
+    } catch (e) { if (visit === epoch.current) report(e) }
   }
   useEffect(() => {
     const id = new URLSearchParams(window.location.hash.slice(1)).get('proposal')
-    if (id && /^[a-f0-9-]{36}$/.test(id)) { setOpen(true); void openId(id,link.has('version')?Number(link.get('version')):undefined) }
-  },[api])
+    if (id && /^[a-f0-9-]{36}$/.test(id)) { setOpen(true); if (journal) void openId(id,link.has('version')?Number(link.get('version')):undefined) }
+  },[api,journal])
+  async function recoverCreation(scope: Journal, request: number) {
+    const pin = scope.read().find(item => item.kind === 'create')
+    // F1 used a browser-only marker which has no corresponding server key.
+    if (!pin?.fingerprint || writing.current) return
+    const visit = epoch.current
+    const all = await api.history(pin.intent)
+    const original = all.find(v => v.version === 1)
+    if (!original || all.some(v => v.proposalId !== pin.intent) ||
+        !await matchesCreation(pin,scope.actor,original)) return
+    const keepEdits = fieldsChanged || (pending && (!local || await draftFingerprint(local) !== pin.fingerprint))
+    if (request !== listRequest.current || visit !== epoch.current || !scope.finish(pin)) return
+    setActions(scope.read())
+    if (keepEdits) {
+      setMessage('Verified the first save. Your newer draft is still open.')
+      return
+    }
+    setDenied(false); setSelectedId(pin.intent); setVersions(all); adoptVersion(original)
+    const latest = all[0]
+    setRows(rows => rows.some(r => r.proposalId === pin.intent) ? rows :
+      [{proposalId:pin.intent,currentVersion:latest.version,title:latest.draft.title,closed:false},...rows])
+    setMessage('Verified original version 1. Latest saved version ' + latest.version)
+  }
   async function refresh() {
     invalidate(); const visit = epoch.current; const request = ++listRequest.current
     try {
-      const [list,all,result] = await Promise.all([api.list(),selectedId ? api.history(selectedId) : [],
+      const [actor,list,all,result] = await Promise.all([api.actor(),api.list(),selectedId ? api.history(selectedId) : [],
         selectedId ? api.outcome(selectedId) : undefined])
       if (visit !== epoch.current || request !== listRequest.current) return
-      setRows(list); setVersions(all); setOutcome(result); setRefreshRequired(false)
+      const scope = bind(actor)
+      if (result) inspect(scope,selectedId,all,result)
+      else await recoverCreation(scope,request)
+      if (visit !== epoch.current || request !== listRequest.current) return
+      setRows(list); setRefreshRequired(false); setDenied(false)
       if (latest?.version !== all[0]?.version) setChoices({})
       if (selectedId && !pending && (!saved || saved.version === latest?.version)) adoptVersion(all[0])
-    } catch (e) { if (visit === epoch.current && request === listRequest.current) setMessage(failure(e)) }
+    } catch (e) { if (visit === epoch.current && request === listRequest.current) report(e) }
   }
   async function save(value: ProposalDraft, origin: 'MANUAL' | 'PAGE_AI', parent = saved) {
-    if (busy || fieldsChanged || !active || refreshRequired || historyBehind) return
+    if (!journal || creating || (!parent && !!selectedId) || writing.current || busy || fieldsChanged || !active || refreshRequired || historyBehind) return
+    writing.current = true
     invalidate(); const visit = epoch.current; ++listRequest.current; setBusy(true)
     try {
-      const v = await api.save(value,origin,parent)
+      const fingerprint = parent ? undefined : await draftFingerprint(value)
+      if (visit !== epoch.current) return
+      const intent = parent ? undefined : journal.reserve({kind:'create',intent:crypto.randomUUID(),origin,fingerprint})
+      let v: ProposalVersion
+      try {
+        v = await api.save(value,origin,parent,intent?.intent)
+        if (intent?.kind === 'create' && !await matchesCreation(intent,journal.actor,v))
+          throw Error('Creation response did not match this request.')
+      } catch (error) {
+        if (intent && refused(error)) journal.finish(intent)
+        throw error
+      }
+      if (intent && !journal.finish(intent)) return
       if (visit !== epoch.current) return
       setSelectedId(v.proposalId); adoptVersion(v)
       setVersions(old => [v,...old.filter(item => item.version !== v.version && item.proposalId === v.proposalId)])
@@ -151,15 +244,25 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
         const [all,list,result] = await Promise.all([api.history(v.proposalId),api.list(),api.outcome(v.proposalId)])
         if (acknowledged !== epoch.current) return
         setVersions(all); setRows(list); setOutcome(result)
-      } catch {
+      } catch (error) {
+        if (acknowledged === epoch.current) report(error)
         if (acknowledged === epoch.current) { setRefreshRequired(true); setMessage('Saved proposal version ' + v.version + '. Refresh proposals to reload history.') }
       }
     } catch (e) {
       if (visit === epoch.current) {
-        if ((e as { response?: { status?: number } }).response?.status === 409) setRefreshRequired(true)
-        setMessage(failure(e))
+        if (refused(e)) await rejected(e)
+        else report(e)
       }
-    } finally { setBusy(false) }
+    } finally { writing.current = false; setBusy(false); setActions(journal.read()) }
+  }
+  async function rejected(error: unknown) {
+    invalidate()
+    setRefreshRequired(true)
+    if (statusOf(error) === 401 || statusOf(error) === 403) {
+      setDenied(true)
+      await refresh()
+      setMessage('Write refused. Check permissions, then review again.')
+    } else setMessage(failure(error))
   }
   function plainDraft(): ProposalDraft | undefined {
     const clip = clips.find(c => c.clipId === target)
@@ -167,14 +270,15 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
     if (!clip || !point || splitError) return
     return { title: draft?.title ?? 'Split ' + clip.clipId, refId:'main', baseRevisionId:draft?.baseRevisionId ?? head.revisionId,
       baseContentHash:draft?.baseContentHash ?? head.contentHash,split:{ placement:{ slot:'',clipId:clip.clipId,artifactId:clip.artifactId,
-        contentDigest:clip.contentDigest,streamId:clip.mediaStreamId },timelineTime:formatRational(point) },adjustments:[] }
+        contentDigest:clip.contentDigest,streamId:clip.mediaStreamId },
+        suggestion:split?.placement.clipId === clip.clipId && !stale ? split.suggestion : undefined,timelineTime:formatRational(point) },adjustments:[] }
   }
   async function preview() {
     if (!saved || !canReview) return
     invalidate(); const visit = epoch.current
     try {
       const result = await api.preview(saved)
-      if (result.version.contentDigest !== saved.contentDigest || result.version.proposalId !== saved.proposalId || result.version.version !== saved.version
+      if (result.approvingActor !== journal?.actor || result.version.contentDigest !== saved.contentDigest || result.version.proposalId !== saved.proposalId || result.version.version !== saved.version
           || result.preview.baseRevisionId !== head.revisionId || result.preview.baseContentHash !== head.contentHash
           || !await verifySavedSnapshotContent(result.baseTimelineJson,head.contentHash)
           || !await verifySavedSnapshotContent(result.preview.canonicalTimelineJson,result.preview.finalCandidateHash)) throw Error('Proposal preview pin mismatch')
@@ -184,55 +288,95 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
             || op.parameters.splitTimelineTime !== time) throw Error('Review differs from the selected split.')
       }
       if (visit === epoch.current) setReview(result)
-    } catch (e) { if (visit === epoch.current) setMessage(failure(e)) }
+    } catch (e) { if (visit === epoch.current) report(e) }
   }
   async function confirm(direction: 'adopt' | 'undo') {
-    if (!saved || (direction === 'adopt' ? !review || !canReview : !undo) || !access.claim()) return
+    const adopt = direction === 'adopt'
+    if (writing.current || !saved || !journal || uncertain || denied || busy || before
+        || (adopt ? !review || !canReview : !undo) || !access.claim()) return
+    writing.current = true
     setBusy(true)
+    const plan = adopt ? review!.preview : undo!
     try {
-      const plan = direction === 'adopt' ? review!.preview : undo!
-      const result = direction === 'adopt' ? await api.confirm(saved,review!.reviewDigest) : await api.undo(saved.proposalId,plan.batchDigest)
-      if (result.batchId !== plan.batchId || result.batchDigest !== plan.batchDigest || result.baseRevisionId !== plan.baseRevisionId
-          || result.newContentHash !== plan.finalCandidateHash) throw Error('Receipt differs from the reviewed plan')
-      if (direction === 'adopt' && result.newRevisionId && !result.replayed) accepted(plan.baseRevisionId,plan.baseContentHash,{ revisionId:result.newRevisionId,contentHash:result.newContentHash })
-      invalidate(); setOutcome(await api.outcome(saved.proposalId)); setRows(await api.list()); setMessage('Recorded ' + result.status); await readback()
-    } catch (e) {
+      if (journal.read().some(a => a.kind === 'confirm' && a.proposalId === saved.proposalId)) return
+      const pin = adopt ? journal.reserve(confirmation(review!)) : undefined
       invalidate()
-      const recorded = await api.outcome(saved.proposalId).catch(() => undefined)
-      const plan = review?.preview
-      const receipt = recorded?.receipt
-      if (recorded) setOutcome(recorded)
-      await readback().catch(() => undefined)
-      if (direction === 'adopt' && plan && receipt && recorded?.acceptedVersion === saved.version
-          && receipt.batchId === plan.batchId && receipt.batchDigest === plan.batchDigest
-          && receipt.baseRevisionId === plan.baseRevisionId && receipt.newContentHash === plan.finalCandidateHash
-          && receipt.newRevisionId) {
-        setMessage('Confirmed proposal v' + saved.version + ' at ' + receipt.newRevisionId)
-      } else {
-        const status = (e as { response?: { status?: number } }).response?.status
-        setMessage(status === 409 || status === 412 ? 'Proposal changed. Refresh proposals and review again.'
-          : 'Outcome unknown. Check proposal history before confirming again. ' + failure(e))
+      try {
+        const result = adopt ? await api.confirm(saved,review!.reviewDigest) : await api.undo(saved.proposalId,plan.batchDigest)
+        if (!matchesPlan(plan,result)) throw Error('Receipt differs from the reviewed plan')
+        if (pin && result.newRevisionId && !journal.bindRevision(pin,result.newRevisionId)) return
+        if (mounted.current && adopt && result.newRevisionId && !result.replayed)
+          accepted(plan.baseRevisionId,plan.baseContentHash,{revisionId:result.newRevisionId,contentHash:result.newContentHash})
+      } catch (error) {
+        if (refused(error)) {
+          if (pin) journal.finish(pin)
+          if (mounted.current) await rejected(error)
+          return
+        }
+        if (!adopt && mounted.current) setMessage('Check timeline history before retrying Undo.')
       }
-    } finally { setBusy(false); access.release() }
+      if (!mounted.current) return
+      if (adopt) await refresh()
+      else await readback()
+    } catch (error) { if (mounted.current) report(error) }
+    finally {
+      writing.current = false; access.release(); setBusy(false)
+      setActions(journal.read())
+    }
+  }
+  async function closeProposal() {
+    if (!saved || !journal || writing.current || uncertain || pending || competing || historyBehind || refreshRequired) return
+    if (journal.read().some(a => a.kind === 'confirm' && a.proposalId === saved.proposalId)) return
+    writing.current = true
+    invalidate(); const visit = epoch.current; setBusy(true)
+    try {
+      const result = await api.close(saved)
+      if (visit !== epoch.current) return
+      setOutcome(result)
+      const list = await api.list()
+      if (visit === epoch.current) setRows(list)
+    } catch (e) { if (visit === epoch.current) report(e) }
+    finally { writing.current = false; setBusy(false) }
   }
   async function prepareUndo() {
-    if (!saved) return
+    if (writing.current || uncertain || !saved) return
     invalidate(); const visit = epoch.current
     try {
       const plan = await api.undoReview(saved.proposalId)
       if (plan.baseRevisionId !== head.revisionId || plan.baseContentHash !== head.contentHash
           || !await verifySavedSnapshotContent(plan.canonicalTimelineJson,plan.finalCandidateHash)) throw Error('Timeline advanced; inspect revision history')
       if (visit === epoch.current) setUndo(plan)
-    } catch (e) { if (visit === epoch.current) setMessage(failure(e)) }
+    } catch (e) { if (visit === epoch.current) report(e) }
   }
   async function ask() {
-    if (pending || competing || refreshRequired) return
+    if (!active || creating || writing.current || inFlight.current || !selectedClip || stale || pending || competing || refreshRequired || historyBehind) return
+    inFlight.current = true
+    setAsking(true)
     setSuggestion(undefined); invalidate(); const visit = epoch.current
     try {
       const result = await api.ask(prompt,head.revisionId,target || null,saved)
-      if (visit === epoch.current && result.expectedVersion === (saved?.version ?? 0) && (result.proposalId ?? null) === (saved?.proposalId ?? null)) setSuggestion(result)
-    } catch (e) { if (visit === epoch.current) setMessage(failure(e)) }
+      if (visit !== epoch.current) return
+      const next = result.draft
+      const pin = next?.split?.placement
+      if (result.expectedVersion !== (saved?.version ?? 0) || (result.proposalId ?? null) !== (saved?.proposalId ?? null)
+          || next && (next.baseRevisionId !== head.revisionId || next.baseContentHash !== head.contentHash)
+          || pin && (pin.clipId !== target || pin.streamId !== selectedClip.mediaStreamId
+            || pin.artifactId !== selectedClip.artifactId || pin.contentDigest !== selectedClip.contentDigest
+            || next?.split?.suggestion?.fromVersion !== result.expectedVersion)) {
+        setMessage('The suggestion does not match the selected version and picture.')
+        return
+      }
+      setSuggestion(result)
+    } catch (e) { if (visit === epoch.current) report(e) }
+    finally { inFlight.current = false; setAsking(false) }
   }
+  const usage = suggestion?.inference
+  const proposed = suggestion?.draft?.split
+  const source = (proposed ?? split)?.suggestion
+  if (denied) return <section className="ff-creative-proposals">
+    <p role="alert">Proposal access lost. Refresh after access is restored.</p>
+    <Button type="button" onClick={() => void refresh()}>Refresh proposals</Button>
+  </section>
   const bound = draft?.recipe?.bindings.map(b => b.clipId)
   return <section className="ff-creative-proposals" aria-label="Shared creative proposals">
     <Button type="button" aria-expanded={open} disabled={busy} onClick={() => { invalidate(); setOpen(!open) }}>Shared proposals</Button>
@@ -259,6 +403,17 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
         {draft.recipe.bindings.map(pin => <p key={pin.slot}>{pin.slot} → {pin.clipId} · {pin.artifactId} · {pin.streamId} · {pin.contentDigest}</p>)}
       </div>}
       {saved && <p>Saved basis <code>{saved.draft.baseRevisionId}</code> · <code>{saved.contentDigest}</code></p>}
+      {creating && <p role="alert">First save unresolved. {creation?.fingerprint
+        ? 'Refresh proposals to verify the original version. No automatic retry.'
+        : 'This older attempt has no server key. Inspect project history manually before creating another proposal.'}</p>}
+      {uncertain && <p role="alert">Confirmation unresolved. Refresh proposals to check the original receipt.</p>}
+      {source && local?.split && <aside aria-label="Split source" style={{overflowWrap:'anywhere'}}>
+        <p>{local.split.placement.clipId} · {local.split.placement.artifactId} · {local.split.placement.streamId} · {local.split.placement.contentDigest}</p>
+        <p>Base {local.baseRevisionId} · {local.baseContentHash} · v{source.fromVersion}</p>
+        <p>Split time · {versions.find(v=>v.version===source.fromVersion)?.draft.split?.timelineTime ?? 'uncut'} → proposed {source.proposedTime} s</p>
+        {!proposed && <p>{staged ? 'Draft' : saved?.origin === 'MANUAL' ? 'Human edit' : 'Saved'} · {local.split.timelineTime} s</p>}
+        <details><summary>Prompt version and settings</summary>{source.promptDigest} · temperature {source.temperature} · limit {source.tokenLimit} tokens</details>
+      </aside>}
       {editable && <>
         {!draft?.storyboard && <label>Picture <select aria-label="Proposal picture" value={target} disabled={!!suggestion?.draft} onChange={e => {
           if (position !== '') { setMessage('Stage or restore the horizontal position before switching pictures.'); return }
@@ -285,12 +440,19 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
           <Button type="button" onClick={() => {
             invalidate(); setPosition(''); if (!draft?.recipe) { setTarget(split?.placement.clipId ?? ''); setTime(split?.timelineTime ?? '') }
           }}>Restore staged fields</Button></>}
-        {draft && !competing && !suggestion?.draft && !fieldsChanged && stale && !outcome?.workflowPlanDigest && <Button type="button" disabled={!bindingsCurrent} onClick={() => edit({ ...draft,baseRevisionId:head.revisionId,baseContentHash:head.contentHash })}>Rebind draft to current timeline</Button>}
-        <Button type="button" disabled={!draft || !!stale || !bindingsCurrent || !staged || fieldsChanged || !!suggestion?.draft || !!competing || refreshRequired || historyBehind} onClick={() => { if (draft) void save(draft,'MANUAL') }}>Save proposal version</Button>
+        {draft && !competing && !suggestion?.draft && !fieldsChanged && stale && !outcome?.workflowPlanDigest && <Button type="button" disabled={!bindingsCurrent} onClick={() => edit({ ...draft,split:split ? {...split,suggestion:undefined} : draft.split,baseRevisionId:head.revisionId,baseContentHash:head.contentHash })}>Rebind draft to current timeline</Button>}
+        <Button type="button" disabled={creating || !draft || !!stale || !bindingsCurrent || !staged || fieldsChanged || !!suggestion?.draft || !!competing || refreshRequired || historyBehind} onClick={() => { if (draft) void save(draft,'MANUAL') }}>Save proposal version</Button>
         <label>Ask page AI <textarea aria-label="Proposal conversation" disabled={!!suggestion?.draft} value={prompt} onChange={e => { invalidate(); setPrompt(e.target.value) }} /></label>
-        <Button type="button" disabled={!!draft?.storyboard || !prompt.trim() || pending || !!competing || refreshRequired || historyBehind} onClick={() => void ask()}>Suggest adjustment</Button>
+        <Button type="button" disabled={creating || asking || !target || !!stale || !!draft?.storyboard || !prompt.trim() || pending || !!competing || refreshRequired || historyBehind} onClick={() => void ask()}>Suggest adjustment</Button>
+        {asking && <p role="status">Waiting for suggestion…</p>}
         {suggestion && <div role="status">{suggestion.message}
-          {suggestion.draft && <Button type="button" disabled={!!competing || fieldsChanged || refreshRequired || historyBehind} onClick={() => { if (suggestion.draft) void save(suggestion.draft,'PAGE_AI') }}>Save AI suggestion as version</Button>}
+          {usage && <p>{usage.elapsedMillis} ms{usage.inputTokens != null && ' · input '+usage.inputTokens+' tokens'}
+            {usage.outputTokens != null && ' · output '+usage.outputTokens+' tokens'} · cost unavailable</p>}
+          {proposed && !competing && <Button type="button" onClick={()=>{
+            if (!suggestion.draft) return
+            edit(suggestion.draft); setTime(proposed.timelineTime); setSuggestion(undefined)
+          }}>Edit suggested split</Button>}
+          {suggestion.draft && <Button type="button" disabled={creating || !!competing || fieldsChanged || refreshRequired || historyBehind || suggestion.draft.baseRevisionId !== head.revisionId || suggestion.draft.baseContentHash !== head.contentHash} onClick={() => { if (suggestion.draft) void save(suggestion.draft,'PAGE_AI') }}>Save AI suggestion as version</Button>}
           <Button type="button" onClick={() => { invalidate(); setSuggestion(undefined); setChoices({}) }}>Decline suggestion</Button></div>}
         {saved && <Button type="button" disabled={!canReview} onClick={() => void preview()}>Review shared proposal</Button>}
       </>}
@@ -318,13 +480,11 @@ export function CreativeProposalPanel({ head,tenant,timeline,disabled,access,dra
         <p>{review.approvingActor} · <code>{review.preview.finalCandidateHash}</code></p>
         <Button type="button" onClick={invalidate}>Cancel proposal review</Button>
         <Button type="button" disabled={before} onClick={() => void confirm('adopt')}>Confirm shared proposal</Button></>}
-      {outcome?.receipt && <><p>Adopted v{outcome.acceptedVersion} by {outcome.acceptedBy} · {outcome.receipt.status} · <code>{outcome.receipt.newRevisionId}</code></p>
+      {uncertain && outcome?.receipt && <p>Recorded result by {outcome.acceptedBy} for v{outcome.acceptedVersion} does not match this confirmation.</p>}
+      {!uncertain && outcome?.receipt && <><p>Adopted v{outcome.acceptedVersion} by {outcome.acceptedBy} · {outcome.receipt.status} · <code>{outcome.receipt.newRevisionId}</code></p>
         {outcome.receipt.newRevisionId === head.revisionId && <Button type="button" onClick={() => void prepareUndo()}>Review proposal Undo</Button>}</>}
-      {undo && <Button type="button" onClick={() => void confirm('undo')}>Confirm proposal Undo</Button>}
-      {saved && !current?.closed && <Button type="button" disabled={pending || !!competing || historyBehind || refreshRequired} onClick={() => { invalidate(); const visit = epoch.current; setBusy(true); void api.close(saved).then(async result => {
-        if (visit !== epoch.current) return
-        setOutcome(result); const list = await api.list(); if (visit === epoch.current) setRows(list)
-      }).catch(e => { if (visit === epoch.current) setMessage(failure(e)) }).finally(() => setBusy(false)) }}>Close proposal</Button>}
+      {!uncertain && undo && <Button type="button" onClick={() => void confirm('undo')}>Confirm proposal Undo</Button>}
+      {saved && !current?.closed && <Button type="button" disabled={!!uncertain || pending || !!competing || historyBehind || refreshRequired} onClick={() => void closeProposal()}>Close proposal</Button>}
       {message && <p role="status">{message}</p>}
     </fieldset>}
   </section>

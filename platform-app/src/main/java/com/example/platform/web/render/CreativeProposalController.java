@@ -22,6 +22,21 @@ public class CreativeProposalController {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Schema(name="CreativeProposalSave", requiredProperties={"draft"})
     public record Save(CreativeProposalDraft.Origin origin,CreativeProposalDraft draft) {}
+    @Schema(name="CreativeProposalCreate", requiredProperties={"draft"})
+    public static final class Create {
+        public CreativeProposalDraft.Origin origin;
+        public CreativeProposalDraft draft;
+        @Schema(type="string", format="uuid", description="Canonical lowercase UUID for MANUAL or PAGE_AI only. Omit for server allocation.")
+        @com.fasterxml.jackson.annotation.JsonSetter(nulls=com.fasterxml.jackson.annotation.Nulls.FAIL)
+        public String requestId;
+
+        UUID key() {
+            if (requestId == null) return null;
+            if (!requestId.matches("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"))
+                throw new IllegalArgumentException("Supply a canonical proposal UUID");
+            return UUID.fromString(requestId);
+        }
+    }
     @GetMapping("/context")
     public CreativeProposalService.Discovery discover(@PathVariable String tenant,@PathVariable String project) {
         return service.discover(tenant,project);
@@ -36,16 +51,16 @@ public class CreativeProposalController {
     }
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public CreativeProposalService.Version create(@PathVariable String tenant,@PathVariable String project,@io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,content=@io.swagger.v3.oas.annotations.media.Content(schema=@Schema(implementation=Save.class))) @RequestBody String body) {
-        var request=CreativeProposalDraft.decode(body,Save.class);
-        return service.save(tenant,project,null,0,origin(request),request.draft());
+    public CreativeProposalService.Version create(@PathVariable String tenant,@PathVariable String project,@io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,content=@io.swagger.v3.oas.annotations.media.Content(schema=@Schema(implementation=Create.class))) @RequestBody String body) {
+        var request=CreativeProposalDraft.decode(body,Create.class);
+        return service.create(tenant,project,request.key(),origin(request.origin),request.draft);
     }
     @PostMapping("/{id}/versions")
     @ResponseStatus(HttpStatus.CREATED)
     public CreativeProposalService.Version revise(@PathVariable String tenant,@PathVariable String project,@PathVariable UUID id,
             @RequestHeader("If-Match") String condition,@io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,content=@io.swagger.v3.oas.annotations.media.Content(schema=@Schema(implementation=Save.class))) @RequestBody String body) {
         var request=CreativeProposalDraft.decode(body,Save.class);
-        return service.save(tenant,project,id,version(condition),origin(request),request.draft());
+        return service.save(tenant,project,id,version(condition),origin(request.origin()),request.draft());
     }
     @PostMapping("/{id}/versions/{number}/preview")
     public CreativeProposalService.Review preview(@PathVariable String tenant,@PathVariable String project,@PathVariable UUID id,@PathVariable int number) {
@@ -78,9 +93,9 @@ public class CreativeProposalController {
     public ProposalConversation.Suggestion suggest(@PathVariable String tenant,@PathVariable String project,@RequestBody ProposalConversation.Prompt input) {
         return conversation.suggest(tenant,project,input);
     }
-    private static CreativeProposalDraft.Origin origin(Save input) {
-        if (input.origin()==CreativeProposalDraft.Origin.MCP) throw new IllegalArgumentException("MCP origin is assigned by the MCP transport");
-        return input.origin()==null ? CreativeProposalDraft.Origin.HTTP : input.origin();
+    private static CreativeProposalDraft.Origin origin(CreativeProposalDraft.Origin input) {
+        if (input==CreativeProposalDraft.Origin.MCP) throw new IllegalArgumentException("MCP origin is assigned by the MCP transport");
+        return input==null ? CreativeProposalDraft.Origin.HTTP : input;
     }
     private static int version(String condition) {
         if (condition==null || !condition.matches("\"[1-9][0-9]{0,8}\"")) throw new IllegalArgumentException("If-Match requires a quoted proposal version");

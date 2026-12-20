@@ -69,6 +69,7 @@ export const POST_H7_GOVERNED_PATHS = [
   'product/timeline/editorial-vocabulary.ts',
   'product/timeline/match-cut.ts',
   'product/timeline/photo-keyframe-easing.ts',
+  'product/timeline/proposal-actions.ts',
   'product/timeline/proposal-basis.ts',
   'product/timeline/proposal-reconciliation.ts',
   'product/timeline/shot-label-reuse.ts',
