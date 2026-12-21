@@ -1,9 +1,10 @@
 import { z } from 'zod'
-import { draftFingerprint, type ProposalOutcome, type ProposalReview, type ProposalVersion } from '../../api/creative-proposals'
+import { splitSource, type ProposalDraft, draftFingerprint, type ProposalOutcome, type ProposalReview, type ProposalVersion } from '../../api/creative-proposals'
 
 const id = z.string().trim().min(1)
 const action = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('create'), intent: id, origin: z.enum(['MANUAL','PAGE_AI']), fingerprint: id.optional() }),
+  z.object({ kind: z.literal('create'), intent: id, origin: z.enum(['MANUAL','PAGE_AI']), fingerprint: id.optional(),
+    recovery: z.object({ clipId:id, time:id, suggestion:splitSource.optional(), scope:id }).optional() }),
   z.object({
     kind: z.literal('confirm'), intent: id, proposalId: id, version: z.number().int().positive(),
     revision: id.optional(), actor: id, contentDigest: id, reviewDigest: id, batchId: id, batchDigest: id,
@@ -12,6 +13,21 @@ const action = z.discriminatedUnion('kind', [
 ])
 type Action = z.infer<typeof action>
 type Creation = Extract<Action, {kind:'create'}>
+export async function firstSave(tenant:string, project:string, actor:string, origin:Creation['origin'], draft:ProposalDraft) {
+  const intent = crypto.randomUUID()
+  const fingerprint = await draftFingerprint(draft)
+  const scope = JSON.stringify([tenant,project,actor,intent,origin,fingerprint])
+  const split = draft.split
+  return { kind:'create' as const, intent, origin, fingerprint, recovery:split && {
+    clipId:split.placement.clipId, time:split.timelineTime, suggestion:split.suggestion, scope,
+  } || undefined }
+}
+
+export function retryable(pin:Creation, tenant:string, project:string, actor:string) {
+  return !!pin.fingerprint && z.string().uuid().safeParse(pin.intent).success &&
+    pin.recovery?.scope === JSON.stringify([tenant,project,actor,pin.intent,pin.origin,pin.fingerprint])
+}
+
 export async function matchesCreation(pin: Creation, actor: string, v: ProposalVersion) {
   return !!pin.fingerprint && v.proposalId === pin.intent && v.version === 1 && v.predecessor == null
     && v.authorId === actor && v.origin === pin.origin && pin.fingerprint === await draftFingerprint(v.draft)
@@ -44,7 +60,8 @@ export function proposalActions(tenant: string, project: string, actor: string) 
     },
     finish(value: Action) {
       const current = read()
-      const rest = current.filter(item => item.intent !== value.intent)
+      const rest = current.filter(item => item.intent !== value.intent || item.kind !== value.kind ||
+        (item.kind === 'create' && JSON.stringify(item) !== JSON.stringify(value)))
       if (rest.length === current.length) return false
       if (rest.length) sessionStorage.setItem(key,JSON.stringify(rest))
       else sessionStorage.removeItem(key)

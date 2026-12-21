@@ -7,7 +7,7 @@ type Choice = 'local' | 'latest'
 export type ConflictChoices = Readonly<Record<string, Choice>>
 export interface ProposalConflict { key: string; label: string; local: string; latest: string }
 
-function matchesSource(binding: Binding, clip?: ProjectedClip) {
+export function matchesSource(binding: Binding, clip?: ProjectedClip) {
   return !!clip && binding.clipId === clip.clipId && binding.artifactId === clip.artifactId
     && binding.contentDigest === clip.contentDigest && binding.streamId === clip.mediaStreamId
 }

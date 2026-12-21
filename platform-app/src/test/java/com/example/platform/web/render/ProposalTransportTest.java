@@ -44,13 +44,24 @@ class ProposalTransportTest {
     }
     @Test void modelNumbersMustBeGroundedInTheRequestedUnit() {
         var value=new BigDecimal("21.0");
-        assertTrue(ProposalConversation.statedPercent("将末帧羽化调至21%", value));
-        assertTrue(ProposalConversation.statedPercent("位置设为百分之21", value));
+        assertTrue(ProposalConversation.statedPercent("将末帧羽化调至21%", value, "最后羽化关键帧"));
+        assertTrue(ProposalConversation.statedPercent("位置设为百分之21", value, "水平位置"));
         assertTrue(ProposalConversation.statedSplit("切分时间为 21 秒", value, 1));
-        assertFalse(ProposalConversation.statedPercent("羽化设为21像素", value));
+        assertFalse(ProposalConversation.statedPercent("羽化设为21像素", value, "最后羽化关键帧"));
         assertFalse(ProposalConversation.statedSplit("切分 21%", value, 1));
         assertFalse(ProposalConversation.statedSplit("21 秒还是 22 秒", value, 1));
-        assertFalse(ProposalConversation.statedPercent("移动 121%", value));
+        assertFalse(ProposalConversation.statedPercent("移动 121%", value, "水平位置"));
+    }
+    @Test void matchTheOperatorAndTheSelectedFieldBeforeDrafting() {
+        var n = new BigDecimal("21");
+        for (String invalid : List.of("不要调整水平位置为21%", "水平位置设为21%或31%", "末帧羽化调至21%",
+                "Set the horizontal position to 21 percent or leave it", "把水平位置调到-21%", "水平位置向右移动21%"))
+            assertFalse(ProposalConversation.statedPercent(invalid,n,"水平位置"),invalid);
+        assertTrue(ProposalConversation.statedPercent("请把水平位置调到 21.000％！",n,"水平位置"));
+        assertTrue(ProposalConversation.statedPercent("Please set the first feather keyframe to 21%",n,"首个羽化关键帧"));
+        assertFalse(ProposalConversation.statedPercent("首帧羽化改为21%",n,"最后羽化关键帧"));
+        for (String text : List.of("请在 1.25 秒处切一刀","Cut the clip at 1.25 s","split at 1.25 秒"))
+            assertTrue(ProposalConversation.statedSplit(text,new BigDecimal("1.25"),2));
     }
     @Test void sharedSecondsAreNotAnUnambiguousTime() {
         var point=new BigDecimal("1.50");

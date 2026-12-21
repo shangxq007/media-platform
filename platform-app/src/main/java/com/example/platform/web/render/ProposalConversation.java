@@ -76,15 +76,15 @@ public class ProposalConversation {
             var state=proposals.outcome(tenant,project,input.proposalId());
             if (state.closed() || state.acceptedVersion()!=null || state.currentVersion()!=input.expectedVersion()) throw changed();
         }
-        var choice=choices.stream().filter(c -> c.name().equals(response.action())).findFirst();
+        var matching = choices.stream().filter(c -> c.name().equals(response.action())).toList();
         if ("不支持".equals(response.action())) return result(input,"UNSUPPORTED","当前操作无法表达这项修改。",null,response);
-        boolean grounded = targets.size()==1 && choice.isPresent() && response.value()!=null
-                && (choice.get().field()==null
+        boolean grounded = targets.size()==1 && matching.size()==1 && response.value()!=null
+                && (matching.getFirst().field()==null
                     ? statedSplit(input.text(), response.value(), context.targets().indexOf(targets.getFirst()) + 1)
-                    : statedPercent(input.text(), response.value()));
+                    : statedPercent(input.text(), response.value(), response.action()));
         if (!grounded)
             return result(input,"CLARIFY","请选择一个画面，说明要修改的参数及百分数或切分秒数。",null,response);
-        var op=choice.get();
+        var op=matching.getFirst();
         var target=targets.getFirst().placement();
         CreativeProposalDraft candidate;
         try {
@@ -103,7 +103,7 @@ public class ProposalConversation {
                 int micros=response.value().movePointRight(4).intValueExact();
                 var replacement=new CreativeProposalDraft.Adjustment(target.clipId(),op.field(),op.keyTime(),micros);
                 var edits=new ArrayList<>(draft.adjustments());
-                edits.removeIf(a -> a.clipId().equals(target.clipId()) && a.field()==op.field() && Objects.equals(a.keyTime(),op.keyTime()));
+                edits.removeIf(a -> a.clipId().equals(target.clipId()) && a.field()==op.field() && (op.keyTime()==null || MediaTime.parse(a.keyTime()).compareTo(MediaTime.parse(op.keyTime()))==0));
                 edits.add(replacement);
                 candidate=new CreativeProposalDraft(draft.title(),draft.refId(),draft.baseRevisionId(),draft.baseContentHash(),draft.recipe(),null,edits);
             }
@@ -117,12 +117,12 @@ public class ProposalConversation {
     private static final String POINT = "(?<point>[0-9]++(?:\\.[0-9]++)?)\\s*+";
     private static final String ORDINAL = "(?<clip>[1-9][0-9]*+)";
     private static final Pattern ENGLISH_SPLIT = Pattern.compile(
-            "(?:please\\s++)?(?:(?:split|cut)\\s++(?:clip\\s++" + ORDINAL + "\\s++)?at\\s++)?"
-            + POINT + "(?:seconds?|s)[.!]?", Pattern.CASE_INSENSITIVE);
+            "(?:please\\s++)?(?:(?:split|cut)\\s++(?:the\\s++clip\\s++|clip\\s++" + ORDINAL + "\\s++)?at\\s++)?"
+            + POINT + "(?:seconds?|s|秒)[.!]?", Pattern.CASE_INSENSITIVE);
     private static final Pattern CHINESE_SPLIT = Pattern.compile(
             "(?:请\\s*+)?(?:在\\s*+)?(?:第\\s*+" + ORDINAL + "\\s*+个?片段\\s*+"
             + "(?:的|[，,]\\s*+(?:在\\s*+)?)?)?\\s*+(?:切分时间为\\s*+)?"
-            + POINT + "秒(?:\\s*+(?:处\\s*+)?(?:切开|切分|剪开))?[。！!]?");
+            + POINT + "秒(?:\\s*+(?:处\\s*+)?(?:切开|切分|剪开|切一刀|切))?[。！!]?");
 
     static boolean statedSplit(String text, BigDecimal seconds, int selectedOrdinal) {
         String request = text.strip();
@@ -136,14 +136,30 @@ public class ProposalConversation {
                 && new BigDecimal(match.group("point")).compareTo(seconds) == 0;
     }
 
-    static boolean statedPercent(String text, BigDecimal value) {
-        String number="(-?[0-9]+(?:\\.[0-9]+)?)";
-        var suffix=Pattern.compile("(?<![0-9./a-zA-Z])"+number+"\\s*(?:%|％|percent\\b)",Pattern.CASE_INSENSITIVE).matcher(text);
-        while (suffix.find()) if (new BigDecimal(suffix.group(1)).compareTo(value)==0) return true;
-        var prefix=Pattern.compile("百分之\\s*"+number+"(?![0-9.])").matcher(text);
-        while (prefix.find()) if (new BigDecimal(prefix.group(1)).compareTo(value)==0) return true;
-        return false;
+    private static final String NUMBER = "-?[0-9]++(?:\\.[0-9]++)?";
+    private static final Pattern PERCENT = Pattern.compile(
+            "(?:(?:请\\s*+)?(?:把|将)?\\s*+(?<field>水平位置|位置|(?:末帧|首帧|首个|最后(?:一个)?)羽化(?:关键帧)?)"
+            + "\\s*+(?:设为|设置为|调至|调整为|改成|改为|调到)\\s*+"
+            + "|(?:please\\s++)?set\\s++(?:the\\s++)?(?<english>horizontal position|(?:first|last) feather keyframe)\\s++to\\s++)"
+            + "(?:百分之\\s*+(?<prefix>" + NUMBER + ")|(?<suffix>" + NUMBER + ")\\s*+(?:[%％]|percent))[。.！!]?",
+            Pattern.CASE_INSENSITIVE);
+
+    // Match one complete assignment, independently of the action proposed by inference.
+    static boolean statedPercent(String text, BigDecimal value, String action) {
+        var match = PERCENT.matcher(text.strip());
+        if (!match.matches()) return false;
+        String field = match.group("field");
+        if (field == null) field = match.group("english").toLowerCase(Locale.ROOT);
+        String target = switch (field) {
+            case "水平位置", "位置", "horizontal position" -> "水平位置";
+            case "first feather keyframe" -> "首个羽化关键帧";
+            case "last feather keyframe" -> "最后羽化关键帧";
+            default -> field.startsWith("首") ? "首个羽化关键帧" : "最后羽化关键帧";
+        };
+        var number = match.group("prefix") == null ? match.group("suffix") : match.group("prefix");
+        return target.equals(action) && new BigDecimal(number).compareTo(value) == 0;
     }
+
     private static Suggestion result(Prompt input,String status,String message,CreativeProposalDraft draft,LocalProposalInference.Answer answer) {
         return new Suggestion(status,message,input.proposalId(),input.expectedVersion(),draft,new Usage(answer.elapsedMillis(),answer.inputTokens(),answer.outputTokens()));
     }

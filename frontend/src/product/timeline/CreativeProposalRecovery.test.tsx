@@ -348,3 +348,47 @@ it.each([false,true])('recovers immutable v1 under v2 without replacing newer ed
   expect(save).toHaveBeenCalledTimes(1)
   expect(proposalActions('tenant','project','u').read()).toEqual([])
 })
+
+it('separates source identity from a boundary and rejects replaced bindings',async()=>{
+  const {refresh}=await mount(split)
+  const project = (changes:object) => ({tracks:[{type:'VIDEO',clips:[{
+    ...timeline.tracks[0].clips[0],end:{numerator:3n,denominator:2n},...changes}]}]}) as unknown as TimelineProjection
+  refresh(head,project({}))
+  expect(screen.queryByText(/placement source changed/)).toBeNull()
+  expect(button('Review shared proposal').disabled).toBe(true)
+  for(const update of [{artifactId:'replacement'},{mediaStreamId:'other'},{contentDigest:'different'},{clipId:'other'}]){
+    refresh(head,project(update))
+    expect(screen.getByText(/placement source changed/)).toBeTruthy()
+    expect(button('Review shared proposal').disabled).toBe(true)
+  }
+})
+
+it('only retries the exact first intent after a scoped list and an inconclusive missing version',async()=>{
+  const {history,save}=await mount(split)
+  change('Project proposal','')
+  change('Proposal picture','A')
+  const field='Split at timeline seconds (ticks/scale)'
+  change(field,'1/1')
+  click('Stage split')
+  save.mockRejectedValueOnce(Error('lost'))
+  click('Save proposal version')
+  const retry='Retry original first save'
+  await screen.findByText(retry)
+  history.mockRejectedValueOnce(Error('offline'))
+  click(retry)
+  await screen.findByText('offline')
+  expect(save).toHaveBeenCalledTimes(1)
+  history.mockRejectedValue({response:{status:404}})
+  change(field,'5/4');click('Stage split')
+  click(retry)
+  await screen.findByText(/pending save differs/)
+  expect(save).toHaveBeenCalledTimes(1)
+  click('Discard pending changes')
+  const [draft,origin,,id]=save.mock.calls[0]
+  save.mockRejectedValueOnce(Error('second loss'))
+  click(retry);click(retry)
+  await screen.findByText('second loss')
+  expect(save).toHaveBeenCalledTimes(2)
+  expect(save.mock.calls[1]).toEqual([draft,origin,undefined,id,'u'])
+  expect(proposalActions('tenant','project','u').read()[0].intent).toBe(id)
+})

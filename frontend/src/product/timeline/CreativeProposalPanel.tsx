@@ -5,10 +5,10 @@ import { Button, Input } from '../../components/design-system'
 import { draftFingerprint, proposalLibrary, type ProposalDraft, type ProposalReview, type ProposalOutcome, type ProposalVersion, type ProposalSummary } from '../../api/creative-proposals'
 import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
 import type { TimelineProjection } from './timeline-projection'
-import { reconcileProposal, splitTimeError, type ConflictChoices } from './proposal-reconciliation'
+import { matchesSource, reconcileProposal, splitTimeError, type ConflictChoices } from './proposal-reconciliation'
 import { formatRational, parseRational } from './trim'
 import { verifySavedSnapshotContent } from './snapshot-integrity'
-import { matchesCreation, confirmation, matchesConfirmation, matchesPlan, proposalActions } from './proposal-actions'
+import { firstSave, retryable, matchesCreation, confirmation, matchesConfirmation, matchesPlan, proposalActions } from './proposal-actions'
 
 type Journal = ReturnType<typeof proposalActions>
 function statusOf(error: unknown) { return (error as { response?: { status?: number } })?.response?.status }
@@ -94,11 +94,13 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
   const active = !!journal && !uncertain && !current?.closed && !current?.acceptedVersion && !outcome?.closed && !outcome?.acceptedVersion
   const editable = active && (!selectedId || !!saved) && (!competing || pending)
   const splitError = draft?.recipe || draft?.storyboard ? '' : splitTimeError(selectedClip,time)
-  const splitMatches = !split || (!splitError && split.placement.clipId === target && split.timelineTime === time
-    && split.placement.artifactId === selectedClip?.artifactId && split.placement.streamId === selectedClip?.mediaStreamId
-    && split.placement.contentDigest === selectedClip?.contentDigest)
-  const bindingsCurrent = !!timeline && (draft?.recipe?.bindings.every(pin => clips.some(c => c.clipId === pin.clipId
-    && c.artifactId === pin.artifactId && c.mediaStreamId === pin.streamId && c.contentDigest === pin.contentDigest)) ?? splitMatches)
+  const splitMatches = !split || (!splitError && split.placement.clipId === target && split.timelineTime === time)
+  // A completed cut leaves the original time on the boundary of the left clip.
+  // Test the saved binding independently of the form and legal cut interval.
+  const pins = draft?.recipe?.bindings ?? (split ? [split.placement] : [])
+  const bindingsCurrent = !!timeline && pins.every(pin => matchesSource(pin,clips.find(c => c.clipId === pin.clipId)))
+  const recovery = creation?.recovery
+  const originalClip = clips.find(c => c.clipId === recovery?.clipId)
   const stale = draft && (draft.baseRevisionId !== head.revisionId || draft.baseContentHash !== head.contentHash)
   const canReview = bindingsCurrent && !!saved && editable && !pending && !refreshRequired && !historyBehind && !competing && splitMatches
     && saved.draft.baseRevisionId === head.revisionId && saved.draft.baseContentHash === head.contentHash
@@ -179,10 +181,10 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
     const id = new URLSearchParams(window.location.hash.slice(1)).get('proposal')
     if (id && /^[a-f0-9-]{36}$/.test(id)) { setOpen(true); if (journal) void openId(id,link.has('version')?Number(link.get('version')):undefined) }
   },[api,journal])
-  async function recoverCreation(scope: Journal, request: number) {
+  async function recoverCreation(scope: Journal, request: number, retry = false) {
     const pin = scope.read().find(item => item.kind === 'create')
     // F1 used a browser-only marker which has no corresponding server key.
-    if (!pin?.fingerprint || writing.current) return
+    if (!pin?.fingerprint || (writing.current && !retry)) return
     const visit = epoch.current
     const all = await api.history(pin.intent)
     const original = all.find(v => v.version === 1)
@@ -216,21 +218,69 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
       if (selectedId && !pending && (!saved || saved.version === latest?.version)) adoptVersion(all[0])
     } catch (e) { if (visit === epoch.current && request === listRequest.current) report(e) }
   }
+  async function retryCreation() {
+    if (!journal || !creation || !recovery || !originalClip || !creating || !active || busy || writing.current
+      || !retryable(creation,tenant,head.projectId,journal.actor)) return
+    const clip = originalClip
+    const draft: ProposalDraft = {
+      title:'Split '+clip.clipId, refId:'main', baseRevisionId:head.revisionId, baseContentHash:head.contentHash,
+      split:{ placement:{slot:'',clipId:clip.clipId,artifactId:clip.artifactId,
+        contentDigest:clip.contentDigest,streamId:clip.mediaStreamId}, timelineTime:recovery.time,suggestion:recovery.suggestion },
+      adjustments:[],
+    }
+    writing.current = true
+    invalidate()
+    const visit = epoch.current
+    const request = ++listRequest.current
+    setBusy(true)
+    try {
+      const actor = await api.actor()
+      if (visit !== epoch.current) return
+      bind(actor)
+      try {
+        await recoverCreation(journal,request,true)
+        if (visit === epoch.current) setMessage('History did not verify this request. Inspect the original version before retrying.')
+        return
+      } catch (err) {
+        if (statusOf(err) !== 404) throw err
+      }
+      // A missing version is inconclusive. Only an explicit same-key retry is safe.
+      const list = await api.list()
+      if (visit !== epoch.current || list.some(v => v.proposalId === creation.intent)) {
+        if (visit === epoch.current) setMessage('Proposal listed. Refresh to verify version 1.')
+        return
+      }
+      if (splitTimeError(clip,recovery.time) || await draftFingerprint(draft) !== creation.fingerprint ||
+          (pending && (fieldsChanged || !local || await draftFingerprint(local) !== creation.fingerprint))) {
+        if (visit === epoch.current) setMessage('The pending save differs from this draft or timeline. Keep your edits and inspect history.')
+        return
+      }
+      if (visit !== epoch.current || request !== listRequest.current ||
+          !journal.read().some(action => JSON.stringify(action) === JSON.stringify(creation))) return
+      await persist(draft,creation.origin,undefined,creation)
+    } catch (e) {
+      if (visit === epoch.current) report(e)
+    } finally { writing.current = false; setBusy(false) }
+  }
   async function save(value: ProposalDraft, origin: 'MANUAL' | 'PAGE_AI', parent = saved) {
     if (!journal || creating || (!parent && !!selectedId) || writing.current || busy || fieldsChanged || !active || refreshRequired || historyBehind) return
+    await persist(value,origin,parent)
+  }
+  async function persist(value:ProposalDraft, origin:'MANUAL'|'PAGE_AI', parent?:ProposalVersion, retry?:typeof creation) {
+    if (!journal) return
     writing.current = true
     invalidate(); const visit = epoch.current; ++listRequest.current; setBusy(true)
     try {
-      const fingerprint = parent ? undefined : await draftFingerprint(value)
+      const claim = parent || retry ? undefined : await firstSave(tenant,head.projectId,journal.actor,origin,value)
       if (visit !== epoch.current) return
-      const intent = parent ? undefined : journal.reserve({kind:'create',intent:crypto.randomUUID(),origin,fingerprint})
+      const intent = retry ?? (claim && journal.reserve(claim))
       let v: ProposalVersion
       try {
-        v = await api.save(value,origin,parent,intent?.intent)
+        v = await api.save(value,origin,parent,intent?.intent,retry ? journal.actor : undefined)
         if (intent?.kind === 'create' && !await matchesCreation(intent,journal.actor,v))
           throw Error('Creation response did not match this request.')
       } catch (error) {
-        if (intent && refused(error)) journal.finish(intent)
+        if (!retry && intent && refused(error)) journal.finish(intent)
         throw error
       }
       if (intent && !journal.finish(intent)) return
@@ -394,6 +444,7 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
       {timeline && editable && stale && <p role="status">Timeline advanced to <code>{head.revisionId}</code>.
         {outcome?.workflowPlanDigest ? ' Your draft is preserved. Run the workflow on the new revision and review its new proposal.'
           : bindingsCurrent ? ' Rebind this draft, save a new version and review it, or choose another proposal.' : ' This draft cannot be rebound.'}</p>}
+      {timeline && editable && split && !fieldsChanged && bindingsCurrent && splitError && <p role="alert">{splitError}</p>}
       {timeline && !bindingsCurrent && <p role="alert">The placement source changed. Choose new bindings before review.</p>}
       {draft?.recipe && <div aria-label="Bound recipe">
         {draft.recipe.template && <p>Template {draft.recipe.template.pin.assetId} · v{draft.recipe.template.pin.version}
@@ -406,6 +457,14 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
       {creating && <p role="alert">First save unresolved. {creation?.fingerprint
         ? 'Refresh proposals to verify the original version. No automatic retry.'
         : 'This older attempt has no server key. Inspect project history manually before creating another proposal.'}</p>}
+      {creating && creation && journal && (recovery && retryable(creation,tenant,head.projectId,journal.actor)
+        ? <section aria-label="Pending first save">
+          <p>{creation.origin} · {recovery.clipId} · {recovery.time} s · <code>{creation.intent}</code></p>
+          <p>Check history first. Retry sends only the original cut under the same key. Discarding edits keeps this request pending.</p>
+          {!originalClip && <p>Original placement unavailable. Inspect project history and restore the original timeline before retrying.</p>}
+          <Button type="button" disabled={!originalClip || !active || fieldsChanged} onClick={() => void retryCreation()}>Retry original first save</Button>
+        </section>
+        : <p>Inspect project history and compare the original version with the project owner. Keep the pending record until verified.</p>)}
       {uncertain && <p role="alert">Confirmation unresolved. Refresh proposals to check the original receipt.</p>}
       {source && local?.split && <aside aria-label="Split source" style={{overflowWrap:'anywhere'}}>
         <p>{local.split.placement.clipId} · {local.split.placement.artifactId} · {local.split.placement.streamId} · {local.split.placement.contentDigest}</p>
@@ -440,8 +499,8 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
           <Button type="button" onClick={() => {
             invalidate(); setPosition(''); if (!draft?.recipe) { setTarget(split?.placement.clipId ?? ''); setTime(split?.timelineTime ?? '') }
           }}>Restore staged fields</Button></>}
-        {draft && !competing && !suggestion?.draft && !fieldsChanged && stale && !outcome?.workflowPlanDigest && <Button type="button" disabled={!bindingsCurrent} onClick={() => edit({ ...draft,split:split ? {...split,suggestion:undefined} : draft.split,baseRevisionId:head.revisionId,baseContentHash:head.contentHash })}>Rebind draft to current timeline</Button>}
-        <Button type="button" disabled={creating || !draft || !!stale || !bindingsCurrent || !staged || fieldsChanged || !!suggestion?.draft || !!competing || refreshRequired || historyBehind} onClick={() => { if (draft) void save(draft,'MANUAL') }}>Save proposal version</Button>
+        {draft && !competing && !suggestion?.draft && !fieldsChanged && stale && !outcome?.workflowPlanDigest && <Button type="button" disabled={!bindingsCurrent || !splitMatches} onClick={() => edit({ ...draft,split:split ? {...split,suggestion:undefined} : draft.split,baseRevisionId:head.revisionId,baseContentHash:head.contentHash })}>Rebind draft to current timeline</Button>}
+        <Button type="button" disabled={creating || !draft || !!stale || !bindingsCurrent || !splitMatches || !staged || fieldsChanged || !!suggestion?.draft || !!competing || refreshRequired || historyBehind} onClick={() => { if (draft) void save(draft,'MANUAL') }}>Save proposal version</Button>
         <label>Ask page AI <textarea aria-label="Proposal conversation" disabled={!!suggestion?.draft} value={prompt} onChange={e => { invalidate(); setPrompt(e.target.value) }} /></label>
         <Button type="button" disabled={creating || asking || !target || !!stale || !!draft?.storyboard || !prompt.trim() || pending || !!competing || refreshRequired || historyBehind} onClick={() => void ask()}>Suggest adjustment</Button>
         {asking && <p role="status">Waiting for suggestion…</p>}

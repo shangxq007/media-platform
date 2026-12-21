@@ -10,11 +10,11 @@ const change = z.object({ clipId: id, field: z.enum(['POSITION_X_MICROS','MASK_F
 const template = z.object({ pin: z.object({assetId:id, version:z.number().int().positive(), contentDigest:id}),
   workflowId:id, workflowVersion:z.number().int().positive(), workflowDigest:id })
 const count = z.number().int().nonnegative()
-const source = z.object({promptDigest:z.string().regex(/^[0-9a-f]{64}$/),temperature:z.literal(0),
+export const splitSource = z.object({promptDigest:z.string().regex(/^[0-9a-f]{64}$/),temperature:z.literal(0),
   tokenLimit:z.literal(1500),fromVersion:count,proposedTime:id})
 const draft = z.object({ title: id, refId: z.literal('main'), baseRevisionId: id, baseContentHash: id,
   recipe: z.object({ recipeId: id, version: z.number().int(), contentDigest: id, bindings: binding.array(), template: template.optional() }).nullish(),
-  storyboard: boardAdoption.nullish(), split: z.object({ placement: binding, timelineTime: id, suggestion:source.optional() }).nullish(), adjustments: change.array() })
+  storyboard: boardAdoption.nullish(), split: z.object({ placement: binding, timelineTime: id, suggestion:splitSource.optional() }).nullish(), adjustments: change.array() })
 const version = z.object({ proposalId: id, version: z.number().int(), predecessor: z.number().nullish(), authorId: id, origin: id, contentDigest: id, draft })
 const summary = z.object({ proposalId: id, currentVersion: z.number().int(), title: id, closed: z.boolean(), acceptedVersion: z.number().nullish() })
 const step = z.object({ definitionId: id, version: id, target: z.object({ clipId: id }).nullish(), parameters: z.record(z.string(),z.unknown()) })
@@ -52,8 +52,14 @@ export function proposalLibrary(tenant: string, project: string) {
       .then(data => z.object({tenantId:z.literal(tenant),actorId:id}).parse(data).actorId),
     list: () => get('').then(data => summary.array().parse(data)),
     history: (id: string) => get(at(id) + '/versions').then(data => version.array().parse(data)),
-    save: (draft: ProposalDraft, origin: 'MANUAL' | 'PAGE_AI', parent?: ProposalVersion, requestId?: string) =>
-      post(parent ? at(parent.proposalId) + '/versions' : '',parent ? { draft,origin } : { draft,origin,requestId },parent?.version).then(data => version.parse(data)),
+    save: (draft: ProposalDraft, origin: 'MANUAL' | 'PAGE_AI', parent?: ProposalVersion, requestId?: string, retryActor?: string) =>
+      retryActor ? sessionBoundRequest(async config => {
+        // Keep the principal check and retry on the same OIDC session.
+        const {data} = await versionlessApi.get('/identity/session',config)
+        z.object({tenantId:z.literal(tenant),actorId:z.literal(retryActor)}).parse(data)
+        if (parent || !requestId) throw Error('Missing original creation key.')
+        return versionlessApi.post(base,{draft,origin,requestId},config)
+      }).then(data => version.parse(data)) : post(parent ? at(parent.proposalId) + '/versions' : '',parent ? { draft,origin } : { draft,origin,requestId },parent?.version).then(data => version.parse(data)),
     preview: (v: ProposalVersion) => post(pin(v) + '/preview',null).then(data => review.parse(data)),
     confirm: (v: ProposalVersion,digest: string) => post(pin(v) + '/confirm',null,digest).then(data => receipt.parse(data)),
     close: (v: ProposalVersion) => post(at(v.proposalId) + '/close',null,v.version).then(data => outcome.parse(data)),
