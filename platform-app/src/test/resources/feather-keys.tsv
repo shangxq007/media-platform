@@ -1,0 +1,17 @@
+id	fixture	text	forced_action	forced_percent	expected	key_time	micros
+Z01	three	将第2个羽化关键帧设为21%	第2个羽化关键帧	21	SUGGESTED	1/2	210000
+Z02	three	第2个羽化关键帧设为百分之21	第2个羽化关键帧	21	SUGGESTED	1/2	210000
+Z03	four	请把第 3 个羽化关键帧调至 12.5％！	第3个羽化关键帧	12.5	SUGGESTED	5/4	125000
+Z04	four	将第2个羽化关键帧设为21%	第2个羽化关键帧	21	SUGGESTED	1/2	210000
+Z05	four	将第2个羽化关键帧设为21%	第3个羽化关键帧	21	CLARIFY	-	-
+Z06	four	将第3个羽化关键帧设为21%	第2个羽化关键帧	21	CLARIFY	-	-
+Z07	three	将第2个羽化关键帧设为21%	最后羽化关键帧	21	CLARIFY	-	-
+Z08	three	将第2个羽化关键帧设为21%	水平位置	21	CLARIFY	-	-
+Z09	three	请勿把第2个羽化关键帧调到21%	第2个羽化关键帧	21	CLARIFY	-	-
+Z10	four	把第2个或第3个羽化关键帧设为21%	第2个羽化关键帧	21	CLARIFY	-	-
+Z11	three	将第2个羽化关键帧设为21%或35%	第2个羽化关键帧	21	CLARIFY	-	-
+Z12	three	将第0个羽化关键帧设为21%	第2个羽化关键帧	21	CLARIFY	-	-
+Z13	three	将第4个羽化关键帧设为21%	第2个羽化关键帧	21	CLARIFY	-	-
+Z14	four	将第3个羽化关键帧设为21%	第3个羽化关键帧	12	CLARIFY	-	-
+Z15	three	将第2个羽化关键帧设为21像素	第2个羽化关键帧	21	CLARIFY	-	-
+Z16	four	把第3个羽化关键帧设为50.0001%	第3个羽化关键帧	50.0001	CLARIFY	-	-

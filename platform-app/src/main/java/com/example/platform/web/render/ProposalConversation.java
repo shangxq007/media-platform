@@ -57,18 +57,28 @@ public class ProposalConversation {
         else if (targets.size()==1) {
             var use=proposals.resolveForSuggestion(tenant,project,input.proposalId(),input.expectedVersion());
             var clipId=targets.getFirst().placement().clipId();
+            int featherChannels = 0;
+            Set<MediaTime> times = new TreeSet<>();
+            boolean ambiguous = false;
             for (var op:use.operations()) {
                 if (!clipId.equals(op.target().clipId())) continue;
                 if (op.definitionId().equals(CreativeRecipeDefinition.Primitive.TRANSFORM.definition.definitionId().value()))
                     choices.add(new Choice("水平位置",CreativeProposalDraft.Field.POSITION_X_MICROS,null));
                 if (op.definitionId().equals(CreativeRecipeDefinition.Primitive.CHANNELS.definition.definitionId().value())) {
                     for (var channel:json.valueToTree(op.parameters()).path("channels")) if ("MASK_FEATHER".equals(channel.path("property").asText())) {
-                        var keys=channel.path("keys");
-                        for (int i=0;i<keys.size();i++) choices.add(new Choice(i==keys.size()-1?"最后羽化关键帧":i==0?"首个羽化关键帧":"第"+(i+1)+"个羽化关键帧",
-                                CreativeProposalDraft.Field.MASK_FEATHER_KEY_MICROS,keys.get(i).path("time").asText()));
+                        if (++featherChannels > 1) ambiguous = true;
+                        var keys = channel.path("keys");
+                        for (int i = 0; i < keys.size(); i++) {
+                            String time = keys.get(i).path("time").asText();
+                            if (!times.add(MediaTime.parse(time))) ambiguous = true;
+                            String name = i == keys.size()-1 ? "最后羽化关键帧" : i == 0 ? "首个羽化关键帧"
+                                    : middleKey(Integer.toString(i+1));
+                            choices.add(new Choice(name, CreativeProposalDraft.Field.MASK_FEATHER_KEY_MICROS, time));
+                        }
                     }
                 }
             }
+            if (ambiguous) choices.removeIf(c -> c.field() == CreativeProposalDraft.Field.MASK_FEATHER_KEY_MICROS);
         }
         var response=model.infer(input.text(),choices.stream().map(Choice::name).toList());
         if (!proposals.discover(tenant,project).revisionId().equals(context.revisionId())) throw changed();
@@ -103,8 +113,16 @@ public class ProposalConversation {
                 int micros=response.value().movePointRight(4).intValueExact();
                 var replacement=new CreativeProposalDraft.Adjustment(target.clipId(),op.field(),op.keyTime(),micros);
                 var edits=new ArrayList<>(draft.adjustments());
-                edits.removeIf(a -> a.clipId().equals(target.clipId()) && a.field()==op.field() && (op.keyTime()==null || MediaTime.parse(a.keyTime()).compareTo(MediaTime.parse(op.keyTime()))==0));
-                edits.add(replacement);
+                int slot = edits.size();
+                for (int i = 0; i < edits.size(); i++) {
+                    var edit = edits.get(i);
+                    if (!edit.clipId().equals(target.clipId()) || edit.field() != op.field()) continue;
+                    if (op.keyTime() != null && MediaTime.parse(edit.keyTime()).compareTo(MediaTime.parse(op.keyTime())) != 0) continue;
+                    if (slot != edits.size()) throw new IllegalArgumentException("Duplicate adjustment");
+                    slot = i;
+                }
+                if (slot == edits.size()) edits.add(replacement);
+                else edits.set(slot, replacement);
                 candidate=new CreativeProposalDraft(draft.title(),draft.refId(),draft.baseRevisionId(),draft.baseContentHash(),draft.recipe(),null,edits);
             }
         } catch (ArithmeticException | IllegalArgumentException outside) {
@@ -136,9 +154,13 @@ public class ProposalConversation {
                 && new BigDecimal(match.group("point")).compareTo(seconds) == 0;
     }
 
+    private static String middleKey(String ordinal) {
+        return "第" + ordinal + "个羽化关键帧";
+    }
+
     private static final String NUMBER = "-?[0-9]++(?:\\.[0-9]++)?";
     private static final Pattern PERCENT = Pattern.compile(
-            "(?:(?:请\\s*+)?(?:把|将)?\\s*+(?<field>水平位置|位置|(?:末帧|首帧|首个|最后(?:一个)?)羽化(?:关键帧)?)"
+            "(?:(?:请\\s*+)?(?:把|将)?\\s*+(?<field>水平位置|位置|第\\s*+(?<key>[1-9][0-9]{0,8}+)\\s*+个羽化关键帧|(?:末帧|首帧|首个|最后(?:一个)?)羽化(?:关键帧)?)"
             + "\\s*+(?:设为|设置为|调至|调整为|改成|改为|调到)\\s*+"
             + "|(?:please\\s++)?set\\s++(?:the\\s++)?(?<english>horizontal position|(?:first|last) feather keyframe)\\s++to\\s++)"
             + "(?:百分之\\s*+(?<prefix>" + NUMBER + ")|(?<suffix>" + NUMBER + ")\\s*+(?:[%％]|percent))[。.！!]?",
@@ -150,7 +172,7 @@ public class ProposalConversation {
         if (!match.matches()) return false;
         String field = match.group("field");
         if (field == null) field = match.group("english").toLowerCase(Locale.ROOT);
-        String target = switch (field) {
+        String target = match.group("key") != null ? middleKey(match.group("key")) : switch (field) {
             case "水平位置", "位置", "horizontal position" -> "水平位置";
             case "first feather keyframe" -> "首个羽化关键帧";
             case "last feather keyframe" -> "最后羽化关键帧";
