@@ -1,20 +1,10 @@
 package com.example.platform.creative;
 
-import com.example.platform.artifact.app.ArtifactApplicationQuery;
-import com.example.platform.artifact.app.ArtifactScope;
 import com.example.platform.artifact.contract.CreativeAsset.Pin;
-import com.example.platform.config.render.OutputFormat;
-import com.example.platform.config.render.RenderJobExtentHttpRequest;
-import com.example.platform.config.render.RenderJobSubmissionHttpRequest;
-import com.example.platform.config.render.RevisionRenderSubmissionService;
 import com.example.platform.creative.ProductionSets.ProductionDraft;
 import com.example.platform.creative.ProductionSets.ArticleSelection;
 import com.example.platform.creative.ProductionSets.FilmChoice;
-import com.example.platform.delivery.app.DeliveryService;
-import com.example.platform.render.api.request.RenderInitiator;
-import com.example.platform.render.app.RenderJobService;
 import com.example.platform.security.TimelineProjectAuthorizationService;
-import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
@@ -61,24 +51,17 @@ public class ProductionOutputs {
     private final TimelineProjectAuthorizationService access;
     private final TimelineRevisionQueries revisions;
     private final IllustratedArticles articles;
-    private final RevisionRenderSubmissionService renders;
-    private final RenderJobService jobs;
-    private final DeliveryService deliveries;
-    private final ArtifactApplicationQuery artifacts;
+    private final ProductionFilm films;
 
     public ProductionOutputs(PlatformTransactionManager manager,ProjectCreativeVersions versions,
             TimelineProjectAuthorizationService access,TimelineRevisionQueries revisions,
-            IllustratedArticles articles,RevisionRenderSubmissionService renders,RenderJobService jobs,
-            DeliveryService deliveries,ArtifactApplicationQuery artifacts) {
+            IllustratedArticles articles,ProductionFilm films) {
         this.tx=new TransactionTemplate(manager);
         this.versions=versions;
         this.access=access;
         this.revisions=revisions;
         this.articles=articles;
-        this.renders=renders;
-        this.jobs=jobs;
-        this.deliveries=deliveries;
-        this.artifacts=artifacts;
+        this.films=films;
     }
 
     private static void require(boolean valid) {
@@ -134,7 +117,7 @@ public class ProductionOutputs {
                 if (request.action()==OutputAction.RETRY) {
                     require(previous!=null && previous.operation().toString().equals(request.observed())
                             && !previous.job().isEmpty()
-                            && FAILED.contains(jobs.getByIdAndProject(t,p,previous.job()).status()));
+                            && FAILED.contains(films.job(t,p,previous.job()).status()));
                 } else if (previous!=null) {
                     require(request.observed().isEmpty() || previous.operation().toString().equals(request.observed()));
                     return previous;
@@ -166,24 +149,22 @@ public class ProductionOutputs {
         }
         if (intent.job().isEmpty()) {
             if (request.action()==OutputAction.STATUS) return target.pending(draft,intent,"RESERVED");
-            var extent=new RenderJobExtentHttpRequest(0L,(long)draft.endMillis(),24,1,320,240);
-            var body=new RenderJobSubmissionHttpRequest(target.revision(),extent,OutputFormat.MP4,"default");
             String operation=intent.operation().toString();
-            var accepted=renders.submit(body,extent.toExtent(),RenderInitiator.from(actor),"production-"+intent.reservation());
+            String accepted=films.submit(actor,target.revision(),draft.endMillis(),"production-"+intent.reservation());
             intent=reserve(target,owner,new OutputRequest(request.approval(),Slot.MP4,OutputAction.PREPARE,operation),
-                    accepted.response().renderJobId());
+                    accepted);
         }
-        var job=jobs.getByIdAndProject(t,p,intent.job());
+        var job=films.job(t,p,intent.job());
         if (!"COMPLETED".equals(job.status())) return target.pending(draft,intent,job.status());
         String key="production-"+intent.reservation();
-        var view=request.action()==OutputAction.STATUS ? deliveries.findSelection(p,key)
-                : deliveries.create(p,job.id(),null,key).delivery();
+        var view=request.action()==OutputAction.STATUS ? films.findDelivery(p,key).orElse(null)
+                : films.createDelivery(p,job.id(),key);
         if (view==null) return target.pending(draft,intent,"COMPLETED");
         require(job.id().equals(view.sourceRenderJobId()) && p.equals(view.projectId())
                 && target.revision().equals(view.timelineRevisionId()) && "READY".equals(view.status()));
-        var artifact=artifacts.findArtifact(new ArtifactScope(t,p,job.id()),new ArtifactId(view.artifactId())).orElseThrow();
+        var artifact=films.measure(t,p,job.id(),view.artifactId());
         access.requireWrite(t,p);
         return target.result(draft,intent,"READY",view.artifactId(),view.deliveryId(),
-                artifact.byteLength(),artifact.contentDigest().canonicalValue());
+                artifact.bytes(),artifact.digest());
     }
 }
