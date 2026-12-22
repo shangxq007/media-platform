@@ -1,3 +1,4 @@
+import { LocalizationProvider } from '../../localization'
 import { matchesConfirmation, matchesPlan, proposalActions } from './proposal-actions'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -32,8 +33,8 @@ async function mount(draft:service.ProposalDraft) {
   vi.spyOn(service,'proposalLibrary').mockReturnValue({...service.proposalLibrary('t','p'),actor:async () => 'u',list,history,save,ask,
     outcome:async()=>({proposalId:'p',currentVersion:db[0].version,closed:false})})
   const panel = (basis: CanonicalHeadReference, projection: TimelineProjection | null) =>
-    <CreativeProposalPanel head={basis} tenant="tenant" timeline={projection} disabled={!projection}
-    access={{blocked:false,canStart:()=>true,claim:()=>true,release:vi.fn()}} accepted={vi.fn()} readback={vi.fn()} drawCandidate={vi.fn()}/>
+    <LocalizationProvider><CreativeProposalPanel head={basis} tenant="tenant" timeline={projection} disabled={!projection}
+    access={{blocked:false,canStart:()=>true,claim:()=>true,release:vi.fn()}} accepted={vi.fn()} readback={vi.fn()} drawCandidate={vi.fn()}/></LocalizationProvider>
   const view = render(panel(head,timeline))
   click('Shared proposals'); await screen.findByRole('option',{name:'Study · v1'})
   change('Project proposal','p'); await screen.findByLabelText('Proposal version')
@@ -440,6 +441,8 @@ it('does not close the original intent when a later split retry is refused',asyn
   history.mockRejectedValue({response:{status:404}})
   click('Retry original first save')
   await screen.findByText(/original save is still unresolved/)
+  change('Product UI language','zh-CN')
+  expect(screen.getByRole('alert').textContent).toContain('上次保存结果仍待核对')
   expect(save).toHaveBeenCalledTimes(2)
   expect(save.mock.calls[0][3]).toEqual(save.mock.calls[1][3])
   expect(proposalActions('tenant','project','u').read()[0].intent).toBe(save.mock.calls[0][3])
@@ -454,5 +457,46 @@ it('ignores a late refusal on another timeline revision',async()=>{
   refresh({...head,revisionId:'later' as typeof head.revisionId},timeline)
   await act(async()=>reject(refusal('A')))
   expect(screen.queryByRole('alert')).toBeNull()
+  expect(save).toHaveBeenCalledTimes(1)
+})
+it('uses the English product default with a Chinese browser',async()=>{
+  const browser=vi.spyOn(navigator,'language','get').mockReturnValue('zh-CN')
+  const {save}=await mount(split)
+  stageFirst()
+  save.mockRejectedValueOnce(refusal('A'))
+  click('Save proposal version')
+  expect((await screen.findByRole('alert')).textContent).toContain('Cannot split clip')
+  browser.mockRestore()
+})
+
+it.each(['A','other'])('translates visible split refusal %s without replaying a save',async target=>{
+  const {save}=await mount(split)
+  stageFirst()
+  save.mockRejectedValueOnce(refusal(target))
+  click('Save proposal version')
+  const alert=await screen.findByRole('alert')
+  expect(alert.textContent).toContain(target==='A'?'Cannot split':'Proposal declined')
+  change('Product UI language','zh-CN')
+  expect(alert.textContent).toContain(target==='A'?'无法切分':'提案未通过')
+  expect(document.activeElement).toBe(alert)
+  expect((screen.getByLabelText(splitField) as HTMLInputElement).value).toBe('1/1')
+  change('Proposal picture','B')
+  change('产品界面语言','en')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(save).toHaveBeenCalledTimes(1)
+})
+it('localizes the delayed outcome in the current product language',async()=>{
+  const {save}=await mount(split)
+  change('Product UI language','zh-CN')
+  let reject!:(err:unknown)=>void
+  save.mockImplementationOnce(()=>new Promise((_,fail)=>{reject=fail}))
+  stageFirst()
+  click('Save proposal version')
+  await waitFor(()=>expect(save).toHaveBeenCalledTimes(1))
+  const pending=proposalActions('tenant','project','u').read()
+  change('产品界面语言','en')
+  expect(proposalActions('tenant','project','u').read()).toEqual(pending)
+  await act(async()=>reject(refusal('A')))
+  expect((await screen.findByRole('alert')).textContent).toContain('Cannot split')
   expect(save).toHaveBeenCalledTimes(1)
 })

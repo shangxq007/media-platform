@@ -1,3 +1,4 @@
+import { LocalizationProvider } from './localization'
 import { getOidcSettings, isOidcEnabled } from './auth/oidcConfig'
 import { getOidcUser, handleOAuthCallback, signInRedirect } from './auth/oidcClient'
 import { returnPath } from './auth/returnPath'
@@ -53,7 +54,7 @@ async function start() {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
+        <LocalizationProvider><RouterProvider router={router} /></LocalizationProvider>
       </QueryClientProvider>
     </StrictMode>
   )

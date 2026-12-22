@@ -1,5 +1,5 @@
-import { useTranslation } from '../../localization'
-import { properties, type PictureChannels, type Property } from './picture-channels'
+import { useTranslation, type TranslationAPI } from '../../localization'
+import { properties, type PictureChannels } from './picture-channels'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { ProposalSelection } from '../storyboard/ProposalSelection'
@@ -13,37 +13,27 @@ import { verifySavedSnapshotContent } from './snapshot-integrity'
 import { firstSave, retryable, matchesCreation, confirmation, matchesConfirmation, matchesPlan, proposalActions } from './proposal-actions'
 
 
-const names: Record<Property, [string, string]> = {
-  POSITION_X: ['水平位置', 'horizontal position'], POSITION_Y: ['垂直位置', 'vertical position'],
-  ZOOM: ['缩放', 'zoom'], SCALE_X: ['水平缩放', 'horizontal scale'], SCALE_Y: ['垂直缩放', 'vertical scale'],
-  ROTATION: ['旋转', 'rotation'], OPACITY: ['不透明度', 'opacity'],
-  MASK_CENTER_X: ['蒙版水平位置', 'mask horizontal position'], MASK_CENTER_Y: ['蒙版垂直位置', 'mask vertical position'],
-  MASK_WIDTH: ['蒙版宽度', 'mask width'], MASK_HEIGHT: ['蒙版高度', 'mask height'],
-  MASK_ANGLE: ['蒙版角度', 'mask angle'], MASK_FEATHER: ['蒙版羽化', 'mask feather'],
-}
-
-function keyframeHint(clip: string, channels: PictureChannels | undefined, zh: boolean) {
+function keyframeHint(clip: string, channels: PictureChannels | undefined, t: TranslationAPI['t']) {
   const keys = properties.filter(key => channels?.[key]?.length)
   if (!keys.length) return
-  const labels = keys.map(key => names[key][zh ? 0 : 1]).join(zh ? '、' : ', ')
-  return zh ? `片段「${clip}」有${labels}关键帧。切分可能影响这些关键帧，请先检查关键帧或选择其他片段。`
-    : `Clip “${clip}” has ${labels} keyframes. Splitting may affect them. Review the keyframes or select another clip.`
+  const labels = keys.map(key => t('timeline.split.channel.' + key)).join(t('timeline.split.separator'))
+  return t('timeline.split.warning', { clip, channels: labels })
 }
 
+type Refusal = { kind: 'target'; clip: string } | { kind: 'retry' | 'generic' }
+
 // The server identifies the failed operation, not the cause. Never parse its detail as a reason.
-function splitRefusal(error: unknown, target: string, zh: boolean, retry: boolean) {
+function splitRefusal(error: unknown, target: string, retry: boolean): Refusal {
   const body = (error as { response?: { data?: {
     errorCode?: string; stepIndex?: number; operation?: { definitionId?: string; target?: string; version?: string }
   } } })?.response?.data
-  if (retry) return zh ? '重试被拒绝。上次保存结果仍待核对，请刷新提案历史。'
-    : 'Retry declined. The original save is still unresolved. Refresh proposal history.'
+  if (retry) return { kind: 'retry' }
   const op = body?.operation
   if (body?.errorCode === 'STEP_PLAN_FAILED' && body.stepIndex === 0 &&
       op?.definitionId === 'timeline.clip.split' && op.version === '1.0' && op.target === target) {
-    return zh ? `无法切分片段「${target}」。草稿已保留，请调整切分时间或选择其他片段后重新检查。`
-      : `Cannot split clip “${target}”. Draft retained. Adjust the cut time or select another clip and review again.`
+    return { kind: 'target', clip: target }
   }
-  return zh ? '提案未通过检查。请核对片段和参数后重试。' : 'Proposal declined. Check the clip and settings before trying again.'
+  return { kind: 'generic' }
 }
 
 type Journal = ReturnType<typeof proposalActions>
@@ -108,8 +98,8 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
   const [position,setPosition] = useState('')
   const [prompt,setPrompt] = useState('')
   const [message,setMessage] = useState('')
-  const zh = useTranslation().locale.startsWith('zh') || navigator.language.startsWith('zh')
-  const [refusal,setRefusal] = useState('')
+  const { locale, setLocale, t } = useTranslation()
+  const [refusal,setRefusal] = useState<Refusal>()
   const feedback = useRef<HTMLParagraphElement>(null)
   const [busy,setBusy] = useState(false)
   const [selectedId,setSelectedId] = useState('')
@@ -149,7 +139,7 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
   useLayoutEffect(() => {
     if (refusal && !busy) feedback.current?.focus()
   }, [refusal,busy])
-  function invalidate() { setRefusal(''); compare(false); epoch.current++; setReview(undefined); setUndo(undefined); setMessage('') }
+  function invalidate() { setRefusal(undefined); compare(false); epoch.current++; setReview(undefined); setUndo(undefined); setMessage('') }
   useLayoutEffect(() => { invalidate(); return () => { epoch.current++; listRequest.current++ } },[tenant,head.projectId,head.revisionId,head.contentHash,disabled,access.blocked])
   function report(error: unknown) {
     const status = (error as {response?:{status?:number}}).response?.status
@@ -344,7 +334,7 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
     } catch (e) {
       if (visit === epoch.current) {
         if (statusOf(e) === 422 && value.split) {
-          setRefusal(splitRefusal(e,value.split.placement.clipId,zh,!!retry))
+          setRefusal(splitRefusal(e,value.split.placement.clipId,!!retry))
         } else if (refused(e)) await rejected(e)
         else report(e)
       }
@@ -385,7 +375,7 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
       if (visit === epoch.current) setReview(result)
     } catch (e) {
       if (visit !== epoch.current) return
-      if (statusOf(e) === 422 && split) setRefusal(splitRefusal(e,split.placement.clipId,zh,false))
+      if (statusOf(e) === 422 && split) setRefusal(splitRefusal(e,split.placement.clipId,false))
       else report(e)
     }
   }
@@ -477,10 +467,15 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
     <Button type="button" onClick={() => void refresh()}>Refresh proposals</Button>
   </section>
   const warning = !stale && bindingsCurrent && selectedClip &&
-    keyframeHint(selectedClip.clipId, selectedClip.pictureChannels, zh)
+    keyframeHint(selectedClip.clipId, selectedClip.pictureChannels, t)
   const bound = draft?.recipe?.bindings.map(b => b.clipId)
   return <section className="ff-creative-proposals" aria-label="Shared creative proposals">
     <Button type="button" aria-expanded={open} disabled={busy} onClick={() => { invalidate(); setOpen(!open) }}>Shared proposals</Button>
+    {open && <label>{t('common.localeSelector')} <select value={locale}
+      onChange={event => setLocale(event.target.value === 'zh-CN' ? 'zh-CN' : 'en')}>
+      <option value="en">{t('common.localeEnglish')}</option>
+      <option value="zh-CN">{t('common.localeChinese')}</option>
+    </select></label>}
     {open && <fieldset disabled={busy || disabled || !timeline || access.blocked}>
       <legend>Project proposals</legend>
       <label>Proposal <select aria-label="Project proposal" value={selectedId} onChange={e => void openId(e.target.value)}>
@@ -505,17 +500,16 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
         {draft.recipe.bindings.map(pin => <p key={pin.slot}>{pin.slot} → {pin.clipId} · {pin.artifactId} · {pin.streamId} · {pin.contentDigest}</p>)}
       </div>}
       {saved && <p>Saved basis <code>{saved.draft.baseRevisionId}</code> · <code>{saved.contentDigest}</code></p>}
-      {creating && <p role="alert">First save unresolved. {creation?.fingerprint
-        ? 'Refresh proposals to verify the original version. No automatic retry.'
-        : 'This older attempt has no server key. Inspect project history manually before creating another proposal.'}</p>}
+      {creating && refusal?.kind !== 'retry' && <p role="alert">{creation?.fingerprint
+        ? t('timeline.split.pending') : t('timeline.split.legacy')}</p>}
       {creating && creation && journal && (recovery && retryable(creation,tenant,head.projectId,journal.actor)
         ? <section aria-label="Pending first save">
           <p>{creation.origin} · {recovery.clipId} · {recovery.time} s · <code>{creation.intent}</code></p>
-          <p>Check history first. Retry sends only the original cut under the same key. Discarding edits keeps this request pending.</p>
-          {!originalClip && <p>Original placement unavailable. Inspect project history and restore the original timeline before retrying.</p>}
-          <Button type="button" disabled={!originalClip || !active || fieldsChanged} onClick={() => void retryCreation()}>Retry original first save</Button>
+          <p>{t('timeline.split.check')}</p>
+          {!originalClip && <p>{t('timeline.split.missing')}</p>}
+          <Button type="button" disabled={!originalClip || !active || fieldsChanged} onClick={() => void retryCreation()}>{t('timeline.split.again')}</Button>
         </section>
-        : <p>Inspect project history and compare the original version with the project owner. Keep the pending record until verified.</p>)}
+        : <p>{t('timeline.split.inspect')}</p>)}
       {uncertain && <p role="alert">Confirmation unresolved. Refresh proposals to check the original receipt.</p>}
       {source && local?.split && <aside aria-label="Split source" style={{overflowWrap:'anywhere'}}>
         <p>{local.split.placement.clipId} · {local.split.placement.artifactId} · {local.split.placement.streamId} · {local.split.placement.contentDigest}</p>
@@ -552,7 +546,10 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
             invalidate(); setPosition(''); if (!draft?.recipe) { setTarget(split?.placement.clipId ?? ''); setTime(split?.timelineTime ?? '') }
           }}>Restore staged fields</Button></>}
         {draft && !competing && !suggestion?.draft && !fieldsChanged && stale && !outcome?.workflowPlanDigest && <Button type="button" disabled={!bindingsCurrent || !splitMatches} onClick={() => edit({ ...draft,split:split ? {...split,suggestion:undefined} : draft.split,baseRevisionId:head.revisionId,baseContentHash:head.contentHash })}>Rebind draft to current timeline</Button>}
-        {refusal && <p role="alert" tabIndex={-1} ref={feedback} style={{overflowWrap:'anywhere'}}>{refusal}</p>}
+        {refusal && <p role="alert" tabIndex={-1} ref={feedback} style={{overflowWrap:'anywhere'}}>
+          {refusal.kind === 'target' ? t('timeline.split.target', { clip: refusal.clip })
+            : refusal.kind === 'retry' ? t('timeline.split.retry') : t('timeline.split.generic')}
+        </p>}
         <Button type="button" disabled={creating || !draft || !!stale || !bindingsCurrent || !splitMatches || !staged || fieldsChanged || !!suggestion?.draft || !!competing || refreshRequired || historyBehind} onClick={() => { if (draft) void save(draft,'MANUAL') }}>Save proposal version</Button>
         <label>Ask page AI <textarea aria-label="Proposal conversation" disabled={!!suggestion?.draft} value={prompt} onChange={e => { invalidate(); setPrompt(e.target.value) }} /></label>
         <Button type="button" disabled={creating || asking || !target || !!stale || !!draft?.storyboard || !prompt.trim() || pending || !!competing || refreshRequired || historyBehind} onClick={() => void ask()}>Suggest adjustment</Button>
