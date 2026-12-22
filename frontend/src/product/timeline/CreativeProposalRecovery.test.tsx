@@ -392,3 +392,67 @@ it('only retries the exact first intent after a scoped list and an inconclusive 
   expect(save.mock.calls[1]).toEqual([draft,origin,undefined,id,'u'])
   expect(proposalActions('tenant','project','u').read()[0].intent).toBe(id)
 })
+
+const refusal = (target: string) => ({response:{status:422,data:{
+  errorCode:'STEP_PLAN_FAILED',stepIndex:0,detail:'private channel diagnosis',
+  operation:{definitionId:'timeline.clip.split',version:'1.0',target},
+}}})
+const splitField = 'Split at timeline seconds (ticks/scale)'
+function stageFirst() {
+  change('Project proposal','')
+  change('Proposal picture','A')
+  change(splitField,'1/1')
+  click('Stage split')
+}
+it.each(['A','other'])('returns keyboard focus after a split refusal for %s without clearing the draft',async target=>{
+  const {save}=await mount(split)
+  stageFirst()
+  save.mockRejectedValueOnce(refusal(target))
+  click('Save proposal version')
+  const alert=await screen.findByRole('alert')
+  expect(alert.textContent).toContain(target==='A'?'Cannot split clip “A”':'Proposal declined')
+  expect(document.activeElement).toBe(alert)
+  expect(screen.queryByText(/private channel diagnosis/)).toBeNull()
+  expect(button('Save proposal version').disabled).toBe(false)
+  expect((screen.getByLabelText(splitField) as HTMLInputElement).value).toBe('1/1')
+  expect(proposalActions('tenant','project','u').read()).toEqual([])
+  change('Proposal picture','B')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(save).toHaveBeenCalledTimes(1)
+})
+it('warns only for the selected clip with keys and keeps server evaluation available',async()=>{
+  const {refresh}=await mount(split)
+  const projection=structuredClone(timeline)
+  Object.assign(projection.tracks[0].clips[0],{pictureChannels:{MASK_FEATHER:[{value:45000}]}})
+  refresh(head,projection)
+  stageFirst()
+  expect(screen.getByText(/mask feather keyframes/)).toBeTruthy()
+  expect(button('Save proposal version').disabled).toBe(false)
+  change('Proposal picture','B')
+  expect(screen.queryByText(/mask feather keyframes/)).toBeNull()
+})
+it('does not close the original intent when a later split retry is refused',async()=>{
+  const {save,history}=await mount(split)
+  stageFirst()
+  save.mockRejectedValueOnce(Error('loss')).mockRejectedValueOnce(refusal('A'))
+  click('Save proposal version')
+  await screen.findByText('Retry original first save')
+  history.mockRejectedValue({response:{status:404}})
+  click('Retry original first save')
+  await screen.findByText(/original save is still unresolved/)
+  expect(save).toHaveBeenCalledTimes(2)
+  expect(save.mock.calls[0][3]).toEqual(save.mock.calls[1][3])
+  expect(proposalActions('tenant','project','u').read()[0].intent).toBe(save.mock.calls[0][3])
+})
+it('ignores a late refusal on another timeline revision',async()=>{
+  const {refresh,save}=await mount(split)
+  let reject!:(err:unknown)=>void
+  save.mockImplementationOnce(()=>new Promise((_,fail)=>{reject=fail}))
+  stageFirst()
+  click('Save proposal version')
+  await waitFor(()=>expect(save).toHaveBeenCalledTimes(1))
+  refresh({...head,revisionId:'later' as typeof head.revisionId},timeline)
+  await act(async()=>reject(refusal('A')))
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(save).toHaveBeenCalledTimes(1)
+})
