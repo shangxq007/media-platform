@@ -53,6 +53,10 @@ public class ArtifactCatalogService {
         return artifactRepository.findByIdAndProject(tenantId, projectId, id);
     }
 
+    public Optional<ArtifactCatalogEntry> observationSource(String tenantId, String projectId, String id) {
+        return artifactRepository.observationSource(tenantId, projectId, id);
+    }
+
     public List<Map<String, Object>> findRelationReferences(String tenantId, String artifactId) {
         return relationRepository.findReferenceMapsScopedToTenant(tenantId, artifactId);
     }

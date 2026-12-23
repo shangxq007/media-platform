@@ -1,8 +1,11 @@
 package com.example.platform.web.assets;
 
-import com.example.platform.render.app.asset.AssetEnrichmentService;
+import com.example.platform.render.app.asset.AssetObservationReader;
 import com.example.platform.render.app.asset.SemanticMetadataProviderRegistry;
-import com.example.platform.render.domain.asset.semantic.*;
+import com.example.platform.artifact.domain.ArtifactCatalogEntry;
+import com.example.platform.artifact.app.ArtifactProjectAuthorizationPort;
+import com.example.platform.shared.web.TenantContext;
+import org.springframework.web.server.ResponseStatusException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.*;
@@ -15,12 +18,16 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "Asset Enrichment", description = "AI enrichment pipeline for media assets")
 public class AssetEnrichmentController {
 
-    private final AssetEnrichmentService enrichmentService;
+    private final AssetObservationReader reader;
     private final SemanticMetadataProviderRegistry registry;
 
-    public AssetEnrichmentController(AssetEnrichmentService enrichmentService,
-                                       SemanticMetadataProviderRegistry registry) {
-        this.enrichmentService = enrichmentService;
+    private final ArtifactProjectAuthorizationPort authorization;
+
+    public AssetEnrichmentController(AssetObservationReader reader,
+                                       SemanticMetadataProviderRegistry registry,
+                                       ArtifactProjectAuthorizationPort authorization) {
+        this.authorization = authorization;
+        this.reader = reader;
         this.registry = registry;
     }
 
@@ -29,10 +36,12 @@ public class AssetEnrichmentController {
     public ResponseEntity<EnrichmentStatusResponse> status(
             @PathVariable String projectId,
             @PathVariable String assetId) {
-        AssetSemanticMetadata meta = enrichmentService.enrich(
-                assetId, "v1", "VIDEO", null);
-        List<String> providerResults = registry.listProviders();
-        return ResponseEntity.ok(toStatusResponse(meta, providerResults));
+        var source = source(projectId, assetId);
+        var status = reader.status(source);
+        var response = new EnrichmentStatusResponse(
+                source.id(), source.checksum(), status.name(), registry.listProviders());
+        recheck(projectId, source);
+        return ResponseEntity.ok(response);
     }
 
     @GetMapping("/providers")
@@ -40,25 +49,25 @@ public class AssetEnrichmentController {
     public ResponseEntity<List<ProviderInfo>> listProviders(
             @PathVariable String projectId,
             @PathVariable String assetId) {
-        return ResponseEntity.ok(registry.listProviders().stream()
-                .map(n -> new ProviderInfo(n, registry.findFirst(SemanticCapability.PROBE)
-                        .map(p -> p.capability().name()).orElse("UNKNOWN")))
-                .toList());
+        var source = source(projectId, assetId);
+        var response = registry.registrations().stream()
+                .map(provider -> new ProviderInfo(provider.providerName(), provider.capability().name()))
+                .toList();
+        recheck(projectId, source);
+        return ResponseEntity.ok(response);
     }
 
-    private static EnrichmentResponse toResponse(AssetSemanticMetadata m) {
-        return new EnrichmentResponse(m.assetId(), m.assetVersion(), m.status().name(), m.language(),
-                m.transcripts() != null ? m.transcripts().size() : 0,
-                m.scenes() != null ? m.scenes().size() : 0);
+    private void recheck(String projectId, ArtifactCatalogEntry original) {
+        if (!original.equals(source(projectId, original.id()))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
     }
 
-    private static EnrichmentStatusResponse toStatusResponse(AssetSemanticMetadata m, List<String> providers) {
-        return new EnrichmentStatusResponse(m.assetId(), m.assetVersion(), m.status().name(),
-                providers);
+    private ArtifactCatalogEntry source(String projectId, String assetId) {
+        authorization.requireRead(TenantContext.get(), projectId);
+        return reader.source(projectId, assetId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
-
-    public record EnrichmentResponse(String assetId, String assetVersion, String status,
-                                        String language, int transcriptCount, int sceneCount) {}
 
     public record EnrichmentStatusResponse(String assetId, String assetVersion, String status,
                                               List<String> providers) {}

@@ -3,11 +3,13 @@ package com.example.platform.artifact.app;
 import static com.example.platform.typedschema.jooq.generated.artifacts.tables.Artifact.ARTIFACT;
 
 import com.example.platform.artifact.domain.ArtifactCatalogEntry;
+import com.example.platform.artifact.domain.ArtifactState;
 import com.example.platform.artifact.domain.ArtifactStatus;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
 
@@ -64,12 +66,22 @@ public class ArtifactCatalogRepository {
      * as absent (fail closed, non-disclosing).</p>
      */
     public Optional<ArtifactCatalogEntry> findByIdAndProject(String tenantId, String projectId, String id) {
+        return dsl.selectFrom(ARTIFACT)
+                .where(inProject(tenantId, projectId, id))
+                .fetchOptional()
+                .map(this::toEntry);
+    }
+
+    private static Condition inProject(String tenantId, String projectId, String id) {
         requireTenantId(tenantId);
         requireProjectId(projectId);
+        return ARTIFACT.ID.eq(id).and(ARTIFACT.TENANT_ID.eq(tenantId)).and(ARTIFACT.PROJECT_ID.eq(projectId));
+    }
+
+    // The generic catalog maps REGISTERING to ACTIVE. Observation requires raw AVAILABLE.
+    Optional<ArtifactCatalogEntry> observationSource(String tenantId, String projectId, String id) {
         return dsl.selectFrom(ARTIFACT)
-                .where(ARTIFACT.ID.eq(id)
-                        .and(ARTIFACT.TENANT_ID.eq(tenantId))
-                        .and(ARTIFACT.PROJECT_ID.eq(projectId)))
+                .where(inProject(tenantId, projectId, id).and(ARTIFACT.STATE.eq(ArtifactState.AVAILABLE.name())))
                 .fetchOptional()
                 .map(this::toEntry);
     }

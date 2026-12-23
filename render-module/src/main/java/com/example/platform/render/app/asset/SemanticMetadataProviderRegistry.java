@@ -4,13 +4,12 @@ import com.example.platform.render.domain.asset.semantic.SemanticCapability;
 import com.example.platform.render.domain.asset.semantic.SemanticMetadataProvider;
 import com.example.platform.render.domain.asset.semantic.SemanticMetadataRequest;
 import java.util.*;
-import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 /**
  * Registry for semantic metadata providers.
  *
- * <p>Providers register via Spring. Supports capability-based lookup
+ * <p>Only explicit registrations appear here. Supports capability-based lookup
  * (PROBE, ASR, OCR, VISION, EMBEDDING) in addition to request-based resolution.</p>
  */
 @Component
@@ -48,6 +47,10 @@ public class SemanticMetadataProviderRegistry {
 
     public List<String> listProviders() {
         return List.copyOf(providers.keySet());
+    }
+
+    public List<SemanticMetadataProvider> registrations() {
+        return List.copyOf(providers.values());
     }
 
     public int providerCount() {
