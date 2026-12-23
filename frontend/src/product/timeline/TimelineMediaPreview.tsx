@@ -1,3 +1,4 @@
+import { useTranslation } from '../../localization'
 import type { LayerDraft } from './PictureLayerEdit'
 import { poseAtLocal, type PictureDraft } from './picture-channels'
 import { drawSpatialPicture } from './spatial-geometry'
@@ -454,6 +455,7 @@ export function TimelineMediaPreview({ fps = 24, cursorOnOpen, layerDraft, pictu
   const [time, setTime] = useState(0)
   const [exactSeek, setExactSeek] = useState('')
   const exactTarget = exactSeek.length <= 64 ? parseRational(exactSeek) ?? decimalCursor(exactSeek) : null
+  const { t } = useTranslation()
   const [message, setMessage] = useState('')
   const [quality, setQuality] = useState<'original' | 'proxy'>('original')
   const [playingSources, setPlayingSources] = useState<string[]>([])
@@ -1263,52 +1265,52 @@ export function TimelineMediaPreview({ fps = 24, cursorOnOpen, layerDraft, pictu
     if (resume) start(session)
   }
 
-  return <section ref={host} aria-label="Timeline media preview" data-preview-status={status}
+  return <section ref={host} aria-label={t('timeline.proposal.preview')} data-preview-status={status}
     data-preview-draft={draftSnapshot ? portraitPreview?.kind ?? "portrait" : undefined} data-preview-revision={revisionId} data-audition-status={audition} data-preview-time={time.toFixed(3)} data-audio-rms="0">
     <p role="status">{
-      status === 'PREPARING' ? 'Preparing Timeline media preview…'
-        : status === 'READY' ? 'Preview ready.'
-          : status === 'PLAYING' ? 'Playing the current Timeline revision.'
-            : status === 'PAUSED' ? 'Paused.' : status === 'FAILED' ? message : 'No preview is available.'
+      status === 'PREPARING' ? t('timeline.proposal.preparing')
+        : status === 'READY' ? t('timeline.proposal.ready')
+          : status === 'PLAYING' ? t('timeline.proposal.playing')
+            : status === 'PAUSED' ? t('timeline.proposal.paused') : status === 'FAILED' ? message : t('timeline.proposal.absent')
     }</p>
     {audition !== 'idle' && <p role="status">{audition === 'loading' ? 'Loading replacement audio…'
       : audition === 'ready' ? 'Auditioning replacement voiceover. Saved revision is unchanged.'
         : 'Replacement audio cannot be auditioned. The preview is playing saved media.'}</p>}
-    {!comparison && <details><summary>Quality &amp; source</summary><label>Playback source <select aria-label="Playback source" value={quality} onChange={e => setQuality(e.target.value === 'proxy' ? 'proxy' : 'original')}>
-      <option value="original">Original</option><option value="proxy">Editing proxy</option></select></label>
-    {playingSources.length > 0 && <p aria-label="Playing representations">{playingSources.join(' · ')}</p>}
-    <label>Preview detail <select aria-label="Preview detail" value={hdPreview ? 'hd' : 'standard'} onChange={e=>setHdPreview(e.target.value === 'hd')}>
-      <option value="standard">Standard</option><option value="hd">Up to 1080p</option></select></label></details>}
+    {!comparison && <details><summary>{t('timeline.proposal.quality')}</summary><label>{t('timeline.proposal.playback')} <select aria-label={t('timeline.proposal.playback')} value={quality} onChange={e => setQuality(e.target.value === 'proxy' ? 'proxy' : 'original')}>
+      <option value="original">{t('timeline.proposal.original')}</option><option value="proxy">{t('timeline.proposal.proxy')}</option></select></label>
+    {playingSources.length > 0 && <p aria-label={t('timeline.proposal.representations')}>{playingSources.join(' · ')}</p>}
+    <label>{t('timeline.proposal.detail')} <select aria-label={t('timeline.proposal.detail')} value={hdPreview ? 'hd' : 'standard'} onChange={e=>setHdPreview(e.target.value === 'hd')}>
+      <option value="standard">{t('timeline.proposal.standard')}</option><option value="hd">{t('timeline.proposal.high')}</option></select></label></details>}
     <div ref={spatialHost} style={{ position: 'relative', width: '100%', maxWidth: 480 }}>
-    <canvas ref={canvas} width={320} height={240} hidden={status === 'FAILED'} aria-label="Timeline preview canvas"
+    <canvas ref={canvas} width={320} height={240} hidden={status === 'FAILED'} aria-label={t('timeline.proposal.canvas')}
       style={{ display: status === 'FAILED' ? 'none' : 'block', width: '100%', maxWidth: 480, background: '#000', borderRadius: 4 }} />
     </div>
     {!comparison && <><div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
       <Button type="button" disabled={!duration || (audition === 'loading' && status !== 'PLAYING') || !['READY', 'PAUSED', 'PLAYING'].includes(status)}
-        onClick={() => void toggle()}>{status === 'PLAYING' ? 'Pause Timeline' : 'Play Timeline'}</Button>
+        onClick={() => void toggle()}>{status === 'PLAYING' ? t('timeline.proposal.pause') : t('timeline.proposal.play')}</Button>
       {/* The native input must be able to reach a canonical end that is off the centisecond grid. */}
-      <input aria-label="Timeline preview seek" type="range" min={0} max={seekInputMax(duration)}
+      <input aria-label={t('timeline.proposal.seek')} type="range" min={0} max={seekInputMax(duration)}
         step="any" value={time} onChange={event => {
           const cursor = decimalCursor(event.target.value)
           if (cursor) seek(cursor, event.target.valueAsNumber === current.current?.seekInputEnd)
         }} style={{ flex: 1, minWidth: 0 }} />
-      <output aria-label="Timeline preview time">{time.toFixed(2)}s / {duration.toFixed(2)}s</output>
+      <output aria-label={t('timeline.proposal.cursor')}>{time.toFixed(2)}s / {duration.toFixed(2)}s</output>
     </div>
     <div className="cut-tools">
-      <Button type="button" disabled={!duration} onClick={() => stepFrame(-1)}>Previous frame</Button>
-      <Button type="button" disabled={!duration} onClick={() => stepFrame(1)}>Next frame</Button>
+      <Button type="button" disabled={!duration} onClick={() => stepFrame(-1)}>{t('timeline.proposal.previousFrame')}</Button>
+      <Button type="button" disabled={!duration} onClick={() => stepFrame(1)}>{t('timeline.proposal.nextFrame')}</Button>
       <span>{fps} fps</span>
     </div>
-    {monitorTracks.length > 0 && <details><summary>Monitor only · does not change export</summary>
+    {monitorTracks.length > 0 && <details><summary>{t('timeline.proposal.monitor')}</summary>
       {monitorTracks.map(id => <div key={id} className="cut-tools">
         <span>{id}</span>
-        <Button type="button" aria-pressed={monitor.current.muted.has(id)} onClick={() => changeMonitor(id, false)}>Mute {id}</Button>
-        <Button type="button" aria-pressed={monitor.current.solo === id} onClick={() => changeMonitor(id, true)}>Solo {id}</Button>
+        <Button type="button" aria-pressed={monitor.current.muted.has(id)} onClick={() => changeMonitor(id, false)}>{t('timeline.proposal.mute')} {id}</Button>
+        <Button type="button" aria-pressed={monitor.current.solo === id} onClick={() => changeMonitor(id, true)}>{t('timeline.proposal.solo')} {id}</Button>
       </div>)}
     </details>}
     <details>
-      <summary>Precise seek</summary>
-      <label>Exact preview time (seconds) <input value={exactSeek} placeholder="1/24" maxLength={64}
+      <summary>{t('timeline.proposal.precise')}</summary>
+      <label>{t('timeline.proposal.exact')} <input value={exactSeek} placeholder="1/24" maxLength={64}
         onChange={event => setExactSeek(event.target.value)} onKeyDown={event => {
           if (event.key === 'Enter' && exactTarget && exactTarget.numerator >= 0n && duration > 0
             && (status === 'READY' || status === 'PAUSED' || status === 'PLAYING')) {
@@ -1318,8 +1320,8 @@ export function TimelineMediaPreview({ fps = 24, cursorOnOpen, layerDraft, pictu
         }} /></label>
       <Button type="button" disabled={!exactTarget || exactTarget.numerator < 0n || !duration
         || !['READY', 'PAUSED', 'PLAYING'].includes(status)}
-        onClick={() => { if (exactTarget) seek(exactTarget) }}>Seek exact time</Button>
+        onClick={() => { if (exactTarget) seek(exactTarget) }}>{t('timeline.proposal.go')}</Button>
     </details></>}
-    {status === 'FAILED' && <Button type="button" onClick={() => setRetry(value => value + 1)}>Retry preview</Button>}
+    {status === 'FAILED' && <Button type="button" onClick={() => setRetry(value => value + 1)}>{t('timeline.proposal.retry')}</Button>}
   </section>
 }

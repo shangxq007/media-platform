@@ -47,10 +47,18 @@ interface Props {
   accepted: (base: string, hash: string, receipt: { revisionId: string; contentHash: string }) => void
   readback: () => Promise<unknown>
 }
-function failure(err: unknown) {
-  const e = err as { response?: { data?: { detail?: string } }; message?: string }
-  if (e.response && statusOf(err) === 422) return 'Proposal declined. Check the clip and settings.'
-  return e.message || 'Proposal request failed'
+type Notice = { key: string; version?: number; diagnostic?: string }
+function failure(err: unknown): Notice {
+  if (statusOf(err) === 422) return { key: 'check' }
+  if (statusOf(err) === 409) return { key: 'superseded' }
+  if (err instanceof Error) {
+    switch (err.message) {
+      case 'Version superseded': return { key: 'superseded' }
+      case 'Session storage unavailable': return { key: 'storage' }
+      case 'offline': return { key: 'offline' }
+    }
+  }
+  return { key: 'failed', diagnostic: err instanceof Error ? err.message : undefined }
 }
 export function CreativeProposalPanel(props: Props) {
   return <ProposalEditor key={JSON.stringify([props.tenant,props.head.projectId])} {...props} />
@@ -97,7 +105,8 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
   const [localHint,hint]=useState(false)
   const [position,setPosition] = useState('')
   const [prompt,setPrompt] = useState('')
-  const [message,setMessage] = useState('')
+  const [message,setMessage] = useState<Notice>()
+  const cutLabel = useRef<HTMLLabelElement>(null)
   const { locale, setLocale, t } = useTranslation()
   const [refusal,setRefusal] = useState<Refusal>()
   const feedback = useRef<HTMLParagraphElement>(null)
@@ -123,7 +132,7 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
   const creating = !selectedId && !!creation
   const active = !!journal && !uncertain && !current?.closed && !current?.acceptedVersion && !outcome?.closed && !outcome?.acceptedVersion
   const editable = active && (!selectedId || !!saved) && (!competing || pending)
-  const splitError = draft?.recipe || draft?.storyboard ? '' : splitTimeError(selectedClip,time)
+  const splitError = draft?.recipe || draft?.storyboard ? '' : splitTimeError(selectedClip,time,t)
   const splitMatches = !split || (!splitError && split.placement.clipId === target && split.timelineTime === time)
   // A completed cut leaves the original time on the boundary of the left clip.
   // Test the saved binding independently of the form and legal cut interval.
@@ -135,11 +144,11 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
   const canReview = bindingsCurrent && !!saved && editable && !pending && !refreshRequired && !historyBehind && !competing && splitMatches
     && saved.draft.baseRevisionId === head.revisionId && saved.draft.baseContentHash === head.contentHash
   const local = suggestion?.draft ?? draft
-  const reconciliation = competing && local && pending ? reconcileProposal(saved.draft,local,latest.draft,head,clips,choices) : undefined
+  const reconciliation = competing && local && pending ? reconcileProposal(saved.draft,local,latest.draft,head,clips,choices,t) : undefined
   useLayoutEffect(() => {
     if (refusal && !busy) feedback.current?.focus()
   }, [refusal,busy])
-  function invalidate() { setRefusal(undefined); compare(false); epoch.current++; setReview(undefined); setUndo(undefined); setMessage('') }
+  function invalidate() { setRefusal(undefined); compare(false); epoch.current++; setReview(undefined); setUndo(undefined); setMessage(undefined) }
   useLayoutEffect(() => { invalidate(); return () => { epoch.current++; listRequest.current++ } },[tenant,head.projectId,head.revisionId,head.contentHash,disabled,access.blocked])
   function report(error: unknown) {
     const status = (error as {response?:{status?:number}}).response?.status
@@ -150,7 +159,7 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
   useEffect(() => {
     if (!pending) return
     if (router?.history) return router.history.block({enableBeforeUnload:true,blockerFn:() => {
-      setOpen(true); setMessage('Save or discard pending changes before leaving the editor.')
+      setOpen(true); setMessage({key:'leave'})
       return true
     }})
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
@@ -182,7 +191,7 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
   }
   function canLeave() {
     if (!pending) return true
-    setMessage('Save or discard pending changes before switching proposals or versions.')
+    setMessage({key:'switch'})
     return false
   }
   function inspect(scope: Journal, id: string, all: ProposalVersion[], result: ProposalOutcome) {
@@ -206,7 +215,7 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
       inspect(journal,id,all,result)
       const choice=pin===undefined?all[0]:all.find(v=>v.version===pin)
       adoptVersion(choice)
-      if(!choice)setMessage('Requested version unavailable. Check proposal history.')
+      if(!choice)setMessage({key:'unknown'})
       if(pin)document.querySelector('.ff-creative-proposals')?.scrollIntoView?.({block:'nearest'})
     } catch (e) { if (visit === epoch.current) report(e) }
   }
@@ -227,14 +236,14 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
     if (request !== listRequest.current || visit !== epoch.current || !scope.finish(pin)) return
     setActions(scope.read())
     if (keepEdits) {
-      setMessage('Verified the first save. Your newer draft is still open.')
+      setMessage({key:'preserved'})
       return
     }
     setDenied(false); setSelectedId(pin.intent); setVersions(all); adoptVersion(original)
     const latest = all[0]
     setRows(rows => rows.some(r => r.proposalId === pin.intent) ? rows :
       [{proposalId:pin.intent,currentVersion:latest.version,title:latest.draft.title,closed:false},...rows])
-    setMessage('Verified original version 1. Latest saved version ' + latest.version)
+    setMessage({key:'verified', version:latest.version})
   }
   async function refresh() {
     invalidate(); const visit = epoch.current; const request = ++listRequest.current
@@ -272,7 +281,7 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
       bind(actor)
       try {
         await recoverCreation(journal,request,true)
-        if (visit === epoch.current) setMessage('History did not verify this request. Inspect the original version before retrying.')
+        if (visit === epoch.current) setMessage({key:'unverified'})
         return
       } catch (err) {
         if (statusOf(err) !== 404) throw err
@@ -280,12 +289,12 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
       // A missing version is inconclusive. Only an explicit same-key retry is safe.
       const list = await api.list()
       if (visit !== epoch.current || list.some(v => v.proposalId === creation.intent)) {
-        if (visit === epoch.current) setMessage('Proposal listed. Refresh to verify version 1.')
+        if (visit === epoch.current) setMessage({key:'listed'})
         return
       }
       if (splitTimeError(clip,recovery.time) || await draftFingerprint(draft) !== creation.fingerprint ||
           (pending && (fieldsChanged || !local || await draftFingerprint(local) !== creation.fingerprint))) {
-        if (visit === epoch.current) setMessage('The pending save differs from this draft or timeline. Keep your edits and inspect history.')
+        if (visit === epoch.current) setMessage({key:'different'})
         return
       }
       if (visit !== epoch.current || request !== listRequest.current ||
@@ -322,14 +331,14 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
       setVersions(old => [v,...old.filter(item => item.version !== v.version && item.proposalId === v.proposalId)])
       setRows(old => [{ proposalId:v.proposalId,title:v.draft.title,currentVersion:v.version,closed:false },...old.filter(row => row.proposalId !== v.proposalId)])
       const acknowledged = epoch.current
-      setMessage('Saved proposal version ' + v.version)
+      setMessage({key:'savedVersion', version:v.version})
       try {
         const [all,list,result] = await Promise.all([api.history(v.proposalId),api.list(),api.outcome(v.proposalId)])
         if (acknowledged !== epoch.current) return
         setVersions(all); setRows(list); setOutcome(result)
       } catch (error) {
         if (acknowledged === epoch.current) report(error)
-        if (acknowledged === epoch.current) { setRefreshRequired(true); setMessage('Saved proposal version ' + v.version + '. Refresh proposals to reload history.') }
+        if (acknowledged === epoch.current) { setRefreshRequired(true); setMessage({key:'refreshVersion', version:v.version}) }
       }
     } catch (e) {
       if (visit === epoch.current) {
@@ -346,7 +355,7 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
     if (statusOf(error) === 401 || statusOf(error) === 403) {
       setDenied(true)
       await refresh()
-      setMessage('Write refused. Check permissions, then review again.')
+      setMessage({key:'denied'})
     } else setMessage(failure(error))
   }
   function plainDraft(): ProposalDraft | undefined {
@@ -402,7 +411,7 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
           if (mounted.current) await rejected(error)
           return
         }
-        if (!adopt && mounted.current) setMessage('Check timeline history before retrying Undo.')
+        if (!adopt && mounted.current) setMessage({key:'undoCheck'})
       }
       if (!mounted.current) return
       if (adopt) await refresh()
@@ -452,7 +461,7 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
           || pin && (pin.clipId !== target || pin.streamId !== selectedClip.mediaStreamId
             || pin.artifactId !== selectedClip.artifactId || pin.contentDigest !== selectedClip.contentDigest
             || next?.split?.suggestion?.fromVersion !== result.expectedVersion)) {
-        setMessage('The suggestion does not match the selected version and picture.')
+        setMessage({key:'mismatch'})
         return
       }
       setSuggestion(result)
@@ -463,35 +472,35 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
   const proposed = suggestion?.draft?.split
   const source = (proposed ?? split)?.suggestion
   if (denied) return <section className="ff-creative-proposals">
-    <p role="alert">Proposal access lost. Refresh after access is restored.</p>
-    <Button type="button" onClick={() => void refresh()}>Refresh proposals</Button>
+    <p role="alert">{t('timeline.proposal.proposal')} access lost. Refresh after access is restored.</p>
+    <Button type="button" onClick={() => void refresh()}>{t('timeline.proposal.refresh')}</Button>
   </section>
   const warning = !stale && bindingsCurrent && selectedClip &&
     keyframeHint(selectedClip.clipId, selectedClip.pictureChannels, t)
   const bound = draft?.recipe?.bindings.map(b => b.clipId)
-  return <section className="ff-creative-proposals" aria-label="Shared creative proposals">
-    <Button type="button" aria-expanded={open} disabled={busy} onClick={() => { invalidate(); setOpen(!open) }}>Shared proposals</Button>
+  return <section className="ff-creative-proposals" aria-label={t('timeline.proposal.section')}>
+    <Button type="button" aria-expanded={open} disabled={busy} onClick={() => { invalidate(); setOpen(!open) }}>{t('timeline.proposal.toggle')}</Button>
     {open && <label>{t('common.localeSelector')} <select value={locale}
       onChange={event => setLocale(event.target.value === 'zh-CN' ? 'zh-CN' : 'en')}>
       <option value="en">{t('common.localeEnglish')}</option>
       <option value="zh-CN">{t('common.localeChinese')}</option>
     </select></label>}
     {open && <fieldset disabled={busy || disabled || !timeline || access.blocked}>
-      <legend>Project proposals</legend>
-      <label>Proposal <select aria-label="Project proposal" value={selectedId} onChange={e => void openId(e.target.value)}>
-        <option value="">New proposal</option>{rows.map(p => <option key={p.proposalId} value={p.proposalId}>{p.title} · v{p.currentVersion}{p.acceptedVersion ? ' · adopted' : p.closed ? ' · closed' : ''}</option>)}
+      <legend>{t('timeline.proposal.project')}</legend>
+      <label>{t('timeline.proposal.proposal')} <select aria-label={t('timeline.proposal.pick')} value={selectedId} onChange={e => void openId(e.target.value)}>
+        <option value="">{t('timeline.proposal.new')}</option>{rows.map(p => <option key={p.proposalId} value={p.proposalId}>{p.title} · v{p.currentVersion}{p.acceptedVersion ? ' · ' + t('timeline.proposal.done') : p.closed ? ' · ' + t('timeline.proposal.closed') : ''}</option>)}
       </select></label>
-      <Button type="button" onClick={() => void refresh()}>Refresh proposals</Button>
-      {saved && <label>Version <select aria-label="Proposal version" value={saved.version} onChange={e => { if (canLeave()) adoptVersion(versions.find(v => v.version === Number(e.target.value))) }}>
+      <Button type="button" onClick={() => void refresh()}>{t('timeline.proposal.refresh')}</Button>
+      {saved && <label>{t('timeline.proposal.version')} <select aria-label={t('timeline.proposal.versionPick')} value={saved.version} onChange={e => { if (canLeave()) adoptVersion(versions.find(v => v.version === Number(e.target.value))) }}>
         {versions.map(v => <option key={v.version} value={v.version}>v{v.version} · {v.origin} · {v.authorId}</option>)}</select></label>}
-      {!timeline && <p role="status">Waiting for a verified timeline. Your proposal is still open.</p>}
+      {!timeline && <p role="status">{t('timeline.proposal.load')}</p>}
       {outcome?.workflowPlanDigest && <p>Workflow proposal · {bound?.join(', ')} · {selectedId===link.get('proposal')&&run&&/^[a-zA-Z0-9_-]{1,128}$/.test(run)&&<a target="_blank" rel="noopener" href={location.pathname.replace(/\/edit$/,'/workflow')+'?run='+run}>Return to run {run}</a>} · plan <code>{outcome.workflowPlanDigest}</code>.
         Approval releases the workflow. Review and confirm separately to edit the timeline.</p>}
-      {timeline && editable && stale && <p role="status">Timeline advanced to <code>{head.revisionId}</code>.
-        {outcome?.workflowPlanDigest ? ' Your draft is preserved. Run the workflow on the new revision and review its new proposal.'
-          : bindingsCurrent ? ' Rebind this draft, save a new version and review it, or choose another proposal.' : ' This draft cannot be rebound.'}</p>}
+      {timeline && editable && stale && <p role="status">{t('timeline.proposal.advance')} <code>{head.revisionId}</code>.
+        {outcome?.workflowPlanDigest ? t('timeline.proposal.keep')
+          : bindingsCurrent ? t('timeline.proposal.rebase') : t('timeline.proposal.blocked')}</p>}
       {timeline && editable && split && !fieldsChanged && bindingsCurrent && splitError && <p role="alert">{splitError}</p>}
-      {timeline && !bindingsCurrent && <p role="alert">The placement source changed. Choose new bindings before review.</p>}
+      {timeline && !bindingsCurrent && <p role="alert">{t('timeline.proposal.sourceChanged')}</p>}
       {draft?.recipe && <div aria-label="Bound recipe">
         {draft.recipe.template && <p>Template {draft.recipe.template.pin.assetId} · v{draft.recipe.template.pin.version}
           <br />Workflow {draft.recipe.template.workflowId} · v{draft.recipe.template.workflowVersion} · {draft.recipe.template.workflowDigest}
@@ -499,31 +508,31 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
         <p>Recipe {draft.recipe.recipeId} · v{draft.recipe.version} · <code>{draft.recipe.contentDigest}</code></p>
         {draft.recipe.bindings.map(pin => <p key={pin.slot}>{pin.slot} → {pin.clipId} · {pin.artifactId} · {pin.streamId} · {pin.contentDigest}</p>)}
       </div>}
-      {saved && <p>Saved basis <code>{saved.draft.baseRevisionId}</code> · <code>{saved.contentDigest}</code></p>}
+      {saved && <p>{t('timeline.proposal.basis')} <code>{saved.draft.baseRevisionId}</code> · <code>{saved.contentDigest}</code></p>}
       {creating && refusal?.kind !== 'retry' && <p role="alert">{creation?.fingerprint
         ? t('timeline.split.pending') : t('timeline.split.legacy')}</p>}
       {creating && creation && journal && (recovery && retryable(creation,tenant,head.projectId,journal.actor)
-        ? <section aria-label="Pending first save">
+        ? <section aria-label={t('timeline.proposal.pending')}>
           <p>{creation.origin} · {recovery.clipId} · {recovery.time} s · <code>{creation.intent}</code></p>
           <p>{t('timeline.split.check')}</p>
           {!originalClip && <p>{t('timeline.split.missing')}</p>}
           <Button type="button" disabled={!originalClip || !active || fieldsChanged} onClick={() => void retryCreation()}>{t('timeline.split.again')}</Button>
         </section>
         : <p>{t('timeline.split.inspect')}</p>)}
-      {uncertain && <p role="alert">Confirmation unresolved. Refresh proposals to check the original receipt.</p>}
-      {source && local?.split && <aside aria-label="Split source" style={{overflowWrap:'anywhere'}}>
+      {uncertain && <p role="alert">{t('timeline.proposal.uncertain')}</p>}
+      {source && local?.split && <aside aria-label={t('timeline.proposal.source')} style={{overflowWrap:'anywhere'}}>
         <p>{local.split.placement.clipId} · {local.split.placement.artifactId} · {local.split.placement.streamId} · {local.split.placement.contentDigest}</p>
-        <p>Base {local.baseRevisionId} · {local.baseContentHash} · v{source.fromVersion}</p>
-        <p>Split time · {versions.find(v=>v.version===source.fromVersion)?.draft.split?.timelineTime ?? 'uncut'} → proposed {source.proposedTime} s</p>
-        {!proposed && <p>{staged ? 'Draft' : saved?.origin === 'MANUAL' ? 'Human edit' : 'Saved'} · {local.split.timelineTime} s</p>}
-        <details><summary>Prompt version and settings</summary>{source.promptDigest} · temperature {source.temperature} · limit {source.tokenLimit} tokens</details>
+        <p>{t('timeline.proposal.base')} {local.baseRevisionId} · {local.baseContentHash} · v{source.fromVersion}</p>
+        <p>{t('timeline.proposal.time')} · {versions.find(v=>v.version===source.fromVersion)?.draft.split?.timelineTime ?? t('timeline.proposal.uncut')} → {t('timeline.proposal.propose')} {source.proposedTime} s</p>
+        {!proposed && <p>{staged ? t('timeline.proposal.draft') : saved?.origin === 'MANUAL' ? t('timeline.proposal.human') : t('timeline.proposal.saved')} · {local.split.timelineTime} s</p>}
+        <details><summary>{t('timeline.proposal.settings')}</summary>{source.promptDigest} · {t('timeline.proposal.temperature')} {source.temperature} · {t('timeline.proposal.limit')} {source.tokenLimit} tokens</details>
       </aside>}
       {editable && <>
-        {!draft?.storyboard && <label>Picture <select aria-label="Proposal picture" value={target} disabled={!!suggestion?.draft} onChange={e => {
-          if (position !== '') { setMessage('Stage or restore the horizontal position before switching pictures.'); return }
+        {!draft?.storyboard && <label>{t('timeline.proposal.picture')} <select aria-label={t('timeline.proposal.picturePick')} value={target} disabled={!!suggestion?.draft} onChange={e => {
+          if (position !== '') { setMessage({key:'horizontal'}); return }
           invalidate(); setTarget(e.target.value)
         }}>
-          <option value="">Choose a placement</option>{clips.filter(c => !bound || bound.includes(c.clipId)).map(c => <option key={c.clipId} value={c.clipId}>{c.clipId}</option>)}
+          <option value="">{t('timeline.proposal.placement')}</option>{clips.filter(c => !bound || bound.includes(c.clipId)).map(c => <option key={c.clipId} value={c.clipId}>{c.clipId}</option>)}
         </select></label>}
         {draft?.recipe ? <>
           {!localHint && <Button type="button" disabled={!!suggestion?.draft || !target || !!position} onClick={()=>{invalidate();hint(true);setPosition('500000')}}>Suggest centered framing</Button>}
@@ -538,63 +547,65 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
             <Button type="button" disabled={!!suggestion?.draft || fieldsChanged} onClick={() => edit({ ...draft,adjustments:draft.adjustments.filter((_,n) => n !== i) })}>Remove adjustment</Button></p>)}
         </> : draft?.storyboard ? <ProposalSelection tenant={tenant} project={head.projectId} value={draft.storyboard} change={storyboard=>edit({...draft,storyboard})}/> : <>
           {warning && <p role="status" style={{overflowWrap:'anywhere'}}>{warning}</p>}
-          <label>Split at timeline seconds (ticks/scale) <Input disabled={!!suggestion?.draft} value={time} onChange={e => { invalidate(); setTime(e.target.value) }} /></label>
-          <Button type="button" disabled={!!suggestion?.draft || !!splitError} onClick={() => { const next = plainDraft(); if (next?.split) { edit(next); setTime(next.split.timelineTime) } }}>Stage split</Button>
+          <label ref={cutLabel}>{t('timeline.proposal.cut')} <Input disabled={!!suggestion?.draft} value={time} onChange={e => { invalidate(); setTime(e.target.value) }} /></label>
+          <Button type="button" disabled={!!suggestion?.draft || !!splitError} onClick={() => { const next = plainDraft(); if (next?.split) { edit(next); setTime(next.split.timelineTime) } }}>{t('timeline.proposal.stage')}</Button>
         </>}
-        {fieldsChanged && <><p>{splitError || 'Stage these fields or restore the staged values before saving or reviewing.'}</p>
+        {fieldsChanged && <><p>{splitError || t('timeline.proposal.unstaged')}</p>
           <Button type="button" onClick={() => {
             invalidate(); setPosition(''); if (!draft?.recipe) { setTarget(split?.placement.clipId ?? ''); setTime(split?.timelineTime ?? '') }
-          }}>Restore staged fields</Button></>}
-        {draft && !competing && !suggestion?.draft && !fieldsChanged && stale && !outcome?.workflowPlanDigest && <Button type="button" disabled={!bindingsCurrent || !splitMatches} onClick={() => edit({ ...draft,split:split ? {...split,suggestion:undefined} : draft.split,baseRevisionId:head.revisionId,baseContentHash:head.contentHash })}>Rebind draft to current timeline</Button>}
+          }}>{t('timeline.proposal.restore')}</Button></>}
+        {draft && !competing && !suggestion?.draft && !fieldsChanged && stale && !outcome?.workflowPlanDigest && <Button type="button" disabled={!bindingsCurrent || !splitMatches} onClick={() => edit({ ...draft,split:split ? {...split,suggestion:undefined} : draft.split,baseRevisionId:head.revisionId,baseContentHash:head.contentHash })}>{t('timeline.proposal.rebind')}</Button>}
         {refusal && <p role="alert" tabIndex={-1} ref={feedback} style={{overflowWrap:'anywhere'}}>
           {refusal.kind === 'target' ? t('timeline.split.target', { clip: refusal.clip })
             : refusal.kind === 'retry' ? t('timeline.split.retry') : t('timeline.split.generic')}
         </p>}
-        <Button type="button" disabled={creating || !draft || !!stale || !bindingsCurrent || !splitMatches || !staged || fieldsChanged || !!suggestion?.draft || !!competing || refreshRequired || historyBehind} onClick={() => { if (draft) void save(draft,'MANUAL') }}>Save proposal version</Button>
-        <label>Ask page AI <textarea aria-label="Proposal conversation" disabled={!!suggestion?.draft} value={prompt} onChange={e => { invalidate(); setPrompt(e.target.value) }} /></label>
-        <Button type="button" disabled={creating || asking || !target || !!stale || !!draft?.storyboard || !prompt.trim() || pending || !!competing || refreshRequired || historyBehind} onClick={() => void ask()}>Suggest adjustment</Button>
-        {asking && <p role="status">Waiting for suggestion…</p>}
+        {refusal && !draft?.recipe && !draft?.storyboard && !suggestion?.draft &&
+          <Button type="button" onClick={() => cutLabel.current?.control?.focus()}>{t('timeline.proposal.return')}</Button>}
+        <Button type="button" disabled={creating || !draft || !!stale || !bindingsCurrent || !splitMatches || !staged || fieldsChanged || !!suggestion?.draft || !!competing || refreshRequired || historyBehind} onClick={() => { if (draft) void save(draft,'MANUAL') }}>{t('timeline.proposal.save')}</Button>
+        <label>{t('timeline.proposal.prompt')} <textarea aria-label={t('timeline.proposal.conversation')} disabled={!!suggestion?.draft} value={prompt} onChange={e => { invalidate(); setPrompt(e.target.value) }} /></label>
+        <Button type="button" disabled={creating || asking || !target || !!stale || !!draft?.storyboard || !prompt.trim() || pending || !!competing || refreshRequired || historyBehind} onClick={() => void ask()}>{t('timeline.proposal.suggest')}</Button>
+        {asking && <p role="status">{t('timeline.proposal.waiting')}</p>}
         {suggestion && <div role="status">{suggestion.message}
-          {usage && <p>{usage.elapsedMillis} ms{usage.inputTokens != null && ' · input '+usage.inputTokens+' tokens'}
-            {usage.outputTokens != null && ' · output '+usage.outputTokens+' tokens'} · cost unavailable</p>}
+          {usage && <p>{usage.elapsedMillis} ms{usage.inputTokens != null && ' · '+t('timeline.proposal.inputs')+' '+usage.inputTokens+' tokens'}
+            {usage.outputTokens != null && ' · '+t('timeline.proposal.outputs')+' '+usage.outputTokens+' tokens'} · {t('timeline.proposal.cost')}</p>}
           {proposed && !competing && <Button type="button" onClick={()=>{
             if (!suggestion.draft) return
             edit(suggestion.draft); setTime(proposed.timelineTime); setSuggestion(undefined)
-          }}>Edit suggested split</Button>}
-          {suggestion.draft && <Button type="button" disabled={creating || !!competing || fieldsChanged || refreshRequired || historyBehind || suggestion.draft.baseRevisionId !== head.revisionId || suggestion.draft.baseContentHash !== head.contentHash} onClick={() => { if (suggestion.draft) void save(suggestion.draft,'PAGE_AI') }}>Save AI suggestion as version</Button>}
-          <Button type="button" onClick={() => { invalidate(); setSuggestion(undefined); setChoices({}) }}>Decline suggestion</Button></div>}
-        {saved && <Button type="button" disabled={!canReview} onClick={() => void preview()}>Review shared proposal</Button>}
+          }}>{t('timeline.proposal.edit')}</Button>}
+          {suggestion.draft && <Button type="button" disabled={creating || !!competing || fieldsChanged || refreshRequired || historyBehind || suggestion.draft.baseRevisionId !== head.revisionId || suggestion.draft.baseContentHash !== head.contentHash} onClick={() => { if (suggestion.draft) void save(suggestion.draft,'PAGE_AI') }}>{t('timeline.proposal.saveAi')}</Button>}
+          <Button type="button" onClick={() => { invalidate(); setSuggestion(undefined); setChoices({}) }}>{t('timeline.proposal.decline')}</Button></div>}
+        {saved && <Button type="button" disabled={!canReview} onClick={() => void preview()}>{t('timeline.proposal.review')}</Button>}
       </>}
-      {(refreshRequired || historyBehind) && <p>Refresh proposals to inspect the current saved version.</p>}
-      {pending && <Button type="button" onClick={() => adoptVersion(latest)}>Discard pending changes</Button>}
-      {reconciliation && latest && local && saved && <section aria-label="Competing proposal drafts">
-        <p>Latest saved version {latest.version}</p>
-        <details open><summary>Your pending {suggestion?.draft ? 'page-AI' : 'manual'} edit from v{saved.version}</summary><pre>{JSON.stringify(local,null,2)}</pre></details>
-        <details open><summary>Saved v{latest.version} by {latest.authorId}</summary><pre>{JSON.stringify(latest.draft,null,2)}</pre></details>
+      {(refreshRequired || historyBehind) && <p>{t('timeline.proposal.refresh')} to inspect the current saved version.</p>}
+      {pending && <Button type="button" onClick={() => adoptVersion(latest)}>{t('timeline.proposal.discard')}</Button>}
+      {reconciliation && latest && local && saved && <section aria-label={t('timeline.proposal.competing')}>
+        <p>{t('timeline.proposal.latestVersion',{version:latest.version})}</p>
+        <details open><summary>{t('timeline.proposal.pendingChange',{origin:t(suggestion?.draft ? 'timeline.proposal.ai' : 'timeline.proposal.manual'),version:saved.version})}</summary><pre>{JSON.stringify(local,null,2)}</pre></details>
+        <details open><summary>{t('timeline.proposal.by',{version:latest.version,actor:latest.authorId})}</summary><pre>{JSON.stringify(latest.draft,null,2)}</pre></details>
         {reconciliation.reason && <p role="status">{reconciliation.reason}</p>}
         {reconciliation.conflicts.map(c => <fieldset key={c.key}><legend>{c.label}</legend>
-          <p>Local {c.local} · Latest {c.latest}</p>
-          <Button type="button" aria-pressed={choices[c.key] === 'local'} onClick={() => setChoices({...choices,[c.key]:'local'})}>Use local value</Button>
-          <Button type="button" aria-pressed={choices[c.key] === 'latest'} onClick={() => setChoices({...choices,[c.key]:'latest'})}>Use latest value</Button>
+          <p>{t('timeline.proposal.diff',{mine:c.local, theirs:c.latest})}</p>
+          <Button type="button" aria-pressed={choices[c.key] === 'local'} onClick={() => setChoices({...choices,[c.key]:'local'})}>{t('timeline.proposal.local')}</Button>
+          <Button type="button" aria-pressed={choices[c.key] === 'latest'} onClick={() => setChoices({...choices,[c.key]:'latest'})}>{t('timeline.proposal.latest')}</Button>
         </fieldset>)}
         <Button type="button" disabled={!active || !reconciliation.draft || fieldsChanged || refreshRequired}
-          onClick={() => { if (reconciliation.draft) void save(reconciliation.draft,suggestion?.draft ? 'PAGE_AI' : 'MANUAL',latest) }}>Save reconciled version</Button>
+          onClick={() => { if (reconciliation.draft) void save(reconciliation.draft,suggestion?.draft ? 'PAGE_AI' : 'MANUAL',latest) }}>{t('timeline.proposal.reconcile')}</Button>
       </section>}
-      {saved && <details><summary>Version changes and source pins</summary><pre>{JSON.stringify({ previous: versions.find(v => v.version === saved.predecessor)?.draft, current: draft },null,2)}</pre></details>}
+      {saved && <details><summary>{t('timeline.proposal.version')} changes and source pins</summary><pre>{JSON.stringify({ previous: versions.find(v => v.version === saved.predecessor)?.draft, current: draft },null,2)}</pre></details>}
       {review && canReview && <>
-        <Button type="button" aria-pressed={before} onClick={()=>compare(!before)}>{before?'Show after':'Show before'}</Button>
-        <p>{before?'Current timeline':'Proposed edit'} · {bound?.join(', ')} · v{saved?.version}</p>{split && <p>Reviewed split · {split.placement.clipId} at {split.timelineTime} s</p>}<ol aria-label="Reviewed proposal operations">{review.effective.operations.map((op,i) => <li key={i}>{op.target?.clipId} · {op.definitionId}
-        <details><summary>Saved placement, recipe defaults and proposed values</summary><pre>{JSON.stringify({ saved:JSON.parse(review.baseTimelineJson).tracks.flatMap((t: { clips: { clipId: string }[] }) => t.clips).find((c: { clipId: string }) => c.clipId === op.target?.clipId),
+        <Button type="button" aria-pressed={before} onClick={()=>compare(!before)}>{before?t('timeline.proposal.after'):t('timeline.proposal.before')}</Button>
+        <p>{before?t('timeline.proposal.current'):t('timeline.proposal.proposed')} · {bound?.join(', ')} · v{saved?.version}</p>{split && <p>{t('timeline.proposal.reviewed',{clip:split.placement.clipId,time:split.timelineTime})}</p>}<ol aria-label={t('timeline.proposal.ops')}>{review.effective.operations.map((op,i) => <li key={i}>{op.target?.clipId} · {op.definitionId}
+        <details><summary>{t('timeline.proposal.values')}</summary><pre>{JSON.stringify({ saved:JSON.parse(review.baseTimelineJson).tracks.flatMap((t: { clips: { clipId: string }[] }) => t.clips).find((c: { clipId: string }) => c.clipId === op.target?.clipId),
           from:review.defaults[i].parameters,to:op.parameters },null,2)}</pre></details></li>)}</ol>
         <p>{review.approvingActor} · <code>{review.preview.finalCandidateHash}</code></p>
-        <Button type="button" onClick={invalidate}>Cancel proposal review</Button>
-        <Button type="button" disabled={before} onClick={() => void confirm('adopt')}>Confirm shared proposal</Button></>}
-      {uncertain && outcome?.receipt && <p>Recorded result by {outcome.acceptedBy} for v{outcome.acceptedVersion} does not match this confirmation.</p>}
-      {!uncertain && outcome?.receipt && <><p>Adopted v{outcome.acceptedVersion} by {outcome.acceptedBy} · {outcome.receipt.status} · <code>{outcome.receipt.newRevisionId}</code></p>
-        {outcome.receipt.newRevisionId === head.revisionId && <Button type="button" onClick={() => void prepareUndo()}>Review proposal Undo</Button>}</>}
-      {!uncertain && undo && <Button type="button" onClick={() => void confirm('undo')}>Confirm proposal Undo</Button>}
-      {saved && !current?.closed && <Button type="button" disabled={!!uncertain || pending || !!competing || historyBehind || refreshRequired} onClick={() => void closeProposal()}>Close proposal</Button>}
-      {message && <p role="status">{message}</p>}
+        <Button type="button" onClick={invalidate}>{t('timeline.proposal.cancel')}</Button>
+        <Button type="button" disabled={before} onClick={() => void confirm('adopt')}>{t('timeline.proposal.confirm')}</Button></>}
+      {uncertain && outcome?.receipt && <p>{t('timeline.proposal.mismatched',{actor:outcome.acceptedBy ?? '',version:outcome.acceptedVersion ?? ''})}</p>}
+      {!uncertain && outcome?.receipt && <><p>{t('timeline.proposal.adopted',{actor:outcome.acceptedBy ?? '',version:outcome.acceptedVersion ?? ''})} · {outcome.receipt.status} · <code>{outcome.receipt.newRevisionId}</code></p>
+        {outcome.receipt.newRevisionId === head.revisionId && <Button type="button" onClick={() => void prepareUndo()}>{t('timeline.proposal.undo')}</Button>}</>}
+      {!uncertain && undo && <Button type="button" onClick={() => void confirm('undo')}>{t('timeline.proposal.confirmUndo')}</Button>}
+      {saved && !current?.closed && <Button type="button" disabled={!!uncertain || pending || !!competing || historyBehind || refreshRequired} onClick={() => void closeProposal()}>{t('timeline.proposal.close')}</Button>}
+      {message && <p role="status">{t('timeline.proposal.' + message.key, message.version == null ? {} : {version:message.version})}{message.diagnostic && <span> · <code>{message.diagnostic}</code></span>}</p>}
     </fieldset>}
   </section>
 }
