@@ -126,6 +126,7 @@ function InterestEditor({tenant,project,assets,targets,promote,scope}:Props & {s
   const [notice,say]=useState(''),[saving,busy]=useState(false),[refresh,reload]=useState(0)
   const [cuts,showCuts]=useState<{nativePts:string;sourceTime:string;differenceSum:number}[]>([])
   const scanKey=useRef({body:'',id:''})
+  const frameRequest=useRef<AbortController|null>(null)
   const requestSequence=useRef(0),mutation=useRef(0)
   const candidates=options.filter(o=>sourceKey(o.source)===selected||o.source.streamId===selected)
   const option=candidates.length===1?candidates[0]:undefined,frame=frames[index]
@@ -204,21 +205,29 @@ function InterestEditor({tenant,project,assets,targets,promote,scope}:Props & {s
     const draftVersion=requestSequence.current, controller=new AbortController()
     pending.current?.abort()
     pending.current=controller
-    const stale=()=>controller.signal.aborted||visit!==generation.current||draftVersion!==requestSequence.current
+    // Edits forbid filling the draft. They cannot dismiss a current refusal.
+    const ownsInspection=()=>pending.current===controller&&!controller.signal.aborted&&visit===generation.current
     try{
       const listed=await inspect(hit.source,controller.signal,hit)
-      if(stale())return
+      if(!ownsInspection())return
       const i=listed.findIndex(f=>f.pts===hit.nativePts)
       if(i<0||listed[i].start!==hit.start||listed[i].end!==hit.end||listed.filter(f=>f.pts===hit.nativePts).length!==1)throw Error()
+      if(draftVersion!==requestSequence.current)return
       derive({visit,hit});setFrames(listed);at(i);showCuts([])
       patch({selected:sourceKey(hit.source),from:hit.start,to:hit.end,label:lastSearch.query,decision:'INTEREST',
         queryEvidence:evidence(lastSearch,lastSearch.query,hit),base:undefined,id:crypto.randomUUID()})
-    }catch{if(!stale()){setMatches([]);retire('failed')}}
+    }catch{
+      if(!ownsInspection())return
+      frameRequest.current?.abort()
+      setFrames([]);at(0);showCuts([]);say('')
+      invalidate.current('failed')
+    }
   }
   useEffect(()=>{
     if(derived)return
     const abort=new AbortController(),visit=generation.current
     setFrames([]);at(0);showCuts([])
+    frameRequest.current=abort
     if(option)void inspect(option.source,abort.signal).then(listed=>{
       if(!abort.signal.aborted)setFrames(listed)
     }).catch(()=>{if(!abort.signal.aborted&&visit===generation.current)invalidate.current('failed')})
@@ -252,6 +261,7 @@ function InterestEditor({tenant,project,assets,targets,promote,scope}:Props & {s
     finally{if(token===mutation.current)busy(false)}
   }
   async function save(){
+    if(derived&&derived.visit!==generation.current)return
     if(saving||draft.held||!option||!sameSource||excluded||!currentMark||!active||!editing||!label||!within(from,to)||within(to,from))return
     const seq=++requestSequence.current
     const token=++mutation.current
