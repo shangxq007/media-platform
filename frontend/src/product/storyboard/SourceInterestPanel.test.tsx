@@ -4,7 +4,7 @@ import { SourceInterestPanel } from './SourceInterestPanel'
 import type {AssetSourcePin} from '../timeline/gateways'
 
 import { webcrypto } from 'node:crypto'
-const {search,inspect,save}=vi.hoisted(()=>({search:vi.fn(),inspect:vi.fn(),save:vi.fn()}))
+const {search,inspect,save,marks}=vi.hoisted(()=>({search:vi.fn(),inspect:vi.fn(),save:vi.fn(),marks:vi.fn()}))
 const session=vi.hoisted(()=>({enabled:false,owner:'a',retire:()=>{}}))
 vi.mock('../../auth/oidcConfig',()=>({isOidcEnabled:()=>session.enabled}))
 vi.mock('../../auth/oidcClient',()=>({
@@ -17,7 +17,7 @@ vi.mock('./AssemblyPanel',()=>({message:()=> 'Cannot verify observation'}))
 vi.mock('../../api/oidc-transport',()=>({sessionBoundRequest:(f:()=>unknown)=>f()}))
 vi.mock('../../api/app/versionless-api',()=>({versionlessApi:{
   delete:async()=>({}),post:save,get:async(url:string)=>
-    url.endsWith('source-search')?search():url.endsWith('inspection')?inspect():[entry]
+    url.endsWith('source-search')?search():url.endsWith('inspection')?inspect():marks()??[entry]
 }}))
 const hash='a'.repeat(64)
 const source={artifactId:'fixture',streamId:'video',contentDigest:hash}
@@ -253,4 +253,24 @@ it('retires the session with blocked storage without assigning a legacy draft to
   read.mockRestore()
   expect(localStorage.getItem(key)).toBe('{unfinished')
   expect(search).toHaveBeenCalledOnce()
+})
+
+it('can update a newly saved manual range when the server returns explicit null evidence',async()=>{
+  await enter()
+  inspect.mockResolvedValue(observation)
+  fireEvent.click(await find())
+  await screen.findByText(/Mark pins query/)
+  fireEvent.click(screen.getByText('Convert to manual mark'))
+  const pin={assetId:crypto.randomUUID(),contentDigest:'f'.repeat(64),version:1}
+  save.mockImplementationOnce(async(_path,{mark})=>{
+    marks.mockReturnValue([{pin,mechanism:'MANUAL_BROWSE',matchedTerms:[],mark:{...mark,queryEvidence:null}}])
+    return pin
+  })
+  fireEvent.click(screen.getByText('Save source mark'))
+  await screen.findByText(/A · INTEREST/)
+  fireEvent.change(screen.getByLabelText('Decision'),{target:{value:'EXCLUDE'}})
+  save.mockResolvedValueOnce({...pin,version:2})
+  fireEvent.click(screen.getByText('Save source mark'))
+  await screen.findByText('Saved mark v2')
+  expect(save.mock.calls[1][1]).toMatchObject({prior:pin,mark:{decision:'EXCLUDE'}})
 })

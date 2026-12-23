@@ -15,6 +15,11 @@ const evidenceSchema=z.object({query:z.string(),queryDigest:z.string().regex(/^[
   decisionPolicy:z.string(),textModelRevision:z.string().regex(/^[0-9a-f]{40,64}$/),ordinal:z.number().int(),nativePts:z.string(),frameStart:z.string(),frameEnd:z.string(),
   rgbSha256:z.string().regex(/^[0-9a-f]{64}$/),cosine:z.number(),confidenceZ:z.number()})
 const mark=z.object({source:pinSchema,start:z.string(),end:z.string(),decision:z.enum(['INTEREST','EXCLUDE']),label:z.string(),notes:z.string(),queryEvidence:evidenceSchema.nullish()})
+function sameMark(left:Mark,right:Mark) {
+  return sourceKey(left.source)===sourceKey(right.source)&&left.start===right.start&&left.end===right.end&&
+    left.label===right.label&&left.notes===right.notes&&left.decision===right.decision&&
+    JSON.stringify(left.queryEvidence??null)===JSON.stringify(right.queryEvidence??null)
+}
 const match=z.object({pin:cameraPin,mark,mechanism:z.string(),matchedTerms:z.string().array()})
 const observation=z.object({commonOrigin:z.string(),nativeTimeBase:z.string(),samples:z.array(z.object({pts:z.string(),units:z.string()}))})
 const semanticHit=z.object({source:pinSchema,start:z.string(),end:z.string(),nativePts:z.string(),timeBase:z.string(),commonOrigin:z.string(),
@@ -152,7 +157,7 @@ function InterestEditor({tenant,project,assets,targets,promote,scope}:Props & {s
   const validMark=(m:Match)=>matches.includes(m)&&authorized(m.mark.source)
   const active=!draft.held&&(!derived||derived.visit===generation.current&&lastSearch?.matches.includes(derived.hit))
   const currentMark=!base||matches.some(m=>m.pin.assetId===base.pin.assetId&&m.pin.version===base.pin.version&&
-    m.pin.contentDigest===base.pin.contentDigest&&JSON.stringify(m.mark)===JSON.stringify(base.mark))
+    m.pin.contentDigest===base.pin.contentDigest&&sameMark(m.mark,base.mark))
   async function semanticSearch(){
     retire()
     const visit=generation.current,search=prompt.trim()
@@ -206,7 +211,7 @@ function InterestEditor({tenant,project,assets,targets,promote,scope}:Props & {s
       derive({visit,hit});setFrames(listed);at(i);showCuts([])
       patch({selected:sourceKey(hit.source),from:hit.start,to:hit.end,label:lastSearch.query,decision:'INTEREST',
         queryEvidence:evidence(lastSearch,lastSearch.query,hit),base:undefined,id:crypto.randomUUID()})
-    }catch{if(!stale())retire('failed')}
+    }catch{if(!stale()){setMatches([]);retire('failed')}}
   }
   useEffect(()=>{
     if(derived)return
