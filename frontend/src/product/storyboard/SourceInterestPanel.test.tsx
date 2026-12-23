@@ -1,15 +1,23 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SourceInterestPanel } from './SourceInterestPanel'
 import type {AssetSourcePin} from '../timeline/gateways'
 
-const post=vi.hoisted(()=>vi.fn())
+import { webcrypto } from 'node:crypto'
+const {search,inspect,save}=vi.hoisted(()=>({search:vi.fn(),inspect:vi.fn(),save:vi.fn()}))
+const session=vi.hoisted(()=>({enabled:false,owner:'a',retire:()=>{}}))
+vi.mock('../../auth/oidcConfig',()=>({isOidcEnabled:()=>session.enabled}))
+vi.mock('../../auth/oidcClient',()=>({
+  getOidcSessionKey:async()=>session.owner,
+  subscribeOidcSessionRetirement:(notify:()=>void)=>{session.retire=notify;return ()=>{session.retire=()=>{}}}
+}))
+const post=save
 vi.mock('./BoardPreview',()=>({BoardImage:()=>null}))
 vi.mock('./AssemblyPanel',()=>({message:()=> 'Cannot verify observation'}))
 vi.mock('../../api/oidc-transport',()=>({sessionBoundRequest:(f:()=>unknown)=>f()}))
 vi.mock('../../api/app/versionless-api',()=>({versionlessApi:{
-  delete:async()=>({}),post,get:async(url:string)=>url.endsWith('inspection')?
-    {...source,observation:{commonOrigin:'0',nativeTimeBase:'1/1',samples:[0,1,2,3].map(n=>({pts:String(n),units:'1'}))}}:[entry]
+  delete:async()=>({}),post:save,get:async(url:string)=>
+    url.endsWith('source-search')?search():url.endsWith('inspection')?inspect():[entry]
 }}))
 const hash='a'.repeat(64)
 const source={artifactId:'fixture',streamId:'video',contentDigest:hash}
@@ -19,6 +27,7 @@ const entry={pin:{assetId:crypto.randomUUID(),version:1,contentDigest:hash},mech
   mark:{source,queryEvidence:proof,start:'1/1',end:'3/1',label:'Light',notes:'author text',decision:'INTEREST'}}
 const button=(t:string)=>screen.getByText(t) as HTMLButtonElement
 async function open(){
+  inspect.mockResolvedValue({...source,observation:{commonOrigin:'0',nativeTimeBase:'1/1',samples:[0,1,2,3].map(n=>({pts:String(n),units:'1'}))}})
   render(<SourceInterestPanel tenant="tenant" project="fixture" targets={[]} assets={[{...source,name:'clip',streams:[{kind:'VIDEO',streamId:'video'}]} as unknown as AssetSourcePin]}/>)
   fireEvent.click(button('Source browser and interest marks'))
   fireEvent.click(await screen.findByText(/Light · INTEREST/))
@@ -29,7 +38,7 @@ function change(index:number,label:string){
   fireEvent.change(screen.getByLabelText('Source frame'),{target:{value:index}})
   fireEvent.click(button(label))
 }
-afterEach(()=>{cleanup();localStorage.clear();post.mockReset()})
+afterEach(()=>{cleanup();session.enabled=false;vi.restoreAllMocks();vi.unstubAllGlobals();vi.resetAllMocks();localStorage.clear()})
 it('unlocks the same source editor after a successful removal',async()=>{
   await open()
   fireEvent.click(button('Remove saved mark'))
@@ -76,4 +85,172 @@ it('keeps the exact proof after stale or unavailable server verification, discar
   fireEvent.click(button('Discard mark draft'))
   expect(screen.queryByText(/Mark pins query/)).toBeNull()
   expect(screen.queryByText(/Remove saved mark/)).toBeNull()
+})
+
+const props={tenant:'tenant',project:'fixture',targets:[],assets:[{...source,name:'clip',streams:[{kind:'VIDEO',streamId:'video'}]} as unknown as AssetSourcePin]}
+const hit={source,start:'0',end:'1/24',nativePts:'0',timeBase:'1/24',commonOrigin:'0',rgbSha256:'b'.repeat(64),ordinal:0,cosine:0.4,confidenceZ:1,evidence:'WEAK'}
+const result={availability:'LOW_CONFIDENCE',eventPresence:'UNCALIBRATED',queryDigest:'559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd',
+  method:'multilingual-clip-cosine.v1',indexDigest:'c'.repeat(64),indexVersion:'multilingual-clip.frames.v2',decisionPolicy:'distinct-mmr.v2',textModelRevision:'d'.repeat(40),cached:true,matches:[hit]}
+function submit(value:string){
+  fireEvent.change(screen.getByLabelText('Search analyzed frames by prompt'),{target:{value}})
+  fireEvent.click(screen.getByText('Find semantic matches'))
+}
+async function enter(){
+  vi.stubGlobal('crypto',webcrypto)
+  const view=render(<SourceInterestPanel {...props}/>)
+  fireEvent.click(await screen.findByText('Source browser and interest marks'))
+  search.mockResolvedValueOnce(result)
+  submit('A')
+  await screen.findByText(/Inspect PTS/)
+  return view
+}
+it('retires A immediately while B is pending and after rejection',async()=>{
+  await enter()
+  let fail!:()=>void
+  search.mockReturnValueOnce(new Promise((_,reject)=>{fail=()=>reject(new Error('unavailable'))}))
+  submit('B')
+  const during=screen.queryAllByText(/Inspect PTS/).length
+  await act(async()=>fail())
+  expect([during,screen.queryAllByText(/Inspect PTS/).length]).toEqual([0,0])
+  expect(save).not.toHaveBeenCalled()
+})
+
+const observation={...source,observation:{nativeTimeBase:'1/24',commonOrigin:'0',samples:[{pts:'0',units:'1'}]}}
+const input=()=>screen.getByLabelText<HTMLInputElement>('Search analyzed frames by prompt')
+const rows=()=>screen.queryAllByText(/Inspect PTS/)
+const find=()=>screen.findByText(/Inspect PTS/)
+function delayed(){
+  let resolve!:(value:unknown)=>void,reject!:(error:Error)=>void
+  const promise=new Promise((a,b)=>{resolve=a;reject=b})
+  return {promise,resolve,reject}
+}
+it('retires old generations even when the same prompt returns and requests ignore cancellation',async()=>{
+  const view=await enter()
+  const first=delayed(),second=delayed()
+  search.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockResolvedValueOnce(result)
+  submit('A');submit('B');submit('A')
+  await find()
+  await act(async()=>{first.resolve({...result,matches:[]});second.reject(new Error('late'))})
+  expect(rows()).toHaveLength(1)
+  expect(screen.queryByText(/Cannot verify these results/)).toBeNull()
+  view.rerender(<SourceInterestPanel {...props} assets={[]}/>)
+  expect(rows()).toHaveLength(0)
+  view.rerender(<SourceInterestPanel {...props}/>)
+  expect(rows()).toHaveLength(0)
+  const last=delayed()
+  search.mockReturnValueOnce(last.promise)
+  submit('A');view.unmount()
+  render(<SourceInterestPanel {...props} project="other"/>)
+  await act(async()=>last.resolve(result))
+  expect(rows()).toHaveLength(0)
+})
+it.each([401,403,404,500,503,'timeout','network'])('does not inherit ranking after %s',async status=>{
+  await enter()
+  search.mockRejectedValueOnce({response:{status},message:'private trace'})
+  submit('A')
+  await screen.findByText(/Cannot verify these results/)
+  expect(rows()).toHaveLength(0)
+  expect(screen.queryByText(/private trace/)).toBeNull()
+})
+it.each(['NO_MATCH','UNAUTHORIZED_QUERY','EMPTY','ANALYSIS_FAILED','ANALYSIS_UNCERTAIN','UNANALYSED','SOURCE_UNAVAILABLE','unknown'])(
+  'ignores even a populated payload on %s',async availability=>{
+    await enter()
+    search.mockResolvedValueOnce({...result,availability})
+    await act(async()=>submit('A'))
+    expect(rows()).toHaveLength(0)
+    expect(inspect).not.toHaveBeenCalled()
+  })
+it.each([{queryDigest:'f'.repeat(64)},{indexDigest:null},{decisionPolicy:'unknown'},{method:'other'},{textModelRevision:'?'},
+  ...[{source:{...source,contentDigest:'new'}},{source:{...source,streamId:'x'}},{source:{...source,artifactId:'x'}},
+    {nativePts:'7'},{ordinal:-1},{end:'0'},{timeBase:'1/0'},{evidence:'RELATIVE_PEAK'},{cosine:2}].map(x=>({matches:[{...hit,...x}]}))])(
+  'refuses unverifiable or stale evidence %#',async change=>{
+    await enter()
+    search.mockResolvedValueOnce({...result,...change})
+    submit('A')
+    await screen.findByText(/Cannot verify these results/)
+    expect(rows()).toHaveLength(0)
+  })
+it('drops late source inspection, rejects stale duration, and clears uncommitted evidence on edit',async()=>{
+  await enter()
+  const old=delayed()
+  inspect.mockReturnValueOnce(old.promise)
+  fireEvent.click(rows()[0])
+  fireEvent.change(input(),{target:{value:''}})
+  await act(async()=>old.resolve(observation))
+  expect(screen.queryByLabelText('Source frame')).toBeNull()
+  search.mockResolvedValue(result)
+  inspect.mockResolvedValueOnce({...observation,observation:{...observation.observation,samples:[{pts:'0',units:'2'}]}})
+  submit('A');fireEvent.click(await find())
+  await screen.findByText(/Cannot verify these results/)
+  expect(rows()).toHaveLength(0)
+  inspect.mockResolvedValueOnce(observation)
+  submit('A');fireEvent.click(await find())
+  await screen.findByText(/Mark pins query/)
+  fireEvent.change(screen.getByLabelText('Source notes'),{target:{value:'authored'}})
+  fireEvent.change(input(),{target:{value:'B'}})
+  expect(screen.queryByText(/Mark pins query/)).toBeNull()
+  expect(screen.queryByLabelText('Source frame')).toBeNull()
+  expect(screen.getByLabelText<HTMLInputElement>('Source notes').value).toBe('authored')
+  expect(screen.getByText('Save source mark').matches(':disabled')).toBe(true)
+  expect(save).not.toHaveBeenCalled()
+})
+it('accepts a verified relative peak, saves native bounds and retains unrelated legacy data',async()=>{
+  const key='media-platform:source-interest:v2:tenant:fixture'
+  const raw=JSON.stringify({lastSearch:result,notes:'private old note'})
+  localStorage.setItem(key,raw)
+  await enter()
+  search.mockResolvedValueOnce({...result,availability:'RELATIVE_PEAKS',matches:[{...hit,confidenceZ:3,evidence:'RELATIVE_PEAK'}]})
+  inspect.mockResolvedValue(observation)
+  submit('A');fireEvent.click(await find())
+  await screen.findByText(/Mark pins query/)
+  save.mockResolvedValueOnce({assetId:crypto.randomUUID(),contentDigest:'8'.repeat(64),version:1})
+  fireEvent.click(screen.getByText('Save source mark'))
+  await screen.findByText(/Saved mark v1/)
+  expect(save).toHaveBeenCalledOnce()
+  expect(save.mock.calls[0][1].mark).toMatchObject({source,start:'0',end:'1/24',queryEvidence:{query:'A',nativePts:'0'}})
+  expect(localStorage.getItem(key)).toBe(raw)
+})
+
+it('keeps only human input after save refusal and drops late inspection across account retirement',async()=>{
+  const view=await enter()
+  inspect.mockResolvedValueOnce(observation)
+  fireEvent.click(await find())
+  await screen.findByText(/Mark pins query/)
+  fireEvent.change(screen.getByLabelText('Source notes'),{target:{value:'my range'}})
+  save.mockRejectedValueOnce({response:{status:403}})
+  fireEvent.click(screen.getByText('Save source mark'))
+  await screen.findByText(/Cannot verify these results/)
+  expect(rows()).toHaveLength(0)
+  expect(screen.queryByText(/Mark pins query/)).toBeNull()
+  expect(screen.getByLabelText<HTMLInputElement>('Source notes').value).toBe('my range')
+  fireEvent.click(screen.getByText('Discard mark draft'))
+  const later=delayed()
+  search.mockResolvedValueOnce(result)
+  inspect.mockReturnValueOnce(later.promise)
+  submit('A')
+  fireEvent.click(await find())
+  view.unmount()
+  render(<SourceInterestPanel {...props}/>)
+  await act(async()=>later.resolve(observation))
+  expect(rows()).toHaveLength(0)
+  expect(screen.queryByText(/Mark pins query/)).toBeNull()
+  expect(save).toHaveBeenCalledOnce()
+})
+
+it('retires the session with blocked storage without assigning a legacy draft to the new user',async()=>{
+  const key='media-platform:source-interest:v2:tenant:fixture'
+  localStorage.setItem(key,'{unfinished')
+  session.enabled=true
+  const storage=Object.getPrototypeOf(localStorage)
+  vi.spyOn(storage,'setItem').mockImplementation(()=>{throw new Error('full')})
+  const read=vi.spyOn(storage,'getItem').mockImplementation(()=>{throw new Error('private')})
+  await enter()
+  session.owner='other'
+  act(()=>session.retire())
+  expect(rows()).toHaveLength(0)
+  await screen.findByText('Source browser and interest marks')
+  expect(input().value).toBe('')
+  read.mockRestore()
+  expect(localStorage.getItem(key)).toBe('{unfinished')
+  expect(search).toHaveBeenCalledOnce()
 })
