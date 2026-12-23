@@ -472,7 +472,7 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
   const proposed = suggestion?.draft?.split
   const source = (proposed ?? split)?.suggestion
   if (denied) return <section className="ff-creative-proposals">
-    <p role="alert">{t('timeline.proposal.proposal')} access lost. Refresh after access is restored.</p>
+    <p role="alert">{t('timeline.proposal.access')}</p>
     <Button type="button" onClick={() => void refresh()}>{t('timeline.proposal.refresh')}</Button>
   </section>
   const warning = !stale && bindingsCurrent && selectedClip &&
@@ -576,7 +576,7 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
           <Button type="button" onClick={() => { invalidate(); setSuggestion(undefined); setChoices({}) }}>{t('timeline.proposal.decline')}</Button></div>}
         {saved && <Button type="button" disabled={!canReview} onClick={() => void preview()}>{t('timeline.proposal.review')}</Button>}
       </>}
-      {(refreshRequired || historyBehind) && <p>{t('timeline.proposal.refresh')} to inspect the current saved version.</p>}
+      {(refreshRequired || historyBehind) && <p>{t('timeline.proposal.inspect')}</p>}
       {pending && <Button type="button" onClick={() => adoptVersion(latest)}>{t('timeline.proposal.discard')}</Button>}
       {reconciliation && latest && local && saved && <section aria-label={t('timeline.proposal.competing')}>
         <p>{t('timeline.proposal.latestVersion',{version:latest.version})}</p>
@@ -591,7 +591,7 @@ function ProposalEditor({ head,tenant,timeline,disabled,access,drawCandidate,acc
         <Button type="button" disabled={!active || !reconciliation.draft || fieldsChanged || refreshRequired}
           onClick={() => { if (reconciliation.draft) void save(reconciliation.draft,suggestion?.draft ? 'PAGE_AI' : 'MANUAL',latest) }}>{t('timeline.proposal.reconcile')}</Button>
       </section>}
-      {saved && <details><summary>{t('timeline.proposal.version')} changes and source pins</summary><pre>{JSON.stringify({ previous: versions.find(v => v.version === saved.predecessor)?.draft, current: draft },null,2)}</pre></details>}
+      {saved && <details><summary>{t('timeline.proposal.changes')}</summary><pre>{JSON.stringify({ previous: versions.find(v => v.version === saved.predecessor)?.draft, current: draft },null,2)}</pre></details>}
       {review && canReview && <>
         <Button type="button" aria-pressed={before} onClick={()=>compare(!before)}>{before?t('timeline.proposal.after'):t('timeline.proposal.before')}</Button>
         <p>{before?t('timeline.proposal.current'):t('timeline.proposal.proposed')} · {bound?.join(', ')} · v{saved?.version}</p>{split && <p>{t('timeline.proposal.reviewed',{clip:split.placement.clipId,time:split.timelineTime})}</p>}<ol aria-label={t('timeline.proposal.ops')}>{review.effective.operations.map((op,i) => <li key={i}>{op.target?.clipId} · {op.definitionId}

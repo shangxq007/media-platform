@@ -515,3 +515,39 @@ it('returns to the retained cut without a second request across locale switches'
   expect(screen.getByRole('button',{name:'保存提案版本'})).toBeTruthy()
   expect(save).toHaveBeenCalledTimes(1)
 })
+
+it.each(['en','zh-CN'])('renders a complete %s denial after a pending suggestion loses access',async locale=>{
+  vi.spyOn(navigator,'language','get').mockReturnValue(locale==='en'?'zh-CN':'en')
+  const {ask,save}=await mount(recipe)
+  let deny!:(reason:unknown)=>void
+  ask.mockImplementationOnce(()=>new Promise((_,reject)=>{deny=reject}))
+  change('Proposal conversation','21%')
+  click('Suggest adjustment')
+  await waitFor(()=>expect(ask).toHaveBeenCalledTimes(1))
+  if(locale==='zh-CN') change('Product UI language',locale)
+  await act(async()=>deny({response:{status:403}}))
+  expect((await screen.findByRole('alert')).textContent).toBe(locale==='en'
+    ? 'Proposal access lost. Refresh after access is restored.'
+    : '提案访问权限已失效。恢复权限后请刷新。')
+  expect(document.querySelector('.ff-creative-proposals details')).toBeNull()
+  expect(ask).toHaveBeenCalledTimes(1)
+  expect(save).not.toHaveBeenCalled()
+})
+
+it.each(['en','zh-CN'])('renders the complete %s saved details and stale history instruction',async locale=>{
+  vi.spyOn(navigator,'language','get').mockReturnValue(locale==='en'?'zh-CN':'en')
+  const {history,save}=await mount(split)
+  change('Proposal picture','B')
+  click('Stage split')
+  history.mockRejectedValueOnce(Error('history unavailable'))
+  click('Save proposal version')
+  await screen.findByText('Saved proposal version 2. Refresh proposals to reload history.')
+  if(locale==='zh-CN') change('Product UI language',locale)
+  const summary=screen.getByText(locale==='en'?'Version changes and source pins':'版本变更与来源快照',{selector:'details > summary'})
+  fireEvent.click(summary)
+  expect(summary.closest('details')?.open).toBe(true)
+  expect(screen.getByText(locale==='en'
+    ? 'Refresh proposals to inspect the current saved version.'
+    : '请刷新提案以查看当前已保存的版本。',{selector:'.ff-creative-proposals p'})).toBeTruthy()
+  expect(save).toHaveBeenCalledTimes(1)
+})
