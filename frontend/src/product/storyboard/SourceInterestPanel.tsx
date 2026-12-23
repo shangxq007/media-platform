@@ -64,21 +64,23 @@ async function digest(value:string){
 // Never infer who authored an old tenant/project-only v2 draft. Leave that storage intact.
 export function SourceInterestPanel(props:Props) {
   const secured=isOidcEnabled()
-  const [owner,setOwner]=useState(secured?'':'ephemeral')
+  const [{owner,epoch},setSession]=useState({owner:secured?'':'ephemeral',epoch:0})
   useLayoutEffect(()=>{
     if(!secured)return
     let visit=0
     function refresh(){
       const issued=++visit
-      setOwner('')
+      setSession({owner:'',epoch:issued})
       void getOidcSessionKey().then(key=>key?digest(key):'').then(key=>{
-        if(issued===visit)setOwner(key)
+        if(issued===visit)setSession({owner:key,epoch:issued})
       }).catch(()=>{})
     }
     const stop=subscribeOidcSessionRetirement(refresh)
     window.addEventListener('storage',checkSession)
     function checkSession(event:StorageEvent){
-      if(!event.key||event.key.startsWith('oidc.'))refresh()
+      // A sibling tab signals a possible session change. Re-read this tab's
+      // trusted binding. Even an unchanged owner must retire transient results.
+      if(!event.key||event.key==='user_id'||event.key==='tenant_id'||event.key.startsWith('oidc.'))refresh()
     }
     refresh()
     return ()=>{visit++;stop();window.removeEventListener('storage',checkSession)}
@@ -86,7 +88,7 @@ export function SourceInterestPanel(props:Props) {
   if(!owner)return null
   const scope='media-platform:source-interest:v3:'+JSON.stringify([owner,props.tenant,props.project])
   const library=props.assets.flatMap(a=>a.streams.map(s=>[a.artifactId,a.contentDigest,s.streamId,s.kind,!!s.stillImageAspect]))
-  return <InterestEditor key={JSON.stringify([scope,library])} {...props} scope={secured?scope:undefined}/>
+  return <InterestEditor key={JSON.stringify([scope,epoch,library])} {...props} scope={secured?scope:undefined}/>
 }
 
 type Search=z.infer<typeof searchResult>

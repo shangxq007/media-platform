@@ -245,6 +245,9 @@ it('retires the session with blocked storage without assigning a legacy draft to
   vi.spyOn(storage,'setItem').mockImplementation(()=>{throw new Error('full')})
   const read=vi.spyOn(storage,'getItem').mockImplementation(()=>{throw new Error('private')})
   await enter()
+  await act(async()=>{window.dispatchEvent(new StorageEvent('storage',{key:'user_id'}))})
+  expect(rows()).toHaveLength(0)
+  await screen.findByText('Source browser and interest marks')
   session.owner='other'
   act(()=>session.retire())
   expect(rows()).toHaveLength(0)
