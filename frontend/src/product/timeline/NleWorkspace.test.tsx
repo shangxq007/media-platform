@@ -142,7 +142,8 @@ function renderBranchWorkspace(initial: string, clipEnd = '6', withSecondClip = 
   }))
   function Workspace() {
     const [branch, switchBranch] = useState(initial)
-    return <NleWorkspace key={branch} editingBranch={branch} onSwitchBranch={switchBranch}
+    const [snapshot, setSnapshot] = useState<Extract<Awaited<ReturnType<typeof editingRefs.readEditingBranch>>, { ok: true }>>()
+    return <NleWorkspace key={branch} editingBranch={branch} snapshot={snapshot} onSwitchBranch={(next, view) => { setSnapshot(view); switchBranch(next) }}
       queryGateway={queries} commandGateway={commandGateway} />
   }
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -1146,7 +1147,9 @@ describe('N51 generation from a saved timeline', () => {
     const snapshot = vi.mocked(FormalRenderAPI.snapshot)
     const saved = { revisionId: view.authoritativeHead.revisionId, schemaVersion: 'timeline-1.0',
       canonicalTimelineJson: view.canonicalTimelineJson }
-    snapshot.mockResolvedValueOnce({ ...saved, canonicalTimelineJson: saved.canonicalTimelineJson + '\n' })
+    // Both the playback transport and the suggestions panel verify the saved bytes.
+    const corrupt = { ...saved, canonicalTimelineJson: saved.canonicalTimelineJson + '\n' }
+    snapshot.mockResolvedValueOnce(corrupt).mockResolvedValueOnce(corrupt)
     fireEvent.click(ui.getByRole('button', { name: 'Reload HEAD' }))
     await review.findByText(/Saved timeline snapshot failed verification/)
     expect(preview.mock.calls[0][3]?.aborted).toBe(true)
@@ -1166,15 +1169,16 @@ describe('N51 generation from a saved timeline', () => {
   it('ignores a late digest from an older load of the same pin', async () => {
     const first = deferred<boolean>()
     const verify = vi.spyOn(snapshotIntegrity, 'verifySavedSnapshotContent')
-      .mockReturnValueOnce(first.promise).mockResolvedValueOnce(false)
+      .mockReturnValueOnce(first.promise).mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(false).mockResolvedValueOnce(false)
     const { ui, review, pick, labels } = await panel(false)
     pick(labels())
-    await waitFor(() => expect(verify).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(verify).toHaveBeenCalledTimes(2))
     expect(review.getByRole<HTMLButtonElement>('button', { name: 'Generate cut suggestions' }).disabled).toBe(true)
     fireEvent.click(ui.getByRole('button', { name: 'Reload HEAD' }))
     await review.findByText(/Saved timeline snapshot failed verification/)
     await act(async () => first.resolve(true))
-    expect(verify).toHaveBeenCalledTimes(2)
+    expect(verify).toHaveBeenCalledTimes(4)
     expect(review.getByText(/Saved timeline snapshot failed verification/)).toBeTruthy()
     expect(review.getByRole<HTMLButtonElement>('button', { name: 'Generate cut suggestions' }).disabled).toBe(true)
     expect(review.queryByRole('region', { name: 'Generated cut decisions' })).toBeNull()
@@ -1820,7 +1824,7 @@ describe.each([
       fireEvent.change(branchPicker(), { target: { value: 'main' } })
       await expectHead('main', later.revisionId)
       expect(readRef.mock.calls.slice(beforeNavigation)).toEqual([
-        [head.projectId, 'main'], [head.projectId, 'alt'], [head.projectId, 'main'],
+        [head.projectId, 'main'], [head.projectId, 'alt', expect.any(AbortSignal)], [head.projectId, 'main', expect.any(AbortSignal)],
       ])
       expect(transport).toHaveBeenCalledTimes(1 + writes.length)
     }
@@ -1999,6 +2003,7 @@ describe('branch editor command ownership', () => {
   })
 
   it('prevents an old trim confirmation from submitting after a historical read starts', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const { queries } = renderBranchWorkspace('alt')
     const pendingDetail = deferred<GatewayResult<RevisionDetail>>()
     vi.spyOn(queries, 'getRevision').mockImplementationOnce(() => pendingDetail.promise)
@@ -2288,6 +2293,7 @@ describe('runtime NLE operation workspace', () => {
   })
 
   it('invalidates a pre-apply selection load, preserves apply failure, and permits a later current selection', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const commands = new ScriptedOperationGateway({ ok: true, value: preview }, mockFailure('NETWORK'))
     const queries = new ScriptedTimelineQueryGateway({
       head: { ok: true, value: head }, history: { ok: true, value: [revision, olderRevision] },
@@ -2318,6 +2324,7 @@ describe('runtime NLE operation workspace', () => {
   })
 
   it('invalidates the previous restore immediately when another historical detail is pending', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const other = { ...olderRevision, id: revisionId('revision-other'), message: 'Other historical revision' }
     const queries = new ScriptedTimelineQueryGateway({
       head: { ok: true, value: head }, history: { ok: true, value: [revision, olderRevision, other] },
@@ -2498,3 +2505,30 @@ describe('runtime NLE operation workspace', () => {
 function ProjectContextProvider(props: ComponentProps<typeof ProjectProvider>) {
   return <WorkspaceSessionProvider workspaceId={props.workspaceId} projectId={props.projectId}><ProjectProvider {...props} /></WorkspaceSessionProvider>
 }
+
+describe('branch leave decisions', () => {
+  afterEach(() => vi.restoreAllMocks())
+  it.each(['before confirmation', 'after confirmation', 'edit back'])('keeps manual edits made %s', async timing => {
+    const { readRef } = renderBranchWorkspace('main')
+    await screen.findByText('Viewing editing head · main')
+    const field = screen.getByLabelText<HTMLInputElement>('Track ID')
+    const edit = (value: string) => fireEvent.change(field, { target: { value } })
+    edit('initial')
+    fireEvent.change(branchPicker(), { target: { value: 'alt' } })
+    const leave = await screen.findByRole('button', { name: 'Discard edits and switch' })
+    const pending = deferred<Awaited<ReturnType<typeof editingRefs.readEditingBranch>>>()
+    readRef.mockClear().mockReturnValueOnce(pending.promise)
+    if (timing === 'before confirmation') edit('latest')
+    fireEvent.click(leave)
+    if (timing === 'before confirmation') expect(readRef).not.toHaveBeenCalled()
+    else {
+      expect(readRef).toHaveBeenCalledTimes(1)
+      edit('latest')
+      if (timing === 'edit back') edit('initial')
+    }
+    await act(async () => pending.resolve({ ok: true, value: { head, history: [revision] } }))
+    expect(branchPicker().value).toBe('main')
+    expect(field.isConnected).toBe(true)
+    expect(field.value).toBe(timing === 'edit back' ? 'initial' : 'latest')
+  })
+})

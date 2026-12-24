@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import { SourceBrowser } from './SourceBrowser'
@@ -13,6 +13,7 @@ function missingDuration(required: Rational, available: Rational): string {
 }
 
 export function ReplaceVoiceoverEdit({ project, tracks, transitions, onPreview, ...props }: ConfirmedEditProps & {
+  onDirty?: (dirty: boolean) => void
   project: string
   refId?: string
   tracks: readonly ProjectedTrack[]
@@ -31,6 +32,11 @@ export function ReplaceVoiceoverEdit({ project, tracks, transitions, onPreview, 
   const [selectedFor, setSelectedFor] = useState<string>()
   const [conflict, setConflict] = useState<{ key: string; revision: string }>()
   const bound = !!targetKey && selectedFor === targetKey
+  const dirty = bound && !!source
+  useLayoutEffect(() => {
+    props.onDirty?.(dirty)
+    return () => props.onDirty?.(false)
+  }, [props.onDirty, dirty])
   const streams = bound && source ? source.streams.filter(stream => stream.kind === 'AUDIO') : []
   const stream = streams.find(candidate => candidate.streamId === streamId)
   const start = parseRational(sourceIn)

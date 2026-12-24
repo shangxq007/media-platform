@@ -9,7 +9,8 @@ import { decorationVisible, savedSubtitleFont, selectedTextAlpha, subtitleAnimat
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import { DEFAULT_COMPOSITION_ASPECT } from '../../contracts/app/composition-aspect'
 import { previewRaster } from './composition-raster'
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
+import { verifySavedSnapshotContent } from './snapshot-integrity'
+import { useMemo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { Button } from '../../components/design-system'
 import { FormalRenderAPI } from '../../api/formal-render'
 import { discoverRepresentation, inspectSource, representationBytes } from '../../api/source-representations'
@@ -72,6 +73,9 @@ interface ScheduledAudio {
   gain: number
 }
 interface PreviewSession {
+  generation: object
+  cutReady?: boolean
+  verified?: boolean
   revisionId: string | undefined
   controller: AbortController
   urls: string[]
@@ -188,6 +192,7 @@ function applyBasicVideoColor(samples: Uint8ClampedArray, effect: ProjectedVideo
 }
 
 export interface PreviewTransport {
+  captureCut?(clipId: string, revision: string, hash: string): Rational | null
   pause(): Rational
   seek(position: Rational): void
   play(): void
@@ -202,7 +207,7 @@ export interface ComparisonPreview {
   onEnd(): void
 }
 
-export function TimelineMediaPreview({ fps = 24, cursorOnOpen, layerDraft, pictureDraft, spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
+export function TimelineMediaPreview({ savedHash, fps = 24, cursorOnOpen, layerDraft, pictureDraft, spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
   revisionId: string | undefined
   portraitPreview?: { revisionId: string; canonicalTimelineJson: string; kind?: "reveal" | "rate" | "hold" | "recipe" } | null
   tenantId: string | null
@@ -226,6 +231,7 @@ export function TimelineMediaPreview({ fps = 24, cursorOnOpen, layerDraft, pictu
   cursorOnOpen?: Rational
   onTime?: (time: number, exactTime: Rational) => void
   onStillPhotos?: (value: { tenantId: string; projectId: string; revisionId: string; clips: readonly string[]; pictureSizes?: Readonly<Record<string, [number, number]>>; audioStreamCounts: Readonly<Record<string, number>> }) => void
+  savedHash?: string
   transportRef?: Ref<PreviewTransport>
   comparison?: ComparisonPreview
   suspended?: boolean
@@ -497,6 +503,7 @@ export function TimelineMediaPreview({ fps = 24, cursorOnOpen, layerDraft, pictu
     session.starting = false
     stopPlayback(session)
     if (host.current) host.current.dataset.audioRms = '0'
+    session.cutReady = false
     setStatus('FAILED')
     comparisonRef.current?.onPrepared(null)
     setMessage(error instanceof Error ? error.message : 'Timeline media could not be played.')
@@ -834,10 +841,11 @@ export function TimelineMediaPreview({ fps = 24, cursorOnOpen, layerDraft, pictu
     }
   }
 
+  const generation = useMemo(() => ({}), [projectId, retry, revisionId, tenantId, draftSnapshot, hdPreview, quality, savedHash])
   useEffect(() => {
     const resumeAt = lastCursor.current?.revisionId === revisionId ? lastCursor.current?.time ?? ZERO : initialCursor.current
     const session: PreviewSession = {
-      revisionId, controller: new AbortController(), urls: [], pictureOrigins: new Map(), displaySizes: new Map(), videos: new Map(), sharedFrames: [], photos: new Map(), subtitleBlocks: new Map(), audioClips: [], scheduled: [],
+      generation, revisionId, controller: new AbortController(), urls: [], pictureOrigins: new Map(), displaySizes: new Map(), videos: new Map(), sharedFrames: [], photos: new Map(), subtitleBlocks: new Map(), audioClips: [], scheduled: [],
       duration: 0, end: ZERO, seekInputEnd: 0, cursor: toSeconds(resumeAt), cursorExact: resumeAt, origin: 0, playing: false, starting: false, playAttempt: 0,
     }
     current.current = session
@@ -856,6 +864,8 @@ export function TimelineMediaPreview({ fps = 24, cursorOnOpen, layerDraft, pictu
       comparisonRef.current?.onLoading()
       try {
         const sourceJson = draftSnapshot ?? (await FormalRenderAPI.snapshot(projectId, revision, signal)).canonicalTimelineJson
+        if (signal.aborted) return
+        session.verified = !!savedHash && !draftSnapshot && await verifySavedSnapshotContent(sourceJson,savedHash).catch(() => false)
         if (signal.aborted) return
         const projection = projectSnapshotJson(sourceJson)
         const raster = previewRaster(projection.compositionAspectRatio, hdPreview)
@@ -1093,6 +1103,7 @@ export function TimelineMediaPreview({ fps = 24, cursorOnOpen, layerDraft, pictu
         session.projection = projection
         setMonitorTracks([...new Set(session.audioClips.map(item => item.clip.trackId))])
         refreshComposition(session)
+        session.cutReady = true
         setStatus('READY')
         comparisonRef.current?.onPrepared(session.end)
       } catch (error) {
@@ -1117,7 +1128,7 @@ export function TimelineMediaPreview({ fps = 24, cursorOnOpen, layerDraft, pictu
       else if (session.audio) void session.audio.close()
       current.current = null
     }
-  }, [projectId, retry, revisionId, tenantId, draftSnapshot, hdPreview, quality])
+  }, [generation])
 
   function start(session: PreviewSession) {
     const now = clock(session)
@@ -1249,7 +1260,24 @@ export function TimelineMediaPreview({ fps = 24, cursorOnOpen, layerDraft, pictu
     else void play(true)
   }
 
-  useImperativeHandle(transportRef, () => ({ pause, seek, play: () => { void play(false) } }))
+  const issued = useRef<PreviewTransport | null>(null)
+  useImperativeHandle(transportRef, () => {
+    const handle: PreviewTransport = {
+      pause, seek, play: () => { void play(false) },
+      captureCut(clip, revision, hash) {
+        const session = current.current
+        if (issued.current !== handle || !host.current?.isConnected || !session?.cutReady || !session.verified || !session.projection
+            || session.generation !== generation || session.controller.signal.aborted || session.starting
+            || suspendedRef.current || comparisonRef.current || session.revisionId !== revision || savedHash !== hash
+            || !session.videos.has(clip) || session.photos.has(clip) || portraitPreview || pictureDraft || layerDraft
+            || spatialDraft || matchPlan || maskPlan || dissolvePlan || positionPreview || scalePreview || opacityPreview
+            || gainPreview || fadePreview || subtitlePlan || audioCrossfadePlan || voiceoverPlan) return null
+        return pause()
+      },
+    }
+    issued.current = handle
+    return handle
+  })
   useLayoutEffect(() => { if (suspended) pause() }, [suspended])
 
   function seek(position: Rational, nativeEnd = false) {

@@ -1,3 +1,4 @@
+import { reconcileProposal, sameDraft } from './proposal-reconciliation'
 import { LocalizationProvider } from '../../localization'
 import { matchesConfirmation, matchesPlan, proposalActions } from './proposal-actions'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -550,4 +551,162 @@ it.each(['en','zh-CN'])('renders the complete %s saved details and stale history
     ? 'Refresh proposals to inspect the current saved version.'
     : '请刷新提案以查看当前已保存的版本。',{selector:'.ff-creative-proposals p'})).toBeTruthy()
   expect(save).toHaveBeenCalledTimes(1)
+})
+
+it('does not transfer suggestion provenance when a human moves the split to another placement',async()=>{
+  const suggestion={promptDigest:'a'.repeat(64),temperature:0 as const,tokenLimit:1500 as const,fromVersion:1,proposedTime:'3/2'}
+  const {save}=await mount({...split,split:{...split.split!,suggestion}})
+  change('Proposal picture','B')
+  fireEvent.change(screen.getByLabelText(/Split at timeline seconds/),{target:{value:'5/4'}})
+  click('Stage split')
+  click('Save proposal version')
+  await waitFor(()=>expect(save).toHaveBeenCalledOnce())
+  const value=save.mock.calls[0][0].split
+  expect(value?.placement.clipId).toBe('B')
+  expect(value?.timelineTime).toBe('5/4')
+  expect(value?.suggestion).toBeUndefined()
+})
+
+
+const leaveBlocked = () => !window.dispatchEvent(new Event('beforeunload',{cancelable:true}))
+const laterHead = {...head,revisionId:'next',contentHash:'after'} as CanonicalHeadReference
+const typeTime = (value:string) => change('Split at timeline seconds (ticks/scale)',value)
+const stageTime = (value:string) => { typeTime(value); click('Stage split') }
+const attribution = {promptDigest:'f'.repeat(64),temperature:0 as const,tokenLimit:1500 as const,fromVersion:1,proposedTime:'1500000/1000000'}
+function savedCut(timelineTime:string):service.ProposalDraft {
+  return {...split,split:{placement:split.split!.placement,timelineTime,suggestion:attribution}}
+}
+it.each(['receipt first','head first','head only','clip missing'])('clean navigation on %s',async order=>{
+  const {refresh,save}=await mount(split)
+  const api=service.proposalLibrary('tenant','project')
+  const settle=async()=>{
+    api.outcome=vi.fn(async()=>accepted)
+    click('Refresh proposals');await screen.findByText('next')
+  }
+  if(order==='receipt first') await settle()
+  refresh(laterHead,order==='clip missing'?{...timeline,tracks:[]}:timeline)
+  if(order==='head first') await settle()
+  expect(screen.queryByText('Discard pending changes')).toBeNull()
+  expect(leaveBlocked()).toBe(false)
+  if(order==='head only')expect(button('Review shared proposal').disabled).toBe(true)
+  change('Project proposal','')
+  expect(screen.queryByLabelText('Proposal version')).toBeNull()
+  expect(save).not.toHaveBeenCalled()
+})
+it.each(['typed','staged','cleared','different'])('keeps %s edits when selection expires',async kind=>{
+  const {refresh,save}=await mount(split)
+  if(kind==='typed')typeTime('5/4')
+  else if(kind==='staged')stageTime('5/4')
+  else change('Proposal picture',kind==='different'?'B':'')
+  refresh(laterHead,timeline)
+  change('Project proposal','')
+  expect(leaveBlocked()).toBe(true)
+  expect(screen.getByLabelText('Proposal version')).toBeTruthy()
+  expect(button('Save proposal version').disabled).toBe(true)
+  click('Discard pending changes')
+  expect(leaveBlocked()).toBe(false)
+  expect(save).not.toHaveBeenCalled()
+})
+it.each([['1500000/1000000','5/4','3/2'],['5/4','3/2','5/4']])('returns to saved split %s through real staging',async(original,mid,end)=>{
+  const {save}=await mount(savedCut(original))
+  stageTime(mid)
+  expect(leaveBlocked()).toBe(true)
+  stageTime(end)
+  expect(button('Save proposal version').disabled).toBe(true)
+  expect(button('Review shared proposal').disabled).toBe(false)
+  expect((screen.getByLabelText(/Split at timeline seconds/) as HTMLInputElement).value).toBe(original)
+  expect(leaveBlocked()).toBe(false)
+  expect(save).not.toHaveBeenCalled()
+})
+it.each(['1500000/1000000','5/4'])('merges the panel-shaped split without a false conflict at %s',async original=>{
+  const base=savedCut(original), latest=savedCut('7/4')
+  const {placement,suggestion}=base.split!
+  const local={...base,split:{placement:{streamId:placement.streamId,slot:'',clipId:'A',artifactId:'asset-A',contentDigest:'bytes-A'},
+    suggestion:{...suggestion!},timelineTime:original==='5/4'?original:'3/2'}}
+  const merge=()=>reconcileProposal(base,local,latest,head,timeline.tracks[0].clips, {})
+  expect(merge().conflicts).toEqual([])
+  expect(merge().draft?.split).toEqual(latest.split)
+  local.split.suggestion.promptDigest='e'.repeat(64)
+  expect(merge().conflicts.map(c=>c.key)).toEqual(['split'])
+  local.split.suggestion=attribution
+  local.split.timelineTime='9/8'
+  expect(merge().conflicts.map(c=>c.key)).toEqual(['split'])
+})
+it('guards only unsent instructions, retains focus and ignores a late reply',async()=>{
+  const {ask}=await mount(split)
+  const input=screen.getByLabelText('Proposal conversation') as HTMLTextAreaElement
+  change('Proposal conversation','first')
+  expect(button('Suggest adjustment').disabled).toBe(false)
+  expect(leaveBlocked()).toBe(true)
+  change('Project proposal','')
+  expect(document.activeElement).toBe(input)
+  expect(input.value).toBe('first')
+  let reply!:()=>void
+  ask.mockImplementationOnce(()=>new Promise(resolve=>{reply=()=>resolve({status:'CLARIFY',message:'late',expectedVersion:1,proposalId:'p'})}))
+  click('Suggest adjustment');change('Proposal conversation','second')
+  await act(async()=>reply())
+  expect(input.value).toBe('second')
+  expect(ask).toHaveBeenCalledOnce()
+  click('Shared proposals')
+  expect(screen.getByLabelText('Proposal conversation')).toBe(input)
+  click('Discard pending changes')
+  expect(leaveBlocked()).toBe(false)
+  expect(input.value).toBe('')
+})
+
+it('distinguishes all business fields, nulls and ordered adjustments from object order',()=>{
+  const a=savedCut('1500000/1000000')
+  const b=savedCut('3/2')
+  const foreign={...b}
+  Reflect.set(foreign,'refId','other')
+  expect(sameDraft(a,foreign)).toBe(false)
+  const source=Object.fromEntries(Object.entries(attribution).reverse()) as typeof attribution
+  expect(sameDraft(a,{...b,split:{...b.split!,suggestion:source}})).toBe(true)
+  for(const change of [{title:'another'},{baseRevisionId:'other'},{baseContentHash:'other'},
+    {recipe:null},{additional:true},{adjustments:[position(5)]}]) expect(sameDraft(a,{...b,...change})).toBe(false)
+  expect(sameDraft(a,{...b,recipe:undefined})).toBe(true)
+  const adjusted={...recipe,adjustments:[position(1),feather(2)]}
+  expect(sameDraft(adjusted,{...adjusted,adjustments:[...adjusted.adjustments].reverse()})).toBe(false)
+  for(const change of [{fromVersion:2},{promptDigest:'b'.repeat(64)},{proposedTime:'1/1'}])
+    expect(sameDraft(a,{...b,split:{...b.split!,suggestion:{...attribution,...change}}})).toBe(false)
+})
+it.each(['1500000/1000000','5/4'])('refreshes a newer cut after fully reverting %s without writing',async original=>{
+  const {db,save}=await mount(savedCut(original))
+  stageTime(original==='5/4'?'3/2':'5/4')
+  stageTime(original==='5/4'?'5/4':'3/2')
+  db.unshift(version(savedCut('7/4'),2))
+  click('Refresh proposals')
+  await waitFor(()=>expect((screen.getByLabelText(/Split at timeline seconds/) as HTMLInputElement).value).toBe('7/4'))
+  expect(leaveBlocked()).toBe(false)
+  expect(save).not.toHaveBeenCalled()
+})
+
+it.each(['cut','prompt','both'])('keeps a neutral exit guard during a denied read of %s',async mode=>{
+  const {list,save}=await mount(split)
+  if(mode!=='cut') change('Proposal conversation','private instruction')
+  if(mode!=='prompt') change('Split at timeline seconds (ticks/scale)','5/4')
+  list.mockRejectedValueOnce({response:{status:403}})
+  click('Refresh proposals')
+  await screen.findByRole('alert')
+  expect(document.querySelector('.ff-creative-proposals textarea')).toBeNull()
+  const warn=()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true}))
+  expect(warn()).toBe(true)
+  click('Refresh proposals')
+  await screen.findByLabelText('Proposal version')
+  if(mode!=='cut') expect(screen.getByDisplayValue('private instruction')).toBeTruthy()
+  if(mode!=='prompt') expect(screen.getByDisplayValue('5/4')).toBeTruthy()
+  click('Discard pending changes')
+  expect(warn()).toBe(false)
+  expect(save).not.toHaveBeenCalled()
+})
+
+it('keeps personal text selectable after another author advances the proposal',async()=>{
+  const {db,save}=await mount(split)
+  change('Proposal conversation','keep this note')
+  db.unshift(version(split,2))
+  click('Refresh proposals')
+  await waitFor(()=>expect((screen.getByDisplayValue('keep this note') as HTMLTextAreaElement).readOnly).toBe(true))
+  expect(document.activeElement).toBe(screen.getByDisplayValue('keep this note'))
+  expect(screen.queryByRole('button',{name:'Suggest adjustment'})).toBeNull()
+  expect(save).not.toHaveBeenCalled()
 })

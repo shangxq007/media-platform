@@ -8,7 +8,7 @@ import { loadVideoTransitionCatalog } from '../../api/app/operation.gateway'
 import { DEFAULT_COMPOSITION_ASPECT, type CompositionAspectRatio } from '../../contracts/app/composition-aspect'
 import { ShotRenditionEdit } from './ShotRenditionEdit'
 import { ReplaceVoiceoverEdit } from './ReplaceVoiceoverEdit'
-import { useEffect, useId, useMemo, useReducer, useRef, useState, type ChangeEvent } from 'react'
+import { useLayoutEffect, useEffect, useId, useMemo, useReducer, useRef, useState, type ChangeEvent } from 'react'
 import { operationGateway as defaultOperationGateway } from '../../api/app/operation.gateway'
 import { listEditingBranches, readEditingBranch, timelineQueryGateway as defaultTimelineQueryGateway } from '../../api/app/timeline-query.gateway'
 import { Button, EmptyState, Input, Panel, PropertyRow, Skeleton, Status } from '../../components/design-system'
@@ -253,33 +253,43 @@ function EditingBranchWorkspace() {
   </>
 }
 
+type BranchView = Extract<Awaited<ReturnType<typeof readEditingBranch>>, { ok: true }>
 function ProjectEditingBranches() {
+  const [snapshot, setSnapshot] = useState<BranchView>()
   const [branch, setBranch] = useState(() => new URLSearchParams(window.location.search).get('branch') ?? 'main')
-  function switchBranch(next: string) {
+  function switchBranch(next: string, view: BranchView) {
     if (next === branch) return
     const url = new URL(window.location.href)
     if (next === 'main') url.searchParams.delete('branch')
     else url.searchParams.set('branch', next)
     window.history.replaceState(window.history.state, '', url)
+    setSnapshot(view)
     setBranch(next)
   }
-  return <NleWorkspace key={branch} editingBranch={branch} onSwitchBranch={switchBranch} />
+  return <NleWorkspace key={branch} editingBranch={branch} snapshot={snapshot} onSwitchBranch={switchBranch} />
 }
 
 export function NleWorkspace({
   queryGateway = defaultTimelineQueryGateway,
   commandGateway = defaultOperationGateway,
-  editingBranch = "main", onSwitchBranch,
+  editingBranch = "main", onSwitchBranch, snapshot,
 }: {
   queryGateway?: TimelineQueryGateway
   commandGateway?: OperationGateway
   editingBranch?: string
-  onSwitchBranch?: (refId: string) => void
+  snapshot?: BranchView
+  onSwitchBranch?: (refId: string, view: BranchView) => void
 }) {
   const { t } = useTranslation()
   const project = useProjectContext()
   const [branches, setBranches] = useState<string[]>([])
   const [branchListError, setBranchListError] = useState(false)
+  const proposalExit = useRef<import('./CreativeProposalPanel').ProposalExit | null>(null)
+  const switchDecision = useRef(proposalExit.current)
+  const switching = useRef<AbortController | null>(null)
+  const [preparingBranch, setPreparingBranch] = useState(false)
+  const [subtitleDirty, setSubtitleDirty] = useState(false)
+  const [voiceoverDirty, setVoiceoverDirty] = useState(false)
   const [switchTarget, setSwitchTarget] = useState<string | null>(null)
   const [createdBranch, setCreatedBranch] = useState<string | null>(null)
   const [clipDraft, setClipDraft] = useState(false)
@@ -370,11 +380,13 @@ export function NleWorkspace({
     return () => abort.abort()
   }, [project.projectId, project.tenantId])
 
-  async function readAuthority(requestedProject: CanonicalHeadReference['projectId']) {
+  const initialView = useRef(snapshot)
+  async function readAuthority(requestedProject: CanonicalHeadReference['projectId'], initial = false) {
     if (!onSwitchBranch) {
       return Promise.all([queryGateway.getHead(requestedProject), queryGateway.listRevisions(requestedProject)] as const)
     }
-    const view = await readEditingBranch(requestedProject, editingBranch)
+    const seed = initial && initialView.current
+    const view = seed && seed.value.head.projectId === requestedProject ? seed : await readEditingBranch(requestedProject, editingBranch)
     if (!view.ok) return [view, view] as const
     return [{ ok: true, value: view.value.head }, { ok: true, value: view.value.history }] as const
   }
@@ -532,7 +544,7 @@ export function NleWorkspace({
     ? sharedTransitionCuts(tracks, 'VIDEO') : [], [loadedProjection, requestedProjection, tracks])
   const [keyframePlayhead, setKeyframePlayhead] = useState<Rational>(ZERO)
   const previewTime = toSeconds(keyframePlayhead)
-  const [toolNotice, setToolNotice] = useState('')
+  const [toolNotice, setToolNotice] = useState(false)
   const [savedView, setSavedView] = useState(false)
   const [scale, setScale] = useState(80)
   const [locks, setLocks] = useState<string[]>([])
@@ -557,6 +569,7 @@ export function NleWorkspace({
     mounted.current = true
     return () => {
       mounted.current = false
+      switching.current?.abort()
       requestGeneration.current.head += 1
       requestGeneration.current.selection += 1
       requestGeneration.current.preview += 1
@@ -595,8 +608,9 @@ export function NleWorkspace({
     setQueryMessage(null)
     try {
       const requestedProject = projectId(project.projectId)
-      const [head, history] = await readAuthority(requestedProject)
+      const [head, history] = await readAuthority(requestedProject, reason === 'NAVIGATION')
       if (!ownsRequest('head', generation)) return
+      initialView.current = undefined
       if (!head.ok) { dispatch({ type: 'UNAVAILABLE', reason: `${head.code}: ${head.message}` }); return }
       trimHistory.observeHead(head.value)
       if (!history.ok) { dispatch({ type: 'UNAVAILABLE', reason: `${history.code}: ${history.message}` }); return }
@@ -664,6 +678,10 @@ export function NleWorkspace({
       || state.phase.kind === 'PendingApply'
       || (state.phase.kind === 'AppliedRevision' && state.phase.readback !== 'VERIFIED')
     if (!state.server.head || selectionLocked) return
+    const exit = proposalExit.current
+    if (switching.current || exit?.mode === 'locked') return
+    if ((exit || hasLocalDraft) && selectedId !== state.server.head.revisionId && !window.confirm(t('timeline.proposal.leaveHistory'))) return
+    const selectionEdits = inputs.current
     const generation = ++requestGeneration.current.selection
     const request = { purpose: 'USER_SELECTION' as const, generation }
     const requestedHead = state.server.head
@@ -674,6 +692,10 @@ export function NleWorkspace({
     const detail = await loadExplicitRevisionSelection(queryGateway, requestedHead, requestedRevisions, selectedId)
     if (!ownsRequest('selection', generation)) return
     markSelectionPending(false)
+    if (selectionEdits !== inputs.current || exit !== proposalExit.current || issuedCommand.current || applyInFlight.current) {
+      setQueryMessage(t('timeline.proposal.leave'))
+      return
+    }
     if (!detail.ok) { setQueryMessage(`${detail.code}: ${detail.message}`); return }
     dispatch({ type: 'REVISION_LOADED', request, detail: detail.value })
     if (detail.value.revision.id !== requestedHead.revisionId) {
@@ -830,13 +852,67 @@ export function NleWorkspace({
   const previewReady = state.draft.preview && !state.draft.previewRequired && state.draft.preview.failures.length === 0
   const revisionSelectionLocked = commandOwner !== null || clipWriteLocked || state.phase.kind === 'PendingApply'
     || (state.phase.kind === 'AppliedRevision' && state.phase.readback !== 'VERIFIED')
-  const switchLocked = revisionSelectionLocked || initializing
-  function requestSwitch(next: string) {
-    if (!onSwitchBranch || next === editingBranch || switchLocked || issuedCommand.current !== null) return
-    const manualDraft = !['AppliedRevision', 'CanonicalHead'].includes(state.phase.kind) && state.draft.command !== null
+  const switchLocked = revisionSelectionLocked || initializing || preparingBranch
+  const manualDraft = !['AppliedRevision', 'CanonicalHead'].includes(state.phase.kind) && state.draft.command !== null
       || (state.phase.kind !== 'AppliedRevision' && fields !== emptyFields)
-    if (clipDraft || restoreDraft || voiceoverPlan || subtitlePlan || manualDraft) setSwitchTarget(next)
-    else onSwitchBranch(next)
+  const hasLocalDraft = manualDraft || clipDraft || restoreDraft || voiceoverPlan || subtitlePlan || voiceoverDirty || subtitleDirty
+  function cancelSwitch() {
+    switching.current?.abort()
+    switching.current = null
+    setPreparingBranch(false)
+    setSwitchTarget(null)
+    requestAnimationFrame(() => picker.current?.focus())
+  }
+  // A leave decision covers only the edits present when it was made.
+  // Capture input synchronously (including edit-back); also cover programmatic draft changes.
+  const edits = useRef(0)
+  const inputs = useRef(0)
+  const decisionAt = useRef(0)
+  const picker = useRef<HTMLSelectElement>(null)
+  useLayoutEffect(() => { edits.current++ }, [cutScope, editorSession, fields, state.draft.command,
+    clipDraft, restoreDraft, voiceoverPlan, subtitlePlan, subtitleDirty, voiceoverDirty, commandOwner, state.server.head?.revisionId,
+    state.server.head?.contentHash, clipWriteLocked, loading, reviewing])
+  function requestSwitch(next: string, confirmed = false) {
+    if (!onSwitchBranch || next === editingBranch || switchLocked || issuedCommand.current !== null
+      || selectionPendingRef.current || switching.current || applyInFlight.current) return
+    const exit = proposalExit.current
+    if (exit?.mode === 'locked') { setQueryMessage(t('timeline.proposal.leave')); return }
+    if ((exit || hasLocalDraft)
+      && (!confirmed || exit !== switchDecision.current || decisionAt.current !== edits.current)) {
+      decisionAt.current = edits.current
+      switchDecision.current = exit
+      setSwitchTarget(next)
+      return
+    }
+    setSwitchTarget(null)
+    const accepted = edits.current
+    const request = new AbortController()
+    switching.current = request
+    setPreparingBranch(true)
+    const deadline = window.setTimeout(() => {
+      if (switching.current !== request || request.signal.aborted) return
+      cancelSwitch()
+      setQueryMessage(t('timeline.proposal.leave'))
+    }, 15000)
+    request.signal.addEventListener('abort', () => clearTimeout(deadline), { once: true })
+    const owner = projectId(project.projectId)
+    void readEditingBranch(owner, next, request.signal).then(view => {
+      if (!mounted.current || request.signal.aborted) return
+      if (!view.ok) { setQueryMessage(view.message); cancelSwitch(); return }
+      if (accepted !== edits.current || proposalExit.current !== exit || issuedCommand.current || applyInFlight.current || selectionPendingRef.current) {
+        setQueryMessage(t('timeline.proposal.leave'))
+        return
+      }
+      onSwitchBranch(next, view)
+    }).catch(() => {
+      if (mounted.current && !request.signal.aborted) { setBranchListError(true); cancelSwitch() }
+    }).finally(() => {
+      clearTimeout(deadline)
+      if (mounted.current && switching.current === request) {
+        switching.current = null
+        setPreparingBranch(false)
+      }
+    })
   }
   useEffect(() => {
     if (!createdBranch || switchLocked) return
@@ -857,7 +933,7 @@ export function NleWorkspace({
     if(!revision||!editingHead||!state.server.revisions.some(r=>r.id===revision)||!loadedProjection||loadedProjection!==requestedProjection)return
     const key=JSON.stringify([project.projectId,revision,clipId])
     if(locatedBoardClip.current===key)return
-    if(viewedRevision!==revision){if(!selectionPending)void selectRevision(revision);return}
+    if(viewedRevision!==revision){if(!selectionPending){locatedBoardClip.current=key;void selectRevision(revision)}return}
     if(!clipId){locatedBoardClip.current=key;return}
     const v=tracks.flatMap(track=>track.clips.map(clip=>({track,clip}))).find(v=>v.clip.clipId===clipId)
     if(!v)return
@@ -955,7 +1031,9 @@ export function NleWorkspace({
         }}>Compare saved revisions</Button>}
       {reviewing && <RevisionComparison project={project.projectId} tenant={project.tenantId} editingBranch={editingBranch}
         preferenceScope={reviewKey} linkedComment={linkedComment} onClose={closeReview} />}
-      <div className="ff-nle-layout" inert={reviewing} style={{ display: reviewing ? 'none' : undefined }}>
+      <div className="ff-nle-layout" onChangeCapture={event => {
+        if (event.nativeEvent.target !== picker.current) { edits.current++; inputs.current++ }
+      }} inert={reviewing} style={{ display: reviewing ? 'none' : undefined }}>
         <div ref={setTimelineDock} className="cut-dock" />
         <Panel className="cut-history" title="Canonical revision authority" actions={<Button onClick={() => void loadHead()} disabled={loading || revisionSelectionLocked}>Reload HEAD</Button>}>
           {state.server.head ? <div className="ff-head-identity"><Status label={`${historyRevision ? "Editing head" : "Viewing editing head"} · ${editingBranch}`} tone="success" /><PropertyRow label="Revision"><code>{state.server.head.revisionId}</code></PropertyRow><PropertyRow label="Content hash"><code>{state.server.head.contentHash}</code></PropertyRow></div> : <>
@@ -964,15 +1042,16 @@ export function NleWorkspace({
             {initializeError && <p role="alert">{initializeError}</p>}
           </>}
           {onSwitchBranch && <>
-            <label>Editing branch <select aria-label="Editing branch" value={editingBranch} disabled={switchLocked}
+            <label>Editing branch <select ref={picker} aria-label="Editing branch" value={editingBranch} disabled={switchLocked}
               onChange={event => requestSwitch(event.target.value)}>
               {Array.from(new Set(['main', ...branches, editingBranch])).map(ref => <option key={ref}>{ref}</option>)}
             </select></label>
             {branchListError && <p role="alert">Editing branches could not be listed.</p>}
+            {preparingBranch && <Button onClick={cancelSwitch}>Stay on this branch</Button>}
             {switchTarget && <section aria-label="Unsaved branch edits" role="alert">
               <p>Discard unsaved edits and switch to {switchTarget}?</p>
-              <Button disabled={switchLocked} onClick={() => { if (!issuedCommand.current) onSwitchBranch(switchTarget) }}>Discard edits and switch</Button>
-              <Button onClick={() => setSwitchTarget(null)}>Stay on this branch</Button>
+              <Button disabled={switchLocked} onClick={() => { requestSwitch(switchTarget,true) }}>Discard edits and switch</Button>
+              <Button onClick={() => { setSwitchTarget(null); picker.current?.focus() }}>Stay on this branch</Button>
             </section>}
           </>}
           {defaultBranch && !historyRevision && editingHead && project.tenantId && branches.some(b => b !== "main") && <TimelineCandidates
@@ -1016,33 +1095,33 @@ export function NleWorkspace({
           {audition && <Button type="button" aria-pressed={before}
             onClick={() => setSavedView(value => !value)}>{before ? 'Show draft' : 'Compare with saved picture and sound'}</Button>}
           <p>Previewing version <strong>{editingBranch}</strong>{historyRevision ? ' (historical revision)' : ''}.</p>
-          <TimelineMediaPreview fps={editingFps} cursorOnOpen={keyframePlayhead} layerDraft={before ? null : layerDraft} pictureDraft={before ? null : pictureDraft} spatialHost={spatialHost} spatialDraft={before ? null : spatialDraft} portraitPreview={before ? null : recipePreview ?? holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={before ? null : maskPlan} matchPlan={before ? null : matchPlan} suspended={reviewing} voiceoverPlan={before ? null : voiceoverPlan} subtitlePlan={before ? null : subtitlePlan} positionPreview={before ? null : positionPreview} scalePreview={before ? null : scalePreview} gainPreview={before ? null : gainPreview} fadePreview={before ? null : fadePreview} dissolvePlan={before ? null : dissolvePlan} audioCrossfadePlan={before ? null : audioCrossfadePlan} opacityPreview={before ? null : opacityPreview} key={JSON.stringify([project.projectId, viewedRevision])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
+          <TimelineMediaPreview fps={editingFps} cursorOnOpen={keyframePlayhead} layerDraft={before ? null : layerDraft} pictureDraft={before ? null : pictureDraft} spatialHost={spatialHost} spatialDraft={before ? null : spatialDraft} portraitPreview={before ? null : recipePreview ?? holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={before ? null : maskPlan} matchPlan={before ? null : matchPlan} suspended={reviewing} voiceoverPlan={before ? null : voiceoverPlan} subtitlePlan={before ? null : subtitlePlan} positionPreview={before ? null : positionPreview} scalePreview={before ? null : scalePreview} gainPreview={before ? null : gainPreview} fadePreview={before ? null : fadePreview} dissolvePlan={before ? null : dissolvePlan} audioCrossfadePlan={before ? null : audioCrossfadePlan} opacityPreview={before ? null : opacityPreview} savedHash={editingHead?.contentHash} key={JSON.stringify([cutScope, editorSession, viewedRevision, editingHead?.contentHash, projectionReload])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
         </Panel>
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
-          {!historyRevision && <nav className="cut-jump" aria-label="Editing tools">
-            <label>Go to <select value="" onChange={event => {
+          {!historyRevision && <nav className="cut-jump" aria-label={t('timeline.jump.tools')}>
+            <label>{t('timeline.jump.goto')} <select value="" onChange={event => {
               if (!event.target.value) return
               const panel = event.currentTarget.closest('.ff-nle-workspace-panel')
               const dest = panel?.querySelector<HTMLElement>(event.target.value)
               if (dest) {
                 dest.scrollIntoView({ block: 'center' })
                 dest.querySelector<HTMLElement>('button:enabled, input:enabled, select:enabled, textarea:enabled')?.focus({ preventScroll: true })
-                setToolNotice('')
-              } else setToolNotice('Select a compatible clip on the editing branch to use this tool.')
+                setToolNotice(false)
+              } else setToolNotice(true)
             }}>
-              <option disabled value="">Choose an editing tool</option>
-              <option value=".cut-tools">Timeline and history</option>
-              <option value="[data-keyframe-inspector]">Keyframes and transform</option>
-              <option value=".ff-nle-effect-controls">Picture effects</option>
-              <option value=".ff-nle-transition-controls">Transition</option>
-              <option value='[aria-label="Shot rendition edit"]'>Shot comparison</option>
-              <option value='[aria-label="Replace voiceover edit"]'>Voice replacement</option>
-              <option value='[aria-label="Gain edit"]'>Gain automation</option>
-              <option value='[aria-label="Audio fades edit"]'>Audio fades</option>
-              <option value='[aria-label="Subtitle edit"]'>Subtitles</option>
-              <option value=".ff-creative-proposals">Shared proposals</option>
+              <option disabled value="">{t('timeline.jump.choose')}</option>
+              <option value=".cut-tools">{t('timeline.jump.history')}</option>
+              <option value="[data-keyframe-inspector]">{t('timeline.jump.keys')}</option>
+              <option value=".ff-nle-effect-controls">{t('timeline.jump.picture')}</option>
+              <option value=".ff-nle-transition-controls">{t('timeline.jump.transition')}</option>
+              <option value='[aria-label="Shot rendition edit"]'>{t('timeline.jump.shot')}</option>
+              <option value='[aria-label="Replace voiceover edit"]'>{t('timeline.jump.voice')}</option>
+              <option value='[aria-label="Gain edit"]'>{t('timeline.jump.gain')}</option>
+              <option value='[aria-label="Audio fades edit"]'>{t('timeline.jump.fade')}</option>
+              <option value='[aria-label="Subtitle edit"]'>{t('timeline.jump.subtitle')}</option>
+              <option value=".ff-creative-proposals">{t('timeline.jump.shared')}</option>
             </select></label>
-            {toolNotice && <small role="status">{toolNotice}</small>}
+            {toolNotice && <small role="status">{t('timeline.jump.unavailable')}</small>}
           </nav>}
           <div className="cut-tools">
             {defaultBranch && !historyRevision && <Button type="button" variant={snapEnabled ? "primary" : "secondary"} aria-pressed={snapEnabled}
@@ -1211,7 +1290,7 @@ export function NleWorkspace({
             disabled={loading || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
             access={commandAccess('shot rendition')} readback={() => loadHead('RANGE_READBACK')}
             onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'shot rendition')} />}
-          {!historyRevision && <ReplaceVoiceoverEdit key={JSON.stringify([project.projectId, editingBranch])}
+          {!historyRevision && <ReplaceVoiceoverEdit onDirty={setVoiceoverDirty} key={JSON.stringify([project.projectId, editingBranch])}
             project={project.projectId} refId={defaultBranch ? undefined : editingBranch} head={editingHead} tenant={project.tenantId} transitions={transitions}
             tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
             disabled={!!picturePlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!subtitlePlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
@@ -1232,7 +1311,7 @@ export function NleWorkspace({
             disabled={!!picturePlan || !!voiceoverPlan || !!audioCrossfadePlan || !!gainPlan || !!subtitlePlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
             access={commandAccess('audio fades')} readback={() => loadHead('RANGE_READBACK')} onPreview={setFadePlan}
             onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'audio fades')} />}
-          {!historyRevision && <SubtitleEdit key={JSON.stringify(['subtitle', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
+          {!historyRevision && <SubtitleEdit onDirty={setSubtitleDirty} key={JSON.stringify(['subtitle', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
             head={editingHead} tenant={project.tenantId} refId={defaultBranch ? undefined : editingBranch} editingFps={editingFps} cues={loadedProjection && loadedProjection === requestedProjection ? subtitles : []}
             disabled={!!picturePlan || !!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
             access={commandAccess('subtitle')} readback={() => loadHead('RANGE_READBACK')} onPreview={setSubtitlePlan}
@@ -1279,7 +1358,8 @@ export function NleWorkspace({
               framingCanvas.current?.pause()
               framingCanvas.current?.seek(clip.time)
             }} />}
-          {defaultBranch && !historyRevision && editingHead && project.tenantId && <CreativeProposalPanel
+          {defaultBranch && !historyRevision && editingHead && project.tenantId && <CreativeProposalPanel exit={proposalExit}
+            transport={verifiedSuggestionProjection && viewedRevision === editingHead.revisionId && !selectionPending && !reviewing && !before ? framingCanvas : undefined}
             drawCandidate={setRecipePreview} key={JSON.stringify(['shared-proposals',cutScope,editorSession])} head={editingHead} tenant={project.tenantId} timeline={verifiedSuggestionProjection?.timeline ?? null}
             disabled={!verifiedSuggestionProjection || clipWriteLocked || state.phase.kind === 'Unavailable'} access={commandAccess('shared proposal')}
             readback={() => loadHead('CREATIVE_RECIPE_READBACK')}

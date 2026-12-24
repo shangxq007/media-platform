@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FormalRenderAPI } from '../../api/formal-render'
 import { assetGateway } from '../../api/app/asset.gateway'
 import type { SemanticBatch, SemanticStep } from '../../contracts/semantic-batch.generated'
-import { TimelineMediaPreview } from './TimelineMediaPreview'
+import * as integrity from './snapshot-integrity'
+import { TimelineMediaPreview, type PreviewTransport } from './TimelineMediaPreview'
 import { artifactId, exactMediaTime, mediaAssetId, mediaStreamId, sourceContentDigest } from './types'
 
 const profile = 'noto-sc-color-emoji-v1'
@@ -64,13 +65,32 @@ describe('N15 F2 effective Timeline media preview extent', () => {
     vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(function(this: HTMLMediaElement) {
       this.dispatchEvent(new Event('loadeddata'))
     })
-    const view = render(<TimelineMediaPreview {...props} onTime={onTime} />)
+    vi.spyOn(integrity,'verifySavedSnapshotContent').mockResolvedValue(true)
+    const transportRef: { current: PreviewTransport | null } = { current:null }
+    const binding = { ...props, savedHash:'hash', transportRef, onTime }
+    const view = render(<TimelineMediaPreview {...binding} />)
+    const sample = (ref = transportRef.current, clip = 'clip', revision = 'r1', hash = 'hash') =>
+      ref?.captureCut?.(clip,revision,hash)
+    const loading = transportRef.current
+    expect(sample()).toBeNull()
     await screen.findByText('Preview ready.')
     const seek = screen.getByLabelText<HTMLInputElement>('Timeline preview seek')
     expect(seek.max).toBe('8')
+    fireEvent.change(seek,{ target: { value: '1.25' } })
+    expect(sample()).toEqual({ numerator:5n,denominator:4n })
+    expect(sample(loading)).toBeNull()
+    expect(sample(undefined,'unknown')).toBeNull()
+    expect(sample(undefined,'clip','old')).toBeNull()
+    expect(sample(undefined,'clip','r1','old')).toBeNull()
+    const previous = transportRef.current
+    view.rerender(<TimelineMediaPreview {...binding} suspended />)
+    expect(sample(previous)).toBeNull()
+    expect(sample()).toBeNull()
+    view.rerender(<TimelineMediaPreview {...binding} />)
     fireEvent.change(seek,{ target: { value: '7.5' } })
     expect(onTime).toHaveBeenLastCalledWith(7.5, expect.objectContaining({ numerator: 15n, denominator: 2n }))
-    view.rerender(<TimelineMediaPreview {...props} onTime={onTime} subtitlePlan={plan(step)} />)
+    view.rerender(<TimelineMediaPreview {...binding} subtitlePlan={plan(step)} />)
+    expect(sample()).toBeNull()
     await waitFor(() => expect(seek.max).toBe(String(remaining)))
     expect(seek.valueAsNumber).toBe(remaining)
     expect(onTime).toHaveBeenLastCalledWith(remaining, expect.any(Object))

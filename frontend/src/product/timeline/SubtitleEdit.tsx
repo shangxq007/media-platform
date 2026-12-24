@@ -1,5 +1,5 @@
 import { ambiguousCanonicalSubtitleStyle, anchoredSubtitleRanges, editRangeFonts, setRangeFont, subtitleSelection, textareaText, type FontRun, type TextInputSpan } from './subtitle-font-runs'
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useEffect, useRef, useState } from 'react'
 import { FormalRenderAPI, type SubtitleDecorationCatalog, type SubtitleFontCatalog } from '../../api/formal-render'
 import { SUBTITLE_ANIMATION_SLIDE_Y_MICROS, type SemanticBatch, type SemanticStep } from '../../contracts/semantic-batch.generated'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
@@ -18,10 +18,18 @@ const percent = (input: string, min: number, max: number) => {
 const integer = (value: string, min: number, max: number) => /^\d{1,3}$/.test(value) && +value >= min && +value <= max
 
 type SubtitleEditProps = ConfirmedEditProps & {
+  onDirty?: (dirty: boolean) => void
   cues: readonly SubtitleCue[]
   onPreview: (batch: SemanticBatch | null) => void
   refId?: string
   editingFps?: number
+}
+
+function useSubtitleDirty(report: SubtitleEditProps['onDirty'], dirty: boolean) {
+  useLayoutEffect(() => {
+    report?.(dirty)
+    return () => report?.(false)
+  }, [report, dirty])
 }
 
 export function SubtitleEdit(props: SubtitleEditProps) {
@@ -34,6 +42,7 @@ function NamedSubtitleTextEdit({ cues, onPreview, editingFps: _editingFps, ...pr
   const saved = cues.find(cue => cue.cueId === selected)
   const scope = JSON.stringify([props.head?.projectId, props.tenant, props.refId, props.head?.revisionId, props.head?.contentHash, selected])
   const input = draft?.scope === scope ? draft.text : textareaText(saved?.text ?? '')
+  useSubtitleDirty(props.onDirty, input !== textareaText(saved?.text ?? ''))
   const styled = saved ? editRangeFonts(saved.text, input, saved.fontRuns ?? [], input.length, null, saved.selectedTextFade ?? undefined) : null
   // The range editor retains existing graphemes and moves surviving offsets.
   // Here splitting or dropping any part is a conflict, not an implicit style edit.
@@ -118,6 +127,7 @@ function DefaultSubtitleEdit({ cues, onPreview, editingFps = 24, ...props }: Sub
   } | null>(null)
   const animationScope = JSON.stringify([scope, editingFps])
   const pendingAnimation = animationDraft?.scope === animationScope ? animationDraft : null
+  useSubtitleDirty(props.onDirty, !!pendingAnimation || JSON.stringify(form) !== JSON.stringify(initialForm))
   const savedAnimation = saved?.animation ?? NO_SUBTITLE_ANIMATION
   const edges = pendingAnimation ?? { scope: animationScope, entrance: savedAnimation.entrance, exit: savedAnimation.exit }
   const changeAnimation = (delta: Partial<typeof edges>) => setAnimationDraft({ ...edges, ...delta })
