@@ -82,3 +82,32 @@ it('retains the same media element while revalidating, but makes it unselectable
   expect(screen.getByText('Select this generated alternative for occurrence')).toBeDefined()
   view.unmount()
 })
+
+it.each([401,403])('retires media immediately on cancellation denial %i and ignores an older success',async status=>{
+  let release!:(data:object)=>void,reads=0
+  serve(async path=>{
+    if(!path.endsWith('/shot-deliveries'))return {state:'PUBLISHED'}
+    if(++reads===2)return new Promise(ok=>{release=ok})
+    return {deliveries:[delivery('image')]}
+  })
+  const UI=render(<GenerationPanel {...props}/>)
+  await tick()
+  await tick(3000)
+  expect(screen.getByText('visible alternative')).toBeDefined()
+  post.mockRejectedValueOnce({response:{status}})
+  fireEvent.click(screen.getByText('Cancel or inspect cancellation'))
+  await tick()
+  expect(post).toHaveBeenCalledTimes(1)
+  expect(post.mock.calls[0][0]).toMatch(/image\/cancel$/)
+  post.mockClear()
+  expect(screen.queryByText('visible alternative')).toBeNull()
+  expect(screen.getByText(/Access denied/)).toBeDefined()
+  release({deliveries:[delivery('late')]});await tick(10000)
+  expect(reads).toBe(2)
+  expect(screen.queryByText('visible alternative')).toBeNull()
+  fireEvent.click(screen.getByText('Refresh alternatives'))
+  await tick()
+  expect(reads).toBe(3)
+  expect(screen.getByText('visible alternative')).toBeDefined()
+  UI.unmount()
+})

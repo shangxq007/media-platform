@@ -1,3 +1,4 @@
+import { useTranslation } from '../../localization'
 import { timelineQueryGateway } from '../../api/app/timeline-query.gateway'
 import { getOidcSessionKey, subscribeOidcSessionRetirement } from '../../auth/oidcClient'
 import { prepareProposalBasis, type StepProposalBasis } from './proposal-basis'
@@ -58,6 +59,7 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
   verifyBasis?: (signal: AbortSignal) => Promise<string | undefined>
   children: ReactNode
 }) {
+  const zh = useTranslation().locale.startsWith('zh')
   const picture = edit === 'picture update'
   const label = edit[0].toUpperCase() + edit.slice(1)
   const locked = disabled || access.blocked
@@ -106,7 +108,7 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
     return () => { live = false }
   }, [rangeScope])
   useLayoutEffect(() => {
-    if (!recoveryKey || !head || locked || retry || writing.current || !rangeLabels) return
+    if (!recoveryKey || refId && refId!=='main' || !head || locked || retry || writing.current || !rangeLabels) return
     try {
       const value = sessionStorage.getItem(recoveryKey)
       if (!value) return
@@ -124,7 +126,7 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
         setMessage(rangeLabels.unknown)
       }
     } catch { /* No valid local recovery record. */ }
-  }, [recoveryKey, head, tenant, locked, retry])
+  }, [recoveryKey, head, tenant, locked, retry, refId])
   const visible = plan && plan.context === context ? plan : null
 
   useLayoutEffect(() => {
@@ -251,7 +253,7 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
         // Never retry on stale access. The original immutable batch is the only permitted replay.
         retain = true
         const authorized = await readback().catch(() => undefined)
-        if (request.signal.aborted || authorized?.projectId !== attempt.project) {
+        if (request.signal.aborted || authorized?.projectId !== attempt.project || (refId ?? 'main') !== (attempt.body.refId ?? 'main')) {
           setMessage(rangeLabels.unknown)
           return
         }
@@ -352,6 +354,9 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
   return <section aria-label={rangeLabels ? label : label + ' edit'}>
     <fieldset disabled={locked || !!retry || !!writing.current}>
       <legend>{rangeLabels ? label : label + ' edit'}</legend>
+      {rangeLabels && !retry && <small>{zh
+        ? '如果上次提交后切换了账号、会话或分支，请先在原项目的修订历史中核对结果，再决定是否编辑。'
+        : 'Changed account, session or branch after submitting? Check revision history in the original project before editing again.'}</small>}
       {rangeLabels && retry ? null : children}
       <Button hidden={!!rangeLabels && (!!retry || !children)} disabled={busy || !context || previewDisabled} onClick={() => void preview()}>{rangeLabels?.preview ?? 'Preview ' + edit}</Button>
       {visible && <div aria-label={label + ' preview'}>{visible.ranges.map(line => <p key={line}>{line}</p>)}

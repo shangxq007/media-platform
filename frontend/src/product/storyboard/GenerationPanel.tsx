@@ -10,6 +10,7 @@ import { BoardImage } from './BoardPreview'
 import { message } from './AssemblyPanel'
 import { isRecord, useProjectDraft } from './projectDraft'
 
+const denied=(e:unknown)=>[401,403].includes((e as {response?:{status:number}})?.response?.status ?? 0)
 const preview=z.object({requestDigest:z.string(),eligible:z.boolean(),reason:z.string(),cameraControl:z.string(),
   destination:z.string(),requestedFrames:z.number(),seed:z.number().nullable(),capabilityVersion:z.string().nullable(),
   profileDigest:z.string().nullable(),maxOutputBytes:z.number(),estimatedExternalCostCents:z.number(),maximumAttempts:z.number()})
@@ -61,40 +62,62 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
   const request={motion,modality:mode,prompt,negative,control:'APPROXIMATE_FRAMING',width:mode==='IMAGE'?512:320,height:mode==='IMAGE'?288:192,
     frames:mode==='IMAGE'?1:17,inputRights:rights,seed:Number(seed),reference:mode==='IMAGE'&&pin?{artifactId:pin.artifactId,contentDigest:pin.contentDigest,mediaStreamId:pin.streamId}:null}
   const key=JSON.stringify([request,seed]),inspection=review?.key===key?review.data:undefined
-  async function act(fn:()=>Promise<void>){setBusy(true);try{await fn()}catch(e){say(message(e))}finally{setBusy(false)}}
+  const refuse=useRef<()=>void>(()=>{})
+  async function act(fn:(version:number)=>Promise<void>){
+    const version=authority.current
+    setBusy(true)
+    try{await fn(version)}
+    catch(e){
+      if(denied(e))refuse.current()
+      else if(authority.current===version)say(message(e))
+    }finally{setBusy(false)}
+  }
   async function inspect(){
     const version=authority.current
     const p=preview.parse(await sessionBoundRequest(c=>versionlessApi.post(root+'/shot-generation/preview',request,c)))
     if(version!==authority.current)return
     reviewed({key,data:p});say(p.reason)
   }
-  async function launch(){
+  async function launch(version:number){
     if(!inspection?.eligible)return
     const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(tenant+'\n'+project+'\n'+inspection.requestDigest))).slice(0,16)
     bytes[6]=(bytes[6]&0x0f)|0x50;bytes[8]=(bytes[8]&0x3f)|0x80
     const hex=Array.from(bytes,v=>v.toString(16).padStart(2,'0')).join('')
+    if(version!==authority.current)return
     const resultId=`${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`
     const r=z.object({runId:z.string()}).parse(await sessionBoundRequest(c=>versionlessApi.post(root+'/shot-generation/runs',
       {resultId,seed:Number(seed),request},{...c,headers:{'If-Match':'"'+inspection.requestDigest+'"'}})))
+    if(version!==authority.current)return
     say('Accepted result '+resultId+' · run '+r.runId)
     await refresh()
   }
-  async function cancel(resultId:string){
+  async function cancel(resultId:string,version:number){
     const r=z.object({state:z.string(),cancellationRequested:z.boolean()}).parse(
       await sessionBoundRequest(c=>versionlessApi.post(root+'/shot-generation/results/'+encodeURIComponent(resultId)+'/cancel',{},c)))
+    if(version!==authority.current)return
     say('Generation state: '+r.state+(r.cancellationRequested?' · cancellation requested':' · publication has already won the race'))
     await refresh()
   }
   useEffect(()=>{
     const life=new AbortController()
     let active=false, queued=false, paused=false
-    const denied=(e:unknown)=>[401,403].includes((e as {response?:{status:number}})?.response?.status ?? 0)
+    let pending:AbortController|undefined
+    function invalidate(reason:'denied'|'expired'|'unavailable'){
+      authority.current++
+      paused=reason!=='unavailable'
+      queued=false
+      pending?.abort()
+      setRows([]);remember({});setStates({});reviewed(undefined);say('')
+      report(reason)
+    }
+    refuse.current=()=>invalidate('denied')
     async function update(manual=false) {
       if(life.signal.aborted || (paused&&!manual))return
-      if(active){queued ||= manual;return}
+      if(active&&!pending?.signal.aborted){queued ||= manual;return}
       active=true
       paused=false
       const round=new AbortController()
+      pending=round
       const get=(path:string)=>sessionBoundRequest(c=>versionlessApi.get(root+path,c),
         AbortSignal.any([life.signal,round.signal,AbortSignal.timeout(15000)]))
       try {
@@ -104,10 +127,10 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
             .then(value=>z.object({pin:cameraPin,archived:z.boolean(),definition:z.object({
               shotMotion:z.object({shotId:z.string()}).nullish()})}).parse(value))
         ])
-        if(life.signal.aborted)return
+        if(life.signal.aborted||round.signal.aborted)return
         const exact=(m:Props['motion']|undefined)=>m?.assetId===motion.assetId&&m.version===motion.version&&m.contentDigest===motion.contentDigest
         if(!exact(association.pin)||association.archived||association.definition.shotMotion?.shotId!==shotId){
-          paused=true;authority.current++;setRows([]);remember({});setStates({});reviewed(undefined);report('expired');return
+          invalidate('expired');return
         }
         const matching=data.deliveries.filter(v=>exact(v.request.generation?.admission.request.motion))
         remember(old=>Object.fromEntries(matching.flatMap(row=>{
@@ -128,12 +151,9 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
           }
         }))
       } catch(e) {
-        round.abort()
-        if(life.signal.aborted)return
-        authority.current++;paused=denied(e)
-        setRows([]);remember({});setStates({});reviewed(undefined);say('')
-        report(paused?'denied':'unavailable')
+        if(!life.signal.aborted&&!round.signal.aborted)invalidate(denied(e)?'denied':'unavailable')
       } finally {
+        if(pending!==round)return
         active=false
         if(queued&&!paused&&!life.signal.aborted){queued=false;void update()}
         else queued=false
@@ -142,7 +162,7 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
     refreshNow.current=()=>{void update(true)}
     void update()
     const timer=window.setInterval(()=>void update(),3000)
-    return ()=>{authority.current++;life.abort();refreshNow.current=()=>{};window.clearInterval(timer)}
+    return ()=>{authority.current++;life.abort();refuse.current=()=>{};refreshNow.current=()=>{};window.clearInterval(timer)}
   },[root,shotId,motion.assetId,motion.version,motion.contentDigest])
   const notices=zh?{loading:'正在读取候选',unavailable:'读取失败，请刷新重试',denied:'读取权限已失效，请恢复权限后刷新',expired:'镜头关联已失效',ready:'没有候选'}:
     {loading:'Loading alternatives',unavailable:'Unavailable. Refresh to retry.',denied:'Access denied. Restore access and refresh.',expired:'Shot association expired',ready:'No alternatives'}
@@ -156,7 +176,7 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
     <label>Alternative seed <input type="number" min="0" value={seed} onChange={e=>setDraft(d=>({...d,seed:e.target.value}))}/></label>
     <p>{request.width} × {request.height} · {mode==='IMAGE'?'one still, placement duration chosen in editor':'17 generated frames at 8 fps, text conditioning'} · approximate framing
       {duration?' · shot duration '+duration+' s':''}</p>
-    <button disabled={!prompt||!rights||mode==='IMAGE'&&!pin||!/^[0-9]{1,12}$/.test(seed)} onClick={()=>void act(inspect)}>Preview generation inputs</button>
+    <button disabled={quality!=='ready'||!prompt||!rights||mode==='IMAGE'&&!pin||!/^[0-9]{1,12}$/.test(seed)} onClick={()=>void act(inspect)}>Preview generation inputs</button>
     {inspection&&<p>{inspection.capabilityVersion} · {inspection.destination} · {inspection.cameraControl} · profile {inspection.profileDigest}
       · {inspection.requestedFrames} frame(s) · max {inspection.maxOutputBytes} bytes · estimated external cost {inspection.estimatedExternalCostCents}¢
       · authorized attempts {inspection.maximumAttempts} · {inspection.reason}</p>}
@@ -174,7 +194,7 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
               <option value="">Choose exact shot occurrence</option>{occurrences.map(o=><option key={o.id} value={o.id}>{o.label} · {o.id}</option>)}</select></label>
             <button disabled={!occurrenceId||!occurrences.some(o=>o.id===occurrenceId)} onClick={()=>attachStill(r,occurrenceId)}>Select this generated alternative for occurrence</button></>}
         </>}
-        <button onClick={()=>void act(()=>cancel(resultId))}>Cancel or inspect cancellation</button></section>
+        <button onClick={()=>void act(version=>cancel(resultId,version))}>Cancel or inspect cancellation</button></section>
     })}
     <button onClick={()=>setDraft(initial)}>Discard saved generation draft</button>
     </fieldset>{notice&&<p role="status">{notice}</p>}</details>

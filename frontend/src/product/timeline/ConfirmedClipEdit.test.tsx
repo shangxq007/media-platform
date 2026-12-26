@@ -63,3 +63,48 @@ it('reads the latest head after a conflict and never reuses the rejected confirm
   expect(screen.queryByRole('button', { name: 'Confirm suggestion batch' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Retry confirmed suggestion batch' })).toBeNull()
 })
+
+it.each(['timeline.trim','timeline.clip.picture-source.replace'])('checks exact %s receipts despite an identical result hash',async definitionId=>{
+  const { versionlessApi }=await import('../../api/app/versionless-api')
+  const post=vi.spyOn(versionlessApi,'post')
+  const body={batchId:'reviewed',baseRevisionId:'base',baseContentHash:'original',
+    operations:[{definitionId,target:{clipId:'clip'}}]} as Parameters<typeof FormalRenderAPI.commitBatch>[2]
+  const receipt={status:'APPLIED',newRevisionId:'child',newContentHash:'approved',targetRefId:'main',
+    baseRevisionId:'base',parentRevisionId:'base',batchId:'reviewed',batchDigest:digest}
+  const send=()=>FormalRenderAPI.commitBatch('tenant','project',body,'base',digest,undefined,'approved')
+  for(const changed of [{batchId:'unrelated'},{batchDigest:'6'.repeat(64)},{baseRevisionId:'different'},
+    {targetRefId:'other'},{parentRevisionId:'advanced'},{newRevisionId:'base'},{newContentHash:'other'},{status:'NO_OP'}]){
+    post.mockResolvedValueOnce({data:{...receipt,...changed}})
+    await expect(send()).rejects.toThrow('BATCH_RECEIPT_SCOPE_MISMATCH')
+  }
+  post.mockResolvedValueOnce({data:receipt})
+  await expect(send()).resolves.toEqual({revisionId:'child',contentHash:'approved'})
+})
+
+it.each(['picture update','range'])('isolates %s pending intent by session and branch and points to history',async edit=>{
+  const auth=await import('../../auth/oidcClient')
+  const current=vi.spyOn(auth,'getOidcSessionKey').mockResolvedValue('replacement-session')
+  const rangeScope='subject-project'
+  const body={operations:[{definitionId:edit==='range'?'timeline.trim':'timeline.clip.picture-source.replace'}],batchId:'reviewed'}
+  const entry='range-request-v1:'+JSON.stringify(['original-session',rangeScope])
+  sessionStorage.setItem(entry,JSON.stringify({tenant:'tenant',project:'project',digest,body,candidate:'candidate'}))
+  const claim=vi.fn(()=>true)
+  const page=(refId?:string)=>render(<ConfirmedClipEdit edit={edit} tenant="tenant" head={head} refId={refId} disabled={false}
+    draft={null} rangeScope={rangeScope} rangeLabels={{unknown:'pending',verified:'done',preview:'preview',retry:'retry',cancel:'cancel',result:'result'}}
+    access={{blocked:false,canStart:()=>true,claim,release:vi.fn()}} readback={vi.fn()} onAccepted={vi.fn()}
+    inputIdentity="identity">Editor</ConfirmedClipEdit>)
+  try{
+    const other=page()
+    await screen.findByText(/Check revision history/)
+    expect(claim).not.toHaveBeenCalled()
+    other.unmount()
+    current.mockResolvedValue('original-session')
+    const fork=page('another-branch')
+    await screen.findByText(/Check revision history/)
+    expect(claim).not.toHaveBeenCalled()
+    fork.unmount()
+    page()
+    await screen.findByText('pending')
+    expect(claim).toHaveBeenCalledTimes(1)
+  }finally{sessionStorage.removeItem(entry)}
+})
