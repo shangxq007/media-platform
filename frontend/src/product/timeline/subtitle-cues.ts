@@ -1,5 +1,5 @@
 import { SUBTITLE_ANIMATION_SLIDE_Y_MICROS, type SemanticStep } from '../../contracts/semantic-batch.generated'
-import { add, compare, parseRational, subtract, toSeconds, type Rational } from './trim'
+import { ZERO, add, compare, parseRational, subtract, toSeconds, type Rational } from './trim'
 
 export type SubtitleCue = Extract<SemanticStep, { definitionId: 'timeline.subtitle.cue.set' }>['parameters'] & {
   /** Read-only canonical information for the named editor, never submitted. */
@@ -104,4 +104,20 @@ export function decorationVisible(cue: SubtitleCue, time: Rational) {
   if (!decoration?.enabled) return false
   const local = subtract(time, parseRational(cue.start)!)
   return compare(local, parseRational(decoration.start)!) >= 0 && compare(local, parseRational(decoration.end)!) < 0
+}
+
+export function queryText(text: string) {
+  return text.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase()
+}
+
+// One immutable, verified projection per index. Never merge adjacent cues or identical lines.
+export function subtitleIndex(cues: readonly Pick<SubtitleCue, 'cueId' | 'start' | 'end' | 'text'>[], duration: Rational) {
+  const seen = new Set<string>()
+  return cues.flatMap(({ cueId, start, end, text }) => {
+    const from = parseRational(start), until = parseRational(end)
+    if (!from || !until || compare(from, ZERO) < 0 || compare(from, until) >= 0 || compare(until, duration) > 0
+        || seen.has(cueId)) return []
+    seen.add(cueId)
+    return [{ cueId, from, until, text, normalized: queryText(text) }]
+  }).sort((a, b) => compare(a.from, b.from) || compare(a.until, b.until) || (a.cueId < b.cueId ? -1 : 1))
 }

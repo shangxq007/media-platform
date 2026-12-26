@@ -448,6 +448,7 @@ export function NleWorkspace({
   const [applyOwnershipRelease, setApplyOwnershipRelease] = useState(0)
   const [aspectRatio, setAspectRatio] = useState<CompositionAspectRatio>(DEFAULT_COMPOSITION_ASPECT)
   const [projectionError, setProjectionError] = useState<string | null>(null)
+  const [subtitleDenied, setSubtitleDenied] = useState(false)
   const [projectionReload, setProjectionReload] = useState(0)
   const requestedProjection = state.server.head && state.server.head.projectId === project.projectId
     ? JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch,
@@ -1095,7 +1096,10 @@ export function NleWorkspace({
           {audition && <Button type="button" aria-pressed={before}
             onClick={() => setSavedView(value => !value)}>{before ? 'Show draft' : 'Compare with saved picture and sound'}</Button>}
           <p>Previewing version <strong>{editingBranch}</strong>{historyRevision ? ' (historical revision)' : ''}.</p>
-          <TimelineMediaPreview fps={editingFps} cursorOnOpen={keyframePlayhead} layerDraft={before ? null : layerDraft} pictureDraft={before ? null : pictureDraft} spatialHost={spatialHost} spatialDraft={before ? null : spatialDraft} portraitPreview={before ? null : recipePreview ?? holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={before ? null : maskPlan} matchPlan={before ? null : matchPlan} suspended={reviewing} voiceoverPlan={before ? null : voiceoverPlan} subtitlePlan={before ? null : subtitlePlan} positionPreview={before ? null : positionPreview} scalePreview={before ? null : scalePreview} gainPreview={before ? null : gainPreview} fadePreview={before ? null : fadePreview} dissolvePlan={before ? null : dissolvePlan} audioCrossfadePlan={before ? null : audioCrossfadePlan} opacityPreview={before ? null : opacityPreview} savedHash={editingHead?.contentHash} key={JSON.stringify([cutScope, editorSession, viewedRevision, editingHead?.contentHash, projectionReload])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
+          <TimelineMediaPreview subtitleSearch={subtitleDenied || state.phase.kind === 'Unauthorized' ? 'denied'
+            : !!verifiedSuggestionProjection && viewedRevision === editingHead?.revisionId
+            && !historyRevision && !selectionPending && !reviewing && !before && !switchLocked && state.phase.kind !== 'Unavailable' ? 'current' : 'stale'}
+            fps={editingFps} cursorOnOpen={keyframePlayhead} layerDraft={before ? null : layerDraft} pictureDraft={before ? null : pictureDraft} spatialHost={spatialHost} spatialDraft={before ? null : spatialDraft} portraitPreview={before ? null : recipePreview ?? holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={before ? null : maskPlan} matchPlan={before ? null : matchPlan} suspended={reviewing} voiceoverPlan={before ? null : voiceoverPlan} subtitlePlan={before ? null : subtitlePlan} positionPreview={before ? null : positionPreview} scalePreview={before ? null : scalePreview} gainPreview={before ? null : gainPreview} fadePreview={before ? null : fadePreview} dissolvePlan={before ? null : dissolvePlan} audioCrossfadePlan={before ? null : audioCrossfadePlan} opacityPreview={before ? null : opacityPreview} savedHash={editingHead?.contentHash} key={JSON.stringify([cutScope, editorSession, viewedRevision, editingHead?.contentHash, projectionReload])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
         </Panel>
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
           {!historyRevision && <nav className="cut-jump" aria-label={t('timeline.jump.tools')}>
@@ -1359,6 +1363,13 @@ export function NleWorkspace({
               framingCanvas.current?.seek(clip.time)
             }} />}
           {defaultBranch && !historyRevision && editingHead && project.tenantId && <CreativeProposalPanel exit={proposalExit}
+            onReadAccess={allowed => {
+              if (!allowed) setSubtitleDenied(true)
+              else if (subtitleDenied) {
+                setProjectionReload(previous => previous + 1)
+                setSubtitleDenied(false)
+              }
+            }}
             transport={verifiedSuggestionProjection && viewedRevision === editingHead.revisionId && !selectionPending && !reviewing && !before ? framingCanvas : undefined}
             drawCandidate={setRecipePreview} key={JSON.stringify(['shared-proposals',cutScope,editorSession])} head={editingHead} tenant={project.tenantId} timeline={verifiedSuggestionProjection?.timeline ?? null}
             disabled={!verifiedSuggestionProjection || clipWriteLocked || state.phase.kind === 'Unavailable'} access={commandAccess('shared proposal')}

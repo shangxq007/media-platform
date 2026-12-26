@@ -5,7 +5,7 @@ import { drawSpatialPicture } from './spatial-geometry'
 import type { SpatialDraft } from './SpatialTransformEdit'
 import { applyLayer, applyShape, maskAt, normalLayer, type Layer } from './picture-layer'
 import { sourceMask, retainedSourceColumns, sourceFeatherColumns } from './source-mask'
-import { decorationVisible, savedSubtitleFont, selectedTextAlpha, subtitleAnimationActive, subtitlePose, type SubtitleCue } from './subtitle-cues'
+import { queryText, subtitleIndex, decorationVisible, savedSubtitleFont, selectedTextAlpha, subtitleAnimationActive, subtitlePose, type SubtitleCue } from './subtitle-cues'
 import type { SemanticBatch } from '../../contracts/semantic-batch.generated'
 import { DEFAULT_COMPOSITION_ASPECT } from '../../contracts/app/composition-aspect'
 import { previewRaster } from './composition-raster'
@@ -103,6 +103,7 @@ interface PreviewSession {
   origin: number
   playing: boolean
   starting: boolean
+  auditionEnd?: Rational
   playAttempt: number
   frame?: number
 }
@@ -135,6 +136,7 @@ function nativeSeekInputEnd(duration: number) {
 }
 
 function stopPlayback(session: PreviewSession) {
+  session.auditionEnd = undefined
   session.playing = false
   if (session.frame !== undefined) cancelAnimationFrame(session.frame)
   for (const media of session.videos.values()) media.pause()
@@ -207,7 +209,8 @@ export interface ComparisonPreview {
   onEnd(): void
 }
 
-export function TimelineMediaPreview({ savedHash, fps = 24, cursorOnOpen, layerDraft, pictureDraft, spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
+export function TimelineMediaPreview({ subtitleSearch, savedHash, fps = 24, cursorOnOpen, layerDraft, pictureDraft, spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
+  subtitleSearch?: 'current' | 'denied' | 'stale'
   revisionId: string | undefined
   portraitPreview?: { revisionId: string; canonicalTimelineJson: string; kind?: "reveal" | "rate" | "hold" | "recipe" } | null
   tenantId: string | null
@@ -267,7 +270,7 @@ export function TimelineMediaPreview({ savedHash, fps = 24, cursorOnOpen, layerD
   const [, updateMonitor] = useState(0)
   function changeMonitor(id: string, solo: boolean) {
     const state = monitor.current
-    const resume = current.current?.playing
+    const resume = current.current?.playing && !current.current.auditionEnd
     pause()
     if (solo) state.solo = state.solo === id ? '' : id
     else if (state.muted.has(id)) state.muted.delete(id)
@@ -1134,6 +1137,7 @@ export function TimelineMediaPreview({ savedHash, fps = 24, cursorOnOpen, layerD
     const now = clock(session)
     // Schedule both sources and their automation on one future render quantum.
     // Starting at currentTime can lose the first samples while constructing the second route.
+    const boundary = session.auditionEnd ?? session.end
     const lead = session.audio ? 2048 / session.audio.sampleRate : 0
     session.origin = now + lead - session.cursor
     session.playing = true
@@ -1151,7 +1155,7 @@ export function TimelineMediaPreview({ savedHash, fps = 24, cursorOnOpen, layerD
         const { end: playbackEnd, transitionFades } = audioCrossfadePlacement(clip, transitions)
         const clipStart = toSeconds(clip.start)
         const start = Math.max(session.cursor, clipStart)
-        const duration = toSeconds(playbackEnd) - start
+        const duration = Math.min(toSeconds(playbackEnd), toSeconds(boundary)) - start
         if (duration <= 0) continue
         const source = audio.createBufferSource()
         source.buffer = buffer
@@ -1188,9 +1192,9 @@ export function TimelineMediaPreview({ savedHash, fps = 24, cursorOnOpen, layerD
       if (!session.playing) return
       const elapsed = Math.max(session.cursor, clock(session) - session.origin)
       const exact = clockCursor(elapsed)
-      const reachedEnd = compare(exact, session.end) >= 0
-      session.cursorExact = reachedEnd ? session.end : exact
-      session.cursor = reachedEnd ? session.duration : elapsed
+      const reachedEnd = compare(exact, boundary) >= 0
+      session.cursorExact = reachedEnd ? boundary : exact
+      session.cursor = reachedEnd ? toSeconds(boundary) : elapsed
       publishTime(session.cursor, session.cursorExact)
       draw(session)
       comparisonRef.current?.onCursor(session.cursorExact)
@@ -1200,7 +1204,7 @@ export function TimelineMediaPreview({ savedHash, fps = 24, cursorOnOpen, layerD
         for (const sample of samples) energy += sample * sample
         host.current.dataset.audioRms = Math.sqrt(energy / samples.length).toFixed(4)
       }
-      if (compare(session.cursorExact, session.end) >= 0) {
+      if (reachedEnd) {
         stopPlayback(session)
         setStatus('PAUSED')
         comparisonRef.current?.onEnd()
@@ -1220,7 +1224,8 @@ export function TimelineMediaPreview({ savedHash, fps = 24, cursorOnOpen, layerD
     session.starting = false
     if (session.playing) {
       const now = clockCursor(Math.max(session.cursor, clock(session) - session.origin))
-      session.cursorExact = compare(now, session.end) < 0 ? now : session.end
+      const boundary = session.auditionEnd ?? session.end
+      session.cursorExact = compare(now, boundary) < 0 ? now : boundary
       session.cursor = toSeconds(session.cursorExact)
       stopPlayback(session)
       publishTime(session.cursor, session.cursorExact)
@@ -1228,6 +1233,7 @@ export function TimelineMediaPreview({ savedHash, fps = 24, cursorOnOpen, layerD
       if (host.current) host.current.dataset.audioRms = '0'
       setStatus('PAUSED')
     }
+    session.auditionEnd = undefined
     return session.cursorExact
   }
 
@@ -1239,6 +1245,14 @@ export function TimelineMediaPreview({ savedHash, fps = 24, cursorOnOpen, layerD
     session.starting = true
     try {
       if (session.audio) await session.audio.resume()
+      if (session.auditionEnd) {
+        const deadline = performance.now() + 5000
+        while ([...session.videos.values()].some(media => media.seeking)) {
+          if (current.current !== session || session.playAttempt !== attempt || session.controller.signal.aborted) return
+          if (performance.now() >= deadline) throw Error(t('timeline.dialogue.blocked'))
+          await new Promise(resolve => setTimeout(resolve, 16))
+        }
+      }
       if (current.current !== session || session.playAttempt !== attempt || suspendedRef.current) return
       if (compare(session.cursorExact, session.end) >= 0) {
         if (!resetOnEnd) return
@@ -1249,7 +1263,7 @@ export function TimelineMediaPreview({ savedHash, fps = 24, cursorOnOpen, layerD
       }
       start(session)
     } catch (error) {
-      if (session.playAttempt === attempt) fail(session, error)
+      if (session.playAttempt === attempt) fail(session, session.auditionEnd ? Error(t('timeline.dialogue.blocked')) : error)
     } finally {
       if (session.playAttempt === attempt) session.starting = false
     }
@@ -1283,7 +1297,8 @@ export function TimelineMediaPreview({ savedHash, fps = 24, cursorOnOpen, layerD
   function seek(position: Rational, nativeEnd = false) {
     const session = current.current
     if (!session?.projection) return
-    const resume = session.playing
+    const resume = session.playing && !session.auditionEnd
+    if (session.auditionEnd) pause()
     stopPlayback(session)
     session.cursorExact = nativeEnd || compare(position, session.end) >= 0 ? session.end
       : compare(position, ZERO) < 0 ? ZERO : position
@@ -1293,6 +1308,12 @@ export function TimelineMediaPreview({ savedHash, fps = 24, cursorOnOpen, layerD
     if (resume) start(session)
   }
 
+  const saved = cueTarget?.session
+  const searchable = subtitleSearch === 'current' && saved?.verified && saved.cutReady && saved.projection
+    && saved.generation === generation && !suspended && !comparison && !portraitPreview && !pictureDraft && !layerDraft
+    && !spatialDraft && !matchPlan && !maskPlan && !dissolvePlan && !positionPreview && !scalePreview && !opacityPreview
+    && !gainPreview && !fadePreview && !subtitlePlan && !audioCrossfadePlan && !voiceoverPlan
+
   return <section ref={host} aria-label={t('timeline.proposal.preview')} data-preview-status={status}
     data-preview-draft={draftSnapshot ? portraitPreview?.kind ?? "portrait" : undefined} data-preview-revision={revisionId} data-audition-status={audition} data-preview-time={time.toFixed(3)} data-audio-rms="0">
     <p role="status">{
@@ -1301,6 +1322,22 @@ export function TimelineMediaPreview({ savedHash, fps = 24, cursorOnOpen, layerD
           : status === 'PLAYING' ? t('timeline.proposal.playing')
             : status === 'PAUSED' ? t('timeline.proposal.paused') : status === 'FAILED' ? message : t('timeline.proposal.absent')
     }</p>
+    {subtitleSearch && !searchable && <p role="status">{subtitleSearch === 'denied' ? t('timeline.dialogue.denied')
+      : subtitleSearch === 'stale' ? t('timeline.dialogue.stale') : t('timeline.dialogue.unavailable')}</p>}
+    {searchable && saved.projection && <SavedSubtitleSearch cues={saved.projection.subtitles ?? []} duration={saved.end}
+      silent={(from, until) => !saved.audioClips.some(({ clip, mute }) => !mute
+        && !monitor.current.muted.has(clip.trackId) && (!monitor.current.solo || monitor.current.solo === clip.trackId)
+        && compare(clip.start, until) < 0 && compare(clip.end, from) > 0)} stop={() => {
+        if (current.current === saved && saved.auditionEnd) pause()
+      }} locate={(from, until) => {
+        if (current.current !== saved || !saved.cutReady || saved.controller.signal.aborted || suspendedRef.current) return
+        pause()
+        seek(from)
+        if (until) {
+          saved.auditionEnd = until
+          void play(false)
+        }
+      }} />}
     {audition !== 'idle' && <p role="status">{audition === 'loading' ? 'Loading replacement audio…'
       : audition === 'ready' ? 'Auditioning replacement voiceover. Saved revision is unchanged.'
         : 'Replacement audio cannot be auditioned. The preview is playing saved media.'}</p>}
@@ -1352,4 +1389,84 @@ export function TimelineMediaPreview({ savedHash, fps = 24, cursorOnOpen, layerD
     </details></>}
     {status === 'FAILED' && <Button type="button" onClick={() => setRetry(value => value + 1)}>{t('timeline.proposal.retry')}</Button>}
   </section>
+}
+
+export function SavedSubtitleSearch({ cues, duration, locate, stop, silent }: {
+  cues: readonly SubtitleCue[]
+  duration: Rational
+  locate: (start: Rational, end?: Rational) => void
+  stop: () => void
+  silent: (from: Rational, until: Rational) => boolean
+}) {
+  const { t } = useTranslation()
+  const [query, setQuery] = useState('')
+  const [index, setIndex] = useState(0)
+  const details = useRef<HTMLDetailsElement>(null)
+  const field = useRef<HTMLInputElement>(null)
+  const lines = useMemo(() => subtitleIndex(cues, duration), [cues, duration])
+  const needle = queryText(query)
+  const matches = useMemo(() => needle ? lines.filter(line => line.normalized.includes(needle)) : [], [lines, needle])
+  const match = matches[index]
+
+  // The parent unmounts a visit whenever its preview generation or authorization changes.
+  const visit = useMemo(() => ({}), [matches, index])
+  const active = useRef<object | null>(null)
+  useLayoutEffect(() => {
+    active.current = visit
+    return () => { active.current = null }
+  }, [visit])
+  const cancel = useRef(stop)
+  cancel.current = stop
+  useLayoutEffect(() => () => cancel.current(), [])
+
+  function change(value: string) {
+    if (active.current !== visit) return
+    stop()
+    setQuery(value)
+    setIndex(0)
+  }
+
+  function select(offset: number) {
+    if (active.current !== visit || !matches.length) return
+    const next = (index + offset + matches.length) % matches.length
+    setIndex(next)
+    locate(matches[next].from)
+  }
+
+  return <details className="subtitle-search" style={{ minWidth: 0, overflowWrap: 'anywhere' }} ref={details} onToggle={event => {
+    if (!event.currentTarget.open) change('')
+  }} onKeyDown={event => {
+    event.stopPropagation()
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.key === 'Escape' && details.current?.open) {
+      event.preventDefault()
+      change('')
+      details.current.open = false
+      details.current.querySelector('summary')?.focus()
+    } else if (event.key === 'Enter' && event.target === field.current) {
+      event.preventDefault()
+      select(0)
+    }
+  }}>
+    <summary>{t('timeline.dialogue.title')}</summary>
+    <p>{t('timeline.dialogue.source')}</p>
+    <label>{t('timeline.dialogue.query')} <input type="search" style={{ maxWidth: '100%' }} autoComplete="off" ref={field}
+      disabled={!lines.length} value={query} onChange={event => change(event.target.value)} /></label>
+    <button type="button" onClick={() => { change(''); field.current?.focus() }}>{t('timeline.dialogue.clear')}</button>
+    <div role="status" aria-atomic="true" style={{ overflowWrap: 'anywhere' }}>
+      {!lines.length ? t('timeline.dialogue.none') : !needle ? t('timeline.dialogue.empty')
+        : !match ? t('timeline.dialogue.miss') : <>
+          <strong>{index + 1} / {matches.length}</strong> · [{formatRational(match.from)}, {formatRational(match.until)}) {t('timeline.dialogue.seconds')}
+          <div style={{ maxHeight: '4.5em', overflow: 'auto', whiteSpace: 'pre-wrap' }} key={match.cueId} tabIndex={0}>{match.text}</div>
+        </>}
+    </div>
+    {match && <>
+      {silent(match.from, match.until) && <p>{t('timeline.dialogue.silent')}</p>}
+      <button type="button" disabled={matches.length < 2} onClick={() => select(-1)}>{t('timeline.dialogue.prev')}</button>
+      <button type="button" onClick={() => select(0)}>{t('timeline.dialogue.seek')}</button>
+      <button type="button" disabled={matches.length < 2} onClick={() => select(1)}>{t('timeline.dialogue.next')}</button>
+      <button type="button" onClick={() => { if (active.current === visit) locate(match.from, match.until) }}>{t('timeline.dialogue.replay')}</button>
+      <button type="button" onClick={stop}>{t('timeline.dialogue.stop')}</button>
+    </>}
+  </details>
 }

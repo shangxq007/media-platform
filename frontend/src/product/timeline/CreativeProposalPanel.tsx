@@ -49,6 +49,7 @@ const sessionKey = () => isOidcEnabled() ? getOidcSessionKey() : Promise.resolve
 
 export type ProposalExit = { mode: 'dirty' | 'locked' }
 interface Props {
+  onReadAccess?: (allowed: boolean) => void
   exit?: { current: ProposalExit | null }
   transport?: { readonly current: PreviewTransport | null }
   head: CanonicalHeadReference; tenant: string; timeline: TimelineProjection | null; disabled: boolean; access: EditorCommandAccess
@@ -72,7 +73,7 @@ function failure(err: unknown): Notice {
 export function CreativeProposalPanel(props: Props) {
   return <ProposalEditor key={JSON.stringify([props.tenant,props.head.projectId])} {...props} />
 }
-function ProposalEditor({ exit,transport,head,tenant,timeline,disabled,access,drawCandidate,accepted,readback }: Props) {
+function ProposalEditor({ onReadAccess,exit,transport,head,tenant,timeline,disabled,access,drawCandidate,accepted,readback }: Props) {
   const router = useRouter({warn:false})
   const api = useMemo(() => proposalLibrary(tenant,head.projectId),[tenant,head.projectId])
   const [open,setOpen] = useState(false)
@@ -103,6 +104,7 @@ function ProposalEditor({ exit,transport,head,tenant,timeline,disabled,access,dr
     if (journal && journal.actor !== actor) {
       setChoice(undefined)
       setDenied(true)
+      onReadAccess?.(false)
       throw Error('Session changed. Reopen the editor.')
     }
     const scope = journal ?? proposalActions(tenant,head.projectId,actor)
@@ -210,6 +212,7 @@ function ProposalEditor({ exit,transport,head,tenant,timeline,disabled,access,dr
     const status = (error as {response?:{status?:number}}).response?.status
     if (status === 401 || status === 403) {
       invalidate(); listRequest.current++; setChoice(previous => previous && { ...previous,pin:'' }); setDenied(true)
+      onReadAccess?.(false)
     } else setMessage(failure(error))
   }
   useLayoutEffect(() => {
@@ -314,6 +317,7 @@ function ProposalEditor({ exit,transport,head,tenant,timeline,disabled,access,dr
       else await recoverCreation(scope,request)
       if (visit !== epoch.current || request !== listRequest.current) return
       setRows(list); setRefreshRequired(false); setDenied(false)
+      onReadAccess?.(true)
       if (latest?.version !== all[0]?.version) setChoices({})
       if (selectedId && !needsDecision && (!saved || saved.version === latest?.version)) adoptVersion(all[0])
     } catch (e) { if (visit === epoch.current && request === listRequest.current) report(e) }

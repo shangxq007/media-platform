@@ -1,8 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { FormalRenderAPI } from '../../api/formal-render'
 import { SubtitleEdit } from './SubtitleEdit'
 import { contentHash, projectId, revisionId, timelineId } from './types'
+import { SavedSubtitleSearch } from './TimelineMediaPreview'
+import { queryText, subtitleIndex } from './subtitle-cues'
+import { parseRational } from './trim'
 
 it('N18 exposes the saved font as a named selector and sends a scoped read-only draft', async () => {
   const hash = 'a'.repeat(64)
@@ -163,4 +166,42 @@ it.each([
   } finally {
     vi.restoreAllMocks()
   }
+})
+
+const duration = parseRational('4')!
+const cue = { cueId: 'a', start: '1001/24000', end: '3/5', text: '灯塔\nBLUE  Harbor.[*] <b>', width: 200, fontSize: 20, keys: [] }
+const repeated = { ...cue, cueId: 'b', start: '4/5', end: '9/5' }
+
+describe('saved subtitle navigation', () => {
+  it('orders exact ranges, retains repeated placements and deduplicates only by identity', () => {
+    const lines = subtitleIndex([repeated, { ...cue, cueId: 'z' }, cue, cue, { ...cue, cueId: 'bad', end: '5' },
+      { ...cue, cueId: 'zero', start: '6/10' }, { ...cue, cueId: 'negative', start: '-1/2' }], duration)
+    expect(lines.map(x => x.cueId)).toEqual(['a', 'z', 'b'])
+    expect(lines[0].normalized).toContain(queryText('  灯塔   blue Harbor.[*]'))
+    expect(lines[0].text).toEqual(cue.text)
+  })
+
+  it('does not navigate on typing or IME acceptance, seeks and replays only the chosen occurrence', () => {
+    const locate = vi.fn(), stop = vi.fn()
+    const view = render(<SavedSubtitleSearch cues={[cue, repeated]} duration={duration} locate={locate} stop={stop} silent={() => true} />)
+    fireEvent.click(view.getByText('Find saved subtitles'))
+    const input = view.getByRole('searchbox')
+    fireEvent.change(input, { target: { value: '<b> 灯塔' } })
+    expect(view.getByRole('status').textContent).toContain('No matching')
+    fireEvent.change(input, { target: { value: 'blue harbor.[*]' } })
+    expect(view.container.querySelector('b')).toBeNull()
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+    expect(locate).not.toHaveBeenCalled()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(locate).toHaveBeenLastCalledWith(parseRational(cue.start))
+    fireEvent.click(view.getByText('Next'))
+    fireEvent.click(view.getByText('Play from start'))
+    expect(locate).toHaveBeenLastCalledWith(parseRational('4/5'), parseRational('9/5'))
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(view.container.querySelector('details')?.open).toBe(false)
+    expect(view.container.textContent).not.toContain('灯塔')
+    stop.mockClear()
+    view.unmount()
+    expect(stop).toHaveBeenCalled()
+  })
 })
