@@ -118,3 +118,25 @@ it('rejects a missing video stream and an audio-only source',()=>{
   expect(screen.getByText(/No alternatives/)).toBeTruthy()
   expect(read).not.toHaveBeenCalled()
 })
+
+it('retires the protected pair on thumbnail denial, ignoring an older gallery',async()=>{
+  const denied={ok:false as const,code:'AUTHORIZATION_DENIED' as const,message:'',details:[],retryable:false}
+  const callbacks:Array<()=>void>=[]
+  vi.spyOn(assetGateway,'readSourceContent').mockImplementation(()=>new Promise(resolve=>{
+    callbacks.push(()=>resolve(denied))
+  }))
+  render(editor())
+  fireEvent.change(screen.getByLabelText('Occurrence to update'),{target:{value:'clip1'}})
+  const list=screen.getByText('Compare project stills').closest('details')!
+  list.open=true
+  fireEvent(list,new Event('toggle'))
+  await waitFor(()=>expect(callbacks).toHaveLength(1))
+  fireEvent.change(screen.getByLabelText('Compare version'),{target:{value:'new'}})
+  await waitFor(()=>expect(callbacks).toHaveLength(4))
+  await act(async()=>callbacks[0]())
+  expect(screen.queryByText(/Access lost/)).toBeNull()
+  expect(screen.getByText(/Checking pictures/)).toBeTruthy()
+  await act(async()=>callbacks[1]())
+  expect(screen.getByRole('alert').textContent).toMatch(/Access lost/)
+  expect(screen.queryByText(/Harbour/)).toBeNull()
+})

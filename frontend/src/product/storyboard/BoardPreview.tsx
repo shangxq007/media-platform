@@ -1,23 +1,27 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { assetGateway } from '../../api/app/asset.gateway'
 import type { BoardDraft, Source } from '../../api/storyboards'
 import { parseRational, formatRational, add, rational } from '../timeline/trim'
 
-export function BoardImage({tenant, project, source, still, start=0, playing=false}:{tenant:string;project:string;source:Source;still:boolean;start?:number;playing?:boolean}) {
+export function BoardImage({tenant, project, source, still, start=0, playing=false, onDenied}:{onDenied?:()=>void;tenant:string;project:string;source:Source;still:boolean;start?:number;playing?:boolean}) {
   const [url,setURL]=useState('')
   const player=useRef<HTMLVideoElement>(null)
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     const controller=new AbortController(); let created=''
     setURL('')
     void assetGateway.readSourceContent(tenant,project,source.artifactId,controller.signal).then(async result=>{
-      if(!result.ok || controller.signal.aborted) return
+      if(controller.signal.aborted) return
+      if(!result.ok) {
+        if(['UNAUTHENTICATED','AUTHORIZATION_DENIED','AUTHORIZATION_CONTEXT_MISMATCH'].includes(result.code)) onDenied?.()
+        return
+      }
       const bytes=await result.value.arrayBuffer()
       const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('')
       if(controller.signal.aborted || hash!==source.contentDigest) return
       created=URL.createObjectURL(result.value);setURL(created)
     })
     return ()=>{controller.abort(); if(created) URL.revokeObjectURL(created)}
-  },[tenant,project,source.artifactId,source.contentDigest])
+  },[tenant,project,source.artifactId,source.contentDigest,onDenied])
   useEffect(()=>{
     const video=player.current
     if(!video||!url)return

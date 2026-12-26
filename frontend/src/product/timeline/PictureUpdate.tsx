@@ -116,7 +116,7 @@ export function PictureUpdate({ sources, selected, tracks, aspect, actorScope, o
     return ()=>{onPictureDirty?.(false);onSourceDirty?.(false)}
   },[candidate,selected,onPictureDirty,onSourceDirty])
   if (denied) return <p role="alert">{zh?'无法读取画面。请确认权限后刷新，再到历史记录核对结果。':'Access lost. Check permissions, reload and verify history.'}</p>
-  return <ConfirmedClipEdit {...props} edit={zh?'画面替换':'picture update'} rangeScope={JSON.stringify(['picture',props.tenant,actorScope,props.head?.projectId,'main'])}
+  return <ConfirmedClipEdit {...props} edit="picture update" rangeScope={JSON.stringify(['picture',props.tenant,actorScope,props.head?.projectId,'main'])}
     rangeLabels={{preview:zh?'预览画面替换':'Preview picture update',cancel:zh?'取消替换':'Cancel picture update',retry:zh?'核对原替换请求':'Retry confirmed picture update',result:zh?'预览摘要':'Preview hash',unknown:zh?'结果待核对，请检查历史。重试只发送原请求。':'Outcome unknown. Check history. Retry sends only the original batch.',verified:zh?'已确认替换':'Verified picture update'}}
     confirmLabel={zh?'确认画面替换':'Confirm picture update'} rangeDenied={deny}
     inputIdentity={JSON.stringify([scope,fit,relative])} keepRejectedDraft
@@ -157,7 +157,7 @@ export function PictureUpdate({ sources, selected, tracks, aspect, actorScope, o
         show(false);setTrim('');choose(row.clip.clipId);select(selected.artifactId);mark('')
       }}>{zh?'对比':'Compare'} {selected.name} · {label(row)}</button>
     </div>)}
-    {clip && props.tenant && props.head && <details open={browse} onToggle={e=>setBrowse(e.currentTarget.open)}>
+    {clip && props.tenant && props.head && <details key={scope} open={browse} onToggle={e=>setBrowse(e.currentTarget.open)}>
       <summary>{zh ? '并排查看项目静帧' : 'Compare project stills'}</summary>
       <div style={{display:'flex', flexWrap:'wrap',gap:8}}>
         {browse && uniqueSources.map(row => {
@@ -165,7 +165,7 @@ export function PictureUpdate({ sources, selected, tracks, aspect, actorScope, o
           if (!pin || same(row, original)) return null
           return <button type="button" key={row.artifactId} aria-pressed={row === next}
             onClick={() => {if (row !== next || trim) {show(false);setTrim('');select(row.artifactId)}}}>
-            <BoardImage tenant={props.tenant!} project={props.head!.projectId} still source={{artifactId:row.artifactId,
+            <BoardImage onDenied={deny} tenant={props.tenant!} project={props.head!.projectId} still source={{artifactId:row.artifactId,
               contentDigest:row.contentDigest,streamId:pin.streamId}}/>
             <br/>{row.name} · {row.contentDigest.slice(0,12)}
           </button>

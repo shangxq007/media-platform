@@ -61,7 +61,7 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
 }) {
   const zh = useTranslation().locale.startsWith('zh')
   const picture = edit === 'picture update'
-  const label = edit[0].toUpperCase() + edit.slice(1)
+  const label = picture && zh ? '画面替换' : edit[0].toUpperCase() + edit.slice(1)
   const locked = disabled || access.blocked
   const context = !locked && tenant && head && draft
     ? JSON.stringify([tenant, head.projectId, refId, head.revisionId, head.contentHash, inputIdentity, expectedShotLabelVersion]) : null
@@ -200,7 +200,7 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
           result.baseContentHash !== body.baseContentHash || result.noOp !== false || !result.finalCandidateHash ||
           result.steps.length !== operations.length || result.steps[result.steps.length-1]?.candidateHash !== result.finalCandidateHash ||
           result.steps.some((step,i)=>step.index!==i || step.definitionId!==operations[i].definitionId))) {
-        throw new Error('Picture preview mismatch. Select and review the placement again.')
+        throw new Error(zh ? '画面预览不匹配，请重新选择位置并核对。' : 'Picture preview mismatch. Select and review the placement again.')
       }
       if (useServerCandidate) {
         if (result.batchId !== body.batchId || result.baseRevisionId !== body.baseRevisionId
