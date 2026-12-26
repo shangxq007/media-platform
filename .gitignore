@@ -30,7 +30,7 @@ out/
 .settings/
 .vscode/*
 !.vscode/extensions.json
-!.vscode/settings.json
+!.vscode/settings.example.json
 
 # OS
 .DS_Store
