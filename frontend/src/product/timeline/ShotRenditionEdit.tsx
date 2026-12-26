@@ -6,16 +6,18 @@ import type { AssetSourcePin } from './gateways'
 import type { ProjectedClip, ProjectedTrack } from './timeline-projection'
 import { add, subtract, toSeconds, formatRational as time } from './trim'
 
+import { useTranslation } from '../../localization'
 import { clockCursor, sourceTimeAt } from './timeline-preview'
 
 function shotId(row: AssetSourcePin) {
   return row.shotRendition?.intent?.shotId ?? row.shotRendition?.cameraSource?.shotId
 }
 
-export function PicturePair({ tenant, project, clip, a, b, availability, aspect, measured, proposalStart }: {
-  proposalStart?:number; aspect?:number; measured?:(ratio:number)=>void
+export function PicturePair({ tenant, project, clip, a, b, availability, aspect, measured, proposalStart, onDenied }: {
+  onDenied?:()=>void; proposalStart?:number; aspect?:number; measured?:(ratio:number)=>void
   tenant: string; project: string; clip: ProjectedClip; a: AssetSourcePin; b: AssetSourcePin; availability: (value: boolean) => void
 }) {
+  const zh = useTranslation().locale.startsWith('zh')
   const left = useRef<HTMLVideoElement>(null)
   const right = useRef<HTMLVideoElement>(null)
   const before = useRef<HTMLImageElement>(null)
@@ -38,7 +40,10 @@ export function PicturePair({ tenant, project, clip, a, b, availability, aspect,
     const videos = [left.current, right.current]
     void Promise.all([a, b].map(async (row, i) => {
       const result = await assetGateway.readSourceContent(tenant, project, row.artifactId, request.signal)
-      if (!result.ok) throw Error()
+      if (!result.ok) {
+        if (!request.signal.aborted && ['UNAUTHENTICATED','AUTHORIZATION_DENIED','AUTHORIZATION_CONTEXT_MISMATCH'].includes(result.code)) onDenied?.()
+        throw Error()
+      }
       if (request.signal.aborted) return
       const bytes = await result.value.arrayBuffer()
       const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), v => v.toString(16).padStart(2,'0')).join('')
@@ -54,7 +59,12 @@ export function PicturePair({ tenant, project, clip, a, b, availability, aspect,
       videos.forEach(video => { if(!video)return; video.pause(); video.removeAttribute('src'); video.load() })
       urls.forEach(url => URL.revokeObjectURL(url))
     }
-  }, [tenant, project, a, b, failed, still, held])
+  }, [tenant, project, a, b, failed, still, held, onDenied])
+  useEffect(() => {
+    if (ready || failed || playing) return
+    const timeout = window.setTimeout(() => fail(true), 15000)
+    return () => window.clearTimeout(timeout)
+  }, [ready, failed, playing])
   function sync() {
     if ((held && !before.current?.naturalWidth) || (still && !image.current?.naturalWidth)) return
     const pair = [left.current,right.current].filter((v):v is HTMLVideoElement=>!!v)
@@ -86,16 +96,16 @@ export function PicturePair({ tenant, project, clip, a, b, availability, aspect,
     frame = requestAnimationFrame(advance)
     return () => cancelAnimationFrame(frame)
   }, [playing, failed, duration, still, held])
-  if (failed) return <p role="alert">Picture comparison unavailable. Select a different rendition.</p>
+  if (failed) return <p role="alert">{zh?'无法核对画面。请检查读取权限，重新选择版本。':'Picture comparison unavailable. Check access and reselect a version.'}</p>
   return <fieldset>
-    <legend>A/B · timeline {time(position)} s · A {held?'still':seconds.toFixed(3)+' s'} · B {still?'still':((proposalStart??seconds-offset)+offset).toFixed(3)+' s'}</legend>
+    <legend>A/B · {zh?'时间线':'timeline'} {time(position)} s · A {held?(zh?'静帧':'still'):seconds.toFixed(3)+' s'} · B {still?(zh?'静帧':'still'):((proposalStart??seconds-offset)+offset).toFixed(3)+' s'}</legend>
     {[a, b].map((row, i) => <figure key={row.artifactId} style={{ display:'inline-block', width:'46%', margin:'1%' }}>
-      <figcaption style={{overflowWrap:'anywhere'}}>{i ? 'B' : 'A'} · {row.shotRendition?.shotVersion ?? row.contentDigest.slice(0,12)} · {row.name} {i===1 ? grid : ""}</figcaption>
+      <figcaption style={{overflowWrap:'anywhere'}}>{i ? (zh?'B 候选':'B Proposed') : (zh?'A 当前':'A Current')} · {row.shotRendition?.shotVersion ?? row.contentDigest.slice(0,12)} · {row.name} {i===1 ? grid : ""}</figcaption>
       {(i ? still : held) ? <img ref={i?image:before} alt={row.name} style={{width:'100%',objectFit:'contain',aspectRatio:aspect,background:'black'}} onLoad={e=>{
         if(i)measured?.(e.currentTarget.naturalWidth/e.currentTarget.naturalHeight)
         sync()
       }} onError={() => fail(true)} /> :
-      <video aria-label={i ? 'Picture B' : 'Picture A'} ref={i ? right : left} muted playsInline preload="auto"
+      <video aria-label={zh ? (i?'画面 B':'画面 A') : i ? 'Picture B' : 'Picture A'} ref={i ? right : left} muted playsInline preload="auto"
         style={{ width:'100%', objectFit:"contain", aspectRatio:aspect, background:"black", visibility: ready || playing ? 'visible' : 'hidden' }}
         onError={() => fail(true)} onLoadedMetadata={e=>{if(i){
           dimensions(e.currentTarget.videoWidth+" × "+e.currentTarget.videoHeight)
@@ -103,11 +113,12 @@ export function PicturePair({ tenant, project, clip, a, b, availability, aspect,
         }
         sync()}} onLoadedData={sync} onSeeked={sync} />}
     </figure>)}
+    {!playing && !ready && <p role="status">{zh?'正在核对画面…':'Checking pictures…'}</p>}
     <button type="button" disabled={!ready && !playing} onClick={() => {
       startAt.current = duration - offset < 0.04 ? 0 : offset
       play(!playing)
-    }}>{playing ? 'Pause comparison' : 'Play comparison'}</button>
-    <label>Compare pictures <input type="range" min={0} max={Math.max(0,duration - 0.001)} step="0.001" value={offset}
+    }}>{zh ? (playing?'暂停对比':'播放对比') : playing ? 'Pause comparison' : 'Play comparison'}</button>
+    <label>{zh?'对比画面':'Compare pictures'} <input type="range" min={0} max={Math.max(0,duration - 0.001)} step="0.001" value={offset}
       onChange={e => { play(false); show(false); seek(e.currentTarget.valueAsNumber) }} /></label>
   </fieldset>
 }
