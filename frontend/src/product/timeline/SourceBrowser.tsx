@@ -102,6 +102,6 @@ function Library({ workspace, tenantId, project, onSelect, review, existingAudio
       onClick={() => onSelect(chosen, s.streamId)}>Use {s.kind.toLowerCase()} stream · {s.streamId.split(':').pop()}</button>)}
     {tenantId && actor && chosen && picture && <SourceQuality actor={actor} workspace={workspace} onImported={() => refresh(true)} key={JSON.stringify([tenantId,workspace,actor,project,chosen.artifactId,chosen.contentDigest,picture.streamId])}
       pin={{ tenant: tenantId, project, artifactId: chosen.artifactId, contentDigest: chosen.contentDigest, streamId: picture.streamId }} />}
-    {chosen && picture && review && <PictureUpdate key={chosen.artifactId} {...review} sources={sources} selected={chosen} />}
+    {chosen && actor && chosen.streams.some(s=>s.kind==='VIDEO') && review && <PictureUpdate key={JSON.stringify([actor,workspace,project,chosen.artifactId,chosen.contentDigest])} actorScope={JSON.stringify([actor,workspace,project])} {...review} sources={sources} selected={chosen} />}
   </section>
 }

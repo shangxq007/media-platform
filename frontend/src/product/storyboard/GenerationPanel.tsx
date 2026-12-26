@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useTranslation } from '../../localization'
+import { mediaActor } from '../../api/source-representations'
+import { subscribeOidcSessionRetirement } from '../../auth/oidcClient'
+import { useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import { versionlessApi } from '../../api/app/versionless-api'
 import { sessionBoundRequest } from '../../api/oidc-transport'
@@ -24,9 +27,27 @@ function validDraft(value:unknown):value is Draft {
 type Props={tenant:string;project:string;shotId:string;motion: z.infer<typeof cameraPin>;duration:string|null|undefined;
   images:{name:string;pin:Source}[];occurrences:{id:string;label:string}[];
   attachStill?:(delivery:z.infer<typeof output>,occurrenceId:string)=>void}
-export function GenerationPanel({tenant,project,shotId,motion,duration,images,occurrences,attachStill}:Props) {
+export function GenerationPanel(props:Props) {
+  const [session,identify]=useState<{tenant:string;actor:string}>()
+  useEffect(()=>{
+    const controller=new AbortController()
+    const retire=()=>{controller.abort();identify(undefined)}
+    const unsubscribe=subscribeOidcSessionRetirement(retire)
+    void mediaActor(props.tenant,controller.signal).then(actor=>{
+      if(!controller.signal.aborted)identify({tenant:props.tenant,actor})
+    }).catch(()=>{if(!controller.signal.aborted)identify(undefined)})
+    return ()=>{unsubscribe();controller.abort()}
+  },[props.tenant])
+  if(!session||session.tenant!==props.tenant)return null
+  const scope=JSON.stringify([session.actor,props.tenant,props.project,props.shotId,props.motion.assetId,props.motion.version,props.motion.contentDigest])
+  return <Alternatives key={scope} {...props} scope={'media-platform:shot-generation:v3:'+scope}/>
+}
+function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,attachStill,scope}:Props & {scope:string}) {
   const root='/tenants/'+encodeURIComponent(tenant)+'/projects/'+encodeURIComponent(project)
-  const scope='media-platform:shot-generation:v2:'+tenant+':'+project+':'+shotId+':'+motion.contentDigest
+  const zh=useTranslation().locale.startsWith('zh')
+  const [quality,report]=useState<'loading'|'ready'|'denied'|'unavailable'|'expired'>('loading')
+  const refreshNow=useRef<()=>void>(()=>{})
+  const refresh=async()=>refreshNow.current()
   const [draft,setDraft]=useProjectDraft(scope,initial,validDraft)
   const {mode,prompt,negative,reference,rights,seed,occurrenceId}=draft
   const [busy,setBusy]=useState(false),[notice,say]=useState(''),[rows,setRows]=useState<z.infer<typeof output>[]>([])
@@ -52,21 +73,6 @@ export function GenerationPanel({tenant,project,shotId,motion,duration,images,oc
     say('Accepted result '+resultId+' · run '+r.runId)
     await refresh()
   }
-  async function refresh(){
-    const r=z.object({deliveries:output.array()}).parse(await sessionBoundRequest(c=>versionlessApi.get(root+'/shot-deliveries',c)))
-    const matching=r.deliveries.filter(v=>{const m=v.request.generation?.admission.request.motion
-      return m?.assetId===motion.assetId&&m.version===motion.version&&m.contentDigest===motion.contentDigest})
-    setRows(matching)
-    const latest:Record<string,string>={}
-    await Promise.all(matching.flatMap(v=>{
-      const generation=v.request.generation
-      if(!generation)return []
-      return [sessionBoundRequest(c=>versionlessApi.get(root+'/shot-generation/results/'+encodeURIComponent(generation.admission.resultId),c))
-        .then(value=>{const status=z.object({state:z.string()}).parse(value);latest[generation.admission.resultId]=status.state})
-        .catch(()=>{latest[generation.admission.resultId]='STATUS_UNAVAILABLE'})]
-    }))
-    setStates(latest)
-  }
   async function cancel(resultId:string){
     const r=z.object({state:z.string(),cancellationRequested:z.boolean()}).parse(
       await sessionBoundRequest(c=>versionlessApi.post(root+'/shot-generation/results/'+encodeURIComponent(resultId)+'/cancel',{},c)))
@@ -74,11 +80,59 @@ export function GenerationPanel({tenant,project,shotId,motion,duration,images,oc
     await refresh()
   }
   useEffect(()=>{
-    let live=true
-    const update=()=>{if(live)void refresh().catch(e=>say(message(e)))}
-    update();const timer=window.setInterval(update,3000)
-    return ()=>{live=false;window.clearInterval(timer)}
-  },[root,motion.assetId,motion.version,motion.contentDigest])
+    const life=new AbortController()
+    let active=false, queued=false, paused=false
+    const denied=(e:unknown)=>[401,403].includes((e as {response?:{status:number}})?.response?.status ?? 0)
+    async function update(manual=false) {
+      if(life.signal.aborted || (paused&&!manual))return
+      if(active){queued ||= manual;return}
+      active=true
+      paused=false
+      const round=new AbortController()
+      const get=(path:string)=>sessionBoundRequest(c=>versionlessApi.get(root+path,c),
+        AbortSignal.any([life.signal,round.signal,AbortSignal.timeout(15000)]))
+      try {
+        const [data,association]=await Promise.all([
+          get('/shot-deliveries').then(value=>z.object({deliveries:output.array()}).parse(value)),
+          get('/camera-assets/'+encodeURIComponent(motion.assetId)+'/versions/'+motion.version)
+            .then(value=>z.object({pin:cameraPin,archived:z.boolean(),definition:z.object({
+              shotMotion:z.object({shotId:z.string()}).nullish()})}).parse(value))
+        ])
+        if(life.signal.aborted)return
+        const exact=(m:Props['motion']|undefined)=>m?.assetId===motion.assetId&&m.version===motion.version&&m.contentDigest===motion.contentDigest
+        if(!exact(association.pin)||association.archived||association.definition.shotMotion?.shotId!==shotId){
+          paused=true;setRows([]);setStates({});reviewed(undefined);report('expired');return
+        }
+        const matching=data.deliveries.filter(v=>exact(v.request.generation?.admission.request.motion))
+        setRows(matching)
+        report('ready')
+        await Promise.all(matching.map(async row=>{
+          const id=row.request.generation!.admission.resultId
+          let status='STATUS_UNAVAILABLE'
+          try {
+            status=z.object({state:z.string()}).parse(await get('/shot-generation/results/'+encodeURIComponent(id))).state
+          }catch(e){if(denied(e))throw e}
+          if(!life.signal.aborted&&!round.signal.aborted)setStates(old=>({...old,[id]:status}))
+        }))
+      } catch(e) {
+        round.abort()
+        if(life.signal.aborted)return
+        paused=denied(e)
+        setRows([]);setStates({});reviewed(undefined);say('')
+        report(paused?'denied':'unavailable')
+      } finally {
+        active=false
+        if(queued&&!paused&&!life.signal.aborted){queued=false;void update()}
+        else queued=false
+      }
+    }
+    refreshNow.current=()=>{void update(true)}
+    void update()
+    const timer=window.setInterval(()=>void update(),3000)
+    return ()=>{life.abort();refreshNow.current=()=>{};window.clearInterval(timer)}
+  },[root,shotId,motion.assetId,motion.version,motion.contentDigest])
+  const notices=zh?{loading:'正在读取候选',unavailable:'读取失败，请刷新重试',denied:'读取权限已失效，请恢复权限后刷新',expired:'镜头关联已失效',ready:'没有候选'}:
+    {loading:'Loading alternatives',unavailable:'Unavailable. Refresh to retry.',denied:'Access denied. Restore access and refresh.',expired:'Shot association expired',ready:'No alternatives'}
   return <details><summary>Generate shot alternatives</summary><fieldset disabled={busy}>
     <label>Result <select value={mode} onChange={e=>setDraft(d=>({...d,mode:e.target.value as Draft['mode']}))}><option value="IMAGE">Still image</option><option value="VIDEO">Moving image</option></select></label>
     {mode==='IMAGE'&&<label>Conditioning image <select value={reference} onChange={e=>setDraft(d=>({...d,reference:e.target.value}))}>
@@ -93,13 +147,15 @@ export function GenerationPanel({tenant,project,shotId,motion,duration,images,oc
     {inspection&&<p>{inspection.capabilityVersion} · {inspection.destination} · {inspection.cameraControl} · profile {inspection.profileDigest}
       · {inspection.requestedFrames} frame(s) · max {inspection.maxOutputBytes} bytes · estimated external cost {inspection.estimatedExternalCostCents}¢
       · authorized attempts {inspection.maximumAttempts} · {inspection.reason}</p>}
-    <button disabled={!inspection?.eligible} onClick={()=>void act(launch)}>Start reviewed generation</button>
-    <button onClick={()=>void act(refresh)}>Refresh alternatives</button>
+    <button disabled={!inspection?.eligible||quality!=='ready'} onClick={()=>void act(launch)}>Start reviewed generation</button>
+    <button onClick={()=>void act(refresh)}>{zh?'刷新候选':'Refresh alternatives'}</button>
+    {!rows.length&&<p role="status">{notices[quality]}</p>}
+    {rows.length>0&&<p>Saved motion · {shotId}. To compare a delivered picture, open Source media in the editor and choose one placement.</p>}
     {rows.map(r=>{
       const generation=r.request.generation!,resultId=generation.admission.resultId
       const image=r.proposed&&{artifactId:r.proposed.artifactId,contentDigest:r.proposed.contentDigest,streamId:r.proposed.mediaStreamId}
       return <section key={r.runId}><p>{generation.admission.request.modality} · seed {generation.admission.seed} · {states[resultId]??r.status} · {r.runId}</p>
-        {image&&<><BoardImage tenant={tenant} project={project} source={image} still={generation.admission.request.modality==='IMAGE'} playing/>
+        {image&&states[resultId]==='PUBLISHED'&&r.status==='SUCCEEDED'&&<><BoardImage tenant={tenant} project={project} source={image} still={generation.admission.request.modality==='IMAGE'} playing/>
           {generation.admission.request.modality==='IMAGE'&&attachStill&&<>
             <label>Attach this still to occurrence <select value={occurrenceId} onChange={e=>setDraft(d=>({...d,occurrenceId:e.target.value}))}>
               <option value="">Choose exact shot occurrence</option>{occurrences.map(o=><option key={o.id} value={o.id}>{o.label} · {o.id}</option>)}</select></label>

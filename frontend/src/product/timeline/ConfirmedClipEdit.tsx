@@ -58,6 +58,7 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
   verifyBasis?: (signal: AbortSignal) => Promise<string | undefined>
   children: ReactNode
 }) {
+  const picture = edit === 'picture update'
   const label = edit[0].toUpperCase() + edit.slice(1)
   const locked = disabled || access.blocked
   const context = !locked && tenant && head && draft
@@ -90,6 +91,7 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null)
   useEffect(() => {
     let live = true
+    setRecoveryKey(null)
     if (rangeScope) void getOidcSessionKey().then(key => {
       if (live && key) setRecoveryKey('range-request-v1:' + JSON.stringify([key, rangeScope]))
     }).catch(() => undefined)
@@ -105,7 +107,10 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
       if (pending.tenant === tenant && pending.project === head.projectId && !body.refId &&
           pending.candidate && /^[a-f0-9]{64}$/.test(pending.digest) && body.batchId &&
           body.operations.length > 0 && body.operations.length <= 3 &&
-          body.operations.every(op => ['timeline.trim','timeline.clip.split','timeline.delete'].includes(op.definitionId)) &&
+          (picture ? body.operations.length<=2 && body.operations[0].definitionId==='timeline.clip.picture-source.replace' &&
+            (body.operations.length===1 || body.operations[1].definitionId==='timeline.clip.transform.set' &&
+              JSON.stringify(body.operations[0].target)===JSON.stringify(body.operations[1].target))
+            : body.operations.every(op => ['timeline.trim','timeline.clip.split','timeline.delete'].includes(op.definitionId))) &&
           access.claim()) {
         setRetry({ ...pending, display: body, ranges: [] })
         setMessage(rangeLabels.unknown)
@@ -175,7 +180,7 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
         ranges.push(`Preview font: ${font.label} (${font.id})`)
       }
       let canonicalSnapshot = pinnedCandidate?.canonicalSnapshot
-      if (useServerCandidate) {
+      if (useServerCandidate || picture) {
         if (result.batchId !== body.batchId || result.baseRevisionId !== body.baseRevisionId
             || result.baseContentHash !== body.baseContentHash || !result.canonicalTimelineJson || !result.finalCandidateHash
             || !await verifySavedSnapshotContent(result.canonicalTimelineJson, result.finalCandidateHash)) {
@@ -202,6 +207,9 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
     }
   }
 
+  function clearPending() {
+    if (recoveryKey) sessionStorage.removeItem(recoveryKey)
+  }
   async function confirm() {
     const attempt = retry ?? visible
     if (!attempt || (rangeLabels && (!access.canStart() || access.blocked)) || writing.current || reading.current || (!retry && locked) || !access.claim()) return
@@ -213,6 +221,12 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
     setBusy(true); setMessage(''); setFailed(false)
     let retain = false
     try {
+      if (rangeLabels) {
+        const session = await getOidcSessionKey().catch(()=>null)
+        if(request.signal.aborted || !session || recoveryKey!=='range-request-v1:'+JSON.stringify([session,rangeScope])) {
+          setMessage(rangeLabels.unknown); return
+        }
+      }
       if (retry && rangeLabels) {
         // Never retry on stale access. The original immutable batch is the only permitted replay.
         retain = true
@@ -231,13 +245,15 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
       if (rangeLabels && !retry) {
         if (!recoveryKey) { setMessage(rangeLabels.unknown); return }
         const { body, digest, tenant, project, candidate } = attempt
-        try { sessionStorage.setItem(recoveryKey, JSON.stringify({ body, digest, tenant, project, candidate })) }
+        try {
+          if(sessionStorage.getItem(recoveryKey)){setMessage(rangeLabels.unknown);return}
+          sessionStorage.setItem(recoveryKey, JSON.stringify({ body, digest, tenant, project, candidate })) }
         catch { setMessage(rangeLabels.unknown); return }
       }
       const receipt = await FormalRenderAPI.commitBatch(attempt.tenant, attempt.project, attempt.body,
         attempt.body.baseRevisionId, attempt.digest, request.signal, ...(attempt.candidate ? [attempt.candidate] : []))
       if (request.signal.aborted) return
-      if (recoveryKey) sessionStorage.removeItem(recoveryKey)
+      clearPending()
       setPlan(null); setRetry(null)
       const operations = attempt.body.operations
       onAccepted(attempt.body.baseRevisionId, attempt.body.baseContentHash, receipt, operations[operations.length - 1], operations)
@@ -251,7 +267,7 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
       setFailed(true); setPlan(null)
       if (rangeLabels && (response?.status === 401 || response?.status === 403)) {
         if (retry) { retain = true; setRetry(attempt) }
-        else if (recoveryKey) sessionStorage.removeItem(recoveryKey)
+        else clearPending()
         rangeDenied?.()
         return
       }
@@ -267,7 +283,7 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
               trace.batchDigest === attempt.digest && trace.baseRevisionId === attempt.body.baseRevisionId &&
               trace.finalCandidateHash === latest.contentHash && (!attempt.candidate || latest.contentHash === attempt.candidate)) {
             const operations = attempt.body.operations
-            if (recoveryKey) sessionStorage.removeItem(recoveryKey)
+            clearPending()
             onAccepted(trace.baseRevisionId, attempt.body.baseContentHash, latest, operations[operations.length - 1], operations)
             await readback().catch(() => undefined)
             setFailed(false); setMessage((rangeLabels?.verified ?? label + ' confirmed from revision ') + latest.revisionId + '.')
@@ -287,7 +303,7 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
         setRetry(attempt)
         setMessage(rangeLabels?.unknown ?? label + ' outcome unknown. Retry sends the original confirmed request.')
       } else {
-        if (recoveryKey) sessionStorage.removeItem(recoveryKey)
+        clearPending()
         setRetry(null)
         if (response.status === 409 && response.data?.errorCode === 'SHOT_LABEL_VERSION_CHANGED') {
           setMessage(staleShotLabelMessage ?? 'Saved shot labels changed. Plan the editorial template again and Preview.')

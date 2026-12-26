@@ -12,11 +12,17 @@ function shotId(row: AssetSourcePin) {
   return row.shotRendition?.intent?.shotId ?? row.shotRendition?.cameraSource?.shotId
 }
 
-export function PicturePair({ tenant, project, clip, a, b, availability }: {
+export function PicturePair({ tenant, project, clip, a, b, availability, aspect, measured, proposalStart }: {
+  proposalStart?:number; aspect?:number; measured?:(ratio:number)=>void
   tenant: string; project: string; clip: ProjectedClip; a: AssetSourcePin; b: AssetSourcePin; availability: (value: boolean) => void
 }) {
   const left = useRef<HTMLVideoElement>(null)
   const right = useRef<HTMLVideoElement>(null)
+  const before = useRef<HTMLImageElement>(null)
+  const image = useRef<HTMLImageElement>(null)
+  const held = !!a.streams.find(s=>s.streamId===clip.mediaStreamId)?.stillImageAspect
+  const [grid, dimensions] = useState("")
+  const still = !!b.streams.find(s => s.kind === 'VIDEO')?.stillImageAspect
   const [offset, seek] = useState(0)
   const startAt = useRef(0)
   const [playing, play] = useState(false)
@@ -29,31 +35,39 @@ export function PicturePair({ tenant, project, clip, a, b, availability }: {
     if (failed) return
     const request = new AbortController()
     const urls: string[] = []
-    const videos = [left.current!, right.current!]
+    const videos = [left.current, right.current]
     void Promise.all([a, b].map(async (row, i) => {
       const result = await assetGateway.readSourceContent(tenant, project, row.artifactId, request.signal)
       if (!result.ok) throw Error()
       if (request.signal.aborted) return
+      const bytes = await result.value.arrayBuffer()
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), v => v.toString(16).padStart(2,'0')).join('')
+      if (request.signal.aborted) return
+      if (digest !== row.contentDigest) throw Error()
       const url = URL.createObjectURL(result.value)
       urls.push(url)
-      videos[i].src = url
+      const element = videos[i] ?? (i ? image : before).current
+      if(element)element.src=url
     })).catch(() => { if (!request.signal.aborted) fail(true) })
     return () => {
       request.abort()
-      videos.forEach(video => { video.pause(); video.removeAttribute('src'); video.load() })
+      videos.forEach(video => { if(!video)return; video.pause(); video.removeAttribute('src'); video.load() })
       urls.forEach(url => URL.revokeObjectURL(url))
     }
-  }, [tenant, project, a, b, failed])
+  }, [tenant, project, a, b, failed, still, held])
   function sync() {
-    const pair = [left.current, right.current]
+    if ((held && !before.current?.naturalWidth) || (still && !image.current?.naturalWidth)) return
+    const pair = [left.current,right.current].filter((v):v is HTMLVideoElement=>!!v)
+    if(pair.length!==Number(!held)+Number(!still))return
     if (pair.some(v => !v || v.readyState < 1)) return
     for (const video of pair) {
-      if (!video || seconds > video.duration) { fail(true); return }
-      if (Math.abs(video.currentTime - seconds) > 0.0005) video.currentTime = seconds
+      const at = video===right.current && proposalStart!==undefined ? proposalStart+offset : seconds
+      if (at >= video.duration) { fail(true); return }
+      if (Math.abs(video.currentTime - at) > 0.0005) video.currentTime = at
     }
     show(pair.every(v => v && !v.seeking && v.readyState >= 2))
   }
-  useEffect(sync, [seconds])
+  useEffect(sync, [seconds,offset,proposalStart])
   useEffect(() => {
     availability(!failed && ready && !playing)
   }, [availability, failed, ready, playing])
@@ -66,20 +80,28 @@ export function PicturePair({ tenant, project, clip, a, b, availability }: {
     function advance(now: number) {
       const elapsed = (now - origin) / 1000
       if (elapsed >= duration) { play(false); return }
-      if (left.current && right.current && !left.current.seeking && !right.current.seeking) seek(Math.max(0, elapsed))
+      if ((held || (left.current && !left.current.seeking)) && (still || (right.current && !right.current.seeking))) seek(Math.max(0, elapsed))
       frame = requestAnimationFrame(advance)
     }
     frame = requestAnimationFrame(advance)
     return () => cancelAnimationFrame(frame)
-  }, [playing, failed, duration])
+  }, [playing, failed, duration, still, held])
   if (failed) return <p role="alert">Picture comparison unavailable. Select a different rendition.</p>
   return <fieldset>
-    <legend>A/B · timeline {time(position)} s · source {seconds.toFixed(3)} s</legend>
+    <legend>A/B · timeline {time(position)} s · A {held?'still':seconds.toFixed(3)+' s'} · B {still?'still':((proposalStart??seconds-offset)+offset).toFixed(3)+' s'}</legend>
     {[a, b].map((row, i) => <figure key={row.artifactId} style={{ display:'inline-block', width:'46%', margin:'1%' }}>
-      <figcaption style={{overflowWrap:'anywhere'}}>{i ? 'B' : 'A'} · {row.shotRendition?.shotVersion ?? row.contentDigest.slice(0,12)} · {row.artifactId} · {row.mediaStreamId}</figcaption>
+      <figcaption style={{overflowWrap:'anywhere'}}>{i ? 'B' : 'A'} · {row.shotRendition?.shotVersion ?? row.contentDigest.slice(0,12)} · {row.name} {i===1 ? grid : ""}</figcaption>
+      {(i ? still : held) ? <img ref={i?image:before} alt={row.name} style={{width:'100%',objectFit:'contain',aspectRatio:aspect,background:'black'}} onLoad={e=>{
+        if(i)measured?.(e.currentTarget.naturalWidth/e.currentTarget.naturalHeight)
+        sync()
+      }} onError={() => fail(true)} /> :
       <video aria-label={i ? 'Picture B' : 'Picture A'} ref={i ? right : left} muted playsInline preload="auto"
-        style={{ width:'100%', visibility: ready || playing ? 'visible' : 'hidden' }}
-        onError={() => fail(true)} onLoadedMetadata={sync} onLoadedData={sync} onSeeked={sync} />
+        style={{ width:'100%', objectFit:"contain", aspectRatio:aspect, background:"black", visibility: ready || playing ? 'visible' : 'hidden' }}
+        onError={() => fail(true)} onLoadedMetadata={e=>{if(i){
+          dimensions(e.currentTarget.videoWidth+" × "+e.currentTarget.videoHeight)
+          measured?.(e.currentTarget.videoWidth/e.currentTarget.videoHeight)
+        }
+        sync()}} onLoadedData={sync} onSeeked={sync} />}
     </figure>)}
     <button type="button" disabled={!ready && !playing} onClick={() => {
       startAt.current = duration - offset < 0.04 ? 0 : offset

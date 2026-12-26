@@ -1432,7 +1432,7 @@ export function NleWorkspace({
         {!defaultBranch && !historyRevision && <p>Source insertion is available on main.</p>}
         {defaultBranch && !historyRevision && <><Panel title="Add media clip" className="ff-operation-panel cut-bin">
           <SourceBrowser workspace={project.workspaceId} tenantId={project.tenantId} project={project.projectId}
-            review={{ tenant: project.tenantId, head: editingHead, tracks,
+            review={{ tenant: project.tenantId, head: editingHead, tracks, aspect: aspectRatio.numerator / aspectRatio.denominator,
               disabled: loading || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection,
               access: commandAccess('shot rendition'), readback: () => loadHead('RANGE_READBACK'),
               onAccepted: (base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'picture update') }}

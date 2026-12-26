@@ -401,10 +401,13 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
             var digest = com.example.platform.shared.digest.ContentDigest.sha256(pin.contentDigest());
             var facts = sourceFacts.findForVideoPlayback(batch.target().tenantId(),projectId,artifact,digest)
                     .orElseThrow(() -> new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED,null,"Pinned source unavailable"));
-            var picture = facts.streams().stream().filter(s -> s.streamId().equals(pin.mediaStreamId()) && !s.stillImage()).findFirst()
-                    .orElseThrow(() -> new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED,null,"Choose timed footage"));
+            var picture = facts.streams().stream().filter(s -> s.streamId().equals(pin.mediaStreamId()) && s.kind() == com.example.platform.artifact.contract.ArtifactSourceFacts.Kind.VIDEO).findFirst()
+                    .orElseThrow(() -> new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED,null,"Choose a verified picture"));
             if ((clip.getTransform().pivot()!=null || com.example.platform.timeline.semantics.effect.PictureAnimation.forClip(doc.getAutomations(),clip).isPresent())
                     && !picture.editableDisplayGeometry()) throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED,null,"Replacement lacks verified display geometry");
+            // Verified stills use the platform holding interval. Never seek into a synthetic source clock.
+            if (picture.stillImage() && clip.getTrimStart().compareTo(MediaTime.ZERO) != 0)
+                throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED,null,"Start a still hold at zero");
             var range = PictureSourceRequirement.resolve(doc,clip).required();
             facts.videoIssue(picture.streamId(),range.start(),range.end(),false).ifPresent(issue -> {
                 throw new BatchException(BatchErrorCode.STEP_RESOLUTION_FAILED,null,issue.message());
@@ -795,7 +798,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
         var operations = intent.effectPolicyOperations();
         return transitionPasteBatch(intent) || videoTransitionRemovalBatch(operations)
                 || cutAnimationTarget(operations) != null || maskedCutAnimation(operations) != null
-                || orderedPictureEdits(operations) || spatialPositionBatch(operations) || photoFramingTarget(operations) != null || operations.size() == 1 && (operations.getFirst().parameters()
+                || pictureWithFraming(operations) || orderedPictureEdits(operations) || spatialPositionBatch(operations) || photoFramingTarget(operations) != null || operations.size() == 1 && (operations.getFirst().parameters()
                 instanceof OperationParameters.TrimParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.VideoTransformParameters
                 || operations.getFirst().parameters() instanceof OperationParameters.TransitionCreateParameters
@@ -1198,6 +1201,16 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
     }
 
     /** Layer settings establish the mask owner before local channels can address it. */
+    private static boolean pictureWithFraming(List<OperationRequest> steps) {
+        if (steps.size() != 2 ||
+                !(steps.getFirst().parameters() instanceof OperationParameters.ReplacePictureSourceParameters) ||
+                !(steps.getLast().parameters() instanceof OperationParameters.VideoTransformParameters)) return false;
+        var id = explicitClip(steps.getFirst());
+        return id != null && id.equals(explicitClip(steps.getLast())) &&
+                steps.stream().allMatch(step -> step.target() instanceof OperationTargetRequest.ClipSelectionTargetRequest selection
+                        && selection.expansionPolicy() == com.example.platform.timeline.semantics.selection.SelectionSpec.ExpansionPolicy.EXACT);
+    }
+
     private static boolean orderedPictureEdits(List<OperationRequest> steps) {
         if (steps.size() < 2) return false;
         var ranks = new java.util.HashMap<TimelineClipId, Integer>();
