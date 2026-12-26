@@ -22,7 +22,7 @@ interface RangePlan {
 }
 
 type DraftProposal = ({ step: SemanticStep } | { steps: [SemanticStep, ...SemanticStep[]] }) & {
-  ranges: string[]; proposalBasis?: StepProposalBasis[];
+  ranges: string[]; pictureEnd?: string; proposalBasis?: StepProposalBasis[];
   pinnedCandidate?: { batchId: string; digest: string; contentHash: string; canonicalSnapshot: string; message?: string }
 }
 
@@ -192,7 +192,8 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
       const placement = step.definitionId==='timeline.clip.picture-source.replace' && 'clipId' in step.target ? step.target.clipId : undefined
       if (picture && (!placement || result.outcomes?.length!==operations.length ||
           result.outcomes.some((out,i)=>out.index!==i || out.status!=='APPLIED') ||
-          result.steps.some(part=>!part.changes.some(c=>c.primary && c.identity.startsWith('replace('+placement+','))) ||
+          !proposal.pictureEnd || result.steps.some(part=>part.changes.length!==1 ||
+            !part.changes[0].primary || part.changes[0].identity!=='replace('+placement+','+proposal.pictureEnd+')') ||
           result.batchId !== body.batchId || result.baseRevisionId !== body.baseRevisionId ||
           result.baseContentHash !== body.baseContentHash || result.noOp !== false || !result.finalCandidateHash ||
           result.steps.length !== operations.length || result.steps[result.steps.length-1]?.candidateHash !== result.finalCandidateHash ||

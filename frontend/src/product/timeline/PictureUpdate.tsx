@@ -88,7 +88,7 @@ export function PictureUpdate({ sources, selected, tracks, aspect, actorScope, o
       } }]
       if (fit) steps.push({definitionId:'timeline.clip.transform.set',target:{clipId:clip.clipId},
         parameters:videoTransformParameters({...IDENTITY_VIDEO_TRANSFORM,scaleX,scaleY,positionX:(1-scaleX)/2,positionY:(1-scaleY)/2})})
-      return {steps, ranges: [framing,clip.clipId + ' only · [' + time(clip.start) + ', ' + time(clip.end) + ') s',
+      return {steps, pictureEnd:time(clip.end), ranges: [framing,clip.clipId + ' only · [' + time(clip.start) + ', ' + time(clip.end) + ') s',
         still ? 'Hold · ' + length + ' s' : 'Source [' + time(start!) + ', ' + time(end!) + ') s',
         original.name + ' · ' + original.contentDigest, next.name + ' · ' + next.contentDigest, 'Independent audio and all other placements stay pinned.'],
     }} : null}>

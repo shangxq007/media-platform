@@ -63,3 +63,22 @@ it('does not offer results for another shot sharing the motion or apply a late o
   await tick(9000)
   expect(get).toHaveBeenCalledTimes(calls)
 })
+it('retains the same media element while revalidating, but makes it unselectable until verified',async()=>{
+  let finish!:(data:object)=>void, reads=0
+  serve(async path=>{
+    if(path.endsWith('/shot-deliveries'))return {deliveries:[delivery('same')]}
+    if(++reads===1)return {state:'PUBLISHED'}
+    return new Promise(ok=>{finish=ok})
+  })
+  const view=render(<GenerationPanel {...props}/>)
+  await tick()
+  const first=screen.getByText('visible alternative')
+  expect(screen.getByText('Select this generated alternative for occurrence')).toBeDefined()
+  await tick(9000)
+  expect(screen.getByText('visible alternative')).toBe(first)
+  expect(screen.queryByText('Select this generated alternative for occurrence')).toBeNull()
+  finish({state:'PUBLISHED'});await tick()
+  expect(screen.getByText('visible alternative')).toBe(first)
+  expect(screen.getByText('Select this generated alternative for occurrence')).toBeDefined()
+  view.unmount()
+})

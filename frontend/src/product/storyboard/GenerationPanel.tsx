@@ -52,6 +52,9 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
   const [draft,setDraft]=useProjectDraft(scope,initial,validDraft)
   const {mode,prompt,negative,reference,rights,seed,occurrenceId}=draft
   const [busy,setBusy]=useState(false),[notice,say]=useState(''),[rows,setRows]=useState<z.infer<typeof output>[]>([])
+  // A refresh suspends selection, not a still-authorized transfer of the identical bytes.
+  const [published,remember]=useState<Record<string,string>>({})
+  const mediaKey=(row:z.infer<typeof output>)=>JSON.stringify([row.runId,row.proposed,row.request.generation?.admission.request.modality])
   const [states,setStates]=useState<Record<string,string>>({})
   const [review,reviewed]=useState<{key:string;data:z.infer<typeof preview>}>()
   const pin=images.find(i=>i.pin.artifactId===reference)?.pin
@@ -104,9 +107,13 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
         if(life.signal.aborted)return
         const exact=(m:Props['motion']|undefined)=>m?.assetId===motion.assetId&&m.version===motion.version&&m.contentDigest===motion.contentDigest
         if(!exact(association.pin)||association.archived||association.definition.shotMotion?.shotId!==shotId){
-          paused=true;authority.current++;setRows([]);setStates({});reviewed(undefined);report('expired');return
+          paused=true;authority.current++;setRows([]);remember({});setStates({});reviewed(undefined);report('expired');return
         }
         const matching=data.deliveries.filter(v=>exact(v.request.generation?.admission.request.motion))
+        remember(old=>Object.fromEntries(matching.flatMap(row=>{
+          const id=row.request.generation!.admission.resultId
+          return old[id]===mediaKey(row)&&row.status==='SUCCEEDED'?[[id,old[id]]]:[]
+        })))
         setStates({});setRows(matching)
         report('ready')
         await Promise.all(matching.map(async row=>{
@@ -115,13 +122,16 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
           try {
             status=z.object({state:z.string()}).parse(await get('/shot-generation/results/'+encodeURIComponent(id))).state
           }catch(e){if(denied(e))throw e}
-          if(!life.signal.aborted&&!round.signal.aborted)setStates(old=>({...old,[id]:status}))
+          if(!life.signal.aborted&&!round.signal.aborted){
+            remember(old=>({...old,[id]:status==='PUBLISHED'?mediaKey(row):''}))
+            setStates(old=>({...old,[id]:status}))
+          }
         }))
       } catch(e) {
         round.abort()
         if(life.signal.aborted)return
         authority.current++;paused=denied(e)
-        setRows([]);setStates({});reviewed(undefined);say('')
+        setRows([]);remember({});setStates({});reviewed(undefined);say('')
         report(paused?'denied':'unavailable')
       } finally {
         active=false
@@ -158,8 +168,8 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
       const generation=r.request.generation!,resultId=generation.admission.resultId
       const image=r.proposed&&{artifactId:r.proposed.artifactId,contentDigest:r.proposed.contentDigest,streamId:r.proposed.mediaStreamId}
       return <section key={r.runId}><p>{generation.admission.request.modality} · seed {generation.admission.seed} · {states[resultId]??(zh?'核对中':'Checking status')} · {r.runId}</p>
-        {image&&states[resultId]==='PUBLISHED'&&r.status==='SUCCEEDED'&&<><BoardImage tenant={tenant} project={project} source={image} still={generation.admission.request.modality==='IMAGE'} playing/>
-          {generation.admission.request.modality==='IMAGE'&&attachStill&&<>
+        {image&&published[resultId]===mediaKey(r)&&r.status==='SUCCEEDED'&&<><BoardImage tenant={tenant} project={project} source={image} still={generation.admission.request.modality==='IMAGE'} playing/>
+          {states[resultId]==='PUBLISHED'&&generation.admission.request.modality==='IMAGE'&&attachStill&&<>
             <label>Attach this still to occurrence <select value={occurrenceId} onChange={e=>setDraft(d=>({...d,occurrenceId:e.target.value}))}>
               <option value="">Choose exact shot occurrence</option>{occurrences.map(o=><option key={o.id} value={o.id}>{o.label} · {o.id}</option>)}</select></label>
             <button disabled={!occurrenceId||!occurrences.some(o=>o.id===occurrenceId)} onClick={()=>attachStill(r,occurrenceId)}>Select this generated alternative for occurrence</button></>}

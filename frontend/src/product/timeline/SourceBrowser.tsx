@@ -25,6 +25,9 @@ function Library({ workspace, tenantId, project, onSelect, review, existingAudio
   const [selected, setSelected] = useState('')
   const key = useRef<string | null>(null)
   const generation = useRef(0)
+  const interaction=useRef(0)
+  const choice=useRef({pictureDirty,selected})
+  choice.current={pictureDirty,selected}
   const selection = useRef(onSelect)
   selection.current = onSelect
   async function refresh(afterVerifiedCopy = false) {
@@ -63,6 +66,7 @@ function Library({ workspace, tenantId, project, onSelect, review, existingAudio
   async function upload(previous?: AssetSourcePin) {
     if (!tenantId || !project || !file || busy) return
     const signal = session.current.signal
+    const started=interaction.current
     const intent = previous?.artifactId ?? 'original'
     const commandId = key.current?.startsWith(intent + '.') ? key.current.slice(intent.length+1) : `source-${crypto.randomUUID()}`
     key.current = intent + "." + commandId
@@ -72,8 +76,10 @@ function Library({ workspace, tenantId, project, onSelect, review, existingAudio
       if (signal.aborted) return
       if (!result.ok) { setMessage(`${result.code}: ${result.message}`); setUploadFailed(true); return }
       setMessage(`Accepted ${result.value.name} as Source Artifact ${result.value.artifactId}.`)
-      setSelected(result.value.artifactId)
-      selection.current(result.value)
+      if (started===interaction.current && !choice.current.pictureDirty && selected===choice.current.selected) {
+        setSelected(result.value.artifactId)
+        selection.current(result.value)
+      }
       const listed = await assetGateway.listSourcePins(tenantId, projectId(project))
       if (!signal.aborted && listed.ok) setSources(listed.value)
     } catch (error) { if (signal.aborted) return; setMessage(error instanceof Error ? error.message : 'Source upload failed.'); setUploadFailed(true) }
@@ -81,6 +87,7 @@ function Library({ workspace, tenantId, project, onSelect, review, existingAudio
   }
   function selectSource(row:AssetSourcePin){
     if (pictureDirty && selected!==row.artifactId && !window.confirm('Discard the unconfirmed picture choice? / 放弃未确认的画面选择？')) return
+    interaction.current++
     setSelected(row.artifactId)
     onSelect(row)
   }
