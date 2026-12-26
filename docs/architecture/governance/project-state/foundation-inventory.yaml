@@ -39,7 +39,7 @@ foundations:
   planned_window: current
   references:
   - docs/architecture/governance/media-platform-integrated-architecture-roadmap-v2.md
-  notes: Flyway V1__initial_schema.sql; pg extensions below are candidates
+  notes: Flyway V1__baseline.sql; pg extensions below are candidates
 - name: pg_stat_statements
   category: postgres-extension
   status: PLANNED

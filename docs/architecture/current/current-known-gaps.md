@@ -8,6 +8,8 @@ owner: platform
 
 # Current Known Gaps
 
+> Treat the June 2026 inventory below as historical context. Check the [current handoff](../governance/project-state/current-state.yaml) and [capability lookup](../../../ARCHITECTURE_AND_CAPABILITIES.md) before reuse.
+
 > **Last validated:** 2026-06-18
 > **Source:** [Platform Fact Gathering Report](../platform-fact-gathering-report.md) + [Release Candidate Readiness](../../review/release-candidate-readiness-2026-06-17.md)
 

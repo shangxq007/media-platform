@@ -106,6 +106,14 @@ Every API endpoint must enforce canonical authenticated tenant/workspace scope. 
 workspace identifiers are never an authority override. Never expose signed URLs, local filesystem
 paths, credentials or private environment dumps in public responses or evidence.
 
+## Reuse before feature work
+
+1. Consult the [capability map](ARCHITECTURE_AND_CAPABILITIES.md), decisions and current handoff. Before feature work or adding a file, helper, type, table, configuration, enum, state, interface, operation, queue or workflow capability, search aliases, migrations, tests, callers and available unintegrated receipts. A missing hit is inconclusive. Resolve stale links and pending work with the evidence custodian. Trace the active entry to its writer and check versions, permissions and receipts.
+2. Show the Owner the paths, symbols, consumers, tests and owners to reuse, exact changes, reasons for additions, risks and verification. Obtain explicit confirmation once per feature before edits. Existing approval covering that plan counts. Feature approval grants no publication, external action or inference. Reconfirm material changes to scope, authority, contracts or side effects.
+3. Change each fact at its owner. Never add a competing writer or shadow registry, extend a retired writer or hand-edit generated results. Preserve immutable history through forward migrations, regenerate affected projections and verify parity. Keep independent authorization, validation, idempotency and receipt checks.
+4. Reuse domain IDs and typed states and actions for closed sets. Keep open extension identifiers versioned and stable wire values at the boundary. Separate business decisions from translated labels, deployment values and prompts. Prefer existing generated jOOQ fields for ordinary access. Avoid universal constant holders and forwarding layers without a distinct responsibility.
+5. Isolate retired paths. Move affected callers only within scope, preserve compatibility and test refusals. Escalate unresolved ownership before touching that path. At handoff link evidence, distinguish local, reviewed, integrated, published and deployed results and refresh only authorized indexes.
+
 ## Change-scope discipline
 
 Keep each task inside its authorized scope. Do not expand a documentation, governance, test or
