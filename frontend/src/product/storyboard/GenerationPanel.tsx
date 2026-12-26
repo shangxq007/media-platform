@@ -153,10 +153,11 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
       } catch(e) {
         if(!life.signal.aborted&&!round.signal.aborted)invalidate(denied(e)?'denied':'unavailable')
       } finally {
-        if(pending!==round)return
-        active=false
-        if(queued&&!paused&&!life.signal.aborted){queued=false;void update()}
-        else queued=false
+        if(pending===round){
+          active=false
+          if(queued&&!paused&&!life.signal.aborted){queued=false;void update()}
+          else queued=false
+        }
       }
     }
     refreshNow.current=()=>{void update(true)}

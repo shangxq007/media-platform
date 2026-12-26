@@ -111,3 +111,79 @@ it.each([401,403])('retires media immediately on cancellation denial %i and igno
   expect(screen.getByText('visible alternative')).toBeDefined()
   UI.unmount()
 })
+
+it.each(['success','network','denial'])('leaves the newer round and its one queued refresh intact after stale %s',async outcome=>{
+  let settleOld!:()=>void, settleNew!:()=>void, lists=0
+  serve(async path=>{
+    if(!path.endsWith('/shot-deliveries')) return {state:'PUBLISHED'}
+    lists++
+    if(lists===2) return new Promise((resolve,reject)=>{
+      settleOld=()=>outcome==='success' ? resolve({deliveries:[delivery('obsolete')]})
+        : reject(outcome==='denial' ? {response:{status:403}} : new Error('offline'))
+    })
+    if(lists===3) return new Promise(resolve=>{
+      settleNew=()=>resolve({deliveries:[delivery('new')]})
+    })
+    return {deliveries:[delivery(lists===1?'first':'new')]}
+  })
+  const view=render(<GenerationPanel {...props}/>)
+  await tick()
+  await tick(3000)
+  // Retire the pending list without unmounting the component.
+  post.mockRejectedValueOnce({response:{status:403}})
+  fireEvent.click(screen.getByText('Cancel or inspect cancellation'))
+  await tick()
+  expect(post).toHaveBeenCalledTimes(1)
+  expect(post.mock.calls[0][0]).toMatch(/first\/cancel$/)
+  post.mockClear()
+  expect(screen.queryByText('visible alternative')).toBeNull()
+  await tick(6000)
+  expect(lists).toBe(2)
+  const refresh=screen.getByText('Refresh alternatives')
+  for(let i=0;i<12;i++) fireEvent.click(refresh)
+  await tick()
+  expect(lists).toBe(3)
+  settleOld()
+  await tick(3100)
+  expect(lists).toBe(3)
+  expect(screen.queryByText(/obsolete/)).toBeNull()
+  settleNew()
+  await tick()
+  expect(lists).toBe(4)
+  expect(screen.getByText('visible alternative')).toBeDefined()
+  expect(screen.queryByText(/Access denied/)).toBeNull()
+  view.unmount()
+  await tick(10000)
+  expect(lists).toBe(4)
+})
+
+it('waits for slow lists and status reads and recovers from a transient failure',async()=>{
+  let lists=0
+  const delay=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms))
+  serve(async path=>{
+    if(path.endsWith('/shot-deliveries')){
+      lists++
+      if(lists===1) return {deliveries:[]}
+      if(lists===2) throw new Error('disconnected')
+      await delay(3100)
+      return {deliveries:[delivery('slow'),delivery('cancelled')]}
+    }
+    if(path.endsWith('/cancelled')) return {state:'CANCELLED'}
+    await delay(10000)
+    return {state:lists===3?'RUNNING':'PUBLISHED'}
+  })
+  const view=render(<GenerationPanel {...props}/>)
+  await tick()
+  expect(screen.getByText('No alternatives')).toBeDefined()
+  await tick(3000)
+  expect(screen.getByText(/Unavailable/)).toBeDefined()
+  await tick(6100)
+  expect(screen.getByText(/CANCELLED/)).toBeDefined()
+  await tick(10000)
+  expect(screen.getByText(/RUNNING/)).toBeDefined()
+  expect(lists).toBe(3)
+  await tick(15000)
+  expect(screen.getByText('visible alternative')).toBeDefined()
+  expect(lists).toBe(4)
+  view.unmount()
+})
