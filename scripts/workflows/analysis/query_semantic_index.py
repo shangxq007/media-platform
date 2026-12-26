@@ -53,17 +53,28 @@ def _read_private_bytes(path, limit=8_000_000):
         if fd>=0:os.close(fd)
 
 
-def _cache_entry(path,key,value=None,only_if_absent=False):
+def _cache_entry(path,key,value=None,only_if_absent=False,*,identity=None):
     path=Path(path)
     if path.is_symlink():
         raise PermissionError("Private semantic query cache is unavailable")
-    path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
-    fd=os.open(path,os.O_RDWR|os.O_CREAT|getattr(os,"O_NOFOLLOW",0),0o600)
+    reading=value is None
+    if not reading:
+        path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+    flags=os.O_RDONLY if reading else os.O_RDWR|os.O_CREAT
+    try:
+        fd=os.open(path,flags | os.O_NOFOLLOW | os.O_NONBLOCK,0o600)
+    except FileNotFoundError:
+        if reading and identity is None:
+            return None
+        raise
     try:
         metadata=os.fstat(fd)
         if not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode)!=0o600:
             raise PermissionError("Private semantic query cache is unavailable")
-        fcntl.flock(fd,fcntl.LOCK_EX)
+        if metadata.st_nlink!=1 or metadata.st_uid!=os.geteuid() or (identity is not None and
+                identity!=f"{metadata.st_dev}:{metadata.st_ino}"):
+            raise PermissionError("Cache identity changed")
+        fcntl.flock(fd,fcntl.LOCK_SH | fcntl.LOCK_NB if reading else fcntl.LOCK_EX)
         os.lseek(fd,0,os.SEEK_SET)
         raw=os.read(fd,4_000_001)
         if len(raw)>4_000_000:
@@ -211,7 +222,7 @@ def query(grant_path,request,live_grant_path=None,expected_grant_sha256=None):
             return uncertain
         return dict(result, cached=True)
 
-    old = _cache_entry(cache_path, digest)
+    old = _cache_entry(cache_path, digest, identity=grant.get("cacheIdentity"))
     if old is not None:
         return recover(old)
     if request.get("cachedOnly") is True:

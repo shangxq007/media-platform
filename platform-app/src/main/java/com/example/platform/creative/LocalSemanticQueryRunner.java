@@ -1,6 +1,7 @@
 package com.example.platform.creative;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -94,7 +95,10 @@ public class LocalSemanticQueryRunner {
         Path temporary=null;String phase="BIND";
         try {
             var binding=bind(grantValue,originalGrant);
-            makePrivateCache(binding.cache());
+            if (!cachedOnly) makePrivateCache(binding.cache());
+            var mount = cacheMount(binding.cache(), cachedOnly);
+            if (mount.present()) binding.workerGrant().put("cacheIdentity", mount.identity());
+            var modelKey = Files.getAttribute(binding.model(), "basic:fileKey", LinkOption.NOFOLLOW_LINKS);
             phase="PRIVATE_WORKER_GRANT";
             temporary=Files.createTempDirectory(scratch,"semantic-query-",
                     PosixFilePermissions.asFileAttribute(PRIVATE_DIRECTORY));
@@ -110,11 +114,18 @@ public class LocalSemanticQueryRunner {
             phase="CHILD_COMMAND";
             var launcher=BubblewrapSandboxCapabilityDetector.detect(sandbox).launcher();
             if (launcher.isEmpty()) return SemanticSourceSearch.DynamicResult.failed("SANDBOX_UNAVAILABLE");
-            var result=launcher.get().launchPreparedCommand(command(grant,workerGrant,binding),temporary,
+            var result=launcher.get().launchPreparedCommand(command(grant,workerGrant,binding,mount),temporary,
                     Duration.ofSeconds(120),2_000_000,()->!sameBytes(grant,originalGrant)||!grantCurrent(grantValue));
             if (!sameBytes(grant,originalGrant) || !grantCurrent(grantValue)) return unauthorized();
             if (result.failure().isPresent() || result.stdout().truncated() || result.exitCode().orElse(-1)!=0)
                 return SemanticSourceSearch.DynamicResult.failed("QUERY_FAILED");
+            // A completed child cannot authorize a replaced cache, model root or index.
+            if (!mount.equals(cacheMount(binding.cache(), cachedOnly))
+                    || !modelKey.equals(Files.getAttribute(binding.model(), "basic:fileKey", LinkOption.NOFOLLOW_LINKS))
+                    || !privateFile(binding.index()) || Files.size(binding.index()) > 8_000_000
+                    || !binding.index().getFileName().toString().equals(scope+"."+hex(sha256(Files.readAllBytes(binding.index())))+".json"))
+                return SemanticSourceSearch.DynamicResult.failed("QUERY_UNAVAILABLE");
+            if (!sameBytes(grant,originalGrant) || !grantCurrent(grantValue)) return unauthorized();
             phase="RESULT_PARSE";
             return ReviewedContent.reader(SemanticSourceSearch.DynamicResult.class).readValue(result.stdout().utf8().trim());
         } catch (IOException|RuntimeException invalid) {
@@ -128,7 +139,7 @@ public class LocalSemanticQueryRunner {
         }
     }
 
-    private List<String> command(Path liveGrant,Path workerGrant,Binding binding) throws IOException {
+    private List<String> command(Path liveGrant,Path workerGrant,Binding binding,CacheMount mount) throws IOException {
         var args=new ArrayList<String>();
         args.add(sandbox.toString());
         args.addAll(List.of("--unshare-all","--die-with-parent","--new-session","--ro-bind","/usr","/usr",
@@ -142,8 +153,9 @@ public class LocalSemanticQueryRunner {
         args.addAll(List.of("--dir","/worker","--ro-bind",script.toString(),"/worker/query_semantic_index.py",
                 "--ro-bind",encoder.toString(),"/worker/local_clip_encoder.py",
                 "--ro-bind",workerGrant.resolveSibling("request.json").toString(),"/worker/request.json",
-                "--ro-bind",workerGrant.toString(),GRANT_TARGET,"--ro-bind",liveGrant.toString(),LIVE_GRANT_TARGET,
-                "--bind",binding.cache().toString(),CACHE_TARGET,"--dir","/data","--dir",INDEX_DIRECTORY,
+                "--ro-bind",workerGrant.toString(),GRANT_TARGET,"--ro-bind",liveGrant.toString(),LIVE_GRANT_TARGET));
+        if (mount.present()) args.addAll(List.of(mount.flag(), binding.cache().toString(), CACHE_TARGET));
+        args.addAll(List.of("--dir","/data","--dir",INDEX_DIRECTORY,
                 "--ro-bind",binding.index().toString(),INDEX_DIRECTORY+"/"+binding.index().getFileName(),
                 "--dir",MODEL_DIRECTORY,"--ro-bind",binding.model().toString(),MODEL_DIRECTORY,
                 "--dir","/opt","--dir","/opt/query-python","--ro-bind",python.getParent().getParent().toString(),"/opt/query-python",
@@ -258,6 +270,35 @@ public class LocalSemanticQueryRunner {
         return result;
     }
 
+    // Pin the object before building the command. The worker compares the opened descriptor
+    // with this identity before reading. An absent cache has no bind at all.
+    record CacheMount(String flag, String identity) {
+        boolean present() { return identity != null; }
+    }
+
+    static CacheMount cacheMount(Path cache, boolean cachedOnly) throws IOException {
+        var parent = cache.getParent();
+        if (parent == null) throw new IOException("Missing cache directory");
+        var absent = new CacheMount("--ro-bind", null);
+        try {
+            if (!parent.toRealPath().equals(parent)
+                    || !Files.getPosixFilePermissions(parent, LinkOption.NOFOLLOW_LINKS).equals(PRIVATE_DIRECTORY)
+                    || !Files.getOwner(parent, LinkOption.NOFOLLOW_LINKS).equals(Files.getOwner(Path.of("/proc/self"))))
+                throw new IOException("Invalid cache directory");
+            var file = Files.readAttributes(cache, "unix:dev,ino,nlink,uid,mode", LinkOption.NOFOLLOW_LINKS);
+            if ((int)file.get("mode") != 0100600 || (int)file.get("nlink") != 1
+                    || !file.get("uid").equals(Files.getAttribute(Path.of("/proc/self"), "unix:uid")))
+                throw new IOException("Invalid cache file");
+            return new CacheMount(cachedOnly ? "--ro-bind" : "--bind", file.get("dev")+":"+Long.toUnsignedString((long)file.get("ino")));
+        } catch (java.nio.file.NoSuchFileException missing) {
+            if (!cachedOnly) throw missing;
+            for (Path part = parent; part != null; part = part.getParent()) {
+                if (Files.isSymbolicLink(part)) throw new IOException("Invalid cache path");
+            }
+            return absent;
+        }
+    }
+
     private static void makePrivateCache(Path cache) throws IOException {
         if(Files.isSymbolicLink(cache))throw new IOException("Semantic query cache unavailable");
         Path parent=cache.getParent();
@@ -269,9 +310,14 @@ public class LocalSemanticQueryRunner {
                 ||!Files.getPosixFilePermissions(parent,LinkOption.NOFOLLOW_LINKS).equals(PRIVATE_DIRECTORY))
             throw new IOException("Semantic query cache unavailable");
         if(!Files.exists(cache,LinkOption.NOFOLLOW_LINKS)) {
-            Files.createFile(cache);
-            Files.setPosixFilePermissions(cache,PRIVATE_FILE);
+            Files.createFile(cache, PosixFilePermissions.asFileAttribute(PRIVATE_FILE));
         } else if(!privateFile(cache))throw new IOException("Semantic query cache unavailable");
+        // The sandbox can only sync the mounted file, never its host directory.
+        try (var directory = FileChannel.open(parent);
+             var container = FileChannel.open(parent.getParent())) {
+            directory.force(true);
+            container.force(true);
+        }
     }
 
     private static boolean queryFilePrivate(Path file) {

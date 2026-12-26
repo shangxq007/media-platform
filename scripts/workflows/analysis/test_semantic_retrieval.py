@@ -135,7 +135,7 @@ class SemanticRetrievalTest(unittest.TestCase):
             unknown=query_semantic_index.query(grant_file,{"tenant":tenant,"project":project,
                                                            "query":text,"cachedOnly":True})
             self.assertEqual("ANALYSIS_UNCERTAIN",unknown["availability"])
-            self.assertEqual(b"",cache.read_bytes())
+            self.assertFalse(cache.exists(), "A read must not create a cache file")
             expected={"availability":"MATCHES","method":"multilingual-clip-cosine.v1",
                       "indexVersion":"multilingual-clip.frames.v2","decisionPolicy":"robust-z.v1",
                       "queryDigest":hashlib.sha256(text.encode()).hexdigest(),"indexDigest":index_digest,

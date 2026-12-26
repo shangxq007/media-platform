@@ -20,6 +20,27 @@ class LocalSemanticQueryRunnerScopeTest {
     @TempDir Path directory;
 
     @Test
+    void cachedWorkerNeverCreatesOrReceivesWritableState() throws Exception {
+        Path parent = directory.resolve("private");
+        Path file = parent.resolve("cache");
+        var cold = LocalSemanticQueryRunner.cacheMount(file, true);
+        assertTrue(!cold.present() && Files.notExists(parent));
+        Files.createDirectory(parent, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
+        assertEquals(cold, LocalSemanticQueryRunner.cacheMount(file, true));
+        Files.createFile(file, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")));
+        var hit = LocalSemanticQueryRunner.cacheMount(file, true);
+        assertTrue(hit.present());
+        assertEquals("--ro-bind", hit.flag());
+        assertEquals("--bind", LocalSemanticQueryRunner.cacheMount(file, false).flag());
+        Path old = Files.move(file, parent.resolve("old"));
+        Files.createSymbolicLink(file, old);
+        org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
+                () -> LocalSemanticQueryRunner.cacheMount(file, true));
+    }
+
+    @Test
     void unapprovedPromptIsRejectedBeforeCheckingOrStartingTheWorker() throws Exception {
         String tenant="tenant-1",project="project-1";
         Path grant=directory.resolve(ReviewedContent.digest(tenant+"\n"+project)+".json");
