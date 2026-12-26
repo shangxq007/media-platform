@@ -79,7 +79,14 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
       reading.current = null
     }
   }, [context])
-  useEffect(() => () => writing.current?.abort(), [])
+  const unlock=useRef(access.release)
+  unlock.current=access.release
+  const pending=useRef(false)
+  pending.current=!!retry
+  useEffect(() => () => {
+    if(writing.current || pending.current)unlock.current()
+    writing.current?.abort()
+  }, [])
   useEffect(() => subscribeOidcSessionRetirement(() => {
     reading.current?.abort()
     writing.current?.abort()
@@ -182,9 +189,13 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
       }
       let canonicalSnapshot = pinnedCandidate?.canonicalSnapshot
       // Picture previews expose the ordered step hashes, not a canonical snapshot.
-      if (picture && (result.batchId !== body.batchId || result.baseRevisionId !== body.baseRevisionId ||
+      const placement = step.definitionId==='timeline.clip.picture-source.replace' && 'clipId' in step.target ? step.target.clipId : undefined
+      if (picture && (!placement || result.outcomes?.length!==operations.length ||
+          result.outcomes.some((out,i)=>out.index!==i || out.status!=='APPLIED') ||
+          result.steps.some(part=>!part.changes.some(c=>c.primary && c.identity.startsWith('replace('+placement+','))) ||
+          result.batchId !== body.batchId || result.baseRevisionId !== body.baseRevisionId ||
           result.baseContentHash !== body.baseContentHash || result.noOp !== false || !result.finalCandidateHash ||
-          result.steps.length !== operations.length || result.steps.at(-1)?.candidateHash !== result.finalCandidateHash ||
+          result.steps.length !== operations.length || result.steps[result.steps.length-1]?.candidateHash !== result.finalCandidateHash ||
           result.steps.some((step,i)=>step.index!==i || step.definitionId!==operations[i].definitionId))) {
         throw new Error('Picture preview mismatch. Select and review the placement again.')
       }

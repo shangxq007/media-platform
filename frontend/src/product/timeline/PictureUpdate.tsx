@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useLayoutEffect } from 'react'
 import { PicturePair } from './ShotRenditionEdit'
 import { ConfirmedClipEdit, type ConfirmedEditProps } from './ConfirmedClipEdit'
 import type { AssetSourcePin } from './gateways'
@@ -8,7 +8,7 @@ import { useTranslation } from '../../localization'
 import { BoardImage } from '../storyboard/BoardPreview'
 import { add, toSeconds, compare, subtract, parseRational, formatRational as time } from './trim'
 
-export type PictureReview = ConfirmedEditProps & { tracks: readonly ProjectedTrack[]; aspect?:number }
+export type PictureReview = ConfirmedEditProps & { tracks: readonly ProjectedTrack[]; aspect?:number; onPictureDirty?:(value:boolean)=>void }
 
 type Pin = NonNullable<AssetSourcePin['previous']>
 function same(a: Pin | undefined, b: Pin | undefined) {
@@ -28,15 +28,15 @@ export function pictureFamily(sources: readonly AssetSourcePin[], selected: Asse
 }
 
 /** Pick one occurrence, independently of the audio track. A new head invalidates the comparison. */
-export function PictureUpdate({ sources, selected, tracks, aspect, actorScope, ...props }: PictureReview & {
-  actorScope?:string; sources: readonly AssetSourcePin[]; selected: AssetSourcePin
+export function PictureUpdate({ sources, selected, tracks, aspect, actorScope, onPictureDirty, onSourceDirty, ...props }: PictureReview & {
+  actorScope?:string; onSourceDirty?:(value:boolean)=>void; sources: readonly AssetSourcePin[]; selected?: AssetSourcePin
 }) {
   const zh = useTranslation().locale.startsWith('zh')
   const [id, choose] = useState('')
   const [candidate, select] = useState('')
   const [ready, show] = useState(false)
   const occurrences = tracks.filter(t => t.type === 'VIDEO').flatMap(t => t.clips)
-  const family = pictureFamily(sources, selected, tracks)
+  const family = selected ? pictureFamily(sources, selected, tracks) : []
   const uses = family.filter(row => row.relation === 'Direct')
   const current = family.find(row => row.clip.clipId === id)
   const clip = current?.clip
@@ -50,7 +50,7 @@ export function PictureUpdate({ sources, selected, tracks, aspect, actorScope, .
   const end = start && clip && add(start,subtract(clip.end,clip.start))
   const fits = !!start && start.numerator>=0n && !!end && !!limit && compare(end,limit)<=0
   const length = clip && time(subtract(clip.end,clip.start))
-  const scope = JSON.stringify([props.tenant, props.head?.projectId, props.head?.revisionId, props.head?.contentHash, id,trim,stream?.streamId,aspect,original.artifactId, original.contentDigest, candidate, next?.contentDigest])
+  const scope = JSON.stringify([props.tenant, props.head?.projectId, props.head?.revisionId, props.head?.contentHash, id,trim,stream?.streamId,aspect,original?.artifactId, original?.contentDigest, candidate, next?.contentDigest])
   const [geometry, measure] = useState<{scope:string;ratio:number}>()
   const ratio = geometry?.scope === scope ? geometry.ratio : undefined
   const relative = ratio && aspect ? ratio / aspect : 0
@@ -68,12 +68,20 @@ export function PictureUpdate({ sources, selected, tracks, aspect, actorScope, .
   const [review, mark] = useState('')
   const enabled = clip && clip.rate.numerator === clip.rate.denominator && clip.direction === 'FORWARD' && !clip.freezePosition
 
+  useLayoutEffect(()=>{
+    choose('');select('');show(false);mark('');setTrim('');chooseReset('')
+  },[selected?.artifactId,selected?.contentDigest,props.head?.revisionId])
+  useLayoutEffect(()=>{
+    const dirty=!!candidate && !!selected
+    onPictureDirty?.(dirty);onSourceDirty?.(dirty)
+    return ()=>{onPictureDirty?.(false);onSourceDirty?.(false)}
+  },[candidate,selected,onPictureDirty,onSourceDirty])
   return <ConfirmedClipEdit {...props} edit="picture update" rangeScope={JSON.stringify(['picture',props.tenant,actorScope,props.head?.projectId,'main'])}
     rangeLabels={{preview:zh?'预览画面替换':'Preview picture update',cancel:zh?'取消替换':'Cancel picture update',retry:zh?'核对原替换请求':'Retry confirmed picture update',result:zh?'预览摘要':'Preview hash',unknown:zh?'结果待核对，请检查历史。重试只发送原请求。':'Outcome unknown. Check history. Retry sends only the original batch.',verified:zh?'已确认替换':'Verified picture update'}}
     confirmLabel={zh?'确认画面替换':'Confirm picture update'} rangeDenied={()=>{show(false);select('');mark('')}}
     inputIdentity={JSON.stringify([scope,fit,relative])} keepRejectedDraft
     onConflict={() => { show(false); mark('') }}
-    draft={enabled && next && stream && fits && relative > 0 && (!adjust || fit) && ready && review === scope ? () => {
+    draft={original && enabled && next && stream && fits && relative > 0 && (!adjust || fit) && ready && review === scope ? () => {
       const steps: [SemanticStep,...SemanticStep[]] = [{ definitionId: 'timeline.clip.picture-source.replace', target: { clipId: clip.clipId }, parameters: {
         fromArtifactId: original.artifactId, fromContentDigest: original.contentDigest, fromStreamId: clip.mediaStreamId,
         artifactId: next.artifactId, contentDigest: next.contentDigest, mediaStreamId: stream.streamId, sourceStart: time(start!),
@@ -84,6 +92,7 @@ export function PictureUpdate({ sources, selected, tracks, aspect, actorScope, .
         still ? 'Hold · ' + length + ' s' : 'Source [' + time(start!) + ', ' + time(end!) + ') s',
         original.name + ' · ' + original.contentDigest, next.name + ' · ' + next.contentDigest, 'Independent audio and all other placements stay pinned.'],
     }} : null}>
+    {selected && original ? <>
     <p>{uses.length} direct picture placements · {selected.name} · {selected.artifactId} · {selected.contentDigest.slice(0,12)}</p>
     <p>Showing visible versions and tracks only. Missing or older sources may have other uses.</p>
     {selected.previous && !sources.some(r => same(r,selected.previous)) && <p>Parent unavailable. Family impact unknown.</p>}
@@ -134,5 +143,7 @@ export function PictureUpdate({ sources, selected, tracks, aspect, actorScope, .
     {enabled && fits && next && props.tenant && props.head && <PicturePair key={scope} tenant={props.tenant} project={props.head.projectId}
       clip={clip} proposalStart={toSeconds(start!)} a={original} b={next} aspect={aspect} measured={ratio=>measure({scope,ratio})} availability={show} />}
     {ready && relative > 0 && (!adjust || fit) && scope !== review && <button type="button" onClick={() => mark(scope)}>Review this pair</button>}
+    {candidate && <button type="button" onClick={()=>{select('');show(false);mark('');setTrim('')}}>{zh?'放弃选择':'Discard picture choice'}</button>}
+    </>:null}
   </ConfirmedClipEdit>
 }

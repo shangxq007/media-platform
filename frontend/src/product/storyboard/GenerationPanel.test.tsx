@@ -1,0 +1,65 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { GenerationPanel } from './GenerationPanel'
+
+const {get,post}=vi.hoisted(()=>({get:vi.fn(),post:vi.fn()}))
+vi.mock('../../api/app/versionless-api',()=>({versionlessApi:{get,post}}))
+vi.mock('../../api/source-representations',()=>({mediaActor:async()=>'reader'}))
+vi.mock('../../api/oidc-transport',()=>({sessionBoundRequest:(read:(config:object)=>Promise<unknown>)=>read({})}))
+vi.mock('./BoardPreview',()=>({BoardImage:()=> <span>visible alternative</span>}))
+vi.mock('./AssemblyPanel',()=>({message:()=> 'Unavailable'}))
+vi.mock('../../localization',()=>({useTranslation:()=>({locale:'en'})}))
+const motion={assetId:'fa208bef-0107-418c-af11-b909bf07b670',version:1,contentDigest:'a'.repeat(64)}
+const props={motion,project:'pier',shotId:'boat',tenant:'t',duration:'1',images:[],occurrences:[],attachStill:vi.fn()}
+function delivery(runId:string) {
+  return {runId,status:'SUCCEEDED',proposed:{artifactId:runId,contentDigest:'b'.repeat(64),mediaStreamId:'video'},
+    request:{generation:{admission:{resultId:runId,seed:1,request:{motion,modality:'IMAGE'}},
+      effective:{},requestDigest:'digest',capabilityVersion:'1',profileDigest:'profile',maximumAttempts:1}}}
+}
+const tick=(ms=0)=>act(async()=>{await vi.advanceTimersByTimeAsync(ms)})
+function serve(read:(path:string)=>Promise<unknown>){
+  vi.useFakeTimers()
+  get.mockImplementation((path:string)=>path.includes('/camera-assets/')?
+    Promise.resolve({pin:motion,archived:false,definition:{shotMotion:{shotId:'boat'}}}):read(path))
+}
+afterEach(()=>{expect(post).not.toHaveBeenCalled();vi.clearAllMocks();vi.useRealTimers()})
+it('keeps one slow poll, publishes a fast sibling, coalesces clicks and retires on denial',async()=>{
+  let reply!:(data:object)=>void,round=0
+  serve(async path=>{
+    if(path.endsWith('/shot-deliveries')){
+      if(++round===2)throw {response:{status:403}}
+      return {deliveries:[delivery('slow'),delivery('fast')]}
+    }
+    return path.endsWith('/slow') ? new Promise(ok=>{reply=ok}) : {state:'PUBLISHED'}
+  })
+  const view=render(<GenerationPanel {...props}/>)
+  await tick()
+  expect(screen.getAllByText('visible alternative')).toHaveLength(1)
+  await tick(10000)
+  expect(round).toBe(1)
+  for(let i=0;i<2;i++)fireEvent.click(screen.getByText('Refresh alternatives'))
+  reply({state:'PUBLISHED'});await tick()
+  expect(screen.queryByText('visible alternative')).toBeNull()
+  await tick(6000)
+  expect(round).toBe(2)
+  view.unmount()
+})
+it('does not offer results for another shot sharing the motion or apply a late old rejection',async()=>{
+  let deny!:(err:unknown)=>void
+  serve(async path=>{
+    if(path.includes('/old/'))return new Promise((_,reject)=>{deny=reject})
+    return path.endsWith('/shot-deliveries')?{deliveries:[delivery('item')]}:{state:'PUBLISHED'}
+  })
+  const view=render(<GenerationPanel {...props} project="old"/>)
+  await tick()
+  view.rerender(<GenerationPanel {...props}/>);await tick()
+  deny({response:{status:403}});await tick()
+  expect(screen.getByText('visible alternative')).toBeDefined()
+  view.rerender(<GenerationPanel {...props} shotId="other"/>);await tick()
+  expect(screen.queryByText('visible alternative')).toBeNull()
+  expect(screen.getByText('Shot association expired')).toBeDefined()
+  view.unmount()
+  const calls=get.mock.calls.length
+  await tick(9000)
+  expect(get).toHaveBeenCalledTimes(calls)
+})

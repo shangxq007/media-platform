@@ -289,6 +289,7 @@ export function NleWorkspace({
   const switchDecision = useRef(proposalExit.current)
   const switching = useRef<AbortController | null>(null)
   const [preparingBranch, setPreparingBranch] = useState(false)
+  const [pictureDirty,setPictureDirty] = useState(false)
   const [subtitleDirty, setSubtitleDirty] = useState(false)
   const [voiceoverDirty, setVoiceoverDirty] = useState(false)
   const [switchTarget, setSwitchTarget] = useState<string | null>(null)
@@ -410,7 +411,7 @@ export function NleWorkspace({
     setEditorSession(previous => previous + 1)
   }), [])
   const [ratePreview, setRatePreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "rate" } | null>(null)
-  type EditorCommand = 'dialogue range' | 'shared proposal' | 'creative recipe' | 'spatial transform' | 'freeze frame' | 'constant rate' | 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'picture layer' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
+  type EditorCommand = 'picture update' | 'dialogue range' | 'shared proposal' | 'creative recipe' | 'spatial transform' | 'freeze frame' | 'constant rate' | 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'picture layer' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
   const issuedCommand = useRef<EditorCommand | null>(null)
   const [commandOwner, setCommandOwner] = useState<EditorCommand | null>(null)
   const [selectionPending, setSelectionPending] = useState(false)
@@ -591,7 +592,7 @@ export function NleWorkspace({
       || ((issuedCommand.current === 'shared proposal' || issuedCommand.current === 'creative recipe') && reason === 'CREATIVE_RECIPE_READBACK')
       || (issuedCommand.current === 'editorial template' && reason === 'EDITORIAL_TEMPLATE_READBACK')
       || (issuedCommand.current === 'trim-history' && reason === 'TRIM_HISTORY_READBACK')
-      || ((issuedCommand.current === 'dialogue range' || issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'photo placement' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover' || issuedCommand.current === 'shot rendition' || issuedCommand.current === 'portrait composition' || issuedCommand.current === 'picture layer' || issuedCommand.current === 'source mask' || issuedCommand.current === 'animated reveal' || issuedCommand.current === 'constant rate' || issuedCommand.current === 'freeze frame' || issuedCommand.current === 'spatial transform') && reason === 'RANGE_READBACK')
+      || ((issuedCommand.current === 'picture update' || issuedCommand.current === 'dialogue range' || issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'photo placement' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover' || issuedCommand.current === 'shot rendition' || issuedCommand.current === 'portrait composition' || issuedCommand.current === 'picture layer' || issuedCommand.current === 'source mask' || issuedCommand.current === 'animated reveal' || issuedCommand.current === 'constant rate' || issuedCommand.current === 'freeze frame' || issuedCommand.current === 'spatial transform') && reason === 'RANGE_READBACK')
       || (issuedCommand.current === 'paste' && reason === 'PASTE_READBACK')
       || (issuedCommand.current === 'multi-move' && reason === 'MULTI_MOVE_READBACK')
     const authoritativeTransitionOwned = (issuedCommand.current !== null && !ownReadback) || applyInFlight.current
@@ -860,7 +861,7 @@ export function NleWorkspace({
       || (state.phase.kind !== 'AppliedRevision' && fields !== emptyFields)
   const [dialogue, setDialogue] = useState<RangeDraft | null>(null)
   const [rangeOccupied, setRangeOccupied] = useState(false)
-  const hasLocalDraft = !!dialogue || manualDraft || clipDraft || restoreDraft || voiceoverPlan || subtitlePlan || voiceoverDirty || subtitleDirty
+  const hasLocalDraft = pictureDirty || !!dialogue || manualDraft || clipDraft || restoreDraft || voiceoverPlan || subtitlePlan || voiceoverDirty || subtitleDirty
   function cancelSwitch() {
     switching.current?.abort()
     switching.current = null
@@ -875,7 +876,7 @@ export function NleWorkspace({
   const decisionAt = useRef(0)
   const picker = useRef<HTMLSelectElement>(null)
   useLayoutEffect(() => { edits.current++ }, [dialogue, cutScope, editorSession, fields, state.draft.command,
-    clipDraft, restoreDraft, voiceoverPlan, subtitlePlan, subtitleDirty, voiceoverDirty, commandOwner, state.server.head?.revisionId,
+    clipDraft, restoreDraft, voiceoverPlan, subtitlePlan, subtitleDirty, pictureDirty, voiceoverDirty, commandOwner, state.server.head?.revisionId,
     state.server.head?.contentHash, clipWriteLocked, loading, reviewing])
   function requestSwitch(next: string, confirmed = false) {
     if (!onSwitchBranch || next === editingBranch || switchLocked || issuedCommand.current !== null
@@ -1434,7 +1435,7 @@ export function NleWorkspace({
           <SourceBrowser workspace={project.workspaceId} tenantId={project.tenantId} project={project.projectId}
             review={{ tenant: project.tenantId, head: editingHead, tracks, aspect: aspectRatio.numerator / aspectRatio.denominator,
               disabled: loading || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection,
-              access: commandAccess('shot rendition'), readback: () => loadHead('RANGE_READBACK'),
+              onPictureDirty:setPictureDirty, access: commandAccess('picture update'), readback: () => loadHead('RANGE_READBACK'),
               onAccepted: (base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'picture update') }}
             onSelect={(source, streamId) => {
             const selectedTrack = tracks.find(track => track.trackId === state.presentation.selectedTrackId)

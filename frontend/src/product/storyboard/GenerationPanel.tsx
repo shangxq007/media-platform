@@ -46,6 +46,7 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
   const root='/tenants/'+encodeURIComponent(tenant)+'/projects/'+encodeURIComponent(project)
   const zh=useTranslation().locale.startsWith('zh')
   const [quality,report]=useState<'loading'|'ready'|'denied'|'unavailable'|'expired'>('loading')
+  const authority=useRef(0)
   const refreshNow=useRef<()=>void>(()=>{})
   const refresh=async()=>refreshNow.current()
   const [draft,setDraft]=useProjectDraft(scope,initial,validDraft)
@@ -59,7 +60,9 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
   const key=JSON.stringify([request,seed]),inspection=review?.key===key?review.data:undefined
   async function act(fn:()=>Promise<void>){setBusy(true);try{await fn()}catch(e){say(message(e))}finally{setBusy(false)}}
   async function inspect(){
+    const version=authority.current
     const p=preview.parse(await sessionBoundRequest(c=>versionlessApi.post(root+'/shot-generation/preview',request,c)))
+    if(version!==authority.current)return
     reviewed({key,data:p});say(p.reason)
   }
   async function launch(){
@@ -101,10 +104,10 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
         if(life.signal.aborted)return
         const exact=(m:Props['motion']|undefined)=>m?.assetId===motion.assetId&&m.version===motion.version&&m.contentDigest===motion.contentDigest
         if(!exact(association.pin)||association.archived||association.definition.shotMotion?.shotId!==shotId){
-          paused=true;setRows([]);setStates({});reviewed(undefined);report('expired');return
+          paused=true;authority.current++;setRows([]);setStates({});reviewed(undefined);report('expired');return
         }
         const matching=data.deliveries.filter(v=>exact(v.request.generation?.admission.request.motion))
-        setRows(matching)
+        setStates({});setRows(matching)
         report('ready')
         await Promise.all(matching.map(async row=>{
           const id=row.request.generation!.admission.resultId
@@ -117,7 +120,7 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
       } catch(e) {
         round.abort()
         if(life.signal.aborted)return
-        paused=denied(e)
+        authority.current++;paused=denied(e)
         setRows([]);setStates({});reviewed(undefined);say('')
         report(paused?'denied':'unavailable')
       } finally {
@@ -129,7 +132,7 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
     refreshNow.current=()=>{void update(true)}
     void update()
     const timer=window.setInterval(()=>void update(),3000)
-    return ()=>{life.abort();refreshNow.current=()=>{};window.clearInterval(timer)}
+    return ()=>{authority.current++;life.abort();refreshNow.current=()=>{};window.clearInterval(timer)}
   },[root,shotId,motion.assetId,motion.version,motion.contentDigest])
   const notices=zh?{loading:'正在读取候选',unavailable:'读取失败，请刷新重试',denied:'读取权限已失效，请恢复权限后刷新',expired:'镜头关联已失效',ready:'没有候选'}:
     {loading:'Loading alternatives',unavailable:'Unavailable. Refresh to retry.',denied:'Access denied. Restore access and refresh.',expired:'Shot association expired',ready:'No alternatives'}
@@ -154,7 +157,7 @@ function Alternatives({tenant,project,shotId,motion,duration,images,occurrences,
     {rows.map(r=>{
       const generation=r.request.generation!,resultId=generation.admission.resultId
       const image=r.proposed&&{artifactId:r.proposed.artifactId,contentDigest:r.proposed.contentDigest,streamId:r.proposed.mediaStreamId}
-      return <section key={r.runId}><p>{generation.admission.request.modality} · seed {generation.admission.seed} · {states[resultId]??r.status} · {r.runId}</p>
+      return <section key={r.runId}><p>{generation.admission.request.modality} · seed {generation.admission.seed} · {states[resultId]??(zh?'核对中':'Checking status')} · {r.runId}</p>
         {image&&states[resultId]==='PUBLISHED'&&r.status==='SUCCEEDED'&&<><BoardImage tenant={tenant} project={project} source={image} still={generation.admission.request.modality==='IMAGE'} playing/>
           {generation.admission.request.modality==='IMAGE'&&attachStill&&<>
             <label>Attach this still to occurrence <select value={occurrenceId} onChange={e=>setDraft(d=>({...d,occurrenceId:e.target.value}))}>

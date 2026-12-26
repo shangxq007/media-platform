@@ -241,6 +241,7 @@ frontend/src/product/storyboard/BoardPreview.tsx	REUSE	STORYBOARD_AUTHORING_AND_
 frontend/src/product/storyboard/CameraViews.tsx	REUSE	STORYBOARD_AUTHORING_AND_REVIEW
 frontend/src/product/storyboard/CameraWorkbench.test.tsx	REUSE	EDITORIAL_AND_AUTH_REGRESSION_TEST
 frontend/src/product/storyboard/CameraWorkbench.tsx	REUSE	STORYBOARD_AUTHORING_AND_REVIEW
+frontend/src/product/storyboard/GenerationPanel.test.tsx	REUSE	EDITORIAL_AND_AUTH_REGRESSION_TEST
 frontend/src/product/storyboard/GenerationPanel.tsx	REUSE	STORYBOARD_AUTHORING_AND_REVIEW
 frontend/src/product/storyboard/ProposalSelection.tsx	REUSE	STORYBOARD_AUTHORING_AND_REVIEW
 frontend/src/product/storyboard/SourceInterestPanel.test.tsx	REUSE	EDITORIAL_AND_AUTH_REGRESSION_TEST

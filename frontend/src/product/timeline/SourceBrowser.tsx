@@ -21,6 +21,7 @@ function Library({ workspace, tenantId, project, onSelect, review, existingAudio
   const [progress, setProgress] = useState(0)
   const [message, setMessage] = useState('')
   const [uploadFailed, setUploadFailed] = useState(false)
+  const [pictureDirty,setPictureDirty] = useState(false)
   const [selected, setSelected] = useState('')
   const key = useRef<string | null>(null)
   const generation = useRef(0)
@@ -78,6 +79,11 @@ function Library({ workspace, tenantId, project, onSelect, review, existingAudio
     } catch (error) { if (signal.aborted) return; setMessage(error instanceof Error ? error.message : 'Source upload failed.'); setUploadFailed(true) }
     finally { setBusy(false) }
   }
+  function selectSource(row:AssetSourcePin){
+    if (pictureDirty && selected!==row.artifactId && !window.confirm('Discard the unconfirmed picture choice? / 放弃未确认的画面选择？')) return
+    setSelected(row.artifactId)
+    onSelect(row)
+  }
   const choices = existingAudioOnly ? sources.filter(source => source.streams.some(stream => stream.kind === 'AUDIO')) : sources
   const chosen = choices.find(s => s.artifactId === selected)
   const picture = chosen?.streams.find(s => s.kind === 'VIDEO' && !s.stillImageAspect)
@@ -92,16 +98,17 @@ function Library({ workspace, tenantId, project, onSelect, review, existingAudio
     <button type="button" disabled={!tenantId || busy} onClick={() => void refresh()}>Refresh sources</button>
     {message && <p role={uploadFailed ? 'alert' : 'status'}>{message}</p>}
     {choices.length === 0 ? <p>No accepted source media in this project.</p> : <ul>{choices.map(source =>
-      <li key={source.artifactId}><button type="button" aria-pressed={selected === source.artifactId} onClick={() => { setSelected(source.artifactId); onSelect(source) }}>
+      <li key={source.artifactId}><button type="button" aria-pressed={selected === source.artifactId} onClick={() => { selectSource(source) }}>
         {source.name}{source.shotRendition && ` · ${source.shotRendition.intent?.shotId ?? source.shotRendition.cameraSource?.shotId} · ${source.shotRendition.pass}`} · {source.streams.map(stream => stream.stillImageAspect ? "Still JPEG" : stream.kind).join(', ')} · {source.duration} · {source.byteLength} bytes
       </button><small> Artifact {source.artifactId}
         {source.previous && <span> · based on {source.previous.artifactId} · {source.previous.contentDigest.slice(0,12)}</span>}
         {sources.some(r => r.previous?.artifactId === source.artifactId && r.previous.contentDigest === source.contentDigest)
-          && <strong> · Related versions: {sources.filter(r => r.previous?.artifactId === source.artifactId && r.previous.contentDigest === source.contentDigest).map(r => <button key={r.artifactId} type="button" onClick={() => { setSelected(r.artifactId); onSelect(r) }}>Review {r.name} · {r.artifactId}</button>)}</strong>}</small></li>)}</ul>}
+          && <strong> · Related versions: {sources.filter(r => r.previous?.artifactId === source.artifactId && r.previous.contentDigest === source.contentDigest).map(r => <button key={r.artifactId} type="button" onClick={() => { selectSource(r) }}>Review {r.name} · {r.artifactId}</button>)}</strong>}</small></li>)}</ul>}
     {review && chosen && chosen.streams.map(s => <button key={s.streamId} type="button"
       onClick={() => onSelect(chosen, s.streamId)}>Use {s.kind.toLowerCase()} stream · {s.streamId.split(':').pop()}</button>)}
     {tenantId && actor && chosen && picture && <SourceQuality actor={actor} workspace={workspace} onImported={() => refresh(true)} key={JSON.stringify([tenantId,workspace,actor,project,chosen.artifactId,chosen.contentDigest,picture.streamId])}
       pin={{ tenant: tenantId, project, artifactId: chosen.artifactId, contentDigest: chosen.contentDigest, streamId: picture.streamId }} />}
-    {chosen && actor && chosen.streams.some(s=>s.kind==='VIDEO') && review && <PictureUpdate key={JSON.stringify([actor,workspace,project,chosen.artifactId,chosen.contentDigest])} actorScope={JSON.stringify([actor,workspace,project])} {...review} sources={sources} selected={chosen} />}
+    {actor && review && <PictureUpdate key={JSON.stringify([actor,workspace,project])}
+      onSourceDirty={setPictureDirty} actorScope={JSON.stringify([actor,workspace,project])} {...review} sources={sources} selected={chosen?.streams.some(s=>s.kind==='VIDEO')?chosen:undefined} />}
   </section>
 }
