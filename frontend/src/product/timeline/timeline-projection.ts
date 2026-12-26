@@ -270,6 +270,7 @@ export interface ProjectedAudioFades {
 }
 
 export interface ProjectedClip {
+  readonly rangeProtected?: boolean
   readonly pictureChannels?: PictureChannels
   readonly opacityKeys?: OpacityKeys
   readonly layer?: Layer
@@ -311,6 +312,7 @@ export interface ProjectedAudioRoute {
 }
 
 export interface TimelineProjection {
+  readonly rangeProtected?: boolean
   readonly compositionAspectRatio: CompositionAspectRatio
   readonly tracks: readonly ProjectedTrack[]
   readonly clips: readonly ProjectedClip[]
@@ -361,7 +363,7 @@ function projectClip(value: unknown, trackId: string): ProjectedClip {
     mediaStreamId: text(clip.mediaStreamId, 'clip media stream'),
     rate: { numerator: BigInt(numerator), denominator: BigInt(denominator) },
     direction: mapping.direction === 'REVERSE' ? 'REVERSE' : 'FORWARD',
-    ...(freezePosition ? { freezePosition } : {}), mask, layer, transform: projectTransform(clip.transform), effect: projectEffect(clip.effects),
+    ...(freezePosition ? { freezePosition } : {}), rangeProtected: !!entries(clip.effects ?? [], "effects").length, mask, layer, transform: projectTransform(clip.transform), effect: projectEffect(clip.effects),
   }
 }
 
@@ -638,7 +640,8 @@ export function projectTimeline(document: unknown): TimelineProjection {
       ...(audioCrossfade ? { audioCrossfade: true as const } : {}),
       ...(pushDirection ? { pushDirection } : {}), ...(wipeDirection ? { wipeDirection } : {}), ...(wipeCurve ? { wipeCurve } : {}) }
   })
-  return { compositionAspectRatio: aspect, tracks, clips, audioRoutes, transitions, ...(subtitles.length ? { subtitles } : {}) }
+  const linked = [root.semanticRelationships, root.automation, root.groups].some(v => v != null && Object.keys(Object(v)).length > 0)
+  return { ...(linked ? { rangeProtected: true } : {}), compositionAspectRatio: aspect, tracks, clips, audioRoutes, transitions, ...(subtitles.length ? { subtitles } : {}) }
 }
 
 export function projectSnapshotJson(canonicalTimelineJson: string): TimelineProjection {

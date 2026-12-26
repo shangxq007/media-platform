@@ -1,5 +1,5 @@
 import { timelineQueryGateway } from '../../api/app/timeline-query.gateway'
-import { subscribeOidcSessionRetirement } from '../../auth/oidcClient'
+import { getOidcSessionKey, subscribeOidcSessionRetirement } from '../../auth/oidcClient'
 import { prepareProposalBasis, type StepProposalBasis } from './proposal-basis'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { FormalRenderAPI, type SemanticBatchPreview } from '../../api/formal-render'
@@ -17,6 +17,7 @@ interface RangePlan {
   display: SemanticBatch
   digest: string
   ranges: string[]
+  candidate?: string
   canonicalSnapshot?: string
 }
 
@@ -34,7 +35,10 @@ export interface ConfirmedEditProps {
   onAccepted: (base: string, hash: string, receipt: { revisionId: string; contentHash: string }, step: SemanticStep, operations: readonly SemanticStep[]) => void
 }
 
-export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, previewDisabled = false, onPreview, onDiscardDraft, onConflict, validatePreview, previewFailure, keepRejectedDraft = false, useServerCandidate = false, staleMessage, staleShotLabelMessage, verifyBasis, expectedShotLabelVersion, children }: ConfirmedEditProps & {
+export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, confirmLabel, head, tenant, refId, disabled, access, readback, onAccepted, inputIdentity, draft, previewDisabled = false, onPreview, onDiscardDraft, onConflict, validatePreview, previewFailure, keepRejectedDraft = false, useServerCandidate = false, staleMessage, staleShotLabelMessage, verifyBasis, expectedShotLabelVersion, children }: ConfirmedEditProps & {
+  rangeScope?: string
+  rangeDenied?: () => void
+  rangeLabels?: { preview: string; cancel: string; retry: string; result: string; unknown: string; verified: string }
   edit: string
   confirmLabel?: string
   refId?: string
@@ -67,6 +71,7 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
   const writing = useRef<AbortController | null>(null)
   useLayoutEffect(() => {
     setPlan(null)
+    if (rangeLabels && !retry && !writing.current) setMessage('')
     if (!writing.current) setBusy(false)
     return () => {
       reading.current?.abort()
@@ -80,6 +85,33 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
     setPlan(null); setRetry(null); setBusy(false); setMessage('')
     if (retry || writing.current) access.release()
   }), [retry, access])
+  // Store only the confirmed immutable request in the same verified tab/session.
+  // Never restore the search text, preview or draft. A read alone cannot confirm a write.
+  const [recoveryKey, setRecoveryKey] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    if (rangeScope) void getOidcSessionKey().then(key => {
+      if (live && key) setRecoveryKey('range-request-v1:' + JSON.stringify([key, rangeScope]))
+    }).catch(() => undefined)
+    return () => { live = false }
+  }, [rangeScope])
+  useLayoutEffect(() => {
+    if (!recoveryKey || !head || locked || retry || writing.current || !rangeLabels) return
+    try {
+      const value = sessionStorage.getItem(recoveryKey)
+      if (!value) return
+      const pending: RangePlan = JSON.parse(value)
+      const { body } = pending
+      if (pending.tenant === tenant && pending.project === head.projectId && !body.refId &&
+          pending.candidate && /^[a-f0-9]{64}$/.test(pending.digest) && body.batchId &&
+          body.operations.length > 0 && body.operations.length <= 3 &&
+          body.operations.every(op => ['timeline.trim','timeline.clip.split','timeline.delete'].includes(op.definitionId)) &&
+          access.claim()) {
+        setRetry({ ...pending, display: body, ranges: [] })
+        setMessage(rangeLabels.unknown)
+      }
+    } catch { /* No valid local recovery record. */ }
+  }, [recoveryKey, head, tenant, locked, retry])
   const visible = plan && plan.context === context ? plan : null
 
   useLayoutEffect(() => {
@@ -152,10 +184,12 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
         if (request.signal.aborted || reading.current !== request) return
         canonicalSnapshot = result.canonicalTimelineJson
       }
-      setPlan({ tenant, project: head.projectId, context, body, display, digest: result.batchDigest, ranges, canonicalSnapshot })
+      setPlan({ tenant, project: head.projectId, context, body, display, candidate: rangeLabels ? result.finalCandidateHash : undefined, digest: result.batchDigest, ranges, canonicalSnapshot })
     } catch (error) {
       if (!request.signal.aborted) {
         setFailed(true)
+        const status = (error as {response?: { status?: number }})?.response?.status
+        if (status === 401 || status === 403) rangeDenied?.()
         setMessage(previewFailure?.(error) ?? (error as {response?: {data?: {detail?: string}}}).response?.data?.detail
           ?? (error instanceof Error ? error.message : label + ' preview unavailable.'))
         if (!keepRejectedDraft && (error as { response?: { status?: number } }).response?.status === 422) onDiscardDraft?.()
@@ -170,8 +204,8 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
 
   async function confirm() {
     const attempt = retry ?? visible
-    if (!attempt || writing.current || reading.current || (!retry && locked) || !access.claim()) return
-    if (retry && (attempt.tenant !== tenant || attempt.project !== head?.projectId || attempt.body.refId !== refId)) {
+    if (!attempt || (rangeLabels && (!access.canStart() || access.blocked)) || writing.current || reading.current || (!retry && locked) || !access.claim()) return
+    if (retry && (attempt.tenant !== tenant || (head && attempt.project !== head.projectId) || attempt.body.refId !== refId)) {
       setRetry(null); access.release(); setMessage('Editing scope changed. Check revision history.'); return
     }
     const request = new AbortController()
@@ -179,25 +213,48 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
     setBusy(true); setMessage(''); setFailed(false)
     let retain = false
     try {
+      if (retry && rangeLabels) {
+        // Never retry on stale access. The original immutable batch is the only permitted replay.
+        retain = true
+        const authorized = await readback().catch(() => undefined)
+        if (request.signal.aborted || authorized?.projectId !== attempt.project) {
+          setMessage(rangeLabels.unknown)
+          return
+        }
+        retain = false
+      }
       if (!retry && verifyBasis) {
         const issue = await verifyBasis(request.signal)
         if (request.signal.aborted) return
         if (issue) { setPlan(null); setFailed(true); setMessage(issue); return }
       }
+      if (rangeLabels && !retry) {
+        if (!recoveryKey) { setMessage(rangeLabels.unknown); return }
+        const { body, digest, tenant, project, candidate } = attempt
+        try { sessionStorage.setItem(recoveryKey, JSON.stringify({ body, digest, tenant, project, candidate })) }
+        catch { setMessage(rangeLabels.unknown); return }
+      }
       const receipt = await FormalRenderAPI.commitBatch(attempt.tenant, attempt.project, attempt.body,
-        attempt.body.baseRevisionId, attempt.digest, request.signal)
+        attempt.body.baseRevisionId, attempt.digest, request.signal, ...(attempt.candidate ? [attempt.candidate] : []))
       if (request.signal.aborted) return
+      if (recoveryKey) sessionStorage.removeItem(recoveryKey)
       setPlan(null); setRetry(null)
       const operations = attempt.body.operations
       onAccepted(attempt.body.baseRevisionId, attempt.body.baseContentHash, receipt, operations[operations.length - 1], operations)
       const current = await readback().catch(() => undefined)
-      setMessage((receipt.revisionId === attempt.body.baseRevisionId ? label + ' created no revision at ' : label + ' accepted at revision ')
+      setMessage(rangeLabels ? rangeLabels.verified + ' ' + receipt.revisionId : (receipt.revisionId === attempt.body.baseRevisionId ? label + ' created no revision at ' : label + ' accepted at revision ')
         + receipt.revisionId + '.' + (current ? (current.revisionId === receipt.revisionId && current.contentHash === receipt.contentHash
           ? '' : ' Current HEAD is ' + current.revisionId + '.') : ' Reload HEAD to refresh the editor.'))
     } catch (error) {
       if (request.signal.aborted) return
       const response = (error as {response?: {status: number; data?: {detail?: string; errorCode?: string}}}).response
       setFailed(true); setPlan(null)
+      if (rangeLabels && (response?.status === 401 || response?.status === 403)) {
+        if (retry) { retain = true; setRetry(attempt) }
+        else if (recoveryKey) sessionStorage.removeItem(recoveryKey)
+        rangeDenied?.()
+        return
+      }
       if (!response || response.status >= 500 || response.status === 429) {
         const latest = await readback().catch(() => undefined)
         if (request.signal.aborted) return
@@ -208,12 +265,19 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
           const trace = detail?.ok && detail.value.authoredByCaller ? detail.value.editReceipt : undefined
           if (latest.projectId === attempt.project && trace?.batchId === attempt.body.batchId &&
               trace.batchDigest === attempt.digest && trace.baseRevisionId === attempt.body.baseRevisionId &&
-              trace.finalCandidateHash === latest.contentHash) {
+              trace.finalCandidateHash === latest.contentHash && (!attempt.candidate || latest.contentHash === attempt.candidate)) {
             const operations = attempt.body.operations
+            if (recoveryKey) sessionStorage.removeItem(recoveryKey)
             onAccepted(trace.baseRevisionId, attempt.body.baseContentHash, latest, operations[operations.length - 1], operations)
             await readback().catch(() => undefined)
-            setFailed(false); setMessage(label + ' confirmed from revision ' + latest.revisionId + '.')
+            setFailed(false); setMessage((rangeLabels?.verified ?? label + ' confirmed from revision ') + latest.revisionId + '.')
           } else {
+            if (rangeLabels) {
+              retain = true
+              setRetry(attempt)
+              setMessage(rangeLabels.unknown)
+              return
+            }
             onConflict?.()
             setMessage(label + ' outcome unknown. HEAD advanced. Inspect history before previewing again.')
           }
@@ -221,8 +285,9 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
         }
         retain = true
         setRetry(attempt)
-        setMessage(label + ' outcome unknown. Retry sends the original confirmed request.')
+        setMessage(rangeLabels?.unknown ?? label + ' outcome unknown. Retry sends the original confirmed request.')
       } else {
+        if (recoveryKey) sessionStorage.removeItem(recoveryKey)
         setRetry(null)
         if (response.status === 409 && response.data?.errorCode === 'SHOT_LABEL_VERSION_CHANGED') {
           setMessage(staleShotLabelMessage ?? 'Saved shot labels changed. Plan the editorial template again and Preview.')
@@ -247,17 +312,19 @@ export function ConfirmedClipEdit({ edit, confirmLabel, head, tenant, refId, dis
     }
   }
 
-  return <section aria-label={label + ' edit'}>
+  if (rangeLabels && !children && !retry && !message && !busy) return null
+  return <section aria-label={rangeLabels ? label : label + ' edit'}>
     <fieldset disabled={locked || !!retry || !!writing.current}>
-      <legend>{label} edit</legend>
-      {children}
-      <Button disabled={busy || !context || previewDisabled} onClick={() => void preview()}>Preview {edit}</Button>
+      <legend>{rangeLabels ? label : label + ' edit'}</legend>
+      {rangeLabels && retry ? null : children}
+      <Button hidden={!!rangeLabels && (!!retry || !children)} disabled={busy || !context || previewDisabled} onClick={() => void preview()}>{rangeLabels?.preview ?? 'Preview ' + edit}</Button>
       {visible && <div aria-label={label + ' preview'}>{visible.ranges.map(line => <p key={line}>{line}</p>)}
-        <Button disabled={busy} onClick={() => void confirm()}>{confirmLabel ?? 'Confirm ' + edit}</Button>
-        <Button disabled={busy} onClick={() => { setPlan(null); onDiscardDraft?.() }}>Cancel {edit}</Button>
+        {rangeLabels && <p>{rangeLabels.result} · {visible.candidate} · {visible.body.batchId} · {visible.digest}</p>}
+        <Button disabled={busy || (!!rangeLabels && !recoveryKey)} onClick={() => void confirm()}>{confirmLabel ?? 'Confirm ' + edit}</Button>
+        <Button disabled={busy} onClick={() => { setPlan(null); onDiscardDraft?.() }}>{rangeLabels?.cancel ?? 'Cancel ' + edit}</Button>
       </div>}
     </fieldset>
-    {retry && <Button disabled={busy || access.blocked} onClick={() => void confirm()}>Retry confirmed {edit}</Button>}
+    {retry && <Button disabled={busy || access.blocked} onClick={() => void confirm()}>{rangeLabels?.retry ?? 'Retry confirmed ' + edit}</Button>}
     {message && <p role={failed ? 'alert' : 'status'}>{message}</p>}
   </section>
 }

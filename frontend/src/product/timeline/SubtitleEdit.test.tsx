@@ -1,3 +1,5 @@
+import { rangePlan, rangeTime, supportsRange } from './edit-suggestion-batch'
+import type { ProjectedClip, TimelineProjection } from './timeline-projection'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { FormalRenderAPI } from '../../api/formal-render'
@@ -203,5 +205,43 @@ describe('saved subtitle navigation', () => {
     stop.mockClear()
     view.unmount()
     expect(stop).toHaveBeenCalled()
+  })
+})
+
+
+const r = (x: string) => rangeTime(x)!
+const clip = { clipId: 'c', trackId: 'v', start: r('2'), end: r('6'), sourceStart: r('7/10'),
+  sourceEnd: r('67/10'), rate: r('3/2'), direction: 'FORWARD', effect: { enabled: false } } as ProjectedClip
+const timeline = { audioRoutes: [], transitions: [] } as unknown as TimelineProjection
+describe('saved dialogue selection', () => {
+  it('preserves the source trim and rate without rounding the cut', () => {
+    const keep = rangePlan(clip, r('2.5'), r('15/4'), 'keep', 'test')!
+    expect(keep.source).toBe('[29/20, 133/40)')
+    expect(keep.steps.map(s => s.parameters)).toEqual([{ edge: 'START', delta: '1/2' }, { edge: 'END', delta: '9/4' }])
+  })
+  it('deletes only the middle produced by two descending interior splits', () => {
+    const gap = rangePlan(clip, r('3'), r('4'), 'gap', 'test')!
+    const isolate = rangePlan(clip, r('3'), r('4'), 'isolate', 'test')!
+    expect(gap.steps.slice(0, 2)).toEqual(isolate.steps)
+    expect(gap.steps.map(x => x.parameters)).toEqual([{ splitTimelineTime: '4/1', rightClipId: 'tail-test' },
+      { splitTimelineTime: '3/1', rightClipId: 'mid-test' }, {}])
+    expect(gap.steps[2]).toMatchObject({ definitionId: 'timeline.delete', target: { clipId: isolate.middle } })
+  })
+  it.each(['keep', 'gap', 'isolate'] as const)('guards whole placement and endpoints for %s', action => {
+    expect(rangePlan(clip, r('2'), r('6'), action, 'u')).toBeNull()
+    for (const [a, b] of [['2', '3'], ['3', '6']]) {
+      const only = rangePlan(clip, r(a), r(b), action, 'x')!.steps
+      expect(only).toHaveLength(1)
+      expect(only[0].definitionId).toBe(action === 'isolate' ? 'timeline.clip.split' : 'timeline.trim')
+    }
+    for (const [a, b] of [['2', '2'], ['3', '2'], ['1', '3'], ['2', '7'], ['2', '2.001']])
+      expect(rangePlan(clip, r(a), r(b), action, 'x')).toBeNull()
+  })
+  it('rejects imprecise and unsupported targets', () => {
+    for (const raw of ['-1', '1/0', '1/00', '1e400', '4'.repeat(52), '1.2.3', '1/9223372036854775808']) expect(rangeTime(raw)).toBeNull()
+    expect(supportsRange(timeline, clip, [])).toBe(true)
+    expect(supportsRange(timeline, clip, ['v'])).toBe(false)
+    expect(supportsRange(timeline, { ...clip, direction: 'REVERSE' }, [])).toBe(false)
+    expect(supportsRange({ ...timeline, rangeProtected: true }, clip, [])).toBe(false)
   })
 })

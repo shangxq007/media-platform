@@ -1,3 +1,4 @@
+import { DialogueRange, type RangeDraft } from './SubtitleEdit'
 import type { PictureDraft } from './picture-channels'
 import { SpatialTransformEdit, type SpatialDraft } from './SpatialTransformEdit'
 import { pushOffsetsAt } from './timeline-preview'
@@ -409,7 +410,7 @@ export function NleWorkspace({
     setEditorSession(previous => previous + 1)
   }), [])
   const [ratePreview, setRatePreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "rate" } | null>(null)
-  type EditorCommand = 'shared proposal' | 'creative recipe' | 'spatial transform' | 'freeze frame' | 'constant rate' | 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'picture layer' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
+  type EditorCommand = 'dialogue range' | 'shared proposal' | 'creative recipe' | 'spatial transform' | 'freeze frame' | 'constant rate' | 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'picture layer' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
   const issuedCommand = useRef<EditorCommand | null>(null)
   const [commandOwner, setCommandOwner] = useState<EditorCommand | null>(null)
   const [selectionPending, setSelectionPending] = useState(false)
@@ -590,7 +591,7 @@ export function NleWorkspace({
       || ((issuedCommand.current === 'shared proposal' || issuedCommand.current === 'creative recipe') && reason === 'CREATIVE_RECIPE_READBACK')
       || (issuedCommand.current === 'editorial template' && reason === 'EDITORIAL_TEMPLATE_READBACK')
       || (issuedCommand.current === 'trim-history' && reason === 'TRIM_HISTORY_READBACK')
-      || ((issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'photo placement' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover' || issuedCommand.current === 'shot rendition' || issuedCommand.current === 'portrait composition' || issuedCommand.current === 'picture layer' || issuedCommand.current === 'source mask' || issuedCommand.current === 'animated reveal' || issuedCommand.current === 'constant rate' || issuedCommand.current === 'freeze frame' || issuedCommand.current === 'spatial transform') && reason === 'RANGE_READBACK')
+      || ((issuedCommand.current === 'dialogue range' || issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'photo placement' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover' || issuedCommand.current === 'shot rendition' || issuedCommand.current === 'portrait composition' || issuedCommand.current === 'picture layer' || issuedCommand.current === 'source mask' || issuedCommand.current === 'animated reveal' || issuedCommand.current === 'constant rate' || issuedCommand.current === 'freeze frame' || issuedCommand.current === 'spatial transform') && reason === 'RANGE_READBACK')
       || (issuedCommand.current === 'paste' && reason === 'PASTE_READBACK')
       || (issuedCommand.current === 'multi-move' && reason === 'MULTI_MOVE_READBACK')
     const authoritativeTransitionOwned = (issuedCommand.current !== null && !ownReadback) || applyInFlight.current
@@ -612,6 +613,7 @@ export function NleWorkspace({
       const [head, history] = await readAuthority(requestedProject, reason === 'NAVIGATION')
       if (!ownsRequest('head', generation)) return
       initialView.current = undefined
+      if ((!head.ok && /AUTH|TENANT/.test(head.code)) || (!history.ok && /AUTH|TENANT/.test(history.code))) setSubtitleDenied(true)
       if (!head.ok) { dispatch({ type: 'UNAVAILABLE', reason: `${head.code}: ${head.message}` }); return }
       trimHistory.observeHead(head.value)
       if (!history.ok) { dispatch({ type: 'UNAVAILABLE', reason: `${history.code}: ${history.message}` }); return }
@@ -856,7 +858,9 @@ export function NleWorkspace({
   const switchLocked = revisionSelectionLocked || initializing || preparingBranch
   const manualDraft = !['AppliedRevision', 'CanonicalHead'].includes(state.phase.kind) && state.draft.command !== null
       || (state.phase.kind !== 'AppliedRevision' && fields !== emptyFields)
-  const hasLocalDraft = manualDraft || clipDraft || restoreDraft || voiceoverPlan || subtitlePlan || voiceoverDirty || subtitleDirty
+  const [dialogue, setDialogue] = useState<RangeDraft | null>(null)
+  const [rangeOccupied, setRangeOccupied] = useState(false)
+  const hasLocalDraft = !!dialogue || manualDraft || clipDraft || restoreDraft || voiceoverPlan || subtitlePlan || voiceoverDirty || subtitleDirty
   function cancelSwitch() {
     switching.current?.abort()
     switching.current = null
@@ -870,7 +874,7 @@ export function NleWorkspace({
   const inputs = useRef(0)
   const decisionAt = useRef(0)
   const picker = useRef<HTMLSelectElement>(null)
-  useLayoutEffect(() => { edits.current++ }, [cutScope, editorSession, fields, state.draft.command,
+  useLayoutEffect(() => { edits.current++ }, [dialogue, cutScope, editorSession, fields, state.draft.command,
     clipDraft, restoreDraft, voiceoverPlan, subtitlePlan, subtitleDirty, voiceoverDirty, commandOwner, state.server.head?.revisionId,
     state.server.head?.contentHash, clipWriteLocked, loading, reviewing])
   function requestSwitch(next: string, confirmed = false) {
@@ -1014,6 +1018,18 @@ export function NleWorkspace({
   const audition = Boolean(picturePlan || pictureDraft || spatialDraft || layerDraft || recipePreview || holdPreview ||
     ratePreview || revealPreview || portraitPreview || subtitlePlan || gainPlan || voiceoverPlan || fadePlan || dissolvePlan || audioCrossfadePlan)
   const before = savedView && audition
+  const rangeDenied = subtitleDenied || state.phase.kind === 'Unauthorized'
+  const rangePin = JSON.stringify([cutScope, editorSession, editingHead?.revisionId, editingHead?.contentHash])
+  const rangeReady = defaultBranch && !historyRevision && !rangeDenied && !!verifiedSuggestionProjection
+    && viewedRevision === editingHead?.revisionId && !reviewing && !before && !selectionPending
+    && state.phase.kind !== 'Unavailable' && !switching.current && !clipWriteLocked
+  const ownsRange = commandOwner === 'dialogue range'
+  useLayoutEffect(() => {
+    if (rangeDenied || (!ownsRange && (historyRevision || (editingHead && dialogue?.pin !== rangePin)))) {
+      setDialogue(null)
+      setRangeOccupied(false)
+    }
+  }, [rangePin, rangeDenied, ownsRange, historyRevision, editingHead, dialogue])
   useEffect(() => { setSavedView(false) }, [viewedRevision, audition])
   const selectedDetail = state.server.selected
   const undoSource = defaultBranch && editingHead && selectedDetail
@@ -1096,10 +1112,28 @@ export function NleWorkspace({
           {audition && <Button type="button" aria-pressed={before}
             onClick={() => setSavedView(value => !value)}>{before ? 'Show draft' : 'Compare with saved picture and sound'}</Button>}
           <p>Previewing version <strong>{editingBranch}</strong>{historyRevision ? ' (historical revision)' : ''}.</p>
-          <TimelineMediaPreview subtitleSearch={subtitleDenied || state.phase.kind === 'Unauthorized' ? 'denied'
+          <TimelineMediaPreview pickRange={rangeReady && !switchLocked ? cue => {
+            if (issuedCommand.current || selectionPendingRef.current || switching.current) return
+            if (dialogue) { setRangeOccupied(true); return }
+            setRangeOccupied(false)
+            setDialogue({ pin: rangePin, cue, start: formatRational(cue.from), end: formatRational(cue.until),
+              clip: '', action: '', visit: crypto.randomUUID() })
+          } : undefined} subtitleSearch={subtitleDenied || state.phase.kind === 'Unauthorized' ? 'denied'
             : !!verifiedSuggestionProjection && viewedRevision === editingHead?.revisionId
             && !historyRevision && !selectionPending && !reviewing && !before && !switchLocked && state.phase.kind !== 'Unavailable' ? 'current' : 'stale'}
             fps={editingFps} cursorOnOpen={keyframePlayhead} layerDraft={before ? null : layerDraft} pictureDraft={before ? null : pictureDraft} spatialHost={spatialHost} spatialDraft={before ? null : spatialDraft} portraitPreview={before ? null : recipePreview ?? holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={before ? null : maskPlan} matchPlan={before ? null : matchPlan} suspended={reviewing} voiceoverPlan={before ? null : voiceoverPlan} subtitlePlan={before ? null : subtitlePlan} positionPreview={before ? null : positionPreview} scalePreview={before ? null : scalePreview} gainPreview={before ? null : gainPreview} fadePreview={before ? null : fadePreview} dissolvePlan={before ? null : dissolvePlan} audioCrossfadePlan={before ? null : audioCrossfadePlan} opacityPreview={before ? null : opacityPreview} savedHash={editingHead?.contentHash} key={JSON.stringify([cutScope, editorSession, viewedRevision, editingHead?.contentHash, projectionReload])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
+          {rangeDenied && ownsRange && <Button onClick={async () => {
+            const fresh = await loadHead('RANGE_READBACK')
+            if (fresh) setSubtitleDenied(false)
+          }}>{t('timeline.range.unknown')}</Button>}
+          {defaultBranch && <div hidden={rangeDenied || (!!dialogue && dialogue.pin !== rangePin && !ownsRange)}>
+            {rangeOccupied && <p role="status">{t('timeline.range.locked')}</p>}
+            <DialogueRange key={JSON.stringify([cutScope, editorSession])} scope={cutScope} deny={() => setSubtitleDenied(true)} selection={dialogue} change={next => { setRangeOccupied(false); setDialogue(next) }}
+              fps={editingFps} locks={locks} transport={framingCanvas} projection={verifiedSuggestionProjection?.timeline ?? null}
+              disabled={!rangeReady || (!!dialogue && dialogue.pin !== rangePin)} head={editingHead} tenant={project.tenantId}
+              access={commandAccess('dialogue range')} readback={() => loadHead('RANGE_READBACK')}
+              onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'dialogue range')} />
+          </div>}
         </Panel>
         <Panel title={t('timeline.workspace')} className="ff-nle-workspace-panel">
           {!historyRevision && <nav className="cut-jump" aria-label={t('timeline.jump.tools')}>

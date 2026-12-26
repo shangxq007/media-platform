@@ -77,7 +77,7 @@ export type SubtitleDecorationCatalog = z.infer<typeof subtitleDecorationCatalog
 const planSchema = z.object({ batchDigest: z.string().regex(/^[0-9a-f]{64}$/),
   batchId: id.optional(), baseRevisionId: id.optional(), baseContentHash: id.optional(), finalCandidateHash: id.optional(), noOp: z.boolean().optional(),
   resolvedSubtitleFont: resolvedFont.optional(), canonicalTimelineJson: z.string().optional(),
-  steps: z.array(z.object({ index: z.number().int().nonnegative().optional(), definitionId: id.optional(),
+  steps: z.array(z.object({ index: z.number().int().nonnegative().optional(), definitionId: id.optional(), candidateHash: id.optional(),
     changes: z.array(z.object({ identity: z.string(), primary: z.boolean() })) })),
   outcomes: z.array(z.object({ index: z.number().int().nonnegative(), status: z.enum(['APPLIED', 'NO_OP']) })).optional() })
 
@@ -316,12 +316,17 @@ export const FormalRenderAPI = {
         || result.baseContentHash !== body.baseContentHash) throw new Error('RESTORE_PREVIEW_SCOPE_MISMATCH')
     return result
   },
-  async commitBatch(tenant: string, project: string, body: SemanticBatch, fallbackRevision: string, digest: string, signal?: AbortSignal) {
+  async commitBatch(tenant: string, project: string, body: SemanticBatch, fallbackRevision: string, digest: string, signal?: AbortSignal, expectedCandidate?: string) {
     const endpoint = batchEndpoint(tenant, project)
     const value = z.object({ status: z.enum(['APPLIED', 'NO_OP']), newRevisionId: id.nullable().optional(), newContentHash: id,
-      targetRefId: id.optional(), baseRevisionId: id.optional(), batchId: id.optional() })
+      targetRefId: id.optional(), baseRevisionId: id.optional(), batchId: id.optional(), batchDigest: id.optional(), parentRevisionId: id.optional() })
       .parse(await request(c => versionlessApi.post(
         `${endpoint}/apply`, body, { ...c, headers: { 'If-Match': `"${digest}"` } }), signal))
+    if (expectedCandidate && (value.status !== 'APPLIED' || !value.newRevisionId ||
+        value.newRevisionId === body.baseRevisionId || value.parentRevisionId !== body.baseRevisionId ||
+        value.newContentHash !== expectedCandidate || value.batchDigest !== digest ||
+        value.batchId !== body.batchId || value.baseRevisionId !== body.baseRevisionId ||
+        value.targetRefId !== (body.refId ?? 'main'))) throw new Error('BATCH_RECEIPT_SCOPE_MISMATCH')
     if (body.refId && (value.targetRefId !== body.refId || value.baseRevisionId !== body.baseRevisionId || value.batchId !== body.batchId)) {
       throw new Error('BATCH_RECEIPT_SCOPE_MISMATCH')
     }

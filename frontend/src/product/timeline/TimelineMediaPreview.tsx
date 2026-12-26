@@ -1,3 +1,4 @@
+import type { RangeCue } from './edit-suggestion-batch'
 import { useTranslation } from '../../localization'
 import type { LayerDraft } from './PictureLayerEdit'
 import { poseAtLocal, type PictureDraft } from './picture-channels'
@@ -34,12 +35,27 @@ function closeSubtitle(images: SubtitleBitmaps) {
 }
 
 type PreviewStatus = 'IDLE' | 'PREPARING' | 'READY' | 'PLAYING' | 'PAUSED' | 'FAILED'
-interface AudioClip { clip: ProjectedClip; buffer: AudioBuffer; gain: number; mute: boolean; pan: number }
+interface AudioClip { origin?: Rational; clip: ProjectedClip; buffer: AudioBuffer; gain: number; mute: boolean; pan: number }
 
 function pictureSeek(clip: ProjectedClip, time: Rational, origin = ZERO) {
   // Bridge to Chrome's media seek clock after calculating the exact source cursor.
   const seconds = toSeconds(subtract(sourceTimeAt(clip, time), origin))
   return Math.max(0, seconds + (clip.freezePosition ? 0.000002 : clip.direction === 'REVERSE' ? -0.000002 : 0))
+}
+
+// A simple PCM WAVE has no edit list or track offset. Sample zero starts its data chunk.
+// Never assume the same for a container with unknown presentation timestamps.
+async function pcmOrigin(blob: Blob, rate?: number) {
+  const data = new DataView(await blob.slice(0, 4096).arrayBuffer())
+  if (data.byteLength < 44 || data.getUint32(0) !== 0x52494646 || data.getUint32(8) !== 0x57415645 ||
+      data.getUint32(12) !== 0x666d7420 || data.getUint32(16, true) !== 16 ||
+      data.getUint16(20, true) !== 1 || data.getUint32(24, true) !== rate) return
+  for (let pos = 36; pos + 8 <= data.byteLength;) {
+    const size = data.getUint32(pos + 4, true)
+    if (data.getUint32(pos) === 0x64617461 && pos + size + 8 === blob.size) return ZERO
+    if (data.getUint32(pos) !== 0x4c495354) return
+    pos += 8 + size + (size % 2)
+  }
 }
 
 function reverseNativeTrim(context: AudioContext, buffer: AudioBuffer, clip: ProjectedClip, origin: Rational) {
@@ -103,6 +119,8 @@ interface PreviewSession {
   origin: number
   playing: boolean
   starting: boolean
+  loopStart?: number
+  repeats?: number
   auditionEnd?: Rational
   playAttempt: number
   frame?: number
@@ -136,6 +154,7 @@ function nativeSeekInputEnd(duration: number) {
 }
 
 function stopPlayback(session: PreviewSession) {
+  session.repeats = undefined
   session.auditionEnd = undefined
   session.playing = false
   if (session.frame !== undefined) cancelAnimationFrame(session.frame)
@@ -194,6 +213,7 @@ function applyBasicVideoColor(samples: Uint8ClampedArray, effect: ProjectedVideo
 }
 
 export interface PreviewTransport {
+  auditionRange?(start: Rational, end: Rational, loop: boolean): 'silent' | 'playing' | 'unavailable'
   captureCut?(clipId: string, revision: string, hash: string): Rational | null
   pause(): Rational
   seek(position: Rational): void
@@ -209,7 +229,8 @@ export interface ComparisonPreview {
   onEnd(): void
 }
 
-export function TimelineMediaPreview({ subtitleSearch, savedHash, fps = 24, cursorOnOpen, layerDraft, pictureDraft, spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
+export function TimelineMediaPreview({ pickRange, subtitleSearch, savedHash, fps = 24, cursorOnOpen, layerDraft, pictureDraft, spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
+  pickRange?: (cue: RangeCue) => void
   subtitleSearch?: 'current' | 'denied' | 'stale'
   revisionId: string | undefined
   portraitPreview?: { revisionId: string; canonicalTimelineJson: string; kind?: "reveal" | "rate" | "hold" | "recipe" } | null
@@ -1085,7 +1106,8 @@ export function TimelineMediaPreview({ subtitleSearch, savedHash, fps = 24, curs
             const reverse = clip.direction === 'REVERSE'
             const facts = verifiedSources.get(clip.artifactId)?.streams.find(s => s.kind === 'AUDIO')
             const nativeRate = facts?.nativeSampleRate
-            const origin = parseRational(facts?.playbackStart)
+            const origin = parseRational(facts?.playbackStart) ?? await pcmOrigin(blobs.get(clip.artifactId)!, nativeRate)
+            if (signal.aborted) return
             const key = [clip.artifactId, reverse ? nativeRate : 'output'].join(':')
             let buffer = buffers.get(key)
             if (!buffer) {
@@ -1099,7 +1121,7 @@ export function TimelineMediaPreview({ subtitleSearch, savedHash, fps = 24, curs
             }
             if (reverse) buffer = reverseNativeTrim(context, buffer, clip, origin!)
             const route = audioRouteFor(projection, clip.trackId, clip.clipId)
-            session.audioClips.push({ clip, buffer,
+            session.audioClips.push({ clip, buffer, origin: reverse ? ZERO : origin ?? undefined,
               gain: route?.gain ?? 1, mute: route?.mute ?? false, pan: route?.pan ?? 0 })
           }
         }
@@ -1138,59 +1160,81 @@ export function TimelineMediaPreview({ subtitleSearch, savedHash, fps = 24, curs
     // Schedule both sources and their automation on one future render quantum.
     // Starting at currentTime can lose the first samples while constructing the second route.
     const boundary = session.auditionEnd ?? session.end
+    const passes = session.repeats ?? 1
+    const entry = session.cursor
+    session.loopStart = entry
+    const period = toSeconds(boundary) - entry
     const lead = session.audio ? 2048 / session.audio.sampleRate : 0
     session.origin = now + lead - session.cursor
     session.playing = true
     const audio = session.audio
     if (audio && session.mixer) {
       const transitions = activeAudioTransitions(session)
-      for (const saved of session.audioClips) {
-        const replacement = session.voiceoverAudition
-        const item = replacement?.clip.clipId === saved.clip.clipId ? replacement : saved
-        const { buffer, gain, mute, pan } = item
-        const roll = reviewedRoll(session)
-        const clip = roll ? rolledClip(item.clip, roll) : item.clip
-        if (mute || monitor.current.muted.has(clip.trackId) ||
-          (monitor.current.solo && monitor.current.solo !== clip.trackId)) continue
-        const { end: playbackEnd, transitionFades } = audioCrossfadePlacement(clip, transitions)
-        const clipStart = toSeconds(clip.start)
-        const start = Math.max(session.cursor, clipStart)
-        const duration = Math.min(toSeconds(playbackEnd), toSeconds(boundary)) - start
-        if (duration <= 0) continue
-        const source = audio.createBufferSource()
-        source.buffer = buffer
-        const speed = toSeconds(clip.rate)
-        source.playbackRate.value = speed
-        const level = audio.createGain()
-        level.gain.value = gain
-        const authoredFade = audio.createGain()
-        const transitionGain = audio.createGain()
-        const scheduled = { source, param: level.gain, authoredFade: authoredFade.gain,
-          transitionGain: transitionGain.gain, transitionFades, playbackEnd, clip, gain }
-        applyGainEnvelope(session, scheduled, session.cursorExact)
-        const splitter = audio.createChannelSplitter(2)
-        const merger = audio.createChannelMerger(2)
-        const left = audio.createGain()
-        const right = audio.createGain()
-        left.gain.value = (1 - pan) / 2
-        right.gain.value = (1 + pan) / 2
-        source.connect(level).connect(authoredFade).connect(transitionGain).connect(splitter)
-        // Mono sources feed both sides; stereo sources preserve their channels.
-        splitter.connect(left, 0)
-        splitter.connect(right, Math.min(1, buffer.numberOfChannels - 1))
-        left.connect(merger, 0, 0)
-        right.connect(merger, 0, 1)
-        merger.connect(session.mixer)
-        // Web Audio takes offset and duration in source-buffer seconds, not timeline seconds.
-        const inPoint = clip.direction === 'REVERSE' ? 0 : toSeconds(clip.sourceStart)
-        source.start(session.origin + start, inPoint + (start - clipStart) * speed, duration * speed)
-        session.scheduled.push(scheduled)
+      const origin = session.origin
+      // Schedule all passes on the same clock. Decoder seeks and RAF cannot move the seam.
+      for (let pass = 0; pass < passes; pass++) {
+        session.origin = origin + period * pass
+        for (const saved of session.audioClips) {
+          const replacement = session.voiceoverAudition
+          const item = replacement?.clip.clipId === saved.clip.clipId ? replacement : saved
+          const { buffer, gain, mute, pan } = item
+          const roll = reviewedRoll(session)
+          const clip = roll ? rolledClip(item.clip, roll) : item.clip
+          if (mute || monitor.current.muted.has(clip.trackId) ||
+            (monitor.current.solo && monitor.current.solo !== clip.trackId)) continue
+          const { end: playbackEnd, transitionFades } = audioCrossfadePlacement(clip, transitions)
+          const clipStart = toSeconds(clip.start)
+          const start = Math.max(session.cursor, clipStart)
+          const duration = Math.min(toSeconds(playbackEnd), toSeconds(boundary)) - start
+          if (duration <= 0) continue
+          const source = audio.createBufferSource()
+          source.buffer = buffer
+          const speed = toSeconds(clip.rate)
+          source.playbackRate.value = speed
+          const level = audio.createGain()
+          level.gain.value = gain
+          const authoredFade = audio.createGain()
+          const transitionGain = audio.createGain()
+          const scheduled = { source, param: level.gain, authoredFade: authoredFade.gain,
+            transitionGain: transitionGain.gain, transitionFades, playbackEnd, clip, gain }
+          applyGainEnvelope(session, scheduled, session.cursorExact)
+          const splitter = audio.createChannelSplitter(2)
+          const merger = audio.createChannelMerger(2)
+          const left = audio.createGain()
+          const right = audio.createGain()
+          left.gain.value = (1 - pan) / 2
+          right.gain.value = (1 + pan) / 2
+          source.connect(level).connect(authoredFade).connect(transitionGain).connect(splitter)
+          // Mono sources feed both sides; stereo sources preserve their channels.
+          splitter.connect(left, 0)
+          splitter.connect(right, Math.min(1, buffer.numberOfChannels - 1))
+          left.connect(merger, 0, 0)
+          right.connect(merger, 0, 1)
+          merger.connect(session.mixer)
+          // Web Audio takes offset and duration in source-buffer seconds, not timeline seconds.
+          const inPoint = clip.direction === 'REVERSE' ? 0 : toSeconds(subtract(clip.sourceStart, item.origin ?? ZERO))
+          const offset = inPoint + (start - clipStart) * speed
+          const skip = Math.max(0, -offset)
+          // Both edge samples belong to the interval on their right. Quantize only
+          // buffer reads. Each pass still begins on the original project clock.
+          const sample = (time: number) => session.repeats
+            ? Math.ceil(time * buffer.sampleRate - 1e-8) / buffer.sampleRate : time
+          const first = sample(offset + skip)
+          const limit = sample(offset + duration * speed)
+          if (limit > first && first < buffer.duration) {
+            source.start(session.origin + start + skip / speed, first, limit - first)
+            session.scheduled.push(scheduled)
+          } else source.disconnect()
+        }
       }
+      session.origin = origin
     }
     const samples = session.analyser ? new Float32Array(session.analyser.fftSize) : null
     const advance = () => {
       if (!session.playing) return
-      const elapsed = Math.max(session.cursor, clock(session) - session.origin)
+      const running = Math.max(0, clock(session) - session.origin - entry)
+      const pass = passes > 1 ? Math.min(passes - 1, Math.floor(running / period)) : 0
+      const elapsed = entry + (running - pass * period)
       const exact = clockCursor(elapsed)
       const reachedEnd = compare(exact, boundary) >= 0
       session.cursorExact = reachedEnd ? boundary : exact
@@ -1223,7 +1267,11 @@ export function TimelineMediaPreview({ subtitleSearch, savedHash, fps = 24, curs
     session.playAttempt++
     session.starting = false
     if (session.playing) {
-      const now = clockCursor(Math.max(session.cursor, clock(session) - session.origin))
+      const start = session.loopStart ?? 0
+      const elapsed = Math.max(0, clock(session) - session.origin - start)
+      const span = toSeconds(session.auditionEnd ?? session.end) - start
+      const looping = session.repeats && session.repeats > 1 && elapsed < session.repeats * span
+      const now = clockCursor(start + (looping ? elapsed % span : elapsed))
       const boundary = session.auditionEnd ?? session.end
       session.cursorExact = compare(now, boundary) < 0 ? now : boundary
       session.cursor = toSeconds(session.cursorExact)
@@ -1234,6 +1282,7 @@ export function TimelineMediaPreview({ subtitleSearch, savedHash, fps = 24, curs
       setStatus('PAUSED')
     }
     session.auditionEnd = undefined
+    session.repeats = undefined
     return session.cursorExact
   }
 
@@ -1278,6 +1327,20 @@ export function TimelineMediaPreview({ subtitleSearch, savedHash, fps = 24, curs
   useImperativeHandle(transportRef, () => {
     const handle: PreviewTransport = {
       pause, seek, play: () => { void play(false) },
+      auditionRange(from, until, loop) {
+        const session = current.current
+        if (issued.current !== handle || !session || !searchable || document.hidden ||
+          session.generation !== generation || session.controller.signal.aborted || compare(from, until) >= 0 ||
+          compare(from, ZERO) < 0 || compare(until, session.end) > 0) return 'unavailable'
+        pause()
+        seek(from)
+        if (session.audioClips.some(({ origin, clip, mute }) => !origin && !mute &&
+            compare(clip.start, until) < 0 && compare(clip.end, from) > 0)) return 'unavailable'
+        session.repeats = loop ? 3 : 1
+        session.auditionEnd = until
+        void play(false)
+        return audible(session, from, until) ? 'playing' : 'silent'
+      },
       captureCut(clip, revision, hash) {
         const session = current.current
         if (issued.current !== handle || !host.current?.isConnected || !session?.cutReady || !session.verified || !session.projection
@@ -1314,6 +1377,18 @@ export function TimelineMediaPreview({ subtitleSearch, savedHash, fps = 24, curs
     && !spatialDraft && !matchPlan && !maskPlan && !dissolvePlan && !positionPreview && !scalePreview && !opacityPreview
     && !gainPreview && !fadePreview && !subtitlePlan && !audioCrossfadePlan && !voiceoverPlan
 
+  function audible(session: PreviewSession, from: Rational, until: Rational) {
+    return session.audioClips.some(({ clip, mute, gain, origin, buffer }) => !mute && gain > 0
+      && (!origin || (compare(sourceTimeAt(clip, until), origin) > 0
+        && toSeconds(subtract(sourceTimeAt(clip, from), origin)) < buffer.duration))
+      && !monitor.current.muted.has(clip.trackId) && (!monitor.current.solo || monitor.current.solo === clip.trackId)
+      && compare(clip.start, until) < 0 && compare(clip.end, from) > 0)
+  }
+  useLayoutEffect(() => {
+    const hide = () => { if (document.hidden && current.current?.auditionEnd) pause() }
+    document.addEventListener('visibilitychange', hide)
+    return () => document.removeEventListener('visibilitychange', hide)
+  }, [])
   return <section ref={host} aria-label={t('timeline.proposal.preview')} data-preview-status={status}
     data-preview-draft={draftSnapshot ? portraitPreview?.kind ?? "portrait" : undefined} data-preview-revision={revisionId} data-audition-status={audition} data-preview-time={time.toFixed(3)} data-audio-rms="0">
     <p role="status">{
@@ -1325,9 +1400,7 @@ export function TimelineMediaPreview({ subtitleSearch, savedHash, fps = 24, curs
     {subtitleSearch && !searchable && <p role="status">{subtitleSearch === 'denied' ? t('timeline.dialogue.denied')
       : subtitleSearch === 'stale' ? t('timeline.dialogue.stale') : t('timeline.dialogue.unavailable')}</p>}
     {searchable && saved.projection && <SavedSubtitleSearch cues={saved.projection.subtitles ?? []} duration={saved.end}
-      silent={(from, until) => !saved.audioClips.some(({ clip, mute }) => !mute
-        && !monitor.current.muted.has(clip.trackId) && (!monitor.current.solo || monitor.current.solo === clip.trackId)
-        && compare(clip.start, until) < 0 && compare(clip.end, from) > 0)} stop={() => {
+      pickRange={pickRange} silent={(from, until) => !audible(saved, from, until)} stop={() => {
         if (current.current === saved && saved.auditionEnd) pause()
       }} locate={(from, until) => {
         if (current.current !== saved || !saved.cutReady || saved.controller.signal.aborted || suspendedRef.current) return
@@ -1391,7 +1464,8 @@ export function TimelineMediaPreview({ subtitleSearch, savedHash, fps = 24, curs
   </section>
 }
 
-export function SavedSubtitleSearch({ cues, duration, locate, stop, silent }: {
+export function SavedSubtitleSearch({ cues, duration, locate, stop, silent, pickRange }: {
+  pickRange?: (cue: RangeCue) => void
   cues: readonly SubtitleCue[]
   duration: Rational
   locate: (start: Rational, end?: Rational) => void
@@ -1461,6 +1535,11 @@ export function SavedSubtitleSearch({ cues, duration, locate, stop, silent }: {
         </>}
     </div>
     {match && <>
+      {pickRange && <Button type="button" onClick={() => {
+        if (active.current !== visit) return
+        stop()
+        pickRange(match)
+      }}>{t('timeline.range.use')}</Button>}
       {silent(match.from, match.until) && <p>{t('timeline.dialogue.silent')}</p>}
       <button type="button" disabled={matches.length < 2} onClick={() => select(-1)}>{t('timeline.dialogue.prev')}</button>
       <button type="button" onClick={() => select(0)}>{t('timeline.dialogue.seek')}</button>

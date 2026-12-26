@@ -1,3 +1,10 @@
+import type { RefObject } from 'react'
+import { useTranslation } from '../../localization'
+import { coversPlan, rangePlan, rangeTime, span, supportsRange, type RangeCue, type RangeIntent } from './edit-suggestion-batch'
+import { timelineDuration } from './timeline-preview'
+import type { TimelineProjection } from './timeline-projection'
+import type { PreviewTransport } from './TimelineMediaPreview'
+import { formatRational as fmt, MIN_VISIBLE_DURATION, type Rational } from './trim'
 import { ambiguousCanonicalSubtitleStyle, anchoredSubtitleRanges, editRangeFonts, setRangeFont, subtitleSelection, textareaText, type FontRun, type TextInputSpan } from './subtitle-font-runs'
 import { useLayoutEffect, useEffect, useRef, useState } from 'react'
 import { FormalRenderAPI, type SubtitleDecorationCatalog, type SubtitleFontCatalog } from '../../api/formal-render'
@@ -351,4 +358,120 @@ function DefaultSubtitleEdit({ cues, onPreview, editingFps = 24, ...props }: Sub
       {form.text && form.start && form.end && !valid && animationDurations && !animationConflict && !otherChanges && <p role="alert">Use increasing cue times and valid motion keys inside the cue.</p>}
     </fieldset>
   </ConfirmedClipEdit>
+}
+
+
+export interface RangeDraft {
+  pin: string
+  cue: RangeCue
+  start: string
+  end: string
+  clip: string
+  action: RangeIntent | ''
+  visit: string
+}
+
+export function DialogueRange({ selection, change, scope, deny, fps, projection, locks, transport, ...edit }: ConfirmedEditProps & {
+  deny: () => void
+  scope: string
+  selection: RangeDraft | null
+  change: (draft: RangeDraft | null) => void
+  fps: number
+  projection: TimelineProjection | null
+  locks: readonly string[]
+  transport: RefObject<PreviewTransport | null>
+}) {
+  const { t } = useTranslation()
+  const [notice, setNotice] = useState('')
+  const field = useRef<HTMLInputElement>(null)
+  const { start, end, action, clip, visit } = selection ?? { start: '', end: '', action: '', clip: '', visit: '' }
+  const cue = selection?.cue
+  const from = rangeTime(start), until = rangeTime(end)
+  const valid = projection && from && until && compare(until, timelineDuration(projection)) <= 0 &&
+    compare(subtract(until, from), MIN_VISIBLE_DURATION) >= 0
+  const track = projection?.tracks.find(r => r.clips.some(c => c.clipId === clip))
+  const target = track?.clips.find(c => c.clipId === clip)
+  const supported = valid && target && supportsRange(projection, target, locks) &&
+    compare(target.start, from) <= 0 && compare(target.end, until) >= 0
+  const plan = supported && action ? rangePlan(target, from, until, action, visit) : null
+  const frame = rational(1n, BigInt(fps))
+  useLayoutEffect(() => {
+    field.current?.focus({ preventScroll: true })
+    field.current?.scrollIntoView({ block: 'nearest' })
+  }, [!!selection])
+  function update(patch: Partial<RangeDraft>) {
+    if (!selection) return
+    transport.current?.pause()
+    setNotice('')
+    change({ ...selection, ...patch, visit: crypto.randomUUID() })
+  }
+  function endpoint(name: 'start' | 'end', value: Rational | null) {
+    const label = name === 'start' ? t('timeline.range.in') : t('timeline.range.out')
+    const set = (v?: Rational) => { if (v) update({ [name]: fmt(v) }) }
+    return <div className="flex flex-wrap items-center gap-2">
+      <label>{label} <input ref={name === 'start' ? field : undefined} size={12} value={selection?.[name]}
+        onChange={e => update({ [name]: e.target.value })} /></label>
+      <button type="button" aria-label={label + ' −1f'} disabled={!value || compare(value, frame) < 0}
+        onClick={() => value && set(subtract(value, frame))}>−1f</button>
+      <button type="button" aria-label={label + ' +1f'} disabled={!value}
+        onClick={() => value && set(add(value, frame))}>+1f</button>
+      <button type="button" onClick={() => set(transport.current?.pause())}>{t('timeline.range.capture')} · {label}</button>
+    </div>
+  }
+  function audition(loop: boolean) {
+    if (!valid) return
+    const result = transport.current?.auditionRange?.(from, until, loop)
+    setNotice(result === 'playing' ? '' : result === 'silent' ? t('timeline.range.silent') : t('timeline.range.unavailable'))
+  }
+  const afterEnd = plan && target && action === 'keep' ? until
+    : plan && target && action === 'gap' && until && compare(target.end, until) === 0 ? from : target?.end
+  const duration = projection && afterEnd && projection.clips.reduce((last, c) =>
+    c !== target && compare(c.end, last) > 0 ? c.end : last, afterEnd)
+  return <div className="dialogue-range" style={{ minWidth: 0, overflowWrap: 'anywhere' }} onKeyDown={e => e.stopPropagation()}>
+    <ConfirmedClipEdit {...edit} rangeDenied={deny} rangeScope={scope} edit={t('timeline.range.title')} confirmLabel={t('timeline.range.confirm')}
+      rangeLabels={{ preview: t('timeline.range.preview'), retry: t('timeline.range.retry'), cancel: t('timeline.range.cancel'),
+        result: t('timeline.range.result'), unknown: t('timeline.range.unknown'), verified: t('timeline.range.verified') }}
+      validatePreview={(body, reply) => target && coversPlan(body, reply, target) ? undefined : t('timeline.range.mismatch')}
+      inputIdentity={JSON.stringify([selection?.pin, visit, fps, locks, target?.contentDigest, target?.mediaStreamId])}
+      draft={plan && target && duration && from && until && action ? () => {
+        const attempt = rangePlan(target, from, until, action, crypto.randomUUID())!
+        transport.current?.pause()
+        return { steps: attempt.steps, ranges: [target.clipId + ' · ' + span(target.start, target.end) + ' → ' + plan.after.join(' + '),
+          t('timeline.range.source') + ' ' + plan.source + ' · ' + target.mediaStreamId + ' · ' + target.contentDigest,
+          t('timeline.range.timeline') + ' ' + fmt(timelineDuration(projection!)) + ' → ' + fmt(duration),
+          edit.head!.revisionId + ' · ' + edit.head!.contentHash,
+          ...(action === 'isolate' ? [t('timeline.range.middle') + ' ' + attempt.middle] : [])] }
+      } : null}>
+      {cue && <>
+      <p>{t('timeline.range.temporary')}</p>
+      <blockquote>{cue.text} · {span(cue.from, cue.until)}</blockquote>
+      {endpoint('start', from)}
+      {endpoint('end', until)}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => update({ start: fmt(cue.from), end: fmt(cue.until) })}>{t('timeline.range.reset')}</button>
+        <button type="button" disabled={!valid} onClick={() => audition(false)}>{t('timeline.range.once')}</button>
+        <button type="button" disabled={!valid} onClick={() => audition(true)}>{t('timeline.range.loop')}</button>
+        <button type="button" onClick={() => transport.current?.pause()}>{t('timeline.range.stop')}</button>
+        <button type="button" onClick={() => { transport.current?.pause(); change(null) }}>{t('timeline.range.discard')}</button>
+      </div>
+      <p role="status">{valid ? t('timeline.range.duration') + ' ' + fmt(subtract(until, from)) + ' s · ' + fps + ' fps' : t('timeline.range.invalid')} {notice}</p>
+      <label>{t('timeline.range.placement')} <select style={{ maxWidth: '100%' }} value={clip} onChange={e => update({ clip: e.target.value, action: '' })}>
+        <option value="">{t('timeline.range.choose')}</option>
+        {projection?.tracks.flatMap(r => r.clips.map(c => <option key={c.clipId} value={c.clipId}>
+          {r.name} · {r.type} · {c.clipId} · {span(c.start, c.end)} · {c.artifactId}
+        </option>))}
+      </select></label>
+      {clip && !supported && <p role="alert">{t('timeline.range.unsafe')}</p>}
+      {supported && <p>{track?.type === 'VIDEO' ? t('timeline.range.video') : t('timeline.range.audio')}</p>}
+      <label>{t('timeline.range.action')} <select disabled={!supported} style={{ maxWidth: '100%' }} value={action}
+        onChange={e => update({ action: e.target.value as RangeIntent })}>
+        <option value="">{t('timeline.range.choose')}</option>
+        <option value="keep">{t('timeline.range.keep')}</option>
+        <option value="gap">{t('timeline.range.gap')}</option>
+        <option value="isolate">{t('timeline.range.isolate')}</option>
+      </select></label>
+      {supported && action && !plan && <p role="alert">{t('timeline.range.edge')}</p>}
+      </>}
+    </ConfirmedClipEdit>
+  </div>
 }
