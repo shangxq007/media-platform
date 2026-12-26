@@ -83,17 +83,18 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
   useEffect(() => subscribeOidcSessionRetirement(() => {
     reading.current?.abort()
     writing.current?.abort()
-    setPlan(null); setRetry(null); setBusy(false); setMessage('')
+    setPlan(null); setRetry(null); setRecovery(undefined); setBusy(false); setMessage('')
     if (retry || writing.current) access.release()
   }), [retry, access])
   // Store only the confirmed immutable request in the same verified tab/session.
   // Never restore the search text, preview or draft. A read alone cannot confirm a write.
-  const [recoveryKey, setRecoveryKey] = useState<string | null>(null)
+  const [recovery, setRecovery] = useState<{scope:string;key:string}>()
+  const recoveryKey = recovery && recovery.scope===rangeScope ? recovery.key : null
   useEffect(() => {
     let live = true
-    setRecoveryKey(null)
+    setRecovery(undefined)
     if (rangeScope) void getOidcSessionKey().then(key => {
-      if (live && key) setRecoveryKey('range-request-v1:' + JSON.stringify([key, rangeScope]))
+      if (live && key) setRecovery({scope:rangeScope,key:'range-request-v1:' + JSON.stringify([key, rangeScope])})
     }).catch(() => undefined)
     return () => { live = false }
   }, [rangeScope])
@@ -180,7 +181,14 @@ export function ConfirmedClipEdit({ edit, rangeScope, rangeDenied, rangeLabels, 
         ranges.push(`Preview font: ${font.label} (${font.id})`)
       }
       let canonicalSnapshot = pinnedCandidate?.canonicalSnapshot
-      if (useServerCandidate || picture) {
+      // Picture previews expose the ordered step hashes, not a canonical snapshot.
+      if (picture && (result.batchId !== body.batchId || result.baseRevisionId !== body.baseRevisionId ||
+          result.baseContentHash !== body.baseContentHash || result.noOp !== false || !result.finalCandidateHash ||
+          result.steps.length !== operations.length || result.steps.at(-1)?.candidateHash !== result.finalCandidateHash ||
+          result.steps.some((step,i)=>step.index!==i || step.definitionId!==operations[i].definitionId))) {
+        throw new Error('Picture preview mismatch. Select and review the placement again.')
+      }
+      if (useServerCandidate) {
         if (result.batchId !== body.batchId || result.baseRevisionId !== body.baseRevisionId
             || result.baseContentHash !== body.baseContentHash || !result.canonicalTimelineJson || !result.finalCandidateHash
             || !await verifySavedSnapshotContent(result.canonicalTimelineJson, result.finalCandidateHash)) {
