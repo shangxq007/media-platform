@@ -230,6 +230,25 @@ export interface ComparisonPreview {
   onEnd(): void
 }
 
+// Ordinary playback and original-only audition share the same balance law,
+// channel order, session master, limiter and meter.
+function connectMonitor(input: AudioNode, channels: number, pan: number, mixer: GainNode) {
+  const audio = input.context
+  const splitter = audio.createChannelSplitter(2)
+  const merger = audio.createChannelMerger(2)
+  const left = audio.createGain()
+  const right = audio.createGain()
+  left.gain.value = (1 - pan) / 2
+  right.gain.value = (1 + pan) / 2
+  input.connect(splitter)
+  splitter.connect(left, 0)
+  splitter.connect(right, Math.min(1, channels - 1))
+  left.connect(merger, 0, 0)
+  right.connect(merger, 0, 1)
+  merger.connect(mixer)
+  return () => merger.disconnect()
+}
+
 export function TimelineMediaPreview({ selects, pickRange, subtitleSearch, savedHash, fps = 24, cursorOnOpen, layerDraft, pictureDraft, spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
   selects?: SelectionScope
   pickRange?: (cue: RangeCue) => void
@@ -1201,19 +1220,8 @@ export function TimelineMediaPreview({ selects, pickRange, subtitleSearch, saved
           const scheduled = { source, param: level.gain, authoredFade: authoredFade.gain,
             transitionGain: transitionGain.gain, transitionFades, playbackEnd, clip, gain }
           applyGainEnvelope(session, scheduled, session.cursorExact)
-          const splitter = audio.createChannelSplitter(2)
-          const merger = audio.createChannelMerger(2)
-          const left = audio.createGain()
-          const right = audio.createGain()
-          left.gain.value = (1 - pan) / 2
-          right.gain.value = (1 + pan) / 2
-          source.connect(level).connect(authoredFade).connect(transitionGain).connect(splitter)
-          // Mono sources feed both sides; stereo sources preserve their channels.
-          splitter.connect(left, 0)
-          splitter.connect(right, Math.min(1, buffer.numberOfChannels - 1))
-          left.connect(merger, 0, 0)
-          right.connect(merger, 0, 1)
-          merger.connect(session.mixer)
+          source.connect(level).connect(authoredFade).connect(transitionGain)
+          connectMonitor(transitionGain,buffer.numberOfChannels,pan,session.mixer)
           // Web Audio takes offset and duration in source-buffer seconds, not timeline seconds.
           const inPoint = clip.direction === 'REVERSE' ? 0 : toSeconds(subtract(clip.sourceStart, item.origin ?? ZERO))
           const offset = inPoint + (start - clipStart) * speed
@@ -1411,7 +1419,8 @@ export function TimelineMediaPreview({ selects, pickRange, subtitleSearch, saved
       : subtitleSearch === 'stale' ? t('timeline.dialogue.stale') : t('timeline.dialogue.unavailable')}</p>}
     {searchable && saved.projection && <SavedSubtitleSearch cues={saved.projection.subtitles ?? []} duration={saved.end}
       selection={selects ? (lines,match) => <DialogueSelects owner={selects} lines={lines} match={match}
-        timeline={saved.projection!} audio={saved.audio && voice?.origin ? { context:saved.audio, sound:voice.buffer,
+        timeline={saved.projection!} audio={saved.audio && saved.mixer && voice?.origin ? { context:saved.audio, sound:voice.buffer,
+          connect: node => connectMonitor(node,voice.buffer.numberOfChannels,voice.pan,saved.mixer!),
           origin:voice.origin, clipId:voice.clip.clipId, pauseTimeline:pause, cancel:cancelSelects } : null} /> : undefined}
       pickRange={pickRange} silent={(from, until) => !audible(saved, from, until)} stop={() => {
         if (current.current === saved && saved.auditionEnd) pause()

@@ -47,8 +47,8 @@ export async function inspectSource(pin: SourcePin, signal: AbortSignal) {
   return result
 }
 
-export async function mediaActor(tenant: string, signal: AbortSignal) {
-  const r = await versionlessApi.get('/identity/session', { signal })
+export async function mediaActor(tenant: string, signal: AbortSignal, expectedOidcBinding?: object) {
+  const r = await versionlessApi.get('/identity/session', { signal, expectedOidcBinding })
   const actor = z.object({ actorId: z.string().min(1), tenantId: z.literal(tenant) }).parse(r.data)
   return actor.actorId
 }

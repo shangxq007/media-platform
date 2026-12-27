@@ -3,7 +3,7 @@ import { fireEvent, render, waitFor } from "@testing-library/react"
 import { DialogueSelects, type SelectionScope } from "./DialogueSelects"
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { saveProjectDraft } from '../storyboard/projectDraft'
-import { arrange, interview, pick, samples, slices } from './dialogue-selects'
+import { arrange, interview, pick, samples, slices, sameSelection } from './dialogue-selects'
 import { projectSnapshotJson } from './timeline-projection'
 import { add, formatRational, rational, ZERO } from './trim'
 
@@ -121,7 +121,7 @@ describe('returning to a pending selection',()=>{
     vi.stubGlobal('localStorage',{getItem})
     auth.read.mockResolvedValue(head)
     const show=()=>createElement(DialogueSelects,{owner,timeline,lines:cues,match:cues[1],audio:{
-      context:{} as AudioContext,sound:{} as AudioBuffer,clipId:'audio',origin:ZERO,pauseTimeline:vi.fn(),cancel:{current:null}}})
+      context:{addEventListener:vi.fn(),removeEventListener:vi.fn()} as unknown as AudioContext,sound:{} as AudioBuffer,clipId:'audio',origin:ZERO,connect:vi.fn(),pauseTimeline:vi.fn(),cancel:{current:null}}})
     const ui=render(show())
     fireEvent.click(await ui.findByText(/Add to selects/))
     expect(ui.getAllByRole('listitem')).toHaveLength(1)
@@ -140,6 +140,27 @@ describe('returning to a pending selection',()=>{
     await ui.findByText(/Storage unavailable/)
     expect(ui.getAllByRole('listitem')).toHaveLength(1)
   })
+  it.each(['lock','before-write','after-write'] as const)('retires the mounted visit at %s',async edge => {
+    const {ui,pending}=await visit()
+    const dispose=()=>ui.unmount()
+    const read=vi.fn(()=>{
+      if (edge==='before-write') dispose()
+      return null
+    })
+    const write=vi.fn(dispose)
+    vi.stubGlobal('localStorage',{getItem:read,setItem:write})
+    const lock=vi.fn(async (_key:string,grant:()=>Promise<unknown>)=>{
+      if (edge==='lock') dispose()
+      return grant()
+    })
+    vi.stubGlobal('navigator',{locks:{request:lock}})
+    fireEvent.click(ui.getByText('Save selects'))
+    await waitFor(()=>expect(lock).toHaveBeenCalledOnce())
+    await lock.mock.results[0].value
+    expect(read).toHaveBeenCalledTimes(edge==='lock'?0:1)
+    expect(write).toHaveBeenCalledTimes(edge==='after-write'?1:0)
+    expect(pending.current).not.toBeNull()
+  })
   it('excludes edits from the discard decision until the checked copy is ready',async()=>{
     const {ui,pending}=await visit()
     vi.stubGlobal('confirm',()=>true)
@@ -151,5 +172,39 @@ describe('returning to a pending selection',()=>{
     release()
     await waitFor(()=>expect(pending.current).toBeNull())
     expect(ui.queryAllByRole('listitem')).toHaveLength(0)
+  })
+})
+
+describe('selection equivalence is distinct from saved bytes', () => {
+  const a = { id:'same-2', original:'[2/1, 7/2)', start:'6/4', end:'14/4' }
+  const b = { ...a,id:'same-1' }
+  it('compares each exact boundary by value, preserving cue identity, version pin and order', () => {
+    expect(sameSelection([a],[{ ...a,start:'3/2',end:'7/2' }])).toBe(true)
+    expect(sameSelection([a],[{ ...a,start:'1.5',end:'3.50' }])).toBe(true)
+    for (const bad of [b,{ ...a,start:'5/4' },{ ...a,original:'[3/2, 7/2)' },{ ...a,end:'7/0' }]) {
+      expect(sameSelection([a],[bad])).toBe(false)
+    }
+    expect(sameSelection([a,b],[b,a])).toBe(false)
+  })
+  it('does not normalize a peer write or read a key again after retirement', async () => {
+    const raw = JSON.stringify(a)
+    const getItem = vi.fn(() => JSON.stringify({...a,start:'3/2'}))
+    const setItem = vi.fn()
+    vi.stubGlobal('localStorage',{getItem,setItem})
+    vi.stubGlobal('navigator',{locks:{request:(_:string,f:()=>unknown)=>f()}})
+    let active = true
+    const attempt = () => saveProjectDraft('key',raw,'next',()=>active,async()=>true)
+    try {
+      expect(await attempt()).toBe('conflict')
+      getItem.mockImplementationOnce(()=>{active=false;return raw})
+      expect(await attempt()).toBe('retired')
+      expect(setItem).not.toHaveBeenCalled()
+      active = true
+      getItem.mockReturnValue(raw)
+      setItem.mockImplementation(()=>{active=false})
+      expect(await attempt()).toBe('unknown')
+      expect(setItem).toHaveBeenCalledTimes(1)
+      expect(getItem).toHaveBeenCalledTimes(3)
+    } finally { vi.unstubAllGlobals() }
   })
 })

@@ -28,6 +28,7 @@ export async function saveProjectDraft(key: string, previous: string | null, val
       // A peer may hold this lock across a revision or session change.
       if (!active() || !await confirm() || !active()) return 'retired' as const
       const stored = localStorage.getItem(key)
+      if (!active()) return 'retired' as const
       if (stored === value) return 'saved' as const
       if (stored !== previous) return 'conflict' as const
       try {
@@ -35,7 +36,10 @@ export async function saveProjectDraft(key: string, previous: string | null, val
         else localStorage.setItem(key,value)
       } catch { /* A thrown write can still have reached storage. */ }
       try {
+        // Losing the visit after the write must not read this key again or undo the write.
+        if (!active()) return 'unknown' as const
         const result = localStorage.getItem(key)
+        if (!active()) return 'unknown' as const
         if (result === value) return 'saved' as const
         if (result === previous) return 'failed' as const
         return 'conflict' as const

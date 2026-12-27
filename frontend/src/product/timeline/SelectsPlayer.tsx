@@ -9,6 +9,7 @@ export interface Listening {
   context: AudioContext
   sound: AudioBuffer
   origin: Rational
+  connect: (node: AudioBufferSourceNode) => () => void
   pauseTimeline: () => void
   cancel: MutableRefObject<(() => void) | null>
 }
@@ -19,7 +20,7 @@ export function useSelectsPlayer(audio: Listening | null, authorize: () => Promi
   const { locale } = useTranslation()
   const copy = locale === 'zh-CN' ? selectsCopy.zh : selectsCopy.en
   const visit = useRef(0)
-  const playing = useRef<{ node: AudioBufferSourceNode; offset: number; at: number } | null>(null)
+  const playing = useRef<{ node: AudioBufferSourceNode; release: () => void; offset: number; at: number } | null>(null)
   const [status,setStatus] = useState<'working'|'finished'|'interrupted'|null>(null)
   const [track,setTrack] = useState<{ pcm: AudioBuffer; position: number } | null>(null)
   const [running,setRunning] = useState(false)
@@ -31,6 +32,7 @@ export function useSelectsPlayer(audio: Listening | null, authorize: () => Promi
       run.node.onended = null
       run.node.stop()
       run.node.disconnect()
+      run.release()
     }
     setRunning(false)
     setStatus(null)
@@ -41,27 +43,32 @@ export function useSelectsPlayer(audio: Listening | null, authorize: () => Promi
     setTrack(null)
   }
   const cancel = audio?.cancel
+  const context = audio?.context
   useLayoutEffect(() => {
-    if (!cancel) return
+    if (!cancel || !context) return
     cancel.current = stop
+    const interrupt = () => { if (context.state !== 'running') stop() }
+    context.addEventListener('statechange',interrupt)
     const hide = () => { if (document.hidden) stop() }
     document.addEventListener('visibilitychange',hide)
     return () => {
       stop()
       cancel.current = null
+      context.removeEventListener('statechange',interrupt)
       document.removeEventListener('visibilitychange',hide)
     }
-  },[cancel])
+  },[cancel,context,audio?.sound])
   function start(pcm: AudioBuffer, position: number) {
     if (!audio) return
     const node = audio.context.createBufferSource()
     node.buffer = pcm
-    node.connect(audio.context.destination)
+    const release = audio.connect(node)
     const at = audio.context.currentTime + 0.025
-    playing.current = { node, offset: position, at }
+    playing.current = { node, release, offset: position, at }
     node.onended = () => {
       if (playing.current?.node !== node) return
       node.disconnect()
+      release()
       playing.current = null
       setRunning(false)
       setTrack(null)
@@ -71,6 +78,23 @@ export function useSelectsPlayer(audio: Listening | null, authorize: () => Promi
     setTrack({ pcm,position })
     setStatus(null)
     setRunning(true)
+  }
+  // Keep the requested position while checking authority. Only the newest
+  // gesture may start sound, even if earlier checks finish out of order.
+  async function seek(position: number) {
+    if (!track) return
+    halt()
+    const id = visit.current
+    setTrack({ ...track,position })
+    setRunning(running)
+    setStatus('working')
+    try {
+      if (!await authorize() || visit.current !== id || document.hidden) return
+      if (running) start(track.pcm,position)
+      else setStatus(null)
+    } catch {
+      if (visit.current === id) { stop(); setStatus('interrupted') }
+    }
   }
   async function listen(segments?: Segment[]) {
     if (!audio) return
@@ -102,16 +126,13 @@ export function useSelectsPlayer(audio: Listening | null, authorize: () => Promi
     {track && <>
       <button type="button" onClick={() => {
         const previous = halt()
-        if (!previous) { void listen(); return }
+        if (!previous) { if (!running) void listen(); return }
         const elapsed = Math.max(0,previous.node.context.currentTime - previous.at)
         setTrack({ ...track,position: Math.min(track.pcm.length-1,previous.offset+Math.round(elapsed*track.pcm.sampleRate)) })
       }}>{running ? copy.pause : copy.resume}</button>
       <input aria-label={copy.seek} style={{maxWidth:'100%'}} type="range" min={0} max={track.pcm.length-1}
         value={track.position} onChange={e => {
-          const position = e.currentTarget.valueAsNumber
-          halt()
-          if (running) start(track.pcm,position)
-          else setTrack({ ...track,position })
+          void seek(e.currentTarget.valueAsNumber)
         }}/>
     </>}
     {(track || status === 'working') && <button type="button" onClick={stop}>{copy.stop}</button>}

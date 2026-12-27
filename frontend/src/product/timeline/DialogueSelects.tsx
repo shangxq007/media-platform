@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react'
 import { readEditingBranch } from '../../api/app/timeline-query.gateway'
+import { currentOidcTransportRevision, getOidcSessionKey, subscribeOidcSessionRetirement } from '../../auth/oidcClient'
+import { sessionBoundRequest } from '../../api/oidc-transport'
 import { mediaActor } from '../../api/source-representations'
 import { useTranslation } from '../../localization'
 import { selectsCopy } from '../../localization/selectsCopy'
 import { saveProjectDraft } from '../storyboard/projectDraft'
-import { arrange, interview, pick, selects, type Entry } from './dialogue-selects'
+import { arrange, interview, pick, sameBoundary, sameSelection, selects, type Entry } from './dialogue-selects'
 import { span, type RangeCue } from './edit-suggestion-batch'
 import { useSelectsPlayer, type Listening } from './SelectsPlayer'
 import { sourceTimeAt, timelineDuration } from './timeline-preview'
@@ -13,7 +15,7 @@ import { add, formatRational as fmt, rational, subtract } from './trim'
 import { projectId } from './types'
 
 type Notice = 'changed'|'invalid'|'saved'|'failed'|'conflict'|'unknown'|'damaged'|'stale'|'blocked'
-type Visit = { key: string; base: string; pin?: string; prior: string | null; rows: Entry[]; notice?: Notice }
+type Visit = { key: string; base: string; pin?: string; prior: string | null; saved?: Entry[]; rows: Entry[]; notice?: Notice }
 export type SelectionScope = {
   scope: string
   tenant: string
@@ -24,6 +26,8 @@ export type SelectionScope = {
   locks: string[]
   pending: MutableRefObject<Visit | null>
   onChange: (dirty: boolean) => void
+  session?: number
+  onBusy?: (busy: boolean) => void
   deny: () => void
 }
 
@@ -36,9 +40,14 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
   const pair = interview(timeline,owner.locks)
   const base = JSON.stringify([revision,hash,fps])
   const [draft,setDraft] = useState<Visit>()
-  const [busy,setBusy] = useState(false)
+  const [busy,setWorking] = useState(false)
+  function setBusy(value: boolean) {
+    current.current.onBusy?.(value)
+    setWorking(value)
+  }
   const [denied,setDenied] = useState(false)
   const [removed,setRemoved] = useState<{ row: Entry; index: number }>()
+  const subject = useRef<string | null>(null)
   const session = useRef<AbortController | null>(null)
   const root = useRef<HTMLElement>(null)
   const focus = useRef<number | null>(null)
@@ -53,33 +62,51 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
   const uncertain = notice === 'unknown' || notice === 'conflict'
   const binding = pair?.pin
 
+  function active(controller: AbortController, stamp: number) {
+    return controller === session.current && !controller.signal.aborted && stamp === currentOidcTransportRevision()
+  }
   async function access(controller: AbortController) {
-    const signal = controller.signal
     try {
-      const actor = await mediaActor(tenant,signal)
-      const check = await readEditingBranch(projectId(project),'main',signal)
-      if (signal.aborted) return null
-      if (!check.ok) {
-        if (/AUTH|TENANT/.test(check.code)) current.current.deny()
-        throw Error()
-      }
-      if (check.value.head.revisionId !== revision || check.value.head.contentHash !== hash) throw Error()
-      return JSON.stringify(['dialogue-selects-v1',actor,scope])
+      return await sessionBoundRequest(async ({ signal, expectedOidcBinding }) => {
+        // Keep the SDK session (not the token) pinned across Web Lock waits.
+        // A silent renewal may change the credential without changing this key.
+        if (expectedOidcBinding) {
+          const key = await getOidcSessionKey()
+          signal.throwIfAborted()
+          if (!key || (subject.current !== null && key !== subject.current)) throw Error()
+          subject.current = key
+        }
+        const actor = await mediaActor(tenant, signal, expectedOidcBinding)
+        signal.throwIfAborted()
+        const check = await readEditingBranch(projectId(project),'main',signal,expectedOidcBinding)
+        signal.throwIfAborted()
+        if (!check.ok) {
+          if (/AUTH|TENANT/.test(check.code)) current.current.deny()
+          throw Error()
+        }
+        if (check.value.head.revisionId !== revision || check.value.head.contentHash !== hash) throw Error()
+        return { data: { key: JSON.stringify(['dialogue-selects-v1',actor,scope]), stamp: currentOidcTransportRevision() } }
+      }, controller.signal)
     } catch (e) {
-      if (!signal.aborted && [401,403].includes((e as {response?:{status:number}})?.response?.status ?? 0)) current.current.deny()
+      if (!controller.signal.aborted && [401,403].includes((e as {response?:{status:number}})?.response?.status ?? 0)) current.current.deny()
       return null
     }
   }
+  function retire(controller: AbortController) {
+    if (controller.signal.aborted) return
+    controller.abort()
+    setDenied(true)
+    setDraft(undefined)
+    setRemoved(undefined)
+    setBusy(false)
+    player.stop()
+  }
   async function verify() {
     const controller = session.current
-    if (!controller || controller.signal.aborted) return false
-    if (draft && await access(controller) === draft.key && !controller.signal.aborted) return true
-    if (!controller.signal.aborted) {
-      controller.abort()
-      setDenied(true)
-      setDraft(undefined)
-      player.stop()
-    }
+    if (!controller || controller.signal.aborted || !draft) return false
+    const proof = await access(controller)
+    if (proof?.key === draft.key && active(controller,proof.stamp)) return true
+    retire(controller)
     return false
   }
   const player = useSelectsPlayer(audio,verify)
@@ -106,7 +133,7 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
     }
     if (held) {
       const expected = JSON.stringify({ version:1,base,pair:binding,rows:held.rows })
-      if (prior === expected) { remember({ ...held,prior,notice:'saved' },false); return }
+      if (prior === expected) { remember({ ...held,prior,saved:held.rows,notice:'saved' },false); return }
       remember({ ...held,notice: prior === held.prior ? 'changed' : 'conflict' },true)
       return
     }
@@ -116,31 +143,35 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
       const saved = selects.parse(JSON.parse(prior))
       if (saved.base !== base || saved.pair !== binding || !arrange(saved.rows,lines,pair.picture)) {
         setDraft({ ...empty,prior,notice:'stale' })
-      } else remember({ ...empty,prior,rows:saved.rows,notice:'saved' },false)
+      } else remember({ ...empty,prior,rows:saved.rows,saved:saved.rows,notice:'saved' },false)
     } catch { setDraft({ ...empty,prior,notice:'damaged' }) }
   }
-  const lifecycle = useRef({access,open,stop:player.stop})
-  lifecycle.current = {access,open,stop:player.stop}
+  const lifecycle = useRef({access,open,retire,stop:player.stop})
+  lifecycle.current = {access,open,retire,stop:player.stop}
   const [retry,setRetry] = useState(0)
   useLayoutEffect(() => {
     const controller = new AbortController()
+    subject.current = null
     session.current = controller
     setDenied(false)
     setDraft(undefined)
     setRemoved(undefined)
     setBusy(false)
-    const {access,open,stop} = lifecycle.current
-    void access(controller).then(key => {
+    const {access,open,retire,stop} = lifecycle.current
+    const unsubscribe = subscribeOidcSessionRetirement(() => retire(controller))
+    void access(controller).then(proof => {
       if (controller.signal.aborted) return
-      if (!key) setDenied(true)
-      else open(key)
+      if (!proof || !active(controller,proof.stamp)) retire(controller)
+      else open(proof.key)
     })
     return () => {
+      unsubscribe()
       controller.abort()
+      current.current.onBusy?.(false)
       stop()
     }
     // Fresh server authority on each projection visit. Draft objects are not authorization.
-  },[scope,tenant,project,revision,hash,fps,binding,retry])
+  },[scope,tenant,project,revision,hash,fps,binding,retry,owner.session])
   useLayoutEffect(() => {
     if (focus.current === null) return
     const target = root.current?.querySelectorAll<HTMLElement>('li')[focus.current]
@@ -173,8 +204,7 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
       setDraft({ ...visit,notice:'invalid' })
       return false
     }
-    const value = JSON.stringify({ version:1,base,pair:binding,rows:next })
-    const edited = visit.prior === null ? !!next.length : value !== visit.prior
+    const edited = !sameSelection(next,visit.saved ?? [])
     focus.current = Math.min(index,next.length-1)
     remember({ ...visit,rows:next,notice:uncertain ? notice : edited ? 'changed' : next.length ? 'saved' : undefined },edited)
     return true
@@ -191,13 +221,17 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
     setBusy(true)
     if (!await verify()) return
     const value = clear ? null : JSON.stringify({ version:1,base,pair:binding,rows })
-    const result = await saveProjectDraft(visit.key,visit.prior,value,() => !controller.signal.aborted,verify)
-    if (controller.signal.aborted || result === 'retired') return
+    let stamp = currentOidcTransportRevision()
+    const result = await saveProjectDraft(visit.key,visit.prior,value,() => active(controller,stamp),async () => {
+      stamp = currentOidcTransportRevision()
+      return await verify() && active(controller,stamp)
+    })
+    if (!active(controller,stamp) || result === 'retired') { retire(controller); return }
     setBusy(false)
     if (result === 'saved') {
       setRemoved(undefined)
-      remember({ ...visit,rows:clear ? [] : rows,prior:value,notice:clear ? undefined : 'saved' },false)
-    } else remember({ ...visit,notice:result },dirty)
+      remember({ ...visit,rows:clear ? [] : rows,saved:clear ? [] : rows,prior:value,notice:clear ? undefined : 'saved' },false)
+    } else remember({ ...visit,notice:result },dirty || result === 'unknown')
   }
   return <section className="dialogue-selects" aria-label={t.title} ref={root} tabIndex={-1} style={{minWidth:0,overflowWrap:'anywhere'}}
     onKeyDown={e => e.stopPropagation()}>
@@ -212,10 +246,12 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
     {blocked && <p>{t.blocked} {match && span(match.from,match.until)}</p>}
     {notice === 'unknown' && <button type="button" disabled={busy} onClick={() => setRetry(x => x+1)}>{t.check}</button>}
     {!stale && !blocked && (dirty || uncertain) && <button type="button" disabled={busy} onClick={async () => {
-      if (busy || !window.confirm(t.confirm)) return
+      const controller = session.current
+      if (!controller || busy || !window.confirm(t.confirm)) return
       player.stop()
       setBusy(true)
-      if (!await verify()) return
+      const stamp = currentOidcTransportRevision()
+      if (!await verify() || !active(controller,stamp)) { retire(controller); return }
       setRemoved(undefined)
       open(visit.key,true)
       setBusy(false)
@@ -245,7 +281,7 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
               return <div key={edge}>{label} {row[edge]} {[-1,1].map(step =>
                 <button type="button" key={step} aria-label={label+' '+step+' '+t.frame}
                   onClick={() => replace(edge,fmt(add(s[edge],rational(BigInt(step),BigInt(fps)))))}>{step < 0 ? '−1' : '+1'} {t.frame}</button>)}
-                <button type="button" disabled={row[edge]===original[edge]} onClick={() => replace(edge,original[edge])}>{t.reset} {label}</button>
+                <button type="button" disabled={sameBoundary(row[edge],original[edge])} onClick={() => replace(edge,original[edge])}>{t.reset} {label}</button>
               </div>
             })}
             <button type="button" disabled={!i} onClick={() => move(-1)}>{t.up}</button>

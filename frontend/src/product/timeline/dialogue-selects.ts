@@ -13,6 +13,21 @@ export const selects = z.object({
 }).strict()
 export type Entry = z.infer<typeof entry>
 export type Selects = z.infer<typeof selects>
+
+// Only editable boundaries have value semantics. Never use this for storage CAS.
+export function sameBoundary(left: string, right: string): boolean {
+  const a = rangeTime(left), b = rangeTime(right)
+  return !!a && !!b && compare(a,b) === 0
+}
+
+export function sameSelection(left: Entry[], right: Entry[]) {
+  return left.length === right.length && left.every((row,i) => {
+    const other = right[i]
+    return row.id === other.id && row.original === other.original
+      && sameBoundary(row.start,other.start) && sameBoundary(row.end,other.end)
+  })
+}
+
 export function pick(cue: RangeCue): Entry {
   return { id: cue.cueId, original: span(cue.from, cue.until), start: formatRational(cue.from), end: formatRational(cue.until) }
 }

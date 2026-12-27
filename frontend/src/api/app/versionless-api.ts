@@ -4,7 +4,7 @@ import { isOidcEnabled } from '../../auth/oidcConfig'
 import { bootstrapDevAuth } from '../versioned-client'
 
 export interface VersionlessTransport {
-  get(path: string, options?: { params?: Record<string, string | number>; signal?: AbortSignal }): Promise<{ data: unknown }>
+  get(path: string, options?: { params?: Record<string, string | number>; signal?: AbortSignal; expectedOidcBinding?: object }): Promise<{ data: unknown }>
   post(path: string, body: unknown): Promise<{ data: unknown }>
 }
 

@@ -1,3 +1,5 @@
+import { useRouter } from '@tanstack/react-router'
+import { selectsCopy } from '../../localization/selectsCopy'
 import type { SelectionScope } from './DialogueSelects'
 import { DialogueRange, type RangeDraft } from './SubtitleEdit'
 import type { PictureDraft } from './picture-channels'
@@ -235,7 +237,8 @@ export function NlePage() {
 
 type EditorNavigateEvent = Event & {
   canIntercept: boolean
-  destination: { url: string }
+  signal?: AbortSignal
+  destination: { url: string; sameDocument?: boolean }
   navigationType: 'push' | 'replace' | 'reload' | 'traverse'
 }
 
@@ -282,7 +285,8 @@ export function NleWorkspace({
   snapshot?: BranchView
   onSwitchBranch?: (refId: string, view: BranchView) => void
 }) {
-  const { t } = useTranslation()
+  const { t, locale } = useTranslation()
+  const router = useRouter({ warn: false })
   const project = useProjectContext()
   const [branches, setBranches] = useState<string[]>([])
   const [branchListError, setBranchListError] = useState(false)
@@ -311,6 +315,7 @@ export function NleWorkspace({
   const [linkedComment, setLinkedComment] = useState<SavedFrameComment | null>(null)
   const [linkMessage, setLinkMessage] = useState('')
   const hasEditorRoute = !!onSwitchBranch
+  const checkTraversal = useRef<((event: EditorNavigateEvent) => void) | null>(null)
 
   useEffect(() => {
     if (!hasEditorRoute) return
@@ -318,7 +323,12 @@ export function NleWorkspace({
     const navigation = (window as Window & { navigation?: EventTarget }).navigation
     const onNavigate = (raw: Event) => {
       const event = raw as EditorNavigateEvent
-      if (!event.canIntercept || !event.cancelable || (event.navigationType !== 'push' && event.navigationType !== 'replace')) return
+      if (!event.canIntercept || !event.cancelable) return
+      if (event.navigationType === 'traverse' && event.destination.sameDocument) {
+        checkTraversal.current?.(event)
+        return
+      }
+      if (event.navigationType !== 'push' && event.navigationType !== 'replace') return
       const current = new URL(window.location.href)
       const target = new URL(event.destination.url)
       if (target.origin !== current.origin || target.pathname !== current.pathname || target.search === current.search
@@ -687,7 +697,7 @@ export function NleWorkspace({
       || (state.phase.kind === 'AppliedRevision' && state.phase.readback !== 'VERIFIED')
     if (!state.server.head || selectionLocked) return
     const exit = proposalExit.current
-    if (switching.current || exit?.mode === 'locked') return
+    if (selectionBusy.current || switching.current || exit?.mode === 'locked') return
     if ((exit || hasLocalDraft) && selectedId !== state.server.head.revisionId && !window.confirm(t('timeline.proposal.leaveHistory'))) return
     const selectionEdits = inputs.current
     const generation = ++requestGeneration.current.selection
@@ -867,12 +877,52 @@ export function NleWorkspace({
   const [rangeOccupied, setRangeOccupied] = useState(false)
   const pendingSelects: SelectionScope['pending'] = useRef(null)
   const [selectsDirty,setSelectsDirty] = useState(false)
-  useEffect(() => {
-    if (!selectsDirty) return
+  const selectionBusy = useRef(false)
+  const [selectsBusy,setSelectsBusy] = useState(false)
+  useLayoutEffect(() => {
+    if (!selectsDirty && !selectsBusy) return
+    if (router?.history) {
+      const history = router.history
+      const leavesEditor = (to: { pathname: string; search: string }) => {
+        const search = new URLSearchParams(to.search)
+        return history.location.pathname !== to.pathname || search.get('work') === 'article'
+          || (search.get('branch') ?? 'main') !== editingBranch
+      }
+      const refuse = () => selectionBusy.current ||
+        !window.confirm((locale === 'zh-CN' ? selectsCopy.zh : selectsCopy.en).confirm)
+      // Veto a cancellable traversal before the browser moves. The router's
+      // popstate fallback compensates by one entry even for forward traversal.
+      let accepted: string | undefined
+      checkTraversal.current = event => {
+        const next = new URL(event.destination.url)
+        accepted = undefined
+        if (!leavesEditor(next)) return
+        if (proposalExit.current || refuse()) {
+          event.preventDefault()
+          if (proposalExit.current) setQueryMessage(t('timeline.proposal.leave'))
+          return
+        }
+        accepted = next.href
+        event.signal?.addEventListener('abort',() => { accepted = undefined },{once:true})
+      }
+      const unblock = history.block({
+        enableBeforeUnload: true,
+        blockerFn: ({ action, nextLocation }) => {
+          const confirmed = action !== 'PUSH' && action !== 'REPLACE' && accepted === window.location.href
+          accepted = undefined
+          // The proposal owns its own veto. Never clear on a tentative navigation.
+          return !confirmed && leavesEditor(nextLocation) && !proposalExit.current && refuse()
+        },
+      })
+      return () => {
+        checkTraversal.current = null
+        unblock()
+      }
+    }
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true }
     window.addEventListener('beforeunload',warn)
     return () => window.removeEventListener('beforeunload',warn)
-  },[selectsDirty])
+  },[selectsDirty,selectsBusy,router,editingBranch,locale,t])
   const hasLocalDraft = selectsDirty || pictureDirty || !!dialogue || manualDraft || clipDraft || restoreDraft || voiceoverPlan || subtitlePlan || voiceoverDirty || subtitleDirty
   function cancelSwitch() {
     switching.current?.abort()
@@ -891,7 +941,7 @@ export function NleWorkspace({
     clipDraft, restoreDraft, voiceoverPlan, subtitlePlan, subtitleDirty, pictureDirty, voiceoverDirty, commandOwner, state.server.head?.revisionId,
     state.server.head?.contentHash, clipWriteLocked, loading, reviewing])
   function requestSwitch(next: string, confirmed = false) {
-    if (!onSwitchBranch || next === editingBranch || switchLocked || issuedCommand.current !== null
+    if (!onSwitchBranch || next === editingBranch || selectionBusy.current || switchLocked || issuedCommand.current !== null
       || selectionPendingRef.current || switching.current || applyInFlight.current) return
     const exit = proposalExit.current
     if (exit?.mode === 'locked') { setQueryMessage(t('timeline.proposal.leave')); return }
@@ -1128,8 +1178,9 @@ export function NleWorkspace({
           {rangeDenied && <p role="alert">{t('timeline.dialogue.denied')}</p>}
           {!rangeDenied && <TimelineMediaPreview selects={rangeReady && !switchLocked && editingHead && project.tenantId ? {
             scope:cutScope, tenant:project.tenantId, project:project.projectId, revision:editingHead.revisionId,
-            hash:editingHead.contentHash, fps:editingFps, locks, pending:pendingSelects,
-            onChange:dirty => { edits.current++; setSelectsDirty(dirty) }, deny:() => setSubtitleDenied(true),
+            hash:editingHead.contentHash, fps:editingFps, locks, pending:pendingSelects, session:editorSession,
+            onBusy:value => { selectionBusy.current = value; setSelectsBusy(value) },
+            onChange:dirty => { edits.current++; inputs.current++; setSelectsDirty(dirty) }, deny:() => setSubtitleDenied(true),
           } : undefined} pickRange={rangeReady && !switchLocked ? cue => {
             if (issuedCommand.current || selectionPendingRef.current || switching.current) return
             if (dialogue) { setRangeOccupied(true); return }
