@@ -77,6 +77,22 @@ export function slices(segments: Segment[], origin: Rational, rate: number) {
   const base = segments[0].at
   return segments.map(s => {
     const out = sampleAt(subtract(s.at,base),rate)
-    return { out, first: sampleAt(subtract(s.source,origin),rate), length: sampleAt(subtract(s.next,base),rate) - out }
+    return { out, first: sampleAt(subtract(s.source,origin),rate), limit: sampleAt(subtract(s.until,origin),rate),
+      length: sampleAt(subtract(s.next,base),rate) - out }
   })
+}
+
+// Two half-open clocks can differ by one sample. Interpolate only inside this
+// source window, preserving the exact first and last samples of each range.
+export function samples(input: Float32Array<ArrayBuffer>, {first,limit,length}: ReturnType<typeof slices>[number]) {
+  if (first < 0 || limit > input.length || first >= limit || length <= 0) throw RangeError()
+  const source = input.subarray(first,limit)
+  if (source.length === length) return source
+  const pcm = new Float32Array(length)
+  for (let i=0; i<length; i++) {
+    const at = i * (source.length - 1) / Math.max(1,length - 1)
+    const left = Math.floor(at)
+    pcm[i] = source[left] + (source[Math.ceil(at)] - source[left]) * (at - left)
+  }
+  return pcm
 }

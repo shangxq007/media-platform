@@ -92,12 +92,19 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
   function open(key: string, discard = false) {
     const held = !discard && pending.current?.key === key ? pending.current : null
     const empty = { key,base,pin:binding,rows:[],prior:null }
+    // Memory is subject to the same source and clock checks as persisted rows.
+    if (held && (!binding || held.base !== base || held.pin !== binding)) {
+      setDraft({ ...empty,prior:held.prior,notice:binding ? 'stale' : 'blocked' })
+      return
+    }
     let prior
     try { prior = localStorage.getItem(key) }
-    catch { setDraft(held || { ...empty,notice:'failed' }); return }
+    catch {
+      if (discard) setDraft(current => current && { ...current,notice:'unknown' })
+      else setDraft({ ...(held || empty),notice:'failed' })
+      return
+    }
     if (held) {
-      if (!binding) { setDraft({ ...empty,prior,notice:'blocked' }); return }
-      if (held.base !== base || (binding && held.pin !== binding)) { setDraft({ ...empty,prior,notice:'stale' }); return }
       const expected = JSON.stringify({ version:1,base,pair:binding,rows:held.rows })
       if (prior === expected) { remember({ ...held,prior,notice:'saved' },false); return }
       remember({ ...held,notice: prior === held.prior ? 'changed' : 'conflict' },true)
@@ -184,7 +191,7 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
     setBusy(true)
     if (!await verify()) return
     const value = clear ? null : JSON.stringify({ version:1,base,pair:binding,rows })
-    const result = await saveProjectDraft(visit.key,visit.prior,value,() => !controller.signal.aborted)
+    const result = await saveProjectDraft(visit.key,visit.prior,value,() => !controller.signal.aborted,verify)
     if (controller.signal.aborted || result === 'retired') return
     setBusy(false)
     if (result === 'saved') {
@@ -203,9 +210,15 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
     </div>
     </header>
     {blocked && <p>{t.blocked} {match && span(match.from,match.until)}</p>}
-    {notice === 'unknown' && <button type="button" onClick={() => setRetry(x => x+1)}>{t.check}</button>}
+    {notice === 'unknown' && <button type="button" disabled={busy} onClick={() => setRetry(x => x+1)}>{t.check}</button>}
     {!stale && !blocked && (dirty || uncertain) && <button type="button" disabled={busy} onClick={async () => {
-      if (window.confirm(t.confirm) && await verify()) { player.stop(); setRemoved(undefined); open(visit.key,true) }
+      if (busy || !window.confirm(t.confirm)) return
+      player.stop()
+      setBusy(true)
+      if (!await verify()) return
+      setRemoved(undefined)
+      open(visit.key,true)
+      setBusy(false)
     }}>{uncertain ? t.reload : t.discard}</button>}
     {stale && <button type="button" disabled={busy} onClick={() => void persist(true)}>{t.clear}</button>}
     {removed && !stale && <button type="button" disabled={busy || blocked || uncertain}

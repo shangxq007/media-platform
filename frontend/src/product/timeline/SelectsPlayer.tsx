@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type MutableRefObject } from 'react'
 import { useTranslation } from '../../localization'
 import { selectsCopy } from '../../localization/selectsCopy'
-import { slices, type Segment } from './dialogue-selects'
+import { samples, slices, type Segment } from './dialogue-selects'
 import type { Rational } from './trim'
 
 export interface Listening {
@@ -88,9 +88,8 @@ export function useSelectsPlayer(audio: Listening | null, authorize: () => Promi
       if (length > sound.length) throw Error()
       const pcm = context.createBuffer(sound.numberOfChannels,length,sound.sampleRate)
       for (const w of windows) {
-        if (w.first < 0 || w.length <= 0 || w.first + w.length > sound.length) throw Error()
         for (let ch=0; ch<pcm.numberOfChannels; ch++) {
-          pcm.copyToChannel(sound.getChannelData(ch).subarray(w.first,w.first+w.length),ch,w.out)
+          pcm.copyToChannel(samples(sound.getChannelData(ch),w),ch,w.out)
         }
       }
       start(pcm,0)
