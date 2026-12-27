@@ -18,3 +18,27 @@ export function useProjectDraft<T>(key:string, initial:T, valid:(value:unknown)=
 export function isRecord(value:unknown):value is Record<string,unknown>{
   return typeof value==='object'&&value!==null&&!Array.isArray(value)
 }
+
+// Explicit saves need stronger guarantees than best-effort autosave. Never read a
+// replacement key during a pending save, or retry a possibly completed write.
+export async function saveProjectDraft(key: string, previous: string | null, value: string | null,
+  active: () => boolean): Promise<'saved' | 'conflict' | 'failed' | 'unknown' | 'retired'> {
+  try {
+    return await navigator.locks.request(key, () => {
+      if (!active()) return 'retired' as const
+      const stored = localStorage.getItem(key)
+      if (stored === value) return 'saved' as const
+      if (stored !== previous) return 'conflict' as const
+      try {
+        if (value === null) localStorage.removeItem(key)
+        else localStorage.setItem(key,value)
+      } catch { /* A thrown write can still have reached storage. */ }
+      try {
+        const result = localStorage.getItem(key)
+        if (result === value) return 'saved' as const
+        if (result === previous) return 'failed' as const
+        return 'conflict' as const
+      } catch { return 'unknown' as const }
+    })
+  } catch { return 'failed' }
+}

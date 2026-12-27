@@ -1,3 +1,4 @@
+import { DialogueSelects, type SelectionScope } from './DialogueSelects'
 import type { RangeCue } from './edit-suggestion-batch'
 import { useTranslation } from '../../localization'
 import type { LayerDraft } from './PictureLayerEdit'
@@ -229,7 +230,8 @@ export interface ComparisonPreview {
   onEnd(): void
 }
 
-export function TimelineMediaPreview({ pickRange, subtitleSearch, savedHash, fps = 24, cursorOnOpen, layerDraft, pictureDraft, spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
+export function TimelineMediaPreview({ selects, pickRange, subtitleSearch, savedHash, fps = 24, cursorOnOpen, layerDraft, pictureDraft, spatialHost, spatialDraft, matchPlan, maskPlan, revisionId, tenantId, projectId, onTime, onStillPhotos, transportRef, comparison, suspended, opacityPreview, dissolvePlan, positionPreview, scalePreview, gainPreview, fadePreview, subtitlePlan, audioCrossfadePlan, voiceoverPlan, portraitPreview }: {
+  selects?: SelectionScope
   pickRange?: (cue: RangeCue) => void
   subtitleSearch?: 'current' | 'denied' | 'stale'
   revisionId: string | undefined
@@ -262,6 +264,7 @@ export function TimelineMediaPreview({ pickRange, subtitleSearch, savedHash, fps
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const host = useRef<HTMLElement>(null)
+  const cancelSelects = useRef<(() => void) | null>(null)
   const current = useRef<PreviewSession | null>(null)
   const draftSnapshot = portraitPreview?.revisionId === revisionId ? portraitPreview?.canonicalTimelineJson : undefined
   const lastCursor = useRef<{ revisionId: string | undefined; time: Rational } | null>(null)
@@ -1262,6 +1265,7 @@ export function TimelineMediaPreview({ pickRange, subtitleSearch, savedHash, fps
   }
 
   function pause(): Rational {
+    cancelSelects.current?.()
     const session = current.current
     if (!session) return ZERO
     session.playAttempt++
@@ -1287,6 +1291,7 @@ export function TimelineMediaPreview({ pickRange, subtitleSearch, savedHash, fps
   }
 
   async function play(resetOnEnd: boolean) {
+    cancelSelects.current?.()
     const session = current.current
     if (!session?.duration || session.playing || session.starting || suspendedRef.current) return
     if (!resetOnEnd && compare(session.cursorExact, session.end) >= 0) return
@@ -1358,6 +1363,7 @@ export function TimelineMediaPreview({ pickRange, subtitleSearch, savedHash, fps
   useLayoutEffect(() => { if (suspended) pause() }, [suspended])
 
   function seek(position: Rational, nativeEnd = false) {
+    cancelSelects.current?.()
     const session = current.current
     if (!session?.projection) return
     const resume = session.playing && !session.auditionEnd
@@ -1372,6 +1378,10 @@ export function TimelineMediaPreview({ pickRange, subtitleSearch, savedHash, fps
   }
 
   const saved = cueTarget?.session
+  const originals = saved?.audioClips.filter(item => saved.projection?.tracks.some(track =>
+    track.type === 'VIDEO' && track.clips.some(c => c.artifactId === item.clip.artifactId)))
+  const voice = originals?.find(item => item.origin && !item.mute && item.gain === 1 && !item.pan
+    && !monitor.current.muted.has(item.clip.trackId) && (!monitor.current.solo || monitor.current.solo === item.clip.trackId))
   const searchable = subtitleSearch === 'current' && saved?.verified && saved.cutReady && saved.projection
     && saved.generation === generation && !suspended && !comparison && !portraitPreview && !pictureDraft && !layerDraft
     && !spatialDraft && !matchPlan && !maskPlan && !dissolvePlan && !positionPreview && !scalePreview && !opacityPreview
@@ -1400,6 +1410,9 @@ export function TimelineMediaPreview({ pickRange, subtitleSearch, savedHash, fps
     {subtitleSearch && !searchable && <p role="status">{subtitleSearch === 'denied' ? t('timeline.dialogue.denied')
       : subtitleSearch === 'stale' ? t('timeline.dialogue.stale') : t('timeline.dialogue.unavailable')}</p>}
     {searchable && saved.projection && <SavedSubtitleSearch cues={saved.projection.subtitles ?? []} duration={saved.end}
+      selection={selects ? (lines,match) => <DialogueSelects owner={selects} lines={lines} match={match}
+        timeline={saved.projection!} audio={saved.audio && voice?.origin ? { context:saved.audio, sound:voice.buffer,
+          origin:voice.origin, clipId:voice.clip.clipId, pauseTimeline:pause, cancel:cancelSelects } : null} /> : undefined}
       pickRange={pickRange} silent={(from, until) => !audible(saved, from, until)} stop={() => {
         if (current.current === saved && saved.auditionEnd) pause()
       }} locate={(from, until) => {
@@ -1464,8 +1477,9 @@ export function TimelineMediaPreview({ pickRange, subtitleSearch, savedHash, fps
   </section>
 }
 
-export function SavedSubtitleSearch({ cues, duration, locate, stop, silent, pickRange }: {
+export function SavedSubtitleSearch({ selection, cues, duration, locate, stop, silent, pickRange }: {
   pickRange?: (cue: RangeCue) => void
+  selection?: (lines: RangeCue[], match?: RangeCue) => React.ReactNode
   cues: readonly SubtitleCue[]
   duration: Rational
   locate: (start: Rational, end?: Rational) => void
@@ -1507,7 +1521,7 @@ export function SavedSubtitleSearch({ cues, duration, locate, stop, silent, pick
     locate(matches[next].from)
   }
 
-  return <details className="subtitle-search" style={{ minWidth: 0, overflowWrap: 'anywhere' }} ref={details} onToggle={event => {
+  return <><details className="subtitle-search" style={{ minWidth: 0, overflowWrap: 'anywhere' }} ref={details} onToggle={event => {
     if (!event.currentTarget.open) change('')
   }} onKeyDown={event => {
     event.stopPropagation()
@@ -1548,4 +1562,5 @@ export function SavedSubtitleSearch({ cues, duration, locate, stop, silent, pick
       <button type="button" onClick={stop}>{t('timeline.dialogue.stop')}</button>
     </>}
   </details>
+  {selection?.(lines,match)}</>
 }

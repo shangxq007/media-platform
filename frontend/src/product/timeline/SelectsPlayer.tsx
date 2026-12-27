@@ -1,0 +1,120 @@
+import { useLayoutEffect, useRef, useState, type MutableRefObject } from 'react'
+import { useTranslation } from '../../localization'
+import { selectsCopy } from '../../localization/selectsCopy'
+import { slices, type Segment } from './dialogue-selects'
+import type { Rational } from './trim'
+
+export interface Listening {
+  clipId: string
+  context: AudioContext
+  sound: AudioBuffer
+  origin: Rational
+  pauseTimeline: () => void
+  cancel: MutableRefObject<(() => void) | null>
+}
+
+// Schedule one PCM buffer on the editor's clock. No HTML media seeks, timer-based
+// joins or network fetches while crossing a cut. The slider never edits the draft.
+export function useSelectsPlayer(audio: Listening | null, authorize: () => Promise<boolean>) {
+  const { locale } = useTranslation()
+  const copy = locale === 'zh-CN' ? selectsCopy.zh : selectsCopy.en
+  const visit = useRef(0)
+  const playing = useRef<{ node: AudioBufferSourceNode; offset: number; at: number } | null>(null)
+  const [status,setStatus] = useState<'working'|'finished'|'interrupted'|null>(null)
+  const [track,setTrack] = useState<{ pcm: AudioBuffer; position: number } | null>(null)
+  const [running,setRunning] = useState(false)
+  function halt() {
+    visit.current++
+    const run = playing.current
+    playing.current = null
+    if (run) {
+      run.node.onended = null
+      run.node.stop()
+      run.node.disconnect()
+    }
+    setRunning(false)
+    setStatus(null)
+    return run
+  }
+  function stop() {
+    halt()
+    setTrack(null)
+  }
+  const cancel = audio?.cancel
+  useLayoutEffect(() => {
+    if (!cancel) return
+    cancel.current = stop
+    const hide = () => { if (document.hidden) stop() }
+    document.addEventListener('visibilitychange',hide)
+    return () => {
+      stop()
+      cancel.current = null
+      document.removeEventListener('visibilitychange',hide)
+    }
+  },[cancel])
+  function start(pcm: AudioBuffer, position: number) {
+    if (!audio) return
+    const node = audio.context.createBufferSource()
+    node.buffer = pcm
+    node.connect(audio.context.destination)
+    const at = audio.context.currentTime + 0.025
+    playing.current = { node, offset: position, at }
+    node.onended = () => {
+      if (playing.current?.node !== node) return
+      node.disconnect()
+      playing.current = null
+      setRunning(false)
+      setTrack(null)
+      setStatus('finished')
+    }
+    node.start(at,position / pcm.sampleRate)
+    setTrack({ pcm,position })
+    setStatus(null)
+    setRunning(true)
+  }
+  async function listen(segments?: Segment[]) {
+    if (!audio) return
+    audio.pauseTimeline()
+    stop()
+    const id = visit.current
+    const { context,sound,origin } = audio
+    setStatus('working')
+    try {
+      await context.resume()
+      if (visit.current !== id || !await authorize() || visit.current !== id || document.hidden) return
+      if (!segments && track) return start(track.pcm,track.position)
+      const windows = slices(segments!,origin,sound.sampleRate)
+      const length = windows.reduce((n,w) => n + w.length,0)
+      if (length > sound.length) throw Error()
+      const pcm = context.createBuffer(sound.numberOfChannels,length,sound.sampleRate)
+      for (const w of windows) {
+        if (w.first < 0 || w.length <= 0 || w.first + w.length > sound.length) throw Error()
+        for (let ch=0; ch<pcm.numberOfChannels; ch++) {
+          pcm.copyToChannel(sound.getChannelData(ch).subarray(w.first,w.first+w.length),ch,w.out)
+        }
+      }
+      start(pcm,0)
+    } catch {
+      if (visit.current === id) { stop(); setStatus('interrupted') }
+    }
+  }
+  return { stop,listen,controls: <>
+    {status && <span role="status">{copy[status]}</span>}
+    {track && <>
+      <button type="button" onClick={() => {
+        const previous = halt()
+        if (!previous) { void listen(); return }
+        const elapsed = Math.max(0,previous.node.context.currentTime - previous.at)
+        setTrack({ ...track,position: Math.min(track.pcm.length-1,previous.offset+Math.round(elapsed*track.pcm.sampleRate)) })
+      }}>{running ? copy.pause : copy.resume}</button>
+      <input aria-label={copy.seek} style={{maxWidth:'100%'}} type="range" min={0} max={track.pcm.length-1}
+        value={track.position} onChange={e => {
+          const position = e.currentTarget.valueAsNumber
+          halt()
+          if (running) start(track.pcm,position)
+          else setTrack({ ...track,position })
+        }}/>
+    </>}
+    {(track || status === 'working') && <button type="button" onClick={stop}>{copy.stop}</button>}
+  </> }
+}

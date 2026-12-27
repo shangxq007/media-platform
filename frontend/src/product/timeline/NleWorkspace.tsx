@@ -1,3 +1,4 @@
+import type { SelectionScope } from './DialogueSelects'
 import { DialogueRange, type RangeDraft } from './SubtitleEdit'
 import type { PictureDraft } from './picture-channels'
 import { SpatialTransformEdit, type SpatialDraft } from './SpatialTransformEdit'
@@ -619,7 +620,10 @@ export function NleWorkspace({
       trimHistory.observeHead(head.value)
       if (!history.ok) { dispatch({ type: 'UNAVAILABLE', reason: `${history.code}: ${history.message}` }); return }
       dispatch({ type: 'HEAD_LOADED', head: head.value, revisions: history.value })
-      if (reason === 'ORDINARY') setProjectionReload(previous => previous + 1)
+      if (reason === 'ORDINARY') {
+        setSubtitleDenied(false)
+        setProjectionReload(previous => previous + 1)
+      }
       setConfirmed(false)
       setStableCommandId(null)
       return head.value
@@ -861,7 +865,15 @@ export function NleWorkspace({
       || (state.phase.kind !== 'AppliedRevision' && fields !== emptyFields)
   const [dialogue, setDialogue] = useState<RangeDraft | null>(null)
   const [rangeOccupied, setRangeOccupied] = useState(false)
-  const hasLocalDraft = pictureDirty || !!dialogue || manualDraft || clipDraft || restoreDraft || voiceoverPlan || subtitlePlan || voiceoverDirty || subtitleDirty
+  const pendingSelects: SelectionScope['pending'] = useRef(null)
+  const [selectsDirty,setSelectsDirty] = useState(false)
+  useEffect(() => {
+    if (!selectsDirty) return
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true }
+    window.addEventListener('beforeunload',warn)
+    return () => window.removeEventListener('beforeunload',warn)
+  },[selectsDirty])
+  const hasLocalDraft = selectsDirty || pictureDirty || !!dialogue || manualDraft || clipDraft || restoreDraft || voiceoverPlan || subtitlePlan || voiceoverDirty || subtitleDirty
   function cancelSwitch() {
     switching.current?.abort()
     switching.current = null
@@ -1113,16 +1125,20 @@ export function NleWorkspace({
           {audition && <Button type="button" aria-pressed={before}
             onClick={() => setSavedView(value => !value)}>{before ? 'Show draft' : 'Compare with saved picture and sound'}</Button>}
           <p>Previewing version <strong>{editingBranch}</strong>{historyRevision ? ' (historical revision)' : ''}.</p>
-          <TimelineMediaPreview pickRange={rangeReady && !switchLocked ? cue => {
+          {rangeDenied && <p role="alert">{t('timeline.dialogue.denied')}</p>}
+          {!rangeDenied && <TimelineMediaPreview selects={rangeReady && !switchLocked && editingHead && project.tenantId ? {
+            scope:cutScope, tenant:project.tenantId, project:project.projectId, revision:editingHead.revisionId,
+            hash:editingHead.contentHash, fps:editingFps, locks, pending:pendingSelects,
+            onChange:dirty => { edits.current++; setSelectsDirty(dirty) }, deny:() => setSubtitleDenied(true),
+          } : undefined} pickRange={rangeReady && !switchLocked ? cue => {
             if (issuedCommand.current || selectionPendingRef.current || switching.current) return
             if (dialogue) { setRangeOccupied(true); return }
             setRangeOccupied(false)
             setDialogue({ pin: rangePin, cue, start: formatRational(cue.from), end: formatRational(cue.until),
               clip: '', action: '', visit: crypto.randomUUID() })
-          } : undefined} subtitleSearch={subtitleDenied || state.phase.kind === 'Unauthorized' ? 'denied'
-            : !!verifiedSuggestionProjection && viewedRevision === editingHead?.revisionId
+          } : undefined} subtitleSearch={!!verifiedSuggestionProjection && viewedRevision === editingHead?.revisionId
             && !historyRevision && !selectionPending && !reviewing && !before && !switchLocked && state.phase.kind !== 'Unavailable' ? 'current' : 'stale'}
-            fps={editingFps} cursorOnOpen={keyframePlayhead} layerDraft={before ? null : layerDraft} pictureDraft={before ? null : pictureDraft} spatialHost={spatialHost} spatialDraft={before ? null : spatialDraft} portraitPreview={before ? null : recipePreview ?? holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={before ? null : maskPlan} matchPlan={before ? null : matchPlan} suspended={reviewing} voiceoverPlan={before ? null : voiceoverPlan} subtitlePlan={before ? null : subtitlePlan} positionPreview={before ? null : positionPreview} scalePreview={before ? null : scalePreview} gainPreview={before ? null : gainPreview} fadePreview={before ? null : fadePreview} dissolvePlan={before ? null : dissolvePlan} audioCrossfadePlan={before ? null : audioCrossfadePlan} opacityPreview={before ? null : opacityPreview} savedHash={editingHead?.contentHash} key={JSON.stringify([cutScope, editorSession, viewedRevision, editingHead?.contentHash, projectionReload])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />
+            fps={editingFps} cursorOnOpen={keyframePlayhead} layerDraft={before ? null : layerDraft} pictureDraft={before ? null : pictureDraft} spatialHost={spatialHost} spatialDraft={before ? null : spatialDraft} portraitPreview={before ? null : recipePreview ?? holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={before ? null : maskPlan} matchPlan={before ? null : matchPlan} suspended={reviewing} voiceoverPlan={before ? null : voiceoverPlan} subtitlePlan={before ? null : subtitlePlan} positionPreview={before ? null : positionPreview} scalePreview={before ? null : scalePreview} gainPreview={before ? null : gainPreview} fadePreview={before ? null : fadePreview} dissolvePlan={before ? null : dissolvePlan} audioCrossfadePlan={before ? null : audioCrossfadePlan} opacityPreview={before ? null : opacityPreview} savedHash={editingHead?.contentHash} key={JSON.stringify([cutScope, editorSession, viewedRevision, editingHead?.contentHash, projectionReload])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />}
           {rangeDenied && ownsRange && <Button onClick={async () => {
             const fresh = await loadHead('RANGE_READBACK')
             if (fresh) setSubtitleDenied(false)
@@ -1342,7 +1358,7 @@ export function NleWorkspace({
             onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'audio crossfade')} />}
           {defaultBranch && !historyRevision && <GainEdit key={JSON.stringify(['gain', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
             head={editingHead} tenant={project.tenantId} tracks={loadedProjection && loadedProjection === requestedProjection ? tracks : []}
-            disabled={!!picturePlan || !!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!subtitlePlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
+            disabled={rangeDenied || !!picturePlan || !!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!subtitlePlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
             access={commandAccess('gain')} readback={() => loadHead('RANGE_READBACK')} onPreview={setGainPlan}
             onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'gain')} />}
           {defaultBranch && !historyRevision && <AudioFadeEdit key={JSON.stringify(['audio fades', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
@@ -1350,12 +1366,12 @@ export function NleWorkspace({
             disabled={!!picturePlan || !!voiceoverPlan || !!audioCrossfadePlan || !!gainPlan || !!subtitlePlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
             access={commandAccess('audio fades')} readback={() => loadHead('RANGE_READBACK')} onPreview={setFadePlan}
             onAccepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'audio fades')} />}
-          {!historyRevision && <SubtitleEdit onDirty={setSubtitleDirty} key={JSON.stringify(['subtitle', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
+          {!historyRevision && <div hidden={rangeDenied}><SubtitleEdit onDirty={setSubtitleDirty} key={JSON.stringify(['subtitle', project.workspaceId, project.tenantId, project.projectId, editingBranch])}
             head={editingHead} tenant={project.tenantId} refId={defaultBranch ? undefined : editingBranch} editingFps={editingFps} cues={loadedProjection && loadedProjection === requestedProjection ? subtitles : []}
-            disabled={!!picturePlan || !!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
+            disabled={rangeDenied || !!picturePlan || !!voiceoverPlan || !!audioCrossfadePlan || !!fadePlan || !!gainPlan || !!dissolvePlan || loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}
             access={commandAccess('subtitle')} readback={() => loadHead('RANGE_READBACK')} onPreview={setSubtitlePlan}
             onAccepted={(base, hash, receipt, step) => trimHistory.recordEdit(base, hash, receipt,
-              step.definitionId === 'timeline.subtitle.cue.set' && step.parameters.animation ? 'subtitle animation' : 'subtitle')} />}
+              step.definitionId === 'timeline.subtitle.cue.set' && step.parameters.animation ? 'subtitle animation' : 'subtitle')} /></div>}
           {defaultBranch && !historyRevision && (['roll', 'slip', 'slide'] as const).map(edit => <SourceRangeEdit edit={edit} key={JSON.stringify([edit, project.workspaceId, project.tenantId, project.projectId, editingBranch])}
             head={editingHead} tenant={project.tenantId} tracks={loadedProjection === requestedProjection && loadedProjection ? tracks : []}
             disabled={loading || state.phase.kind === 'Unavailable' || clipWriteLocked || !loadedProjection || loadedProjection !== requestedProjection}

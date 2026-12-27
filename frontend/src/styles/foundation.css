@@ -361,3 +361,22 @@ kbd { padding: 1px var(--space-1); border: 1px solid var(--border-default); bord
 .ff-nle-layout .cut-jump { position:sticky; top:0; z-index:6; background:var(--surface-1); padding:4px 0; }
 .ff-nle-layout .cut-jump small { display:block; color:var(--text-secondary); }
 .ff-nle-workspace-panel { scroll-padding-top:56px; }
+
+.cut-view [data-preview-status] > .dialogue-selects {
+  grid-column: 1 / -1;
+  order: 1;
+  border-top: 1px solid currentColor;
+  padding: 10px 4px;
+  font-variant-numeric: tabular-nums;
+}
+.dialogue-selects header { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
+.dialogue-selects ol { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(100%, 290px),1fr)); }
+.dialogue-selects li { min-width:0; margin-inline-end:10px; }
+.dialogue-selects fieldset { margin:5px 0; border:1px solid #64748b; border-radius:6px; }
+.dialogue-selects button {
+  padding:4px 7px; margin:2px; border-radius:4px;
+  background:#243247; color:#eff6ff; border:1px solid #526988; cursor:pointer;
+}
+.dialogue-selects :disabled { opacity:.62; cursor:default; }
+.dialogue-selects button:enabled:hover { background:#374d68; }
+.dialogue-selects :focus-visible { outline:2px solid #38bdf8; outline-offset:2px; }
