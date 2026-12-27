@@ -12,6 +12,8 @@
 
 新检出可按需参考 [VS Code 配置示例](.vscode/settings.example.json)。升级前先保护自己的 settings.json，保留个人文件，不能用示例覆盖。
 
+使用真实素材前，按[真实素材验证指南](docs/dev/verify.md#real-media-fixtures)核对使用权限、时间映射和验证范围。
+
 ## 怎样选取或上传素材
 
 SourceBrowser 的 upload 和 selectSource 更新素材选择。语义查询另见下节。

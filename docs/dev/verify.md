@@ -95,3 +95,50 @@ runtime validation.
 | test-only fix | L1 (affected module tests) |
 | persistence / jOOQ / Artifact / provider configuration | L2 |
 | execution path, worker binding, media output, deployment behaviour | L3 |
+
+## Real media fixtures
+
+Real inputs are optional. Keep deterministic tests reproducible without a private collection.
+Identify each input as synthetic data, an encoded control, published footage or a verified
+unedited source. A published file may already contain cuts. Record how you verified any claim
+that an interview is unedited.
+
+### Before use
+
+Record the source, edition, digest, licence, credit, retention terms and withdrawal procedure.
+Check permissions for identifiable people and voices, captions and music separately. Leave
+unresolved inputs out of the test. Downloading bytes grants no application permissions.
+Use normal authenticated project access. Check each intended use independently, including
+playback, annotation, editing, speech recognition (ASR), external transfer and distribution.
+Permission to play a recording does not authorize ASR.
+
+Keep restricted media, transcripts, consent records, contacts and private paths out of Git,
+CI artifacts and shared reports. Refer to redacted evidence. On withdrawal, stop reuse,
+identify dependent copies and results, and apply the applicable removal and retention terms.
+
+### What the evidence shows
+
+Follow the [source and delivery rules](../architecture/current/source-normalization-and-delivery.md).
+Bind each observation to the source version, stream and time base. Record signed audio offsets
+from the common origin, map source ranges to destination ranges and check picture, sound and
+subtitle timing on both sides of each join. Separate human observations from probe measurements.
+
+Report the tested commit, scope, expected and observed results, refusals and gaps. Mark each
+step separately. Search can find a saved subtitle without decoding or transcribing the source.
+Local decode does not test authorized import. Preview and saved local selections do not prove
+synchronized adoption. Verify adoption against the resulting timeline revision, then reopen
+and check revision recovery. For formal render, identify the submitted revision and accepted
+output. Verify the downloaded file separately against that output.
+
+### Optional coverage tags
+
+Use these tags within L1–L3 to describe coverage. They add no level or required CI gate.
+
+| Tag | Coverage |
+|---|---|
+| T1 | Timing controls, including offsets and join boundaries |
+| T2 | Deterministic regression cases with known expected results |
+| T3 | Interviews with documented source history and speech permissions |
+| T4 | Multi-source edits with per-source mappings |
+| T5 | Format and load variation |
+| T6 | Complete works checked through delivery |
