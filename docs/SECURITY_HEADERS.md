@@ -8,7 +8,7 @@ Headers are applied at three layers for defense in depth:
 | Layer | Mechanism | Scope |
 |-------|-----------|-------|
 | **Spring Security** (primary) | `http.headers()` in `SecurityFilterChainConfig` | All API responses + static resources served by Spring Boot |
-| **Kubernetes Ingress** (edge) | `nginx.ingress.kubernetes.io/configuration-snippet` in `k8s/ingress.yaml` | All requests passing through the ingress |
+| **Kubernetes Ingress** (edge) | `nginx.ingress.kubernetes.io/configuration-snippet` in `k8s/base/ingress.yaml` | All requests passing through the ingress |
 | **HTML meta** (fallback) | `<meta http-equiv="Content-Security-Policy">` in `frontend/index.html` | Client-side-only if HTTP headers are missing |
 
 ---

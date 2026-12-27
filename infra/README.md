@@ -1,5 +1,7 @@
 # Infrastructure as Code (IaC)
 
+For application containers use the [root entry points](../DEPLOY.md). The [deployment architecture](../docs/architecture/08-deployment-architecture.md) maps the independent database, OIDC, remote worker and storage scenarios. The old combined application recipe here is retired. The local OpenTofu example has no active root variable overrides. Treat module input tables below as module documentation only.
+
 ## Purpose
 
 This directory contains **non-production, validate-only** Infrastructure-as-Code scaffolding for local development infrastructure. It is intended to:

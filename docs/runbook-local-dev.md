@@ -1,3 +1,5 @@
+> Historical walkthrough. Current [entry points and storage safeguards](../DEPLOY.md) and [deployment architecture](architecture/08-deployment-architecture.md) supersede the commands, ports and topology below. Do not execute historical commands.
+
 # Runbook: Local Development with Docker Compose
 
 ## Purpose
@@ -19,8 +21,8 @@ This runbook documents how to set up a local development environment using Docke
 ```bash
 cd media-platform
 
-# Destroy old volumes and start fresh
-docker compose -f docker-compose.dev.yml down -v
+# Reserve a new project with an empty volume.
+# Keep data. Stop only an identified, owned project using the current entry point.
 docker compose -f docker-compose.dev.yml up -d
 
 # Wait for services to be healthy
@@ -66,7 +68,7 @@ Full details: [docs/development/dev-auth.md](development/dev-auth.md).
 
 ```bash
 # Start PostgreSQL only
-docker compose -f docker-compose.dev.yml down -v
+# Keep data. Stop only an identified, owned project using the current entry point.
 docker compose -f docker-compose.dev.yml up -d db
 
 # Wait for healthcheck, then run backend
@@ -330,7 +332,7 @@ aws --endpoint-url http://localhost:9000 s3 mb s3://delivery-out-dev
 docker compose -f docker-compose.dev.yml down
 
 # Stop and remove volumes (clean slate, re-bootstrap on next start)
-docker compose -f docker-compose.dev.yml down -v
+# Keep data. Stop only an identified, owned project using the current entry point.
 ```
 
 ## Troubleshooting
@@ -340,7 +342,7 @@ docker compose -f docker-compose.dev.yml down -v
 | `Connection refused` on port 5432 | PostgreSQL not started | `docker compose -f docker-compose.dev.yml up -d db` |
 | `Connection refused` on port 8080 | App not started | `docker compose -f docker-compose.dev.yml up -d app` |
 | `Connection refused` on port 9000 | Object storage not started | `docker compose -f docker-compose.dev.yml --profile s3 up -d` |
-| `relation "audit_records" does not exist` | Old volume without schema | `docker compose down -v && docker compose up -d` |
+# Keep data. Stop only an identified, owned project using the current entry point.
 | `password authentication failed` | Wrong credentials | Check `POSTGRES_PASSWORD` matches `SPRING_DATASOURCE_PASSWORD` |
 | S3 smoke fails | Object storage not healthy | Wait a few seconds, check `docker compose --profile s3 logs object-storage` |
 | FFmpeg not found | FFmpeg not installed | Install FFmpeg (see above) |

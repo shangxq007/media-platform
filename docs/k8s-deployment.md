@@ -1,3 +1,5 @@
+> Historical walkthrough. Current [entry points and storage safeguards](../DEPLOY.md) and [deployment architecture](architecture/08-deployment-architecture.md) supersede the commands, ports and topology below. Do not execute historical commands.
+
 # K8s Deployment Guide
 
 ## Overview
@@ -47,19 +49,8 @@ Output: `build/k8s/*.yaml` with explicit image references.
 
 ```bash
 # Apply rendered manifests
-kubectl apply -f build/k8s/
 
 # Or apply specific resources
-kubectl apply -f build/k8s/namespace.yaml
-kubectl apply -f build/k8s/configmap.yaml
-kubectl apply -f build/k8s/secret.yaml
-kubectl apply -f build/k8s/pvc.yaml
-kubectl apply -f build/k8s/deployment-api.yaml
-kubectl apply -f build/k8s/deployment-render-worker.yaml
-kubectl apply -f build/k8s/service-api.yaml
-kubectl apply -f build/k8s/service-render-worker.yaml
-kubectl apply -f build/k8s/ingress.yaml
-kubectl apply -f build/k8s/hpa.yaml
 ```
 
 ## Rollback

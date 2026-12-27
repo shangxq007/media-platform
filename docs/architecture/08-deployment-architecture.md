@@ -1,180 +1,58 @@
 # Deployment Architecture
 
-> **Module:** `platform-app`, `frontend`, infrastructure
-> **Last Updated:** 2026-05-18
+Start with the [local entry points](../../DEPLOY.md), the [development baseline](../development/canonical-baseline.md) and the [migration contract](../database/flyway-migration-baseline.md). This page describes the checked-in topology. A runnable deployment also needs approved images, credentials, network routes and an operator-owned environment.
 
 ## Docker Build Pipeline
 
-```mermaid
-graph TB
-    subgraph Stage1["Stage 1: Frontend Build"]
-        N1["node:22-alpine"]
-        N1 -->|"npm install"| N2["Vue 3 + Vite build"]
-        N2 -->|"dist/"| FE_DIST["frontend/dist"]
-    end
-
-    subgraph Stage2["Stage 2: Backend Build"]
-        G1["gradle:9.1-jdk25-noble"]
-        FE_DIST -->|"copy to static"| G1
-        G1 -->|"gradlew :platform-app:bootJar"| JAR["app.jar"]
-    end
-
-    subgraph Stage3["Stage 3: Runtime"]
-        R1["eclipse-temurin:25-jre-jammy"]
-        JAR -->|"copy"| R1
-        R1 -->|"java -jar app.jar"| PORT["Port 8080"]
-    end
-```
+The root Dockerfile stages the platform API boot JAR and supplies the migration entry. The remote render and sandbox Dockerfiles have their own staged JARs. All three take repository-root context and the root ignore file. Keep private environment files and local build output out of that context. The React/Vite development frontend uses the frontend context and its own ignore file. A separate frontend image, Vite's development server and serving the packaged UI from the API are distinct packaging paths. Check the packaged static resources before relying on them. The API image does not run npm.
 
 ## Docker Compose (Local Development)
 
-```mermaid
-graph TB
-    subgraph Compose["docker-compose.yml"]
-        DB[(PostgreSQL 16)]
-        APP["platform-app"]
-    end
+Choose one root application file for the project. The prod-profile and dev-profile definitions are separate, complete invocations. They share the PG18 initialization and migration contract but have different service graphs and credentials. Start with a fresh project and empty volume. Check ownership and versions before reusing storage.
 
-    DB -->|"healthy"| APP
-    APP -->|"8080"| CLIENT["Client"]
-    DB -->|"5432"| CLIENT
-```
+| Purpose | Owner | Key dependencies |
+| --- | --- | --- |
+| Application | docker-compose.yml or docker-compose.dev.yml | PG18 db healthy, migration succeeds as mp_migrator, API uses mp_api, worker uses separate credentials |
+| Database alone | docker-compose.local-postgres.yml | PG18, scripts/database/compose-roles.sql on first initialization, operator runs the migration before the host app |
+| OIDC development | docker-compose.authentik.yml | dedicated PG16 and Redis, separate secrets, reachable issuer, host port 9000 |
+| Object storage | dev s3 profile or infra/lab/rustfs/docker-compose.yml | independent project, distinct credentials and volume, default host ports 9000 and 9001 |
 
-### Services
-
-| Service | Image | Port | Purpose |
-|---------|-------|------|---------|
-| `db` | postgres:16-alpine | 5432 | Database |
-| `app` | (built from Dockerfile) | 8080 | Application |
-
-### Volumes
-
-| Volume | Purpose |
-|--------|---------|
-| `pgdata` | PostgreSQL data persistence |
-| `app-storage` | File storage for artifacts |
+The PG18 host default 5432 conflicts across application and standalone database projects. Keep the Authentik PG16 volume separate. Never mount it as the application database. Container localhost belongs to that container. Vite on 3000 proxies to localhost:8088 in its own namespace. The Compose API binding is loopback 8080. Use an explicitly reachable development upstream. Do not infer that a host login or a listening socket proves the browser can edit a project.
 
 ## Production Deployment Topology
 
-```mermaid
-graph TB
-    subgraph K8s["Kubernetes Cluster"]
-        subgraph API["API Tier"]
-            INGRESS["Ingress / LB"]
-            API1["platform-app (replica 1)"]
-            API2["platform-app (replica 2)"]
-            API3["platform-app (replica 3)"]
-        end
+The supported input is [k8s/base](../../k8s/base) with one environment.yaml under [k8s/overlays](../../k8s/overlays). The shell entry points call the same restricted Python renderer. The old top-level copies and disconnected overlay Kustomizations have been retired. The base resource list indexes the input set. Preserve separate historical samples and release evidence.
 
-        subgraph Data["Data Tier"]
-            PG[(PostgreSQL Primary)]
-            PG_R[(PostgreSQL Replica)]
-            TEMP["Temporal Server"]
-        end
+| Environment | Namespace | Example ingress and TLS hosts | Example TLS Secret |
+| --- | --- | --- | --- |
+| staging | media-platform-staging | staging.api.example.com | staging-api-tls |
+| production | media-platform | api.example.com | api-tls |
 
-        subgraph Storage["Storage Tier"]
-            S3["Object Storage (S3)"]
-        end
-
-        subgraph Monitoring["Monitoring Tier"]
-            SENTRY["Sentry"]
-            OR["OpenReplay"]
-            PROM["Prometheus"]
-            GRAF["Grafana"]
-        end
-    end
-
-    INGRESS --> API1
-    INGRESS --> API2
-    INGRESS --> API3
-
-    API1 --> PG
-    API2 --> PG
-    API3 --> PG
-
-    API1 --> TEMP
-    API2 --> TEMP
-    API3 --> TEMP
-
-    API1 --> S3
-    API2 --> S3
-    API3 --> S3
-
-    API1 --> SENTRY
-    API1 --> OR
-    API1 --> PROM
-```
+The generated sets retain the prod application profile. Inspect effective overrides alongside app-config and app-secrets. Service DNS uses the selected namespace. PostgreSQL, ingress certificates, secret values, persistent storage, external issuer, roles and grants must be provisioned and verified separately. The example datasource user alone does not prove role separation. A callback configuration key alone does not establish a registered reader.
 
 ## Render Execution Modes
 
-| Mode | Adapter | Temporal Required | Use Case |
-|------|---------|-------------------|----------|
-| `local` | `LocalRenderExecutionAdapter` | No | Dev, test, simple deployments |
-| `temporal` | `TemporalRenderExecutionAdapter` | Yes | Production, distributed systems |
+The API Service routes port 80 to the API process on 8080. The render Service routes 80 to the remote process on 8090. Its Deployment overrides the shared server port and runs the image's authenticated health check. Keep the correct namespace, label selector and pod port in NetworkPolicy. Sandbox uses 8091. Check both ends of a network route, including API egress. Non-loopback render execution needs authenticated HTTPS, the exact runtime identity and incarnation, plugins, executables and an authorized workspace with materialized inputs. Health and Service selection alone leave this route unproven.
 
-```yaml
-# Local mode (default)
-render:
-  execution:
-    mode: local
-
-# Temporal mode (production)
-render:
-  execution:
-    mode: temporal
-```
-
-## Temporal Server Requirements
-
-| Component | Minimum | Recommended |
-|-----------|---------|-------------|
-| Temporal Server | 1.22 | 1.24+ |
-| Temporal SDK (Java) | 1.22 | 1.33 |
-| CPU | 2 cores | 4 cores |
-| Memory | 4 GB | 8 GB |
-| Disk | 50 GB SSD | 100 GB SSD |
+The [Temporal FFmpeg worker](../dev/ffmpeg-worker-runtime-contract.md) is a separate non-web process. Its infra/docker/Dockerfile.ffmpeg-worker takes a staging context with platform-ffmpeg-worker.jar. Temporal scheduling and task queues require explicit provisioning. The Compose variants do not supply a complete Temporal product stack.
 
 ## Health Check Endpoints
 
-| Endpoint | Purpose |
-|----------|---------|
-| `GET /actuator/health` | Overall health |
-| `GET /actuator/health/liveness` | Kubernetes liveness probe |
-| `GET /actuator/health/readiness` | Kubernetes readiness probe |
-| `GET /actuator/metrics` | Micrometer metrics |
-| `GET /actuator/prometheus` | Prometheus scrape endpoint |
+The loopback smoke script verifies application responses, including degraded readiness returned with HTTP 200. Remote-render health uses the authenticated image script. Sandbox health uses /v1/sandbox/healthz. Keep egress smoke validation separate from application readiness. Only application, remote render and sandbox images are built by the three-image workflow. The egress proxy needs independent reviewed provenance.
 
 ## Environment Configuration
 
-| Environment | Temporal | Database | Monitoring |
-|-------------|----------|----------|------------|
-| Local dev | Not required | H2 in-memory | Disabled |
-| CI/CD tests | Not required | H2 in-memory | Disabled |
-| Staging | Optional | PostgreSQL | Optional |
-| Production | Required | PostgreSQL | Required |
+With approved REGISTRY and IMAGE_TAG inputs, scripts/render-k8s-manifests.sh takes staging or production and stages the complete environment under build/k8s. scripts/update-gitops-manifests.sh also updates the corresponding GitOps directory. A tracked change can be consumed by external automation. Withhold any refresh of tracked outputs until inputs are reproducible, effects authorized and non-deployment established. Existing tracked examples may differ from new output. The Argo CD examples do not establish live state.
 
-## Resource Requirements
+On Linux each invocation takes a nonblocking exclusive checkout-directory lock. It prepares a complete sibling on the same filesystem, verifies bytes and references and uses renameat2. Unsupported exchanges fail closed. Multi-file readers should hold a shared lock on that directory. Each directory switches independently. After interruption verify both complete sets against their approved inputs and retry with identical parameters. Preserve interrupted siblings for investigation. To restore a prior version use the last reviewed inputs with the same procedure. Never clear the only working set.
 
-| Resource | Minimum | Recommended |
-|----------|---------|-------------|
-| CPU | 2 cores | 4 cores |
-| Memory | 4 GB | 8 GB |
-| Disk | 20 GB SSD | 50 GB SSD |
-| Network | 100 Mbps | 1 Gbps |
+## Verification
 
-## CI/CD Pipeline
+Run the two offline suites from the root with Python 3 and PyYAML available.
 
-```mermaid
-graph LR
-    GIT["Git Push"] --> CI["CI Pipeline"]
-    CI -->|"gradlew clean test"| TEST["Backend Tests"]
-    CI -->|"vitest run"| FE_TEST["Frontend Tests"]
-    CI -->|"vite build"| FE_BUILD["Frontend Build"]
-    CI -->|"gradlew bootJar"| BE_BUILD["Backend Build"]
-    TEST -->|"pass"| DOCKER["Docker Build"]
-    FE_TEST -->|"pass"| DOCKER
-    FE_BUILD -->|"success"| DOCKER
-    BE_BUILD -->|"success"| DOCKER
-    DOCKER -->|"push"| REGISTRY["Container Registry"]
-    REGISTRY -->|"deploy"| DEPLOY["Deployment"]
+```sh
+python3 -B scripts/test_gitops_refresh.py -v
+python3 -B scripts/test_infra_launchers.py -v
 ```
+
+The tests use private temporary fixtures and stubs. Check that faulty copies preserve prior bytes, readiness failures propagate and repeated success preserves unrelated data. Actual image provenance, deployment access, storage, authentication and runtime operation require separate evidence.

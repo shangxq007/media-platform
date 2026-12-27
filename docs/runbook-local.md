@@ -1,3 +1,5 @@
+> Historical walkthrough. Current [entry points and storage safeguards](../DEPLOY.md) and [deployment architecture](architecture/08-deployment-architecture.md) supersede the commands, ports and topology below. Do not execute historical commands.
+
 # Local Development Runbook
 
 > **Documentation Navigation**: [docs/README.md](./README.md).  
@@ -109,7 +111,7 @@ docker compose down
 To reset data:
 
 ```bash
-docker compose down -v
+# Keep data. Stop only an identified, owned project using the current entry point.
 ```
 
 See [docker-external-config.md](./docker-external-config.md) for production-grade configuration.

@@ -124,18 +124,18 @@ Check the product and cleanup results under the chosen output directory. On fail
 
 For an interactive session use an OIDC-configured API and the project account on that installation. Open the API origin, sign in and select a project where the account can edit, submit renders, read artifacts and manage deliveries. Check the workspace and project in the navigation bar. Follow the [two creator tasks](../../README.md#two-creator-tasks). A second login must use the same actor to recover private output reservations. The automatic launcher exits after validation and its test accounts expire.
 
-The optional development Compose file exercises services separately. It does not issue interactive OIDC accounts or start a Temporal cluster. Supply independent private values for POSTGRES_PASSWORD, SPRING_FLYWAY_PASSWORD, SPRING_DATASOURCE_PASSWORD, WORKER_DATASOURCE_PASSWORD, APP_JWT_SECRET and APP_REMOTE_WORKER_API_KEY in the shell. Use a unique project name, a fresh APP_REMOTE_WORKER_INCARNATION_ID for each start and a private Linux host. Do not print resolved configuration containing those values.
+Choose the [supported local entry](../../DEPLOY.md) and check [service boundaries](../architecture/08-deployment-architecture.md). The optional development Compose file exercises services separately. It does not issue interactive OIDC accounts or start a Temporal cluster. Supply independent private values for POSTGRES_PASSWORD, SPRING_FLYWAY_PASSWORD, SPRING_DATASOURCE_PASSWORD, WORKER_DATASOURCE_PASSWORD, APP_JWT_SECRET, APP_REMOTE_WORKER_API_KEY, RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY in the shell. Use a unique project name, a fresh APP_REMOTE_WORKER_INCARNATION_ID for each start and a private Linux host. Compose expands the RustFS inputs even without the s3 profile. Do not print resolved configuration containing those values. Reserve loopback 5432, 8080, 8090 and 8091. Check the 9000 conflict with Authentik before adding object storage. On new PG18 data verify role initialization, database health, then migration before the API.
 
 ```sh
 docker compose -p "$PRIVATE_PROJECT" -f docker-compose.dev.yml config --quiet
 docker compose -p "$PRIVATE_PROJECT" -f docker-compose.dev.yml up --build
 # After stopping foreground services
-docker compose -p "$PRIVATE_PROJECT" -f docker-compose.dev.yml down
+docker compose -p "$PRIVATE_PROJECT" -f docker-compose.dev.yml stop
 ```
 
 Local worker endpoints use loopback ports 8090 and 8091. The development target packages the FFmpeg plugin and the exact Linux GPL runtime. It accepts authenticated, bound execution requests against inputs already materialized under its workspace. The release image expects the deployment to supply runtime identities, plugins and executables. An HTTP health check alone cannot verify execution. Both CPU sandbox probes require a non-setuid bubblewrap installation with working nested unprivileged user, mount and PID namespaces and private proc mounts. If that probe is denied, keep the restriction and use a supported isolated host. Never add privileged mode.
 
-The optional Vite development server uses port 3000 and proxies API requests to localhost:8088 in its own network namespace. For a private test, run it alongside the local backend in that namespace. Serve the packaged UI from the API for the authenticated walkthrough. The OpenCue smoke example requires a separately supplied RQD base and is outside this route.
+The optional Vite development server uses port 3000 and proxies API requests to localhost:8088 in its own network namespace. For a private test, use a reachable backend on that port in the same namespace. The development Compose API maps host loopback 8080, so this proxy needs a matching upstream. Serve the packaged UI from the API for the authenticated walkthrough. The OpenCue smoke example requires a separately supplied RQD base and is outside this route.
 
 ### Production updates and downloads
 

@@ -1,3 +1,5 @@
+> Historical walkthrough. Current [entry points and storage safeguards](../DEPLOY.md) and [deployment architecture](architecture/08-deployment-architecture.md) supersede the commands, ports and topology below. Do not execute historical commands.
+
 # GitOps Deployment Guide
 
 ## Overview
