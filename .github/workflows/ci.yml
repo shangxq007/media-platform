@@ -397,7 +397,7 @@ jobs:
 
       - name: Validate staging readiness (allow warnings)
         run: |
-          ./scripts/validate-production-readiness.sh gitops/staging || true
+          ./scripts/validate-production-readiness.sh gitops/staging
 
       - name: Validate staging egress smoke config
         run: |

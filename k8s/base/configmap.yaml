@@ -12,7 +12,7 @@ data:
   APP_SECURITY_OAUTH2_ENABLED: "true"
   APP_STORAGE_LOCAL_ROOT: "/data/platform"
   SERVER_PORT: "8080"
-  APP_REMOTE_WORKER_CALLBACK_URL: "http://api.media-platform.svc.cluster.local:8080"
+  APP_REMOTE_WORKER_CALLBACK_URL: "http://api.media-platform.svc.cluster.local:80"
   # Egress proxy smoke test — disabled by default, enable in staging first
   EGRESS_PROXY_SMOKE_ENABLED: "false"
   EGRESS_PROXY_SMOKE_URL: ""
