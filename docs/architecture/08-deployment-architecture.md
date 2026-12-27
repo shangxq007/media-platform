@@ -46,6 +46,10 @@ With approved REGISTRY and IMAGE_TAG inputs, scripts/render-k8s-manifests.sh tak
 
 On Linux each invocation takes a nonblocking exclusive checkout-directory lock. It prepares a complete sibling on the same filesystem, verifies bytes and references and uses renameat2. Unsupported exchanges fail closed. Multi-file readers should hold a shared lock on that directory. Each directory switches independently. After interruption verify both complete sets against their approved inputs and retry with identical parameters. Preserve interrupted siblings for investigation. To restore a prior version use the last reviewed inputs with the same procedure. Never clear the only working set.
 
+During a refresh the build directory can already contain the new set while GitOps still serves its previous set. An exchange makes one directory visible. Its parent directory must sync before that switch is durable. If the caller reports unknown durability, preserve both directory pairs and the checkout's environment-specific pending or confirmed record. Retry the same entry point in the same checkout with identical inputs. Recovery checks directory identities, previous bytes and intended output before completing the pending switches in order. It can finish interrupted cleanup after confirmation. Stop for manual reconciliation if a record or sibling is missing, unclaimed, altered or incompatible. Do not delete the working copy or use another writer to undo a visible switch.
+
+The offline validator requires the shared filesystem claim, its read-write sharing mode and a positive storage request expressible in whole bytes. It checks the approved launcher settings and rejects ambiguous JVM and environment overrides. The Service forwards port 80 to 8090. A live listener, authenticated caller and worker identity still need independent runtime evidence.
+
 ## Verification
 
 Run the two offline suites from the root with Python 3 and PyYAML available.
