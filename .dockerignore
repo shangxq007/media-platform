@@ -32,7 +32,7 @@ Thumbs.db
 
 # ── Frontend (not needed for backend Docker builds) ──────────────────────
 frontend/node_modules
-# frontend/dist
+frontend/dist
 frontend/.next
 frontend/.turbo
 frontend/.cache
@@ -55,6 +55,7 @@ test-assets
 *-credentials.json
 *-service-account.json
 .secrets/
+secrets/
 .ssh/
 *.crt
 *.csr
@@ -70,12 +71,22 @@ tmp/
 
 # Never copy workstation databases, private stores or rendered output.
 **/.wrangler
+**/.terraform
+**/*.tfstate*
+**/*.tfvars
+**/*.tfvars.json
+**/.pgdata
+**/.data
+**/gradle.properties.local
+**/*-credentials.json
+**/*-service-account.json
 **/.env
 **/.env.*
 **/.secrets
 **/.ssh
 **/.npmrc
 **/.netrc
+**/.docker/config.json
 **/*.pem
 **/*.key
 **/*.p12

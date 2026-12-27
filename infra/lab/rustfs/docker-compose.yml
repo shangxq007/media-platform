@@ -1,15 +1,15 @@
-# RustFS Lab - Local development only
-# NOT for production use
-version: '3.8'
+# Independent RustFS lab. Use private credentials and a separate project.
+# Reserve the host ports or remap them when Authentik or dev S3 is running.
 services:
   rustfs:
     image: rustfs/rustfs:latest
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:${RUSTFS_API_PORT:-9000}:9000"
+      - "127.0.0.1:${RUSTFS_CONSOLE_PORT:-9001}:9001"
     environment:
-      RUSTFS_ACCESS_KEY: rustfsadmin
-      RUSTFS_SECRET_KEY: rustfsadmin
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?Supply the local RustFS access key}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?Supply the local RustFS secret key}
+    command: /data
     volumes:
       - rustfs-data:/data
 

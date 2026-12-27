@@ -1,21 +1,7 @@
-# Local Environment Variable Example
-#
-# Copy this file to terraform.tfvars and fill in your values.
-# DO NOT commit terraform.tfvars to version control.
-
-# Environment
-environment   = "local"
-project_name  = "media-platform"
-
-# PostgreSQL (override defaults)
-# db_name     = "platform"
-# db_username = "platform"
-# db_password = "your-secure-password-here"
-# port        = 5432
-
-# Object Storage
-# bucket_name = "media-platform-storage"
-# region      = "us-east-1"
-
-# Message Queue
-# queue_name  = "media-platform-events"
+# Documentation scaffold only. No effective root overrides exist today.
+# variables.tf declares environment and project_name, but main.tf reads
+# neither. It uses fixed locals and literal module arguments.
+# db_name, db_username, db_password, port, bucket_name, region and
+# queue_name are module inputs only. In particular, the db_password
+# comment in main.tf does not enable a terraform.tfvars override.
+# Leave this file empty of assignments and never put credentials here.

@@ -1,11 +1,8 @@
-# Optional Authentik stack for OIDC联调 (profile oidc).
-# Usage:
-#   docker compose -f docker-compose.authentik.yml up -d
-# Then set:
-#   SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI=http://localhost:9000/application/o/media-platform-dev/
-#   VITE_OIDC_ISSUER=http://localhost:9000/application/o/media-platform-dev/
-#
-# See docs/zh/authentik-oidc-resource-server.md
+# Standalone OIDC development stack, with its own PG16 and Redis data.
+# docker compose -p "$PRIVATE_PROJECT" -f docker-compose.authentik.yml up -d
+# Preserve existing database and server secrets when reusing an owned project.
+# localhost:9000 is host-facing. A separate app container needs a reachable issuer.
+# Reserve this port or remap RustFS before using both.
 
 services:
   authentik-postgres:
@@ -13,11 +10,11 @@ services:
     environment:
       POSTGRES_DB: authentik
       POSTGRES_USER: authentik
-      POSTGRES_PASSWORD: authentik
+      POSTGRES_PASSWORD: ${AUTHENTIK_POSTGRESQL__PASSWORD:?Supply the separate Authentik database password}
     volumes:
       - authentik-pg:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U authentik -d authentik"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U authentik -d authentik"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -32,17 +29,22 @@ services:
     image: ghcr.io/goauthentik/server:2024.10.4
     command: server
     volumes:
-      - ./docs/authentik:/blueprints/custom:ro
+      - type: bind
+        source: ./docs/authentik
+        target: /blueprints/custom
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
-      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:-change-me-in-production-use-openssl-rand}
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?Supply a private Authentik secret}
       AUTHENTIK_REDIS__HOST: authentik-redis
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
       AUTHENTIK_POSTGRESQL__USER: authentik
-      AUTHENTIK_POSTGRESQL__PASSWORD: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_POSTGRESQL__PASSWORD:?Supply the separate Authentik database password}
       AUTHENTIK_POSTGRESQL__NAME: authentik
       AUTHENTIK_HOST: http://localhost:9000
     ports:
-      - "9000:9000"
+      - "127.0.0.1:9000:9000"
     depends_on:
       authentik-postgres:
         condition: service_healthy
@@ -53,13 +55,18 @@ services:
     image: ghcr.io/goauthentik/server:2024.10.4
     command: worker
     volumes:
-      - ./docs/authentik:/blueprints/custom:ro
+      - type: bind
+        source: ./docs/authentik
+        target: /blueprints/custom
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
-      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:-change-me-in-production-use-openssl-rand}
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?Supply a private Authentik secret}
       AUTHENTIK_REDIS__HOST: authentik-redis
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
       AUTHENTIK_POSTGRESQL__USER: authentik
-      AUTHENTIK_POSTGRESQL__PASSWORD: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_POSTGRESQL__PASSWORD:?Supply the separate Authentik database password}
       AUTHENTIK_POSTGRESQL__NAME: authentik
     depends_on:
       authentik-postgres:

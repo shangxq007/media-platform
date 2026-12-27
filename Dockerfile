@@ -10,6 +10,9 @@ FROM eclipse-temurin:25-jre-jammy
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends curl ffmpeg && rm -rf /var/lib/apt/*
 RUN groupadd --gid 10001 spring && useradd --uid 10001 --gid 10001 spring
+# Seed writable mount roots for new, empty local Compose volumes.
+# Retained data and existing volume permissions are managed separately.
+RUN install -d -m 0750 -o spring -g spring /data/storage /data/platform
 USER spring:spring
 COPY --from=build /workspace/platform-app/build/container/app.jar /app/app.jar
 EXPOSE 8080
