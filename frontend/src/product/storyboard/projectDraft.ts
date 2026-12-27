@@ -22,15 +22,17 @@ export function isRecord(value:unknown):value is Record<string,unknown>{
 // Explicit saves need stronger guarantees than best-effort autosave. Never read a
 // replacement key during a pending save, or retry a possibly completed write.
 export async function saveProjectDraft(key: string, previous: string | null, value: string | null,
-  active: () => boolean, confirm: () => Promise<boolean>): Promise<'saved' | 'conflict' | 'failed' | 'unknown' | 'retired'> {
+  active: () => boolean, confirm: () => Promise<boolean>, beforeWrite?: () => void): Promise<'unchanged' | 'saved' | 'conflict' | 'failed' | 'unknown' | 'retired'> {
   try {
     return await navigator.locks.request(key, async () => {
       // A peer may hold this lock across a revision or session change.
       if (!active() || !await confirm() || !active()) return 'retired' as const
       const stored = localStorage.getItem(key)
       if (!active()) return 'retired' as const
-      if (stored === value) return 'saved' as const
+      if (stored === value) return previous === value ? 'unchanged' as const : 'saved' as const
       if (stored !== previous) return 'conflict' as const
+      beforeWrite?.()
+      if (!active()) return 'retired' as const
       try {
         if (value === null) localStorage.removeItem(key)
         else localStorage.setItem(key,value)

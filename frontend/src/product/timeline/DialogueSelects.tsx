@@ -15,7 +15,9 @@ import { add, formatRational as fmt, rational, subtract } from './trim'
 import { projectId } from './types'
 
 type Notice = 'changed'|'invalid'|'saved'|'failed'|'conflict'|'unknown'|'damaged'|'stale'|'blocked'
-type Visit = { key: string; base: string; pin?: string; prior: string | null; saved?: Entry[]; rows: Entry[]; notice?: Notice }
+// The storage target for a clear is absence, never a serialized empty selection.
+type Attempt = { target: null; rejected: 'stale'|'damaged' } | { target: string; rejected: 'failed' }
+type Visit = { attempt?: Attempt; identity?: string | null; key: string; base: string; pin?: string; prior: string | null; saved?: Entry[]; rows: Entry[]; notice?: Notice }
 export type SelectionScope = {
   scope: string
   tenant: string
@@ -65,7 +67,8 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
   function active(controller: AbortController, stamp: number) {
     return controller === session.current && !controller.signal.aborted && stamp === currentOidcTransportRevision()
   }
-  async function access(controller: AbortController) {
+  async function access(controller: AbortController, renewals = 2): Promise<{key:string;stamp:number} | null> {
+    const started = currentOidcTransportRevision()
     try {
       return await sessionBoundRequest(async ({ signal, expectedOidcBinding }) => {
         // Keep the SDK session (not the token) pinned across Web Lock waits.
@@ -81,14 +84,19 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
         const check = await readEditingBranch(projectId(project),'main',signal,expectedOidcBinding)
         signal.throwIfAborted()
         if (!check.ok) {
-          if (/AUTH|TENANT/.test(check.code)) current.current.deny()
+          if (/AUTH|TENANT/.test(check.code)) { current.current.deny(); return { data:null } }
           throw Error()
         }
-        if (check.value.head.revisionId !== revision || check.value.head.contentHash !== hash) throw Error()
+        if (check.value.head.revisionId !== revision || check.value.head.contentHash !== hash) return { data:null }
         return { data: { key: JSON.stringify(['dialogue-selects-v1',actor,scope]), stamp: currentOidcTransportRevision() } }
       }, controller.signal)
     } catch (e) {
-      if (!controller.signal.aborted && [401,403].includes((e as {response?:{status:number}})?.response?.status ?? 0)) current.current.deny()
+      if (controller.signal.aborted) return null
+      if ([401,403].includes((e as {response?:{status:number}})?.response?.status ?? 0)) current.current.deny()
+      else if (renewals && subject.current && started !== currentOidcTransportRevision()) {
+        // Only a fresh read may cross a routine SDK renewal. Never replay a mutation.
+        return access(controller,renewals-1)
+      }
       return null
     }
   }
@@ -112,12 +120,12 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
   const player = useSelectsPlayer(audio,verify)
 
   function remember(value: Visit, edited: boolean) {
-    pending.current = edited ? value : null
+    pending.current = edited ? { ...value,identity:subject.current } : null
     current.current.onChange(edited)
     setDraft(value)
   }
   function open(key: string, discard = false) {
-    const held = !discard && pending.current?.key === key ? pending.current : null
+    const held = !discard && pending.current?.key === key && pending.current.identity === subject.current ? pending.current : null
     const empty = { key,base,pin:binding,rows:[],prior:null }
     // Memory is subject to the same source and clock checks as persisted rows.
     if (held && (!binding || held.base !== base || held.pin !== binding)) {
@@ -127,14 +135,19 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
     let prior
     try { prior = localStorage.getItem(key) }
     catch {
-      if (discard) setDraft(current => current && { ...current,notice:'unknown' })
+      if (discard || held?.attempt) setDraft(current => ({ ...(current ?? held ?? empty),notice:'unknown' }))
       else setDraft({ ...(held || empty),notice:'failed' })
       return
     }
     if (held) {
-      const expected = JSON.stringify({ version:1,base,pair:binding,rows:held.rows })
-      if (prior === expected) { remember({ ...held,prior,saved:held.rows,notice:'saved' },false); return }
-      remember({ ...held,notice: prior === held.prior ? 'changed' : 'conflict' },true)
+      const { attempt, ...original } = held
+      if (attempt && prior === attempt.target) {
+        remember(prior === null ? empty : { ...original,prior,saved:held.rows,notice:'saved' },false)
+      } else if (prior !== held.prior) {
+        remember({ ...held,notice:'conflict' },true)
+      } else {
+        remember({ ...original,notice:attempt?.rejected ?? 'changed' },attempt?.target !== null)
+      }
       return
     }
     if (prior === null) { remember(empty,false); return }
@@ -142,9 +155,9 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
     try {
       const saved = selects.parse(JSON.parse(prior))
       if (saved.base !== base || saved.pair !== binding || !arrange(saved.rows,lines,pair.picture)) {
-        setDraft({ ...empty,prior,notice:'stale' })
+        remember({ ...empty,prior,notice:'stale' },false)
       } else remember({ ...empty,prior,rows:saved.rows,saved:saved.rows,notice:'saved' },false)
-    } catch { setDraft({ ...empty,prior,notice:'damaged' }) }
+    } catch { remember({ ...empty,prior,notice:'damaged' },false) }
   }
   const lifecycle = useRef({access,open,retire,stop:player.stop})
   lifecycle.current = {access,open,retire,stop:player.stop}
@@ -206,7 +219,7 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
     }
     const edited = !sameSelection(next,visit.saved ?? [])
     focus.current = Math.min(index,next.length-1)
-    remember({ ...visit,rows:next,notice:uncertain ? notice : edited ? 'changed' : next.length ? 'saved' : undefined },edited)
+    remember({ ...visit,rows:next,attempt:undefined,notice:edited ? 'changed' : next.length ? 'saved' : undefined },edited)
     return true
   }
   function insert(row: Entry,index: number) {
@@ -220,18 +233,29 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
     player.stop()
     setBusy(true)
     if (!await verify()) return
-    const value = clear ? null : JSON.stringify({ version:1,base,pair:binding,rows })
-    let stamp = currentOidcTransportRevision()
-    const result = await saveProjectDraft(visit.key,visit.prior,value,() => active(controller,stamp),async () => {
-      stamp = currentOidcTransportRevision()
-      return await verify() && active(controller,stamp)
-    })
-    if (!active(controller,stamp) || result === 'retired') { retire(controller); return }
+    const attempt: Attempt = clear
+      ? { target:null,rejected:notice === 'damaged' ? 'damaged' : 'stale' }
+      : { target:JSON.stringify({ version:1,base,pair:binding,rows }),rejected:'failed' }
+    // A lock wait pins the visit, not a short-lived transport generation. Once
+    // admitted, fence every storage access to the proof obtained inside the lock.
+    let stamp: number | undefined
+    const valid = () => session.current === controller && !controller.signal.aborted &&
+      (stamp === undefined || active(controller,stamp))
+    const result = await saveProjectDraft(visit.key,visit.prior,attempt.target,valid,async () => {
+      const proof = await access(controller)
+      if (proof?.key !== visit.key || !active(controller,proof.stamp)) return false
+      stamp = proof.stamp
+      return true
+    },() => remember({ ...visit,attempt,notice:'unknown' },true))
+    if (!valid() || result === 'retired') { retire(controller); return }
     setBusy(false)
-    if (result === 'saved') {
+    if (result === 'saved' || result === 'unchanged') {
       setRemoved(undefined)
-      remember({ ...visit,rows:clear ? [] : rows,saved:clear ? [] : rows,prior:value,notice:clear ? undefined : 'saved' },false)
-    } else remember({ ...visit,notice:result },dirty || result === 'unknown')
+      const kept = clear ? [] : rows
+      remember({ ...visit,attempt:undefined,rows:kept,saved:kept,prior:attempt.target,notice:clear ? undefined : 'saved' },false)
+    } else if (result !== 'unknown') {
+      remember({ ...visit,notice:result === 'failed' ? attempt.rejected : result },dirty)
+    }
   }
   return <section className="dialogue-selects" aria-label={t.title} ref={root} tabIndex={-1} style={{minWidth:0,overflowWrap:'anywhere'}}
     onKeyDown={e => e.stopPropagation()}>
@@ -239,8 +263,8 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
     {match && <div><button type="button" disabled={busy || stale || blocked || uncertain}
       onClick={() => insert(pick(match),rows.length)}>{t.add} · {span(match.from,match.until)}</button>
       <span>{match.text}</span></div>}
-    <div role="status">{busy ? t.working : notice ? t[notice] : t.empty}
-      {dirty && notice !== 'changed' && <> · {t.changed}</>}
+    <div role="status">{busy ? t.working : notice === 'unknown' && draft.attempt?.target === null ? t.unknownClear : notice ? t[notice] : t.empty}
+      {dirty && !draft.attempt && notice !== 'changed' && <> · {t.changed}</>}
     </div>
     </header>
     {blocked && <p>{t.blocked} {match && span(match.from,match.until)}</p>}
@@ -256,7 +280,7 @@ export function DialogueSelects({ owner, timeline, lines, match, audio }: {
       open(visit.key,true)
       setBusy(false)
     }}>{uncertain ? t.reload : t.discard}</button>}
-    {stale && <button type="button" disabled={busy} onClick={() => void persist(true)}>{t.clear}</button>}
+    {stale && <button type="button" disabled={busy || dirty} onClick={() => void persist(true)}>{t.clear}</button>}
     {removed && !stale && <button type="button" disabled={busy || blocked || uncertain}
       onClick={() => insert(removed.row,removed.index)}>{t.undo}</button>}
     {plan && pair && !stale && <>

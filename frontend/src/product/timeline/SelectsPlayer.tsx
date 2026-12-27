@@ -20,8 +20,9 @@ export function useSelectsPlayer(audio: Listening | null, authorize: () => Promi
   const { locale } = useTranslation()
   const copy = locale === 'zh-CN' ? selectsCopy.zh : selectsCopy.en
   const visit = useRef(0)
+  const dragging = useRef<number | null>(null)
   const playing = useRef<{ node: AudioBufferSourceNode; release: () => void; offset: number; at: number } | null>(null)
-  const [status,setStatus] = useState<'working'|'finished'|'interrupted'|null>(null)
+  const [status,setStatus] = useState<'working'|'finished'|'interrupted'|'uncovered'|null>(null)
   const [track,setTrack] = useState<{ pcm: AudioBuffer; position: number } | null>(null)
   const [running,setRunning] = useState(false)
   function halt() {
@@ -39,6 +40,7 @@ export function useSelectsPlayer(audio: Listening | null, authorize: () => Promi
     return run
   }
   function stop() {
+    dragging.current = null
     halt()
     setTrack(null)
   }
@@ -87,6 +89,7 @@ export function useSelectsPlayer(audio: Listening | null, authorize: () => Promi
     const id = visit.current
     setTrack({ ...track,position })
     setRunning(running)
+    if (dragging.current !== null) return
     setStatus('working')
     try {
       if (!await authorize() || visit.current !== id || document.hidden) return
@@ -109,7 +112,7 @@ export function useSelectsPlayer(audio: Listening | null, authorize: () => Promi
       if (!segments && track) return start(track.pcm,track.position)
       const windows = slices(segments!,origin,sound.sampleRate)
       const length = windows.reduce((n,w) => n + w.length,0)
-      if (length > sound.length) throw Error()
+      if (length > sound.length) throw RangeError()
       const pcm = context.createBuffer(sound.numberOfChannels,length,sound.sampleRate)
       for (const w of windows) {
         for (let ch=0; ch<pcm.numberOfChannels; ch++) {
@@ -117,12 +120,11 @@ export function useSelectsPlayer(audio: Listening | null, authorize: () => Promi
         }
       }
       start(pcm,0)
-    } catch {
-      if (visit.current === id) { stop(); setStatus('interrupted') }
+    } catch (error) {
+      if (visit.current === id) { stop(); setStatus(error instanceof RangeError ? 'uncovered' : 'interrupted') }
     }
   }
   return { stop,listen,controls: <>
-    {status && <span role="status">{copy[status]}</span>}
     {track && <>
       <button type="button" onClick={() => {
         const previous = halt()
@@ -131,10 +133,27 @@ export function useSelectsPlayer(audio: Listening | null, authorize: () => Promi
         setTrack({ ...track,position: Math.min(track.pcm.length-1,previous.offset+Math.round(elapsed*track.pcm.sampleRate)) })
       }}>{running ? copy.pause : copy.resume}</button>
       <input aria-label={copy.seek} style={{maxWidth:'100%'}} type="range" min={0} max={track.pcm.length-1}
-        value={track.position} onChange={e => {
+        value={track.position}
+        onPointerDown={e => {
+          if (!e.isPrimary || e.button !== 0) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          dragging.current = e.pointerId
+          halt()
+          setRunning(running)
+        }}
+        onChange={e => void seek(e.currentTarget.valueAsNumber)}
+        onPointerUp={e => {
+          if (dragging.current !== e.pointerId) return
+          dragging.current = null
           void seek(e.currentTarget.valueAsNumber)
+        }}
+        onLostPointerCapture={e => {
+          if (dragging.current !== e.pointerId) return
+          dragging.current = null
+          halt()
         }}/>
     </>}
     {(track || status === 'working') && <button type="button" onClick={stop}>{copy.stop}</button>}
+    <span role="status">{status && copy[status]}</span>
   </> }
 }

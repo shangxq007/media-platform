@@ -85,12 +85,16 @@ export function arrange(rows: Entry[], cues: RangeCue[], clip: ProjectedClip) {
 // As in saved audio playback, take the first sample at or after a boundary.
 // Output offsets use the cumulative rational clock, including fractional frame rates.
 export function sampleAt(t: Rational, rate: number) {
-  return Number((t.numerator * BigInt(rate) + t.denominator - 1n) / t.denominator)
+  // BigInt division already rounds negative values towards positive infinity.
+  const scaled = t.numerator * BigInt(rate)
+  return Number(scaled / t.denominator + (scaled % t.denominator > 0n ? 1n : 0n))
 }
 
 export function slices(segments: Segment[], origin: Rational, rate: number) {
   const base = segments[0].at
   return segments.map(s => {
+    // Unlike ordinary preview, a selection promises continuous original audio.
+    if (compare(s.source,origin) < 0) throw RangeError()
     const out = sampleAt(subtract(s.at,base),rate)
     return { out, first: sampleAt(subtract(s.source,origin),rate), limit: sampleAt(subtract(s.until,origin),rate),
       length: sampleAt(subtract(s.next,base),rate) - out }
@@ -100,7 +104,7 @@ export function slices(segments: Segment[], origin: Rational, rate: number) {
 // Two half-open clocks can differ by one sample. Interpolate only inside this
 // source window, preserving the exact first and last samples of each range.
 export function samples(input: Float32Array<ArrayBuffer>, {first,limit,length}: ReturnType<typeof slices>[number]) {
-  if (first < 0 || limit > input.length || first >= limit || length <= 0) throw RangeError()
+  if (first < 0 || limit > input.length || first >= limit || length <= 0 || Math.abs(limit-first-length) > 1) throw RangeError()
   const source = input.subarray(first,limit)
   if (source.length === length) return source
   const pcm = new Float32Array(length)

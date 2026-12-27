@@ -3,7 +3,7 @@ import { fireEvent, render, waitFor } from "@testing-library/react"
 import { DialogueSelects, type SelectionScope } from "./DialogueSelects"
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { saveProjectDraft } from '../storyboard/projectDraft'
-import { arrange, interview, pick, samples, slices, sameSelection } from './dialogue-selects'
+import { arrange, interview, pick, sampleAt, samples, slices, sameSelection } from './dialogue-selects'
 import { projectSnapshotJson } from './timeline-projection'
 import { add, formatRational, rational, ZERO } from './trim'
 
@@ -60,6 +60,24 @@ describe('saved subtitle selects',()=>{
     for (const w of ranges) expect(samples(source,w)).toHaveLength(w.length)
     expect(()=>samples(source.subarray(0,137737),ranges[1])).toThrow()
   })
+  it.each([44100,48000])('keeps signed audio origins at %i Hz and refuses missing coverage',rate=>{
+    const zero = { ...fixture().run()!.segments[0], at:ZERO, next:rational(1n,1n),source:ZERO,until:rational(1n,1n) }
+    const input = Float32Array.from({length:rate+32},(_,i)=>i*i%97)
+    for (const half of [-19,-4,-3,-2,-1,0,1,2,3,4,19]) {
+      const origin = rational(BigInt(half),2n*BigInt(rate))
+      expect(sampleAt(origin,rate)).toBe(Math.ceil(half/2) || 0)
+      if (half > 0) {
+        expect(()=>slices([zero],origin,rate)).toThrow(RangeError)
+        continue
+      }
+      const [window] = slices([zero],origin,rate)
+      const first = Math.ceil(-half/2)
+      const out = samples(input,window)
+      expect(out.buffer).toBe(input.buffer)
+      expect([out.length,out[0],out.at(-1)]).toEqual([rate,input[first],input[first+rate-1]])
+      expect(()=>samples(input.subarray(0,window.limit-1),window)).toThrow()
+    }
+  })
   it('allows touching edges, never overlapping or invalid intervals',()=>{
     const {entry,run,order}=fixture()
     expect(run([entry(2,90,151),entry(1,47,90),entry(3,151,226)])).toBeTruthy()
@@ -74,7 +92,7 @@ describe('compare and save inside the project draft lock',()=>{
   afterEach(()=>vi.unstubAllGlobals())
   function store() {
     let value='old'
-    const getItem=vi.fn(()=>value)
+    const getItem=vi.fn<()=>string|null>(()=>value)
     const setItem=vi.fn((_:string,x:string)=>{value=x})
     vi.stubGlobal('navigator',{locks:{request:(_:string,f:()=>unknown)=>f()}})
     vi.stubGlobal('localStorage',{getItem,setItem})
@@ -88,6 +106,14 @@ describe('compare and save inside the project draft lock',()=>{
     expect(await saveProjectDraft('key','old','new',()=>true,async()=>granted)).toBe('retired')
     expect(getItem).not.toHaveBeenCalled()
     expect(setItem).not.toHaveBeenCalled()
+  })
+  it('distinguishes an absent target from an empty document and a confirmed save',async()=>{
+    const {getItem,setItem}=store()
+    getItem.mockReturnValueOnce(null)
+    expect(await saveProjectDraft('key',null,null,()=>true,async()=>true)).toBe('unchanged')
+    expect(setItem).not.toHaveBeenCalled()
+    getItem.mockReturnValueOnce('[]')
+    expect(await saveProjectDraft('key','damaged',null,()=>true,async()=>true)).toBe('conflict')
   })
   it('requires current authority and a positive match before and after changing bytes',async()=>{
     const {getItem,setItem}=store()
@@ -161,6 +187,34 @@ describe('returning to a pending selection',()=>{
     expect(write).toHaveBeenCalledTimes(edge==='after-write'?1:0)
     expect(pending.current).not.toBeNull()
   })
+  it.each(['absent','old','foreign'] as const)('rechecks a lost removal response without another write (%s)',async outcome=>{
+    const {ui,show,owner,pending}=await visit()
+    pending.current=null
+    const damage='{'
+    const getItem=vi.fn<()=>string|null>().mockReturnValue(damage)
+    const removeItem=vi.fn(),setItem=vi.fn()
+    vi.stubGlobal('localStorage',{getItem,removeItem,setItem})
+    vi.stubGlobal('confirm',()=>true)
+    vi.stubGlobal('navigator',{locks:{request:(_:string,grant:()=>Promise<unknown>)=>grant()}})
+    Object.assign(owner,{session:1})
+    ui.rerender(show())
+    const clear=await ui.findByText('Clear local selection')
+    getItem.mockReturnValueOnce(damage).mockImplementationOnce(()=>{throw Error('lost')})
+    fireEvent.click(clear)
+    const check=await ui.findByText('Check saved copy')
+    expect(pending.current?.attempt?.target).toBeNull()
+    getItem.mockImplementationOnce(()=>{throw Error('still unavailable')})
+    fireEvent.click(check)
+    await waitFor(()=>expect(getItem).toHaveBeenCalledTimes(4))
+    getItem.mockReturnValueOnce(outcome==='absent'?null:outcome==='old'?damage:'[]')
+    fireEvent.click(await ui.findByText('Check saved copy'))
+    await ui.findByText(outcome==='absent'?/Find a saved line/:outcome==='old'?/cannot be read/:/Another tab/)
+    expect(!!pending.current).toBe(outcome==='foreign')
+    expect(getItem).toHaveBeenCalledTimes(5)
+    expect(removeItem).toHaveBeenCalledOnce()
+    expect(setItem).not.toHaveBeenCalled()
+  })
+
   it('excludes edits from the discard decision until the checked copy is ready',async()=>{
     const {ui,pending}=await visit()
     vi.stubGlobal('confirm',()=>true)
