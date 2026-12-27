@@ -3,4 +3,4 @@
 # One lock covers rendering, artifact creation and GitOps publication.
 set -euo pipefail
 [[ ! -L "$0" ]] || exit 2
-exec python3 -I -B "$(dirname -- "$0")/gitops_refresh.py" update "$@"
+exec python3 -I -B "$(dirname -- "$0")/../k8s/gitops_refresh.py" update "$@"

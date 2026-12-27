@@ -24,7 +24,7 @@ UPDATE = "scripts/update-gitops-manifests.sh"
 RENDER = "scripts/render-k8s-manifests.sh"
 VALIDATE = "scripts/validate-production-readiness.sh"
 EGRESS = "scripts/verify-egress-smoke-config.sh"
-IMPLEMENTATION = "scripts/gitops_refresh.py"
+IMPLEMENTATION = "k8s/gitops_refresh.py"
 
 
 def members(folder):
@@ -177,7 +177,7 @@ esac
 INTERRUPT = """
 import ctypes, os, signal, subprocess, sys
 from pathlib import Path
-sys.path.insert(0, str(Path.cwd() / "scripts"))
+sys.path.insert(0, str(Path.cwd() / "k8s"))
 import gitops_refresh as app
 lib = ctypes.CDLL(None, use_errno=True)
 real = lib.renameat2
@@ -212,8 +212,9 @@ class Refresh(unittest.TestCase):
         for src in ("gitops", "k8s"):
             shutil.copytree(ROOT / src, self.repo / src)
         (self.repo / "scripts").mkdir()
-        for entry in (UPDATE, RENDER, VALIDATE, EGRESS, IMPLEMENTATION):
+        for entry in (UPDATE, RENDER, VALIDATE, EGRESS):
             shutil.copy2(ROOT / entry, self.repo / entry)
+        self.assertEqual((ROOT / IMPLEMENTATION).read_bytes(), (self.repo / IMPLEMENTATION).read_bytes())
         self.stage = self.repo / "gitops/staging"
         self.prod = self.repo / "gitops/production"
         self.build = self.repo / "build/k8s/staging"
