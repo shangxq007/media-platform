@@ -94,7 +94,7 @@ const allCreativeReferences: readonly ReferenceKind[] = [
   'PROJECT', 'MEDIA_ASSET', 'ARTIFACT', 'TIMELINE', 'REVISION', 'RENDER', 'WORKFLOW',
 ]
 
-export const surfaceRegistry = [
+export const surfaceRegistry: readonly SurfaceDefinition[] = [
   { id: 'workspace', displayName: 'Workspace', icon: 'home', routeTemplate: '/w/$workspaceId/home', buildRoute: workspaceRoute('home'), category: 'WORKSPACE', projectScoped: false, requiredBackendCapabilityIds: [], requiredEffectiveAccessKey: null, shellRegions: workspaceRegions, compatibleReferenceKinds: ['PROJECT', 'MEDIA_ASSET', 'ARTIFACT', 'RENDER'], maturity: 'FOUNDATION' },
   { id: 'project-overview', displayName: 'Overview', icon: 'project', routeTemplate: '/w/$workspaceId/projects/$projectId/overview', buildRoute: scopedRoute('overview'), category: 'WORKSPACE', projectScoped: true, requiredBackendCapabilityIds: [], requiredEffectiveAccessKey: 'project.view', shellRegions: creativeRegions, compatibleReferenceKinds: allCreativeReferences, maturity: 'FOUNDATION' },
   { id: 'nle', displayName: 'Edit', icon: 'timeline', routeTemplate: '/w/$workspaceId/projects/$projectId/edit', buildRoute: scopedRoute('edit'), category: 'CREATIVE', projectScoped: true, requiredBackendCapabilityIds: ['timeline.revision.query', 'operation.apply'], requiredEffectiveAccessKey: 'surface.nle.view', shellRegions: creativeRegions, compatibleReferenceKinds: allCreativeReferences, maturity: 'FOUNDATION' },
@@ -108,7 +108,7 @@ export const surfaceRegistry = [
   { id: 'operations', displayName: 'Operations', icon: 'operations', routeTemplate: '/operations/overview', buildRoute: () => '/operations/overview', category: 'OPERATIONS', projectScoped: false, requiredBackendCapabilityIds: ['render.job.query'], requiredEffectiveAccessKey: 'surface.operations.view', shellRegions: workspaceRegions, compatibleReferenceKinds: ['PROJECT', 'ARTIFACT', 'RENDER', 'WORKFLOW'], maturity: 'FOUNDATION' },
   { id: 'admin', displayName: 'Admin', icon: 'admin', routeTemplate: '/admin/organization', buildRoute: () => '/admin/organization', category: 'ADMIN', projectScoped: false, requiredBackendCapabilityIds: [], requiredEffectiveAccessKey: 'surface.admin.view', shellRegions: workspaceRegions, compatibleReferenceKinds: ['PROJECT'], maturity: 'FOUNDATION' },
   { id: 'developer', displayName: 'Developer', icon: 'developer', routeTemplate: '/developer/capabilities', buildRoute: () => '/developer/capabilities', category: 'DEVELOPER', projectScoped: false, requiredBackendCapabilityIds: ['capability.catalog.query'], requiredEffectiveAccessKey: 'surface.developer.view', shellRegions: workspaceRegions, compatibleReferenceKinds: ['WORKFLOW'], maturity: 'PREVIEW' },
-] as const satisfies readonly SurfaceDefinition[]
+]
 
 export function getSurface(id: SurfaceId): SurfaceDefinition {
   const surface = surfaceRegistry.find(candidate => candidate.id === id)
