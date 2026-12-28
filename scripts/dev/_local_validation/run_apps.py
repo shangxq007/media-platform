@@ -17,7 +17,7 @@ shutil.copytree(W/'scripts/startup',out/'bootstrap-source',dirs_exist_ok=True)
 c=json.loads((R/'07-runtime/local-context.json').read_text()); old=json.loads((R/'07-runtime/binding.json').read_text());old.update(scratch=str(out),identity=birth(c['pid']),container_id=c['container_id'],network_namespace=c['network_namespace'],user_namespace=c['user_namespace'],ca=c['ca'],run=c['run'],attempt=c['attempt'])
 b=out/'binding.json';b.write_text(json.dumps(old));b.chmod(0o600)
 for n in ['plugins','workspace','staging','work','object-store','local-storage','cover-work','materialized','oidc']:(out/n).mkdir()
-shutil.copy(R/'03-build/outputs/_ffmpeg-provider-module/libs/ffmpeg-provider-plugin-1.3.0.jar',out/'plugins')
+shutil.copy(R/'03-build/outputs/_ffmpeg-provider-module/libs/ffmpeg-provider-plugin-1.4.0.jar',out/'plugins')
 if prior and (prior/'source-metadata.json').exists() and '--fresh' not in sys.argv:
  assert not any(p.is_symlink() for p in (prior/'object-store').rglob('*'))
  shutil.copytree(prior/'object-store',out/'object-store',dirs_exist_ok=True,symlinks=True)
@@ -40,7 +40,7 @@ jwk={'keys':[dict(kty='RSA',kid='f8-local',use='sig',alg='RS256',n=b64(n.to_byte
 issuer='http://127.0.0.1:18081'
 (out/'oidc/.well-known').mkdir();(out/'oidc/.well-known/openid-configuration').write_text(json.dumps(dict(issuer=issuer,jwks_uri=issuer+'/jwks.json',authorization_endpoint=issuer+'/authorize',token_endpoint=issuer+'/token',response_types_supported=['id_token'],subject_types_supported=['public'],id_token_signing_alg_values_supported=['RS256'])))
 url='jdbc:postgresql://127.0.0.1:5432/'+c['database']+'?sslmode=verify-full&sslrootcert='+c['ca']
-base=dict(PATH='/usr/bin:/bin',HOME=str(out),LANG='C.UTF-8',LC_ALL='C.UTF-8',SPRING_DATASOURCE_URL=url,SPRING_PROFILES_ACTIVE='pg18-integration,temporal',PLATFORM_ENV='integration',APP_JWT_SECRET=secrets.token_hex(48),SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI=issuer,APP_SECURITY_OAUTH2_AUDIENCE='f8-local',APP_SECURITY_OAUTH2_ENABLED='true',TEMPORAL_TARGET='127.0.0.1:7233',TEMPORAL_NAMESPACE='f8-pg18-'+RUN_ID+'',PLATFORM_PAYMENT_STRIPE_ENABLED='false',APP_AI_OPENAI_ENABLED='false',APP_AI_DEFAULT_PROVIDER='stubChatProvider',FFMPEG_WORKER_FFMPEG_PATH='/usr/local/lib/media-platform/ffmpeg/ffmpeg',FFMPEG_WORKER_FFPROBE_PATH='/usr/local/lib/media-platform/ffmpeg/ffprobe',FFMPEG_WORKER_PLUGINS_DIRECTORY=str(out/'plugins'),FFMPEG_WORKER_PLUGIN_WORKSPACE_ROOT=str(out/'workspace'),FFMPEG_WORKER_STAGING_ROOT=str(out/'staging'),FFMPEG_WORKER_WORK_ROOT=str(out/'work'),FFMPEG_WORKER_PUBLICATION_PROJECT_ID='untrusted-project-override',FFMPEG_WORKER_PUBLICATION_STORAGE_PROVIDER='local-object-store',APP_COVER_IMAGE_STORAGE_ROOT=str(out/'object-store'),APP_STORAGE_LOCAL_ROOT=str(out/'local-storage'),APP_COVER_IMAGE_WORK_ROOT=str(out/'cover-work'),PLATFORM_FFMPEG_WORKER_MATERIALIZATION_ROOT=str(out/'materialized'),APP_EXTENSIONS_PLUGINS_DIR=str(out/'plugins'),SERVER_PORT='18080',SERVER_ADDRESS='127.0.0.1',MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED='false',MANAGEMENT_TRACING_ENABLED='false',IDENTITY_BUILTIN_DATA_ENABLED='true')
+base=dict(PATH='/usr/bin:/bin',HOME=str(out),LANG='C.UTF-8',LC_ALL='C.UTF-8',SPRING_DATASOURCE_URL=url,SPRING_PROFILES_ACTIVE='pg18-integration,temporal',PLATFORM_ENV='integration',APP_JWT_SECRET=secrets.token_hex(48),SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI=issuer,APP_SECURITY_OAUTH2_AUDIENCE='f8-local',APP_SECURITY_OAUTH2_ENABLED='true',TEMPORAL_TARGET='127.0.0.1:7233',TEMPORAL_NAMESPACE='f8-pg18-'+RUN_ID+'',PLATFORM_PAYMENT_STRIPE_ENABLED='false',APP_AI_OPENAI_ENABLED='false',APP_AI_DEFAULT_PROVIDER='stubChatProvider',FFMPEG_WORKER_FONT='/usr/local/lib/media-platform/ffmpeg/font.otf',FFMPEG_WORKER_FFMPEG_PATH='/usr/local/lib/media-platform/ffmpeg/ffmpeg',FFMPEG_WORKER_FFPROBE_PATH='/usr/local/lib/media-platform/ffmpeg/ffprobe',FFMPEG_WORKER_PLUGINS_DIRECTORY=str(out/'plugins'),FFMPEG_WORKER_PLUGIN_WORKSPACE_ROOT=str(out/'workspace'),FFMPEG_WORKER_STAGING_ROOT=str(out/'staging'),FFMPEG_WORKER_WORK_ROOT=str(out/'work'),FFMPEG_WORKER_PUBLICATION_PROJECT_ID='untrusted-project-override',FFMPEG_WORKER_PUBLICATION_STORAGE_PROVIDER='local-object-store',APP_COVER_IMAGE_STORAGE_ROOT=str(out/'object-store'),APP_STORAGE_LOCAL_ROOT=str(out/'local-storage'),APP_COVER_IMAGE_WORK_ROOT=str(out/'cover-work'),PLATFORM_FFMPEG_WORKER_MATERIALIZATION_ROOT=str(out/'materialized'),APP_EXTENSIONS_PLUGINS_DIR=str(out/'plugins'),SERVER_PORT='18080',SERVER_ADDRESS='127.0.0.1',MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED='false',MANAGEMENT_TRACING_ENABLED='false',IDENTITY_BUILTIN_DATA_ENABLED='true')
 # Provider opt-in. The API selects the internal media provider for #22 binding; the Worker needs the
 # verified runtime root of the same exact distribution (its admission evidence comes from it).
 if provider=='bmf':
@@ -77,7 +77,7 @@ for role in roles:
 launcher=out/'launch.py';launcher.write_text("import json,os,sys\ne=json.load(open(sys.argv[1]));os.execve('/usr/bin/java',['/usr/bin/java','-Xmx1536m','-XX:ActiveProcessorCount=2','-XX:+DisableAttachMechanism','-XX:-UsePerfData','-jar',sys.argv[2]],e)\n")
 from subreaper import require_subreaper
 require_subreaper()
-prefix=sandbox_prefix(b);extra=['--tmpfs','/usr/local','--ro-bind',str(R/'03-build/outputs/_ffmpeg-provider-module/ffmpeg-runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl'),'/usr/local/lib/media-platform/ffmpeg']
+prefix=sandbox_prefix(b);extra=['--tmpfs','/usr/local','--ro-bind',str(R/'03-build/outputs/_ffmpeg-provider-module/ffmpeg-runtime/v2'),'/usr/local/lib/media-platform/ffmpeg']
 # The Worker's own bubblewrap boundary must expose the verified BMF distribution read-only so the
 # provider sandbox can mount the exact verified runtime root it advertises.
 if bmf_root:extra+=['--ro-bind',bmf_root,bmf_root]
@@ -143,7 +143,7 @@ try:
    original.kill()
    original.wait(timeout=30)
    # Bind an altered copy over the exact binary only inside the incompatible replacement.
-   verified=R/'03-build/outputs/_ffmpeg-provider-module/ffmpeg-runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl/ffmpeg'
+   verified=R/'03-build/outputs/_ffmpeg-provider-module/ffmpeg-runtime/v2/ffmpeg'
    altered=out/'incompatible-ffmpeg'
    shutil.copy2(verified,altered)
    with altered.open('ab') as binary:binary.write(b'G3 synthetic incompatible distribution')

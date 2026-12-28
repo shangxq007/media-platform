@@ -351,13 +351,12 @@ class FfmpegCapabilityAwareLoweringTest {
 
     @Test
     void realProviderRasterHasVisiblePixelsOnlyInsideAuthoredInterval() throws Exception {
-        Assumptions.assumeTrue(Boolean.getBoolean("media.platform.ffmpeg.real-subtitle-e2e"),
-                "requires an explicitly declared drawtext-capable Worker FFmpeg");
+        assertThat(Boolean.getBoolean("media.platform.ffmpeg.real-subtitle-e2e")).isTrue();
         Path binaryDirectory = Path.of(System.getProperty("media.platform.ffmpeg.binary-dir"));
         Path ffmpeg = binaryDirectory.resolve("ffmpeg").toAbsolutePath().normalize();
-        Path font = Path.of("/usr/share/fonts/truetype/NotoSansCJKsc-VF.otf");
+        Path font = binaryDirectory.resolve("font.otf");
         ExecutableTask task = rasterTask(timedTextRequirement(
-                "你好 Hello", FontRational.whole(1), FontRational.whole(2)));
+                "你好", FontRational.whole(1), FontRational.whole(2)));
         var context = new RuntimeExecutionContext(task.id(), FfmpegCpuProvider.BINDING,
                 ExecutionAttemptId.of("attempt-real-subtitle"), ExecutionOwnershipGeneration.first());
         var binding = FfmpegCpuRuntimeBindingFactory.createRender(ffmpeg,

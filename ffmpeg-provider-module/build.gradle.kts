@@ -1,3 +1,9 @@
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.security.DigestOutputStream
+import java.io.OutputStream
+import java.util.HexFormat
+
 plugins {
     id("java-library")
 }
@@ -5,7 +11,7 @@ plugins {
 apply(from = rootProject.file("gradle/provider-implementation.gradle.kts"))
 
 group = "com.example.platform"
-version = "1.3.0"
+version = "1.4.0"
 
 repositories {
     mavenCentral()
@@ -68,31 +74,44 @@ tasks.jar {
     isReproducibleFileOrder = true
 }
 
-// Explicit Linux runtime tool distribution, separate from the Java application classpath.
-// The bounded provider emits H.264 with libx264; a host ffmpeg without that encoder is insufficient.
-val ffmpegLinuxRuntime by configurations.creating {
-    isCanBeConsumed = false
-    isCanBeResolved = true
-    isTransitive = false
-}
-dependencies {
-    implementation(project(":media-capability-contracts"))
-    ffmpegLinuxRuntime("org.bytedeco:ffmpeg:7.1.1-1.5.12:linux-x86_64-gpl")
-}
-tasks.register<Copy>("stageFfmpegLinuxRuntime") {
+// Provision separately from the Java classpath. The plugin checks the same manifest on load.
+val runtimeRoot = providers.environmentVariable("MEDIA_PLATFORM_FFMPEG_V2_ROOT")
+    .orElse("/opt/media-platform/ffmpeg-v2")
+val runtimeManifest = layout.projectDirectory.file("src/main/resources/ffmpeg-runtime-v2.sha256")
+val stageFfmpegLinuxRuntime by tasks.registering(Sync::class) {
     group = "distribution"
-    description = "Stages the pinned Linux FFmpeg runtime and license files; never executes it."
-    from(ffmpegLinuxRuntime.map { zipTree(it) })
-    into(layout.buildDirectory.dir("ffmpeg-runtime"))
+    inputs.file(runtimeManifest)
+    inputs.dir(runtimeRoot)
+    from(runtimeRoot)
+    into(layout.buildDirectory.dir("ffmpeg-runtime/v2"))
     includeEmptyDirs = false
     eachFile {
-        if (name == "ffmpeg" || name == "ffprobe") permissions { unix("rwxr-xr-x") }
+        permissions {
+            unix(if (name in setOf("ffmpeg", "ffprobe", "ld-linux-x86-64.so.2", "ffmpeg.bin", "ffprobe.bin"))
+                "rwxr-xr-x" else "rw-r--r--")
+        }
+    }
+    doFirst {
+        val root = file(runtimeRoot.get())
+        val entries = runtimeManifest.asFile.readLines().associate { it.substring(66) to it.take(64) }
+        require(root.toPath().toRealPath() == root.toPath() && !root.walkTopDown().any {
+            Files.isSymbolicLink(it.toPath()) ||
+                (it != root && it != root.resolve("lib") && it.relativeTo(root).invariantSeparatorsPath !in entries)
+        }) { "Unexpected FFmpeg runtime path" }
+        entries.forEach { (name, expected) ->
+            val source = root.resolve(name)
+            require(source.isFile)
+            val digest = MessageDigest.getInstance("SHA-256")
+            source.inputStream().use { it.copyTo(DigestOutputStream(OutputStream.nullOutputStream(), digest)) }
+            require(HexFormat.of().formatHex(digest.digest()) == expected) { "Invalid FFmpeg runtime file $name" }
+        }
     }
 }
 
-// Integration tests use the same declared GPL runtime as the real Worker, not host PATH codecs.
 tasks.test {
-    dependsOn(tasks.named("stageFfmpegLinuxRuntime"))
+    dependsOn(stageFfmpegLinuxRuntime)
+    inputs.files(stageFfmpegLinuxRuntime)
     systemProperty("media.platform.ffmpeg.binary-dir",
-        layout.buildDirectory.dir("ffmpeg-runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl").get().asFile.absolutePath)
+        layout.buildDirectory.dir("ffmpeg-runtime/v2").get().asFile.absolutePath)
+    systemProperty("media.platform.ffmpeg.real-subtitle-e2e", "true")
 }

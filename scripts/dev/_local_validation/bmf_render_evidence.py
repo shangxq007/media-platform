@@ -264,7 +264,7 @@ evidence['delivery'] = {**delivery, 'record': delivery_row}
 evidence['assertions']['delivery_download_matches_artifact_digest'] = True
 
 # ── 7. media semantics of the delivered file ─────────────────────────────────────────────────
-tools = R / '03-build/outputs/_ffmpeg-provider-module/ffmpeg-runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl'
+tools = R / '03-build/outputs/_ffmpeg-provider-module/ffmpeg-runtime/v2'
 media_env = {'PATH': '/usr/bin:/bin', 'LD_LIBRARY_PATH': str(tools)}
 downloaded = app / 'delivery-download.mp4'
 probe = subprocess.run([str(tools / 'ffprobe'), '-v', 'error', '-count_frames', '-show_entries',

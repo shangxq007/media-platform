@@ -36,7 +36,7 @@ import org.pf4j.Extension;
 public final class FfmpegProviderPluginContribution implements ProviderPluginContribution {
 
     public static final String PLUGIN_ID = "media.transcode.ffmpeg";
-    public static final String PLUGIN_VERSION = "1.3.0";
+    public static final String PLUGIN_VERSION = "1.4.0";
 
     private static final PluginDescriptor PLUGIN_DESCRIPTOR = new PluginDescriptor(
             PLUGIN_ID,
@@ -186,7 +186,7 @@ public final class FfmpegProviderPluginContribution implements ProviderPluginCon
                 context.timeout(),
                 context.captureBytes(),
                 context.cancellation(),
-                context.fontFile());
+                context.executable().resolveSibling("font.otf"));
     }
 
     private static ResourceRequirement ffmpegResourceRequirements() {

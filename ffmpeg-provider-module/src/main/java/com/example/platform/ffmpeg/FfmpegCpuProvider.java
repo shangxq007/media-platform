@@ -36,7 +36,7 @@ public final class FfmpegCpuProvider {
     public static final ProviderId PROVIDER_ID = ProviderId.of("ffmpeg");
     public static final ProviderImplementationId IMPLEMENTATION_ID =
             ProviderImplementationId.of("ffmpeg.cpu.native-pull.v1");
-    public static final ProviderVersion VERSION = ProviderVersion.of("1.3.0");
+    public static final ProviderVersion VERSION = ProviderVersion.of("1.4.0");
     public static final ProviderExecutionContractVersion EXECUTION_CONTRACT_VERSION =
             ProviderExecutionContractVersion.of(1, 2);
     public static final RuntimeSupportIdentifier RUNTIME_SUPPORT_IDENTIFIER =
@@ -62,7 +62,7 @@ public final class FfmpegCpuProvider {
     public static final ContractVersionRange CAPABILITY_CONTRACT_RANGE =
             ContractVersionRange.exactly(ContractVersion.of(1, 0));
 
-    // The pinned Bytedeco distribution does not contain drawtext. Its registration excludes subtitle rasterization.
+    // Visual V1 cannot admit raster tasks. A filter alone cannot extend the lowering contract.
     public static final ProviderExecutionContract EXECUTION_CONTRACT =
             new ProviderExecutionContract(
                     ProviderExecutionContractSchemaVersion.of(1),

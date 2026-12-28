@@ -40,7 +40,7 @@ for label,path,token,expected in [('history',base+'/status-history','token',{200
 (r/'authorization-negatives.json').write_text(json.dumps(results,indent=2));print('AUTHORIZATION_NEGATIVES_PASS')
 '''
 (app/'authorization-negatives.py').write_text(client);execute('authorization-negatives',sandbox_prefix(app/'binding.json')+['/usr/bin/python3','-B',str(app/'authorization-negatives.py'),str(app)])
-tools=R/'03-build/outputs/_ffmpeg-provider-module/ffmpeg-runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl';env={'PATH':'/usr/bin:/bin','LD_LIBRARY_PATH':str(tools)};argv=[str(tools/'ffprobe'),'-v','error','-show_entries','stream=codec_name,width,height:format=duration','-of','json',str(app/'downloaded-final.mp4')];p=subprocess.run(argv,env=env,capture_output=True,text=True,timeout=30);assert p.returncode==0;probe=json.loads(p.stdout);scenario=json.loads((R/'07-runtime/run.json').read_text()).get('scenario')
+tools=R/'03-build/outputs/_ffmpeg-provider-module/ffmpeg-runtime/v2';env={'PATH':'/usr/bin:/bin','LD_LIBRARY_PATH':str(tools)};argv=[str(tools/'ffprobe'),'-v','error','-show_entries','stream=codec_name,width,height:format=duration','-of','json',str(app/'downloaded-final.mp4')];p=subprocess.run(argv,env=env,capture_output=True,text=True,timeout=30);assert p.returncode==0;probe=json.loads(p.stdout);scenario=json.loads((R/'07-runtime/run.json').read_text()).get('scenario')
 split_e2e=(app/'split-e2e.json')
 batch_e2e=(app/'batch-e2e.json')
 if split_e2e.exists():

@@ -6,13 +6,23 @@ The worker executes media through a configured FFmpeg/FFprobe pair inside the sa
 a host default. Configuration lives in
 [`application-ffmpeg-worker.yml`](../../platform-app/src/main/resources/application-ffmpeg-worker.yml).
 
+## Linux amd64 distribution v2
+
+Plugin 1.4.0 consumes a separately provisioned, read-only Ubuntu Jammy FFmpeg and FFprobe
+4.4.2-0ubuntu0.22.04.1 bundle. Set MEDIA_PLATFORM_FFMPEG_V2_ROOT for staging, or provision
+/opt/media-platform/ffmpeg-v2. The Gradle staging task and plugin verify ffmpeg-runtime-v2.sha256.
+The bundle contains both launchers, the private ELF loader, the linked libraries under lib,
+the pinned Noto Sans CJK SC font and NOTICES. Never populate the directory from PATH.
+Retain 1.3.0 and its exact binding for the original reader. Qualification of a new binding
+requires its own capability and admission checks, including sandbox execution.
+
 ## Configuration
 
 | Setting | Environment variable | Default | Requirement |
 |---|---|---|---|
 | FFmpeg binary | `FFMPEG_WORKER_FFMPEG_PATH` | `/usr/bin/ffmpeg` | absolute path, executable, inside the worker runtime |
 | FFprobe binary | `FFMPEG_WORKER_FFPROBE_PATH` | `/usr/bin/ffprobe` | absolute path, executable |
-| Subtitle font | `FFMPEG_WORKER_FONT` | empty | required for timed-text/subtitle rasterization; blank fails closed at provider lowering |
+| Subtitle font | `FFMPEG_WORKER_FONT` | empty | v2 requires the bundled font.otf even when unset. An explicit value must identify that same file |
 | Bubblewrap | `FFMPEG_WORKER_BWRAP_PATH` | `/usr/bin/bwrap` | sandbox executable |
 
 The configured FFmpeg must expose:
@@ -21,6 +31,7 @@ The configured FFmpeg must expose:
 - filter `overlay` (compositing)
 - encoder `libx264` (H.264 render master)
 - encoder `qtrle` (lossless intermediate/output when requested)
+- encoder `aac` for AAC output
 
 A missing binary, filter, encoder or font fails the render closed; it must never produce a partial or
 silently degraded artifact.

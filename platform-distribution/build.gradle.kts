@@ -150,7 +150,7 @@ tasks.test {
     dependsOn(runtime)
     inputs.files(runtime)
     systemProperty("media.platform.ffmpeg.binary-dir",
-        providerProject.layout.buildDirectory.dir("ffmpeg-runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl")
+        providerProject.layout.buildDirectory.dir("ffmpeg-runtime/v2")
             .get().asFile.absolutePath)
     systemProperty("distribution.plugin.version", providerProject.version.toString())
     systemProperty("distribution.allinone.jar",
