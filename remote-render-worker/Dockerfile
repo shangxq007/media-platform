@@ -11,12 +11,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf 
 RUN groupadd -g 10002 worker && useradd -u 10002 -g 10002 -d /app worker
 WORKDIR /app
 COPY --from=build /workspace/remote-render-worker/build/container/app.jar /app/app.jar
-RUN chown -R worker:worker /app
+RUN chown root:root /app /app/app.jar && chmod 0755 /app && chmod 0644 /app/app.jar
 COPY remote-render-worker/healthcheck.sh /app/healthcheck.sh
 USER worker
 EXPOSE 8090
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 CMD ["sh", "/app/healthcheck.sh"]
-ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
+ENTRYPOINT ["sh", "/app/healthcheck.sh", "--start"]
 
 # Both roles require the pinned v2 distribution as a read-only mount.
 FROM runtime AS provisioned

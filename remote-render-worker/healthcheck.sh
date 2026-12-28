@@ -7,6 +7,21 @@ test -r /app/ffmpeg-runtime-v2.sha256
 test -x /opt/media-platform/ffmpeg-v2/ffmpeg
 test -x /opt/media-platform/ffmpeg-v2/ffprobe
 test -r /opt/media-platform/ffmpeg-v2/font.otf
+test ! -w /app
+test ! -w /app/plugins
+test ! -w /app/plugins/ffmpeg-provider-plugin-1.4.0.jar
+test ! -w /app/ffmpeg-runtime-v2.sha256
+runtime=/opt/media-platform/ffmpeg-v2
+test "$APP_REMOTE_WORKER_FONT" = "$runtime/font.otf"
+test "$APP_REMOTE_WORKER_EXECUTABLES_MEDIA_TRANSCODE_FFMPEG" = "$runtime/ffmpeg"
+test "$APP_REMOTE_WORKER_PLUGINS_DIRECTORY" = /app/plugins
+awk -v root="$runtime" '$5 == root && $6 ~ /(^|,)ro(,|$)/ { ok++ } index($5, root "/") == 1 { nested++ } END { exit !(ok == 1 && !nested) }' /proc/self/mountinfo
+echo "0ca0f89789b21fa8f3173cd2afa922781ccc49fc633e44703a27680bd37d61aa  /app/ffmpeg-runtime-v2.sha256" | sha256sum --check --strict --status
+(cd "$runtime" && sha256sum --check --strict --status /app/ffmpeg-runtime-v2.sha256)
 test -n "${APP_REMOTE_WORKER_API_KEY:-}" || exit 1
+if [ "${1:-}" = "--start" ]; then
+    exec java ${JAVA_OPTS:-} -jar /app/app.jar
+fi
+test "$#" -eq 0
 printf 'X-Worker-Api-Key: %s\n' "$APP_REMOTE_WORKER_API_KEY" |
   curl -fsS --max-time 2 --header @- http://127.0.0.1:8090/actuator/health >/dev/null

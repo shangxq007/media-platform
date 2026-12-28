@@ -277,7 +277,7 @@ def check_backend_steps(build, runtime, module):
         check_preparation(runtime, [
             install + "curl " + cleanup,
             "groupadd -g 10002 worker && useradd -u 10002 -g 10002 -d /app worker",
-            "chown -R worker:worker /app",
+            "chown root:root /app /app/app.jar && chmod 0755 /app && chmod 0644 /app/app.jar",
         ])
         probe = '["sh", "/app/healthcheck.sh"]'
     else:
@@ -322,6 +322,7 @@ def check_builds():
                 and build_environment(runtime) == base_env,
                 "wrong runtime artifact or role")
         check_runtime(runtime, user, [port], ["java", "-jar", "/app/app.jar"] if sandbox else
+                      ["sh", "/app/healthcheck.sh", "--start"] if remote else
                       ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"])
         check_backend_steps(build, runtime, module)
         if remote:
@@ -564,16 +565,31 @@ def check_entry_inputs():
             "wrong Gradle launcher entry")
     probe = source("remote-render-worker/healthcheck.sh").read_text()
     require([line.strip() for line in probe.splitlines() if line.strip() and not line.lstrip().startswith("#")] == [
-        "set -eu",
-        "test -x /usr/bin/bwrap",
-        "test -r /app/plugins/ffmpeg-provider-plugin-1.4.0.jar",
-        "test -r /app/ffmpeg-runtime-v2.sha256",
-        "test -x /opt/media-platform/ffmpeg-v2/ffmpeg",
-        "test -x /opt/media-platform/ffmpeg-v2/ffprobe",
-        "test -r /opt/media-platform/ffmpeg-v2/font.otf",
+        'set -eu',
+        'test -x /usr/bin/bwrap',
+        'test -r /app/plugins/ffmpeg-provider-plugin-1.4.0.jar',
+        'test -r /app/ffmpeg-runtime-v2.sha256',
+        'test -x /opt/media-platform/ffmpeg-v2/ffmpeg',
+        'test -x /opt/media-platform/ffmpeg-v2/ffprobe',
+        'test -r /opt/media-platform/ffmpeg-v2/font.otf',
+        'test ! -w /app',
+        'test ! -w /app/plugins',
+        'test ! -w /app/plugins/ffmpeg-provider-plugin-1.4.0.jar',
+        'test ! -w /app/ffmpeg-runtime-v2.sha256',
+        'runtime=/opt/media-platform/ffmpeg-v2',
+        'test "$APP_REMOTE_WORKER_FONT" = "$runtime/font.otf"',
+        'test "$APP_REMOTE_WORKER_EXECUTABLES_MEDIA_TRANSCODE_FFMPEG" = "$runtime/ffmpeg"',
+        'test "$APP_REMOTE_WORKER_PLUGINS_DIRECTORY" = /app/plugins',
+        'awk -v root="$runtime" \'$5 == root && $6 ~ /(^|,)ro(,|$)/ { ok++ } index($5, root "/") == 1 { nested++ } END { exit !(ok == 1 && !nested) }\' /proc/self/mountinfo',
+        'echo "0ca0f89789b21fa8f3173cd2afa922781ccc49fc633e44703a27680bd37d61aa  /app/ffmpeg-runtime-v2.sha256" | sha256sum --check --strict --status',
+        '(cd "$runtime" && sha256sum --check --strict --status /app/ffmpeg-runtime-v2.sha256)',
         'test -n "${APP_REMOTE_WORKER_API_KEY:-}" || exit 1',
-        """printf 'X-Worker-Api-Key: %s\\n' "$APP_REMOTE_WORKER_API_KEY" |""",
-        "curl -fsS --max-time 2 --header @- http://127.0.0.1:8090/actuator/health >/dev/null",
+        'if [ "${1:-}" = "--start" ]; then',
+        'exec java ${JAVA_OPTS:-} -jar /app/app.jar',
+        'fi',
+        'test "$#" -eq 0',
+        'printf \'X-Worker-Api-Key: %s\\n\' "$APP_REMOTE_WORKER_API_KEY" |',
+        'curl -fsS --max-time 2 --header @- http://127.0.0.1:8090/actuator/health >/dev/null',
     ], "wrong authenticated health script")
     package = json.loads(source("frontend/package.json").read_text(), object_pairs_hook=unique_fields)
     scripts = package.get("scripts") if isinstance(package, dict) else None
