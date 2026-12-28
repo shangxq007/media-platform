@@ -33,7 +33,7 @@ LEGACY_AUTHORITY_CONTRACTS = DELETED_LEGACY_TYPES + (
 # Exemptions are fail-closed: they are rejected unless the unit references no
 # legacy authority contract, and the dependency law below still applies.
 CANONICAL_IDENTITY_ONLY_EXEMPTIONS = {
-    "render-module/src/main/java/com/example/platform/render/app/operation/TimelineMediaClipOperationService.java":
+    "operation-module/src/main/java/com/example/platform/operation/application/TimelineMediaClipOperationService.java":
         "H8 byte-attested canonical ADD_MEDIA_CLIP coordinator; mediaAssetId is the live canonical timeline identity",
     "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionDiffService.java":
         "canonical TimelineDocument diff decoder; mediaAssetId is a persisted canonical document field name",

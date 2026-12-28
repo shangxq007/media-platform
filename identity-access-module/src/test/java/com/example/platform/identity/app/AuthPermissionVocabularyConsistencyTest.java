@@ -99,7 +99,7 @@ class AuthPermissionVocabularyConsistencyTest {
      * (documented debt); every other seeded key must be linked, so a new unlinked key fails here.
      */
     private static final Set<String> VOCABULARY_ONLY_UNLINKED = Set.of(
-            // Historical V6 seed bytes remain immutable. No active role or enforcement surface.
+            // V1 seeds remain immutable. The initializer no longer links these keys to roles.
             "marketplace.manage", "marketplace.review", "marketplace.publish",
             "render.cancel", "render.use_gpu", "render.use_remote_worker",
             "entitlement.grant", "entitlement.revoke", "billing.manage",
