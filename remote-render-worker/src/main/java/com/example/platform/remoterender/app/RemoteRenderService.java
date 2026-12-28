@@ -57,6 +57,10 @@ public final class RemoteRenderService {
         }
         public long length() { return staged.byteLength(); }
         public String digest() { return staged.contentDigest().canonicalValue(); }
+        @Override public int read() throws IOException {
+            if (cancelled.get()) throw new InterruptedIOException("Execution cancelled during return");
+            return super.read();
+        }
         @Override public int read(byte[] b, int off, int len) throws IOException {
             if (cancelled.get()) throw new InterruptedIOException("Execution cancelled during return");
             return super.read(b, off, len);
@@ -107,7 +111,10 @@ public final class RemoteRenderService {
                     var hash = MessageDigest.getInstance("SHA-256");
                     byte[] buffer = new byte[8192];
                     int count;
-                    while ((count = bytes.read(buffer)) != -1) hash.update(buffer, 0, count);
+                    while ((count = bytes.read(buffer)) != -1) {
+                        if (cancellation.get()) throw failure(ProviderNativeFailureCode.PROCESS_CANCELLED, "Cancelled");
+                        hash.update(buffer, 0, count);
+                    }
                     if (!HexFormat.of().formatHex(hash.digest()).equals(input.artifactPin().contentDigest().canonicalValue())) {
                         throw failure(ProviderNativeFailureCode.INVALID_MATERIALIZED_INPUT_BINDING, "Materialized input digest mismatch");
                     }
@@ -119,8 +126,10 @@ public final class RemoteRenderService {
             if (cancellation.get()) throw failure(ProviderNativeFailureCode.PROCESS_CANCELLED, "Cancelled");
             var binding = contribution.createRuntimeBinding(hostContext);
             var stage = new com.example.platform.workerfabric.reuse.OutputStagingArea(ownedScratch);
-            var output = binding.executePrepared(bundle, invocation.inputs());
-            var result = stage.stage(output.content());
+            com.example.platform.workerfabric.reuse.StagedExecutionOutput result;
+            try (var output = binding.executePrepared(bundle, invocation.inputs())) {
+                result = stage.stage(output.content());
+            }
             try {
                 if (cancellation.get()) throw failure(ProviderNativeFailureCode.PROCESS_CANCELLED, "Cancelled");
                 if (result.byteLength() == 0) throw new IOException("Empty worker output");

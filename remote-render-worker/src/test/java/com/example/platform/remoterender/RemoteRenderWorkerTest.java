@@ -182,14 +182,45 @@ class RemoteRenderWorkerTest {
         mvc.perform(post("/api/remote-worker/executions")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/remote-worker/jobs/old/callback").header("X-Worker-Api-Key", "test-key")).andExpect(status().isNotFound());
         mvc.perform(post("/api/remote-worker/workers/old/jobs").header("X-Worker-Api-Key", "test-key")).andExpect(status().isNotFound());
-        var pending = mvc.perform(post("/api/remote-worker/executions").header("X-Worker-Api-Key", "test-key")
+        mvc.perform(post("/api/remote-worker/executions").header("X-Worker-Host", "host-a").header("X-Worker-Api-Key", "test-key")
                 .header("X-Worker-Runtime-Id", RUNTIME.value()).header("X-Worker-Incarnation", INCARNATION.value())
                 .contentType("application/json").content(WorkerInvocationCodec.encode(invocation())))
-                .andExpect(request().asyncStarted()).andReturn();
-        mvc.perform(asyncDispatch(pending)).andExpect(status().isOk())
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Worker-Host", "host-a"))
                 .andExpect(header().string("X-Output-Length", "3"))
                 .andExpect(header().string("X-Output-SHA256", "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81")).andExpect(content().bytes(new byte[]{1, 2, 3}));
     }
+    @Test void executeAndCancelRejectMissingWrongAndAmbiguousHosts() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(new RemoteWorkerController(service)).build();
+        for (String endpoint : List.of("/executions", "/executions/cancel")) {
+            for (var hosts : List.of(List.<String>of(), List.of("host-b"), List.of("host-a", "host-b"))) {
+                var request = post("/api/remote-worker" + endpoint)
+                        .header("X-Worker-Runtime-Id", RUNTIME.value())
+                        .header("X-Worker-Incarnation", INCARNATION.value());
+                hosts.forEach(host -> request.header("X-Worker-Host", host));
+                mvc.perform(request).andExpect(status().isUnprocessableEntity());
+            }
+        }
+        assertEquals(0, executions.get());
+    }
+
+    @Test void responseFailureBeforeFirstWriteReleasesOutputAndContext() throws Exception {
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.addHeader("X-Worker-Host", "host-a");
+        request.addHeader("X-Worker-Runtime-Id", RUNTIME.value());
+        request.addHeader("X-Worker-Incarnation", INCARNATION.value());
+        request.setContent(WorkerInvocationCodec.encode(invocation()));
+        var response = mock(jakarta.servlet.http.HttpServletResponse.class);
+        when(response.getOutputStream()).thenThrow(new IOException("client disconnected"));
+        var controller = new RemoteWorkerController(service);
+        assertThrows(IOException.class, () -> controller.execute(request, response));
+        assertEquals(1, executions.get());
+        assertFalse(service.cancel(RUNTIME.value(), INCARNATION.value(), WorkerInvocationCodec.context(bundle)));
+        try (var files = java.nio.file.Files.list(root)) {
+            assertFalse(files.anyMatch(path -> path.toString().endsWith(".staged")));
+        }
+    }
+
     @Test void httpRuntimeExecutorPreservesPlatformAdaptationAndRejectsStaleResponse() throws Exception {
         AtomicBoolean staleResponse = new AtomicBoolean();
         AtomicBoolean failedResponse = new AtomicBoolean();
@@ -197,6 +228,8 @@ class RemoteRenderWorkerTest {
         server.createContext("/api/remote-worker/executions", exchange -> {
             try {
                 assertEquals("test-key", exchange.getRequestHeaders().getFirst("X-Worker-Api-Key"));
+                assertEquals("host-a", exchange.getRequestHeaders().getFirst("X-Worker-Host"));
+                exchange.getResponseHeaders().add("X-Worker-Host", "host-a");
                 exchange.getResponseHeaders().add("X-Worker-Runtime-Id", RUNTIME.value());
                 exchange.getResponseHeaders().add("X-Worker-Incarnation", INCARNATION.value());
                 if (failedResponse.get()) {
@@ -220,7 +253,7 @@ class RemoteRenderWorkerTest {
         });
         server.start();
         try (var http = new HttpWorkerRuntimeCommandExecutor(URI.create("http://localhost:" + server.getAddress().getPort()),
-                    RUNTIME, INCARNATION, "test-key", WorkerHttpTimeouts.boundedBy(Duration.ofSeconds(5)))) {
+                    RUNTIME, INCARNATION, "test-key", WorkerHttpTimeouts.boundedBy(Duration.ofSeconds(5)), PhysicalHostId.of("host-a"))) {
             AtomicInteger adapted = new AtomicInteger();
             var binding = new ProviderNativeRuntimeBinding<TestPlan>(
                     (task, ignored) -> new TestPlan(task.id(), task.providerBindingPin()),
@@ -272,7 +305,7 @@ class RemoteRenderWorkerTest {
 
     @Test void canonicalTimelineIsNotAWorkerExecutionInput() throws Exception {
         var mvc = MockMvcBuilders.standaloneSetup(new RemoteWorkerController(service)).build();
-        mvc.perform(post("/api/remote-worker/executions")
+        mvc.perform(post("/api/remote-worker/executions").header("X-Worker-Host", "host-a")
                 .header("X-Worker-Runtime-Id", RUNTIME.value()).header("X-Worker-Incarnation", INCARNATION.value())
                 .contentType("application/json").content("{\"profile\":\"default\",\"timelineJson\":\"{}\"}"))
                 .andExpect(status().isBadRequest());

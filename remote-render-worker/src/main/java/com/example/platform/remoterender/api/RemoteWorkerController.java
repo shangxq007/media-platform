@@ -9,7 +9,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
+import jakarta.servlet.http.HttpServletResponse;
 
 /** Authenticated fixed-command transport. No registration, scheduling, job status or completion authority. */
 @RestController
@@ -19,34 +19,43 @@ public class RemoteWorkerController {
     public RemoteWorkerController(RemoteRenderService execution) { this.execution = execution; }
 
     @PostMapping("/executions")
-    public ResponseEntity<StreamingResponseBody> execute(HttpServletRequest request) throws IOException {
+    public void execute(HttpServletRequest request, HttpServletResponse response) throws IOException {
         execution.requireRuntime(request.getHeader("X-Worker-Runtime-Id"), request.getHeader("X-Worker-Incarnation"));
+        requireHost(request);
         var invocation = WorkerInvocationCodec.decode(body(request), RemoteWorkerInvocation.class);
-        String host = execution.physicalHost();
-        String expectedHost = request.getHeader("X-Worker-Host");
-        if (expectedHost != null && !host.equals(expectedHost)) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Worker host mismatch");
-        }
         String correlation = WorkerInvocationCodec.correlation(WorkerInvocationCodec.context(invocation.bundle()));
         request.setAttribute("executionCorrelation", correlation);
-        var output = execution.execute(request.getHeader("X-Worker-Runtime-Id"),
-                request.getHeader("X-Worker-Incarnation"), invocation);
-        var measured = (RemoteRenderService.MeasuredBody) output.content();
-        StreamingResponseBody stream = target -> { try (output) { output.content().transferTo(target); } };
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
-                .contentLength(measured.length())
-                .header("X-Output-Length", Long.toString(measured.length()))
-                .header("X-Output-SHA256", measured.digest())
-                .header("X-Worker-Host", host)
-                .header("X-Worker-Runtime-Id", request.getHeader("X-Worker-Runtime-Id"))
-                .header("X-Worker-Incarnation", request.getHeader("X-Worker-Incarnation"))
-                .header("X-Execution-Context", correlation)
-                .body(stream);
+        // Keep ownership in this request, including header failures and interrupted writes.
+        try (var output = execution.execute(request.getHeader("X-Worker-Runtime-Id"),
+                request.getHeader("X-Worker-Incarnation"), invocation)) {
+            var measured = (RemoteRenderService.MeasuredBody) output.content();
+            response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
+            response.setContentLengthLong(measured.length());
+            response.setHeader("X-Output-Length", Long.toString(measured.length()));
+            response.setHeader("X-Output-SHA256", measured.digest());
+            response.setHeader("X-Worker-Host", execution.physicalHost());
+            response.setHeader("X-Worker-Runtime-Id", request.getHeader("X-Worker-Runtime-Id"));
+            response.setHeader("X-Worker-Incarnation", request.getHeader("X-Worker-Incarnation"));
+            response.setHeader("X-Execution-Context", correlation);
+            var target = response.getOutputStream();
+            byte[] buffer = new byte[64 * 1024];
+            for (int count; (count = measured.read(buffer, 0, buffer.length)) >= 0;) {
+                target.write(buffer, 0, count);
+            }
+        }
+    }
+
+    private void requireHost(HttpServletRequest request) {
+        var values = java.util.Collections.list(request.getHeaders("X-Worker-Host"));
+        if (!values.equals(java.util.List.of(execution.physicalHost()))) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Worker host mismatch");
+        }
     }
 
     @PostMapping("/executions/cancel")
     public ResponseEntity<Map<String, String>> cancel(HttpServletRequest request) throws IOException {
         execution.requireRuntime(request.getHeader("X-Worker-Runtime-Id"), request.getHeader("X-Worker-Incarnation"));
+        requireHost(request);
         var context = WorkerInvocationCodec.decode(body(request), RuntimeExecutionContext.class);
         if (!execution.cancel(request.getHeader("X-Worker-Runtime-Id"), request.getHeader("X-Worker-Incarnation"), context)) {
             return ResponseEntity.notFound().build();
