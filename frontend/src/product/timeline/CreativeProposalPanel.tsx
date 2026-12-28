@@ -12,7 +12,7 @@ import { draftFingerprint, proposalLibrary, type ProposalDraft, type ProposalRev
 import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
 import type { TimelineProjection } from './timeline-projection'
 import { sameDraft, sameCutTime, cutSeconds, cutText, simplePicture, matchesSource, reconcileProposal, splitTimeError, type ConflictChoices } from './proposal-reconciliation'
-import { compare, formatRational, parseRational } from './trim'
+import { compare as compareTimes, formatRational, parseRational } from './trim'
 import { verifySavedSnapshotContent } from './snapshot-integrity'
 import { firstSave, retryable, matchesCreation, confirmation, matchesConfirmation, matchesPlan, proposalActions } from './proposal-actions'
 
@@ -666,7 +666,7 @@ function ProposalEditor({ onReadAccess,exit,transport,head,tenant,timeline,disab
             const keyTime = formatRational(key.time)
             const matches = (a: ProposalDraft['adjustments'][number]) => {
               const time = a.keyTime && parseRational(a.keyTime)
-              return a.clipId === target && a.field === 'MASK_FEATHER_KEY_MICROS' && !!time && compare(time,key.time) === 0
+              return a.clipId === target && a.field === 'MASK_FEATHER_KEY_MICROS' && !!time && compareTimes(time,key.time) === 0
             }
             const value = draft.adjustments.find(matches)?.value ?? key.value
             return <label key={keyTime}>{t('timeline.proposal.feather')} · {keyTime}
