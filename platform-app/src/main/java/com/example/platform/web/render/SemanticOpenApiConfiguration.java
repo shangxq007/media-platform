@@ -99,7 +99,7 @@ class SemanticOpenApiConfiguration {
                     java.util.Map.entry("TriggerDto", "referenceId referenceVersion"),
                     java.util.Map.entry("Snapshot", "planDigest"),
                     java.util.Map.entry("View", "failureCode"),
-                    java.util.Map.entry("Intent", "shot origin revisionId contentHash mark clipId title"),
+                    java.util.Map.entry("CreativeProcessIntent", "shot origin revisionId contentHash mark clipId title"),
                     java.util.Map.entry("Option", "mark"),
                     java.util.Map.entry("ChatResponseDto", "provider model"),
                     java.util.Map.entry("GenerateScriptResponseDto", "modelUsed"),

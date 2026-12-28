@@ -25,12 +25,10 @@ public record ShotRendition(@com.fasterxml.jackson.annotation.JsonInclude(com.fa
     public String shotId() { return intent == null ? cameraSource.shotId() : intent.shotId(); }
     public String duration() { return intent==null?cameraSource.duration():intent.duration(); }
     public enum Pass { PREVIS, FINAL }
-    @io.swagger.v3.oas.annotations.media.Schema(name = "CameraShotPosition")
     public record Position(@JsonProperty(required = true) int x, @JsonProperty(required = true) int y,
                            @JsonProperty(required = true) int z) {
         String coordinates() { return x + "," + y + "," + z; }
     }
-    @io.swagger.v3.oas.annotations.media.Schema(name = "CameraShotIntent")
     public record Intent(String format, String shotId, Position startMm, Position endMm,
                          int horizontalFovMillidegrees, String duration) {
         public Intent {

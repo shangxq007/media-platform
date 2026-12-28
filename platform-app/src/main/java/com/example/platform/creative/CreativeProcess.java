@@ -34,6 +34,7 @@ public class CreativeProcess {
 
     public enum Repeat { ALL, KEEP_MARK, KEEP_TARGET, KEEP_BOTH }
     public record Shot(StoryboardLibrary.Pin board, UUID occurrenceId, UUID candidateId, String candidateVersion) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name = "CreativeProcessIntent")
     public record Intent(UUID key, String definitionId, int version, String planDigest, String revisionId, String contentHash,
             CreativeAsset.Pin mark, String clipId, @com.fasterxml.jackson.annotation.JsonProperty("recipe")
             @io.swagger.v3.oas.annotations.media.Schema(hidden=true) JsonNode reserved, Shot shot, String title,
