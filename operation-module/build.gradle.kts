@@ -20,6 +20,7 @@ tasks.withType<JavaCompile>().configureEach {
 }
 
 dependencies {
+    compileOnly("io.swagger.core.v3:swagger-annotations:3.0.0")
     implementation(project(":artifact-module"))
     implementation(project(":identity-access-module"))
     implementation(project(":media-module"))

@@ -8,6 +8,7 @@ import java.util.UUID;
 public interface TimelineShotLabels {
     String SCHEMA = "platform.shot-labels.v2";
 
+    @io.swagger.v3.oas.annotations.media.Schema(name = "TimelineLabelShot")
     record Shot(String trackId, String clipId, String label) {}
     record Document(String schemaVersion, String projectId, String baseRevisionId, String baseContentHash,
                     EditorialVocabulary vocabulary, List<Shot> shots) {}
@@ -15,6 +16,7 @@ public interface TimelineShotLabels {
     record Saved(int version, Document document) {}
     record Result(boolean conflict, Saved saved) {}
 
+    @io.swagger.v3.oas.annotations.media.Schema(name = "TimelineLabelSource")
     record Source(String revisionId, String contentHash, int revisionNumber, int version) {}
     record Before(int revisionNumber, int version) {}
 

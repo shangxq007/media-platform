@@ -38,23 +38,36 @@ public final class EditorialTemplatePlanner {
     public enum Pick { EARLIEST_ON_REEL, LONGEST_SAVED_RANGE, REQUIRE_CHOICE }
     public enum Audio { NO_SOURCE_AUDIO_ROUTE, SOURCE_AUDIO_AT_UNITY }
     public enum Length { KEEP_FULL, FIT_TARGET }
+    @io.swagger.v3.oas.annotations.media.Schema(name = "EditorialTemplateSlot")
     public record Slot(String role, Pick pick, MediaRequirement mediaRequirement, Audio audio, Length length) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name = "EditorialTemplateReel")
     public record Reel(String defaultDuration, String minimumFitDuration) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name = "EditorialTemplateCut")
     public record Cut(String from, String to) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name = "EditorialTemplateTransition")
     public record Transition(String definitionId, String duration, String direction, String curve) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name = "EditorialTemplateRule")
     public record Rule(String from, String to, String code, String reason, Transition transition) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name = "EditorialTemplateTransitionPolicy")
     public record TransitionPolicy(String id, int version, List<Rule> rules) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name = "EditorialTemplateDefinition")
     public record Definition(String schema, String recipe, String id, int version, String title, EditorialVocabulary vocabulary,
                              Reel reel, List<Slot> slots, List<Cut> cuts, TransitionPolicy transitionPolicy) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name = "EditorialTemplateClipRef")
     public record ClipRef(String trackId, String clipId) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name = "EditorialTemplateBinding")
     public record Binding(String trackId, String clipId, String role) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name = "EditorialTemplateRequest")
     public record Request(String baseContentHash, Definition template, List<Binding> bindings, Map<String, ClipRef> choices,
                           String targetDuration, Integer savedLabelVersion) {}
     public record Basis(String projectId, String baseRevisionId, String baseContentHash,
                         String templateId, int templateVersion, String templateDigest,
                         String vocabularyId, int vocabularyVersion, String recipe, Integer savedLabelVersion) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name = "EditorialTemplateCandidate")
     public record Candidate(String trackId, String clipId, String sourceIn, String sourceOut) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name = "EditorialTemplateRole")
     public record Role(String id, List<Candidate> candidates, ClipRef selected) {}
+    @io.swagger.v3.oas.annotations.media.Schema(name = "EditorialTemplateShot")
     public record Shot(String role, String trackId, String clipId, String sourceIn, String sourceOut,
                        String timelineIn, String timelineOut, MediaRequirement mediaRequirement, Audio audio) {}
     public record CutDecision(String from, String to, String trackId, String outgoingClipId, String incomingClipId,

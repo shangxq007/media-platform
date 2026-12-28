@@ -20,6 +20,7 @@ tasks.withType<JavaCompile>().configureEach {
 }
 
 dependencies {
+    compileOnly("io.swagger.core.v3:swagger-annotations:3.0.0")
     implementation(project(":outbox-event-module"))
     implementation("org.springframework:spring-web")
     implementation(project(":identity-access-module")) // published authorization contract

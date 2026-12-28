@@ -50,6 +50,10 @@ public class TimelineShotLabelController {
     }
 
     @PutMapping
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
+            description = "Saved labels", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "Version conflict, with current labels when available", useReturnTypeSchema = true)
     public ResponseEntity<TimelineShotLabels.Saved> save(@PathVariable String projectId, @PathVariable String revisionId,
                                                          @RequestBody TimelineShotLabels.Save command) {
         String tenant = TenantContext.get();
