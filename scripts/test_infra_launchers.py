@@ -671,6 +671,8 @@ if [[ ${0##*/} != curl ]]; then [[ $PWD == "${bin%/*}/mini repo" ]]; fi
             ("sandbox-worker/Dockerfile", "python3 bubblewrap", "python3\\\nbubblewrap",
              "unsupported Dockerfile continuation"),
             ("remote-render-worker/healthcheck.sh", "X-Worker-Api-Key", "wrong", "wrong authenticated health script"),
+            ("remote-render-worker/healthcheck.sh", "/lib/ffmpeg.bin", "/lib/ffmpeg.old", "wrong authenticated health script"),
+            ("remote-render-worker/healthcheck.sh", "count == 1", "count >= 1", "wrong authenticated health script"),
             ("remote-render-worker/healthcheck.sh", "sha256sum --check", "true", "wrong authenticated health script"),
             ("remote-render-worker/Dockerfile", "chown root:root", "chown worker:worker", "wrong container preparation steps"),
             ("remote-render-worker/Dockerfile", '"--start"', '"--skip"', "wrong runtime user"),
