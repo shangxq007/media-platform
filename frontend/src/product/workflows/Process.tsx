@@ -856,7 +856,6 @@ export function Process({
                           value={choice}
                         />
                       ) : null}
-                      )}
                       <label>
                         Rerun policy
                         <select
