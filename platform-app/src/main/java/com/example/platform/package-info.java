@@ -10,7 +10,6 @@
             "ingest :: contract",
             "ingest :: tika",
             "lifecycle",
-            "marketplace",
             "observability :: monitoring",
             "outbox :: app",
             "persistence :: binding",

@@ -36,6 +36,8 @@ TimelineMediaPreview 用 subtitleIndex、queryText 查找，pickRange 把选区�
 
 ## 怎样只替换第二处镜头
 
+通过 [相机与运动版本](docs/architecture/current/versioned-camera-motion.md) 和 [分镜及素材来源](docs/architecture/current/creative-source-production.md) 查固定版本。StoryboardLibrary 读取分镜，ShotProduction 管镜头生成，StoryboardAdoption 按出现位置绑定候选。CreativeProposalService 预览提案，确认后通过 Operation 批次写入时间线。
+
 GenerationPanel 管候选状态。用 PicturePair 比较，在 ShotRenditionEdit 核对 placement 对应的 clipId、素材版本、摘要和修订基线。
 
 [GenerationPanel.tsx](frontend/src/product/storyboard/GenerationPanel.tsx) · [ShotRenditionEdit.tsx](frontend/src/product/timeline/ShotRenditionEdit.tsx) · [GenerationPanel.test.tsx](frontend/src/product/storyboard/GenerationPanel.test.tsx) · [ShotRendition.java](artifact-module/src/main/java/com/example/platform/artifact/contract/ShotRendition.java)
@@ -56,12 +58,10 @@ GenerationPanel 管候选状态。用 PicturePair 比较，在 ShotRenditionEdit
 
 按 OD-023、OD-024、OD-027 从定义版本查参数键、类型、插值与能力要求。按实例和时间基核对预览与成片，分开音轨路由与自动化。对照 [AudioMixOperationPlanningTest](render-module/src/test/java/com/example/platform/render/domain/renderplan/AudioMixOperationPlanningTest.java) · [BmfAudioGainSampleAlignmentTest](bmf-provider-module/src/test/java/com/example/platform/bmf/BmfAudioGainSampleAlignmentTest.java) · [BmfVideoEffectTransitionGraphTest](bmf-provider-module/src/test/java/com/example/platform/bmf/BmfVideoEffectTransitionGraphTest.java)。
 
-## 怎样找已有配方、模板与分发入口
+## 怎样复用模板和私有素材
 
-- Recipe / 配方。[项目库](docs/architecture/current/creative-recipe-library.md) 的 [CreativeRecipeDefinition](operation-module/src/main/java/com/example/platform/operation/application/CreativeRecipeDefinition.java) 组合编辑。[CreativeRecipeLibrary](platform-app/src/main/java/com/example/platform/creative/CreativeRecipeLibrary.java) 负责版本、授权和归档。[CreativeRecipePanel](frontend/src/product/timeline/CreativeRecipePanel.tsx) 重绑目标再预览，确认后走 Batch。核对 [CreativeRecipePanel.test](frontend/src/product/timeline/CreativeRecipePanel.test.tsx)。
 - Template / 模板。[EditorialTemplateController](platform-app/src/main/java/com/example/platform/web/render/EditorialTemplateController.java) 调 [EditorialTemplatePlanner](operation-module/src/main/java/com/example/platform/operation/application/EditorialTemplatePlanner.java) 解析角色与参数。规划不提交编辑。渲染域另有 [TemplateDefinition](render-module/src/main/java/com/example/platform/render/domain/template/TemplateDefinition.java)。应用按场景呈现结果。检查 [EditorialTemplatePlannerTest](operation-module/src/test/java/com/example/platform/operation/application/EditorialTemplatePlannerTest.java)。
 - Creative Pack / 创作包。OD-025、OD-026 区分组合与分发。查 [EffectPackController](platform-app/src/main/java/com/example/platform/web/effects/EffectPackController.java) 的实际范围，可执行实现另核准入。[WorkflowPackages](platform-app/src/main/java/com/example/platform/creative/WorkflowPackages.java) 管工作流私有复用，接收项目重新绑定依赖，核对 [WorkflowPackagesTest](platform-app/src/test/java/com/example/platform/web/render/WorkflowPackagesTest.java)。
-- Market / Marketplace / 市场。依 OD-039 区分发现、取得与执行。沿 [MarketplacePublicationSubjectRef](marketplace-module/src/main/java/com/example/platform/marketplace/api/MarketplacePublicationSubjectRef.java) 的 ArtifactSubject、[MarketplaceService](marketplace-module/src/main/java/com/example/platform/marketplace/internal/MarketplaceService.java) 的 validateSubject 查 [ArtifactSourcePinAuthority](artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactSourcePinAuthority.java) 的 resolvePin。核对产物标识、版本摘要及范围，见 [MarketplaceFoundationIntegrationTest](platform-app/src/test/java/com/example/platform/component/marketplace/MarketplaceFoundationIntegrationTest.java)。旧 MEDIA_ASSET 示例不能证明当前发布接口。列表或取得记录不授予编辑、外发、执行或支付权。
 
 ## 怎样复用身份和金额
 

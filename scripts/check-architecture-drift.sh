@@ -1801,12 +1801,6 @@ else
     fail "Storage identity/placement M0/M1 authority counters drifted"
 fi
 
-if python3 scripts/guards/marketplace-authority-guard.py --root "$ROOT_DIR"; then
-    pass "Marketplace owner, public composition and displaced authority retirement"
-else
-    fail "Marketplace authority drift"
-fi
-
 echo ""
 echo "--- Formal Render Production Paths ---"
 

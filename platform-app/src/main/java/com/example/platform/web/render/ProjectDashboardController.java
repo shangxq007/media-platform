@@ -2,7 +2,6 @@ package com.example.platform.web.render;
 
 import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.outbox.app.OutboxEventService;
-import com.example.platform.marketplace.api.MarketplaceApi;
 import com.example.platform.timeline.api.review.*;
 import com.example.platform.shared.web.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
@@ -20,16 +19,13 @@ import org.springframework.web.bind.annotation.*;
 public class ProjectDashboardController {
 
     private static final Logger log = LoggerFactory.getLogger(ProjectDashboardController.class);
-    private final MarketplaceApi marketplaceRepo;
     private final ReviewQueries reviewRepo;
     private final OutboxEventService outboxService;
     private final TimelineProjectAuthorizationService projectAuthorization;
 
-    public ProjectDashboardController(MarketplaceApi marketplaceRepo,
-                                        ReviewQueries reviewRepo,
+    public ProjectDashboardController(ReviewQueries reviewRepo,
                                         OutboxEventService outboxService,
                                         TimelineProjectAuthorizationService projectAuthorization) {
-        this.marketplaceRepo = marketplaceRepo;
         this.reviewRepo = reviewRepo;
         this.outboxService = outboxService;
         this.projectAuthorization = projectAuthorization;
@@ -48,10 +44,6 @@ public class ProjectDashboardController {
         int publishedAssets = 0;
         int draftAssets = 0;
 
-        var marketplace = marketplaceRepo.summary(projectId);
-        int totalListings = marketplace.total();
-        int publishedListings = marketplace.published();
-
         var reviews = reviewRepo.listOwnedByProject(projectId, tenantId, 200);
         int openReviews = (int) reviews.stream().filter(r -> "OPEN".equals(r.status())).count();
         int approvedReviews = (int) reviews.stream().filter(r -> "APPROVED".equals(r.status())).count();
@@ -66,10 +58,9 @@ public class ProjectDashboardController {
                 new AssetSummaryDto(0, publishedAssets, draftAssets),
                 new TimelineSummaryDto(0, 0, 0), // timeline stats deferred
                 new ReviewSummaryDto(reviews.size(), openReviews, approvedReviews),
-                new MarketplaceSummaryDto(totalListings, publishedListings),
                 new PlatformHealthDto(pendingEvents, failedEvents, 0));
-        log.info("Dashboard loaded: project={} artifact summary delegated listings={} reviews={} latency={}ms",
-                projectId, totalListings, reviews.size(), System.currentTimeMillis() - start);
+        log.info("Dashboard loaded: project={} artifact summary delegated reviews={} latency={}ms",
+                projectId, reviews.size(), System.currentTimeMillis() - start);
         return ResponseEntity.ok(dto);
     }
 
@@ -111,12 +102,11 @@ public class ProjectDashboardController {
 
     public record DashboardDto(String projectId, AssetSummaryDto assets,
             TimelineSummaryDto timeline, ReviewSummaryDto reviews,
-            MarketplaceSummaryDto marketplace, PlatformHealthDto health) {}
+            PlatformHealthDto health) {}
 
     public record AssetSummaryDto(int total, int published, int drafts) {}
     public record TimelineSummaryDto(int count, int revisionCount, int mergeCount) {}
     public record ReviewSummaryDto(int total, int open, int approved) {}
-    public record MarketplaceSummaryDto(int total, int published) {}
     public record PlatformHealthDto(int pendingEvents, int failedEvents, int runningJobs) {}
     public record PendingDto(int pendingReviews, int pendingChanges, int pendingMerges,
             int pendingPublishes, int failedEnrichment, int failedReindex) {}

@@ -6,7 +6,6 @@ plugins {
 dependencies {
     api(project(":render-plan-contracts"))
     implementation(project(":usage-contract-module")) // owner-published observation/ingestion contracts
-    implementation(project(":marketplace-module")) // public publication/listing owner contracts
     implementation(project(":identity-access-module")) // published authorization contract
     implementation(project(":observability-module")) // shared diagnostic vocabulary (TraceKeys) for Operation apply
     implementation(project(":sandbox-isolation-module"))

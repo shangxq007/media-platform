@@ -46,7 +46,7 @@ import org.junit.jupiter.api.Test;
  *   <li>enum-constant keys of any action vocabulary whose constant takes an
  *       {@code AuthorizationResourceType} (the workflow {@code AuthorizationActions} catalogue);</li>
  *   <li>permission literals in {@code access(<scope>, "key")} calls inside a class that consumes
- *       {@code AuthorizationDecisionPort} (the Marketplace authorization helper).</li>
+ *       {@code AuthorizationDecisionPort} (an authorization helper).</li>
  * </ol>
  * {@code system.*} keys are intentionally unseeded and excluded.
  *
@@ -72,7 +72,7 @@ class AuthPermissionVocabularyConsistencyTest {
     /** Enum-constant action vocabulary: {@code NAME("key", AuthorizationResourceType.…)}. */
     private static final Pattern ENUM_ACTION_KEY = Pattern.compile(
             "(?m)^\\s*[A-Z][A-Z0-9_]*\\s*\\(\\s*\"([^\"]+)\"\\s*,\\s*AuthorizationResourceType\\.");
-    /** Marketplace-style helper call: {@code access(<scope>, "key")}. */
+    /** Authorization helper call: {@code access(<scope>, "key")}. */
     private static final Pattern ACCESS_HELPER_KEY = Pattern.compile(
             "\\baccess\\s*\\(\\s*[^,()]+,\\s*\"([^\"]+)\"\\s*\\)");
     /** {@code new AuthorizationAction(…)} including fully-qualified constructor names. */
@@ -89,7 +89,6 @@ class AuthPermissionVocabularyConsistencyTest {
             "artifact.read", "artifact.lifecycle.manage",
             "social.read", "social.content.read", "social.artifact.read", "social.publish",
             "delivery.read", "delivery.manage",
-            "marketplace.manage", "marketplace.review", "marketplace.publish",
             "workflow-definition.read", "workflow-definition.edit",
             "workflow-definition.publish", "workflow-definition.archive",
             "workflow.execution.start", "workflow.execution.read",
@@ -100,6 +99,8 @@ class AuthPermissionVocabularyConsistencyTest {
      * (documented debt); every other seeded key must be linked, so a new unlinked key fails here.
      */
     private static final Set<String> VOCABULARY_ONLY_UNLINKED = Set.of(
+            // Historical V6 seed bytes remain immutable. No active role or enforcement surface.
+            "marketplace.manage", "marketplace.review", "marketplace.publish",
             "render.cancel", "render.use_gpu", "render.use_remote_worker",
             "entitlement.grant", "entitlement.revoke", "billing.manage",
             "extension.install", "audit.view",
@@ -487,14 +488,13 @@ class AuthPermissionVocabularyConsistencyTest {
     @Test
     void derivationFindsTheKnownActionVocabularies() {
         Map<String, List<String>> derived = deriveActionKeys(productionSources());
-        // Sanity: the scanner must see the three shapes (direct construction, enum catalogue,
-        // authorization-helper call) — otherwise the derivation silently degrades to "no keys".
         assertTrue(derived.containsKey("READ"),
                 "derived set must include directly constructed action keys");
         assertTrue(derived.containsKey("workflow.execution.start"),
                 "derived set must include enum-catalogue action keys (AuthorizationActions)");
-        assertTrue(derived.containsKey("marketplace.manage"),
-                "derived set must include authorization-helper action keys (Marketplace)");
+        assertTrue(deriveActionKeys(Map.of("Example.java",
+                "AuthorizationDecisionPort decisions; access(project,\"probe.read\");")).containsKey("probe.read"),
+                "the derivation must include scoped authorization-helper action keys");
         assertTrue(derived.keySet().stream().noneMatch(key -> key.startsWith("system.")),
                 "system.* actions are intentionally unseeded and must be excluded");
     }

@@ -1,5 +1,4 @@
 package com.example.platform.notification.app;
-import com.example.platform.marketplace.api.event.*;
 
 import static com.example.platform.typedschema.jooq.generated.notification.tables.NotificationDelivery.NOTIFICATION_DELIVERY;
 import static com.example.platform.typedschema.jooq.generated.notification.tables.NotificationEvent.NOTIFICATION_EVENT;
@@ -171,27 +170,6 @@ public class NotificationEventHandler {
         log.info("NotificationEventHandler: ReviewThreadResolved for thread={}", event.threadId());
         handleFact(event.tenantId(), event.factKey(), new NotificationInboundEvent("review.thread.resolved", event.threadId(),
                 Map.of("tenantId",event.tenantId(),"projectId",event.projectId(),"reviewId", event.reviewId(), "threadId", event.threadId())));
-    }
-
-    @EventListener
-    public void onMarketplaceReviewApproved(MarketplaceReviewApprovedEvent event) {
-        handleFact(event.reference().scope().tenantId(), event.factKey(),new NotificationInboundEvent("marketplace.review.approved",event.reviewId(),marketplaceFacts(event.reference())));
-    }
-    @EventListener
-    public void onMarketplaceListingPublished(MarketplaceListingPublishedEvent event) {
-        handleFact(event.reference().scope().tenantId(), event.factKey(),new NotificationInboundEvent("marketplace.listing.published",event.reference().listingId(),marketplaceFacts(event.reference())));
-    }
-    @EventListener
-    public void onMarketplaceListingArchived(MarketplaceListingArchivedEvent event) {
-        handleFact(event.reference().scope().tenantId(), event.factKey(),new NotificationInboundEvent("marketplace.listing.archived",event.reference().listingId(),marketplaceFacts(event.reference())));
-    }
-    private Map<String,Object> marketplaceFacts(MarketplaceEventReference ref) {
-        var delivery=com.example.platform.outbox.api.event.OutboxDeliveryContext.require();
-        if(!delivery.tenantId().equals(ref.scope().tenantId()))throw new IllegalArgumentException("Marketplace fact tenant mismatch");
-        com.example.platform.shared.web.TenantGuard.assertSameTenant(ref.scope().tenantId());
-        // Metadata-only notification: review text and subject storage/access data remain private.
-        return Map.of("tenantId",ref.scope().tenantId(),"workspaceId",ref.scope().workspaceId(),"projectId",ref.scope().projectId(),
-                "listingId",ref.listingId(),"listingVersion",ref.listingVersion(),"actorId",ref.actorId());
     }
 
     @EventListener

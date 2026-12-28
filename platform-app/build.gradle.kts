@@ -20,7 +20,6 @@ val ffmpegWorkerBootJar = tasks.register<org.springframework.boot.gradle.tasks.b
 
 dependencies {
     implementation(project(":audit-contract-module")) // owner-published audit ports
-    implementation(project(":marketplace-module"))
     implementation(project(":sandbox-isolation-module"))
     implementation(project(":typed-schema-module"))
     implementation("org.apache.tika:tika-core:2.9.2")  // Tika experimental (disabled by default)

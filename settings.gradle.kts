@@ -10,7 +10,6 @@ include(
     "media-capability-contracts",
     "render-module",
     "render-plan-contracts",
-    "marketplace-module",
     "notification-module",
     "ai-module",
     "config-module",

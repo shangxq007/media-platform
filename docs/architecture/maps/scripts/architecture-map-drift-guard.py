@@ -60,7 +60,7 @@ aggregate_covered = {
     # Provider/runtime, contract, and distribution modules are represented by
     # the Providers, PluginRuntime, Sandbox, or platform boundary containers.
     "audit-contract-module", "bmf-provider-module", "composite-resource-module",
-    "ffmpeg-provider-module", "marketplace-module", "provider-plugin-runtime-module",
+    "ffmpeg-provider-module", "provider-plugin-runtime-module",
     "sandbox-isolation-module", "usage-contract-module", "worker-fabric-module",
     "platform-distribution"
 }

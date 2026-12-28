@@ -86,12 +86,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
         if (path.equals("/metrics/summary") || path.equals("/graphql")) return false;
-        // Marketplace management routes authenticate before their owner resolves Project/Workspace.
-        // The explicit public discovery GET routes remain anonymous metadata reads.
-        if(path.matches("/api/projects/[^/]+/marketplace(?:/.*)?")
-                || path.matches("/api/marketplace/assets/[^/]+/listing")
-                || path.matches("/api/product/marketplace/[^/]+/items")
-                || path.matches("/api/assets/[^/]+/workspace(?:/marketplace)?")) return false;
+        if (path.matches("/api/assets/[^/]+/workspace")) return false;
         // Existing Media HTTP contracts use owner authorization after authentication.
         if (path.equals("/api/preview/media") || path.matches("/api/projects/[^/]+/assets(?:/.*)?")
                 || path.equals("/api/render/media-probe")

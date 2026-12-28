@@ -65,7 +65,6 @@ class EventConsumerClosureAssemblyTest extends PostgresTestContainerSupport {
         assertOwner("timeline.review.created", "com.example.platform.timeline.");
         assertOwner("timeline.review.approved", "com.example.platform.timeline.");
         assertOwner("timeline.revision.created", "com.example.platform.timeline.");
-        assertOwner("marketplace.listing.published", "com.example.platform.marketplace.");
     }
 
     @Test void realTypedSubscriptionsPreserveIntentionalPublicationOnlyContracts() {
@@ -85,7 +84,6 @@ class EventConsumerClosureAssemblyTest extends PostgresTestContainerSupport {
         }
         for (Class<?> subscribed : List.of(
                 com.example.platform.timeline.api.event.TimelineReviewApprovedEvent.class,
-                com.example.platform.marketplace.api.event.MarketplaceListingPublishedEvent.class,
                 com.example.platform.artifact.api.event.ArtifactCreatedEvent.class)) {
             var ids = listeners.stream().filter(l -> l.supportsEventType(
                     org.springframework.core.ResolvableType.forClass(subscribed)))

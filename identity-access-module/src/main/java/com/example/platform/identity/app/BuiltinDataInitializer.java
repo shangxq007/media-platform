@@ -133,17 +133,8 @@ public class BuiltinDataInitializer {
         linkRolePermissionIfNotExists("EDITOR", "workflow.execution.cancel");
         linkRolePermissionIfNotExists("ADMIN", "workflow.execution.approve");
 
-        // AUTH-INVENTORY-FIX-001 (P0): keys that were seeded but had no role link, so no role
-        // could obtain them (admin could not publish a social post or a Marketplace listing
-        // through RBAC alone). marketplace.* keys are seeded by migration V6.
         linkRolePermissionIfNotExists("ADMIN", "social.publish");
         linkRolePermissionIfNotExists("EDITOR", "social.publish");
-        linkRolePermissionIfNotExists("ADMIN", "marketplace.manage");
-        linkRolePermissionIfNotExists("EDITOR", "marketplace.manage");
-        linkRolePermissionIfNotExists("ADMIN", "marketplace.review");
-        linkRolePermissionIfNotExists("EDITOR", "marketplace.review");
-        linkRolePermissionIfNotExists("ADMIN", "marketplace.publish");
-        linkRolePermissionIfNotExists("EDITOR", "marketplace.publish");
     }
 
     private void linkRolePermissionIfNotExists(String roleKey, String permissionKey) {

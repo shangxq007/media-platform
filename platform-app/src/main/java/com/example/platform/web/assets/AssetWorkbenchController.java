@@ -4,7 +4,6 @@ import org.springframework.context.annotation.Profile;
 import com.example.platform.render.app.asset.*;
 import com.example.platform.render.domain.asset.AssetGovernanceMetadata;
 import com.example.platform.render.domain.asset.AssetRegistryRecord;
-import com.example.platform.marketplace.api.MarketplaceApi;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.*;
@@ -23,18 +22,15 @@ public class AssetWorkbenchController {
     private final AssetRegistryService registryService;
     private final AssetSemanticMetadataService semanticService;
     private final AssetEnrichmentService enrichmentService;
-    private final MarketplaceApi marketplaceRepo;
     private final AssetSearchService searches;
 
     public AssetWorkbenchController(AssetRegistryService registryService,
                                       AssetSemanticMetadataService semanticService,
                                       AssetEnrichmentService enrichmentService,
-                                      MarketplaceApi marketplaceRepo,
                                       AssetSearchService searches) {
         this.registryService = registryService;
         this.semanticService = semanticService;
         this.enrichmentService = enrichmentService;
-        this.marketplaceRepo = marketplaceRepo;
         this.searches = searches;
     }
 
@@ -47,16 +43,13 @@ public class AssetWorkbenchController {
 
         AssetRegistryRecord r = asset.get();
         var semantic = semanticService.get(assetId);
-        var marketplace = marketplaceRepo.managedByArtifact(assetId);
         var searchProj = searches.indexStatus(assetId);
 
         var dto = new AssetWorkbenchDto(
                 r.assetId(), r.assetType(), r.checksum(),
                 r.createdAt() != null ? r.createdAt().toString() : null,
                 r.updatedAt() != null ? r.updatedAt().toString() : null,
-                marketplace.map(m -> m.status().name()).orElse("DRAFT"),
                 semantic.map(s -> s.status().name()).orElse("PENDING"),
-                marketplace.map(m -> m.status().name()).orElse(null),
                 searchProj.indexed(),
                 r.governance() != null ? r.governance().classification() : null,
                 r.governance() != null ? r.governance().license() : null,
@@ -97,18 +90,6 @@ public class AssetWorkbenchController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    @GetMapping("/marketplace")
-    @Operation(summary = "Marketplace listing workspace")
-    public ResponseEntity<MarketplaceWsDto> marketplace(@PathVariable String assetId) {
-        return marketplaceRepo.managedByArtifact(assetId)
-                .map(m -> ResponseEntity.ok(new MarketplaceWsDto(
-                        m.id(), m.status().name(),
-                        "MEDIA",
-                        null, null,
-                        m.updatedAt() != null ? m.updatedAt().toString() : null)))
-                .orElse(ResponseEntity.notFound().build());
-    }
-
     @GetMapping("/search")
     @Operation(summary = "Search projection workspace")
     public ResponseEntity<SearchWsDto> search(@PathVariable String assetId) {
@@ -118,7 +99,7 @@ public class AssetWorkbenchController {
 
     public record AssetWorkbenchDto(String assetId, String assetType,
             String checksum, String createdAt, String updatedAt,
-            String publishStatus, String semanticStatus, String marketplaceStatus,
+            String semanticStatus,
             boolean searchIndexed, String classification, String license, String version) {}
 
     public record SemanticWsDto(String transcript, int sceneCount, int objectCount,
@@ -126,9 +107,6 @@ public class AssetWorkbenchController {
 
     public record GovernanceWsDto(String classification, String license, boolean containsPii,
             String retentionPolicy, String securityLevel, String ownerId, String version) {}
-
-    public record MarketplaceWsDto(String listingId, String status, String listingType,
-            String previewUrl, String coverUrl, String updatedAt) {}
 
     public record SearchWsDto(boolean indexed, int searchTextSize) {}
 }

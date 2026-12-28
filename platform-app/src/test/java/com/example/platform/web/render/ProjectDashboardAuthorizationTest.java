@@ -9,7 +9,6 @@ import static org.mockito.Mockito.when;
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
 import com.example.platform.identity.api.authorization.AuthorizationDeniedException;
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
-import com.example.platform.marketplace.api.MarketplaceApi;
 import com.example.platform.outbox.app.OutboxEventService;
 import com.example.platform.shared.authorization.AuthorizationDecision;
 import com.example.platform.shared.authorization.AuthorizationRequest;
@@ -47,7 +46,6 @@ class ProjectDashboardAuthorizationTest {
         outbox = mock(OutboxEventService.class);
         when(outbox.overview()).thenReturn(java.util.Map.of());
         controller = new ProjectDashboardController(
-                mock(MarketplaceApi.class),
                 mock(ReviewQueries.class),
                 outbox,
                 authorization);

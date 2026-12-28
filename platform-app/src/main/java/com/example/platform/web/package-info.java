@@ -4,7 +4,7 @@
             "shared :: postgres", "notification :: review-tests",
             // Representation operations and the two public representation purposes.
             "config :: mediaexecution", "execution :: planning", "audit-ports :: api",
-            "marketplace :: api", "media :: assets",
+            "media :: assets",
             "timeline :: reviews", "timeline :: shotlabels", "timeline :: revision", "timeline :: composition",
             "shared",
             "identity :: authorization",
