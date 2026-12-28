@@ -12,7 +12,7 @@ import { draftFingerprint, proposalLibrary, type ProposalDraft, type ProposalRev
 import type { CanonicalHeadReference, EditorCommandAccess } from './gateways'
 import type { TimelineProjection } from './timeline-projection'
 import { sameDraft, sameCutTime, cutSeconds, cutText, simplePicture, matchesSource, reconcileProposal, splitTimeError, type ConflictChoices } from './proposal-reconciliation'
-import { formatRational, parseRational } from './trim'
+import { compare, formatRational, parseRational } from './trim'
 import { verifySavedSnapshotContent } from './snapshot-integrity'
 import { firstSave, retryable, matchesCreation, confirmation, matchesConfirmation, matchesPlan, proposalActions } from './proposal-actions'
 
@@ -664,8 +664,10 @@ function ProposalEditor({ onReadAccess,exit,transport,head,tenant,timeline,disab
           }}>Stage position</Button>
           {!stale && bindingsCurrent && selectedClip?.pictureChannels?.MASK_FEATHER?.map(key => {
             const keyTime = formatRational(key.time)
-            const matches = (a: ProposalDraft['adjustments'][number]) => a.clipId === target &&
-              a.field === 'MASK_FEATHER_KEY_MICROS' && !!a.keyTime && sameCutTime(a.keyTime,keyTime)
+            const matches = (a: ProposalDraft['adjustments'][number]) => {
+              const time = a.keyTime && parseRational(a.keyTime)
+              return a.clipId === target && a.field === 'MASK_FEATHER_KEY_MICROS' && !!time && compare(time,key.time) === 0
+            }
             const value = draft.adjustments.find(matches)?.value ?? key.value
             return <label key={keyTime}>{t('timeline.proposal.feather')} · {keyTime}
               <input type="range" min={0} max={500000} step={1} value={value}

@@ -73,8 +73,8 @@ class CreativeProposalDraftTest {
                 1000000,new VideoTransform.Pivot(500000,500000,false,false)));
         var curve=new CanonicalAutomationCurve("curve",PictureLayer.owner("subject"),"mask.v1.featherMicros",
                 PictureChannel.VALUE_TYPE,"HOLD",List.of(
-                new CanonicalAutomationKeyframe("a",MediaTime.ZERO,55000,"LINEAR"),
-                new CanonicalAutomationKeyframe("b",MediaTime.parse("37/29"),155000,"HOLD")));
+                new CanonicalAutomationKeyframe("a",MediaTime.ZERO,55000,"HOLD"),
+                new CanonicalAutomationKeyframe("b",MediaTime.parse("37/29"),155000,"LINEAR")));
         when(document.getAutomations()).thenReturn(List.of(curve));
         var x=new CreativeProposalDraft.Adjustment("subject",CreativeProposalDraft.Field.POSITION_X_MICROS,null,520000);
         var first=draft(x);
@@ -91,7 +91,8 @@ class CreativeProposalDraftTest {
         var changed=json.valueToTree(preview.operations().getFirst().parameters()).at("/channels/0/keys");
         assertEquals(keys.get(0),changed.get(0));
         assertEquals(188000,changed.get(1).get("value").intValue());
-        assertEquals("HOLD",changed.get(1).get("easing").asText());
+        assertEquals("HOLD",changed.get(0).get("easing").asText());
+        assertEquals("LINEAR",changed.get(1).get("easing").asText());
         assertEquals(preview,second.resolve(second.authoredValues(document,json,false),json));
         assertEquals(155000,curve.keyframes().getLast().value());
         when(clip.getMediaStreamId()).thenReturn("other");
