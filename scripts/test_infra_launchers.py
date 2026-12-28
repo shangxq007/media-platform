@@ -466,6 +466,27 @@ if [[ ${0##*/} != curl ]]; then [[ $PWD == "${bin%/*}/mini repo" ]]; fi
                 reason = "wrong published port" if port == "9400" else "simultaneous host port collision"
                 self.launch("infra-validate", expected=1, diagnostic=reason)
 
+    def test_default_network_ipam_may_only_be_an_empty_object(self):
+        fixture = self.model_file(APP)
+        model = json.loads(fixture.read_text())
+        network = model["networks"]["default"]
+        network["ipam"] = {}
+        fixture.write_text(json.dumps(model))
+        self.launch("infra-validate")
+        for invalid in (None, [], False, {"driver": "default"}, {"config": []}):
+            with self.subTest(ipam=invalid):
+                network["ipam"] = invalid
+                fixture.write_text(json.dumps(model))
+                self.launch("infra-validate", expected=1, diagnostic="unsafe network")
+        network["ipam"] = {}
+        network["external"] = False
+        fixture.write_text(json.dumps(model))
+        self.launch("infra-validate", expected=1, diagnostic="unsafe network")
+        del network["external"]
+        model["networks"]["alias"] = dict(network)
+        fixture.write_text(json.dumps(model))
+        self.launch("infra-validate", expected=1, diagnostic="unsafe network")
+
     def test_joint_projects_cannot_alias_storage_or_network(self):
         fixture = self.model_file(PG, joint=True)
         valid = fixture.read_text()

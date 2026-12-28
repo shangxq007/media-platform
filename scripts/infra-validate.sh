@@ -658,7 +658,10 @@ def check_roles(services, path):
 
 
 def check_topology(model, remap, concurrent):
-    require(model["networks"] == {"default": {"name": model["name"] + "_default"}}, "unsafe network")
+    # Compose v2 may serialize the implicit default network with empty IPAM.
+    default = {"name": model["name"] + "_default"}
+    require(model["networks"] in ({"default": default}, {"default": {**default, "ipam": {}}}),
+            "unsafe network")
     builds = {"app": ("Dockerfile", None), "migrate": ("Dockerfile", None),
               "render-worker": ("remote-render-worker/Dockerfile", "development"),
               "sandbox-worker": ("sandbox-worker/Dockerfile", None)}
