@@ -11,13 +11,24 @@ final class BoundedWorkerOutputStream extends InputStream {
     private final InputStream delegate;
     private final long started,overall,idle,expectedLength;
     private final Runnable retired;
+    private final com.example.platform.sandbox.SandboxCancellation signal;
+    private final Runnable requestCancellation;
+    private final java.security.MessageDigest digest;
+    private final String expectedDigest;
     private final AtomicBoolean closed=new AtomicBoolean();
     private volatile long lastProgress=System.nanoTime();
     private volatile IOException failure;
     private volatile boolean eof;
     private long received;
     private final Thread watchdog;
-    BoundedWorkerOutputStream(InputStream delegate,long started,WorkerHttpTimeouts limits,long expectedLength,Runnable retired) {
+    BoundedWorkerOutputStream(InputStream delegate,long started,WorkerHttpTimeouts limits,long expectedLength,
+            String expectedDigest, com.example.platform.sandbox.SandboxCancellation signal,
+            Runnable requestCancellation, Runnable retired) {
+        this.expectedDigest = expectedDigest;
+        this.signal = signal;
+        this.requestCancellation = requestCancellation;
+        try { digest = java.security.MessageDigest.getInstance("SHA-256"); }
+        catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
         this.delegate=java.util.Objects.requireNonNull(delegate);this.started=started;this.overall=limits.overall().toNanos();
         this.idle=limits.idleRead().toNanos();this.expectedLength=expectedLength;this.retired=retired;
         watchdog=Thread.ofVirtual().name("worker-output-deadline").unstarted(this::watch);
@@ -29,7 +40,12 @@ final class BoundedWorkerOutputStream extends InputStream {
             if(totalLeft<=0 || idleLeft<=0) {
                 abort(new SocketTimeoutException(totalLeft<=0?"Worker output overall deadline exceeded; remote outcome unconfirmed":"Worker output idle-read deadline exceeded; remote outcome unconfirmed"));return;
             }
-            LockSupport.parkNanos(this,Math.min(totalLeft,idleLeft));
+            if (signal.isCancellationRequested()) {
+                abort(new InterruptedIOException("Worker return cancelled; outcome unconfirmed"));
+                requestCancellation.run();
+                return;
+            }
+            LockSupport.parkNanos(this,Math.min(50_000_000L, Math.min(totalLeft,idleLeft)));
         }
     }
     void abort(IOException reason) {
@@ -38,6 +54,12 @@ final class BoundedWorkerOutputStream extends InputStream {
     }
     private void check() throws IOException {
         if(failure!=null)throw failure;
+        if (signal.isCancellationRequested()) {
+            var rejected = new InterruptedIOException("Worker return cancelled; outcome unconfirmed");
+            abort(rejected);
+            requestCancellation.run();
+            throw rejected;
+        }
         if(Thread.currentThread().isInterrupted()) {var interrupted=new InterruptedIOException("Worker output staging interrupted");abort(interrupted);throw interrupted;}
         if(System.nanoTime()-started>=overall) {var timeout=new SocketTimeoutException("Worker output overall deadline exceeded; remote outcome unconfirmed");abort(timeout);throw timeout;}
         if(closed.get()&&!eof)throw new IOException("Worker output stream closed before completion");
@@ -50,9 +72,12 @@ final class BoundedWorkerOutputStream extends InputStream {
             int read=delegate.read(bytes,offset,length);check();
             if(read<0) {
                 if(expectedLength>=0 && received!=expectedLength)throw new EOFException("Worker output ended before declared Content-Length");
+                if (!java.util.HexFormat.of().formatHex(digest.digest()).equals(expectedDigest))
+                    throw new IOException("Worker output digest mismatch");
                 eof=true;close();return -1;
             }
             if(read>0) {
+                digest.update(bytes,offset,read);
                 received=Math.addExact(received,read);
                 if(expectedLength>=0 && received>expectedLength)throw new IOException("Worker output exceeded declared Content-Length");
                 lastProgress=System.nanoTime();LockSupport.unpark(watchdog);

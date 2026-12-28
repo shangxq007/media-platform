@@ -106,6 +106,21 @@ class FfmpegWorkerPluginConfigurationTest {
         });
     }
 
+    @Test
+    void partialInsecureCombinedAndUnprovisionedRoutesNeverFallBack() throws Exception {
+        Path plugins = Files.createDirectory(temp.resolve("plugins"));
+        var prefix = "platform.ffmpeg-worker.remote.";
+        runner(plugins).withPropertyValues(prefix + "binding=missing")
+                .run(c -> assertThat(c).hasFailed());
+        runner(plugins).withPropertyValues(prefix + "endpoint=http://worker:80")
+                .run(c -> assertThat(c.getStartupFailure()).hasRootCauseMessage(
+                        "Native Worker transport requires an HTTPS origin"));
+        runner(plugins).withPropertyValues(prefix + "endpoint=https://worker:80", prefix + "binding=missing")
+                .run(c -> assertThat(c.getStartupFailure()).hasRootCauseMessage("One installed FFmpeg plugin required"));
+        runner(plugins).withPropertyValues("platform.runtime.role=COMBINED", prefix + "binding=missing")
+                .run(c -> assertThat(c).hasFailed());
+    }
+
     private ApplicationContextRunner runner(Path pluginsDirectory) {
         return new ApplicationContextRunner()
                 .withUserConfiguration(FfmpegWorkerPluginConfiguration.class)

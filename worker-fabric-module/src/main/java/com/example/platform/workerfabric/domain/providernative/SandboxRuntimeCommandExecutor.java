@@ -53,7 +53,7 @@ public final class SandboxRuntimeCommandExecutor implements RuntimeCommandExecut
                 ? null : providerOutputDirectory.toAbsolutePath().normalize();
     }
 
-    public SandboxRuntimeCommandExecutor withCancellation(SandboxCancellation cancellation) {
+    @Override public SandboxRuntimeCommandExecutor withCancellation(SandboxCancellation cancellation) {
         return new SandboxRuntimeCommandExecutor(launcher, specifications, cancellation,
                 providerOutputDirectory);
     }

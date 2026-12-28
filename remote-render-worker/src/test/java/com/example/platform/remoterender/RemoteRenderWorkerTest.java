@@ -146,6 +146,24 @@ class RemoteRenderWorkerTest {
             assertTrue(cancellationObserved.get());
         }
     }
+    @Test void authenticatedTransportPreservesRealMaterializedBytesAndIdentity() throws Exception {
+        Path file = Files.write(root.resolve("materialized.bin"), new byte[]{1,2,3});
+        var pin = new ArtifactPin(new ArtifactId("artifact-test"),
+                ContentDigest.sha256("039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81"));
+        var input = new MaterializedExecutionInput(new com.example.platform.execution.domain.ExecutionInputId("input-a"),
+                pin, new MaterializedArtifact(pin, file, 3));
+        var actual = new RemoteWorkerInvocation(bundle, List.of(input));
+        var decoded = WorkerInvocationCodec.decode(WorkerInvocationCodec.encode(actual), RemoteWorkerInvocation.class);
+        assertEquals(actual, decoded);
+        try (var result = service.execute(RUNTIME.value(), INCARNATION.value(), decoded)) {
+            assertArrayEquals(new byte[]{1,2,3}, result.content().readAllBytes());
+        }
+        Files.write(file, new byte[]{3,2,1});
+        assertThrows(ProviderNativeExecutionFailure.class, () -> service.execute(
+                RUNTIME.value(), INCARNATION.value(), decoded));
+        assertEquals(1, executions.get());
+    }
+
     @Test void workerInputMustMatchImmutableDigest() throws Exception {
         Path file = Files.write(root.resolve("input.bin"), new byte[]{9});
         var pin = new ArtifactPin(new ArtifactId("artifact-test"), ContentDigest.sha256("0".repeat(64)));
@@ -168,7 +186,9 @@ class RemoteRenderWorkerTest {
                 .header("X-Worker-Runtime-Id", RUNTIME.value()).header("X-Worker-Incarnation", INCARNATION.value())
                 .contentType("application/json").content(WorkerInvocationCodec.encode(invocation())))
                 .andExpect(request().asyncStarted()).andReturn();
-        mvc.perform(asyncDispatch(pending)).andExpect(status().isOk()).andExpect(content().bytes(new byte[]{1, 2, 3}));
+        mvc.perform(asyncDispatch(pending)).andExpect(status().isOk())
+                .andExpect(header().string("X-Output-Length", "3"))
+                .andExpect(header().string("X-Output-SHA256", "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81")).andExpect(content().bytes(new byte[]{1, 2, 3}));
     }
     @Test void httpRuntimeExecutorPreservesPlatformAdaptationAndRejectsStaleResponse() throws Exception {
         AtomicBoolean staleResponse = new AtomicBoolean();
@@ -177,7 +197,11 @@ class RemoteRenderWorkerTest {
         server.createContext("/api/remote-worker/executions", exchange -> {
             try {
                 assertEquals("test-key", exchange.getRequestHeaders().getFirst("X-Worker-Api-Key"));
+                exchange.getResponseHeaders().add("X-Worker-Runtime-Id", RUNTIME.value());
+                exchange.getResponseHeaders().add("X-Worker-Incarnation", INCARNATION.value());
                 if (failedResponse.get()) {
+                    exchange.getResponseHeaders().add("X-Execution-Context",
+                            WorkerInvocationCodec.correlation(WorkerInvocationCodec.context(bundle)));
                     exchange.getResponseHeaders().add("X-Runtime-Failure", "PROCESS_TIMEOUT");
                     exchange.sendResponseHeaders(422, -1);
                     return;
@@ -187,6 +211,8 @@ class RemoteRenderWorkerTest {
                         exchange.getRequestHeaders().getFirst("X-Worker-Incarnation"), invocation)) {
                     exchange.getResponseHeaders().add("X-Execution-Context", staleResponse.get() ? "old" :
                             WorkerInvocationCodec.correlation(WorkerInvocationCodec.context(invocation.bundle())));
+                    exchange.getResponseHeaders().add("X-Output-Length", "3");
+                    exchange.getResponseHeaders().add("X-Output-SHA256", "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81");
                     exchange.sendResponseHeaders(200, 3);
                     output.content().transferTo(exchange.getResponseBody());
                 }

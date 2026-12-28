@@ -58,11 +58,7 @@ public final class ProviderNativeRuntimeBinding<P extends ProviderNativeExecutio
 
     /** Per-execution cancellation without mutating the worker-wide binding or using thread locals. */
     public ProviderNativeRuntimeBinding<P> withCancellation(com.example.platform.sandbox.SandboxCancellation cancellation) {
-        if (!(commandExecutor instanceof SandboxRuntimeCommandExecutor sandbox)) {
-            throw new ProviderNativeExecutionFailure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
-                    "runtime command executor does not support controlled cancellation");
-        }
-        return new ProviderNativeRuntimeBinding<>(planLowerer,runtimeAdapter,sandbox.withCancellation(cancellation));
+        return withCommandExecutor(commandExecutor.withCancellation(Objects.requireNonNull(cancellation)));
     }
 
     /** Platform-side composition: preserve lowering/adaptation while placing command execution remotely. */

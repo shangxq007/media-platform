@@ -36,6 +36,38 @@ public final class RemoteRenderService {
         this.inputRoot = inputRoot.toAbsolutePath().normalize();
     }
 
+    public String physicalHost() {
+        return runtime.physicalHostId().orElseThrow(() -> failure(
+                ProviderNativeFailureCode.RUNTIME_BINDING_MISMATCH, "Native host required")).value();
+    }
+
+    /** Temporary, measured bytes only. No platform Artifact or completion authority. */
+    public static final class MeasuredBody extends FilterInputStream {
+        private final com.example.platform.workerfabric.reuse.StagedExecutionOutput staged;
+        private final AtomicBoolean cancelled;
+        private final Runnable release;
+        private final AtomicBoolean closed = new AtomicBoolean();
+
+        private MeasuredBody(com.example.platform.workerfabric.reuse.StagedExecutionOutput staged,
+                AtomicBoolean cancelled, Runnable release) throws IOException {
+            super(Files.newInputStream(staged.path(), StandardOpenOption.DELETE_ON_CLOSE));
+            this.staged = staged;
+            this.cancelled = cancelled;
+            this.release = release;
+        }
+        public long length() { return staged.byteLength(); }
+        public String digest() { return staged.contentDigest().canonicalValue(); }
+        @Override public int read(byte[] b, int off, int len) throws IOException {
+            if (cancelled.get()) throw new InterruptedIOException("Execution cancelled during return");
+            return super.read(b, off, len);
+        }
+        @Override public void close() throws IOException {
+            if (closed.compareAndSet(false, true)) {
+                try { super.close(); } finally { release.run(); }
+            }
+        }
+    }
+
     public void requireRuntime(String runtimeId, String incarnationId) {
         if (!runtime.id().value().equals(runtimeId) || !incarnation.value().equals(incarnationId)) {
             throw failure(ProviderNativeFailureCode.RUNTIME_BINDING_MISMATCH, "Worker runtime identity mismatch");
@@ -54,50 +86,53 @@ public final class RemoteRenderService {
                         .acceptedAsCandidateEvidence()) {
             throw failure(ProviderNativeFailureCode.SANDBOX_POLICY_REJECTED, "Installed runtime support does not match requirement");
         }
-        // Inputs are already staged by the platform materialization path, never fetched from a caller URL.
-        for (var input : invocation.inputs()) {
-            Path path = input.materializedArtifact().path();
-            if (Files.isSymbolicLink(path) || !path.toRealPath().startsWith(inputRoot.toRealPath())
-                    || Files.size(path) != input.materializedArtifact().byteLength()) {
-                throw failure(ProviderNativeFailureCode.INVALID_MATERIALIZED_INPUT_BINDING, "Input outside worker materialization scope");
-            }
-            try (var bytes = Files.newInputStream(path)) {
-                var hash = MessageDigest.getInstance("SHA-256");
-                byte[] buffer = new byte[8192];
-                int count;
-                while ((count = bytes.read(buffer)) != -1) hash.update(buffer, 0, count);
-                if (!HexFormat.of().formatHex(hash.digest()).equals(input.artifactPin().contentDigest().canonicalValue())) {
-                    throw failure(ProviderNativeFailureCode.INVALID_MATERIALIZED_INPUT_BINDING, "Materialized input digest mismatch");
-                }
-            } catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
-        }
         var cancellation = new AtomicBoolean();
         if (active.putIfAbsent(context, cancellation) != null) {
             throw failure(ProviderNativeFailureCode.RUNTIME_BINDING_MISMATCH, "Execution context already active");
         }
         Path scratch = null;
         try {
+            // Inputs are already staged by the platform materialization path, never fetched from a caller URL.
+            for (var input : invocation.inputs()) {
+                Path path = input.materializedArtifact().path();
+                if (cancellation.get()) throw failure(ProviderNativeFailureCode.PROCESS_CANCELLED, "Cancelled");
+                if (!path.isAbsolute() || !path.normalize().equals(path) || !path.toRealPath().equals(path)
+                        || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
+                        || !input.artifactPin().equals(input.materializedArtifact().artifactPin())
+                        || Files.isSymbolicLink(path) || !path.toRealPath().startsWith(inputRoot.toRealPath())
+                        || Files.size(path) != input.materializedArtifact().byteLength()) {
+                    throw failure(ProviderNativeFailureCode.INVALID_MATERIALIZED_INPUT_BINDING, "Input outside worker materialization scope");
+                }
+                try (var bytes = Files.newInputStream(path)) {
+                    var hash = MessageDigest.getInstance("SHA-256");
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    while ((count = bytes.read(buffer)) != -1) hash.update(buffer, 0, count);
+                    if (!HexFormat.of().formatHex(hash.digest()).equals(input.artifactPin().contentDigest().canonicalValue())) {
+                        throw failure(ProviderNativeFailureCode.INVALID_MATERIALIZED_INPUT_BINDING, "Materialized input digest mismatch");
+                    }
+                } catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
+            }
             var hostContext = contexts.create(contribution, cancellation::get);
             scratch = hostContext.workspaceRoot();
             final Path ownedScratch = scratch;
+            if (cancellation.get()) throw failure(ProviderNativeFailureCode.PROCESS_CANCELLED, "Cancelled");
             var binding = contribution.createRuntimeBinding(hostContext);
+            var stage = new com.example.platform.workerfabric.reuse.OutputStagingArea(ownedScratch);
             var output = binding.executePrepared(bundle, invocation.inputs());
-            if (cancellation.get()) {
-                output.close();
-                throw failure(ProviderNativeFailureCode.PROCESS_CANCELLED, "Execution cancellation requested");
-            }
-            return new ProviderExecutionOutput(new FilterInputStream(output.content()) {
-                @Override public void close() throws IOException {
-                    Exception failure = null;
-                    try { super.close(); } catch (IOException | RuntimeException error) { failure = error; }
+            var result = stage.stage(output.content());
+            try {
+                if (cancellation.get()) throw failure(ProviderNativeFailureCode.PROCESS_CANCELLED, "Cancelled");
+                if (result.byteLength() == 0) throw new IOException("Empty worker output");
+                return new ProviderExecutionOutput(new MeasuredBody(result, cancellation, () -> {
                     try { cleanupScratch(ownedScratch); }
-                    catch (IOException | RuntimeException cleanup) {
-                        if (failure == null) failure = cleanup; else failure.addSuppressed(cleanup);
-                    } finally { active.remove(context, cancellation); }
-                    if (failure instanceof IOException io) throw io;
-                    if (failure instanceof RuntimeException runtimeFailure) throw runtimeFailure;
-                }
-            });
+                    catch (IOException cleanup) { throw new UncheckedIOException(cleanup); }
+                    finally { active.remove(context, cancellation); }
+                }));
+            } catch (IOException | RuntimeException failure) {
+                Files.deleteIfExists(result.path());
+                throw failure;
+            }
         } catch (IOException | RuntimeException failure) {
             active.remove(context, cancellation);
             try { cleanupScratch(scratch); } catch (IOException | RuntimeException cleanup) { failure.addSuppressed(cleanup); }

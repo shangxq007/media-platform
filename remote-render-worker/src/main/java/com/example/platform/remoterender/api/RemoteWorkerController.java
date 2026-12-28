@@ -22,11 +22,25 @@ public class RemoteWorkerController {
     public ResponseEntity<StreamingResponseBody> execute(HttpServletRequest request) throws IOException {
         execution.requireRuntime(request.getHeader("X-Worker-Runtime-Id"), request.getHeader("X-Worker-Incarnation"));
         var invocation = WorkerInvocationCodec.decode(body(request), RemoteWorkerInvocation.class);
+        String host = execution.physicalHost();
+        String expectedHost = request.getHeader("X-Worker-Host");
+        if (expectedHost != null && !host.equals(expectedHost)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Worker host mismatch");
+        }
+        String correlation = WorkerInvocationCodec.correlation(WorkerInvocationCodec.context(invocation.bundle()));
+        request.setAttribute("executionCorrelation", correlation);
         var output = execution.execute(request.getHeader("X-Worker-Runtime-Id"),
                 request.getHeader("X-Worker-Incarnation"), invocation);
+        var measured = (RemoteRenderService.MeasuredBody) output.content();
         StreamingResponseBody stream = target -> { try (output) { output.content().transferTo(target); } };
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
-                .header("X-Execution-Context", WorkerInvocationCodec.correlation(WorkerInvocationCodec.context(invocation.bundle())))
+                .contentLength(measured.length())
+                .header("X-Output-Length", Long.toString(measured.length()))
+                .header("X-Output-SHA256", measured.digest())
+                .header("X-Worker-Host", host)
+                .header("X-Worker-Runtime-Id", request.getHeader("X-Worker-Runtime-Id"))
+                .header("X-Worker-Incarnation", request.getHeader("X-Worker-Incarnation"))
+                .header("X-Execution-Context", correlation)
                 .body(stream);
     }
 
@@ -46,8 +60,16 @@ public class RemoteWorkerController {
         return bytes;
     }
     @ExceptionHandler(ProviderNativeExecutionFailure.class)
-    ResponseEntity<Map<String, String>> failure(ProviderNativeExecutionFailure failure) {
+    ResponseEntity<Map<String, String>> failure(ProviderNativeExecutionFailure failure, HttpServletRequest request) {
         return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).header("X-Runtime-Failure", failure.code().name())
+                .headers(headers -> {
+                    if (request.getAttribute("executionCorrelation") instanceof String id) {
+                        headers.set("X-Execution-Context", id);
+                        headers.set("X-Worker-Runtime-Id", request.getHeader("X-Worker-Runtime-Id"));
+                        headers.set("X-Worker-Incarnation", request.getHeader("X-Worker-Incarnation"));
+                        headers.set("X-Worker-Host", execution.physicalHost());
+                    }
+                })
                 .body(Map.of("code", failure.code().name()));
     }
     @ExceptionHandler({IllegalArgumentException.class, com.fasterxml.jackson.core.JsonProcessingException.class})

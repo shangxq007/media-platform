@@ -25,6 +25,17 @@ class HttpWorkerOutputStreamingTest {
     @TempDir Path root;
     static RuntimeExecutionBundle bundle(){var task=new ExecutableTaskId("b".repeat(64));var attempt=ExecutionAttemptId.of("stream-attempt");var generation=ExecutionOwnershipGeneration.first();
         return new RuntimeExecutionBundle(task,PIN,attempt,generation,List.of(new ExecutionCommand(task,PIN,attempt,generation,0,ProcessInvocationSpec.of("/bin/true",List.of()))));}
+    private static void metadata(com.sun.net.httpserver.HttpExchange exchange, long length, byte[] bytes) {
+        var h = exchange.getResponseHeaders();
+        h.add("X-Worker-Runtime-Id", RUNTIME.value());
+        h.add("X-Worker-Incarnation", INCARNATION.value());
+        h.add("X-Output-Length", Long.toString(length));
+        try {
+            h.add("X-Output-SHA256", HexFormat.of().formatHex(
+                    java.security.MessageDigest.getInstance("SHA-256").digest(bytes)));
+        } catch (java.security.NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+    }
+
     @Test void stalledBodyHasABoundedReadAndLeavesNoStagedOutput() throws Exception {
         assertEquals(25,Runtime.version().feature());
         var release=new CountDownLatch(1);var received=new CountDownLatch(1);var output=new AtomicReference<ProviderExecutionOutput>();
@@ -32,6 +43,7 @@ class HttpWorkerOutputStreamingTest {
         server.createContext("/api/remote-worker/executions",exchange->{try{
             var request=WorkerInvocationCodec.decode(exchange.getRequestBody().readAllBytes(),RemoteWorkerInvocation.class);
             exchange.getResponseHeaders().add("X-Execution-Context",WorkerInvocationCodec.correlation(WorkerInvocationCodec.context(request.bundle())));
+            metadata(exchange, 3, new byte[3]);
             exchange.sendResponseHeaders(200,0);exchange.getResponseBody().flush();release.await(10,TimeUnit.SECONDS);
         }catch(InterruptedException e){Thread.currentThread().interrupt();}finally{exchange.close();}});
         server.start();var pool=Executors.newSingleThreadExecutor();
@@ -46,7 +58,7 @@ class HttpWorkerOutputStreamingTest {
             if(output.get()!=null)output.get().close();pool.shutdownNow();assertTrue(pool.awaitTermination(5,TimeUnit.SECONDS));executor.close();if(output.get()!=null)assertTrue(((BoundedWorkerOutputStream)output.get().content()).awaitStopped(Duration.ofSeconds(1)));release.countDown();server.stop(0);
         }
     }
-    enum Mode { NORMAL, HEADERS_STALL, PARTIAL_STALL, TRICKLE, SHORT }
+    enum Mode { NORMAL, HEADERS_STALL, PARTIAL_STALL, TRICKLE, SHORT, DAMAGED, DUPLICATE, STALE, MISSING, PREFIX }
     final class Peer implements AutoCloseable {
         final HttpServer server;final ExecutorService handlers=Executors.newCachedThreadPool();
         final ScheduledExecutorService ticker=Executors.newSingleThreadScheduledExecutor();
@@ -64,6 +76,25 @@ class HttpWorkerOutputStreamingTest {
                     assertEquals(INCARNATION.value(),exchange.getRequestHeaders().getFirst("X-Worker-Incarnation"));
                     exchange.getResponseHeaders().add("X-Execution-Context",WorkerInvocationCodec.correlation(WorkerInvocationCodec.context(request.bundle())));
                     if(mode==Mode.HEADERS_STALL){progress.countDown();release.await(10,TimeUnit.SECONDS);}
+                    long size = switch (mode) {
+                        case SHORT -> bytes.length + 20;
+                        case TRICKLE -> 1_000_000;
+                        default -> bytes.length;
+                    };
+                    metadata(exchange, size, bytes);
+                    if (mode==Mode.STALE) exchange.getResponseHeaders().set("X-Worker-Incarnation","old");
+                    if (mode==Mode.MISSING) exchange.getResponseHeaders().remove("X-Output-Length");
+                    if (mode==Mode.DUPLICATE) exchange.getResponseHeaders().add("X-Output-SHA256","0".repeat(64));
+                    if (mode==Mode.PREFIX) {
+                        exchange.sendResponseHeaders(200,0);
+                        exchange.getResponseBody().write(bytes,0,3);
+                        return;
+                    }
+                    if (List.of(Mode.DAMAGED, Mode.DUPLICATE, Mode.STALE, Mode.MISSING).contains(mode)) {
+                        exchange.sendResponseHeaders(200,bytes.length);
+                        exchange.getResponseBody().write(mode==Mode.DAMAGED ? new byte[bytes.length] : bytes);
+                        return;
+                    }
                     exchange.sendResponseHeaders(200,mode==Mode.NORMAL?bytes.length:mode==Mode.SHORT?bytes.length+20:0);
                     if(mode==Mode.NORMAL || mode==Mode.SHORT){exchange.getResponseBody().write(bytes);return;}
                     if(mode==Mode.PARTIAL_STALL){exchange.getResponseBody().write(new byte[]{1,2,3});exchange.getResponseBody().flush();progress.countDown();}
@@ -91,6 +122,42 @@ class HttpWorkerOutputStreamingTest {
         }
     }
     void emptyStaging() throws Exception {try(var files=Files.list(root)){assertEquals(0,files.count());}}
+    @Test void invalidReturnNeverStagesEvenAfterCleanEOF() throws Exception {
+        for (Mode mode:List.of(Mode.DAMAGED,Mode.STALE,Mode.MISSING,Mode.DUPLICATE,Mode.PREFIX)) {
+            try (var peer=new Peer(mode); var read=new ReadRun(peer,WorkerHttpTimeouts.boundedBy(Duration.ofSeconds(3)))) {
+                var failure=assertThrows(ExecutionException.class,()->read.result.get(4,TimeUnit.SECONDS));
+                if (mode==Mode.STALE) assertInstanceOf(ProviderNativeExecutionFailure.class,failure.getCause());
+                else assertInstanceOf(IOException.class,failure.getCause());
+                emptyStaging();
+            }
+        }
+    }
+
+    @Test void invocationCancellationSurvivesBindingSubstitution() throws Exception {
+        for (Mode mode:List.of(Mode.HEADERS_STALL,Mode.PARTIAL_STALL)) {
+            try (var peer=new Peer(mode);
+                 var client=new HttpWorkerRuntimeCommandExecutor(peer.endpoint(),RUNTIME,INCARNATION,"task-key",
+                         WorkerHttpTimeouts.boundedBy(Duration.ofSeconds(5)));
+                 var pool=Executors.newVirtualThreadPerTaskExecutor()) {
+                var cancelled=new java.util.concurrent.atomic.AtomicBoolean(true);
+                RuntimeCommandExecutor scoped=client.withCancellation(cancelled::get);
+                assertThrows(InterruptedIOException.class,()->scoped.execute(bundle(),List.of()));
+                assertEquals(1,peer.progress.getCount());
+                cancelled.set(false);
+                var result=pool.submit(()->{
+                    try (var output=scoped.execute(bundle(),List.of())) {
+                        return new OutputStagingArea(root).stage(output.content());
+                    }
+                });
+                assertTrue(peer.progress.await(3,TimeUnit.SECONDS));
+                cancelled.set(true);
+                var failure=assertThrows(ExecutionException.class,()->result.get(3,TimeUnit.SECONDS));
+                assertInstanceOf(InterruptedIOException.class,failure.getCause());
+                emptyStaging();
+            }
+        }
+    }
+
     @Test void normalBoundedOutputPreservesBytesDigestAndLength() throws Exception {
         try(var peer=new Peer(Mode.NORMAL);var read=new ReadRun(peer,WorkerHttpTimeouts.boundedBy(Duration.ofSeconds(2)))) {
             var staged=read.result.get(4,TimeUnit.SECONDS);assertArrayEquals(peer.bytes,Files.readAllBytes(staged.path()));assertEquals(peer.bytes.length,staged.byteLength());
