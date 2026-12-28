@@ -40,14 +40,23 @@ public class WorkflowPackages {
                           boolean acceptPrivateUse,boolean localOnly) {}
     @io.swagger.v3.oas.annotations.media.Schema(name="PrivateWorkflowInstance",
             requiredProperties={"instanceId","generation","sourceProject","file","definitionId"})
-    public record Instance(UUID instanceId,int generation,String sourceProject,PackageFile file,String definitionId) {
-        // Preserve the two nulls in the versioned v2 installation document.
-        @com.fasterxml.jackson.annotation.JsonProperty("font")
-        @io.swagger.v3.oas.annotations.media.Schema(hidden=true)
-        private Void unusedFont() { return null; }
-        @com.fasterxml.jackson.annotation.JsonProperty("recipe")
-        @io.swagger.v3.oas.annotations.media.Schema(hidden=true)
-        private Void unusedAnimation() { return null; }
+    public record Instance(UUID instanceId,int generation,String sourceProject,PackageFile file,String definitionId,
+            @com.fasterxml.jackson.annotation.JsonProperty("font")
+            @io.swagger.v3.oas.annotations.media.Schema(hidden=true) com.fasterxml.jackson.databind.JsonNode reservedFont,
+            @com.fasterxml.jackson.annotation.JsonProperty("recipe")
+            @io.swagger.v3.oas.annotations.media.Schema(hidden=true) com.fasterxml.jackson.databind.JsonNode reservedTarget) {
+        public Instance(UUID id, int generation, String source, PackageFile file, String definitionId) {
+            this(id,generation,source,file,definitionId,null,null);
+        }
+
+        public Instance {
+            // Preserve the null slots in v2 installation digests without accepting any binding.
+            if (!composed(file.manifest()) || (reservedFont!=null && !reservedFont.isNull())
+                    || (reservedTarget!=null && !reservedTarget.isNull()))
+                throw new IllegalArgumentException("Unsupported workflow installation");
+            reservedFont = null;
+            reservedTarget = null;
+        }
     }
     public record Installed(Pin pin,Instance instance,UserWorkflowDefinitionDto draft) {}
 
@@ -87,8 +96,10 @@ public class WorkflowPackages {
         if(input.prior()>0){
             var prior=versions.versions(t,p,WORKFLOW_TEMPLATE,input.templateId()).stream().filter(e->e.pin().version()==input.prior())
                     .findFirst().orElseThrow();
-            var old=versions.read(t,p,WORKFLOW_TEMPLATE,prior.pin(),Manifest.class).contract().dependencies().getFirst();
-            if (!composed(versions.read(t,p,WORKFLOW_TEMPLATE,prior.pin(),Manifest.class)) || !old.identity().equals(input.definitionId()) || old.version()>=input.version())
+            var previous=versions.read(t,p,WORKFLOW_TEMPLATE,prior.pin(),Manifest.class);
+            if (!composed(previous)) throw CreativeWorkflowCatalog.unavailable();
+            var old=previous.contract().dependencies().getFirst();
+            if (!old.identity().equals(input.definitionId()) || old.version()>=input.version())
                 throw new IllegalArgumentException("Publish a newer version in the same workflow lineage");
         }
         var pin=versions.save(t,p,WORKFLOW_TEMPLATE,input.templateId(),input.prior(),"Private workflow template",manifest);

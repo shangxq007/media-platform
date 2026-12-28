@@ -47,6 +47,22 @@ class WorkflowPackagesTest {
         verifyNoInteractions(catalog);
     }
 
+    @Test void installationPinsRetainNullSlotsAndRejectAdditionalBindings() {
+        var id=UUID.randomUUID();
+        var pin=new CreativeAsset.Pin(id,1,"e".repeat(64));
+        var contract=new WorkflowPackages.Contract("private-creative-package.v2",id,1,"version",
+                List.of(),List.of(),List.of(),List.of(),List.of(),"0","none","data","template revision 0");
+        var file=new WorkflowPackages.PackageFile(pin,new WorkflowPackages.Manifest(contract,"digest"));
+        var installed=new WorkflowPackages.Instance(id,1,"project",file,"copy");
+        var json=new com.fasterxml.jackson.databind.ObjectMapper();
+        com.fasterxml.jackson.databind.node.ObjectNode body=json.valueToTree(installed);
+        assertTrue(body.required("font").isNull());
+        assertTrue(body.required("recipe").isNull());
+        assertEquals(installed,json.convertValue(body,WorkflowPackages.Instance.class));
+        body.putObject("recipe").put("version",2);
+        assertThrows(IllegalArgumentException.class,()->json.convertValue(body,WorkflowPackages.Instance.class));
+    }
+
     @Test void closedImport() {
         for (String raw : java.util.List.of(
                 "{\"sourceProject\":\"p\",\"executable\":\"command\"}",
