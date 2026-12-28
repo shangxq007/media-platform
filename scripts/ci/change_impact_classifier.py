@@ -22,7 +22,7 @@ CATEGORY_ORDER = (
     "backend_runtime",
     "build_graph",
     "container",
-    "gitops",
+    "readiness",
     "semgrep",
     "formal_verification",
     "workflow",
@@ -45,6 +45,8 @@ CI_SCRIPT_NAMES = {
     "local-test.sh",
     "roadmap20-source-completeness-gate.sh",
     "test-check-storage-identity-placement-m0-m1.py",
+    "runtime_readiness.py",
+    "test_runtime_readiness.py",
     "validate-production-readiness.sh",
     "verify-egress-smoke-config.sh",
     "verify-oidc-jwt.sh",
@@ -164,17 +166,13 @@ def classify_path(raw_path: str) -> tuple[str, ...]:
     ):
         categories.add("container")
 
-    if (
-        _under(path, "gitops/")
-        or _under(path, "k8s/")
-        or path in {
-            "scripts/render-k8s-manifests.sh",
-            "scripts/update-gitops-manifests.sh",
-            "scripts/validate-production-readiness.sh",
-            "scripts/verify-egress-smoke-config.sh",
-        }
-    ):
-        categories.add("gitops")
+    if _under(path, "infra/egress/") or path in {
+        "scripts/runtime_readiness.py",
+        "scripts/test_runtime_readiness.py",
+        "scripts/validate-production-readiness.sh",
+        "scripts/verify-egress-smoke-config.sh",
+    }:
+        categories.add("readiness")
 
     if (
         _under(path, "scripts/ci/")
@@ -222,7 +220,8 @@ class Classification:
             "frontend_ci": full_ci or "frontend" in categories,
             "architecture_drift": full_ci
             or bool(categories & {"governance", "backend_runtime", "backend_verification", "build_graph"}),
-            "gitops_validation": full_ci or "gitops" in categories,
+            "readiness_validation": full_ci or "readiness" in categories
+            or bool(categories & RUNTIME_IMAGE_INPUT_CATEGORIES),
             "semgrep_validation": full_ci
             or bool(categories & {"backend_runtime", "build_graph", "semgrep"}),
             "formal_verification": full_ci or "formal_verification" in categories,

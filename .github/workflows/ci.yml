@@ -4,22 +4,6 @@ on:
   push:
     branches: ["**"]
   pull_request:
-  workflow_dispatch:
-    description: "Deploy to staging or production"
-    inputs:
-      environment:
-        description: "Target environment"
-        required: true
-        type: choice
-        options:
-          - staging
-          - production
-      imageTag:
-        description: "Immutable image tag (e.g. git-abc123def456). Leave empty to use latest main commit."
-        required: false
-      registry:
-        description: "Container registry (default: ghcr.io/<owner>)"
-        required: false
 
 env:
   REGISTRY: ghcr.io/${{ github.repository_owner }}
@@ -35,7 +19,7 @@ jobs:
       backend_ci: ${{ steps.classify.outputs.backend_ci }}
       frontend_ci: ${{ steps.classify.outputs.frontend_ci }}
       architecture_drift: ${{ steps.classify.outputs.architecture_drift }}
-      gitops_validation: ${{ steps.classify.outputs.gitops_validation }}
+      readiness_validation: ${{ steps.classify.outputs.readiness_validation }}
       semgrep_validation: ${{ steps.classify.outputs.semgrep_validation }}
       formal_verification: ${{ steps.classify.outputs.formal_verification }}
       runtime_image_publish: ${{ steps.classify.outputs.runtime_image_publish }}
@@ -167,11 +151,13 @@ jobs:
         working-directory: .
         run: bash scripts/check-dev-auth-bundle-leak.sh
 
-  # ── Targeted GitOps validation ─────────────────────────────────────────
-  gitops-validation:
+  # ── Targeted runtime validation ─────────────────────────────────────────
+  readiness-validation:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     needs: change-impact
-    if: needs.change-impact.outputs.gitops_validation == 'true'
+    if: needs.change-impact.outputs.readiness_validation == 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -179,15 +165,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Validate committed staging manifests
+      - name: Check configuration, readiness and restricted egress
         run: |
-          ./scripts/validate-production-readiness.sh gitops/staging
-          ./scripts/verify-egress-smoke-config.sh gitops/staging
-
-      - name: Validate committed production manifests
-        run: |
-          ./scripts/validate-production-readiness.sh gitops/production
-          ./scripts/verify-egress-smoke-config.sh gitops/production
+          set -euo pipefail
+          python3 -c 'import yaml'
+          python3 -B scripts/test_runtime_readiness.py
+          ./scripts/validate-production-readiness.sh
+          ./scripts/verify-egress-smoke-config.sh
 
   # ── Targeted formal validation ────────────────────────────────────────
   formal-validation:
@@ -251,7 +235,7 @@ jobs:
   policy-summary:
     runs-on: ubuntu-latest
     if: always()
-    needs: [change-impact, backend, frontend, gitops-validation, formal-validation, semgrep]
+    needs: [change-impact, backend, frontend, readiness-validation, formal-validation, semgrep]
     steps:
       - name: Report and enforce selected policy
         env:
@@ -262,8 +246,8 @@ jobs:
           BACKEND_RESULT: ${{ needs.backend.result }}
           FRONTEND_REQUIRED: ${{ needs.change-impact.outputs.frontend_ci }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
-          GITOPS_REQUIRED: ${{ needs.change-impact.outputs.gitops_validation }}
-          GITOPS_RESULT: ${{ needs['gitops-validation'].result }}
+          READINESS_REQUIRED: ${{ needs.change-impact.outputs.readiness_validation }}
+          READINESS_RESULT: ${{ needs['readiness-validation'].result }}
           SEMGREP_REQUIRED: ${{ needs.change-impact.outputs.semgrep_validation }}
           SEMGREP_RESULT: ${{ needs.semgrep.result }}
           FORMAL_REQUIRED: ${{ needs.change-impact.outputs.formal_verification }}
@@ -279,7 +263,7 @@ jobs:
             echo "- categories: ${CATEGORIES:-unavailable}"
             echo "- backend: required=$BACKEND_REQUIRED result=$BACKEND_RESULT"
             echo "- frontend: required=$FRONTEND_REQUIRED result=$FRONTEND_RESULT"
-            echo "- gitops: required=$GITOPS_REQUIRED result=$GITOPS_RESULT"
+            echo "- readiness: required=$READINESS_REQUIRED result=$READINESS_RESULT"
             echo "- semgrep: required=$SEMGREP_REQUIRED result=$SEMGREP_RESULT"
             echo "- formal: required=$FORMAL_REQUIRED result=$FORMAL_RESULT"
             echo "- runtime_image_publish: $RUNTIME_IMAGE_PUBLISH"
@@ -295,20 +279,23 @@ jobs:
                 echo "$job was required but result was $result" >&2
                 return 1
               }
-            else
+            elif [ "$required" = "false" ]; then
               test "$result" = "skipped" || {
                 echo "$job was not selected but result was $result" >&2
                 return 1
               }
+            else
+              echo "$job selection missing or invalid" >&2
+              return 1
             fi
           }
           require_result "$BACKEND_REQUIRED" "$BACKEND_RESULT" backend
           require_result "$FRONTEND_REQUIRED" "$FRONTEND_RESULT" frontend
-          require_result "$GITOPS_REQUIRED" "$GITOPS_RESULT" gitops-validation
+          require_result "$READINESS_REQUIRED" "$READINESS_RESULT" readiness-validation
           require_result "$SEMGREP_REQUIRED" "$SEMGREP_RESULT" semgrep
           require_result "$FORMAL_REQUIRED" "$FORMAL_RESULT" formal-validation
 
-  # ── Image build + push + GitOps (main branch push) ─────────────────────
+  # Publish runtime images on selected main pushes
   images:
     runs-on: ubuntu-latest
     if: >-
@@ -319,9 +306,8 @@ jobs:
       needs.policy-summary.result == 'success'
     needs: [change-impact, policy-summary]
     permissions:
-      contents: write
+      contents: read
       packages: write
-      pull-requests: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -388,250 +374,3 @@ jobs:
             ${{ env.REGISTRY }}/platform-sandbox-worker:${{ steps.tag.outputs.IMAGE_TAG }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-      - name: Update GitOps staging manifests
-        run: |
-          REGISTRY="${{ env.REGISTRY }}" \
-          IMAGE_TAG="${{ steps.tag.outputs.IMAGE_TAG }}" \
-          ./scripts/update-gitops-manifests.sh staging
-
-      - name: Validate staging readiness (allow warnings)
-        run: |
-          ./scripts/validate-production-readiness.sh gitops/staging
-
-      - name: Validate staging egress smoke config
-        run: |
-          ./scripts/verify-egress-smoke-config.sh gitops/staging
-
-      - name: Upload rendered staging manifests
-        uses: actions/upload-artifact@v4
-        with:
-          name: k8s-staging-${{ steps.tag.outputs.IMAGE_TAG }}
-          path: build/k8s/staging/
-          retention-days: 30
-
-      - name: Create staging GitOps PR
-        uses: peter-evans/create-pull-request@v6
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          branch: gitops/staging-${{ steps.tag.outputs.IMAGE_TAG }}
-          title: "Deploy staging ${{ steps.tag.outputs.IMAGE_TAG }}"
-          body: |
-            ## Staging Deployment
-
-            - **Image Tag**: `${{ steps.tag.outputs.IMAGE_TAG }}`
-            - **Registry**: `${{ env.REGISTRY }}`
-            - **Source Commit**: `${{ github.sha }}`
-            - **Environment**: staging
-
-            ### Rendered Manifests
-
-            This PR updates `gitops/staging/` with rendered Kubernetes manifests.
-
-            ### Validation
-
-            - ✅ No `:latest` or `:dev` image tags
-            - ✅ All workloads have `securityContext`
-            - ✅ `sandbox-worker` has `NetworkPolicy`
-            - ✅ No Secret values in manifests
-            - ✅ Egress smoke config validated (staging gate)
-
-            ### How to deploy
-
-            1. Review the changes to `gitops/staging/`.
-            2. Merge this PR.
-            3. ArgoCD will auto-sync to `media-platform-staging` namespace.
-
-            ### Rollback
-
-            Revert this PR. ArgoCD will auto-sync to previous state.
-          labels: |
-            deployment
-            staging
-          commit-message: "chore(gitops): deploy staging ${{ steps.tag.outputs.IMAGE_TAG }}"
-
-  # ── Production promotion (workflow_dispatch only) ───────────────────────
-  promote-production:
-    runs-on: ubuntu-latest
-    if: >-
-      github.event_name == 'workflow_dispatch' &&
-      github.event.inputs.environment == 'production'
-    permissions:
-      contents: write
-      packages: write
-      pull-requests: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Validate image tag
-        id: validate
-        run: |
-          IMAGE_TAG="${{ github.event.inputs.imageTag }}"
-          if [ -z "$IMAGE_TAG" ]; then
-            echo "ERROR: imageTag is required for production promotion" >&2
-            exit 1
-          fi
-          if [ "$IMAGE_TAG" = "latest" ] || [ "$IMAGE_TAG" = "dev" ]; then
-            echo "ERROR: imageTag must not be 'latest' or 'dev'" >&2
-            exit 1
-          fi
-          REGISTRY="${{ github.event.inputs.registry }}"
-          if [ -z "$REGISTRY" ]; then
-            REGISTRY="${{ env.REGISTRY }}"
-          fi
-          echo "IMAGE_TAG=${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
-          echo "REGISTRY=${REGISTRY}" >> "$GITHUB_OUTPUT"
-
-      - name: Update GitOps production manifests
-        run: |
-          REGISTRY="${{ steps.validate.outputs.REGISTRY }}" \
-          IMAGE_TAG="${{ steps.validate.outputs.IMAGE_TAG }}" \
-          ./scripts/update-gitops-manifests.sh production
-
-      - name: Validate production readiness
-        run: |
-          ./scripts/validate-production-readiness.sh gitops/production
-
-      - name: Validate production egress smoke config (strict)
-        run: |
-          ./scripts/verify-egress-smoke-config.sh gitops/production --strict
-
-      - name: Upload rendered production manifests
-        uses: actions/upload-artifact@v4
-        with:
-          name: k8s-production-${{ steps.validate.outputs.IMAGE_TAG }}
-          path: build/k8s/production/
-          retention-days: 90
-
-      - name: Create production GitOps PR
-        uses: peter-evans/create-pull-request@v6
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          branch: gitops/production-${{ steps.validate.outputs.IMAGE_TAG }}
-          title: "Promote production ${{ steps.validate.outputs.IMAGE_TAG }}"
-          body: |
-            ## Production Promotion
-
-            - **Image Tag**: `${{ steps.validate.outputs.IMAGE_TAG }}`
-            - **Registry**: `${{ steps.validate.outputs.REGISTRY }}`
-            - **Operator**: @${{ github.actor }}
-            - **Triggered by**: workflow_dispatch
-            - **Environment**: production
-
-            ### Rendered Manifests
-
-            This PR updates `gitops/production/` with rendered Kubernetes manifests.
-
-            ### Validation
-
-            - ✅ No `:latest` or `:dev` image tags
-            - ✅ All workloads have `securityContext`
-            - ✅ `sandbox-worker` has `NetworkPolicy` denying egress
-            - ✅ `dev-auth-endpoint=false`
-            - ✅ `allow-in-process-eval=false`
-            - ✅ No Secret values in manifests
-            - ✅ Production readiness validation passed
-            - ✅ Egress smoke config validated (strict gate)
-
-            ### Checklist
-
-            - [ ] Reviewed staging deployment
-            - [ ] Verified image tag is correct
-            - [ ] Verified no security regressions
-            - [ ] Verified rollback plan
-            - [ ] Completed [egress smoke rollout](docs/egress-smoke-rollout.md) in staging
-            - [ ] `allowed-domains.txt` has real production domains (no example.com)
-            - [ ] Smoke test enabled and passing in staging
-
-            ### How to deploy
-
-            1. Review the changes to `gitops/production/`.
-            2. Get approval from a second reviewer.
-            3. Merge this PR.
-            4. ArgoCD will sync to `media-platform` namespace (manual sync required).
-
-            ### Rollback
-
-            Revert this PR and ArgoCD will sync to previous state.
-            Or dispatch a new promotion with the previous image tag.
-          labels: |
-            deployment
-            production
-          commit-message: "chore(gitops): promote production ${{ steps.validate.outputs.IMAGE_TAG }}"
-
-  # ── Staging manual dispatch ─────────────────────────────────────────────
-  deploy-staging:
-    runs-on: ubuntu-latest
-    if: >-
-      github.event_name == 'workflow_dispatch' &&
-      github.event.inputs.environment == 'staging'
-    permissions:
-      contents: write
-      packages: write
-      pull-requests: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Resolve image tag
-        id: tag
-        run: |
-          IMAGE_TAG="${{ github.event.inputs.imageTag }}"
-          if [ -z "$IMAGE_TAG" ]; then
-            SHORT_SHA="${GITHUB_SHA::12}"
-            IMAGE_TAG="git-${SHORT_SHA}"
-          fi
-          REGISTRY="${{ github.event.inputs.registry }}"
-          if [ -z "$REGISTRY" ]; then
-            REGISTRY="${{ env.REGISTRY }}"
-          fi
-          echo "IMAGE_TAG=${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
-          echo "REGISTRY=${REGISTRY}" >> "$GITHUB_OUTPUT"
-
-      - name: Update GitOps staging manifests
-        run: |
-          REGISTRY="${{ steps.tag.outputs.REGISTRY }}" \
-          IMAGE_TAG="${{ steps.tag.outputs.IMAGE_TAG }}" \
-          ./scripts/update-gitops-manifests.sh staging
-
-      - name: Validate staging egress smoke config
-        run: |
-          ./scripts/verify-egress-smoke-config.sh gitops/staging
-
-      - name: Create staging GitOps PR
-        uses: peter-evans/create-pull-request@v6
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          branch: gitops/staging-${{ steps.tag.outputs.IMAGE_TAG }}
-          title: "Deploy staging ${{ steps.tag.outputs.IMAGE_TAG }}"
-          body: |
-            ## Staging Deployment (Manual)
-
-            - **Image Tag**: `${{ steps.tag.outputs.IMAGE_TAG }}`
-            - **Registry**: `${{ steps.tag.outputs.REGISTRY }}`
-            - **Operator**: @${{ github.actor }}
-            - **Triggered by**: workflow_dispatch
-            - **Environment**: staging
-
-            ### Validation
-
-            - ✅ No `:latest` or `:dev` image tags
-            - ✅ All workloads have `securityContext`
-            - ✅ No Secret values in manifests
-
-            ### How to deploy
-
-            1. Review the changes.
-            2. Merge this PR.
-            3. ArgoCD will auto-sync.
-          labels: |
-            deployment
-            staging
-          commit-message: "chore(gitops): deploy staging ${{ steps.tag.outputs.IMAGE_TAG }}"

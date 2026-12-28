@@ -357,7 +357,7 @@ def test_test_execution_validation_is_separate_from_standard_ci_policy_summary()
     standard = STANDARD_CI.read_text(encoding="utf-8")
     summary = standard.split("\n  policy-summary:\n", 1)[1].split("\n  images:\n", 1)[0]
     require(
-        "needs: [change-impact, backend, frontend, gitops-validation, formal-validation, semgrep]" in summary,
+        "needs: [change-impact, backend, frontend, readiness-validation, formal-validation, semgrep]" in summary,
         "Standard CI policy-summary dependency contract changed",
     )
     require(TEST_EXECUTION_VALIDATION_CI.is_file(), "test execution validation must use a separate workflow")

@@ -48,7 +48,7 @@ FULL_VALIDATION_WITHOUT_IMAGE = {
     "backend_ci",
     "frontend_ci",
     "architecture_drift",
-    "gitops_validation",
+    "readiness_validation",
     "semgrep_validation",
     "formal_verification",
 }
@@ -56,6 +56,7 @@ BUILD_GRAPH_POLICY = {
     "backend_ci",
     "architecture_drift",
     "semgrep_validation",
+    "readiness_validation",
     "runtime_image_publish",
 }
 STORAGE_GOVERNANCE_CI_INFRASTRUCTURE_PATHS = (
@@ -83,18 +84,23 @@ CASES = (
     ("docs", "docs/development/example.md", {"docs"}, set()),
     ("frontend", "frontend/src/example.ts", {"frontend"}, {"frontend_ci"}),
     ("backend-test", "render-module/src/test/java/ExampleTest.java", {"backend_test"}, {"backend_ci"}),
-    ("backend-runtime", "render-module/src/main/java/Example.java", {"backend_runtime"}, {"backend_ci", "architecture_drift", "semgrep_validation", "runtime_image_publish"}),
-    ("build-graph", "render-module/build.gradle.kts", {"build_graph"}, {"backend_ci", "architecture_drift", "semgrep_validation", "runtime_image_publish"}),
-    ("container", "remote-render-worker/Dockerfile", {"container"}, {"backend_ci", "runtime_image_publish"}),
-    ("root-dockerignore", ".dockerignore", {"container"}, {"backend_ci", "runtime_image_publish"}),
-    ("gitops", "gitops/staging/deployment-api.yaml", {"gitops"}, {"gitops_validation"}),
+    ("backend-runtime", "render-module/src/main/java/Example.java", {"backend_runtime"}, {"backend_ci", "architecture_drift", "semgrep_validation", "readiness_validation", "runtime_image_publish"}),
+    ("build-graph", "render-module/build.gradle.kts", {"build_graph"}, {"backend_ci", "architecture_drift", "semgrep_validation", "readiness_validation", "runtime_image_publish"}),
+    ("container", "remote-render-worker/Dockerfile", {"container"}, {"backend_ci", "readiness_validation", "runtime_image_publish"}),
+    ("root-dockerignore", ".dockerignore", {"container"}, {"backend_ci", "readiness_validation", "runtime_image_publish"}),
+    ("egress", "infra/egress/squid.conf", {"readiness"}, {"readiness_validation"}),
+    ("readiness", "scripts/runtime_readiness.py", {"readiness", "ci_infrastructure"}, FULL_VALIDATION_WITHOUT_IMAGE),
+    ("readiness-test", "scripts/test_runtime_readiness.py", {"readiness", "ci_infrastructure"}, FULL_VALIDATION_WITHOUT_IMAGE),
+    ("readiness-entry", "scripts/validate-production-readiness.sh", {"readiness", "ci_infrastructure"}, FULL_VALIDATION_WITHOUT_IMAGE),
+    ("egress-entry", "scripts/verify-egress-smoke-config.sh", {"readiness", "ci_infrastructure"}, FULL_VALIDATION_WITHOUT_IMAGE),
+    ("compose", "docker-compose.dev.yml", {"container"}, {"backend_ci", "readiness_validation", "runtime_image_publish"}),
     ("semgrep", ".semgrep/media-platform-architecture.yml", {"semgrep"}, {"semgrep_validation"}),
     ("formal-source", "formal/lean/Faof2Graph.lean", {"formal_verification"}, {"formal_verification"}),
     ("formal-script", "scripts/formal/validate-faof2.sh", {"formal_verification"}, {"formal_verification"}),
-    ("workflow", ".github/workflows/ci.yml", {"workflow"}, {"full_ci", "backend_ci", "frontend_ci", "architecture_drift", "gitops_validation", "semgrep_validation", "formal_verification"}),
-    ("ci-infrastructure", "scripts/ci/setup-test-runtime.sh", {"ci_infrastructure"}, {"full_ci", "backend_ci", "frontend_ci", "architecture_drift", "gitops_validation", "semgrep_validation", "formal_verification"}),
-    ("storage-identity-placement-guard", "scripts/check-storage-identity-placement-m0-m1.py", {"ci_infrastructure"}, {"full_ci", "backend_ci", "frontend_ci", "architecture_drift", "gitops_validation", "semgrep_validation", "formal_verification"}),
-    ("storage-identity-placement-guard-test", "scripts/test-check-storage-identity-placement-m0-m1.py", {"ci_infrastructure"}, {"full_ci", "backend_ci", "frontend_ci", "architecture_drift", "gitops_validation", "semgrep_validation", "formal_verification"}),
+    ("workflow", ".github/workflows/ci.yml", {"workflow"}, {"full_ci", "backend_ci", "frontend_ci", "architecture_drift", "readiness_validation", "semgrep_validation", "formal_verification"}),
+    ("ci-infrastructure", "scripts/ci/setup-test-runtime.sh", {"ci_infrastructure"}, {"full_ci", "backend_ci", "frontend_ci", "architecture_drift", "readiness_validation", "semgrep_validation", "formal_verification"}),
+    ("storage-identity-placement-guard", "scripts/check-storage-identity-placement-m0-m1.py", {"ci_infrastructure"}, {"full_ci", "backend_ci", "frontend_ci", "architecture_drift", "readiness_validation", "semgrep_validation", "formal_verification"}),
+    ("storage-identity-placement-guard-test", "scripts/test-check-storage-identity-placement-m0-m1.py", {"ci_infrastructure"}, {"full_ci", "backend_ci", "frontend_ci", "architecture_drift", "readiness_validation", "semgrep_validation", "formal_verification"}),
     ("storage-governance-migration-contract-guard", STORAGE_GOVERNANCE_CI_INFRASTRUCTURE_PATHS[0], {"ci_infrastructure"}, FULL_VALIDATION_WITHOUT_IMAGE),
     ("jooq-schema-parity-test", JOOQ_CI_INFRASTRUCTURE_PATHS[0], {"ci_infrastructure"}, FULL_VALIDATION_WITHOUT_IMAGE),
     ("jooq-schema-parity-verifier", JOOQ_CI_INFRASTRUCTURE_PATHS[1], {"ci_infrastructure"}, FULL_VALIDATION_WITHOUT_IMAGE),
@@ -102,7 +108,7 @@ CASES = (
     ("jooq-codegen-build-graph", JOOQ_BUILD_GRAPH_PATH, {"build_graph"}, BUILD_GRAPH_POLICY),
     ("h7-v2-authorization-guard", H7_V2_GUARD_PATH, {"backend_verification"}, {"backend_ci", "architecture_drift"}),
     ("effective-access-factor-contract", EFFECTIVE_ACCESS_FACTOR_CONTRACT_PATH, {"frontend", "backend_verification"}, {"frontend_ci", "backend_ci", "architecture_drift"}),
-    ("unknown", "unowned/new-surface.xyz", {"unknown"}, {"full_ci", "backend_ci", "frontend_ci", "architecture_drift", "gitops_validation", "semgrep_validation", "formal_verification"}),
+    ("unknown", "unowned/new-surface.xyz", {"unknown"}, {"full_ci", "backend_ci", "frontend_ci", "architecture_drift", "readiness_validation", "semgrep_validation", "formal_verification"}),
 )
 
 
@@ -207,8 +213,28 @@ def assert_workflow_contract(
     )
     if any(item not in semgrep_job for item in required_semgrep_job_contract):
         raise AssertionError("Standard CI Semgrep job does not match the canonical targeted contract")
+    if any(x in standard for x in (
+        "workflow_dispatch:", "contents: write", "pull-requests: write",
+        "create-pull-request@", "continue-on-error:",
+    )):
+        raise AssertionError("unexpected CI effect or ignored failure")
+    required = (
+        "if: needs.change-impact.outputs.readiness_validation == 'true'",
+        "python3 -B scripts/test_runtime_readiness.py\n",
+        "./scripts/validate-production-readiness.sh\n",
+        "./scripts/verify-egress-smoke-config.sh\n",
+        "READINESS_REQUIRED: ${{ needs.change-impact.outputs.readiness_validation }}",
+        "READINESS_RESULT: ${{ needs['readiness-validation'].result }}",
+        'require_result "$READINESS_REQUIRED" "$READINESS_RESULT" readiness-validation',
+        "github.ref == 'refs/heads/main' &&\n"
+        "      github.event_name == 'push' &&\n"
+        "      needs.change-impact.outputs.runtime_image_publish == 'true' &&\n"
+        "      needs.policy-summary.result == 'success'\n",
+    )
+    if any(x not in standard for x in required):
+        raise AssertionError("runtime validation or publication contract changed")
     required_semgrep_policy_contract = (
-        "needs: [change-impact, backend, frontend, gitops-validation, formal-validation, semgrep]",
+        "needs: [change-impact, backend, frontend, readiness-validation, formal-validation, semgrep]",
         "FORMAL_REQUIRED: ${{ needs.change-impact.outputs.formal_verification }}",
         "FORMAL_RESULT: ${{ needs['formal-validation'].result }}",
         "SEMGREP_REQUIRED: ${{ needs.change-impact.outputs.semgrep_validation }}",
@@ -426,6 +452,11 @@ def main() -> None:
     assert_workflow_contract(standard, foundation, SEMGREP_CI.exists())
     assert_governance_contract()
     mutations = (
+        ("readiness-gate", standard.replace("if: needs.change-impact.outputs.readiness_validation == 'true'", "if: always()"), foundation),
+        ("egress-failure", standard.replace("verify-egress-smoke-config.sh", "verify-egress-smoke-config.sh || true"), foundation),
+        ("wrong-event", standard.replace("github.event_name == 'push'", "github.event_name == 'pull_request'"), foundation),
+        ("wrong-ref", standard.replace("refs/heads/main", "refs/heads/other"), foundation),
+        ("summary-bypass", standard.replace("needs.policy-summary.result == 'success'", "always()"), foundation),
         ("old-path-authority", standard.replace("pull_request:\n", "pull_request:\n    paths-ignore:\n      - 'docs/**'\n", 1), foundation),
         ("backend-unconditional", standard.replace("if: needs.change-impact.outputs.backend_ci == 'true'", "if: always()", 1), foundation),
         ("image-unconditional", standard.replace("needs.change-impact.outputs.runtime_image_publish == 'true'", "github.ref == 'refs/heads/main'", 1), foundation),
@@ -499,7 +530,7 @@ def main() -> None:
     try:
         try:
             assert_case("root-dockerignore-rule-removal", ".dockerignore", {"container"},
-                        {"backend_ci", "runtime_image_publish"})
+                        {"backend_ci", "readiness_validation", "runtime_image_publish"})
         except AssertionError:
             pass
         else:
@@ -520,7 +551,7 @@ def main() -> None:
                     f"{script_name}-rule-removal",
                     path,
                     {"ci_infrastructure"},
-                    {"full_ci", "backend_ci", "frontend_ci", "architecture_drift", "gitops_validation", "semgrep_validation", "formal_verification"},
+                    {"full_ci", "backend_ci", "frontend_ci", "architecture_drift", "readiness_validation", "semgrep_validation", "formal_verification"},
                 )
             except AssertionError:
                 pass

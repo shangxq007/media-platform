@@ -310,7 +310,7 @@ def validate_repository(root: Path) -> PolicyReport:
         raise ValueError("platform-app Test tasks must be capped at one fork")
     if not serial_keys:
         raise ValueError("serial-only ledger is empty")
-    required_lanes = {"BACKEND", "ARCHITECTURE_STATIC", "FRONTEND", "SEMGREP", "FORMAL_LEAN_COQ", "GITOPS", "RUNTIME_IMAGE_LOCAL_BUILD"}
+    required_lanes = {"BACKEND", "ARCHITECTURE_STATIC", "FRONTEND", "SEMGREP", "FORMAL_LEAN_COQ", "RUNTIME_READINESS", "RUNTIME_IMAGE_LOCAL_BUILD"}
     graph_lanes = {row["LANE"] for row in graph}
     if not required_lanes.issubset(graph_lanes):
         raise ValueError(f"CI graph missing required lanes: {sorted(required_lanes - graph_lanes)}")
