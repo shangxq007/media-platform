@@ -409,6 +409,11 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
                 .schemas("public").defaultSchema("public").createSchemas(true).load().migrate();
         db = new JdbcTemplate(source);
         seed();
+        var rejected = assertThrows(org.springframework.dao.DataAccessException.class,
+                () -> db.update("update identity.project set workspace_id=null where id='p'"));
+        assertTrue(rejected.getMostSpecificCause().getMessage().contains("Established Project scope is immutable"));
+        assertEquals("w", db.queryForObject(
+                "select workspace_id from identity.project where id='p' and tenant_id='t'", String.class));
         int initialOutbox = count("infrastructure.outbox_events");
         // Real read scope and no grant option, as in the installed application.
         try (var installed = wire()) {
