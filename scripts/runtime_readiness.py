@@ -1,0 +1,169 @@
+"""Check committed runtime inputs without contacting an engine or starting services."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import sys
+from urllib.parse import urlsplit
+
+import yaml
+
+
+class Invalid(ValueError):
+    pass
+
+
+def require(value, message):
+    if not value:
+        raise Invalid(message)
+
+
+class Loader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        # Detect ambiguous keys before expanding the explicit shared defaults.
+        keys = [k.value for k, _ in node.value]
+        require(len(keys) == len(set(keys)), "repeated configuration key")
+        return super().construct_mapping(node, deep)
+
+
+def contents(root, name):
+    p = root / name
+    require(p.resolve() == p and p.is_file() and p.stat().st_size, "missing or unsafe " + name)
+    return p.read_text(encoding="utf-8")
+
+
+def config(root, name):
+    obj = yaml.load(contents(root, name), Loader=Loader)
+    require(isinstance(obj, dict) and obj, "empty configuration")
+    return obj
+
+
+def domains(text, strict):
+    suffixes = []
+    for line in text.splitlines():
+        item = line.split("#")[0].strip().lower()
+        if not item:
+            continue
+        require(re.fullmatch(r"\.?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", item),
+                "invalid allowlist domain")
+        require(not item.endswith((".local", ".internal", ".localhost")), "internal proxy destination")
+        name = item.lstrip(".")
+        require(not any(name == d.lstrip(".") or name.endswith(d) and d.startswith(".")
+                        or item.startswith(".") and d.endswith(item) for d in suffixes), "overlapping domains")
+        suffixes.append(item)
+    require(suffixes, "empty allowlist")
+    if any(x.lstrip(".") == "example.com" or x.endswith(".example.com") for x in suffixes):
+        require(not strict, "replace example domains")
+        print("WARN sample domains require replacement before use")
+    return suffixes
+
+
+def smoke(env, allowed, strict):
+    flag = env.get("EGRESS_PROXY_SMOKE_ENABLED", "false")
+    require(flag in ("true", "false"), "invalid smoke setting")
+    if flag == "false":
+        require(not strict, "strict smoke requires an enabled probe")
+        print("WARN smoke disabled")
+        return
+    raw = env.get("EGRESS_PROXY_SMOKE_URL", "")
+    url = urlsplit(raw)
+    require(raw.isascii() and not any(ch.isspace() for ch in raw) and "\\" not in raw
+            and url.scheme == "https" and url.port in (None, 443, 8443)
+            and url.username is None and not url.query and not url.fragment, "unsafe smoke URL")
+    host = url.hostname or ""
+    require(re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]+", host) and
+            any(host == s.lstrip(".") or s.startswith(".") and host.endswith(s) for s in allowed),
+            "unapproved smoke host")
+
+
+def validate(root, env, strict=False):
+    app = "platform-app/src/main/resources/"
+    production = config(root, app + "application-prod.yml")
+    sec = production["app"]["security"]
+    require(sec["enabled"] is True and sec["dev-auth-endpoint"] is False and
+            sec["oidc-dev-bootstrap"]["enabled"] is False and sec["jwt"]["secret-key"] == "${APP_JWT_SECRET}"
+            and sec["oauth2"]["legacy-hmac-jwt-enabled"] is False, "production auth")
+    require(production["app"]["sandbox"]["allow-in-process-eval"] is False and
+            production["app"]["sandbox"]["execution-mode"] == "disabled" and
+            production["platform"]["runtime"]["production-checks-enabled"] is True and
+            production["spring"]["datasource"]["password"] == "${SPRING_DATASOURCE_PASSWORD}",
+            "unsafe production defaults")
+    proxy = config(root, app + "application.yml")["egress"]["proxy"]
+    require(proxy["jvm"]["host"] == "${EGRESS_PROXY_JVM_HOST:egress-proxy}" and
+            proxy["jvm"]["port"] == "${EGRESS_PROXY_JVM_PORT:3128}" and
+            proxy["smoke"]["url"] == "${EGRESS_PROXY_SMOKE_URL:}", "inconsistent proxy defaults")
+    base = config(root, "docker-compose.dev.yml")["services"]
+    overlay = config(root, "infra/egress/compose.yml")
+    services = overlay["services"]
+    networks = {"db": ["database"], "migrate": ["database"], "object-storage": ["objects"],
+                "app": ["database", "api-proxy"], "render-worker": ["render-proxy"],
+                "sandbox-worker": ["sandbox"], "egress-proxy": ["api-proxy", "render-proxy", "outbound"]}
+    require(set(base) == set(networks) - {"egress-proxy"} and set(services) == set(networks)
+            and overlay["networks"] == {n: {"internal": True} for ns in networks.values() for n in ns},
+            "unexpected service or external network")
+    for role, nets in networks.items():
+        s = services[role]
+        require(s["networks"] == nets and "networks" not in base.get(role, {}), "incorrect peer network")
+        for layer in (base.get(role, {}), s):
+            require(not {"privileged", "cap_add", "network_mode", "devices", "extra_hosts",
+                         "env_file", "extends", "external_links", "dns", "pid", "ipc"} & layer.keys(),
+                    "unreviewed runtime override")
+        if role in ("db", "migrate", "object-storage"):
+            continue
+        require(s["read_only"] is True and s["cap_drop"] == ["ALL"] and
+                s["security_opt"] == ["no-new-privileges:true"] and s["tmpfs"] and
+                0 < s["pids_limit"] <= 256 and "ports" not in s, "missing containment")
+        for key in ("reservations", "limits"):
+            budget = s["deploy"]["resources"][key]
+            require(float(budget["cpus"]) > 0 and re.fullmatch("[1-9][0-9]*[MG]", budget["memory"]),
+                    "missing resource limits")
+    for role, recipe, user, port in (("app", "Dockerfile", "spring:spring", 8080),
+                                     ("render-worker", "remote-render-worker/Dockerfile", "worker", 8090),
+                                     ("sandbox-worker", "sandbox-worker/Dockerfile", "sandbox:sandbox", 8091)):
+        b = base[role]
+        recipe_text = contents(root, recipe)
+        require(b["build"]["dockerfile"] == recipe and b["build"]["context"] == "." and
+                re.findall(r"^USER\s+(\S+)", recipe_text, re.M)[-1] == user and
+                b["ports"] == [f"127.0.0.1:{port}:{port}"] and b["healthcheck"]["test"] and
+                not {"build", "image", "user", "entrypoint", "command", "volumes"} & services[role].keys(),
+                "unsafe runtime recipe or endpoint")
+        settings = {**b["environment"], **services[role].get("environment", {})}
+        require(not any("proxy" in str(v).lower() for k, v in settings.items()
+                        if k in {"JAVA_TOOL_OPTIONS", "JAVA_OPTS", "_JAVA_OPTIONS"}), "JVM proxy override")
+        if role == "sandbox-worker":
+            require(not any("proxy" in k.lower() for k in settings), "sandbox proxy")
+        else:
+            for var in ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"):
+                expected = ("localhost,127.0.0.1,app,db,object-storage,render-worker,sandbox-worker,egress-proxy"
+                            if var == "NO_PROXY" else "http://egress-proxy:3128")
+                require(settings[var] == settings[var.lower()] == expected, "wrong proxy")
+    opts = services["app"]["environment"]
+    for name, expected in {"JVM_ENABLED": "true", "JVM_HOST": "egress-proxy", "JVM_PORT": "3128",
+                           "SMOKE_ENABLED": "${EGRESS_PROXY_SMOKE_ENABLED:-false}",
+                           "SMOKE_INCLUDE_IN_READINESS": "${EGRESS_PROXY_SMOKE_ENABLED:-false}",
+                           "SMOKE_URL": "${EGRESS_PROXY_SMOKE_URL:-}"}.items():
+        require(opts["EGRESS_PROXY_" + name] == expected, "probe configuration")
+    squid = services["egress-proxy"]
+    require(squid["image"] == "ubuntu/squid:6.6-22.04_stable" and squid["user"] == "13:13" and
+            squid["entrypoint"] == ["/usr/sbin/squid"] and squid["command"] == ["-N", "-f", "/etc/squid/squid.conf"]
+            and squid["healthcheck"]["test"] and "environment" not in squid, "unapproved proxy")
+    require(squid["volumes"] == [dict(type="bind", source="./infra/egress/" + n, target="/etc/squid/" + n,
+                                      read_only=True, bind={"create_host_path": False})
+                                  for n in ("squid.conf", "allowed-domains.txt")], "proxy policy mounts")
+    policy = contents(root, "infra/egress/squid.conf")
+    require(hashlib.sha256(policy.encode()).hexdigest() ==
+            "4f836341039e4295041011afaab63e48a804d78e399f21319037a3c47c97f5d6", "review changed Squid ACL")
+    smoke(env, domains(contents(root, "infra/egress/allowed-domains.txt"), strict), strict)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--strict", action="store_true")
+    args = parser.parse_args()
+    try:
+        validate(Path(__file__).resolve().parents[1], os.environ, args.strict)
+    except (OSError, KeyError, IndexError, ValueError, AttributeError, TypeError, yaml.YAMLError) as exc:
+        print("Readiness failed", str(exc) if isinstance(exc, Invalid) else type(exc).__name__, file=sys.stderr)
+        sys.exit(1)
+    print("Static configuration checked. Runtime controls and image identities require separate verification.")

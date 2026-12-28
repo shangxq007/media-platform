@@ -1,0 +1,81 @@
+# Private verification overlay. Use after docker-compose.dev.yml.
+x-restricted: &restricted
+  cap_drop: [ALL]
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  pids_limit: 256
+  tmpfs: ["/tmp:rw,nosuid,nodev,size=256m"]
+  deploy:
+    resources:
+      limits: {cpus: "2", memory: 2G}
+      reservations: {cpus: "0.25", memory: 256M}
+
+x-egress: &egress
+  HTTP_PROXY: http://egress-proxy:3128
+  HTTPS_PROXY: http://egress-proxy:3128
+  NO_PROXY: localhost,127.0.0.1,app,db,object-storage,render-worker,sandbox-worker,egress-proxy
+  http_proxy: http://egress-proxy:3128
+  https_proxy: http://egress-proxy:3128
+  no_proxy: localhost,127.0.0.1,app,db,object-storage,render-worker,sandbox-worker,egress-proxy
+
+services:
+  db:
+    networks: [database]
+  migrate:
+    networks: [database]
+  object-storage:
+    networks: [objects]
+  app:
+    <<: *restricted
+    networks: [database, api-proxy]
+    environment:
+      <<: *egress
+      EGRESS_PROXY_JVM_ENABLED: "true"
+      EGRESS_PROXY_JVM_HOST: egress-proxy
+      EGRESS_PROXY_JVM_PORT: "3128"
+      EGRESS_PROXY_SMOKE_ENABLED: ${EGRESS_PROXY_SMOKE_ENABLED:-false}
+      EGRESS_PROXY_SMOKE_URL: ${EGRESS_PROXY_SMOKE_URL:-}
+      EGRESS_PROXY_SMOKE_INCLUDE_IN_READINESS: ${EGRESS_PROXY_SMOKE_ENABLED:-false}
+  render-worker:
+    <<: *restricted
+    networks: [render-proxy]
+    environment:
+      <<: *egress
+  sandbox-worker:
+    <<: *restricted
+    networks: [sandbox]
+  egress-proxy:
+    <<: *restricted
+    image: ubuntu/squid:6.6-22.04_stable
+    user: "13:13"
+    networks: [api-proxy, render-proxy, outbound]
+    entrypoint: ["/usr/sbin/squid"]
+    command: ["-N", "-f", "/etc/squid/squid.conf"]
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=16m
+      - /var/spool/squid:rw,nosuid,nodev,size=160m,uid=13,gid=13
+      - /var/log/squid:rw,nosuid,nodev,size=32m,uid=13,gid=13
+      - /run/squid:rw,nosuid,nodev,size=4m,uid=13,gid=13
+    volumes:
+      - type: bind
+        source: ./infra/egress/squid.conf
+        target: /etc/squid/squid.conf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./infra/egress/allowed-domains.txt
+        target: /etc/squid/allowed-domains.txt
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck:
+      test: ["CMD", "/usr/sbin/squid", "-k", "check", "-f", "/etc/squid/squid.conf"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+networks:
+  database: {internal: true}
+  objects: {internal: true}
+  api-proxy: {internal: true}
+  render-proxy: {internal: true}
+  sandbox: {internal: true}
+  outbound: {internal: true}

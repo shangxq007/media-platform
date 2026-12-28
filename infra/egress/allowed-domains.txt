@@ -1,0 +1,30 @@
+# ── Production Allowed Domains ──────────────────────────────────
+# Each line is a domain suffix. Squid dstdomain ACL matches requests
+# whose destination hostname ends with the listed domain.
+#
+# Leading dot (.) matches the domain and all subdomains:
+#   .example.com matches foo.example.com, bar.baz.example.com
+#
+# No wildcard (*) or bare dot (.) allowed — readiness validation rejects them.
+#
+# REPLACE these placeholder domains with your actual production endpoints.
+# ────────────────────────────────────────────────────────────────
+
+# OIDC issuer / JWKS endpoint
+.oidc.example.com
+
+# S3 / R2 / MinIO external endpoint
+.s3.example.com
+
+# Audit alert webhook endpoint
+.alerts.example.com
+
+# LiteLLM / AI provider endpoints
+.litellm.example.com
+
+# Payment provider (Stripe / Hyperswitch)
+.stripe.com
+
+# Monitoring (Sentry, OpenReplay)
+.sentry.io
+.openreplay.com
