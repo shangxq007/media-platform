@@ -75,8 +75,17 @@ authorizes the operation and evidence proves preservation and scope.
 Do not fetch, pull, push, publish, deploy or mutate remote refs unless explicitly authorized. Do not
 modify PVE, GitOps, production configuration or production secrets during local foundation work.
 
-Canonical `main` is the only long-lived branch. Remote history keeps only `main`. One agent writes at
-a time; concurrent integration on one branch or worktree is forbidden.
+Canonical `main` is the only long-lived branch. Remote history keeps only `main`.
+
+For authorized parallel work, one coordinator records the pinned base, dependencies, allowed paths
+and ownership of each contract and generated output. Treat each bounded subtask as one task with
+one writing agent, its own branch and a separate linked worktree. Parallel edits require disjoint
+paths and semantic ownership. Serialize overlapping work and wait for required inputs to freeze.
+
+The coordinator serializes shared Git operations and local candidate assembly. Never bypass locks
+or integrate concurrently on one branch or worktree. Review each frozen change, then independently
+review and retest the exact assembled commit and tree. Parallel work grants no integration,
+publication or deployment authority.
 
 ## Architecture, API, security and domain authority
 

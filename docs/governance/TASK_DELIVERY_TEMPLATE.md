@@ -20,6 +20,13 @@
 - <allowed change>
 - <required validation>
 
+For parallel work under OD-008, record the following.
+
+- <coordinator, shared paths and resources reserved for serial use>
+- <per subtask — sole writer, branch, worktree, pinned base, disjoint write scope, isolated resources and dependencies>
+- <per frozen commit and tree — independent reviewer, decision and evidence>
+- <OD-009 authorization, integration order, combined commit and tree, fresh combined tests and independent review>
+
 ## Not authorized
 
 - Merge / push / other worktree cleanup unless explicitly stated.

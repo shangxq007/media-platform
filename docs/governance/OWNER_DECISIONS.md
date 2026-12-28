@@ -13,7 +13,7 @@
 | OD-005 | Formal path is RenderPlanning → PhysicalPlanning → ProviderBinding → Temporal → Provider → Artifact/Delivery. | ACTIVE | All render features | No parallel RenderJob or independent mix task. |
 | OD-006 | AudioMix is formal domain semantics, not a browser/provider-local configuration. | ACTIVE | Timeline, Preview, BMF | Provider may compile it, not redefine it. |
 | OD-007 | No compatibility layer is added solely for pre-production historical data. | ACTIVE | Domain/API evolution | Owner-approved migration is the exception. |
-| OD-008 | One task has one writing Agent and a bounded, explicit scope. | ACTIVE | Task execution | A separate read-only reviewer is allowed. |
+| OD-008 | One task has one writing Agent and a bounded, explicit scope. | ACTIVE | Task execution | A separate read-only reviewer is allowed. Each separately assigned subtask has one writer, branch and worktree. Parallel work requires disjoint write scopes, isolated resources and satisfied dependencies. One coordinator arranges independent review, serializes integration under OD-009 and reruns combined tests. |
 | OD-009 | Git integration, push and protected-work cleanup require explicit Owner authorization. | ACTIVE | Repository/worktrees/remote | Fast-forward only unless explicitly authorized. |
 | OD-010 | Independent review and real E2E evidence are required for product acceptance. | ACTIVE | Product tasks | A review session with no verdict is not APPROVE. |
 | OD-011 | Embedded video audio participates only through an explicit Canonical AudioRoute. | ACTIVE | Multi-video timelines | No implicit mixing of all video sources; explicit route avoids double-counting. |
