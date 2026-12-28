@@ -19,7 +19,7 @@ const requiredRoutes = [
   { path: '/w/$workspaceId/projects/$projectId/recipe', component: 'HiddenCreativeFoundationPage' },
   { path: '/w/$workspaceId/projects/$projectId/agent', component: 'AgentPage' },
   { path: '/w/$workspaceId/projects/$projectId/review', component: 'ReviewPage' },
-  { path: '/w/$workspaceId/projects/$projectId/production', component: 'ProductionPage' },
+  { path: '/w/$workspaceId/projects/$projectId/storyboard', component: 'StoryboardPage' },
   { path: '/operations/overview', component: 'OperationsOverviewPage' },
   { path: '/admin/organization', component: 'ManagementFoundationPage' },
   { path: '/developer/capabilities', component: 'ManagementFoundationPage' },
