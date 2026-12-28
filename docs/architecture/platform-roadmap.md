@@ -68,7 +68,6 @@ owner: platform
 |------------|-------------|-------|
 | Local Process | Direct subprocess (V1) | ✅ |
 | OpenCue | Render farm scheduling, job/frame dispatch | Phase 1 |
-| Kubernetes | K8s Job, Pod isolation | Phase 2 |
 | Ray | Ray Task, distributed workers | Phase 3 |
 | Cloud Render | Cloud-native VM/container | Phase 3 |
 
@@ -114,7 +113,6 @@ owner: platform
 | Capability | Dependencies | Phase |
 |-----------|-------------|-------|
 | OpenCue Environment (scheduling, dispatch) | ExecutionBackend (BMF/FFmpeg) | Phase 1 |
-| Kubernetes Environment | ExecutionBackend SPI | Phase 2 |
 | Ray Distributed Workers | ExecutionBackend SPI | Phase 3 |
 | Worker Capability Registry | Execution Environment | Phase 3 |
 

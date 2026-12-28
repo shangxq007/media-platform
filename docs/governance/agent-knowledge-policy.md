@@ -34,7 +34,7 @@ Follow the [root instructions](../../AGENTS.md) and consult the [effective decis
 | `docs/operations/flyway-baseline-runbook.md` | DB migration tasks |
 | `docs/operations/flyway-migration-guide.md` | Adding new migrations |
 | `docs/operations/ci-verification-guide.md` | CI/debugging tasks |
-| `docs/operations/gitops-staging-deploy-runbook.md` | Deployment tasks |
+| DEPLOY.md | Supported runtime and recovery |
 | `docs/render/adr/ADR-001` through `ADR-007` | Render provider decisions |
 | `docs/architecture/07-architecture-decisions.md` | Architecture decisions |
 | `docs/api/01-api-strategy.md` | API development |

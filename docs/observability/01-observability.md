@@ -56,8 +56,8 @@ graph TB
 | Endpoint | Purpose |
 |----------|---------|
 | `GET /actuator/health` | Overall health |
-| `GET /actuator/health/liveness` | K8s liveness probe |
-| `GET /actuator/health/readiness` | K8s readiness probe |
+| `GET /actuator/health/liveness` | liveness probe |
+| `GET /actuator/health/readiness` | readiness probe |
 | `GET /actuator/info` | Application info |
 
 ## Custom Health Indicators

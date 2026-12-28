@@ -47,7 +47,7 @@ platform:
 ## 推荐运维做法
 
 1. 发布前：`POST /api/v1/asset-governance/integrity/scan-global`（可选）
-2. 使用 K8s `preStop` + `terminationGracePeriodSeconds` ≥ 35s，先发 SIGTERM
+2. 先发 SIGTERM，预留至少 35 秒优雅停机窗口。
 3. 避免在 GC / purge 高峰强制 `kill -9`
 4. 重启后检查：`outbox_events` PENDING 数量、`render_job` RUNNING 滞留、Prometheus `asset.integrity.*`
 

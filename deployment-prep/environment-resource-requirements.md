@@ -10,7 +10,7 @@ This document outlines the infrastructure resources required by the Media Platfo
 |------|---------|---------|-------|
 | JDK | 25.0.2 | Java development | Eclipse Temurin recommended |
 | Gradle | 9.1+ | Build tool | Use Gradle Wrapper (`./gradlew`) |
-| Docker | 24.x+ | Container runtime | For PostgreSQL and other services |
+| Rootless Podman | Supported host version | Isolated containers | See [Compose checks](../DEPLOY.md) |
 
 ### Optional Tooling
 
@@ -137,15 +137,7 @@ The following resources may be required as the platform evolves:
 | Redis/Valkey | Caching, session store | Medium |
 | Elasticsearch/OpenSearch | Full-text search | Medium |
 | CDN | Static asset delivery | Low |
-| Kubernetes | Container orchestration | Low |
-| Crossplane | Multi-cloud resource management | Low |
 
 ---
 
-## Environment Promotion Path
-
-```
-Local (docker-compose) → Staging (single-cloud) → Production (HA multi-AZ)
-```
-
-Each environment should use the same IaC modules with different variable values.
+Use [supported startup, verification and recovery](../DEPLOY.md).

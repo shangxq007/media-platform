@@ -8,6 +8,8 @@ owner: platform
 
 # Technical Debt Roadmap
 
+> Historical deployment, CI and routing examples are superseded. Use [supported startup, verification and recovery](../../DEPLOY.md).
+
 > **Last verified:** 2026-06-18
 > **Source:** [Current Known Gaps](../architecture/current/current-known-gaps.md) · [Release Candidate Readiness](../review/release-candidate-readiness-2026-06-17.md) · [Modulith Debt Register](../modulith-debt-register.md)
 

@@ -63,7 +63,7 @@
 
 > 技术选型与 Claim 映射见 [Authentik 与 OIDC Resource Server](authentik-oidc-resource-server.md)。
 
-- [ ] PostgreSQL + Redis（按 Authentik 官方版本）已部署，`AUTHENTIK_SECRET_KEY` 已入库（Vault / K8s Secret）
+- [ ] PostgreSQL + Redis（按 Authentik 官方版本）已部署，`AUTHENTIK_SECRET_KEY` 已入库（Vault）
 - [ ] `https://auth.<domain>` TLS 有效；`/.well-known/openid-configuration` 可访问
 - [ ] OAuth2 Provider：**Public + PKCE**；Redirect URI 与前端 `VITE_OIDC_REDIRECT_URI` 一致
 - [ ] Application slug / **issuer-uri** 已写入运维台账（与 `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI` 一致）
@@ -84,80 +84,7 @@
 
 ## 回滚方案
 
-### 后端回滚
-```bash
-# 1. 确定上一个已知良好版本
-git log --oneline -20
-
-# 2. 标记当前状态（用于调查）
-git tag rollback-$(date +%Y%m%d-%H%M%S)
-
-# 3. 部署上一个版本
-git checkout <last-known-good-tag>
-./gradlew :platform-app:bootJar
-
-# 4. 重启服务
-docker compose down platform-app
-docker compose up -d platform-app
-
-# 5. 验证健康
-curl http://localhost:8080/actuator/health
-```
-
-**预计时间:** ~4 分钟
-
-### 前端回滚
-```bash
-# 1. 恢复上一个构建
-cp -r static-backup/<version>/* platform-app/src/main/resources/static/
-
-# 2. 清除 CDN 缓存
-# aws cloudfront create-invalidation --distribution-id <ID> --paths "/*"
-
-# 3. 验证
-curl -I https://app.yourdomain.com
-```
-
-**预计时间:** ~3 分钟
-
-### 数据库迁移回滚
-```bash
-# 1. 检查当前迁移状态
-./gradlew flywayInfo
-
-# 2. 撤销上一个迁移（Flyway Pro）
-./gradlew flywayUndo
-
-# 3. 如手动回滚
-psql -h <host> -U <user> -d <db> -f rollback/V<version>__rollback.sql
-
-# 4. 验证
-./gradlew flywayValidate
-```
-
-**预计时间:** ~2-6 分钟
-
-### 渲染工作者回滚
-```bash
-# 1. 停止当前工作者
-docker compose stop render-worker
-
-# 2. 部署上一个版本
-docker compose -f docker-compose.yml -f docker-compose.worker.yml up -d render-worker
-
-# 3. 验证
-curl http://localhost:8090/actuator/health
-```
-
-### 监控关闭
-```bash
-# 1. 通过环境变量禁用
-export SENTRY_ENABLED=false
-export OPENREPLAY_ENABLED=false
-
-# 2. 重启
-docker compose restart platform-app
-```
+Use [supported startup, verification and recovery](../../DEPLOY.md).
 
 ---
 
@@ -189,7 +116,7 @@ docker compose restart platform-app
 |--------|------|
 | 后端健康 | `curl /actuator/health` |
 | 前端加载 | `curl -I /` |
-| 渲染任务提交 | `POST /api/v1/render/jobs` |
+| 渲染任务提交 | `POST /api/render-jobs` |
 | 数据库连接 | `./gradlew flywayValidate` |
 | 提供者状态 | `GET /api/v1/render/providers` |
 | 错误率 < 1% | 检查 Sentry |

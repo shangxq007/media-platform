@@ -41,7 +41,7 @@
 ┌──────────────┐              ┌──────────────┐              ┌──────────────┐
 │   Frontend   │              │  Platform    │              │   Render     │
 │   (Vue 3)    │◄────────────►│  App         │◄────────────►│   Worker     │
-│   :8080      │              │  (Spring)    │              │   :8081      │
+│   :8080      │              │  (Spring)    │              │   :8090      │
 └──────────────┘              │  :8080       │              └──────────────┘
                               └──────────────┘
                                        │
@@ -66,7 +66,6 @@ platform/
 ├── storage-module               # 存储模块（S3/MinIO）
 ├── audit-compliance-module      # 审计合规模块
 ├── frontend                     # Vue 3 前端
-├── k8s/                         # Kubernetes 部署清单
 └── docs/                        # 项目文档
 ```
 
@@ -707,8 +706,6 @@ if (auditConfig.isImportMetadataReadEnabled()) {
 | **Redis** | 缓存、会话 | 高性能、分布式锁、Rate Limiting |
 | **PostgreSQL** | 主数据库 | ACID 事务、JSONB 支持、Flyway 集成 |
 | **Docker** | 容器化 | 开发环境一致性、生产部署 |
-| **Kubernetes** | 容器编排 | 自动扩缩容、滚动更新、健康检查 |
-| **ArgoCD** | GitOps | 声明式部署、自动同步、回滚 |
 
 ### 3.4 关键依赖库
 
@@ -770,159 +767,7 @@ implementation("io.jsonwebtoken:jjwt-api:0.12.6")
 
 ## 4. 运维部署架构
 
-### 4.1 部署环境架构
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                              Production 环境                                │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-                    ┌─────────────────────────────┐
-                    │     Ingress Controller       │
-                    │     (NGINX / Traefik)        │
-                    └─────────────────────────────┘
-                                    │
-        ┌───────────────────────────┼───────────────────────────┐
-        │                           │                           │
-        ▼                           ▼                           ▼
-┌──────────────┐           ┌──────────────┐           ┌──────────────┐
-│  Frontend    │           │  Platform    │           │  Render      │
-│  (Static)    │           │  App         │           │  Worker      │
-│  :80         │           │  :8080       │           │  :8081       │
-└──────────────┘           └──────────────┘           └──────────────┘
-                                  │
-        ┌─────────────────────────┼─────────────────────────┐
-        │                         │                         │
-        ▼                         ▼                         ▼
-┌──────────────┐         ┌──────────────┐         ┌──────────────┐
-│  PostgreSQL  │         │    Redis     │         │  S3 / MinIO  │
-│  (Primary)   │         │   (Cluster)  │         │  (Object)    │
-│  :5432       │         │   :6379      │         │  :9000       │
-└──────────────┘         └──────────────┘         └──────────────┘
-```
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                              Staging 环境                                   │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-                    ┌─────────────────────────────┐
-                    │     Ingress Controller       │
-                    └─────────────────────────────┘
-                                    │
-        ┌───────────────────────────┼───────────────────────────┐
-        │                           │                           │
-        ▼                           ▼                           ▼
-┌──────────────┐           ┌──────────────┐           ┌──────────────┐
-│  Frontend    │           │  Platform    │           │  Render      │
-│  (Static)    │           │  App         │           │  Worker      │
-│  :80         │           │  :8080       │           │  :8081       │
-└──────────────┘           └──────────────┘           └──────────────┘
-                                  │
-        ┌─────────────────────────┼─────────────────────────┐
-        │                         │                         │
-        ▼                         ▼                         ▼
-┌──────────────┐         ┌──────────────┐         ┌──────────────┐
-│  PostgreSQL  │         │    Redis     │         │  MinIO       │
-│  (Primary)   │         │   (Single)   │         │  (Single)    │
-│  :5432       │         │   :6379      │         │  :9000       │
-└──────────────┘         └──────────────┘         └──────────────┘
-```
-
-### 4.2 CI/CD 流程
-
-#### 4.2.1 GitHub Actions Workflow
-
-**文件位置**: `.github/workflows/ci.yml`
-
-**触发条件**:
-- Push 到任意分支（除 `gitops/**`）
-- Pull Request
-- Manual Dispatch（staging/production 部署）
-
-**CI Pipeline 流程**:
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                              CI Pipeline                                     │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-Code Push / PR
-      │
-      ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│  Job 1: Backend Tests                                                        │
-│  ┌─────────────────────────────────────────────────────────────────────┐    │
-│  │  1. Checkout code                                                   │    │
-│  │  2. Setup Java 25 (Temurin)                                        │    │
-│  │  3. Cache Gradle dependencies                                      │    │
-│  │  4. Run `./gradlew test`                                           │    │
-│  │     - Unit tests                                                    │    │
-│  │     - Integration tests                                            │    │
-│  │     - Modulith tests                                               │    │
-│  │  5. Build boot jar smoke check                                     │    │
-│  │  6. Build Docker image smoke check                                 │    │
-│  └─────────────────────────────────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────────────────────────────────┘
-      │
-      ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│  Job 2: Frontend Tests                                                       │
-│  ┌─────────────────────────────────────────────────────────────────────┐    │
-│  │  1. Checkout code                                                   │    │
-│  │  2. Setup Node.js 22                                               │    │
-│  │  3. Cache npm dependencies                                         │    │
-│  │  4. Install dependencies (`npm ci`)                                │    │
-│  │  5. Run linter (`npm run lint`)                                    │    │
-│  │  6. Run tests (`npx vitest run`)                                    │    │
-│  │  7. Build (`npm run build`)                                        │    │
-│  └─────────────────────────────────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────────────────────────────────┘
-      │
-      ▼ (仅 main 分支 Push)
-┌─────────────────────────────────────────────────────────────────────────────┐
-│  Job 3: Build & Push Images + GitOps Staging                                │
-│  ┌─────────────────────────────────────────────────────────────────────┐    │
-│  │  1. Compute image tag (`git-<12-char-sha>`)                        │    │
-│  │  2. Build boot jar                                                  │    │
-│  │  3. Build & push platform-api image                                 │    │
-│  │  4. Build & push platform-render-worker image                       │    │
-│  │  5. Build & push platform-sandbox-worker image                      │    │
-│  │  6. Update GitOps staging manifests                                 │    │
-│  │  7. Validate staging readiness                                      │    │
-│  │  8. Validate egress smoke config                                    │    │
-│  │  9. Create staging GitOps PR                                        │    │
-│  └─────────────────────────────────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────────────────────────────────┘
-      │
-      ▼ (Manual Dispatch: production)
-┌─────────────────────────────────────────────────────────────────────────────┐
-│  Job 4: Promote Production                                                  │
-│  ┌─────────────────────────────────────────────────────────────────────┐    │
-│  │  1. Validate image tag (not 'latest' or 'dev')                      │    │
-│  │  2. Update GitOps production manifests                             │    │
-│  │  3. Validate production readiness (strict)                          │    │
-│  │  4. Validate egress smoke config (strict)                           │    │
-│  │  5. Create production GitOps PR                                     │    │
-│  └─────────────────────────────────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
-
-#### 4.2.2 部署验证清单
-
-**Staging 验证**:
-- ✅ 无 `:latest` 或 `:dev` 镜像标签
-- ✅ 所有 workload 有 `securityContext`
-- ✅ `sandbox-worker` 有 `NetworkPolicy`
-- ✅ 无 Secret 值在 manifest 中
-- ✅ Egress smoke config 验证通过
-
-**Production 验证**:
-- ✅ 所有 staging 验证项
-- ✅ `dev-auth-endpoint=false`
-- ✅ `allow-in-process-eval=false`
-- ✅ Production readiness 验证通过（严格模式）
-- ✅ Egress smoke config 验证通过（严格模式）
+Use [supported startup, verification and recovery](../../DEPLOY.md).
 
 ### 4.3 Flyway Migration 策略
 
@@ -1019,7 +864,7 @@ public class MinIOStorageConfig {
 
 **Secrets 管理**:
 - **开发环境**: `.env` 文件（不提交到 Git）
-- **Staging/Production**: Kubernetes Secrets + External Secrets Operator
+- 私密配置由受控密钥服务注入。
 - **GitHub Actions**: Repository Secrets
 
 **OIDC 配置**:
@@ -1431,21 +1276,10 @@ open platform-app/build/reports/jacoco/test/html/index.html
 **复核项**:
 - [ ] **OIDC 登录**: 确认 OIDC 认证正常
 - [ ] **Storage 连接**: 确认 S3/MinIO 连接正常
-- [ ] **Secrets 配置**: 确认 Kubernetes Secrets 正确挂载
+- [ ] **Secrets 配置** 核验受控注入、身份和实际访问权限
 - [ ] **Domain 配置**: 确认域名和 CORS 配置正确
 
-**验证命令**:
-```bash
-# 检查 OIDC
-curl https://staging.media-platform.example.com/.well-known/openid-configuration
-
-# 检查 Storage
-kubectl -n media-platform-staging exec -it deploy/platform-app -- \
-  curl http://minio:9000/minio/health/live
-
-# 检查 Secrets
-kubectl -n media-platform-staging get secrets
-```
+Use [supported startup, verification and recovery](../../DEPLOY.md).
 
 **签字人**: _________________ **日期**: _________________
 
@@ -1538,7 +1372,7 @@ kubectl -n media-platform-staging get secrets
 
 **手动配置清单**:
 1. Flyway migration 冲突解决
-2. Kubernetes Secrets 更新
+2. 受控密钥轮换
 3. OIDC 客户端配置
 4. S3/MinIO Bucket 创建
 
@@ -2183,47 +2017,7 @@ app:
 
 ### C.2 Docker Compose Configuration
 
-```yaml
-version: '3.8'
-
-services:
-  db:
-    image: postgres:15-alpine
-    environment:
-      POSTGRES_DB: platform
-      POSTGRES_USER: platform
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
-
-  app:
-    build: .
-    environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      APP_JWT_SECRET: ${APP_JWT_SECRET}
-      APP_SECURITY_OAUTH2_ISSUER_URI: ${APP_SECURITY_OAUTH2_ISSUER_URI}
-      APP_SECURITY_OAUTH2_AUDIENCE: ${APP_SECURITY_OAUTH2_AUDIENCE}
-    ports:
-      - "8080:8080"
-    depends_on:
-      - db
-
-  render-worker:
-    build:
-      context: .
-      dockerfile: remote-render-worker/Dockerfile
-    environment:
-      APP_REMOTE_WORKER_API_KEY: ${APP_REMOTE_WORKER_API_KEY}
-      APP_REMOTE_WORKER_CALLBACK_URL: http://app:8080
-    ports:
-      - "8081:8081"
-
-volumes:
-  pgdata:
-```
+Use [supported startup, verification and recovery](../../DEPLOY.md).
 
 ---
 

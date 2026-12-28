@@ -1,5 +1,7 @@
 # Project Status & Statistics
 
+> Historical deployment, CI and routing examples are superseded. Use [supported startup, verification and recovery](../../DEPLOY.md).
+
 > **Last Updated:** 2026-06-22
 > **Last Validated Against Code:** 2026-06-22
 

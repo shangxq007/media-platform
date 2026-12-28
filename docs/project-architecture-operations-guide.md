@@ -1,5 +1,7 @@
 # 项目架构、运维、开发与智能渲染路线图
 
+> Historical deployment, CI and routing examples are superseded. Use [supported startup, verification and recovery](../DEPLOY.md).
+
 N90 分支的剧本、分镜、逐放置复核和 Agent 操作请使用[创作操作指南](architecture/current/storyboard-interchange.md#操作指南)。项目共享模型和跨域依赖的长期规则见 [OD-032、OD-033](governance/OWNER_DECISIONS.md#od-033-dependencies-and-updates)。
 
 
@@ -52,7 +54,7 @@ AI 视频生产与渲染编排平台，提供从素材上传、时间线编辑�
 | 插件平台 | ✅ | PF4J + 沙箱执行 |
 | 商业化 | ⚠️ | 域模型完整，支付 Noop |
 | AI 集成 | 🔧 | StubChatProvider，SPI 就绪 |
-| 部署运维 | ✅ | K8s + GitOps + 出口代理 + CI/CD |
+| 部署运维 | 待验证 | rootless Podman 与 Compose |
 | MCP 工具 | ✅ | 媒体探测/导入/导出/渲染计划 |
 
 ### 非目标
@@ -69,7 +71,7 @@ AI 视频生产与渲染编排平台，提供从素材上传、时间线编辑�
 | 普通用户 | 编辑时间线、提交渲染、查看导出 |
 | 工作区管理员 | 成员管理、角色分配、权益池 |
 | 平台管理员 | 租户管理、系统配置、审计查看 |
-| 外部系统 | API Key 认证、Worker 回调 |
+| 外部系统 | API Key 认证 |
 | 服务账户 | 自动化任务 |
 
 ### 核心工作流
@@ -135,7 +137,6 @@ AI 视频生产与渲染编排平台，提供从素材上传、时间线编辑�
 
 - ✅ 三种模式（disabled/external/in-process）
 - ✅ 外部 Worker HTTP 适配器
-- ✅ K8s NetworkPolicy 隔离
 - ✅ 审计日志（不记录代码内容）
 - 🔴 生产禁止 in-process 模式
 
@@ -216,8 +217,7 @@ AI 视频生产与渲染编排平台，提供从素材上传、时间线编辑�
 
 ```
 flowchart TD
-    User["用户浏览器"] -->|"HTTPS"| Ingress["K8s Ingress (nginx)"]
-    Ingress -->|"proxy"| API["platform-api\nport 8080"]
+    User["用户浏览器"] -->|"HTTPS"| API["platform-api"]
     API -->|"REST"| Frontend["Vue 3 SPA\n(static resources)"]
     API -->|"JWT验证"| OIDC["OIDC Provider\n(Authentik)"]
     API -->|"读写"| DB["PostgreSQL"]
@@ -225,7 +225,6 @@ flowchart TD
     API -->|"代码执行"| SW["sandbox-worker\nport 8091"]
     API -->|"外部HTTP"| EP["egress-proxy\nport 3128"]
     RW -->|"读写存储"| S3["S3/MinIO"]
-    RW -->|"状态回调"| API
     EP -->|"HTTPS CONNECT"| Ext["外部服务"]
     API -->|"指标"| Prom["Prometheus"]
     API -->|"追踪"| OTLP["OTLP Collector"]
@@ -272,19 +271,7 @@ flowchart TD
 
 ### Egress Flow
 
-```
-应用 Pod 需要访问外部服务
-    → NetworkPolicy 检查
-    → 仅允许到 egress-proxy:3128
-    → HTTP_PROXY/HTTPS_PROXY 环境变量
-    → (可选) JVM 代理属性
-    → Squid 代理
-        → ACL 检查 (allowed-domains)
-        → 阻断元数据 IP / 私有网络
-        → HTTPS CONNECT 隧道
-    → 外部服务响应
-    → 返回应用 Pod
-```
+Use [supported startup, verification and recovery](../DEPLOY.md).
 
 ---
 
@@ -314,16 +301,11 @@ flowchart TD
 | 前端测试 | Vitest 3 + happy-dom | 测试 | `frontend/package.json` | — |
 | 后端测试 | JUnit 5 + Testcontainers | 测试 | `build.gradle.kts:39` | — |
 | 容器 | Docker + BuildKit | 镜像构建 | `Dockerfile` | — |
-| 编排 | Kubernetes | 容器编排 | `k8s/` | — |
-| CD | ArgoCD | GitOps CD | `gitops/argocd/` | — |
-| 定制 | Kustomize | 环境差异化 | `k8s/overlays/` | — |
 | CI | GitHub Actions | CI | `.github/workflows/ci.yml` | — |
 | 仓库 | GHCR | 镜像存储 | `ci.yml:29` | — |
 | 监控 | Prometheus + OTLP | 指标 | `application.yml:42-77` | — |
 | 追踪 | Sentry | 错误追踪 | `sentry.*` 配置 | 默认关闭 |
 | 回放 | OpenReplay | 会话回放 | `openreplay.*` 配置 | 默认关闭 |
-| 代理 | Squid 6.6 | 出口代理 | `k8s/base/deployment-egress-proxy.yaml` | — |
-| 网络 | NetworkPolicy | 零信任 | `k8s/base/networkpolicy-*.yaml` | 需 CNI 支持 |
 | 渲染 | FFmpeg | 视频处理 | `application.yml:157` | — |
 | 渲染 | JavaCV | 视觉处理 | `render-module/build.gradle.kts` | — |
 | 渲染 | GStreamer | 多媒体管道 | `application.yml:160` | — |
@@ -366,9 +348,6 @@ flowchart TD
 | GET | `/api/v1/media/assets/integrity` | JWT | storage | 资产完整性 |
 | GET | `/api/v1/render/projects/{id}/timeline/revisions` | JWT | render | 时间线修订 |
 | POST | `/api/v1/render/timeline-sync` | JWT | render | 时间线同步 |
-| GET | `/api/v1/remote-worker` | API Key | render | Worker 注册 |
-| POST | `/api/v1/remote-worker/heartbeat` | API Key | render | Worker 心跳 |
-| POST | `/api/v1/remote-worker/callback` | API Key | render | Worker 回调 |
 | GET | `/healthz` | None | observability | 存活探针 |
 | GET | `/readyz` | None | observability | 就绪探针 |
 | GET | `/metrics/summary` | None | observability | 指标摘要 |
@@ -540,12 +519,12 @@ authorization, cookie, token, apiKey, secret, password, signedUrl, virtualKey, l
 
 - 生产：`disabled` 或 `external`
 - `in-process` 永不在生产启用
-- K8s NetworkPolicy：sandbox-worker 拒绝所有出口
+- 网络限制：sandbox-worker 拒绝所有出口
 - 审计日志不记录代码内容
 
 ### Egress Control
 
-- 零信任 NetworkPolicy
+- 零信任 网络限制
 - 出口代理（Squid）+ 域名白名单
 - HTTP_PROXY/HTTPS_PROXY/NO_PROXY 环境变量
 - JVM 代理属性（Java 客户端兼容性）
@@ -574,11 +553,7 @@ CREATED → QUEUED → RUNNING → COMPLETED / FAILED
 
 ### Worker Responsibilities
 
-- 远程渲染 Worker（`remote-render-worker`）：port 8090，独立进程
-- 注册/心跳/作业回调
-- 执行渲染（调用 ffmpeg/JavaCV/GStreamer 等）
-- 产物上传到存储
-- 状态回调到 platform-api
+Use [supported startup, verification and recovery](../DEPLOY.md).
 
 ### Artifact Storage
 
@@ -600,10 +575,7 @@ CREATED → QUEUED → RUNNING → COMPLETED / FAILED
 
 ### Local Testing Path
 
-```bash
-docker compose -f docker-compose.dev.yml up -d
-# db + app + render-worker + sandbox-worker
-```
+Use [supported startup, verification and recovery](../DEPLOY.md).
 
 ### Known Gaps
 
@@ -616,117 +588,12 @@ docker compose -f docker-compose.dev.yml up -d
 
 ## 10. 部署
 
-### Docker Images
-
-| 镜像 | Dockerfile | 基础镜像 | 端口 | 非 root 用户 |
-|------|-----------|---------|------|-------------|
-| platform-api | `platform/Dockerfile` | temurin:25-jre | 8080 | spring (10001) |
-| render-worker | `remote-render-worker/Dockerfile` | temurin:25-jre | 8090 | worker (10002) |
-| sandbox-worker | `sandbox-worker/Dockerfile` | temurin:25-jre | 8091 | sandbox (10003) |
-| egress-proxy | — | ubuntu/squid:6.6 | 3128 | — |
-
-### K8s Resources
-
-**Base** (20 个资源):
-- Namespace, ConfigMap, Secret, PVC
-- Deployment × 4 (api, render-worker, sandbox-worker, egress-proxy)
-- Service × 4
-- Ingress, HPA × 2, NetworkPolicy × 4
-
-**Staging Overlay**: namespace=media-platform-staging, replicas=1, 资源减半, DEBUG 日志
-
-**Production Overlay**: namespace=media-platform, api replicas=2, INFO 日志
-
-### GitOps
-
-- `gitops/staging/` → ArgoCD auto-sync
-- `gitops/production/` → ArgoCD manual sync
-- CI 自动创建 GitOps PR
-- Production promotion 需要手动 workflow_dispatch + 严格验证
-
-### ArgoCD
-
-- Staging: `syncPolicy.automated` (prune + selfHeal)
-- Production: 手动同步（无自动化）
-- repoURL 需替换为实际 Git 仓库
-
-### CI Image Build
-
-- Tag: `git-<12-char-sha>`
-- 推送到 GHCR: `ghcr.io/<owner>/platform-{api,render-worker,sandbox-worker}`
-- 不可变 tag 规则（无 :latest/:dev）
-
-### Immutable Tag
-
-- CI 生成 `git-<shortSHA>`
-- 三镜像使用相同 tag
-- 就绪验证脚本强制执行
-
-### Production Promotion
-
-1. Staging 验证通过
-2. 手动触发 workflow_dispatch (environment=production)
-3. 严格验证（readiness + egress smoke strict）
-4. 创建 PR + 二次审批
-5. ArgoCD 手动同步
-
-### Rollback
-
-- ArgoCD: revert PR
-- kubectl: `rollout undo deployment/api`
-- 紧急: `kubectl set image` 指定旧 tag
-
+Use [supported startup, verification and recovery](../DEPLOY.md).
 ---
 
 ## 11. 运维 Runbook
 
-### Local Startup
-
-```bash
-cd platform
-docker compose -f docker-compose.dev.yml up -d
-./gradlew :platform-app:bootRun
-cd frontend && npm run dev
-```
-
-### Staging Rollout
-
-```bash
-# 渲染 manifests
-REGISTRY=ghcr.io/yourorg IMAGE_TAG=git-abc123 \
-  ./scripts/update-gitops-manifests.sh staging
-# 验证
-./scripts/validate-production-readiness.sh gitops/staging
-./scripts/verify-egress-smoke-config.sh gitops/staging
-# 创建 PR → 合并 → ArgoCD auto-sync
-```
-
-### Production Promotion
-
-```bash
-# GitHub Actions → workflow_dispatch → environment=production, imageTag=git-xyz
-# 自动运行严格验证 → 创建 PR → 审批 → 合并 → ArgoCD manual sync
-```
-
-### Readiness Validation
-
-```bash
-./scripts/validate-production-readiness.sh gitops/production
-# 检查: image safety, security, resources, probes, network, egress
-```
-
-### Egress Smoke Rollout
-
-参见 `platform/docs/egress-smoke-rollout.md`
-
-1. 选择 smoke URL
-2. 更新 allowed-domains.txt
-3. 启用 smoke 测试
-4. 部署到 staging
-5. 验证 smoke health
-6. 验证 S3/OIDC/webhook/provider
-7. 推广到 production
-
+Use [supported startup, verification and recovery](../DEPLOY.md).
 ### Audit Export
 
 - 前端 `AuditLogPage.vue` → CSV 导出
@@ -740,20 +607,16 @@ REGISTRY=ghcr.io/yourorg IMAGE_TAG=git-abc123 \
 
 ### Sandbox Worker
 
-- 独立部署：`sandbox-worker` deployment
-- 端口 8091
-- 无出口网络
-- 仅 platform-api 可访问
+Use [supported startup, verification and recovery](../DEPLOY.md).
 
 ### Troubleshooting
 
 | 症状 | 可能原因 | 排查 |
 |------|----------|------|
-| Pod CrashLoopBackOff | 配置错误 / 依赖不可达 | `kubectl logs`, `kubectl describe` |
 | 渲染作业卡住 | 陈旧补偿器未触发 | 检查 `render.stale-compensator` 配置 |
 | 外部请求失败 | 出口代理/JVM 代理配置 | 检查 smoke test, Squid 日志 |
 | OIDC 登录失败 | Issuer URI / 客户端配置 | 检查 `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI` |
-| 沙箱执行失败 | Worker 不可用 | 检查 sandbox-worker pod 状态 |
+| 沙箱执行失败 | Worker 不可用 | 检查 sandbox-worker 进程 状态 |
 
 ---
 
@@ -783,7 +646,7 @@ REGISTRY=ghcr.io/yourorg IMAGE_TAG=git-abc123 \
 ### 添加外部 HTTP Call
 
 1. 域名加入 Squid allowed-domains
-2. NetworkPolicy 允许到 egress-proxy:3128
+2. 网络限制 允许到 egress-proxy:3128
 3. 考虑 JVM 代理属性
 4. Webhook URL 需 SSRF 验证
 
@@ -791,7 +654,6 @@ REGISTRY=ghcr.io/yourorg IMAGE_TAG=git-abc123 \
 
 1. `@ConfigurationProperties`
 2. `application.yml` 默认值
-3. K8s ConfigMap 条目
 
 ### 添加 Migration
 
@@ -806,12 +668,6 @@ REGISTRY=ghcr.io/yourorg IMAGE_TAG=git-abc123 \
 3. API client 在 `src/api/` 添加
 4. 添加测试
 
-### 添加 K8s Env
-
-1. `k8s/base/configmap.yaml`
-2. overlay 按需覆盖
-3. `application.yml` 默认值
-
 ### 添加测试
 
 1. 后端：`src/test/` 下 `*Test.java`
@@ -824,8 +680,8 @@ REGISTRY=ghcr.io/yourorg IMAGE_TAG=git-abc123 \
 2. ❌ 生产开启 `dev-auth-endpoint=true`
 3. ❌ 使用 `:latest` 或 `:dev` 镜像 tag
 4. ❌ Git 中提交真实 secret
-5. ❌ 应用 NetworkPolicy 允许 `0.0.0.0/0`
-6. ❌ 任何 NetworkPolicy 允许 `169.254.169.254`
+5. ❌ 应用 网络限制 允许 `0.0.0.0/0`
+6. ❌ 任何 网络限制 允许 `169.254.169.254`
 7. ❌ sandbox-worker 访问出口网络
 8. ❌ egress-proxy 接受 sandbox-worker 入口
 9. ❌ 审计日志记录代码内容
@@ -851,33 +707,7 @@ REGISTRY=ghcr.io/yourorg IMAGE_TAG=git-abc123 \
 - [ ] `npx vitest run` 全部通过
 - [ ] `npm run build` 成功
 
-### Staging
-
-- [ ] K8s 资源渲染正确
-- [ ] 就绪验证通过
-- [ ] 出口代理 smoke 通过
-- [ ] OIDC 登录正常
-- [ ] 渲染作业端到端正常
-- [ ] 审计记录正常
-
-### Production
-
-- [ ] 镜像 tag 为不可变 SHA
-- [ ] 无 :latest/:dev tag
-- [ ] 就绪验证严格模式通过
-- [ ] allowed-domains.txt 为真实域名
-- [ ] staging smoke 通过
-- [ ] 二次审批完成
-
-### Security
-
-- [ ] 所有容器 runAsNonRoot
-- [ ] 所有容器 readOnlyRootFilesystem
-- [ ] 所有容器 allowPrivilegeEscalation=false
-- [ ] 所有容器 capabilities.drop=ALL
-- [ ] Ingress TLS 配置
-- [ ] CORS 配置正确
-- [ ] 4 个 NetworkPolicy 全部应用
+Use [supported startup, verification and recovery](../DEPLOY.md).
 
 ### Egress
 
@@ -891,7 +721,7 @@ REGISTRY=ghcr.io/yourorg IMAGE_TAG=git-abc123 \
 
 - [ ] 渲染作业 CRUD 正常
 - [ ] 状态流转正确
-- [ ] 远程 Worker 注册/心跳正常
+- [ ] WORKER/COMBINED 注册/心跳正常
 - [ ] 产物预览正常
 
 ### Audit
@@ -921,7 +751,6 @@ REGISTRY=ghcr.io/yourorg IMAGE_TAG=git-abc123 \
 | 数据库表数 | 28+ | 70+ | 🔴 高 |
 | 后端测试文件 | 54+ | 366 | 🔴 高 |
 | 渲染提供商 | 6 | 13+ | 🟡 中 |
-| 生产 namespace | media-platform | media-platform-production | 🟡 中 |
 
 ### 文档有但代码未实现
 
@@ -949,8 +778,6 @@ REGISTRY=ghcr.io/yourorg IMAGE_TAG=git-abc123 \
 | 项目 | 说明 |
 |------|------|
 | allowed-domains.txt | 包含 example.com placeholder |
-| Ingress host | 使用 example.com |
-| ArgoCD repoURL | 需替换 |
 | Stripe URL | example.com |
 | 镜像仓库 | 需替换 |
 

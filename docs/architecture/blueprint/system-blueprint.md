@@ -150,12 +150,10 @@ graph TB
 | `prod`, `safe-mode` | `true` | `false` | JWT only |
 | `prod` | `true` | `true` | Full OAuth2 |
 
-### Network Security (K8s Production)
+### Private network security requirements
 
 - Egress proxy (Squid) for outbound traffic control
-- NetworkPolicy isolation: sandbox-worker fully isolated, api/render-worker via proxy
-- Metadata IP (`169.254.169.254`) blocked in all policies
-- `readOnlyRootFilesystem`, `runAsNonRoot`, `allowPrivilegeEscalation: false` on all containers
+- Require sandbox isolation, controlled API and render egress, metadata denial, non-root identities, protected mounts and no privilege escalation. Verify in the selected runtime.
 
 ---
 
@@ -231,7 +229,6 @@ graph LR
     BUILD --> DOCKER
     FE_BUILD --> DOCKER
     DOCKER --> REGISTRY["ghcr.io Container Registry"]
-    REGISTRY --> DEPLOY["GitOps Deployment"]
 ```
 
 ### Docker Build (Multi-Stage)
@@ -242,17 +239,7 @@ graph LR
 | 2. Backend | `gradle:9.1-jdk25-noble` | `app.jar` (bootJar) |
 | 3. Runtime | `eclipse-temurin:25-jre-jammy` | Port 8080 |
 
-### Production Topology (K8s)
-
-| Tier | Components | Replicas |
-|------|-----------|----------|
-| API | `platform-app` | 3 |
-| Render Worker | `remote-render-worker` | 1+ |
-| Sandbox Worker | `sandbox-worker` | 1+ |
-| Data | PostgreSQL 16 (primary + replica) | 2 |
-| Workflow | Temporal Server | 1 |
-| Storage | S3-compatible object storage | — |
-| Monitoring | Sentry + OpenReplay + Prometheus + Grafana | — |
+Use [supported startup, verification and recovery](../../../DEPLOY.md).
 
 ### Render Execution Modes
 
@@ -266,8 +253,8 @@ graph LR
 | Endpoint | Purpose |
 |----------|---------|
 | `/actuator/health` | Overall health |
-| `/actuator/health/readiness` | K8s readiness probe |
-| `/actuator/health/liveness` | K8s liveness probe |
+| `/actuator/health/readiness` | readiness probe |
+| `/actuator/health/liveness` | liveness probe |
 | `/actuator/metrics` | Micrometer metrics |
 | `/actuator/prometheus` | Prometheus scrape |
 

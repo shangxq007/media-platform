@@ -145,8 +145,8 @@ implementation("io.opentelemetry:opentelemetry-exporter-otlp")
 
 ```
 GET /actuator/health          # Overall health
-GET /actuator/health/liveness # Liveness probe (Kubernetes)
-GET /actuator/health/readiness # Readiness probe (Kubernetes)
+GET /actuator/health/liveness # Liveness probe
+GET /actuator/health/readiness # Readiness probe
 GET /actuator/info            # Application info
 ```
 
@@ -247,5 +247,5 @@ Returns:
 | Log format | JSON (console) | JSON (file/stdout) |
 | Trace sampling | 100% | 10% |
 | Metrics export | Console | Prometheus / OTel |
-| Health probes | Actuator | Actuator + K8s |
+| Health probes | Actuator | Actuator |
 | Log level | DEBUG | INFO |

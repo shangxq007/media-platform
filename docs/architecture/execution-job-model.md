@@ -24,11 +24,11 @@ ExecutionJob (jobId, environmentId, backendId, priority, resourceRequirements, t
 
 ## Environment Mapping
 
-| Model | Local | OpenCue | Kubernetes | Ray |
-|-------|-------|---------|-----------|-----|
-| ExecutionJob | Single-thread submission | OpenCue Job | K8s Job | Ray Job |
-| ExecutionTask | Single task | OpenCue Layer | K8s Pod | Ray Task |
-| ExecutionCommand | Process (CLI) | Frame dispatch | Container command | Function |
+| Model | Local | OpenCue | Ray |
+|-------|-------|---------|-----|
+| ExecutionJob | Single-thread submission | OpenCue Job | Ray Job |
+| ExecutionTask | Single task | OpenCue Layer | Ray Task |
+| ExecutionCommand | Process (CLI) | Frame dispatch | Function |
 
 ## Execution Flow
 
@@ -44,4 +44,3 @@ BackendExecutionSpec → EnvironmentCompiler.compile() → ExecutionJob
 EnvironmentCompiler owns Job construction:
 - LocalEnvironmentCompiler → single-task Job
 - OpenCueCompiler → multi-task Job with frame decomposition (future)
-- K8sCompiler → multi-task Job with pod per task (future)

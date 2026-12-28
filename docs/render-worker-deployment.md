@@ -5,46 +5,9 @@
 
 ---
 
-## Deployment Architecture
+Use [supported startup, verification and recovery](../DEPLOY.md).
 
-The media platform is designed for a split deployment model:
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                     Kubernetes Cluster                           │
-│                                                                 │
-│  ┌───────────────────────────────────────────────────────────┐  │
-│  │                    platform-app (2+ replicas)              │  │
-│  │  - REST API, job submission, artifact catalog              │  │
-│  │  - No media binaries required                              │  │
-│  └───────────────────────────────────────────────────────────┘  │
-│                                                                 │
-│  ┌───────────────────────────────────────────────────────────┐  │
-│  │                 render-worker (2+ replicas)                 │  │
-│  │  - FFmpeg, FFprobe                                         │  │
-│  │  - MLT/melt                                                │  │
-│  │  - High CPU, optional GPU                                  │  │
-│  └───────────────────────────────────────────────────────────┘  │
-│                                                                 │
-│  ┌───────────────────────────────────────────────────────────┐  │
-│  │              packaging-worker (1+ replicas)                 │  │
-│  │  - GPAC/MP4Box                                             │  │
-│  │  - Moderate CPU                                            │  │
-│  └───────────────────────────────────────────────────────────┘  │
-│                                                                 │
-│  ┌───────────────────────────────────────────────────────────┐  │
-│  │              scheduler/outbox-worker (1+ replicas)          │  │
-│  │  - Job scheduling, outbox processing                       │  │
-│  │  - Low CPU                                                 │  │
-│  └───────────────────────────────────────────────────────────┘  │
-│                                                                 │
-│  ┌───────────────────────────────────────────────────────────┐  │
-│  │              ai-worker (1+ replicas, optional)              │  │
-│  │  - AI script generation                                    │  │
-│  │  - GPU recommended                                         │  │
-│  └───────────────────────────────────────────────────────────┘  │
-└─────────────────────────────────────────────────────────────────┘
-```
+Historical sizing estimates below require revalidation.
 
 ## Binary Dependencies
 
@@ -113,18 +76,7 @@ Separate images for render-worker and packaging-worker.
 
 Each worker needs a writable temp directory for intermediate files:
 
-```yaml
-# Kubernetes volume mount
-volumeMounts:
-  - name: temp-workspace
-    mountPath: /tmp/render
-
-volumes:
-  - name: temp-workspace
-    emptyDir:
-      sizeLimit: 50Gi
-      medium: Memory  # Use tmpfs for faster I/O (if RAM permits)
-```
+Use bounded private scratch with verified ownership and recovery.
 
 ## Object Storage
 

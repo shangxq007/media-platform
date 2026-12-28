@@ -68,7 +68,7 @@
 ┌──────────────┐           ┌──────────────┐           ┌──────────────┐
 │   Frontend   │           │  Platform    │           │   Render     │
 │   (Vue 3)    │◄─────────►│  App         │◄─────────►│   Worker     │
-│   :8080      │           │  (Spring)    │           │   :8081      │
+│   :8080      │           │  (Spring)    │           │   :8090      │
 └──────────────┘           │  :8080       │           └──────────────┘
                            └──────────────┘
                                     │
@@ -180,7 +180,7 @@ Browser (React 19 + Zustand)
 | **render-module** | 渲染编排、Provider 路由 | `RenderOrchestratorService`, `ProviderRouter` |
 | **workflow-module** | Temporal + LiteFlow 工作流 | `RenderWorkflowImpl`, `RenderActivitiesImpl` |
 | **ai-module** | AI 模型集成（ChatProvider SPI） | `ModelRouter`, `AiGatewayPort` |
-| **remote-render-worker** | 分布式渲染 Worker | `WorkerRegistry`, `JobDistributor` |
+| **remote-render-worker** | 独立 HTTP 渲染进程 | 认证流式响应 |
 | **artifact-catalog-module** | 工件元数据管理 | `ArtifactCatalogService` |
 | **storage-module** | 多 Provider BlobStorage | `StorageCatalogPort`, `LocalBlobStorage` |
 
@@ -840,8 +840,6 @@ project-export-v1/
 | **Redis** | 缓存、会话 | 高性能、分布式锁、Rate Limiting |
 | **PostgreSQL** | 主数据库 | ACID 事务、JSONB 支持、Flyway 集成 |
 | **Docker** | 容器化 | 开发环境一致性、生产部署 |
-| **Kubernetes** | 容器编排 | 自动扩缩容、滚动更新、健康检查 |
-| **ArgoCD** | GitOps | 声明式部署、自动同步、回滚 |
 
 ---
 
@@ -1210,180 +1208,7 @@ frontend/src/components/export/
 
 ## 9. 运维部署架构
 
-### 9.1 部署环境
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                              Production 环境                                │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-                    ┌─────────────────────────────┐
-                    │     Ingress Controller       │
-                    │     (NGINX / Traefik)        │
-                    └─────────────────────────────┘
-                                    │
-        ┌───────────────────────────┼───────────────────────────┐
-        │                           │                           │
-        ▼                           ▼                           ▼
-┌──────────────┐           ┌──────────────┐           ┌──────────────┐
-│  Frontend    │           │  Platform    │           │  Render      │
-│  (Static)    │           │  App         │           │  Worker      │
-│  :80         │           │  :8080       │           │  :8081       │
-└──────────────┘           └──────────────┘           └──────────────┘
-                                  │
-        ┌─────────────────────────┼─────────────────────────┐
-        │                         │                         │
-        ▼                         ▼                         ▼
-┌──────────────┐         ┌──────────────┐         ┌──────────────┐
-│  PostgreSQL  │         │    Redis     │         │  S3 / MinIO  │
-│  (Primary)   │         │   (Cluster)  │         │  (Object)    │
-│  :5432       │         │   :6379      │         │  :9000       │
-└──────────────┘         └──────────────┘         └──────────────┘
-```
-
-### 9.2 CI/CD 流程
-
-**GitHub Actions Workflow** (`.github/workflows/ci.yml`):
-
-```
-Code Push / PR
-      │
-      ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│  Job 1: Backend Tests                                                        │
-│  1. Checkout code                                                           │
-│  2. Setup Java 25 (Temurin)                                                │
-│  3. Cache Gradle dependencies                                              │
-│  4. Run `./gradlew test`                                                   │
-│  5. Build boot jar smoke check                                             │
-│  6. Build Docker image smoke check                                         │
-└─────────────────────────────────────────────────────────────────────────────┘
-      │
-      ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│  Job 2: Frontend Tests                                                       │
-│  1. Checkout code                                                           │
-│  2. Setup Node.js 22                                                       │
-│  3. Cache npm dependencies                                                 │
-│  4. Install dependencies (`npm ci`)                                        │
-│  5. Run linter (`npm run lint`)                                            │
-│  6. Run tests (`npx vitest run`)                                            │
-│  7. Build (`npm run build`)                                                │
-└─────────────────────────────────────────────────────────────────────────────┘
-      │
-      ▼ (仅 main 分支 Push)
-┌─────────────────────────────────────────────────────────────────────────────┐
-│  Job 3: Build & Push Images + GitOps Staging                                │
-│  1. Compute image tag (`git-<12-char-sha>`)                                │
-│  2. Build & push platform-api image                                         │
-│  3. Build & push platform-render-worker image                               │
-│  4. Build & push platform-sandbox-worker image                              │
-│  5. Update GitOps staging manifests                                         │
-│  6. Validate staging readiness                                              │
-│  7. Create staging GitOps PR                                                │
-└─────────────────────────────────────────────────────────────────────────────┘
-      │
-      ▼ (Manual Dispatch: production)
-┌─────────────────────────────────────────────────────────────────────────────┐
-│  Job 4: Promote Production                                                  │
-│  1. Validate image tag (not 'latest' or 'dev')                              │
-│  2. Update GitOps production manifests                                     │
-│  3. Validate production readiness (strict)                                  │
-│  4. Create production GitOps PR                                             │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
-
-### 9.3 Docker 部署
-
-**Dockerfile** (多阶段构建):
-```dockerfile
-# Stage 1: Build frontend (Vue 3 + Vite)
-FROM node:22-alpine AS frontend-build
-WORKDIR /app/frontend
-COPY frontend/package*.json ./
-RUN npm install
-COPY frontend/ .
-RUN npm run build
-
-# Stage 2: Build backend (Gradle 9.1 + JDK 25)
-FROM gradle:9.1-jdk25-noble AS backend-build
-WORKDIR /workspace
-COPY --from=frontend-build /app/frontend/dist /workspace/platform-app/src/main/resources/static
-COPY . .
-RUN ./gradlew :platform-app:bootJar --no-daemon -x test
-
-# Stage 3: Runtime (JRE 25)
-FROM eclipse-temurin:25-jre-jammy
-WORKDIR /app
-COPY --from=backend-build /workspace/app.jar /app/app.jar
-EXPOSE 8080
-ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
-```
-
-**Docker Compose**:
-```yaml
-version: '3.8'
-
-services:
-  db:
-    image: postgres:15-alpine
-    environment:
-      POSTGRES_DB: platform
-      POSTGRES_USER: platform
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-
-  app:
-    build: .
-    environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      APP_JWT_SECRET: ${APP_JWT_SECRET}
-    ports:
-      - "8080:8080"
-    depends_on:
-      - db
-
-  render-worker:
-    build:
-      context: .
-      dockerfile: remote-render-worker/Dockerfile
-    environment:
-      APP_REMOTE_WORKER_API_KEY: ${APP_REMOTE_WORKER_API_KEY}
-    ports:
-      - "8081:8081"
-
-volumes:
-  pgdata:
-```
-
-### 9.4 Kubernetes 部署
-
-**目录结构**:
-```
-k8s/
-├── base/
-│   ├── deployment-api.yaml
-│   ├── service-sandbox-worker.yaml
-│   ├── networkpolicy-sandbox-worker.yaml
-│   ├── configmap-egress-proxy.yaml
-│   └── hpa.yaml
-└── overlays/
-    ├── staging/
-    │   └── kustomization.yaml
-    └── production/
-        └── kustomization.yaml
-```
-
-**部署清单**:
-- `deployment-api.yaml`: Platform App 部署
-- `service-sandbox-worker.yaml`: Sandbox Worker 服务
-- `networkpolicy-sandbox-worker.yaml`: 网络策略（拒绝出站流量）
-- `configmap-egress-proxy.yaml`: Egress Proxy 配置
-- `hpa.yaml`: 自动扩缩容配置
-
----
+Use [supported startup, verification and recovery](../../DEPLOY.md).
 
 ## 10. 安全设计
 
@@ -1782,7 +1607,7 @@ k8s/
 **复核项**:
 - [ ] **OIDC 登录**: 确认 OIDC 认证正常
 - [ ] **Storage 连接**: 确认 S3/MinIO 连接正常
-- [ ] **Secrets 配置**: 确认 Kubernetes Secrets 正确挂载
+- [ ] **Secrets 配置** 核验受控注入、身份和实际访问权限
 - [ ] **Domain 配置**: 确认域名和 CORS 配置正确
 
 **签字人**: _________________ **日期**: _________________
@@ -1891,7 +1716,7 @@ k8s/
 
 **手动配置清单**:
 1. Flyway migration 冲突解决
-2. Kubernetes Secrets 更新
+2. 受控密钥轮换
 3. OIDC 客户端配置
 4. S3/MinIO Bucket 创建
 
@@ -2272,11 +2097,7 @@ GET    /api/v1/render/jobs/{jobId}/status       # 渲染进度
 GET    /api/v1/render/jobs?projectId=xxx        # 按项目查询
 ```
 
-**渲染 Worker**:
-```
-GET    /api/v1/remote-worker/workers             # 查询 Worker 列表
-POST   /api/v1/remote-worker/workers/{workerId}/heartbeat  # 心跳
-```
+Use [supported startup, verification and recovery](../../DEPLOY.md).
 
 ### A.3 导出/导入
 
@@ -2402,47 +2223,7 @@ app:
 
 ### B.2 Docker Compose Configuration
 
-```yaml
-version: '3.8'
-
-services:
-  db:
-    image: postgres:15-alpine
-    environment:
-      POSTGRES_DB: platform
-      POSTGRES_USER: platform
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
-
-  app:
-    build: .
-    environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      APP_JWT_SECRET: ${APP_JWT_SECRET}
-      APP_SECURITY_OAUTH2_ISSUER_URI: ${APP_SECURITY_OAUTH2_ISSUER_URI}
-      APP_SECURITY_OAUTH2_AUDIENCE: ${APP_SECURITY_OAUTH2_AUDIENCE}
-    ports:
-      - "8080:8080"
-    depends_on:
-      - db
-
-  render-worker:
-    build:
-      context: .
-      dockerfile: remote-render-worker/Dockerfile
-    environment:
-      APP_REMOTE_WORKER_API_KEY: ${APP_REMOTE_WORKER_API_KEY}
-      APP_REMOTE_WORKER_CALLBACK_URL: http://app:8080
-    ports:
-      - "8081:8081"
-
-volumes:
-  pgdata:
-```
+Use [supported startup, verification and recovery](../../DEPLOY.md).
 
 ---
 

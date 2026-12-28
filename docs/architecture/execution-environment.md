@@ -16,12 +16,12 @@ owner: platform
 | Execution Backend | Execution Environment |
 |-------------------|----------------------|
 | **What** media processing capability | **Where/How** execution occurs |
-| BMF, FFmpeg, Remotion, MLT, Blender | Local, OpenCue, Kubernetes, Ray, Lambda |
+| BMF, FFmpeg, Remotion, MLT, Blender | Local, OpenCue, Ray, Lambda |
 | Graph execution, operator scheduling | Worker selection, container, node, queue, retry |
 | Owned by BackendCompiler + ExecutionSpec | Owned by Environment layer |
 | Platform Stable API v1.0 | Architecture blueprint (not yet implemented) |
 
-**They are orthogonal.** BMF may execute on Local or OpenCue. FFmpeg may execute on Local or Kubernetes. No one-to-one relationship.
+**They are orthogonal.** BMF may execute on Local or OpenCue. FFmpeg may execute on Local. No one-to-one relationship.
 
 ## 2. Execution Model
 
@@ -43,7 +43,6 @@ ExecutionResult
 |------------|-----------|-----------|-------|
 | **Local Process** | None (direct) | OS process | ✅ V1 |
 | **OpenCue** | OpenCue Job/Frame | OpenCue RQD | Phase 1 |
-| **Kubernetes** | K8s Job | Pod/Container | Phase 2 |
 | **Ray** | Ray Task | Ray Actor | Phase 3 |
 | **Cloud Render** | Cloud-native | VM/Container | Phase 3 |
 | **Serverless** | Lambda/Function | Sandbox | Phase 4 |
@@ -55,7 +54,7 @@ Worker:
   workerId
   capabilities: [FFmpeg, BMF, Remotion]
   resources: {cpu: 8, memory: 32GB, gpu: true}
-  environment: LOCAL | KUBERNETES | OPENCUE
+  environment: LOCAL | OPENCUE
   status: ONLINE | BUSY | OFFLINE
   heartbeat: timestamp
   registration: timestamp
@@ -77,13 +76,13 @@ Environment selects worker
 
 ## 6. Backend × Environment Matrix
 
-| Backend | Local | OpenCue | Kubernetes | Cloud |
-|---------|-------|---------|-----------|-------|
-| **BMF** | ✅ V1 | Phase 1 | Phase 2 | Phase 3 |
-| **FFmpeg** | ✅ V1 | Phase 1 | Phase 2 | Phase 3 |
-| **Remotion** | Phase 2 | Phase 3 | Phase 3 | Phase 4 |
-| **MLT** | Phase 2 | Phase 3 | Phase 3 | Phase 4 |
-| **Blender** | Phase 3 | Phase 3 | Phase 3 | Phase 4 |
+| Backend | Local | OpenCue | Cloud |
+|---------|-------|---------|-------|
+| **BMF** | ✅ V1 | Phase 1 | Phase 3 |
+| **FFmpeg** | ✅ V1 | Phase 1 | Phase 3 |
+| **Remotion** | Phase 2 | Phase 3 | Phase 4 |
+| **MLT** | Phase 2 | Phase 3 | Phase 4 |
+| **Blender** | Phase 3 | Phase 3 | Phase 4 |
 
 ## 7. Relationship to Kernel
 
@@ -110,6 +109,5 @@ OpenCue is an **Execution Environment**, not an Execution Backend. OpenCue provi
 |-------|-----------|---------|
 | V1 (current) | Local Process only | BMF, FFmpeg |
 | Phase 1 | OpenCue | BMF, FFmpeg |
-| Phase 2 | Kubernetes | BMF, FFmpeg, Remotion, MLT |
 | Phase 3 | Ray, Cloud Render | Blender, Cloud AI |
 | Phase 4 | Serverless | All backends |

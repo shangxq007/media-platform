@@ -29,7 +29,7 @@ Spring Boot 宽松绑定示例：
 | 本地文件存储根路径 | `APP_STORAGE_LOCAL_ROOT=/data/storage`（对应 `app.storage.local-root`） |
 | 外部工具路径 | `MEDIA_FFMPEG_PATH`、`MEDIA_FFPROBE_PATH` |
 
-完整 `docker run` 示例见根目录 [README.md](../README.md) 与 [docker-compose.yml](../docker-compose.yml)。
+Use [supported startup, verification and recovery](../DEPLOY.md).
 
 ## 3. 挂载配置文件（`spring.config.import`）
 
@@ -39,7 +39,7 @@ Spring Boot 宽松绑定示例：
 spring.config.import: optional:file:/etc/media-platform/application.yaml
 ```
 
-部署时可将 **ConfigMap 或主机文件** 挂载为只读文件，例如：
+部署时可将 **主机文件** 挂载为只读文件，例如：
 
 ```bash
 docker run ... \
@@ -58,4 +58,4 @@ docker run ... \
 
 ## 5. 敏感信息
 
-数据库密码、API 密钥等优先使用 **环境变量** 或 **Kubernetes Secret** 注入环境变量；避免将密文提交进 Git。`secrets-config-module` 可与后续 Vault / 云厂商密钥服务对接。
+数据库密码、API 密钥等优先使用 **环境变量** 或 受控密钥服务 注入环境变量；避免将密文提交进 Git。`secrets-config-module` 可与后续 Vault / 云厂商密钥服务对接。

@@ -32,7 +32,7 @@ The platform provides low-level reusable media capabilities. Upper-layer applica
 | AI Editing | LLM → TimelineEditPlan → TimelineMutation → Review |
 | Media Asset Management | Upload → Enrich → Search → Marketplace |
 | Batch Processing | Job → Task → Environment → Backend → Product |
-| Cloud Rendering | ExecutionBackend → OpenCue/K8s → Workers |
+| Cloud Rendering | ExecutionBackend → OpenCue → Workers |
 | External Capability Platform | Public API → Capability → Producer → Product |
 | Marketplace | Template/Effect/Plugin → Listing → Install → Use |
 | Enterprise Automation | Workflow → Policy → Governance → Billing |

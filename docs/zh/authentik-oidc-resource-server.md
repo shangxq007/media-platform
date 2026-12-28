@@ -129,12 +129,12 @@ https://<authentik-host>/application/o/<application-slug>/
 | **Redis** | 缓存 / 任务（按官方 compose 版本要求） | 持久化按 Authentik 文档 |
 | **反向代理** | TLS 终止 | Caddy / Traefik / Nginx；**OIDC 必须 HTTPS** |
 | **SMTP**（可选） | 邀请、重置密码、MFA 邮件 | 生产建议配置 |
-| **持久卷** | 媒体、证书、GeoIP 等 | 按官方 Helm/Compose 挂载 |
+| **持久卷** | 媒体、证书、GeoIP 等 | 按官方 Compose 挂载 |
 
 ### 3.2 密钥与启动（Compose 示例摘录）
 
 ```bash
-# 生成 secret（仅示例，生产用 K8s Secret / Vault）
+# 生成 secret（仅示例，生产用 Vault）
 openssl rand -base64 60 > authentik-secret.key
 export AUTHENTIK_SECRET_KEY="$(cat authentik-secret.key)"
 export AUTHENTIK_POSTGRESQL__HOST=postgres
@@ -150,7 +150,7 @@ export AUTHENTIK_REDIS__HOST=redis
 | `AUTHENTIK_ERROR_REPORTING__ENABLED` | 生产建议 `false` 或企业策略 |
 | 对外 URL | `AUTHENTIK_HOST` / 代理头 `X-Forwarded-*` 与公网域名一致 |
 
-官方参考：[Authentik Docker Compose](https://docs.goauthentik.io/install-config/install/docker-compose/)、[Kubernetes](https://docs.goauthentik.io/install-config/install/kubernetes/)。
+官方参考：[Authentik Docker Compose](https://docs.goauthentik.io/install-config/install/docker-compose/)。
 
 ### 3.3 网络与 DNS
 
@@ -327,7 +327,7 @@ spring:
 ### Authentik 实例
 
 - [ ] PostgreSQL + Redis（按官方版本）已部署且健康  
-- [ ] `AUTHENTIK_SECRET_KEY` 已入库（Vault / K8s Secret）  
+- [ ] `AUTHENTIK_SECRET_KEY` 已入库（Vault）
 - [ ] `https://auth.<domain>` TLS 有效，OpenID 发现文档可访问  
 - [ ] SMTP / MFA / 备份策略已按企业要求配置  
 

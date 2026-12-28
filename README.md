@@ -37,7 +37,7 @@ The collection currently supports one slot per type and 320×240 video at 24 fps
 
 ## Documentation Entry Point
 
-Start with the [technical index](docs/documentation/documentation-index.md) for current contracts and the [creation roadmap](docs/architecture/governance/project-state/creation-roadmap.md) for future work. Review [AGENTS.md](AGENTS.md) before repository changes.
+Start with the [technical index](docs/documentation/documentation-index.md) for current contracts and the [creation roadmap](docs/architecture/governance/project-state/creation-roadmap.md) for future work. Review [AGENTS.md](AGENTS.md) before repository changes. Use [supported startup, verification and recovery](DEPLOY.md).
 
 ## 测试
 

@@ -2,6 +2,8 @@
 
 # Local Docker Runbook
 
+> Historical deployment, CI and routing examples are superseded. Use [supported startup, verification and recovery](../DEPLOY.md).
+
 > **Last updated**: 2026-05-11
 > **Scope**: Local development with Docker Compose
 

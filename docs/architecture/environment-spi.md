@@ -46,7 +46,6 @@ BackendExecutionSpec → EnvironmentCompiler.compile() → EnvironmentExecutionS
 |------------|----------|-------|
 | Local Process | LocalCompiler (maps to direct backend execution) | V1 |
 | OpenCue | OpenCueCompiler → OpenCueEnvironment | Phase 1 |
-| Kubernetes | K8sCompiler → K8sEnvironment | Phase 2 |
 | Ray | RayCompiler → RayEnvironment | Phase 3 |
 
 ## Backend vs Environment (Reinforced)
@@ -54,5 +53,5 @@ BackendExecutionSpec → EnvironmentCompiler.compile() → EnvironmentExecutionS
 | Backend | Environment |
 |---------|------------|
 | WHAT processes media | WHERE/HOW execution happens |
-| BMF, FFmpeg, Remotion | Local, OpenCue, K8s, Ray |
+| BMF, FFmpeg, Remotion | Local, OpenCue, Ray |
 | BackendCompiler produces BackendExecutionSpec | EnvironmentCompiler produces EnvironmentExecutionSpec |

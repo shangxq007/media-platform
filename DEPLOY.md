@@ -1,15 +1,17 @@
 # 本地容器入口与恢复
 
-从仓库根目录选择一个场景。先读[部署架构](docs/architecture/08-deployment-architecture.md)与[开发基线](docs/development/canonical-baseline.md)。以下入口不会授予发布、集群操作或部署权限。
+从仓库根目录选择一个场景。先读[部署架构](docs/architecture/08-deployment-architecture.md)与[开发基线](docs/development/canonical-baseline.md)。以下入口不会授予发布、推广或部署权限。
 
 ## 配置检查
 
 ```sh
 ./scripts/infra-validate.sh
 ./scripts/local-docker-test.sh
+./scripts/validate-production-readiness.sh
+./scripts/verify-egress-smoke-config.sh
 ```
 
-两个入口默认只检查配置。需要 Docker Compose v2，使用临时示例值，不输出展开后的配置。缺少该工具时，可运行架构页的两套离线测试，记录未验证的引擎行为。
+使用 rootless Podman 运行隔离工作负载。前两项默认只检查 Compose 配置，需要 Docker Compose v2。后两项均无参数。逐项检查退出状态，失败即停。配置检查不能证明出站限制或服务可用。
 
 配置检查还需要 Python 3 和 PyYAML。脚本检查根应用、开发默认与 s3、独立 PG18、登录和 RustFS 实验环境六种配置，并用独立项目名和端口验证并用时的分配。按 Linux 直接绑定模型判断初始化 SQL 与蓝图的访问权限。宿主能读取文件，不代表容器账号能读取。先核对镜像用户及组、用户命名空间、访问控制和实际挂载范围。若角色脚本仅限其属主读取且初始化用户不同，应停止并交由环境负责人核准访问方式。工作器还需核实健康脚本在最终镜像中可由运行用户读取。若构建上下文保留仅属主可读模式且复制时文件归 root 所有，这项检查会失败。不要为通过检查而放宽私有目录权限。
 
@@ -31,3 +33,17 @@
 显式选择 scripts/local-docker-test.sh --run 会构建并启动专属本机开发项目。它核验归属后仅按完整容器 ID 停止本次服务，保留数据卷和项目资源。身份不明时保留现场。手动场景应先核对项目名和配置文件，仅停止自己的项目。scripts/smoke-local.sh 仅接受回环 HTTP 地址，默认 8080。健康探测不能证明实际编辑、调度或成片。
 
 根镜像、远端工作器和沙箱从根上下文构建。React/Vite 在 frontend 下单独开发。独立 Temporal FFmpeg 工作器的构建目录和运行要求见[工作器契约](docs/dev/ffmpeg-worker-runtime-contract.md)。旧的 PG16 应用组合已退役。jOOQ 由 scripts/generate-jooq.sh 转交 typed-schema-module 的受控生成器。OpenTofu 本地示例仅供检查输入关系，不提供生效的变量覆盖。
+
+## 工作器准入和恢复
+
+管理员登录 /admin/workers，核对工作区、主机、节点、获批预设和本地限额。WORKER/COMBINED 启动后登记实例、报告能力并发送心跳。核对已批准版本、策略确认、当前进程和共享主机容量后，方可由 Temporal 按绑定分派。区分无合格节点与容量繁忙。重启须换实例，旧实例过期后不得接单。见[工作器管理](docs/architecture/current/native-worker-administration.md)。
+
+API 默认 8080。独立 HTTP 渲染进程使用 8090，沙箱使用 8091，两者由受控配置定位，不加入上述登记循环。远程渲染须验证 TLS、认证、实例和绑定，关联流式响应，拒绝过期实例、误路由和旧回调。独立验证沙箱隔离与代理出站拒绝。健康失败先停止分派并保留现场。
+
+升级前保存同一恢复点的镜像摘要、配置、数据库与迁移、对象版本、身份和队列。隔离不兼容写入，在独立环境恢复已核准的完整基线，核对健康、认证读写、渲染结果、单次提交和结算，再验证前向恢复。保留上一个可用集。未经授权不得发布或部署。
+
+## 本地验证空间
+
+由监督器指定同一私有状态目录和互不嵌套的作业目录，均在仓库外。先核对所有历史保留量、可用空间、元数据、缓存、数据库、恢复集、镜像解包和验证输出。仅在首次建账时对空目录执行 python3 -IB scripts/dev/storage_guard.py --state "$STATE" --initialize。中断、丢账、路径变更或无法确认进程占用时暂停，禁止重建状态来绕过保留。
+
+重型 verify 和 first-render 通过 python3 -IB scripts/dev/storage_guard.py --state "$STATE" --root "$JOB" "$PEAK_MIB" "$TOTAL_MIB" -- COMMAND 启动。每个写入根单列一组 --root。增量峰值和总量上限以 MiB 计，另保留本机规定的空间下限和安全余量。证据、缓存和输出必须位于受控目录。监督器从外层限制写入，分别核对进程、挂载、容器、存储层、导出及保留物后才允许下一作业。测量记录不授予删除权限。

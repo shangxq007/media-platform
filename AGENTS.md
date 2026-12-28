@@ -73,7 +73,7 @@ batch cleanup, manual ref updates, rebases, squashes or cherry-picks unless the 
 authorizes the operation and evidence proves preservation and scope.
 
 Do not fetch, pull, push, publish, deploy or mutate remote refs unless explicitly authorized. Do not
-modify PVE, GitOps, production configuration or production secrets during local foundation work.
+modify PVE, external deployment systems, production configuration or production secrets during local foundation work.
 
 Canonical `main` is the only long-lived branch. Remote history keeps only `main`. One agent writes at
 a time; concurrent integration on one branch or worktree is forbidden.
@@ -129,6 +129,12 @@ inspecting the current code.
 Use the repository verification entry [scripts/dev/verify](scripts/dev/verify) and its L1/L2/L3
 levels; the definitions live in [docs/dev/verify.md](docs/dev/verify.md). Run `preflight` before heavy
 or integration work and do not start full E2E when a required environment precondition is absent.
+
+For storage-intensive work use the [supervised launcher](docs/dev/verify.md#storage-admission)
+with [storage admission](scripts/dev/storage_guard.py). Check free capacity, existing reservations,
+incremental peak and the applicable reserve before allocating scratch. Stop the affected operation
+on refusal. On exit or restart reconcile reservations and retained resources under the
+[storage lifecycle policy](docs/governance/review-evidence-packaging.md). Deletion requires specific task authority.
 
 - L1: affected compile, targeted unit tests and affected guards.
 - L2: PostgreSQL/provider/Artifact/application integration tests through the controlled launcher.

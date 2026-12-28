@@ -289,9 +289,9 @@ render:
 
 | 密钥 | 推荐存放 | 说明 |
 |------|----------|------|
-| RustFS `STORAGE_S3_SECRET_KEY` | 部署环境变量 / K8s Secret | 平台启动必需；可后续改为 `env:` 或 Vault `platform/s3` |
+| RustFS `STORAGE_S3_SECRET_KEY` | 部署环境变量 / Vault | 平台启动必需；可后续改为 `env:` 或 Vault `platform/s3` |
 | 交付 SFTP/WebDAV 密码 | Vault `delivery/tenants/...` | 创建目的地时由 API 自动写入 |
-| `VAULT_SECRET_ID` | K8s Secret / CI 密文 | 不写进 Git |
+| `VAULT_SECRET_ID` | 受控注入 / CI 密文 | 不写进 Git |
 
 ### 3.7 Cloudflare R2（S3 兼容）
 

@@ -26,32 +26,6 @@ services:
       - APP_NOTIFICATION_NOVU_API_KEY=${NOVU_API_KEY}
 ```
 
-### Kubernetes Secret
-
-```yaml
-apiVersion: v1
-kind: Secret
-metadata:
-  name: notification-secrets
-type: Opaque
-stringData:
-  novu-api-key: "your-novu-api-key"
----
-apiVersion: v1
-kind: Deployment
-spec:
-  template:
-    spec:
-      containers:
-        - name: app
-          env:
-            - name: APP_NOTIFICATION_NOVU_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: notification-secrets
-                  key: novu-api-key
-```
-
 ### Self-Hosted Novu
 
 If using a self-hosted Novu instance:
@@ -170,18 +144,6 @@ services:
   app:
     environment:
       - APP_NOTIFICATION_WEBHOOK_SIGNING_SECRET=${WEBHOOK_SIGNING_SECRET}
-```
-
-### Kubernetes Secret
-
-```yaml
-apiVersion: v1
-kind: Secret
-metadata:
-  name: notification-secrets
-type: Opaque
-stringData:
-  webhook-signing-secret: "your-256-bit-secret"
 ```
 
 ### Secret Requirements

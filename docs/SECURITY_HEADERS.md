@@ -3,12 +3,11 @@
 ## Overview
 
 This document describes the security HTTP response headers configured for the media platform.
-Headers are applied at three layers for defense in depth:
+Headers are applied at two layers for defense in depth:
 
 | Layer | Mechanism | Scope |
 |-------|-----------|-------|
 | **Spring Security** (primary) | `http.headers()` in `SecurityFilterChainConfig` | All API responses + static resources served by Spring Boot |
-| **Kubernetes Ingress** (edge) | `nginx.ingress.kubernetes.io/configuration-snippet` in `k8s/base/ingress.yaml` | All requests passing through the ingress |
 | **HTML meta** (fallback) | `<meta http-equiv="Content-Security-Policy">` in `frontend/index.html` | Client-side-only if HTTP headers are missing |
 
 ---
@@ -57,10 +56,10 @@ manifest-src 'self';
 
 | Header | Value | Effective Via |
 |--------|-------|---------------|
-| `X-Content-Type-Options` | `nosniff` | Spring Security + K8s ingress (NOT meta — meta is ineffective for this header) |
-| `Referrer-Policy` | `strict-origin-when-cross-origin` | Spring Security + K8s ingress (NOT meta — meta is unreliable for this header) |
-| `X-Frame-Options` | `DENY` | Spring Security + K8s ingress (redundant with `frame-ancestors` but kept for older browsers) |
-| `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()` | Spring Security + K8s ingress |
+| `X-Content-Type-Options` | `nosniff` | Spring Security (NOT meta — meta is ineffective for this header) |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | Spring Security (NOT meta — meta is unreliable for this header) |
+| `X-Frame-Options` | `DENY` | Spring Security (redundant with `frame-ancestors` but kept for older browsers) |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()` | Spring Security |
 
 ---
 
@@ -105,19 +104,7 @@ manifest-src 'self';
 ### Docker Compose (Local Development)
 
 Headers are applied by Spring Security when `app.security.enabled=true` (default in `application-prod.yml`).
-The `docker-compose.dev.yml` uses `SPRING_PROFILES_ACTIVE=dev` which has `app.security.enabled` unset (defaults to `false`),
-so headers are **disabled** in local dev. To test headers locally:
-
-```bash
-SPRING_PROFILES_ACTIVE=prod docker compose up app
-```
-
-### Kubernetes (Production)
-
-Both Spring Security and nginx ingress add security headers. The `add_header` directive in nginx is **additive**,
-so headers like `X-Content-Type-Options` will appear twice in the response. This is harmless — browsers use
-the first or strictest value. `Content-Security-Policy` is intentionally **not** set in the ingress annotation
-to avoid duplicates; it is managed solely by Spring Security.
+Check effective security settings and response headers in the selected [Compose configuration](../DEPLOY.md).
 
 ---
 

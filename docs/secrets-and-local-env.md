@@ -8,7 +8,7 @@
 1. **Never commit real secrets** — API keys, tokens, passwords, private keys, certificates.
 2. **Use placeholder values** in `.env.example` and documentation.
 3. **Local development** uses `.env` (gitignored) with development-only credentials.
-4. **Production secrets** must be injected via a secrets manager (e.g., HashiCorp Vault, AWS Secrets Manager, Kubernetes Secrets).
+4. **Production secrets** must be injected via a secrets manager (e.g., HashiCorp Vault, AWS Secrets Manager).
 5. **Rotate credentials** regularly and on any suspected compromise.
 
 ## File Classification

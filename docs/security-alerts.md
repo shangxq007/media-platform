@@ -68,7 +68,7 @@ audit:
 ## Authorization Header
 
 The `authorization-header` value is sent as an HTTP header but **never logged**.
-Inject via Kubernetes Secret or environment variable — never commit to Git.
+Inject via a protected secret manager or environment variable — never commit to Git.
 
 ## DNS Rebinding
 
@@ -77,16 +77,7 @@ DNS rebinding attacks require egress network policy or DNS pinning for full prot
 
 ## Network-Level Egress Control
 
-The webhook endpoint is subject to production egress NetworkPolicy restrictions.
-External webhook traffic is routed through the **egress proxy** (Squid, port 3128):
-
-1. The `platform-api` egress NetworkPolicy allows access to `egress-proxy:3128`.
-2. The egress proxy reaches the external webhook endpoint via HTTPS CONNECT tunnel.
-3. The egress proxy's Squid ACL blocks metadata IP, loopback, and private networks.
-4. Production MUST configure the `allowed_domains` ACL to restrict which hosts the proxy can reach.
-
-If the webhook target hostname is not in the proxy's allowed domains, the request will be
-rejected by Squid. Add the hostname to `configmap-egress-proxy.yaml` → `allowed_domains` ACL.
+Require [verified Squid routing and network denials](egress-smoke-rollout.md) before enabling external webhooks.
 
 ## Response Handling
 

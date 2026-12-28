@@ -237,6 +237,5 @@ permissions:
 
 - Plugin package validator implementation
 - Plugin registry
-- GitOps promotion
 - TRUSTED_SIGNED_CODE ADR
 - Plugin runtime sandbox

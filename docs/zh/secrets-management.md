@@ -192,6 +192,5 @@ vault kv put secret/media-platform/delivery/tenants/tenant-1/destinations/dst_de
 
 ## 9. 后续扩展
 
-- Kubernetes Auth（集群内 Pod）
 - 凭证轮换 Webhook / Vault dynamic secrets
 - `app_datasource.secret_ref`、平台 S3 AK 复用 `SecretResolver`

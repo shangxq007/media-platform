@@ -103,7 +103,6 @@ bash scripts/check-dev-auth-bundle-leak.sh
 ## Production
 
 * `prod` / `safe-mode` / `oidc` never register the dev-auth surface.
-* `app.security.dev-auth-endpoint` is `false` in `application-prod.yml`, the `k8s`
-  overlays and the production gitops manifests.
+* app.security.dev-auth-endpoint is false in application-prod.yml. Verify effective overrides.
 * `DEV_AUTH_SECRET` is a local-development convenience. It must never be provided to a
   production deployment, and the secret is never embedded in the frontend bundle.

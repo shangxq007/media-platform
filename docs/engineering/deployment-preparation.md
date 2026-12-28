@@ -1,5 +1,7 @@
 # Production Deployment Preparation
 
+> Historical deployment, CI and routing examples are superseded. Use [supported startup, verification and recovery](../../DEPLOY.md).
+
 ## Overview
 
 This document summarizes the current state of the media platform for production deployment, including feature flags, storage signing, security checks, and remaining blockers.
@@ -127,42 +129,6 @@ This document summarizes the current state of the media platform for production 
 | Feature flags not implemented | No runtime toggle for effect taxonomy | Add if needed |
 | Zip packaging | Not implemented | Future task |
 
-## 8. Deployment Checklist
+## Current checks
 
-- [ ] Replace production secrets in `gitops/production/secret.yaml`
-- [ ] Configure S3/Local storage credentials
-- [ ] Replace `example.com` domains in `gitops/production/configmap-egress-proxy.yaml`
-- [ ] Enable smoke test in staging first
-- [ ] Validate staging deployment
-- [ ] Run `validate-production-readiness.sh gitops/production`
-- [ ] Run `verify-egress-smoke-config.sh gitops/staging`
-- [ ] Verify no new failures in CI
-- [ ] Create production promotion PR
-- [ ] Do NOT enable `EGRESS_PROXY_SMOKE_ENABLED` in production until staging is validated
-
-## 9. Pre-Deployment Verification Commands
-
-```bash
-# Backend
-cd platform
-./gradlew compileJava compileTestJava
-./gradlew :shared-kernel:test :identity-access-module:test :artifact-catalog-module:test :storage-module:test :audit-compliance-module:test :render-module:test
-./gradlew :platform-app:test --tests '*production*'
-
-# Frontend
-cd platform/frontend
-npm run typecheck
-npx vitest run
-
-# Readiness
-scripts/validate-production-readiness.sh gitops/production
-scripts/verify-egress-smoke-config.sh gitops/staging
-scripts/verify-egress-smoke-config.sh gitops/production --strict || true
-```
-
-## 10. Next Steps
-
-1. **Immediate:** Replace production secrets and configure storage credentials
-2. **Staging first:** Deploy to staging, enable smoke test, validate
-3. **Production promotion:** After staging validation, promote to production
-4. **Future:** Implement zip packaging (P4-EXPORT-4), feature flags if needed
+Use [supported startup, verification and recovery](../../DEPLOY.md).

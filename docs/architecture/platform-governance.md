@@ -88,7 +88,7 @@ None of these modify Product Runtime. None of these modify Execution Planner. Ke
 Planning Layer:      Execution Planner, Capability Resolution, Capability Catalog
 Capability Layer:    Producer Runtime, Producer SPI
 Compilation Layer:   Backend Compiler Runtime, BackendCompiler SPI
-Environment Layer:   Execution Environment (Local, OpenCue, K8s, Ray)
+Environment Layer:   Execution Environment (Local, OpenCue, Ray)
 Execution Layer:     Execution Pipeline, Execution Backend
 Runtime Layer:       Product Runtime, Product Graph, Storage Runtime
 Governance Layer:    Metering, Access Control, Policy, Pricing, Cost, Billing (NEW)

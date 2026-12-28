@@ -1,5 +1,7 @@
 # Project Naming Audit
 
+> Historical deployment, CI and routing examples are superseded. Use [supported startup, verification and recovery](../DEPLOY.md).
+
 ## 1. Current State
 
 The project historically used `example` as a placeholder name during initial development.
