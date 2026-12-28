@@ -1010,7 +1010,7 @@ MVP →  beta（OTIO 往返测试、监控 SLO）→  GA（DRM/KMS、多区域 W
 | P4 | 外渲染 `dependsOn` | ✅ `ExternalRenderNode.params.dependsOn` |
 | P4 | DAG wave 依赖分批并行 | ✅ ready-batch + `ConcurrentHashMap` |
 | P4 | AAF Worker 队列 | ✅ `AafConversionService` + `aaf_conversion_status` |
-| L3 | Remotion Worker | ✅ CLI + `ExternalRenderScriptParser` + profile 路由 |
+| L3 | Remotion Worker | 按已验证的实现、绑定和运行条件判定，不能直接提交执行脚本 |
 | L3 | Shotstack | ✅ 云 API Provider |
 | L4 | Blender Worker | ✅ `blender -b` + blendUri + 队列 |
 | L5 | Natron | ✅ POC + 队列 |

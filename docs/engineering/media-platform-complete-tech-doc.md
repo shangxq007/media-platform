@@ -204,7 +204,7 @@ Browser (React 19 + Zustand)
 |------|------|--------|
 | **prompt-module** | Prompt 模板管理 | `PromptTemplateService` |
 | **extension-module** | PF4J 插件系统 | `PluginManager`, `ToolRegistry` |
-| **sandbox-runtime-module** | 沙箱执行环境 | `GroovyExecutor`, `JavaScriptExecutor` |
+| **sandbox-isolation-module** | 受限沙箱执行 | 仅使用经批准的隔离路径，不提供通用脚本执行入口 |
 | **federation-query-module** | GraphQL 聚合、NLQ 助手 | `GraphQLSchema`, `NlqAssistant` |
 | **cloud-resource-module** | 云资源目录 | `CloudResourceDefinitionService` |
 | **social-publish-module** | 社交媒体发布 | `SocialPublishService` |
