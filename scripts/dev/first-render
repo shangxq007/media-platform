@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build and verify the real API/worker/PG18/Temporal/FFmpeg path using owned synthetic resources.
 
+Requires supervised storage_guard.py admission before allocation. See docs/dev/verify.md.
 Linux only: rootless Podman, bubblewrap, nsenter, OpenSSL, JDK25 and FFmpeg are prerequisites.
 No personal Gradle/container credentials are inherited. All generated state is outside this repo.
 """

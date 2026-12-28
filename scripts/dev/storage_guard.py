@@ -83,12 +83,13 @@ def check(paths):
                 and r["guard"] == birth(r["guard"][0])
                 and r["child"] == birth(os.getsid(0)), "unbound command")
         roots = [validate(i) for i in r["roots"]]
+        require(bool(paths), "missing outputs")
         for path in paths:
             p = Path(path).absolute()
             require(p == p.resolve() and any(p == root or root in p.parents for root in roots),
                     "unreserved destination")
     except (KeyError, ValueError, RuntimeError, OSError) as exc:
-        raise SystemExit("Storage reservation required for this output. See DEPLOY.md.") from exc
+        raise SystemExit("Storage reservation required for this output. See docs/dev/verify.md.") from exc
 
 
 def filesystem(p):
@@ -111,9 +112,15 @@ def filesystem(p):
     return key, free, headroom
 
 
-def allocation(root):
+def allocation(root, rootless=False):
     # Fail closed if private mounts, subtrees or ownership prevent a complete measurement.
-    result = subprocess.run(["/usr/bin/du", "-sx", "-B1", "--", str(root)],
+    command = ["/usr/bin/du", "-sx", "-B1", "--", str(root)]
+    if rootless:
+        # The existing subordinate ID map can read task-owned rootless layers.
+        # Do not change ownership, skip unreadable files or enter a live container.
+        private_state(root)
+        command = ["/usr/bin/unshare", "--map-auto", "--map-root-user", "--", *command]
+    result = subprocess.run(command,
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20)
     require(result.returncode == 0, "incomplete allocation visibility")
     return int(result.stdout.split()[0])
@@ -130,7 +137,7 @@ def sample(r, deep=True):
         key, free, available = filesystem(p)
         require(key == item["pool"], "filesystem changed")
         if deep:
-            used = allocation(p)
+            used = allocation(p, r["rootless"])
             validate(item)
             item.setdefault("start", used)
             require(item["start"] + item["peak"] <= item["cap"], "insufficient retained budget")
@@ -165,7 +172,7 @@ def run(a):
         require(prior["state"] == "settled" and prior["state_id"] == identity(state),
                 "unreconciled reservation")
         seq = prior["sequence"] + 1
-    r = dict(guard=birth(os.getpid()), sequence=seq, state_id=identity(state),
+    r = dict(rootless=a.rootless, guard=birth(os.getpid()), sequence=seq, state_id=identity(state),
              state="admitted", roots=[], pools={}, peak_by_pool={},
              floor=max(122, a.floor_gib) * GIB, margin=max(1, a.margin_gib) * GIB)
     roots = []
@@ -253,6 +260,7 @@ def run(a):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rootless", action="store_true", help="Measure private roots with the existing subordinate ID mapping")
     parser.add_argument("--state", required=True)
     parser.add_argument("--initialize", action="store_true", help="One-time setup in an empty private directory")
     parser.add_argument("--root", action="append", nargs=3,

@@ -43,6 +43,35 @@ class GuardTest(unittest.TestCase):
     def record(self):
         return json.loads((self.state / "reservation.json").read_text())
 
+    def test_exclusive_admission_before_allocation(self):
+        # Each job estimates 8 MiB. A test ceiling of 12 MiB fits only one.
+        a = self.command("import pathlib,sys,time; p=pathlib.Path(sys.argv[1]); "
+                         "(p/'started').touch(); time.sleep(1)")
+        a[a.index("16")] = "12"
+        with subprocess.Popen(a) as first:
+            for _ in range(150):
+                if (self.root / "started").exists():
+                    break
+                time.sleep(.02)
+            self.assertTrue((self.root / "started").is_file())
+            b = self.command("import pathlib,sys; (pathlib.Path(sys.argv[1])/'excess').touch()")
+            b[b.index("16")] = "12"
+            self.assertEqual(subprocess.run(b, capture_output=True).returncode, 75)
+            self.assertFalse((self.root / "excess").exists())
+            self.assertEqual(first.wait(timeout=4), 0)
+        self.assertEqual(subprocess.run(b, capture_output=True).returncode, 0)
+        self.assertEqual(self.record()["sequence"], 2)
+
+    def test_rootless_mapping_never_accepts_shared_root(self):
+        shared = self.root.parent / "shared"
+        old = os.umask(0o022)
+        try:
+            shared.mkdir(mode=0o755)
+        finally:
+            os.umask(old)
+        with self.assertRaisesRegex(RuntimeError, "private storage state"):
+            guard.allocation(shared, True)
+
     def test_low_free_space_refuses_before_command(self):
         self.assertEqual(75, self.launch("raise SystemExit(44)", "--floor-gib", "99999999"))
         self.assertEqual(self.record()["sequence"], 0)

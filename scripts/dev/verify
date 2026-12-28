@@ -12,7 +12,9 @@ Subcommands:
   docs --base <git-ref>         Run document governance for HEAD against an integration base.
   e2e --output <new dir>        Run the full product E2E through scripts/dev/first-render.
 
-Every run writes a JSON manifest (commit, tree, worktree state, command, exit code,
+Heavy commands require storage_guard.py admission. See docs/dev/verify.md.
+
+Each non-preflight run writes a JSON manifest (commit, tree, worktree state, command, exit code,
 log paths, tool versions) under VERIFY_EVIDENCE, defaulting to a sibling
 ``<repository>-evidence/verify`` directory. Nothing here is a test scheduler: it
 wraps the existing Gradle/guard/E2E entries so later agents do not rediscover them.
@@ -74,12 +76,22 @@ def ffmpeg_features(binary: Path) -> dict:
     }
 
 
-def userns() -> dict:
+def userns(probe: bool) -> dict:
+    if not probe:
+        return {'available': False, 'reason': 'not probed outside supervised L3'}
     podman = shutil.which('podman')
     if not podman:
         return {'available': False, 'reason': 'podman missing'}
     try:
-        result = subprocess.run([podman, 'unshare', 'true'], capture_output=True,
+        import runpy
+        # Podman may initialize its local store. Do not touch a default store.
+        base = Path(os.environ['VERIFY_PODMAN_ROOT']).resolve(strict=True)
+        storage = runpy.run_path(str(ROOT / 'scripts/dev/storage_guard.py'))
+        storage['check']([base, base / 'store', base / 'runroot'])
+        storage['private_state'](base)
+        result = subprocess.run([podman, '--remote=false', '--root', str(base / 'store'),
+                                 '--runroot', str(base / 'runroot'), '--storage-driver', 'vfs',
+                                 'unshare', 'true'], capture_output=True,
                                 text=True, timeout=20)
     except Exception as failure:  # noqa: BLE001
         return {'available': False, 'reason': type(failure).__name__}
@@ -146,14 +158,24 @@ def preflight(level: str, provider: str = 'ffmpeg', bmf_root: Path | None = None
     worker_font_value = os.environ.get('FFMPEG_WORKER_FONT', '')
     worker_font = Path(worker_font_value) if worker_font_value else None
     evidence = Path(os.environ.get('VERIFY_EVIDENCE', DEFAULT_EVIDENCE))
-    evidence.mkdir(parents=True, exist_ok=True)
+    # A diagnostic must never create a missing output directory.
+    import runpy
+    guard = runpy.run_path(str(ROOT / 'scripts/dev/storage_guard.py'))
+    parent = next(p for p in (evidence, *evidence.parents) if p.exists())
+    _, free, metadata = guard['filesystem'](parent)
+    in_session = False
+    if os.environ.get('MP_STORAGE_STATE'):
+        guard['check']([evidence])
+        in_session = True
     checks = {
         'identity': identity(),
         'protocol': {'provider': provider, 'worker_font_required': provider == 'ffmpeg'},
         'tools': {name: shutil.which(name) for name in
                   ('git', 'java', 'python3', 'node', 'google-chrome', 'ffmpeg', 'podman', 'bwrap',
                    'nsenter', 'openssl', 'javac', 'curl')},
-        'userns': userns(),
+        'userns': userns(level == 'l3' and in_session),
+        'storage': {'available_bytes': free, 'available_inodes_or_metadata': metadata,
+                    'supervised': in_session, 'estimate_only': True},
         'worker_ffmpeg': ffmpeg_features(worker_ffmpeg),
         'worker_font': {'configured': bool(worker_font_value), 'path': worker_font_value,
                         'readable': bool(worker_font and worker_font.is_file())},
@@ -162,7 +184,7 @@ def preflight(level: str, provider: str = 'ffmpeg', bmf_root: Path | None = None
         'oidc_port': int(os.environ.get('VERIFY_OIDC_PORT', '43181')),
         'token_present': Path(os.environ.get('VERIFY_OIDC_TOKEN', '/dev/shm/media-platform-nle-r1-token')).exists(),
         'evidence_root': str(evidence),
-        'evidence_writable': os.access(evidence, os.W_OK),
+        'evidence_writable': parent.is_dir() and os.access(parent, os.W_OK | os.X_OK),
     }
     checks['pg18_reachable'] = tcp(checks['pg18_port'])
     checks['temporal_reachable'] = tcp(checks['temporal_port'])
@@ -284,6 +306,9 @@ def main() -> int:
     if args.command != 'docs':
         import runpy
         outputs = [evidence_root]
+        if args.command in ('l1', 'guards'):
+            # The wrapper cache and project-local Gradle outputs also write.
+            outputs.extend([ROOT, Path(os.environ.get('GRADLE_USER_HOME', Path.home() / '.gradle'))])
         if args.command == 'e2e':
             outputs.append(ROOT / args.output)
         runpy.run_path(str(ROOT / 'scripts/dev/storage_guard.py'))['check'](outputs)
