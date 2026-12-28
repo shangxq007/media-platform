@@ -72,6 +72,28 @@ class GuardTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "private storage state"):
             guard.allocation(shared, True)
 
+    def test_serialized_step_refuses_before_next_materialization(self):
+        code = ("import pathlib,sys,runpy; p=pathlib.Path(sys.argv[1]); "
+                "check=runpy.run_path(sys.argv[2])['check']; "
+                "check([p],growth_mib=1); (p/'first').write_bytes(bytes(1024*1024)); "
+                "check([p],growth_mib=8); (p/'second').touch()")
+        self.assertNotEqual(self.launch(code), 0)
+        self.assertEqual((self.root / 'first').stat().st_size, 1024*1024)
+        self.assertFalse((self.root / 'second').exists())
+        self.assertEqual(self.record()["state"], "settled")
+
+    def test_unmetered_verify_and_nested_e2e_refuse_before_writes(self):
+        for command in (["l1", "--module", "shared-kernel"],
+                        ["e2e", "--output", str(self.root / "export")]):
+            with self.subTest(command=command):
+                result = subprocess.run([sys.executable, "-IB", str(GUARD.with_name("verify")), *command],
+                                        env={"PATH": "/usr/bin:/bin",
+                                             "VERIFY_EVIDENCE": str(self.root / "evidence")},
+                                        capture_output=True, timeout=10)
+                self.assertIn(b"Storage reservation required", result.stderr)
+                self.assertFalse((self.root / "evidence").exists())
+                self.assertFalse((self.root / "export").exists())
+
     def test_low_free_space_refuses_before_command(self):
         self.assertEqual(75, self.launch("raise SystemExit(44)", "--floor-gib", "99999999"))
         self.assertEqual(self.record()["sequence"], 0)

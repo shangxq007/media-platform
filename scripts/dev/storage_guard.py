@@ -74,7 +74,7 @@ def validate(item):
     return p
 
 
-def check(paths):
+def check(paths, *, growth_mib=0):
     """A child cannot create a reservation by exporting a boolean flag."""
     try:
         state = private_state(os.environ["MP_STORAGE_STATE"])
@@ -84,10 +84,24 @@ def check(paths):
                 and r["child"] == birth(os.getsid(0)), "unbound command")
         roots = [validate(i) for i in r["roots"]]
         require(bool(paths), "missing outputs")
+        require(type(growth_mib) is int and growth_mib >= 0, "invalid growth estimate")
+        if growth_mib:
+            # Synchronous checkpoint for the sole serialized writer. This never
+            # extends the reservation. A larger job must be admitted separately.
+            require(len(paths) == 1, "one growth estimate per operation")
+            sample(r)
         for path in paths:
             p = Path(path).absolute()
-            require(p == p.resolve() and any(p == root or root in p.parents for root in roots),
-                    "unreserved destination")
+            require(p == p.resolve(), "noncanonical destination")
+            index = next((i for i, root in enumerate(roots) if root == p or root in p.parents), None)
+            require(index is not None, "unreserved destination")
+            item = r["roots"][index]
+            parent = next(q for q in (p, *p.parents) if q.exists())
+            require(parent.stat().st_dev == roots[index].stat().st_dev and
+                    filesystem(parent)[0] == item["pool"], "unreserved mount")
+            if growth_mib:
+                require(item["end"] + growth_mib * MIB <= min(item["cap"], item["start"] + item["peak"]),
+                        "insufficient remaining growth budget")
     except (KeyError, ValueError, RuntimeError, OSError) as exc:
         raise SystemExit("Storage reservation required for this output. See docs/dev/verify.md.") from exc
 
@@ -250,7 +264,7 @@ def run(a):
         r.update(state="hold")
         if child is not None and child.poll() is None and os.getsid(child.pid) == child.pid:
             os.killpg(child.pid, signal.SIGTERM)
-            child.wait(timeout=8)
+            child.wait(timeout=120)
         raise
     finally:
         require(identity(state) == r["state_id"], "state identity changed")
