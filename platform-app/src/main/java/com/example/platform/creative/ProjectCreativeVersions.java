@@ -2,10 +2,13 @@ package com.example.platform.creative;
 
 import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.artifact.contract.CreativeAsset.Pin;
-import com.example.platform.operation.application.CreativeRecipeDefinition;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import java.util.UUID;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
@@ -21,6 +24,17 @@ import static com.example.platform.typedschema.jooq.generated.timeline.tables.Cr
 @Service
 @Transactional
 public class ProjectCreativeVersions {
+    // These compact JSON bytes also pin historical boards, cameras and pending reviews.
+    private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
+
+    public static String digest(Object value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(JSON.writeValueAsBytes(value)));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException | NoSuchAlgorithmException invalid) {
+            throw new IllegalStateException("Cannot fingerprint creative data", invalid);
+        }
+    }
+
     public enum Kind { SURFACE_SCENE, SURFACE_MESH, SURFACE_MATERIAL, SOURCE_MARK, SOURCE_OBSERVATION, WORKFLOW_LAYOUT, WORKFLOW_TEMPLATE, WORKFLOW_INSTANCE,
         ARTICLE, ARTICLE_RECEIPT, SOURCE_LABELS }
     @io.swagger.v3.oas.annotations.media.Schema(name="ProjectCreativeVersionEntry",requiredProperties={"pin","title"})
@@ -174,7 +188,7 @@ public class ProjectCreativeVersions {
         var identity = scope(tenant, project, kind).and(t.ASSET_ID.eq(id));
         if (prior > 0 && !db.fetchExists(t, identity.and(t.VERSION.eq(prior)).and(t.ARCHIVED.isFalse())))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Prior version unavailable");
-        String digest = CreativeRecipeDefinition.digest(archived
+        String digest = ProjectCreativeVersions.digest(archived
                 ? List.of(kind, title, definition, "archived") : List.of(kind, title, definition));
         int version = prior + 1;
         JSONB body;

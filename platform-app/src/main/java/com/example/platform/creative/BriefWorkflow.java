@@ -1,7 +1,6 @@
 package com.example.platform.creative;
 
 import com.example.platform.artifact.contract.CreativeAsset.Pin;
-import com.example.platform.operation.application.CreativeRecipeDefinition;
 import com.example.platform.prompt.StagePromptPreview;
 import com.example.platform.security.TimelineProjectAuthorizationService;
 import java.nio.charset.StandardCharsets;
@@ -102,7 +101,7 @@ public class BriefWorkflow {
     private static UUID id(String prefix,Object value) {
         return UUID.nameUUIDFromBytes((prefix+":"+value).getBytes(StandardCharsets.UTF_8));
     }
-    private static String digest(Object value){return CreativeRecipeDefinition.digest(value);}
+    private static String digest(Object value){return ProjectCreativeVersions.digest(value);}
 
     public Publication publish(String t,String p,BriefTemplate input) {
         catalog.requireLayoutEdit(t,p,input.definitionId());

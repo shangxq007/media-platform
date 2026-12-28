@@ -1,13 +1,14 @@
 package com.example.platform.creative;
 
 import com.example.platform.security.TimelineProjectAuthorizationService;
+import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
+import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.artifact.contract.SurfaceScene;
 import com.example.platform.artifact.contract.CreativeAsset;
 import com.example.platform.artifact.contract.ShotRendition;
 import com.example.platform.artifact.app.ArtifactProjectAuthorizationPort;
 import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import com.example.platform.artifact.contract.ArtifactSourceFacts;
-import com.example.platform.operation.application.CreativeRecipeDefinition;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.shared.time.MediaTime;
@@ -55,11 +56,11 @@ public class StoryboardLibrary {
                                List<CandidateEvidence> candidates,List<Card> occurrences,List<Environment> environments,List<Scene> narrativeScenes) {
         @com.fasterxml.jackson.annotation.JsonProperty(access=com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
         public String manifestDigest() {
-            return CreativeRecipeDefinition.digest(Arrays.asList(format,boardId,boardVersion,boardDigest,shotId,intentVersion,
+            return ProjectCreativeVersions.digest(Arrays.asList(format,boardId,boardVersion,boardDigest,shotId,intentVersion,
                     cameraVersion,intent,requirements,candidates,occurrences,environments,narrativeScenes));
         }
     }
-    private final CreativeRecipeLibrary documents;
+    private final TimelineRevisionCommands documents;
     private final DSLContext db;
     private final TimelineProjectAuthorizationService access;
     private final ArtifactProjectAuthorizationPort assetAccess;
@@ -70,7 +71,7 @@ public class StoryboardLibrary {
     private final ProjectCreativeVersions creativeVersions;
     private final ObjectMapper json;
     public StoryboardLibrary(DSLContext db,TimelineProjectAuthorizationService access,ArtifactProjectAuthorizationPort assetAccess,
-                             ArtifactSourceFactsQuery facts,ShotDeliveries deliveries,ObjectMapper json,CreativeRecipeLibrary documents,
+                             ArtifactSourceFactsQuery facts,ShotDeliveries deliveries,ObjectMapper json,TimelineRevisionCommands documents,
                              CameraLibrary cameras,SourceInterest sourceInterest,ProjectCreativeVersions creativeVersions) {
         this.cameras=cameras;this.documents=documents;this.db=db; this.access=access; this.assetAccess=assetAccess; this.facts=facts;
         this.deliveries=deliveries;this.json=json;this.sourceInterest=sourceInterest;this.creativeVersions=creativeVersions;
@@ -130,7 +131,7 @@ public class StoryboardLibrary {
         for(var environment:draft.environments()) if(environment.surfaceScene()!=null)
             creativeVersions.read(tenant,project,ProjectCreativeVersions.Kind.SURFACE_SCENE,environment.surfaceScene(),SurfaceScene.class);
         draft=validateMedia(tenant,project,draft,expected==0?null:read(tenant,project,id,expected).draft());
-        var hash=CreativeRecipeDefinition.digest(List.of("storyboard.v1",draft));
+        var hash=ProjectCreativeVersions.digest(List.of("storyboard.v1",draft));
         db.insertInto(v,v.TENANT_ID,v.PROJECT_ID,v.BOARD_ID,v.VERSION,v.CONTENT_DIGEST,v.AUTHOR_ID,v.DRAFT)
                 .values(tenant,project,id,next,hash,actor.actorId(),encode(draft)).execute();
         return new Version(id,next,hash,actor.actorId(),draft);
@@ -240,7 +241,7 @@ public class StoryboardLibrary {
             var source=c.source();
             var observedClip=c.observedPlacement();
             if(observedClip!=null) {
-                var doc=documents.document(tenant,project,observedClip.revisionId(),observedClip.revisionDigest());
+                var doc=StoryboardLibrary.document(documents,tenant,project,observedClip.revisionId(),observedClip.revisionDigest());
                 boolean found=doc.getTracks().stream().filter(t->t.type()==com.example.platform.timeline.canonical.TrackType.VIDEO)
                         .flatMap(t->t.clips().stream()).anyMatch(clip->clip.getClipId().value().equals(observedClip.clipId())
                         && source.artifactId().equals(clip.getArtifactId()) && source.contentDigest().equals(clip.getContentDigest())
@@ -295,6 +296,13 @@ public class StoryboardLibrary {
         try { return JSONB.valueOf(json.writeValueAsString(value)); }
         catch (JsonProcessingException e) { throw new IllegalStateException("Cannot encode storyboard",e); }
     }
+    static TimelineDocument document(TimelineRevisionCommands revisions,String tenant,String project,String revisionId,String hash) {
+        var revision = revisions.findById(tenant,revisionId);
+        if (revision == null || !revisionId.equals(revision.revisionId()) || !project.equals(revision.productId())) throw missing();
+        if (!revision.semanticContext().timelineContentDigest().equals(hash)) throw conflict("Revision content pin changed");
+        return revisions.findPayloadDocument(tenant,revisionId).orElseThrow(StoryboardLibrary::missing);
+    }
+
     static ResponseStatusException missing() { return new ResponseStatusException(HttpStatus.NOT_FOUND,"Project board, version or pinned source unavailable"); }
     static ResponseStatusException conflict(String message) { return new ResponseStatusException(HttpStatus.CONFLICT,message); }
 }

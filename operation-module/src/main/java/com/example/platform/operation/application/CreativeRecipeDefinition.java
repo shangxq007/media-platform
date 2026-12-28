@@ -9,8 +9,6 @@ import com.example.platform.timeline.semantics.effect.*;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.*;
 
 /** Portable, ordered primitives captured from an immutable authored revision. Only destination pins enter a batch. */
@@ -32,14 +30,6 @@ public record CreativeRecipeDefinition(List<Slot> slots) {
     public record Expansion(List<ResolvedBinding> bindings, List<TimelineOperationStep> operations) {}
 
     public CreativeRecipeDefinition { slots = List.copyOf(slots); }
-
-    public static String digest(Object value) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(JSON.writeValueAsBytes(value)));
-        } catch (com.fasterxml.jackson.core.JsonProcessingException | NoSuchAlgorithmException invalid) {
-            throw new IllegalStateException("Cannot fingerprint recipe data", invalid);
-        }
-    }
 
     public static CreativeRecipeDefinition capture(TimelineDocument document, List<Capture> selections) {
         if (selections == null || selections.isEmpty() || selections.size() > 8)

@@ -3,7 +3,6 @@ package com.example.platform.creative;
 import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.artifact.contract.CameraMotion;
 import com.example.platform.artifact.contract.CameraMotion.*;
-import com.example.platform.operation.application.CreativeRecipeDefinition;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.records.CreativeAssetVersionRecord;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -102,7 +101,7 @@ public class CameraLibrary {
     private Asset append(String tenant,String project,UUID id,int expected,String author,Definition definition,boolean archived) {
         var t=CREATIVE_ASSET_VERSION;
         int next=Math.incrementExact(expected);
-        String digest=CreativeRecipeDefinition.digest(List.of("camera-asset.v1",definition,archived));
+        String digest=ProjectCreativeVersions.digest(List.of("camera-asset.v1",definition,archived));
         JSONB body;
         try { body=JSONB.valueOf(json.writeValueAsString(definition)); }
         catch(JsonProcessingException invalid) { throw new IllegalStateException("Cannot encode camera asset",invalid); }
@@ -123,7 +122,7 @@ public class CameraLibrary {
     public Manifest manifest(String tenant,String project,CameraPin pin) {
         Motion motion=pinned(tenant,project,pin,Kind.SHOT_MOTION).definition.shotMotion;
         Setup setup=pinned(tenant,project,motion.setup(),Kind.CAMERA_SETUP).definition.cameraSetup;
-        String digest=CreativeRecipeDefinition.digest(List.of(CameraMotion.EVALUATOR,CameraMotion.CONVENTION,PROJECTION,CLOCK,
+        String digest=ProjectCreativeVersions.digest(List.of(CameraMotion.EVALUATOR,CameraMotion.CONVENTION,PROJECTION,CLOCK,
                 pin,motion.setup(),motion,setup,new TreeMap<>(FIDELITY)));
         return new Manifest(CameraMotion.EVALUATOR,CameraMotion.CONVENTION,PROJECTION,CLOCK,pin,motion.setup(),motion,setup,FIDELITY,digest);
     }

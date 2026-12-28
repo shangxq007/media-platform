@@ -44,7 +44,7 @@ public class LocalProposalInference {
         var settings=Map.of("temperature",TEMPERATURE,"num_predict",TOKEN_LIMIT);
         String template=
                 "你负责提取一项编辑任务。输出 JSON。操作必须从此列表中选一个："+String.join("，",options)+"。最后一个羽化 / 末帧羽化 对应最后羽化关键帧。时间线切分指剪开镜头。没有明确对象或修改要求时选需要澄清。要求无法完成的效果时选不支持。用户说要保持的参数不是目标。数值复制用户要求的百分数或秒数。";
-        var promptDigest=com.example.platform.operation.application.CreativeRecipeDefinition.digest(
+        var promptDigest=com.example.platform.creative.ProjectCreativeVersions.digest(
                 List.of("proposal",template,options,TEMPERATURE,TOKEN_LIMIT));
         var request=Map.of("model",model,"stream",false,"think",false,"options",settings,
                 "format",format,"messages",List.of(Map.of("role","system","content",template),

@@ -1,6 +1,7 @@
 package com.example.platform.creative;
 
 import com.example.platform.security.TimelineProjectAuthorizationService;
+import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -55,22 +56,23 @@ public class CreativeProposalService {
     private final TimelineProjectAuthorizationService auth;
     private final WorkflowPackages packages;
     private final CreativeRecipeLibrary recipes;
+    private final TimelineRevisionCommands documents;
     private final TimelineRevisionQueries revisions;
     private final TimelineBatchCommandMapper mapper;
     private final BatchInvocationPort batches;
 
     public CreativeProposalService(DSLContext db,ObjectMapper json,TimelineProjectAuthorizationService auth,CreativeRecipeLibrary recipes,
-            TimelineRevisionQueries revisions,TimelineBatchCommandMapper mapper,BatchInvocationPort batches,StoryboardLibrary boards,WorkflowPackages packages) {
+            TimelineRevisionCommands documents,TimelineRevisionQueries revisions,TimelineBatchCommandMapper mapper,BatchInvocationPort batches,StoryboardLibrary boards,WorkflowPackages packages) {
         this.packages=packages;
         this.boards=boards;
-        this.db=db; this.json=json; this.auth=auth; this.recipes=recipes; this.revisions=revisions; this.mapper=mapper; this.batches=batches;
+        this.db=db; this.json=json; this.auth=auth; this.recipes=recipes; this.revisions=revisions; this.documents=documents; this.mapper=mapper; this.batches=batches;
     }
 
     @Transactional(readOnly=true)
     public Discovery discover(String tenant,String project) {
         auth.requireRead(tenant,project);
         var head = head(tenant,project);
-        var doc = recipes.document(tenant,project,head.id(),head.contentHash());
+        var doc = StoryboardLibrary.document(documents,tenant,project,head.id(),head.contentHash());
         var targets = doc.getTracks().stream().filter(track -> track.type() == TrackType.VIDEO).flatMap(track -> track.clips().stream())
                 .filter(c -> "MEDIA_STREAM".equals(c.getSourceKind())).map(c -> new Target(new Binding("",c.getClipId().value(),
                         c.getArtifactId(),c.getContentDigest(),c.getMediaStreamId()),c.getStartTime().toString(),c.getEndTime().toString())).toList();
@@ -103,7 +105,7 @@ public class CreativeProposalService {
         var actor = auth.requireRead(tenant, project);
         requireHead(tenant,project,draft);
         plan(tenant,project,new Version(intent,1,null,actor.actorId(),CreativeProposalDraft.Origin.MANUAL,
-                CreativeRecipeDefinition.digest(draft),draft),false);
+                ProjectCreativeVersions.digest(draft),draft),false);
     }
 
     public Version create(String tenant,String project,UUID requestId,CreativeProposalDraft.Origin origin,CreativeProposalDraft draft) {
@@ -141,7 +143,7 @@ public class CreativeProposalService {
             db.update(p).set(p.CURRENT_VERSION,next).where(key(tenant,project,id)).execute();
         }
         requireHead(tenant,project,draft);
-        var version=new Version(id,next,next==1?null:expected,actor.actorId(),origin,CreativeRecipeDefinition.digest(draft),draft);
+        var version=new Version(id,next,next==1?null:expected,actor.actorId(),origin,ProjectCreativeVersions.digest(draft),draft);
         // Validate the complete pinned use before saving, without creating any timeline command.
         batches.preview(plan(tenant,project,version,false).batch(),OperationBatchContext.preview(actor,"proposal-validation"));
         var v=CREATIVE_PROPOSAL_VERSION;
@@ -271,13 +273,13 @@ public class CreativeProposalService {
         } else if (draft.storyboard()!=null) {
             var adoption=draft.storyboard();
             var board=boards.forAdoption(tenant,project,adoption.board(),completed);
-            var timeline=recipes.document(tenant,project,draft.baseRevisionId(),draft.baseContentHash());
+            var timeline=StoryboardLibrary.document(documents,tenant,project,draft.baseRevisionId(),draft.baseContentHash());
             defaults=adoption.resolve(tenant,project,boards,board.draft(),timeline,version.proposalId(),completed).steps();
             grantBasis=board.contentDigest();
         } else {
             var split=draft.split();
             var binding=split.placement();
-            var doc=recipes.document(tenant,project,draft.baseRevisionId(),draft.baseContentHash());
+            var doc=StoryboardLibrary.document(documents,tenant,project,draft.baseRevisionId(),draft.baseContentHash());
             doc.getTracks().stream().filter(t -> t.type()==TrackType.VIDEO).flatMap(t -> t.clips().stream()).filter(c ->
                     "MEDIA_STREAM".equals(c.getSourceKind()) && c.getClipId().value().equals(binding.clipId())
                     && Objects.equals(c.getArtifactId(),binding.artifactId()) && Objects.equals(c.getContentDigest(),binding.contentDigest())
@@ -292,7 +294,7 @@ public class CreativeProposalService {
         return new Plan(grantBasis,guard==null?batch:batch.withRecipe(guard),defaults,effective);
     }
     private String reviewDigest(String tenant,String project,Version version,String actor,String grantBasis,String batchDigest) {
-        return CreativeRecipeDefinition.digest(List.of("creative-proposal-review-v1",tenant,project,version.proposalId(),version.version(),
+        return ProjectCreativeVersions.digest(List.of("creative-proposal-review-v1",tenant,project,version.proposalId(),version.version(),
                 version.contentDigest(),actor,grantBasis,batchDigest));
     }
     private TimelineRevisionQueries.RevisionInfo head(String tenant,String project) {

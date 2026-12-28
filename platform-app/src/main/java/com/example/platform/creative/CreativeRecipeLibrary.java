@@ -7,7 +7,6 @@ import com.example.platform.operation.application.TimelineBatchCommand;
 import com.example.platform.operation.application.TimelineBatchCommandMapper;
 import com.example.platform.operation.batch.*;
 import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
-import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.typedschema.jooq.generated.timeline.tables.records.CreativeRecipeRecord;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -50,7 +49,7 @@ public class CreativeRecipeLibrary {
     public Version save(String tenant, String project, String recipeId, Save input) {
         var actor = auth.requireWrite(tenant, project);
         if (input.name() == null || input.name().isBlank() || input.name().length() > 120) throw new IllegalArgumentException("Enter a recipe name of up to 120 characters");
-        var definition = CreativeRecipeDefinition.capture(document(tenant, project, input.baseRevisionId(), input.baseContentHash()), input.slots());
+        var definition = CreativeRecipeDefinition.capture(StoryboardLibrary.document(revisions,tenant, project, input.baseRevisionId(), input.baseContentHash()), input.slots());
         var recipe = CREATIVE_RECIPE;
         int version;
         if (recipeId == null) {
@@ -66,7 +65,7 @@ public class CreativeRecipeLibrary {
             version = Math.incrementExact(input.expectedVersion());
             db.update(recipe).set(recipe.CURRENT_VERSION, version).where(recipe.TENANT_ID.eq(tenant).and(recipe.RECIPE_ID.eq(recipeId))).execute();
         }
-        var digest = CreativeRecipeDefinition.digest(definition);
+        var digest = ProjectCreativeVersions.digest(definition);
         var v = CREATIVE_RECIPE_VERSION;
         db.insertInto(v, v.TENANT_ID, v.RECIPE_ID, v.VERSION, v.NAME, v.CONTENT_DIGEST, v.DEFINITION, v.AUTHOR_ID, v.SOURCE_REVISION_ID)
             .values(tenant, recipeId, version, input.name().strip(), digest, encode(definition), actor.actorId(), input.baseRevisionId())
@@ -139,7 +138,7 @@ public class CreativeRecipeLibrary {
         var record = db.selectFrom(v).where(v.TENANT_ID.eq(tenant).and(v.RECIPE_ID.eq(id)).and(v.VERSION.eq(version))).fetchOptional().orElseThrow(CreativeRecipeLibrary::unavailable);
         if (!record.getContentDigest().equals(request.contentDigest())) throw conflict("Recipe content pin changed");
         var definition = decode(record.getDefinition());
-        var expansion = definition.expand(document(tenant,project,request.baseRevisionId(),request.baseContentHash()),request.bindings());
+        var expansion = definition.expand(StoryboardLibrary.document(revisions,tenant,project,request.baseRevisionId(),request.baseContentHash()),request.bindings());
         var pinned = new Version(id,lineage.getOwnerProjectId(),version,record.getName(),record.getContentDigest(),definition,lineage.getArchived());
         var command = new TimelineBatchCommand(request.batchId(), request.baseRevisionId(),request.baseContentHash(),
                 "Apply " + pinned.name() + " v" + version, expansion.operations(), request.refId());
@@ -147,15 +146,8 @@ public class CreativeRecipeLibrary {
                 b.placement().clipId(), b.placement().artifactId(), b.placement().contentDigest(),
                 b.placement().streamId(), b.start(), b.duration())).toList();
         var batch = mapper.toBatchRequest(tenant,project,command).withRecipe(new RecipeAdoption(id,version,pinned.contentDigest(),
-                CreativeRecipeDefinition.digest(slots), slots));
+                ProjectCreativeVersions.digest(slots), slots));
         return new Prepared(pinned,expansion,batch,grantBasis);
-    }
-
-    TimelineDocument document(String tenant,String project,String revisionId,String hash) {
-        var revision = revisions.findById(tenant,revisionId);
-        if (revision == null || !project.equals(revision.productId())) throw unavailable();
-        if (!revision.semanticContext().timelineContentDigest().equals(hash)) throw conflict("Revision content pin changed");
-        return revisions.findPayloadDocument(tenant,revisionId).orElseThrow(CreativeRecipeLibrary::unavailable);
     }
 
     private CreativeRecipeRecord owned(String tenant,String project,String id) {

@@ -2,7 +2,6 @@ package com.example.platform.creative;
 
 import com.example.platform.artifact.contract.CreativeAsset;
 import com.example.platform.artifact.contract.ShotRendition;
-import com.example.platform.operation.application.CreativeRecipeDefinition;
 import com.example.platform.shared.time.MediaTime;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.*;
@@ -57,7 +56,7 @@ public record StoryboardDraft(String title, String script, List<Scene> scenes, L
             if (camera!=null && motionVersion!=null) throw invalid("Select one authored camera version");
             if (camera!=null && !shotId.equals(camera.shotId())) throw invalid("Camera and creative shot identities differ");
         }
-        public String version() { return CreativeRecipeDefinition.digest(List.of("creative-shot-intent.v1",this)); }
+        public String version() { return ProjectCreativeVersions.digest(List.of("creative-shot-intent.v1",this)); }
         public String cameraVersion() { return camera==null?null:new ShotRendition(camera, ShotRendition.Pass.PREVIS).shotVersion(); }
     }
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardWindow")
@@ -98,7 +97,7 @@ public record StoryboardDraft(String title, String script, List<Scene> scenes, L
             label=text(label,180);
             if(sourceMark!=null&&occurrenceId==null)throw invalid("A marked source candidate must pin its intended occurrence");
         }
-        public String version() { return CreativeRecipeDefinition.digest(List.of("shot-candidate.v1",this)); }
+        public String version() { return ProjectCreativeVersions.digest(List.of("shot-candidate.v1",this)); }
     }
     @io.swagger.v3.oas.annotations.media.Schema(name="StoryboardPanel")
     public record Panel(UUID id,String notes,Source reference,String localTime) {

@@ -1,6 +1,7 @@
 package com.example.platform.creative;
 
 import com.example.platform.security.TimelineProjectAuthorizationService;
+import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
 import com.example.platform.artifact.contract.CreativeAsset;
 import com.example.platform.artifact.app.ArtifactProjectAuthorizationPort;
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries;
@@ -61,14 +62,14 @@ public class StoryboardUses {
     private final TimelineRevisionQueries revisions;
     private final TimelineProjectAuthorizationService auth;
     private final ArtifactProjectAuthorizationPort assets;
-    private final CreativeRecipeLibrary documents;
+    private final TimelineRevisionCommands documents;
     private final CreativeProposalService proposals;
     private final StoryboardLibrary boards;
     private final SourceInterest sourceInterest;
     private final ObjectMapper json;
     private static final Pattern COMMAND=Pattern.compile("p-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})-([1-9][0-9]{0,8})");
     public StoryboardUses(TimelineRevisionQueries revisions,TimelineProjectAuthorizationService auth,ArtifactProjectAuthorizationPort assets,
-                          CreativeRecipeLibrary documents,CreativeProposalService proposals,StoryboardLibrary boards,
+                          TimelineRevisionCommands documents,CreativeProposalService proposals,StoryboardLibrary boards,
                           SourceInterest sourceInterest,ObjectMapper json) {
         this.revisions=revisions;this.auth=auth;this.assets=assets;this.documents=documents;this.proposals=proposals;this.boards=boards;
         this.sourceInterest=sourceInterest;this.json=json;
@@ -238,7 +239,7 @@ public class StoryboardUses {
     }
     private Map<String,Location> locations(String tenant,String project,TimelineRevisionQueries.RevisionInfo revision) {
         var found=new LinkedHashMap<String,Location>();
-        for (var track:documents.document(tenant,project,revision.id(),revision.contentHash()).getTracks())
+        for (var track:StoryboardLibrary.document(documents,tenant,project,revision.id(),revision.contentHash()).getTracks())
             if (track.type()==TrackType.VIDEO) for (var clip:track.clips()) found.put(clip.getClipId().value(),new Location(track.trackId(),clip));
         return found;
     }

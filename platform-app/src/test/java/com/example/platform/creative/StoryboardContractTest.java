@@ -7,7 +7,6 @@ import com.example.platform.creative.StoryboardDraft;
 import com.example.platform.creative.StoryboardLibrary;
 
 import com.example.platform.artifact.contract.ShotRendition;
-import com.example.platform.operation.application.CreativeRecipeDefinition;
 import com.example.platform.creative.StoryboardDraft.*;
 import java.util.List;
 import java.util.UUID;
@@ -48,7 +47,7 @@ class StoryboardContractTest {
         var b=new Card(new UUID(0,4),null,s.shotId(),"later","2",null,null,List.of());
         var first=new StoryboardDraft("","One",null,List.of(s),null,List.of(a,b),null);
         var second=new StoryboardDraft("","Two",null,List.of(s),null,List.of(b,a),null);
-        assertNotEquals(CreativeRecipeDefinition.digest(first),CreativeRecipeDefinition.digest(second));
+        assertNotEquals(ProjectCreativeVersions.digest(first),ProjectCreativeVersions.digest(second));
         assertEquals(first.shots().getFirst().version(),second.shots().getFirst().version());
         assertThrows(IllegalArgumentException.class,()->new StoryboardDraft("","",null,List.of(s,s),null,null,null));
     }
