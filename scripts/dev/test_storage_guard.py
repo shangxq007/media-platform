@@ -1,0 +1,102 @@
+"""Small offline fixtures for the supervised storage entry."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+GUARD = Path(__file__).with_name("storage_guard.py").resolve()
+spec = importlib.util.spec_from_file_location("storage_guard", GUARD)
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
+
+
+class GuardTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name).resolve()
+        self.state, self.root = base / "state", base / "scratch"
+        self.state.mkdir(mode=0o700)
+        self.root.mkdir()
+        self.sentinel = self.root / "protected"
+        self.sentinel.write_bytes(b"protected")
+
+    def tearDown(self):
+        self.assertEqual(b"protected", self.sentinel.read_bytes())
+
+    def command(self, code, *args):
+        return [sys.executable, "-IB", str(GUARD), "--state", str(self.state),
+                "--root", str(self.root), "8", "16", *args, "--",
+                sys.executable, "-IB", "-c", code, str(self.root), str(GUARD)]
+
+    def launch(self, code, *args):
+        return subprocess.run(self.command(code, *args), capture_output=True, timeout=15).returncode
+
+    def record(self):
+        return json.loads((self.state / "reservation.json").read_text())
+
+    def test_low_free_space_refuses_before_command(self):
+        self.assertEqual(75, self.launch("raise SystemExit(44)", "--floor-gib", "99999999"))
+        self.assertFalse((self.state / "reservation.json").exists())
+
+    def test_output_outside_reservation(self):
+        code = "import runpy,sys; runpy.run_path(sys.argv[2])['check'](['/'])"
+        self.assertNotEqual(0, self.launch(code))
+
+    def test_warmup_two_jobs_and_failure(self):
+        code = ("import runpy,sys,pathlib; runpy.run_path(sys.argv[2])['check']([sys.argv[1]]); "
+                "(pathlib.Path(sys.argv[1])/'result').write_bytes(bytes(65536))")
+        totals = []
+        for seq in (1, 2, 3):
+            self.assertEqual(self.launch(code), 0)
+            self.assertEqual(self.record()["sequence"], seq)
+            totals.append(self.record()["roots"][0]["end"])
+        self.assertEqual(totals[1], totals[2])
+        self.assertEqual(23, self.launch("raise SystemExit(23)"))
+        self.assertEqual(self.record()["result"], 23)
+
+    def test_interruption_blocks_restart_and_parallel_use(self):
+        with subprocess.Popen(self.command("import time; time.sleep(8)"),
+                              stderr=subprocess.PIPE) as job:
+            for _ in range(100):
+                if (self.state / "reservation.json").exists() and self.record()["state"] == "running":
+                    break
+                time.sleep(0.02)
+            self.assertEqual(self.record()["state"], "running")
+            self.assertEqual(self.launch("pass"), 75)
+            job.send_signal(signal.SIGTERM)
+            self.assertEqual(job.wait(timeout=10), 75)
+        self.assertEqual("hold", self.record()["state"])
+        self.assertEqual(self.launch("pass"), 75)
+
+    def test_changed_identity_and_nested_roots(self):
+        alt = self.state.parent / "other"
+        alt.mkdir()
+        with self.assertRaises(RuntimeError):
+            guard.validate(dict(path=str(alt), identity=[guard.identity(self.root.parent),
+                                                        guard.identity(self.root)]))
+        self.assertEqual(self.launch("pass", "--root", str(self.root), "8", "16"), 75)
+
+    def test_partial_transaction_and_missing_record(self):
+        (self.state / "pending").write_text("partial")
+        self.assertEqual(self.launch("pass"), 75)
+        with self.assertRaises(FileNotFoundError):
+            guard.load_record(self.state / "missing")
+
+    def test_unmetered_first_render_cannot_create_output(self):
+        target = self.root / "never"
+        result = subprocess.run([sys.executable, "-IB", str(GUARD.with_name("first-render")),
+                                 "--output", str(target)], env={"PATH": "/usr/bin:/bin"},
+                                capture_output=True, timeout=8)
+        self.assertIn(b"Storage reservation required", result.stderr)
+        self.assertFalse(target.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

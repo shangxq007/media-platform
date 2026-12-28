@@ -281,6 +281,12 @@ def main() -> int:
         return 0 if report['result'] == 'PASS' else 1
 
     evidence_root = Path(os.environ.get('VERIFY_EVIDENCE', DEFAULT_EVIDENCE))
+    if args.command != 'docs':
+        import runpy
+        outputs = [evidence_root]
+        if args.command == 'e2e':
+            outputs.append(ROOT / args.output)
+        runpy.run_path(str(ROOT / 'scripts/dev/storage_guard.py'))['check'](outputs)
     run_dir = evidence_root / time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
     run_dir.mkdir(parents=True, exist_ok=False)
 

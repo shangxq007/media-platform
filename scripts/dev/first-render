@@ -85,6 +85,8 @@ def verified_bmf_runtime(value):
  if digest.hexdigest()!=metadata['bundle.sha256']:p.error('BMF runtime bundle digest does not match the pinned distribution')
  return root
 bmf_root=verified_bmf_runtime(a.bmf_runtime_root) if a.provider=='bmf' else None
+import runpy
+runpy.run_path(str(Path(__file__).resolve().with_name("storage_guard.py")))["check"]([R])
 R.mkdir(mode=0o700,parents=True)
 for name in ['03-build','04-tests','07-runtime','07-runtime/private-correction','07-runtime/private','03-build/home','03-build/outputs','03-build/gradle-home/caches','03-build/podman/home','03-build/podman/runtime','03-build/podman/runroot']:(R/name).mkdir(mode=0o700,parents=True,exist_ok=True)
 run=time.strftime('%Y%m%dt%H%M%Sz',time.gmtime())+'-'+secrets.token_hex(3);(R/'07-runtime/run.json').write_text(json.dumps({'id':run,'source':str(W),'media_provider':a.provider,'scenario':a.scenario}));env={'PATH':'/usr/bin:/bin','HOME':str(R/'03-build/home'),'LANG':'C.UTF-8','PYTHONDONTWRITEBYTECODE':'1','MEDIA_PLATFORM_VALIDATION_OUTPUT':str(R),'MEDIA_PLATFORM_SOURCE_FFMPEG':str(a.source_ffmpeg),'MEDIA_PLATFORM_MEDIA_PROVIDER':a.provider,'MEDIA_PLATFORM_SCENARIO':a.scenario,**({'MEDIA_PLATFORM_BMF_RUNTIME_ROOT':str(bmf_root)} if bmf_root else {})};records=[];clients=None;B=None;E=None;cid=None;tid=None;volume='f8-pg18-'+run+'-data'
