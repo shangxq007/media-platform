@@ -27,12 +27,12 @@ def content_schema(content):
 save=content_schema(paths[root]['post']['requestBody']['content'])
 discovery=content_schema(paths[root+'/context']['get']['responses']['200']['content'])
 target=resolve(discovery['properties']['targets']['items'])
-recipe=resolve(discovery['properties']['recipes']['items'])
+draft=resolve(save['properties']['draft'])
 version=content_schema(paths[root]['post']['responses']['201']['content'])
 for schema, fields in [(save, {'draft','origin'}), (target, {'placement','start','end'}),
-                       (recipe, {'recipeId','definition'}), (version, {'proposalId','draft','predecessor'})]:
+                       (draft, {'placements','adjustments','storyboard','split'}), (version, {'proposalId','draft','predecessor'})]:
     if not fields.issubset(schema.get('properties', {})):
-        raise ValueError('Published schema is missing proposal or recipe fields '+str(sorted(fields)))
+        raise ValueError('Published schema is missing proposal or placement fields '+str(sorted(fields)))
 method=(sys.argv[1] if len(sys.argv)>1 else 'GET').upper()
 template=root+(sys.argv[2] if len(sys.argv)>2 else '')
 op=paths[template][method.lower()]

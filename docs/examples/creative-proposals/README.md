@@ -1,6 +1,6 @@
 # 个人 Agent 与独立 HTTP 客户端
 
-需要 Node.js 22 或更高版本、Python 3，以及已被授权访问目标项目的短期凭证。应用的 MCP 端点是同一服务的 `/api/mcp/media`。本地模型示例支持有一个放置槽的已授权配方。请仅用已获许可的本地模型及非敏感测试描述。
+需要 Node.js 22 或更高版本、Python 3，以及已被授权访问目标项目的短期凭证。应用的 MCP 端点是同一服务的 `/api/mcp/media`。本地模型示例只为已授权且已有变换支点的画面创建水平居中提案。请仅用已获许可的本地模型及非敏感测试描述。
 
 ```bash
 npm install
@@ -20,7 +20,7 @@ python3 openapi.py GET
 
 ```bash
 export MEDIA_LOCAL_MODEL='<installed-local-model>'
-node client.mjs agent <<< '发现当前项目可用的配方，把指定配方绑定到我选择的放置，保存为提案。'
+node client.mjs agent <<< '发现当前项目的放置，为我选择的片段创建水平居中提案。'
 export MEDIA_PROPOSAL='<proposal-id>'
 export MEDIA_VERSION='1'
 python3 openapi.py GET '/{id}/versions'
