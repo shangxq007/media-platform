@@ -8,7 +8,9 @@ RUN ./gradlew :platform-app:stageContainerJar --no-daemon
 
 FROM eclipse-temurin:25-jre-jammy
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends curl ffmpeg && rm -rf /var/lib/apt/*
+RUN apt-get update && apt-get install -y --no-install-recommends curl ffmpeg bubblewrap \
+    && chmod 0755 /usr/bin/bwrap && test -x /usr/bin/ffprobe && test -x /usr/bin/ffmpeg \
+    && /usr/bin/bwrap --version && rm -rf /var/lib/apt/*
 RUN groupadd --gid 10001 spring && useradd --uid 10001 --gid 10001 spring
 # Seed writable mount roots for new, empty local Compose volumes.
 # Retained data and existing volume permissions are managed separately.
