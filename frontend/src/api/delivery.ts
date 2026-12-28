@@ -16,22 +16,35 @@ export type Delivery = z.infer<typeof Delivery>
 export interface CreateDelivery { sourceRenderJobId: string; artifactId?: string }
 const root = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/deliveries`
 
+function scoped(row: Delivery, projectId: string, deliveryId?: string) {
+  if (row.projectId !== projectId || (deliveryId !== undefined && row.deliveryId !== deliveryId)) {
+    throw new Error('Delivery does not match the requested project or record.')
+  }
+  return row
+}
+
 /** Formal authorized delivery records; no outbound transfer or storage locator. */
 export const DeliveryAPI = {
   async create(projectId: string, request: CreateDelivery, idempotencyKey: string, signal?: AbortSignal): Promise<Delivery> {
     const data = await sessionRequest(c => api.post(root(projectId), request, { ...c, headers: { 'Idempotency-Key': idempotencyKey } }), signal)
-    return Delivery.parse(data)
+    const row = scoped(Delivery.parse(data), projectId)
+    if (row.sourceRenderJobId !== request.sourceRenderJobId ||
+        (request.artifactId !== undefined && row.artifactId !== request.artifactId)) {
+      throw new Error('Delivery does not match the selected render output.')
+    }
+    return row
   },
   async get(projectId: string, deliveryId: string, signal?: AbortSignal): Promise<Delivery> {
     const data = await sessionRequest(c => api.get(`${root(projectId)}/${encodeURIComponent(deliveryId)}`, c), signal)
-    return Delivery.parse(data)
+    return scoped(Delivery.parse(data), projectId, deliveryId)
   },
   async list(projectId: string, limit = 50, signal?: AbortSignal): Promise<Delivery[]> {
     const data = await sessionRequest(c => api.get(root(projectId), { ...c, params: { limit } }), signal)
-    return z.array(Delivery).parse(data)
+    return z.array(Delivery).parse(data).map(row => scoped(row, projectId))
   },
   async download(projectId: string, deliveryId: string, signal?: AbortSignal): Promise<Blob> {
     const data = await sessionRequest(c => api.get<Blob>(`${root(projectId)}/${encodeURIComponent(deliveryId)}/result`, { ...c, responseType: 'blob', validateStatus: status => status === 200 }), signal)
+    if (!(data instanceof Blob) || !data.size) throw new Error('Empty delivery.')
     return data
   },
 }

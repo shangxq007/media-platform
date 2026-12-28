@@ -85,4 +85,25 @@ class DeliveryServiceTest {
         doNothing().doThrow(new SecurityException()).when(access).require("tenant","project",false);
         assertThrows(SecurityException.class,()->service.result("project","delivery"));verify(output).read(reference);
     }
+    @Test void historicalSelectionKeepsItsOriginalRevisionAndDoesNotResubmit() {
+        when(revisions.getPinnedRevisionId("job")).thenReturn("earlier");
+        var previous=service.get("project","delivery");
+        assertEquals("project",previous.projectId());
+        assertEquals("delivery",previous.deliveryId());
+        assertEquals("job",previous.sourceRenderJobId());
+        assertEquals("earlier",previous.timelineRevisionId());
+        assertEquals("artifact",previous.artifactId());
+        assertArrayEquals(new byte[]{1},service.result("project",previous.deliveryId()).bytes());
+        verify(repository,never()).insert(any());
+    }
+
+    @Test void unrelatedProjectOrChangedAcceptedArtifactCannotReadTheBytes() {
+        assertThrows(DeliveryFailure.class,()->service.result("unrelated","delivery"));
+        when(graph.find("tenant","project","job")).thenReturn(
+                Optional.of(new GraphRenderLifecycle.Status(null,"COMPLETED","different",null,null)));
+        assertEquals("ARTIFACT_NOT_ACCEPTED_RESULT",
+                assertThrows(DeliveryFailure.class,()->service.result("project","delivery")).code());
+        verify(output,never()).read(any());
+        verify(repository,never()).insert(any());
+    }
 }

@@ -30,4 +30,19 @@ describe('formal delivery transport', () => {
     expect(Delivery.safeParse({ ...record, status: 'PROCESSING' }).success).toBe(false)
     expect(Delivery.safeParse({ ...record, resultPath: 'https://storage.example/private-token' }).success).toBe(false)
   })
+  it.each([{ projectId: 'other' }, { sourceRenderJobId: 'other' }, { artifactId: 'other' }])(
+    'refuses a different accepted selection %j', async change => {
+      vi.spyOn(api, 'post').mockResolvedValue({ data: { ...record, ...change } })
+      await expect(DeliveryAPI.create('p', { sourceRenderJobId: 'rj-1', artifactId: 'a' }, 'key'))
+        .rejects.toThrow('Delivery does not match')
+    },
+  )
+  it('rejects a different project, a substituted delivery or empty bytes', async () => {
+    vi.spyOn(api, 'get').mockResolvedValueOnce({ data: [{ ...record, projectId: 'other' }] })
+      .mockResolvedValueOnce({ data: { ...record, deliveryId: 'other' } })
+      .mockResolvedValueOnce({ data: new Blob([], { type: 'video/mp4' }) })
+    await expect(DeliveryAPI.list('p')).rejects.toThrow('requested project')
+    await expect(DeliveryAPI.get('p', 'dlv-1')).rejects.toThrow('requested project')
+    await expect(DeliveryAPI.download('p', 'dlv-1')).rejects.toThrow('Empty delivery')
+  })
 })

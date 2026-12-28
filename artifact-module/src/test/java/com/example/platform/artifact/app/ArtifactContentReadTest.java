@@ -165,6 +165,14 @@ class ArtifactContentReadTest {
         assertThrows(ArtifactApplicationService.ArtifactAccessException.class, () -> service.read(scope, id));
     }
 
+    @Test void emptyOrMislabeledMovieCannotBeDelivered() {
+        ready();
+        when(storage.read(any(), any(), any(), anyLong(), anyLong())).thenReturn(new byte[0]);
+        assertThrows(ArtifactApplicationService.ArtifactAccessException.class, () -> service.read(scope, id));
+        assertThrows(IllegalArgumentException.class, () ->
+                com.example.platform.artifact.domain.ArtifactOutputFormat.WEBM.validate(bytes));
+    }
+
     @Test void verifiedBytesWithWrongContainerSignatureAreNotDisclosed() {
         ready();
         when(storage.read(any(), any(), any(), anyLong(), anyLong())).thenReturn(new byte[24]);
