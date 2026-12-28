@@ -370,6 +370,9 @@ class AuthPermissionVocabularyConsistencyTest {
         Map<String, List<String>> links = codeLinks(initializerSource);
         Set<String> linkedKeys = new LinkedHashSet<>(links.keySet());
         for (String linked : linkedKeys) {
+            if (linked.startsWith("marketplace.")) {
+                found.add("retired listing permission cannot be linked: " + linked);
+            }
             if (!seeds.containsKey(linked)) {
                 found.add("role link references an unseeded permission: " + linked);
             }
@@ -533,6 +536,13 @@ class AuthPermissionVocabularyConsistencyTest {
         String helperText = "    return access(project,\"brand.helper.key\");\n";
         assertTrue(accessHelperKeys(helperText).contains("brand.helper.key"),
                 "accessHelperKeys must extract an authorization-helper key");
+    }
+
+    @Test
+    void historicalListingPermissionsCannotReturnAsBuiltInGrants() {
+        String example = read(INITIALIZER) + "\nlinkRolePermissionIfNotExists(\"EDITOR\", \"marketplace.manage\");\n";
+        assertTrue(violations(deriveActionKeys(productionSources()), example, migrationSeeds()).stream()
+                .anyMatch(v -> v.equals("retired listing permission cannot be linked: marketplace.manage")));
     }
 
     @Test

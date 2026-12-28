@@ -106,4 +106,18 @@ class DeliveryServiceTest {
         verify(output,never()).read(any());
         verify(repository,never()).insert(any());
     }
+    @Test void authorizedResultDescribesTheActualHttpBytes() throws Exception {
+        byte[] movie = java.util.HexFormat.of().parseHex("000000186674797069736f6d0000020069736f6d6d703432");
+        when(output.read(reference)).thenReturn(new ArtifactOutputRead.Content(movie, ArtifactMediaType.VIDEO, "video/mp4", "output.mp4"));
+        var controller = new com.example.platform.delivery.api.ProjectDeliveryController(service);
+        var http = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).build();
+        var response = http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/api/projects/project/deliveries/delivery/result")).andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        assertArrayEquals(movie, response.getContentAsByteArray());
+        assertEquals("video/mp4", response.getContentType());
+        assertEquals(movie.length, response.getContentLength());
+        assertEquals("sha-256=:" + java.util.Base64.getEncoder().encodeToString(
+                java.security.MessageDigest.getInstance("SHA-256").digest(movie)) + ":", response.getHeader("Content-Digest"));
+    }
 }

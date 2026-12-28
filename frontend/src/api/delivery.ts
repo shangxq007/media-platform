@@ -43,8 +43,22 @@ export const DeliveryAPI = {
     return z.array(Delivery).parse(data).map(row => scoped(row, projectId))
   },
   async download(projectId: string, deliveryId: string, signal?: AbortSignal): Promise<Blob> {
-    const data = await sessionRequest(c => api.get<Blob>(`${root(projectId)}/${encodeURIComponent(deliveryId)}/result`, { ...c, responseType: 'blob', validateStatus: status => status === 200 }), signal)
-    if (!(data instanceof Blob) || !data.size) throw new Error('Empty delivery.')
-    return data
+    return sessionRequest(async c => {
+      const { data, headers } = await api.get<Blob>(`${root(projectId)}/${encodeURIComponent(deliveryId)}/result`, {
+        ...c, responseType: 'blob', validateStatus: status => status === 200,
+      })
+      c.signal.throwIfAborted()
+      if (!(data instanceof Blob) || !data.size) throw new Error('Empty delivery.')
+      const mime = data.type.split(';')[0]
+      if (!['video/mp4', 'video/webm', 'video/quicktime', 'audio/wav', 'audio/mpeg', 'audio/flac', 'image/png', 'image/jpeg'].includes(mime)
+          || mime !== String(headers['content-type']).split(';')[0].trim().toLowerCase()
+          || String(data.size) !== String(headers['content-length'])) {
+        throw new Error('Unexpected delivery representation.')
+      }
+      const digest = await crypto.subtle.digest('SHA-256', await data.arrayBuffer())
+      const encoded = btoa(String.fromCharCode(...new Uint8Array(digest)))
+      if (headers['content-digest'] !== `sha-256=:${encoded}:`) throw new Error('Delivery digest mismatch.')
+      return { data }
+    }, signal)
   },
 }

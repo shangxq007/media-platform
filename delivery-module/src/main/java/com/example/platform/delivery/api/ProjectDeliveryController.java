@@ -30,7 +30,16 @@ public class ProjectDeliveryController {
     @GetMapping("/{deliveryId}/result")
     public ResponseEntity<byte[]> result(@PathVariable String projectId,@PathVariable String deliveryId) {
         var content=deliveries.result(projectId,deliveryId);byte[] bytes=content.bytes();
-        return ResponseEntity.ok().contentType(MediaType.parseMediaType(content.contentType())).contentLength(bytes.length)
+        // Digest exactly the verified representation returned by the Artifact owner.
+        String digest;
+        try {
+            digest = java.util.Base64.getEncoder().encodeToString(
+                    java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException missing) {
+            throw new IllegalStateException(missing);
+        }
+        return ResponseEntity.ok().header("Content-Digest", "sha-256=:" + digest + ":")
+                .contentType(MediaType.parseMediaType(content.contentType())).contentLength(bytes.length)
                 .header(HttpHeaders.CACHE_CONTROL,"private, no-store").header("X-Content-Type-Options","nosniff")
                 .header(HttpHeaders.CONTENT_DISPOSITION,ContentDisposition.attachment().filename(content.fileName()).build().toString()).body(bytes);
     }
