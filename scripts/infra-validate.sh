@@ -157,6 +157,14 @@ def check_manifest(path):
     top = {key.value: value for key, value in document.value}
     require(set(top) == {"services", "volumes"} and isinstance(top["services"], yaml.MappingNode),
             "indirect input")
+    if path == DEV:
+        services = yaml.safe_load(source(path).read_text())["services"]
+        runtime = "/opt/media-platform/ffmpeg-v2"
+        role = services.get("render-worker")
+        require(isinstance(role, dict) and role.get("volumes") == [
+            dict(type="bind", source=runtime, target=runtime, read_only=True, bind={"create_host_path": False})
+        ] and role["volumes"][0]["read_only"] is True
+            and role["volumes"][0]["bind"]["create_host_path"] is False, "wrong declared Worker runtime mount")
     for _, service in top["services"].value:
         require(isinstance(service, yaml.MappingNode) and
                 all(key.value in SERVICE_FIELDS for key, _ in service.value),
@@ -267,7 +275,7 @@ def check_backend_steps(build, runtime, module):
         build.check_order("FROM WORKDIR COPY RUN")
         runtime.check_order("FROM RUN RUN WORKDIR COPY RUN COPY USER META ENTRYPOINT")
         check_preparation(runtime, [
-            install + "ffmpeg curl " + cleanup,
+            install + "curl " + cleanup,
             "groupadd -g 10002 worker && useradd -u 10002 -g 10002 -d /app worker",
             "chown -R worker:worker /app",
         ])
@@ -296,7 +304,7 @@ def check_builds():
                                      ("sandbox-worker/Dockerfile", "sandbox-worker", "sandbox:sandbox", "8091")):
         stages = docker_stages(path)
         remote = module == "remote-render-worker"
-        order = ["build", "dev-tools", "runtime", "development", "release"] if remote else ["build", None]
+        order = ["build", "dev-tools", "runtime", "provisioned", "development", "release"] if remote else ["build", None]
         require(list(stages) == order, "wrong build stages")
         build = stages["build"]
         require(build["FROM"][0].startswith("gradle:") and build.get("WORKDIR") == ["/workspace"] and build.get("COPY") == [". ."] and
@@ -317,20 +325,21 @@ def check_builds():
                       ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"])
         check_backend_steps(build, runtime, module)
         if remote:
-            dev = stages["development"]
+            dev = stages["provisioned"]
             tools = stages["dev-tools"]
             require(tools["FROM"] == ["build"] and
-                    tools.get("RUN") == ["./gradlew :ffmpeg-provider-module:jar "
-                                         ":ffmpeg-provider-module:stageFfmpegLinuxRuntime --no-daemon"]
-                    and stages["release"] == {"FROM": ["runtime"]} and dev["FROM"] == ["runtime"]
+                    tools.get("RUN") == ["./gradlew :ffmpeg-provider-module:jar --no-daemon"]
+                    and stages["development"] == {"FROM": ["provisioned"]}
+                    and stages["release"] == {"FROM": ["provisioned"]} and dev["FROM"] == ["runtime"]
                     and dev.get("USER", [])[-1:] == ["worker"] and set(dev) <= {"FROM", "USER", "RUN", "COPY", "ENV"}
                     and dev.get("COPY") == [
-                        "--from=dev-tools /workspace/ffmpeg-provider-module/build/libs/ffmpeg-provider-plugin-1.3.0.jar /app/plugins/",
-                        "--from=dev-tools /workspace/ffmpeg-provider-module/build/ffmpeg-runtime/ /app/runtime/"]
+                        "--from=dev-tools /workspace/ffmpeg-provider-module/build/libs/ffmpeg-provider-plugin-1.4.0.jar /app/plugins/",
+                        "--from=dev-tools /workspace/ffmpeg-provider-module/src/main/resources/ffmpeg-runtime-v2.sha256 /app/ffmpeg-runtime-v2.sha256"]
                     and build_environment(dev) == {
                         "APP_REMOTE_WORKER_PLUGINS_DIRECTORY": "/app/plugins",
                         "APP_REMOTE_WORKER_EXECUTABLES_MEDIA_TRANSCODE_FFMPEG":
-                            "/app/runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl/ffmpeg"},
+                            "/opt/media-platform/ffmpeg-v2/ffmpeg",
+                        "APP_REMOTE_WORKER_FONT": "/opt/media-platform/ffmpeg-v2/font.otf"},
                     "wrong remote development role")
             tools.check_order("FROM RUN")
             dev.check_order("FROM USER RUN COPY COPY META USER")
@@ -449,6 +458,7 @@ ROOT_INPUTS = {
     "sandbox-worker/src/main/java/com/example/platform/sandbox/worker/SandboxWorkerApplication.java",
     "ffmpeg-provider-module/src/main/java/com/example/platform/ffmpeg/FfmpegProviderPlugin.java",
     "ffmpeg-provider-module/src/main/resources/plugin.properties",
+    "ffmpeg-provider-module/src/main/resources/ffmpeg-runtime-v2.sha256",
 }
 # Roots named by Gradle invocations in these Dockerfiles. Follow project
 # dependencies from them, including API, compile-only and runtime edges.
@@ -554,7 +564,14 @@ def check_entry_inputs():
             "wrong Gradle launcher entry")
     probe = source("remote-render-worker/healthcheck.sh").read_text()
     require([line.strip() for line in probe.splitlines() if line.strip() and not line.lstrip().startswith("#")] == [
-        "set -eu", 'test -n "${APP_REMOTE_WORKER_API_KEY:-}" || exit 1',
+        "set -eu",
+        "test -x /usr/bin/bwrap",
+        "test -r /app/plugins/ffmpeg-provider-plugin-1.4.0.jar",
+        "test -r /app/ffmpeg-runtime-v2.sha256",
+        "test -x /opt/media-platform/ffmpeg-v2/ffmpeg",
+        "test -x /opt/media-platform/ffmpeg-v2/ffprobe",
+        "test -r /opt/media-platform/ffmpeg-v2/font.otf",
+        'test -n "${APP_REMOTE_WORKER_API_KEY:-}" || exit 1',
         """printf 'X-Worker-Api-Key: %s\\n' "$APP_REMOTE_WORKER_API_KEY" |""",
         "curl -fsS --max-time 2 --header @- http://127.0.0.1:8090/actuator/health >/dev/null",
     ], "wrong authenticated health script")
@@ -738,6 +755,15 @@ def check_mounts(model, path):
                     and data[0].get("read_only", False) is False and not data[0].get("volume"),
                     "wrong persistent data volume or access")
             mounts = [m for m in mounts if m["target"] != target]
+        if path == DEV and name == "render-worker":
+            runtime = "/opt/media-platform/ffmpeg-v2"
+            target = dict(type="bind", source=runtime, target=runtime, read_only=True)
+            require(len(mounts) == 1 and isinstance(mounts[0], dict)
+                    and mounts[0].get("read_only") is True and mounts[0] in (
+                        target, dict(target, bind={}), dict(target, bind={"create_host_path": False}))
+                    and mounts[0].get("bind", {}).get("create_host_path", False) is False,
+                    "wrong effective Worker runtime mount")
+            continue
         sql = name in ("db", "postgres")
         if not sql and name not in ("authentik-server", "authentik-worker"):
             require(not mounts, "unexpected mount")

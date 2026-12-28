@@ -77,6 +77,13 @@ services:
       context: .
       dockerfile: remote-render-worker/Dockerfile
       target: development
+    volumes:
+      - type: bind
+        source: /opt/media-platform/ffmpeg-v2
+        target: /opt/media-platform/ffmpeg-v2
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "127.0.0.1:8090:8090"
     environment:
