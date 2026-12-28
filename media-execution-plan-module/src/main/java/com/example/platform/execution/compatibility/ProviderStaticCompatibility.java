@@ -145,7 +145,11 @@ public record ProviderStaticCompatibility(
 
         static boolean supports(PhysicalPlanUnit unit) {
             var base = MediaLoweringEnvelope.VISUAL_H264_V1;
-            if (!"raster".equals(unit.operationKey())) return base.supports(unit);
+            if (!"raster".equals(unit.operationKey())) {
+                if (unit.capabilityRequirementRefs().stream().anyMatch(reference ->
+                        "subtitle.rasterize".equals(reference.declaration().capabilityId().value()))) return false;
+                return base.supports(unit);
+            }
             var extent = unit.propagatedExtent();
             var coverage = unit.executionCoverage();
             if (!(unit.sourceRenderNodeKind() instanceof RenderNodeKind.TimedText)

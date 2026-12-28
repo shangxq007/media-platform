@@ -458,6 +458,16 @@ class FfmpegCapabilityAwareLoweringTest {
     }
 
     @Test
+    void transcodeCannotClaimSubtitleRasterization() {
+        var task = task("transcode", List.of("subtitle.rasterize"), null, 1);
+        var unit = task.memberships().getFirst().physicalPlanUnit();
+        assertThat(FfmpegCpuProvider.STATIC_COMPATIBILITY.mediaLowering().supports(unit)).isTrue();
+        assertThat(FfmpegCpuProvider.STATIC_COMPATIBILITY.supportsLowering(unit)).isFalse();
+        assertFailure(() -> LOWERER.lower(task, CONTEXT),
+                ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS);
+    }
+
+    @Test
     void onlyTextV2AdmitsTypedRasterWithExactCoverageAndCapability() {
         var task = rasterTask(timedTextRequirement("字幕", FontRational.whole(1), FontRational.whole(2)));
         var unit = task.memberships().getFirst().physicalPlanUnit();

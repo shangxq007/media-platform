@@ -209,6 +209,11 @@ public final class FfmpegCpuRenderLowerer implements PlanLowerer<FfmpegCpuRender
             FfmpegCpuRenderPlan.Operation operation) {
         for (CapabilityRequirementRef reference : references) {
             String capabilityId = reference.declaration().capabilityId().value();
+            if (operation != FfmpegCpuRenderPlan.Operation.RASTER
+                    && FfmpegCpuProvider.SUBTITLE_RASTERIZE_CAPABILITY.value().equals(capabilityId)) {
+                throw failure(ProviderNativeFailureCode.UNSUPPORTED_EXECUTABLE_TASK_SEMANTICS,
+                        "Subtitle rasterization requires a dedicated raster operation");
+            }
             if (!DECLARED_CAPABILITIES.contains(capabilityId)) {
                 throw failure(ProviderNativeFailureCode.UNSUPPORTED_OPERATION_NATIVE_LOWERING,
                         "FFmpeg CPU provider does not declare capability: " + capabilityId);
