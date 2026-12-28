@@ -79,11 +79,11 @@ GenerationPanel 管候选状态。用 PicturePair 比较，在 ShotRenditionEdit
 
 查 CreativePorts 与 WorkflowPlanCodec 的类型和转换，沿平台 Operation 查 [OperationPlanDigest](operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanDigest.java)。DSL 不选择供应方。查 OD-032、OD-033 和 [RevisionContract](platform-app/src/main/java/com/example/platform/web/render/RevisionContract.java)，对照类型化的版本与受影响的使用位置。
 
-## 怎样锁定 Production 交付版本
+## 怎样核对剪辑版本与交付
 
-核成员和选择性更新，再核输出身份、提交规格、调度与产物提交。保留接收端独立校验。
+按时间线版本核对提交规格、调度与产物提交。接收端独立校验下载文件。
 
-[ProductionSets.java](platform-app/src/main/java/com/example/platform/creative/ProductionSets.java) · [ProductionUpdates.java](platform-app/src/main/java/com/example/platform/creative/ProductionUpdates.java) · [ProductionOutputs.java](platform-app/src/main/java/com/example/platform/creative/ProductionOutputs.java) · [ProductionFilmAdapter.java](platform-app/src/main/java/com/example/platform/web/render/ProductionFilmAdapter.java) · [productionProof.ts](frontend/src/product/productionProof.ts) · [RevisionRenderSubmissionService.java](platform-app/src/main/java/com/example/platform/config/render/RevisionRenderSubmissionService.java) · [TemporalRenderJobWorkflowStarter.java](platform-app/src/main/java/com/example/platform/config/render/TemporalRenderJobWorkflowStarter.java) · [ArtifactCommitService.java](artifact-module/src/main/java/com/example/platform/artifact/domain/ArtifactCommitService.java) · [ProductionOutputsTest.java](platform-app/src/test/java/com/example/platform/creative/ProductionOutputsTest.java)
+[RevisionRenderSubmissionService.java](platform-app/src/main/java/com/example/platform/config/render/RevisionRenderSubmissionService.java) · [TemporalRenderJobWorkflowStarter.java](platform-app/src/main/java/com/example/platform/config/render/TemporalRenderJobWorkflowStarter.java) · [ArtifactCommitService.java](artifact-module/src/main/java/com/example/platform/artifact/domain/ArtifactCommitService.java)
 
 ## 怎样检查配置与数据来源
 

@@ -22,7 +22,6 @@ const WorkflowPage = lazy(() => import('../surfaces/FoundationPages.js').then(mo
 const AgentPage = lazy(() => import('../surfaces/FoundationPages.js').then(module => ({ default: module.AgentPage })))
 const ReviewPage = lazy(() => import('../product/review/ReviewWorkspace.js').then(module => ({ default: module.ReviewPage })))
 const PublicationPage = lazy(() => import('../surfaces/FoundationPages.js').then(module => ({ default: module.PublicationPage })))
-const ProductionPage = lazy(() => import('../surfaces/FoundationPages.js').then(module => ({ default: module.ProductionPage })))
 const OperationsOverviewPage = lazy(() => import('../surfaces/FoundationPages.js').then(module => ({ default: module.OperationsOverviewPage })))
 const RenderPage = lazy(() => import('../pages/RenderJobDashboard.js').then(module => ({ default: module.RenderPage })))
 const OperationsProjectionPage = lazy(() => import('../surfaces/FoundationPages.js').then(module => ({ default: module.OperationsProjectionPage })))
@@ -45,7 +44,7 @@ export const implementedRouteInventory = [
   '/w/$workspaceId/projects/$projectId/script', '/w/$workspaceId/projects/$projectId/workflow',
   '/w/$workspaceId/projects/$projectId/recipe',
   '/w/$workspaceId/projects/$projectId/agent', '/w/$workspaceId/projects/$projectId/review',
-  '/w/$workspaceId/projects/$projectId/production', '/w/$workspaceId/projects/$projectId/publication', '/operations/overview', '/operations/renders',
+  '/w/$workspaceId/projects/$projectId/publication', '/operations/overview', '/operations/renders',
   '/w/$workspaceId/projects/$projectId/thumbnails',
   '/w/$workspaceId/composition',
   '/operations/storage', '/admin/organization', '/admin/members', '/admin/workspaces', '/admin/roles',
@@ -83,7 +82,6 @@ const foundationRoutes = [
   route('/w/$workspaceId/projects/$projectId/recipe', lazyPage(HiddenCreativeFoundationPage)),
   route('/w/$workspaceId/projects/$projectId/agent', lazyPage(AgentPage)),
   route('/w/$workspaceId/projects/$projectId/review', lazyPage(ReviewPage)),
-  route('/w/$workspaceId/projects/$projectId/production', lazyPage(ProductionPage)),
   route('/w/$workspaceId/projects/$projectId/publication', lazyPage(PublicationPage)),
   route('/w/$workspaceId/projects/$projectId/thumbnails', lazyPage(ThumbnailPage)),
   route('/w/$workspaceId/composition', CompositionFoundationPage),

@@ -135,13 +135,11 @@ frontend/src/api/versioned-client.ts	REUSE	AUTHENTICATED_CONTRACT_CLIENT
 frontend/src/api/workspace.ts	MIGRATE	HANDWRITTEN_OR_LEGACY_CLIENT_TO_PLATFORM_CLIENT
 frontend/src/app/RootLayout.tsx	MIGRATE	SEMANTIC_ROUTE_AND_SHARED_SHELL
 frontend/src/app/routeTree.test.tsx	REUSE	RUNTIME_ROUTE_REGISTRATION_AND_DEEP_LINK_EVIDENCE
-frontend/src/app/routeTree.tsx	MIGRATE	SEMANTIC_ROUTE_AND_SHARED_SHELL
 frontend/src/auth/oidcClient.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/auth/oidcConfig.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/auth/returnPath.test.ts	REUSE	EDITORIAL_AND_AUTH_REGRESSION_TEST
 frontend/src/auth/returnPath.ts	REUSE	SAME_ORIGIN_LOGIN_RETURN
 frontend/src/components/app-shell/AppShell.test.tsx	REUSE	SHARED_SHELL_ACCESSIBILITY_AND_NAVIGATION_EVIDENCE
-frontend/src/components/app-shell/AppShell.tsx	REUSE	TYPED_PRESENTATION_ONLY_APPLICATION_SHELL
 frontend/src/components/design-system/index.tsx	REUSE	SEMANTIC_ACCESSIBLE_DESIGN_SYSTEM_PRIMITIVES
 frontend/src/components/error/ContractErrorFallback.tsx	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/components/prompt/PromptEditReview.tsx	REUSE	PROMPT_TEMPLATE_CONFLICT_REVIEW_AND_EXPLICIT_RECONFIRMATION
@@ -182,8 +180,6 @@ frontend/src/foundation/projectContext.tsx	REUSE	FAIL_CLOSED_TYPED_PROJECT_CONTE
 frontend/src/foundation/projectContextScope.test.ts	REUSE	AUTHENTICATED_WORKSPACE_PROJECT_SCOPE_REGRESSION
 frontend/src/foundation/references.test.ts	REUSE	CROSS_SURFACE_SELECTION_COMPATIBILITY_EVIDENCE
 frontend/src/foundation/references.ts	REUSE	SAFE_TYPED_CROSS_SURFACE_NAVIGATION_REFERENCES
-frontend/src/foundation/surfaceRegistry.test.ts	REUSE	SURFACE_REGISTRY_COVERAGE_AND_CONFLICT_EVIDENCE
-frontend/src/foundation/surfaceRegistry.ts	REUSE	PRESENTATION_ONLY_SURFACE_REGISTRY
 frontend/src/foundation/telemetry.ts	REUSE	NON_SENSITIVE_FRONTEND_TELEMETRY_CONTRACT
 frontend/src/foundation/workspaceSession.tsx	REUSE	SCOPED_RECENT_PROJECT_BROWSING_PRESENTATION_AND_VERIFICATION
 frontend/src/interaction/InteractionDialog.tsx	REUSE	active frontend product source or presentation surface
@@ -438,7 +434,6 @@ frontend/src/styles/index.css	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/styles/layout.css	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/styles/theme.css	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/styles/tokens.css	REUSE	VIABLE_FRONTEND_FOUNDATION
-frontend/src/surfaces/FoundationPages.tsx	REUSE	ROUTED_FAIL_CLOSED_WORKSPACE_CREATIVE_AND_MANAGEMENT_SHELLS
 frontend/src/surfaces/ShareOperations.tsx	REUSE	WORKSPACE_SINGLE_SHARING_OUTCOME_AND_RECOVERY
 frontend/src/test-setup.ts	REUSE	VIABLE_FRONTEND_FOUNDATION
 frontend/src/types/effect-taxonomy.ts	DEFER	UNREACHABLE_FUTURE_SURFACE
@@ -469,14 +464,7 @@ frontend/src/product/workflows/BriefStudio.tsx	REUSE	PAIRED_CREATOR_OUTPUT_REVIE
 frontend/src/product/workflows/BriefStudio.test.ts	REUSE	PAIRED_CREATOR_OUTPUT_REVIEW_TEST
 frontend/src/product/workflows/RunShelf.tsx	REUSE	PROJECT_RUN_HISTORY
 frontend/src/product/workflows/RunShelf.test.ts	REUSE	PROJECT_RUN_HISTORY_TEST
-frontend/src/api/creative-revisions.ts	REUSE	CREATOR_REVISION_REVIEW
 frontend/src/product/RevisionPanel.tsx	REUSE	CREATOR_REVISION_REVIEW
 frontend/src/product/revisions.css	REUSE	CREATOR_REVISION_REVIEW
 frontend/src/contracts/revision.generated.ts	REUSE	PLATFORM_CONTRACT_PROJECTION
 frontend/src/contracts/source-media.generated.ts	REUSE	PLATFORM_CONTRACT_PROJECTION
-frontend/src/product/ProductionWorkspace.tsx	REUSE	CREATOR_REVISION_REVIEW
-frontend/src/product/ProductionExports.tsx	REUSE	CREATOR_REVISION_REVIEW
-frontend/src/product/ProductionUpdates.tsx	REUSE	CREATOR_REVISION_REVIEW
-frontend/src/product/ProductionWorkspace.test.tsx	REUSE	CREATOR_REVISION_REVIEW
-frontend/src/product/productionProof.ts	REUSE	CREATOR_REVISION_REVIEW
-frontend/src/product/productionProof.test.ts	REUSE	CREATOR_REVISION_REVIEW

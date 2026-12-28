@@ -33,7 +33,7 @@ Operational documents explain procedures; their exact class and source scope are
 
 ## Creation and production
 
-See the [creator walkthrough](../../README.md), [Chinese route](../README-ZH.md) and [build baseline](../development/canonical-baseline.md). ProductionSets stores selections in the existing version library. ProductionWorkspace uses the generated revision client. Re-export the runtime document and run `python3 scripts/api/generate-revision-types.py` after boundary changes. A new output type needs a domain pin, scoped resolution, preview and edit links, an explicit human decision, and an authorized exporter. Bind style and prompt choices to their source versions.
+See the [creator walkthrough](../../README.md), [Chinese route](../README-ZH.md) and [build baseline](../development/canonical-baseline.md). Re-export the runtime document and run `python3 scripts/api/generate-revision-types.py` after boundary changes. A new output type needs a domain pin, scoped resolution, preview and edit links, an explicit human decision, and an authorized exporter. Bind style and prompt choices to their source versions.
 
 ## Target plan disposition
 

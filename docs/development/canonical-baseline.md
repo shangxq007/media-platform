@@ -137,8 +137,6 @@ Local worker endpoints use loopback ports 8090 and 8091. The development target 
 
 The optional Vite development server uses port 3000 and proxies API requests to localhost:8088 in its own network namespace. For a private test, run it alongside the local backend in that namespace. Serve the packaged UI from the API for the authenticated walkthrough. The OpenCue smoke example requires a separately supplied RQD base and is outside this route.
 
-### Production updates and downloads
+### Revision downloads
 
-In 创作集合 choose an edition in 集合历史. Use 检查位置决定 to compare a picture-only article revision or a single edited film placement with its pinned predecessor. Complete the storyboard proposal in the editor first. Decline and defer apply to that proposal at one location. Only the latest collection can adopt a change into a new draft. Check and approve the draft separately. Review changes spanning multiple clips in the editor.
-
-Refresh HTML and MP4 independently. After a restart use 继续准备 to reconcile the original reservation. Retry only a terminal failure. 下载本次清单 checks both current records and the selected edition again. HTML carries a versioned article reference and MP4 carries a timeline revision with its digest. A complete report requires successful verification of both files on this page. Browser download initiation does not guarantee a file was retained on disk.
+Confirm a storyboard proposal in the editor. Check the timeline revision and digest on the render request. Verify the downloaded file against the delivery record. A browser download event alone does not establish byte integrity.

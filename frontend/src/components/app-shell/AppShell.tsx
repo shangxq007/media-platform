@@ -25,7 +25,7 @@ export function GlobalNavigation({ workspaceId }: { workspaceId?: string }) {
 }
 
 export function ProjectNavigation({ project }: { project: ProjectContextValue }) {
-  return <nav className="ff-project-nav" aria-label="Project navigation"><Link to="/w/$workspaceId/projects/$projectId/overview" params={project}>Overview</Link><Link to="/w/$workspaceId/projects/$projectId/review" params={project}>Review</Link><Link to="/w/$workspaceId/projects/$projectId/production" params={project}>Production</Link></nav>
+  return <nav className="ff-project-nav" aria-label="Project navigation"><Link to="/w/$workspaceId/projects/$projectId/overview" params={project}>Overview</Link><Link to="/w/$workspaceId/projects/$projectId/review" params={project}>Review</Link><Link to="/w/$workspaceId/projects/$projectId/storyboard" params={project}>Storyboard</Link></nav>
 }
 
 export function SurfaceSwitcher({ project, currentSurfaceId }: { project: ProjectContextValue; currentSurfaceId: SurfaceId }) {

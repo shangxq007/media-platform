@@ -1,4 +1,3 @@
-import { ProductionWorkspace } from '../product/ProductionWorkspace'
 import { ShareOperations } from './ShareOperations'
 import { ComposerPage } from '../product/workflows/Composer'
 import { ProjectBrowser } from '../product/projects/ProjectBrowser'
@@ -67,12 +66,12 @@ export function ProjectListPage() {
 export function ProjectFrame({ surfaceId, children }: { surfaceId: SurfaceId; children: ReactNode }) {
   const { workspaceId = '', projectId = '' } = routeParams()
   const scopeKey = `${workspaceId}\u0000${projectId}`
-  return <ProjectContextProvider key={scopeKey} workspaceId={workspaceId} projectId={projectId} resolveProject={['nle','storyboard','screenplay','workflow','production'].includes(surfaceId)}><ProjectFrameInner surfaceId={surfaceId}>{children}</ProjectFrameInner></ProjectContextProvider>
+  return <ProjectContextProvider key={scopeKey} workspaceId={workspaceId} projectId={projectId} resolveProject={['nle','storyboard','screenplay','workflow'].includes(surfaceId)}><ProjectFrameInner surfaceId={surfaceId}>{children}</ProjectFrameInner></ProjectContextProvider>
 }
 
 function ProjectFrameInner({ surfaceId, children }: { surfaceId: SurfaceId; children: ReactNode }) {
   const project = useProjectContext()
-  return <ProductAppShell compactPanels={surfaceId === 'nle' && new URLSearchParams(window.location.search).get('work') !== 'article'} surfaceId={surfaceId} workspaceId={project.workspaceId} project={project}><div className="ff-page ff-project-surface"><div className="ff-context-warning" role="note"><Badge tone="warning">{project.status}</Badge><span>{project.reason}</span>{['workflow','nle','storyboard'].includes(surfaceId) && <a href={getSurface('production').buildRoute(project)}>返回创作集合</a>}</div>{children}</div></ProductAppShell>
+  return <ProductAppShell compactPanels={surfaceId === 'nle' && new URLSearchParams(window.location.search).get('work') !== 'article'} surfaceId={surfaceId} workspaceId={project.workspaceId} project={project}><div className="ff-page ff-project-surface"><div className="ff-context-warning" role="note"><Badge tone="warning">{project.status}</Badge><span>{project.reason}</span></div>{children}</div></ProductAppShell>
 }
 
 export function ProjectOverviewPage() {
@@ -105,10 +104,6 @@ export function PublicationPage() {
 function PublicationPageContent() {
   const project = useProjectContext()
   return <SelectionProvider scope={{ surfaceId: 'publication', workspaceId: project.workspaceId, projectId: project.projectId }}><PublicationWorkspace workspaceId={project.workspaceId} projectId={project.projectId} tenantId={project.tenantId ?? null} source={platformClient.publication} /></SelectionProvider>
-}
-
-export function ProductionPage() {
-  return <ProjectFrame surfaceId="production"><ProductionWorkspace /></ProjectFrame>
 }
 
 const operationsCards = [
