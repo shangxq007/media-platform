@@ -1,5 +1,6 @@
 """Bound a supervised verification subprocess. Never remove data or recover a stale lease."""
 import argparse
+import ctypes
 import fcntl
 import json
 import os
@@ -132,6 +133,7 @@ def sample(r, deep=True):
             used = allocation(p)
             validate(item)
             item.setdefault("start", used)
+            require(item["start"] + item["peak"] <= item["cap"], "insufficient retained budget")
             item["end"] = used
             item["high"] = max(item.get("high", 0), used)
             require(used <= item["cap"] and used - item["start"] <= item["peak"],
@@ -152,8 +154,13 @@ def run(a):
     fd = os.open(state, os.O_DIRECTORY | os.O_NOFOLLOW)
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     require(not os.path.lexists(state / "pending"), "interrupted settlement")
-    seq = 1
-    if os.path.lexists(state / "reservation.json"):
+    if a.initialize:
+        require(not any(state.iterdir()) and not a.command and not a.root, "initialization requires empty state")
+        save(state, dict(sequence=0, state="settled", state_id=identity(state)))
+        os.close(fd)
+        return 0
+    require(a.root and os.path.lexists(state / "reservation.json"), "reservation missing")
+    if not a.initialize:
         prior = load_record(state / "reservation.json")
         require(prior["state"] == "settled" and prior["state_id"] == identity(state),
                 "unreconciled reservation")
@@ -176,6 +183,8 @@ def run(a):
                                peak=peak, cap=cap))
     sample(r)
     require(a.command[:1] == ["--"] and len(a.command) >= 2, "pass -- and a command")
+    # Adopt orphaned descendants, including children that detach into new sessions.
+    require(ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0, "subreaper unavailable")
     save(state, r)
     child = None
     interrupted = []
@@ -199,9 +208,9 @@ def run(a):
             require(not interrupted, "interrupted")
             require(identity(state) == r["state_id"], "state changed")
             try:
-                child.wait(timeout=0.25)
+                child.wait(timeout=0.1)
             except subprocess.TimeoutExpired:
-                deep = time.monotonic() - last >= 5
+                deep = time.monotonic() - last >= 1
                 sample(r, deep)
                 if deep:
                     last = time.monotonic()
@@ -214,6 +223,8 @@ def run(a):
             pass
         else:
             raise RuntimeError("remaining child processes")
+        require(not Path(f"/proc/self/task/{os.getpid()}/children").read_text().strip(),
+                "remaining sessions or detached processes")
         r.update(state="settled", result=child.returncode)
         return child.returncode if child.returncode >= 0 else 128 - child.returncode
     except BaseException:
@@ -231,7 +242,8 @@ def run(a):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state", required=True)
-    parser.add_argument("--root", action="append", nargs=3, required=True,
+    parser.add_argument("--initialize", action="store_true", help="One-time setup in an empty private directory")
+    parser.add_argument("--root", action="append", nargs=3,
                         metavar=("DIRECTORY", "GROWTH_MIB", "TOTAL_MIB"))
     parser.add_argument("--floor-gib", type=int, default=122)
     parser.add_argument("--margin-gib", type=int, default=2)

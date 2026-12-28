@@ -24,11 +24,13 @@ class GuardTest(unittest.TestCase):
         self.state, self.root = base / "state", base / "scratch"
         self.state.mkdir(mode=0o700)
         self.root.mkdir()
+        subprocess.run([sys.executable, "-IB", str(GUARD), "--state", str(self.state),
+                        "--initialize"], check=True)
         self.sentinel = self.root / "protected"
-        self.sentinel.write_bytes(b"protected")
+        self.sentinel.write_bytes(b"protected" * 1024)
 
     def tearDown(self):
-        self.assertEqual(b"protected", self.sentinel.read_bytes())
+        self.assertEqual(b"protected" * 1024, self.sentinel.read_bytes())
 
     def command(self, code, *args):
         return [sys.executable, "-IB", str(GUARD), "--state", str(self.state),
@@ -43,7 +45,7 @@ class GuardTest(unittest.TestCase):
 
     def test_low_free_space_refuses_before_command(self):
         self.assertEqual(75, self.launch("raise SystemExit(44)", "--floor-gib", "99999999"))
-        self.assertFalse((self.state / "reservation.json").exists())
+        self.assertEqual(self.record()["sequence"], 0)
 
     def test_output_outside_reservation(self):
         code = "import runpy,sys; runpy.run_path(sys.argv[2])['check'](['/'])"
@@ -82,6 +84,26 @@ class GuardTest(unittest.TestCase):
             guard.validate(dict(path=str(alt), identity=[guard.identity(self.root.parent),
                                                         guard.identity(self.root)]))
         self.assertEqual(self.launch("pass", "--root", str(self.root), "8", "16"), 75)
+
+    def test_missing_reservation_on_restart(self):
+        (self.state / "reservation.json").rename(self.state / "held")
+        self.assertEqual(self.launch("pass"), 75)
+
+    def test_peak_must_fit_retained_limit(self):
+        command = self.command("pass")
+        command[command.index("16")] = "8"
+        self.assertEqual(75, subprocess.run(command, capture_output=True).returncode)
+
+    def test_unreadable_use_and_outstanding_session(self):
+        from unittest.mock import patch
+        with patch.object(guard.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)):
+            with self.assertRaises(RuntimeError):
+                guard.allocation(self.root)
+        script = ("import subprocess,sys; subprocess.Popen([sys.executable,'-IB','-c',"
+                  "'import time;time.sleep(0.5)'],start_new_session=True)")
+        self.assertEqual(self.launch(script), 75)
+        self.assertEqual(self.record()["state"], "hold")
+        self.assertEqual(self.launch("pass"), 75)
 
     def test_partial_transaction_and_missing_record(self):
         (self.state / "pending").write_text("partial")
