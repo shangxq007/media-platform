@@ -62,13 +62,12 @@ final class FfmpegRuntimeFiles {
     static Set<Path> inputs(Path executable, Path... mediaInputs) {
         Set<Path> inputs = new HashSet<>(List.of(mediaInputs));
         Path root = executable.getParent();
-        if (root != null && Files.isRegularFile(root.resolve("lib/ffmpeg.bin"), LinkOption.NOFOLLOW_LINKS)) {
-            if (Files.isSymbolicLink(root)) throw new IllegalArgumentException("Runtime directory symlink refused");
-            inputs.remove(root.resolve("font.otf"));
-            inputs.add(root);
-        } else {
-            inputs.add(executable);
+        // Re-check immediately before the sandbox receives the read-only runtime mount.
+        if (!matchesDistribution(executable, null)) {
+            throw new IllegalArgumentException("Invalid FFmpeg runtime at execution");
         }
+        inputs.remove(root.resolve("font.otf"));
+        inputs.add(root);
         return Set.copyOf(inputs);
     }
 }

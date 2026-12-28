@@ -148,7 +148,7 @@ public final class FfmpegProviderPluginContribution implements ProviderPluginCon
                 List.of()));
     }
 
-    /** FFmpeg links its codecs statically in the bounded image: no external runtime dependency. */
+    /** The bound distribution includes its dynamic loader and codec libraries. */
     @Override
     public List<RuntimeDependencyRequirement> runtimeDependencyRequirements() {
         return List.of();

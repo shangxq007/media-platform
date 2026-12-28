@@ -57,8 +57,7 @@ A build that includes `libx264` is GPL-licensed. When redistributing such a bina
 - record the exact build identity (version, configure flags, source URL) in deployment evidence;
 - do not mix a GPL build into a distribution that claims incompatible licensing.
 
-The local validation entry stages a managed FFmpeg from the declared Bytedeco artifact; the host
-FFmpeg only prepares synthetic source media and is not the worker runtime.
+Local validation stages the verified v2 directory. A host tool may prepare synthetic source media only.
 
 ## Scope
 

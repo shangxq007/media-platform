@@ -65,7 +65,10 @@ class FfmpegProviderPluginContributionTest {
         assertThat(FfmpegRuntimeFiles.matchesDistribution(executable, temp.resolve("other.otf"))).isFalse();
         for (String name : java.util.List.of("font.otf", "ffprobe", "lib/ffmpeg.bin", "lib/libavfilter.so.7")) {
             Path asset = copy.resolve(name);
+            assertThat(FfmpegRuntimeFiles.inputs(executable, font)).containsExactly(copy);
             Path retained = java.nio.file.Files.move(asset, temp.resolve("retained"));
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> FfmpegRuntimeFiles.inputs(executable, font))
+                    .isInstanceOf(IllegalArgumentException.class);
             assertThat(FfmpegRuntimeFiles.matchesDistribution(executable, font)).as(name).isFalse();
             java.nio.file.Files.writeString(asset, "different bytes");
             asset.toFile().setExecutable(true);
