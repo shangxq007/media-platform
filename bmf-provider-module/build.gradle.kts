@@ -64,7 +64,7 @@ val packageOperators by tasks.registering(Sync::class) {
 if (System.getProperty("os.name") == "Linux") {
     // Decode High 4:4:4 regression outputs with the existing independent verification distribution.
     val scoringRuntime = project(":ffmpeg-provider-module").layout.buildDirectory
-        .dir("ffmpeg-runtime/org/bytedeco/ffmpeg/linux-x86_64-gpl")
+        .dir("ffmpeg-runtime/v2")
     tasks.test {
         dependsOn(":ffmpeg-provider-module:stageFfmpegLinuxRuntime")
         systemProperty("bmf.test.scoringRuntime", scoringRuntime.get().asFile.absolutePath)

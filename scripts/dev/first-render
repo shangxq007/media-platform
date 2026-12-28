@@ -119,6 +119,25 @@ try:
    source_hashes[relative]=expected
  java=Path(shutil.which('java')).resolve().parents[1]
  args=['/usr/bin/bwrap','--unshare-all',*([] if a.offline else ['--share-net']),'--uid',str(os.getuid()),'--gid',str(os.getgid()),'--cap-drop','ALL','--die-with-parent','--new-session','--clearenv','--ro-bind','/usr','/usr','--symlink','usr/bin','/bin','--symlink','usr/sbin','/sbin','--symlink','usr/lib64','/lib64','--symlink','usr/lib','/lib','--proc','/proc','--dev','/dev','--tmpfs','/tmp','--dir','/etc','--bind',str(source_copy),'/work','--bind',str(R/'03-build'),'/build','--setenv','PATH','/usr/bin:/bin','--setenv','HOME','/build/home','--setenv','LANG','C.UTF-8','--setenv','GRADLE_USER_HOME','/build/gradle-home','--setenv','JAVA_HOME',str(java),'--chdir','/work']
+ runtime=Path(os.environ.get("MEDIA_PLATFORM_FFMPEG_V2_ROOT", "/opt/media-platform/ffmpeg-v2"))
+ manifest=source_copy/"ffmpeg-provider-module/src/main/resources/ffmpeg-runtime-v2.sha256"
+ if not runtime.is_absolute() or not runtime.is_dir() or runtime.resolve()!=runtime:
+  raise RuntimeError("a canonical FFmpeg v2 distribution directory is required")
+ if hashlib.sha256(manifest.read_bytes()).hexdigest()!="0ca0f89789b21fa8f3173cd2afa922781ccc49fc633e44703a27680bd37d61aa":
+  raise RuntimeError("FFmpeg v2 manifest digest mismatch")
+ entries={line[66:]:line[:64] for line in manifest.read_text().splitlines()}
+ if (runtime/"lib").is_symlink() or not (runtime/"lib").is_dir():
+  raise RuntimeError("invalid FFmpeg v2 library directory")
+ if {path.relative_to(runtime).as_posix() for path in runtime.rglob("*")}!=set(entries)|{"lib"}:
+  raise RuntimeError("unexpected or missing FFmpeg v2 distribution assets")
+ for name,digest in entries.items():
+  asset=runtime/name
+  if asset.is_symlink() or not asset.is_file():
+   raise RuntimeError("invalid FFmpeg v2 asset")
+  with asset.open("rb") as data:
+   if hashlib.file_digest(data,"sha256").hexdigest()!=digest:
+    raise RuntimeError("FFmpeg v2 distribution digest mismatch")
+ args+=["--ro-bind",str(runtime),"/opt/media-platform/ffmpeg-v2"]
  if a.cache:
   args += ['--dir','/dependency-supply','--ro-bind',str(a.cache.resolve()),'/dependency-supply/modules-2',
            '--setenv','GRADLE_RO_DEP_CACHE','/dependency-supply']

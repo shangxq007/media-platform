@@ -233,8 +233,10 @@ class FirstRenderE2EHarnessIT extends PostgresTestContainerSupport {
     private static final Path WORK = Path.of(
             System.getProperty("user.dir"), "build", "first-render-e2e-runtime").toAbsolutePath().normalize();
 
-    private static final Path FFMPEG = Path.of("/tmp/ffmpeg-x264/bin/ffmpeg");
-    private static final Path FFPROBE = Path.of("/tmp/ffmpeg-x264/bin/ffprobe");
+    private static final Path RUNTIME = Path.of(System.getenv().getOrDefault(
+            "MEDIA_PLATFORM_FFMPEG_V2_ROOT", "/opt/media-platform/ffmpeg-v2"));
+    private static final Path FFMPEG = RUNTIME.resolve("ffmpeg");
+    private static final Path FFPROBE = RUNTIME.resolve("ffprobe");
 
     @DynamicPropertySource
     static void harnessProperties(DynamicPropertyRegistry registry) throws Exception {
@@ -256,6 +258,18 @@ class FirstRenderE2EHarnessIT extends PostgresTestContainerSupport {
 
         // Provide the real provider plugin JAR to the PF4J host.
         Path pluginJar = locatePluginJar();
+        if (!RUNTIME.isAbsolute() || !RUNTIME.equals(RUNTIME.toRealPath())
+                || !Files.isExecutable(FFMPEG) || !Files.isExecutable(FFPROBE)
+                || !Files.isReadable(RUNTIME.resolve("font.otf"))) {
+            throw new IllegalStateException("A complete FFmpeg v2 installation is required");
+        }
+        try (var existing = Files.list(plugins)) {
+            if (existing.anyMatch(file -> !file.getFileName().equals(pluginJar.getFileName())
+                    || Files.isSymbolicLink(file))) {
+                throw new IllegalStateException("Unexpected plugin in the isolated test directory");
+            }
+        }
+        registry.add("platform.ffmpeg-worker.sandbox.font", () -> RUNTIME.resolve("font.otf").toString());
         Files.copy(pluginJar, plugins.resolve(pluginJar.getFileName().toString()),
                 StandardCopyOption.REPLACE_EXISTING);
 
@@ -738,8 +752,8 @@ class FirstRenderE2EHarnessIT extends PostgresTestContainerSupport {
         Path base = Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize();
         for (Path root : List.of(base, base.getParent())) {
             if (root == null) continue;
-            Path jar = root.resolve("ffmpeg-provider-module/build/libs/ffmpeg-provider-plugin-1.3.0.jar");
-            if (Files.isRegularFile(jar)) {
+            Path jar = root.resolve("ffmpeg-provider-module/build/libs/ffmpeg-provider-plugin-1.4.0.jar");
+            if (Files.isRegularFile(jar, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 return jar;
             }
         }
