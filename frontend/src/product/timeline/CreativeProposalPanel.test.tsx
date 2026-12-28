@@ -9,7 +9,7 @@ afterEach(() => vi.restoreAllMocks())
 it('keeps the manual draft when a delayed suggestion arrives after the selection returns to the same picture', async () => {
   const binding = { slot:'frame',clipId:'A',artifactId:'asset',contentDigest:'content',streamId:'stream' }
   const draft: service.ProposalDraft = { title:'Window',refId:'main',baseRevisionId:'head',baseContentHash:'hash',
-    placements:[binding],adjustments:[] }
+    placements:[binding],adjustments:[{clipId:'A',field:'POSITION_X_MICROS',value:200000}] }
   const v = { proposalId:'p',version:1,contentDigest:'d',authorId:'u',origin:'MCP',draft }
   let resolve!: (value: { status:'SUGGESTED'; message:string; expectedVersion:number; proposalId:string; draft:service.ProposalDraft }) => void
   const save = vi.fn().mockRejectedValue(new Error('Version superseded'))
@@ -174,5 +174,18 @@ it('ignores a capture that resolves after A to B to A and preserves a staged cut
   expect(input.value).toBe('17/4')
   expect(prompt.value).toBe('Keep my edit')
   expect(captureCut).toHaveBeenCalledOnce()
+  expect(save).not.toHaveBeenCalled()
+})
+
+it('stages a pinned picture adjustment without writing or selecting another placement',async()=>{
+  const {save}=await setup()
+  fireEvent.click(screen.getByRole('button',{name:'Adjust picture position'}))
+  expect(screen.getByLabelText('Bound pictures').textContent).toContain('B · same · v · sha')
+  const submit=screen.getByRole<HTMLButtonElement>('button',{name:'Save proposal version'})
+  expect(submit.disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText('Horizontal position (composition micros)'),{target:{value:'312500'}})
+  fireEvent.click(screen.getByRole('button',{name:'Stage position'}))
+  expect(submit.disabled).toBe(false)
+  expect(screen.getByText(/B · POSITION_X_MICROS/).textContent).toContain('312500')
   expect(save).not.toHaveBeenCalled()
 })

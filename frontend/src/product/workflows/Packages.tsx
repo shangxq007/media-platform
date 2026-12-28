@@ -227,7 +227,6 @@ export function Packages({
               void act(async () => {
                 resetInspection()
                 from(p.id)
-                to(p.id)
                 set('')
                 offer([])
                 const list = await request<FilePin[]>(

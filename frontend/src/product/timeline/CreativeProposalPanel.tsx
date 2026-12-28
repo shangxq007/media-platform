@@ -246,7 +246,7 @@ function ProposalEditor({ onReadAccess,exit,transport,head,tenant,timeline,disab
   function edit(next: ProposalDraft) { invalidate(); setChoices({}); setDraft(next) }
   function adoptVersion(v?: ProposalVersion) {
     invalidate(); setSaved(v); setDraft(v?.draft); setSuggestion(undefined); setChoices({}); setRefreshRequired(false)
-    choose(v?.draft.split?.placement.clipId ?? v?.draft.placements[0]?.clipId ?? '')
+    choose(v?.draft.split?.placement.clipId ?? v?.draft.placements?.[0]?.clipId ?? '')
     hint(false); setTime(v?.draft.split?.timelineTime ?? ''); setPosition('')
   }
   function canLeave() {
@@ -585,7 +585,7 @@ function ProposalEditor({ onReadAccess,exit,transport,head,tenant,timeline,disab
     keyframeHint(selectedClip.clipId, selectedClip.pictureChannels, t)
   const original = source && versions.find(v=>v.version===source.fromVersion)?.draft.split?.timelineTime
   const seconds = (text: string) => cutSeconds(text) + ' ' + t('timeline.cut.unit')
-  const bound = draft?.placements.map(b => b.clipId)
+  const bound = draft?.placements?.map(b => b.clipId)
   return <section className="ff-creative-proposals" aria-label={t('timeline.proposal.section')}>
     <Button type="button" aria-expanded={open} disabled={busy} onClick={() => { if (open && unsent && !canLeave()) return; invalidate(); setOpen(!open) }}>{t('timeline.proposal.toggle')}</Button>
     {open && <label>{t('common.localeSelector')} <select value={locale}

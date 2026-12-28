@@ -15,9 +15,9 @@ const timeline = {tracks:[{type:'VIDEO',clips:['A','B'].map(id => ({...pin(id),m
   start:{numerator:0n,denominator:1n},end:{numerator:3n,denominator:1n}}))}]} as unknown as TimelineProjection
 const common = {title:'Study',refId:'main',baseRevisionId:'head',baseContentHash:'basis',adjustments:[]} as const
 const split: service.ProposalDraft = {...common,adjustments:[],split:{placement:{...pin('A'),slot:''},timelineTime:'3/2'}}
-const picture: service.ProposalDraft = {...common,adjustments:[],placements:[pin('A'),pin('B')]}
 const position = (value:number) => ({clipId:'B',field:'POSITION_X_MICROS' as const,value})
 const feather = (value:number) => ({clipId:'A',field:'MASK_FEATHER_KEY_MICROS' as const,keyTime:'37/29',value})
+const picture: service.ProposalDraft = {...common,adjustments:[position(500000),feather(120000)],placements:[pin('A'),pin('B')]}
 const version = (draft:service.ProposalDraft,n:number) => ({draft,version:n,proposalId:'p',origin:'HTTP',authorId:'peer',contentDigest:'v'+n,predecessor:n-1})
 const button = (name:string) => screen.getByRole('button',{name}) as HTMLButtonElement
 const change = (label:string,value:string) => fireEvent.change(screen.getByLabelText(label),{target:{value}})
@@ -30,7 +30,7 @@ async function mount(draft:service.ProposalDraft) {
     if (db[0].version !== parent?.version) throw Object.assign(Error('Version superseded'),{response:{status:409}})
     const v={...version(d,db[0].version+1),origin}; db.unshift(v); return v
   })
-  const ask = vi.fn<ReturnType<typeof service.proposalLibrary>['ask']>(async () => ({status:'SUGGESTED' as const,message:'Suggested feather',expectedVersion:1,proposalId:'p',draft:{...draft,adjustments:[feather(210000)]}}))
+  const ask = vi.fn<ReturnType<typeof service.proposalLibrary>['ask']>(async () => ({status:'SUGGESTED' as const,message:'Suggested feather',expectedVersion:1,proposalId:'p',draft:{...draft,adjustments:[position(500000),feather(210000)]}}))
   vi.spyOn(service,'proposalLibrary').mockReturnValue({...service.proposalLibrary('t','p'),actor:async () => 'u',list,history,save,ask,
     outcome:async()=>({proposalId:'p',currentVersion:db[0].version,closed:false})})
   const panel = (basis: CanonicalHeadReference, projection: TimelineProjection | null) =>
@@ -65,7 +65,7 @@ it.each(['manual','page AI'])('recovers a rejected %s edit against the winner an
   }else{
     change('Proposal conversation','adjust feather');click('Suggest adjustment');await screen.findByText('Suggested feather')
   }
-  db.unshift(version({...picture,adjustments:manual?[feather(190000)]:[position(533333),feather(170000)]},2))
+  db.unshift(version({...picture,adjustments:manual?[position(500000),feather(190000)]:[position(533333),feather(170000)]},2))
   click(manual?'Save proposal version':'Save AI suggestion as version');await screen.findByText('Version superseded')
   click('Refresh proposals');await screen.findByText('Latest saved version 2')
   change('Project proposal','');expect((screen.getByLabelText('Project proposal') as HTMLSelectElement).value).toBe('p')
@@ -111,7 +111,7 @@ it('holds a pinned proposal across a refresh and only rebinds compatible placeme
   click('Save proposal version')
   await waitFor(()=>expect(save).toHaveBeenCalledTimes(1))
   expect(save.mock.calls[0][0]).toMatchObject({baseRevisionId:'winner',baseContentHash:'new',placements:picture.placements,
-    adjustments:[{clipId:'A',value:12345}]})
+    adjustments:[position(500000),feather(120000),{clipId:'A',value:12345}]})
 })
 
 it.each(['clip','prompt','project','revision'])('held %s',async kind=>{
