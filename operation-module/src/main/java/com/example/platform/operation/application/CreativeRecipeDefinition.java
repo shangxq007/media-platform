@@ -9,6 +9,7 @@ import com.example.platform.timeline.semantics.effect.*;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.example.platform.operation.application.TimelineBatchCommand.Binding;
 import java.util.*;
 
 /** Portable, ordered primitives captured from an immutable authored revision. Only destination pins enter a batch. */
@@ -25,7 +26,6 @@ public record CreativeRecipeDefinition(List<Slot> slots) {
     public record Capture(String slot, String clipId, List<Primitive> edits) {}
     public record Edit(Primitive primitive, String definitionId, String version, Map<String,Object> parameters) {}
     public record Slot(String name, String type, String authoredDuration, List<Edit> edits) {}
-    public record Binding(String slot, String clipId, String artifactId, String contentDigest, String streamId) {}
     public record ResolvedBinding(Binding placement, String start, String duration) {}
     public record Expansion(List<ResolvedBinding> bindings, List<TimelineOperationStep> operations) {}
 

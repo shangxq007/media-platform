@@ -16,7 +16,6 @@ const requiredRoutes = [
   { path: '/w/$workspaceId/projects/$projectId/edit', component: 'NlePage' },
   { path: '/w/$workspaceId/projects/$projectId/canvas', component: 'CanvasPage' },
   { path: '/w/$workspaceId/projects/$projectId/workflow', component: 'WorkflowPage' },
-  { path: '/w/$workspaceId/projects/$projectId/recipe', component: 'HiddenCreativeFoundationPage' },
   { path: '/w/$workspaceId/projects/$projectId/agent', component: 'AgentPage' },
   { path: '/w/$workspaceId/projects/$projectId/review', component: 'ReviewPage' },
   { path: '/w/$workspaceId/projects/$projectId/storyboard', component: 'StoryboardPage' },

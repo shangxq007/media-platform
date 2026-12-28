@@ -254,7 +254,7 @@ export function TimelineMediaPreview({ selects, pickRange, subtitleSearch, saved
   pickRange?: (cue: RangeCue) => void
   subtitleSearch?: 'current' | 'denied' | 'stale'
   revisionId: string | undefined
-  portraitPreview?: { revisionId: string; canonicalTimelineJson: string; kind?: "reveal" | "rate" | "hold" | "recipe" } | null
+  portraitPreview?: { revisionId: string; canonicalTimelineJson: string; kind?: "reveal" | "rate" | "hold" | "proposal" } | null
   tenantId: string | null
   projectId: string
   matchPlan?: SemanticBatch | null

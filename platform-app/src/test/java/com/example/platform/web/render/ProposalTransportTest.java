@@ -2,7 +2,6 @@ package com.example.platform.web.render;
 
 import com.example.platform.creative.CreativeProposalDraft;
 
-import com.example.platform.operation.application.CreativeRecipeDefinition.Binding;
 import com.example.platform.operation.application.TimelineBatchCommand.Target;
 import com.example.platform.operation.application.TimelineOperationStep;
 import com.fasterxml.jackson.databind.ObjectMapper;

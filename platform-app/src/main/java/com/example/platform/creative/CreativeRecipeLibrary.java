@@ -2,6 +2,7 @@ package com.example.platform.creative;
 
 import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.example.platform.operation.application.CreativeRecipeDefinition;
+import com.example.platform.operation.application.TimelineBatchCommand.Binding;
 import com.example.platform.operation.application.CreativeRecipeDefinition.*;
 import com.example.platform.operation.application.TimelineBatchCommand;
 import com.example.platform.operation.application.TimelineBatchCommandMapper;

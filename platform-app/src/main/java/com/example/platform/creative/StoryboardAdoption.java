@@ -2,7 +2,7 @@ package com.example.platform.creative;
 
 import com.example.platform.operation.application.TimelineBatchCommand;
 import com.example.platform.operation.application.TimelineOperationStep;
-import com.example.platform.operation.application.CreativeRecipeDefinition.Binding;
+import com.example.platform.operation.application.TimelineBatchCommand.Binding;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.timeline.canonical.TrackType;

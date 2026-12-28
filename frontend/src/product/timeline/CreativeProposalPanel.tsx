@@ -53,7 +53,7 @@ interface Props {
   exit?: { current: ProposalExit | null }
   transport?: { readonly current: PreviewTransport | null }
   head: CanonicalHeadReference; tenant: string; timeline: TimelineProjection | null; disabled: boolean; access: EditorCommandAccess
-  drawCandidate: (v: { revisionId: string; canonicalTimelineJson: string; kind: 'recipe' } | null) => void
+  drawCandidate: (v: { revisionId: string; canonicalTimelineJson: string; kind: 'proposal' } | null) => void
   accepted: (base: string, hash: string, receipt: { revisionId: string; contentHash: string }) => void
   readback: () => Promise<unknown>
 }
@@ -228,7 +228,7 @@ function ProposalEditor({ onReadAccess,exit,transport,head,tenant,timeline,disab
   useLayoutEffect(() => {
     const pic = review?.preview ?? undo
     if (before || !open || !pic || disabled || access.blocked) return
-    drawCandidate({ revisionId: pic.baseRevisionId,canonicalTimelineJson:pic.canonicalTimelineJson,kind:'recipe' })
+    drawCandidate({ revisionId: pic.baseRevisionId,canonicalTimelineJson:pic.canonicalTimelineJson,kind:'proposal' })
     return () => drawCandidate(null)
   },[before,open,review,undo,drawCandidate,disabled,access.blocked])
   useEffect(() => {

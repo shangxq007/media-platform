@@ -7,7 +7,7 @@ import com.example.platform.workflow.CreativeInputs;
 import com.example.platform.workflow.CreativeRuns;
 import com.example.platform.workflow.CreativeProgress;
 import com.example.platform.workflow.CreativeProgress.Transfer;
-import com.example.platform.operation.application.CreativeRecipeDefinition.Binding;
+import com.example.platform.operation.application.TimelineBatchCommand.Binding;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 import org.springframework.stereotype.Service;

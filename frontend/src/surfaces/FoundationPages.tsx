@@ -9,7 +9,7 @@ import { AsyncStatePanel, classifyPlatformError } from '../foundation/errors'
 import { AccessStatus, getEffectiveAccess } from '../foundation/effectiveAccess'
 import { ProjectContextProvider, useProjectContext } from '../foundation/projectContext'
 import { platformClient, useEffectiveAccessCatalog, useWorkspaceHome } from '../foundation/platformClient'
-import { getSurface, surfaceRegistry, type SurfaceId } from '../foundation/surfaceRegistry'
+import { surfaceRegistry, type SurfaceId } from '../foundation/surfaceRegistry'
 import { SelectionProvider } from '../interaction/SelectionContext'
 import { PublicationWorkspace } from '../product/publication/PublicationWorkspace'
 
@@ -50,7 +50,6 @@ export function WorkspaceHomePage() {
             <Panel title="Activity"><EmptyState title="No integrated activity feed" description="No Workspace-scoped typed activity projection is currently consumed." /></Panel>
             <Panel title="Recent renders / jobs"><EmptyState title="Scope selection required" description="Render APIs are Project-scoped. This Home surface does not guess a Project from recency." /></Panel>
             <Panel title="Pinned / favorites"><EmptyState title="Not supported" description="The accepted API does not expose pinned or favorite Projects." /></Panel>
-            <Panel title="Templates / recipes"><EmptyState title="Availability unknown" description="Recipe discovery requires a typed server access and catalog projection." /></Panel>
           </section>
         </> : null}
       </div>
@@ -130,7 +129,7 @@ export function OperationsProjectionPage() {
 }
 
 const adminAreas = ['organization', 'members', 'workspaces', 'roles', 'security', 'billing', 'entitlements', 'usage', 'quota', 'policies', 'audit', 'workers'] as const
-const developerAreas = ['capabilities', 'plugins', 'providers', 'integrations', 'mcp', 'api-keys', 'webhooks', 'agents', 'recipes'] as const
+const developerAreas = ['capabilities', 'plugins', 'providers', 'integrations', 'mcp', 'api-keys', 'webhooks', 'agents'] as const
 
 export function ManagementFoundationPage() {
   const location = useLocation()
@@ -141,15 +140,4 @@ export function ManagementFoundationPage() {
   const surfaceId = developer ? 'developer' : 'admin'
   const scopeMessage = developer ? 'Developer discovery requires server-projected effective access.' : 'Administration is scoped to the current authorized organization; no universal super-admin is assumed.'
   return <ProductAppShell surfaceId={surfaceId}><div className="ff-page"><PageHeading eyebrow={developer ? 'Developer foundation' : 'Organization administration'} title={section.replace(/-/g, ' ')} description={scopeMessage} /><nav className="ff-section-nav" aria-label={`${developer ? 'Developer' : 'Admin'} sections`}>{areas.map(area => <a key={area} aria-current={area === section ? 'page' : undefined} href={`/${developer ? 'developer' : 'admin'}/${area}`}>{area.replace(/-/g, ' ')}</a>)}</nav><Panel title="Integration status"><Badge tone="warning">FOUNDATION / NOT_INTEGRATED</Badge><p>This route is intentionally an honest maturity placeholder. It does not infer access from UI role, plan name, or provider presence.</p>{section === 'api-keys' ? <p>Secrets are never displayed after creation; creation is unavailable without a canonical command.</p> : null}<Button disabled title="Effective access and application command required">Configure</Button></Panel></div></ProductAppShell>
-}
-
-export function HiddenCreativeFoundationPage() {
-  const location = useLocation()
-  const surfaceId: SurfaceId = location.pathname.endsWith('/script')
-    ? 'screenplay'
-    : location.pathname.endsWith('/recipe')
-      ? 'recipe'
-      : 'storyboard'
-  const surface = getSurface(surfaceId)
-  return <ProjectFrame surfaceId={surfaceId}><PageHeading eyebrow="Creative foundation" title={surface.displayName} description="This semantic route is registered for deep-link integrity but remains hidden from normal navigation at HIDDEN maturity." /><AsyncStatePanel state="UNAVAILABLE" title="Surface not yet integrated"><p>No canonical authoring command is available. This route does not create shadow media or Timeline state.</p></AsyncStatePanel></ProjectFrame>
 }

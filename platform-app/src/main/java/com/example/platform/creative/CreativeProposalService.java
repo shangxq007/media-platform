@@ -6,7 +6,7 @@ import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import com.example.platform.operation.application.*;
-import com.example.platform.operation.application.CreativeRecipeDefinition.Binding;
+import com.example.platform.operation.application.TimelineBatchCommand.Binding;
 import com.example.platform.operation.batch.*;
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries;
 import com.example.platform.timeline.canonical.TrackType;

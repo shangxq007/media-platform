@@ -66,7 +66,6 @@ import { IntraClipCutReview } from './IntraClipCutReview'
 import { RoughCutSourcePreflight } from './RoughCutSourcePreflight'
 import { UseInspector } from '../storyboard/UseInspector'
 import { CreativeProposalPanel } from './CreativeProposalPanel'
-import { CreativeRecipePanel } from './CreativeRecipePanel'
 import { EditorialTemplatePanel } from './EditorialTemplatePanel'
 import { EditSuggestionBatch } from './EditSuggestionBatch'
 import { useEditSuggestionDraft } from './edit-suggestion-batch'
@@ -412,7 +411,7 @@ export function NleWorkspace({
     && photoSource.digest === fields.contentDigest && photoSource
   const [loading, setLoading] = useState(true)
   const [portraitPreview, setPortraitPreview] = useState<{ revisionId: string; canonicalTimelineJson: string } | null>(null)
-  const [recipePreview, setRecipePreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: 'recipe' } | null>(null)
+  const [proposalPreview, setProposalPreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: 'proposal' } | null>(null)
   const [revealPreview, setRevealPreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "reveal" } | null>(null)
   const [holdPreview, setHoldPreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "hold" } | null>(null)
   const [rateConflict, setRateConflict] = useState<RateConflict | null>(null)
@@ -422,7 +421,7 @@ export function NleWorkspace({
     setEditorSession(previous => previous + 1)
   }), [])
   const [ratePreview, setRatePreview] = useState<{ revisionId: string; canonicalTimelineJson: string; kind: "rate" } | null>(null)
-  type EditorCommand = 'picture update' | 'dialogue range' | 'shared proposal' | 'creative recipe' | 'spatial transform' | 'freeze frame' | 'constant rate' | 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'picture layer' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
+  type EditorCommand = 'picture update' | 'dialogue range' | 'shared proposal' | 'spatial transform' | 'freeze frame' | 'constant rate' | 'trim' | 'create' | 'restore' | 'trim-history' | 'paste' | 'roll' | 'slip' | 'slide' | 'keyframes' | 'photo framing' | 'photo placement' | 'match cut' | 'picture layer' | 'source mask' | 'gain' | 'audio fades' | 'subtitle' | 'dissolve' | 'audio crossfade' | 'replace voiceover' | 'shot rendition' | 'multi-move' | 'detected split' | 'suggestion batch' | 'editorial template' | 'portrait composition' | 'animated reveal'
   const issuedCommand = useRef<EditorCommand | null>(null)
   const [commandOwner, setCommandOwner] = useState<EditorCommand | null>(null)
   const [selectionPending, setSelectionPending] = useState(false)
@@ -595,12 +594,12 @@ export function NleWorkspace({
     mounted.current && requestGeneration.current[kind] === generation
   )
 
-  const loadHead = async (reason: 'NAVIGATION' | 'ORDINARY' | 'RESTORE_READBACK' | 'CLIP_READBACK' | 'DETECTED_SPLIT_READBACK' | 'SUGGESTION_BATCH_READBACK' | 'EDITORIAL_TEMPLATE_READBACK' | 'CREATIVE_RECIPE_READBACK' | 'TRIM_HISTORY_READBACK' | 'PASTE_READBACK' | 'RANGE_READBACK' | 'MULTI_MOVE_READBACK' = 'ORDINARY') => {
+  const loadHead = async (reason: 'NAVIGATION' | 'ORDINARY' | 'RESTORE_READBACK' | 'CLIP_READBACK' | 'DETECTED_SPLIT_READBACK' | 'SUGGESTION_BATCH_READBACK' | 'EDITORIAL_TEMPLATE_READBACK' | 'PROPOSAL_READBACK' | 'TRIM_HISTORY_READBACK' | 'PASTE_READBACK' | 'RANGE_READBACK' | 'MULTI_MOVE_READBACK' = 'ORDINARY') => {
     const ownReadback = (issuedCommand.current === 'restore' && reason === 'RESTORE_READBACK')
       || (issuedCommand.current === 'trim' && reason === 'CLIP_READBACK')
       || (issuedCommand.current === 'detected split' && reason === 'DETECTED_SPLIT_READBACK')
       || (issuedCommand.current === 'suggestion batch' && reason === 'SUGGESTION_BATCH_READBACK')
-      || ((issuedCommand.current === 'shared proposal' || issuedCommand.current === 'creative recipe') && reason === 'CREATIVE_RECIPE_READBACK')
+      || (issuedCommand.current === 'shared proposal' && reason === 'PROPOSAL_READBACK')
       || (issuedCommand.current === 'editorial template' && reason === 'EDITORIAL_TEMPLATE_READBACK')
       || (issuedCommand.current === 'trim-history' && reason === 'TRIM_HISTORY_READBACK')
       || ((issuedCommand.current === 'picture update' || issuedCommand.current === 'dialogue range' || issuedCommand.current === 'roll' || issuedCommand.current === 'slip' || issuedCommand.current === 'slide' || issuedCommand.current === 'keyframes' || issuedCommand.current === 'photo framing' || issuedCommand.current === 'photo placement' || issuedCommand.current === 'gain' || issuedCommand.current === 'audio fades' || issuedCommand.current === 'subtitle' || issuedCommand.current === 'dissolve' || issuedCommand.current === 'audio crossfade' || issuedCommand.current === 'replace voiceover' || issuedCommand.current === 'shot rendition' || issuedCommand.current === 'portrait composition' || issuedCommand.current === 'picture layer' || issuedCommand.current === 'source mask' || issuedCommand.current === 'animated reveal' || issuedCommand.current === 'constant rate' || issuedCommand.current === 'freeze frame' || issuedCommand.current === 'spatial transform') && reason === 'RANGE_READBACK')
@@ -1078,7 +1077,7 @@ export function NleWorkspace({
   const trimHistory = useTrimHistory(JSON.stringify([project.workspaceId, project.tenantId, project.projectId, editingBranch]), editingHead,
     project.tenantId, trimHistoryAccess, loading || !!historyRevision || clipWriteLocked || trimHistoryAccess.blocked,
     () => loadHead('TRIM_HISTORY_READBACK'), defaultBranch ? undefined : editingBranch)
-  const audition = Boolean(picturePlan || pictureDraft || spatialDraft || layerDraft || recipePreview || holdPreview ||
+  const audition = Boolean(picturePlan || pictureDraft || spatialDraft || layerDraft || proposalPreview || holdPreview ||
     ratePreview || revealPreview || portraitPreview || subtitlePlan || gainPlan || voiceoverPlan || fadePlan || dissolvePlan || audioCrossfadePlan)
   const before = savedView && audition
   const rangeDenied = subtitleDenied || state.phase.kind === 'Unauthorized'
@@ -1189,7 +1188,7 @@ export function NleWorkspace({
               clip: '', action: '', visit: crypto.randomUUID() })
           } : undefined} subtitleSearch={!!verifiedSuggestionProjection && viewedRevision === editingHead?.revisionId
             && !historyRevision && !selectionPending && !reviewing && !before && !switchLocked && state.phase.kind !== 'Unavailable' ? 'current' : 'stale'}
-            fps={editingFps} cursorOnOpen={keyframePlayhead} layerDraft={before ? null : layerDraft} pictureDraft={before ? null : pictureDraft} spatialHost={spatialHost} spatialDraft={before ? null : spatialDraft} portraitPreview={before ? null : recipePreview ?? holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={before ? null : maskPlan} matchPlan={before ? null : matchPlan} suspended={reviewing} voiceoverPlan={before ? null : voiceoverPlan} subtitlePlan={before ? null : subtitlePlan} positionPreview={before ? null : positionPreview} scalePreview={before ? null : scalePreview} gainPreview={before ? null : gainPreview} fadePreview={before ? null : fadePreview} dissolvePlan={before ? null : dissolvePlan} audioCrossfadePlan={before ? null : audioCrossfadePlan} opacityPreview={before ? null : opacityPreview} savedHash={editingHead?.contentHash} key={JSON.stringify([cutScope, editorSession, viewedRevision, editingHead?.contentHash, projectionReload])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />}
+            fps={editingFps} cursorOnOpen={keyframePlayhead} layerDraft={before ? null : layerDraft} pictureDraft={before ? null : pictureDraft} spatialHost={spatialHost} spatialDraft={before ? null : spatialDraft} portraitPreview={before ? null : proposalPreview ?? holdPreview ?? ratePreview ?? revealPreview ?? portraitPreview} maskPlan={before ? null : maskPlan} matchPlan={before ? null : matchPlan} suspended={reviewing} voiceoverPlan={before ? null : voiceoverPlan} subtitlePlan={before ? null : subtitlePlan} positionPreview={before ? null : positionPreview} scalePreview={before ? null : scalePreview} gainPreview={before ? null : gainPreview} fadePreview={before ? null : fadePreview} dissolvePlan={before ? null : dissolvePlan} audioCrossfadePlan={before ? null : audioCrossfadePlan} opacityPreview={before ? null : opacityPreview} savedHash={editingHead?.contentHash} key={JSON.stringify([cutScope, editorSession, viewedRevision, editingHead?.contentHash, projectionReload])} revisionId={viewedRevision} tenantId={project.tenantId} projectId={project.projectId} transportRef={framingCanvas} onStillPhotos={setStillSources} onTime={(_seconds, exact) => setKeyframePlayhead(exact)} />}
           {rangeDenied && ownsRange && <Button onClick={async () => {
             const fresh = await loadHead('RANGE_READBACK')
             if (fresh) setSubtitleDenied(false)
@@ -1473,15 +1472,10 @@ export function NleWorkspace({
               }
             }}
             transport={verifiedSuggestionProjection && viewedRevision === editingHead.revisionId && !selectionPending && !reviewing && !before ? framingCanvas : undefined}
-            drawCandidate={setRecipePreview} key={JSON.stringify(['shared-proposals',cutScope,editorSession])} head={editingHead} tenant={project.tenantId} timeline={verifiedSuggestionProjection?.timeline ?? null}
+            drawCandidate={setProposalPreview} key={JSON.stringify(['shared-proposals',cutScope,editorSession])} head={editingHead} tenant={project.tenantId} timeline={verifiedSuggestionProjection?.timeline ?? null}
             disabled={!verifiedSuggestionProjection || clipWriteLocked || state.phase.kind === 'Unavailable'} access={commandAccess('shared proposal')}
-            readback={() => loadHead('CREATIVE_RECIPE_READBACK')}
+            readback={() => loadHead('PROPOSAL_READBACK')}
             accepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'shared proposal')} />}
-          {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <CreativeRecipePanel
-            drawCandidate={setRecipePreview} key={'creative-recipe:' + batchScope} head={editingHead} tenant={project.tenantId} timeline={verifiedSuggestionProjection.timeline}
-            disabled={clipWriteLocked || state.phase.kind === 'Unavailable'} access={commandAccess('creative recipe')}
-            readback={() => loadHead('CREATIVE_RECIPE_READBACK')}
-            accepted={(base, hash, receipt) => trimHistory.recordEdit(base, hash, receipt, 'creative recipe')} />}
           {defaultBranch && !historyRevision && editingHead && project.tenantId && verifiedSuggestionProjection && <EditorialTemplatePanel
             key={'editorial-template:' + batchScope} head={editingHead} tenant={project.tenantId}
             pin={{ projectId: editingHead.projectId, baseRevisionId: editingHead.revisionId, baseContentHash: editingHead.contentHash }}

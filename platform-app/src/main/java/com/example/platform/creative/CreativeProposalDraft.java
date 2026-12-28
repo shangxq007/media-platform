@@ -4,7 +4,8 @@ import com.example.platform.artifact.contract.CreativeAsset;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
-import com.example.platform.operation.application.CreativeRecipeDefinition.Binding;
+import com.example.platform.operation.application.TimelineBatchCommand.Binding;
+import com.example.platform.operation.operation.OperationDefinition;
 import com.example.platform.operation.application.TimelineBatchCommand;
 import com.example.platform.operation.application.TimelineOperationStep;
 import com.example.platform.shared.time.MediaTime;
@@ -129,7 +130,7 @@ public record CreativeProposalDraft(String title, String refId, String baseRevis
         for (var change : adjustments) {
             String time = change.keyTime() == null ? "" : MediaTime.parse(change.keyTime()).toString();
             if (!seen.add(List.of(change.clipId(),change.field().name(),time))) throw invalid("Duplicate adjustment");
-            String definition = change.field() == Field.POSITION_X_MICROS ? com.example.platform.operation.application.CreativeRecipeDefinition.Primitive.TRANSFORM.definition.definitionId().value() : com.example.platform.operation.application.CreativeRecipeDefinition.Primitive.CHANNELS.definition.definitionId().value();
+            String definition = change.field() == Field.POSITION_X_MICROS ? OperationDefinition.V3.SET_VIDEO_TRANSFORM.definitionId().value() : OperationDefinition.V3.SET_PICTURE_CHANNELS.definitionId().value();
             int index = -1;
             for (int i = 0; i < operations.size(); i++) {
                 var step = operations.get(i);

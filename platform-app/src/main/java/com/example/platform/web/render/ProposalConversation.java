@@ -5,7 +5,8 @@ import com.example.platform.creative.CreativeProposalService;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
-import com.example.platform.operation.application.CreativeRecipeDefinition;
+import com.example.platform.operation.application.TimelineBatchCommand.Binding;
+import com.example.platform.operation.operation.OperationDefinition;
 import com.example.platform.shared.time.MediaTime;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.*;
@@ -47,7 +48,7 @@ public class ProposalConversation {
                     || !latest.draft().baseContentHash().equals(context.contentHash())) throw changed();
             draft=latest.draft();
             if (draft.storyboard()!=null) throw new IllegalArgumentException("Open the storyboard to review its occurrence selections");
-            List<String> ids=draft.recipe()!=null?draft.recipe().bindings().stream().map(CreativeRecipeDefinition.Binding::clipId).toList()
+            List<String> ids=draft.recipe()!=null?draft.recipe().bindings().stream().map(Binding::clipId).toList()
                     :List.of(draft.split().placement().clipId());
             targets=targets.stream().filter(t -> ids.contains(t.placement().clipId())).toList();
         } else if (input.expectedVersion()!=0) throw changed();
@@ -62,9 +63,9 @@ public class ProposalConversation {
             boolean ambiguous = false;
             for (var op:use.operations()) {
                 if (!clipId.equals(op.target().clipId())) continue;
-                if (op.definitionId().equals(CreativeRecipeDefinition.Primitive.TRANSFORM.definition.definitionId().value()))
+                if (op.definitionId().equals(OperationDefinition.V3.SET_VIDEO_TRANSFORM.definitionId().value()))
                     choices.add(new Choice("水平位置",CreativeProposalDraft.Field.POSITION_X_MICROS,null));
-                if (op.definitionId().equals(CreativeRecipeDefinition.Primitive.CHANNELS.definition.definitionId().value())) {
+                if (op.definitionId().equals(OperationDefinition.V3.SET_PICTURE_CHANNELS.definitionId().value())) {
                     for (var channel:json.valueToTree(op.parameters()).path("channels")) if ("MASK_FEATHER".equals(channel.path("property").asText())) {
                         if (++featherChannels > 1) ambiguous = true;
                         var keys = channel.path("keys");

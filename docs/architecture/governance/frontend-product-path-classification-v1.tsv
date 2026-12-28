@@ -93,7 +93,6 @@ frontend/src/api/compositionVersionRange.ts	REUSE	EXISTING_COMPOSITION_VERSION_C
 frontend/src/api/core/api-client.ts	REUSE	CONTRACT_FIRST_DATA_FOUNDATION
 frontend/src/api/core/endpoint-builder.ts	REUSE	CONTRACT_FIRST_DATA_FOUNDATION
 frontend/src/api/creative-proposals.ts	REUSE	AUTHENTICATED_CONTRACT_CLIENT
-frontend/src/api/creative-recipes.ts	REUSE	AUTHENTICATED_CONTRACT_CLIENT
 frontend/src/api/delivery-product.test.ts	REUSE	EXISTING_DELIVERY_PRODUCT_TEST
 frontend/src/api/delivery.ts	MIGRATE	HANDWRITTEN_OR_LEGACY_CLIENT_TO_PLATFORM_CLIENT
 frontend/src/api/dev-transports.test.ts	REUSE	EXPLICIT_DEVELOPMENT_AUTH_TRANSPORT_REGRESSION_TEST
@@ -276,8 +275,6 @@ frontend/src/product/timeline/CreateEditingBranch.tsx	REUSE	REVISION_HISTORY_AND
 frontend/src/product/timeline/CreativeProposalPanel.test.tsx	REUSE	EDITORIAL_AND_AUTH_REGRESSION_TEST
 frontend/src/product/timeline/CreativeProposalPanel.tsx	REUSE	EDITORIAL_PLANNING_AND_REVIEW
 frontend/src/product/timeline/CreativeProposalRecovery.test.tsx	REUSE	EDITORIAL_AND_AUTH_REGRESSION_TEST
-frontend/src/product/timeline/CreativeRecipePanel.test.tsx	REUSE	EDITORIAL_AND_AUTH_REGRESSION_TEST
-frontend/src/product/timeline/CreativeRecipePanel.tsx	REUSE	EDITORIAL_PLANNING_AND_REVIEW
 frontend/src/product/timeline/CutDecisionEvidence.tsx	REUSE	EDITORIAL_PLANNING_AND_REVIEW
 frontend/src/product/timeline/CutSuggestionReview.test.tsx	REUSE	EDITORIAL_AND_AUTH_REGRESSION_TEST
 frontend/src/product/timeline/CutSuggestionReview.tsx	REUSE	EDITORIAL_PLANNING_AND_REVIEW

@@ -40,7 +40,6 @@ export const POST_H7_GOVERNED_PATHS = [
   'product/timeline/ConfirmedClipEdit.tsx',
   'product/timeline/CreateEditingBranch.tsx',
   'product/timeline/CreativeProposalPanel.tsx',
-  'product/timeline/CreativeRecipePanel.tsx',
   'product/timeline/CutDecisionEvidence.tsx',
   'product/timeline/CutSuggestionReview.tsx',
   'product/timeline/DissolveEdit.tsx',

@@ -35,6 +35,9 @@ public record TimelineBatchCommand(
         this(batchId, baseRevisionId, baseContentHash, message, operations, refId, expectedShotLabelVersion, null);
     }
 
+    /** Exact picture placement for a reviewed edit on the pinned revision. */
+    public record Binding(String slot, String clipId, String artifactId, String contentDigest, String streamId) {}
+
     /** SHA-256 represented in canonical padded Base64 by TimelineContentDigester. */
     public static final String TIMELINE_DIGEST = "[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=";
 

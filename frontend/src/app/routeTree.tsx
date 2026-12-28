@@ -27,7 +27,6 @@ const RenderPage = lazy(() => import('../pages/RenderJobDashboard.js').then(modu
 const OperationsProjectionPage = lazy(() => import('../surfaces/FoundationPages.js').then(module => ({ default: module.OperationsProjectionPage })))
 const ManagementFoundationPage = lazy(() => import('../surfaces/FoundationPages.js').then(module => ({ default: module.ManagementFoundationPage })))
 const StoryboardPage = lazy(() => import('../product/storyboard/StoryboardWorkspace.js').then(module => ({ default: module.StoryboardPage })))
-const HiddenCreativeFoundationPage = lazy(() => import('../surfaces/FoundationPages.js').then(module => ({ default: module.HiddenCreativeFoundationPage })))
 const ThumbnailPage = lazy(() => import('../product/thumbnail/ThumbnailWorkspace.js').then(module => ({ default: module.ThumbnailWorkspace })))
 
 function lazyPage(Component: ComponentType) {
@@ -42,7 +41,6 @@ export const implementedRouteInventory = [
   '/w/$workspaceId/projects/$projectId/overview', '/w/$workspaceId/projects/$projectId/edit',
   '/w/$workspaceId/projects/$projectId/canvas', '/w/$workspaceId/projects/$projectId/storyboard',
   '/w/$workspaceId/projects/$projectId/script', '/w/$workspaceId/projects/$projectId/workflow',
-  '/w/$workspaceId/projects/$projectId/recipe',
   '/w/$workspaceId/projects/$projectId/agent', '/w/$workspaceId/projects/$projectId/review',
   '/w/$workspaceId/projects/$projectId/publication', '/operations/overview', '/operations/renders',
   '/w/$workspaceId/projects/$projectId/thumbnails',
@@ -51,7 +49,7 @@ export const implementedRouteInventory = [
   '/admin/security', '/admin/billing', '/admin/entitlements', '/admin/usage', '/admin/quota',
   '/admin/policies', '/admin/audit', '/admin/workers', '/developer/capabilities', '/developer/plugins',
   '/developer/providers', '/developer/integrations', '/developer/mcp', '/developer/api-keys',
-  '/developer/webhooks', '/developer/agents', '/developer/recipes',
+  '/developer/webhooks', '/developer/agents',
 ] as const
 
 export const legacyRouteInventory = [
@@ -66,7 +64,7 @@ const route = <const TPath extends string>(path: TPath, component: RouteComponen
   createRoute({ getParentRoute: () => rootRoute, path, component })
 
 const additionalAdminSegments = ['members', 'workspaces', 'roles', 'security', 'billing', 'entitlements', 'usage', 'quota', 'policies', 'audit'] as const
-const additionalDeveloperSegments = ['plugins', 'providers', 'integrations', 'mcp', 'api-keys', 'webhooks', 'agents', 'recipes'] as const
+const additionalDeveloperSegments = ['plugins', 'providers', 'integrations', 'mcp', 'api-keys', 'webhooks', 'agents'] as const
 
 const foundationRoutes = [
   route('/', lazyPage(RootLandingPage)),
@@ -79,7 +77,6 @@ const foundationRoutes = [
   route('/w/$workspaceId/projects/$projectId/storyboard', lazyPage(StoryboardPage)),
   route('/w/$workspaceId/projects/$projectId/script', lazyPage(StoryboardPage)),
   route('/w/$workspaceId/projects/$projectId/workflow', lazyPage(WorkflowPage)),
-  route('/w/$workspaceId/projects/$projectId/recipe', lazyPage(HiddenCreativeFoundationPage)),
   route('/w/$workspaceId/projects/$projectId/agent', lazyPage(AgentPage)),
   route('/w/$workspaceId/projects/$projectId/review', lazyPage(ReviewPage)),
   route('/w/$workspaceId/projects/$projectId/publication', lazyPage(PublicationPage)),
