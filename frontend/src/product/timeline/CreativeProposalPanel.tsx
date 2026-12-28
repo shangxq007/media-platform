@@ -168,7 +168,7 @@ function ProposalEditor({ onReadAccess,exit,transport,head,tenant,timeline,disab
   const split = draft?.split
   // Losing a pin disables actions. Only a user's choice counts as a field edit.
   const staged = !sameDraft(draft,saved?.draft)
-  const fieldsChanged = draft?.recipe ? position !== '' : split
+  const fieldsChanged = draft?.placements ? position !== '' : split
     ? choice?.id !== split.placement.clipId || !sameCutTime(time,split.timelineTime) : time !== ''
   const pending = staged || fieldsChanged || !!suggestion?.draft
   const latest = versions[0]
@@ -190,11 +190,11 @@ function ProposalEditor({ onReadAccess,exit,transport,head,tenant,timeline,disab
   },[exit,protect,locked,prompt,draft,time,position,choice,suggestion,choices,saved,latest,denied,head.revisionId])
   const active = !!journal && !uncertain && !current?.closed && !current?.acceptedVersion && !outcome?.closed && !outcome?.acceptedVersion
   const editable = active && (!selectedId || !!saved) && (!competing || pending)
-  const splitError = draft?.recipe || draft?.storyboard ? '' : splitTimeError(selectedClip,time,t)
+  const splitError = draft?.placements || draft?.storyboard ? '' : splitTimeError(selectedClip,time,t)
   const splitMatches = !split || (!splitError && split.placement.clipId === target && sameCutTime(split.timelineTime,time))
   // A completed cut leaves the original time on the boundary of the left clip.
   // Test the saved binding independently of the form and legal cut interval.
-  const pins = draft?.recipe?.bindings ?? (split ? [split.placement] : [])
+  const pins = draft?.placements ?? (split ? [split.placement] : [])
   const bindingsCurrent = !!timeline && pins.every(pin => matchesSource(pin,uniquePicture(pin.clipId)))
   const recovery = creation?.recovery
   const originalClip = uniquePicture(recovery?.clipId)
@@ -246,7 +246,7 @@ function ProposalEditor({ onReadAccess,exit,transport,head,tenant,timeline,disab
   function edit(next: ProposalDraft) { invalidate(); setChoices({}); setDraft(next) }
   function adoptVersion(v?: ProposalVersion) {
     invalidate(); setSaved(v); setDraft(v?.draft); setSuggestion(undefined); setChoices({}); setRefreshRequired(false)
-    choose(v?.draft.split?.placement.clipId ?? v?.draft.recipe?.bindings[0]?.clipId ?? '')
+    choose(v?.draft.split?.placement.clipId ?? v?.draft.placements[0]?.clipId ?? '')
     hint(false); setTime(v?.draft.split?.timelineTime ?? ''); setPosition('')
   }
   function canLeave() {
@@ -585,7 +585,7 @@ function ProposalEditor({ onReadAccess,exit,transport,head,tenant,timeline,disab
     keyframeHint(selectedClip.clipId, selectedClip.pictureChannels, t)
   const original = source && versions.find(v=>v.version===source.fromVersion)?.draft.split?.timelineTime
   const seconds = (text: string) => cutSeconds(text) + ' ' + t('timeline.cut.unit')
-  const bound = draft?.recipe?.bindings.map(b => b.clipId)
+  const bound = draft?.placements.map(b => b.clipId)
   return <section className="ff-creative-proposals" aria-label={t('timeline.proposal.section')}>
     <Button type="button" aria-expanded={open} disabled={busy} onClick={() => { if (open && unsent && !canLeave()) return; invalidate(); setOpen(!open) }}>{t('timeline.proposal.toggle')}</Button>
     {open && <label>{t('common.localeSelector')} <select value={locale}
@@ -613,12 +613,8 @@ function ProposalEditor({ onReadAccess,exit,transport,head,tenant,timeline,disab
           : bindingsCurrent ? t('timeline.proposal.rebase') : t('timeline.proposal.blocked')}</p>}
       {timeline && editable && split && !reselect && !fieldsChanged && bindingsCurrent && splitError && <p role="alert">{splitError}</p>}
       {timeline && !bindingsCurrent && <p role="alert">{t('timeline.proposal.sourceChanged')}</p>}
-      {draft?.recipe && <div aria-label="Bound recipe">
-        {draft.recipe.template && <p>Template {draft.recipe.template.pin.assetId} · v{draft.recipe.template.pin.version}
-          <br />Workflow {draft.recipe.template.workflowId} · v{draft.recipe.template.workflowVersion} · {draft.recipe.template.workflowDigest}
-          <br />Manual draft · no workflow execution</p>}
-        <p>Recipe {draft.recipe.recipeId} · v{draft.recipe.version} · <code>{draft.recipe.contentDigest}</code></p>
-        {draft.recipe.bindings.map(pin => <p key={pin.slot}>{pin.slot} → {pin.clipId} · {pin.artifactId} · {pin.streamId} · {pin.contentDigest}</p>)}
+      {draft?.placements && <div aria-label="Bound pictures">
+        {draft.placements.map(pin => <p key={pin.clipId}>{pin.clipId} · {pin.artifactId} · {pin.streamId} · {pin.contentDigest}</p>)}
       </div>}
       {saved && <p>{t('timeline.proposal.basis')} <code>{saved.draft.baseRevisionId}</code> · <code>{saved.contentDigest}</code></p>}
       {creating && refusal?.kind !== 'retry' && <p role="alert">{creation?.fingerprint
@@ -652,7 +648,12 @@ function ProposalEditor({ onReadAccess,exit,transport,head,tenant,timeline,disab
         }}>
           <option value="">{t('timeline.proposal.placement')}</option>{clips.filter(c => !bound || bound.includes(c.clipId)).map(c => <option key={c.clipId} value={c.clipId}>{c.clipId}</option>)}
         </select></label>}
-        {draft?.recipe ? <>
+        {!draft && selectedClip && !suggestion?.draft && !fieldsChanged && <Button type="button" onClick={() => {
+          edit({ title:'Adjust '+selectedClip.clipId, refId:'main', baseRevisionId:head.revisionId,baseContentHash:head.contentHash,
+            placements:[{ slot:'',clipId:selectedClip.clipId,artifactId:selectedClip.artifactId,
+              contentDigest:selectedClip.contentDigest,streamId:selectedClip.mediaStreamId }],adjustments:[] })
+        }}>{t('timeline.proposal.adjustPicture')}</Button>}
+        {draft?.placements ? <>
           {!localHint && <Button type="button" disabled={!!suggestion?.draft || !target || !!position} onClick={()=>{invalidate();hint(true);setPosition('500000')}}>Suggest centered framing</Button>}
           {localHint && <aside>Local composition rule · {target} · POSITION_X_MICROS → 500000. Edit before staging. Saved as manual.
             <Button type="button" onClick={()=>{invalidate();hint(false);setPosition('')}}>Reject framing suggestion</Button></aside>}
@@ -676,16 +677,16 @@ function ProposalEditor({ onReadAccess,exit,transport,head,tenant,timeline,disab
         </>}
         {fieldsChanged && <><p>{splitError || t('timeline.proposal.unstaged')}</p>
           <Button type="button" onClick={() => {
-            invalidate(); setPosition(''); if (!draft?.recipe) { choose(split?.placement.clipId ?? ''); setTime(split?.timelineTime ?? '') }
+            invalidate(); setPosition(''); if (!draft?.placements) { choose(split?.placement.clipId ?? ''); setTime(split?.timelineTime ?? '') }
           }}>{t('timeline.proposal.restore')}</Button></>}
         {draft && !competing && !suggestion?.draft && !fieldsChanged && stale && !outcome?.workflowPlanDigest && <Button type="button" disabled={!bindingsCurrent || !splitMatches} onClick={() => edit({ ...draft,split:split ? {...split,suggestion:undefined} : draft.split,baseRevisionId:head.revisionId,baseContentHash:head.contentHash })}>{t('timeline.proposal.rebind')}</Button>}
         {refusal && <p role="alert" tabIndex={-1} ref={feedback} style={{overflowWrap:'anywhere'}}>
           {refusal.kind === 'target' ? t('timeline.split.target', { clip: refusal.clip })
             : refusal.kind === 'retry' ? t('timeline.split.retry') : t('timeline.split.generic')}
         </p>}
-        {refusal && !draft?.recipe && !draft?.storyboard && !suggestion?.draft &&
+        {refusal && !draft?.placements && !draft?.storyboard && !suggestion?.draft &&
           <Button type="button" onClick={() => cutLabel.current?.control?.focus()}>{t('timeline.proposal.return')}</Button>}
-        <Button type="button" disabled={creating || !draft || !!stale || !bindingsCurrent || !splitMatches || !staged || fieldsChanged || !!suggestion?.draft || !!competing || refreshRequired || historyBehind} onClick={() => { if (draft) void save(draft,'MANUAL') }}>{t('timeline.proposal.save')}</Button>
+        <Button type="button" disabled={creating || !draft || !!draft.placements?.some(p => !draft.adjustments.some(a => a.clipId === p.clipId)) || !!stale || !bindingsCurrent || !splitMatches || !staged || fieldsChanged || !!suggestion?.draft || !!competing || refreshRequired || historyBehind} onClick={() => { if (draft) void save(draft,'MANUAL') }}>{t('timeline.proposal.save')}</Button>
         {!recoverPrompt && <label className="proposal-prompt"><span>{t('timeline.proposal.prompt')}</span> <textarea ref={instruction} aria-label={t('timeline.proposal.conversation')} disabled={!!suggestion?.draft} value={prompt} onChange={e => { invalidate(); setPrompt(e.target.value) }} /></label>}
         <Button type="button" disabled={creating || asking || !selectedClip || !bindingsCurrent || !!stale || !!draft?.storyboard || !prompt.trim() || pending || !!competing || refreshRequired || historyBehind} onClick={() => void ask()}>{t('timeline.proposal.suggest')}</Button>
         {asking && <p role="status">{t('timeline.proposal.waiting')}</p>}

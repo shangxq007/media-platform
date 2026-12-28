@@ -15,7 +15,7 @@ const timeline = {tracks:[{type:'VIDEO',clips:['A','B'].map(id => ({...pin(id),m
   start:{numerator:0n,denominator:1n},end:{numerator:3n,denominator:1n}}))}]} as unknown as TimelineProjection
 const common = {title:'Study',refId:'main',baseRevisionId:'head',baseContentHash:'basis',adjustments:[]} as const
 const split: service.ProposalDraft = {...common,adjustments:[],split:{placement:{...pin('A'),slot:''},timelineTime:'3/2'}}
-const recipe: service.ProposalDraft = {...common,adjustments:[],recipe:{recipeId:'r',version:1,contentDigest:'recipe',bindings:[pin('A'),pin('B')]}}
+const picture: service.ProposalDraft = {...common,adjustments:[],placements:[pin('A'),pin('B')]}
 const position = (value:number) => ({clipId:'B',field:'POSITION_X_MICROS' as const,value})
 const feather = (value:number) => ({clipId:'A',field:'MASK_FEATHER_KEY_MICROS' as const,keyTime:'37/29',value})
 const version = (draft:service.ProposalDraft,n:number) => ({draft,version:n,proposalId:'p',origin:'HTTP',authorId:'peer',contentDigest:'v'+n,predecessor:n-1})
@@ -55,7 +55,7 @@ it('binds review and save to the visible split including blank, invalid and unst
   expect(save.mock.calls[0][0].split).toEqual({...split.split,placement:{...pin('B'),slot:''}})
 })
 it.each(['manual','page AI'])('recovers a rejected %s edit against the winner and guards navigation',async origin => {
-  const {db,save,ask}=await mount(recipe)
+  const {db,save,ask}=await mount(picture)
   const manual=origin==='manual'
   if(manual){
     change('Proposal picture','B');change('Horizontal position (composition micros)','511111');change('Proposal conversation','adjust')
@@ -65,7 +65,7 @@ it.each(['manual','page AI'])('recovers a rejected %s edit against the winner an
   }else{
     change('Proposal conversation','adjust feather');click('Suggest adjustment');await screen.findByText('Suggested feather')
   }
-  db.unshift(version({...recipe,adjustments:manual?[feather(190000)]:[position(533333),feather(170000)]},2))
+  db.unshift(version({...picture,adjustments:manual?[feather(190000)]:[position(533333),feather(170000)]},2))
   click(manual?'Save proposal version':'Save AI suggestion as version');await screen.findByText('Version superseded')
   click('Refresh proposals');await screen.findByText('Latest saved version 2')
   change('Project proposal','');expect((screen.getByLabelText('Project proposal') as HTMLSelectElement).value).toBe('p')
@@ -87,16 +87,16 @@ it('retains the acknowledged write when history fails and reloads it without a s
   expect(save).toHaveBeenCalledTimes(1)
 })
 it('ignores late list and history responses after a newer refresh',async () => {
-  const {history,db}=await mount(recipe)
+  const {history,db}=await mount(picture)
   let release!: (values: typeof db) => void
   history.mockImplementationOnce(()=>new Promise(resolve=>{release=resolve}))
-  click('Refresh proposals'); const old=[...db];db.unshift(version({...recipe,title:'Winner'},2))
+  click('Refresh proposals'); const old=[...db];db.unshift(version({...picture,title:'Winner'},2))
   click('Refresh proposals');await waitFor(()=>expect((screen.getByLabelText('Proposal version') as HTMLSelectElement).value).toBe('2'))
   await act(async()=>release(old));expect((screen.getByLabelText('Proposal version') as HTMLSelectElement).value).toBe('2')
 })
 
 it('holds a pinned proposal across a refresh and only rebinds compatible placements explicitly', async () => {
-  const {refresh,save}=await mount(recipe)
+  const {refresh,save}=await mount(picture)
   change('Horizontal position (composition micros)','12345')
   click('Stage position')
   const winner={...head,revisionId:'winner',contentHash:'new'} as CanonicalHeadReference
@@ -110,12 +110,12 @@ it('holds a pinned proposal across a refresh and only rebinds compatible placeme
   click('Rebind draft to current timeline')
   click('Save proposal version')
   await waitFor(()=>expect(save).toHaveBeenCalledTimes(1))
-  expect(save.mock.calls[0][0]).toMatchObject({baseRevisionId:'winner',baseContentHash:'new',recipe:recipe.recipe,
+  expect(save.mock.calls[0][0]).toMatchObject({baseRevisionId:'winner',baseContentHash:'new',placements:picture.placements,
     adjustments:[{clipId:'A',value:12345}]})
 })
 
 it.each(['clip','prompt','project','revision'])('held %s',async kind=>{
- const {ask,save,refresh}=await mount(recipe)
+ const {ask,save,refresh}=await mount(picture)
  let release!:()=>void
  const gate=new Promise<void>(r=>release=r)
  const reply=ask.getMockImplementation()!
@@ -133,7 +133,7 @@ it.each(['clip','prompt','project','revision'])('held %s',async kind=>{
 })
 
 it('hides the proposal on loss of access until an authorized refresh',async()=>{
-  const {ask,save}=await mount(recipe)
+  const {ask,save}=await mount(picture)
   ask.mockRejectedValueOnce({response:{status:403}})
   change('Proposal conversation','21%')
   click('Suggest adjustment')
@@ -293,7 +293,7 @@ it.each(['MANUAL','PAGE_AI'] as const)('verifies all %s creation fields on direc
   const pin={kind:'create' as const,origin,intent:'creation',fingerprint:await service.draftFingerprint(draft)}
   const v={...version(draft,1),proposalId:pin.intent,authorId:'u',origin,predecessor:null}
   expect(await matchesCreation(pin,'u',v)).toBe(true)
-  expect(await matchesCreation(pin,'u',{...v,draft:{...draft,recipe:null}})).toBe(true)
+  expect(await matchesCreation(pin,'u',{...v,draft:{...draft,placements:null}})).toBe(true)
   for(const mismatch of [{version:2},{authorId:'peer'},{proposalId:'other'},{origin:'HTTP'}])
     expect(await matchesCreation(pin,'u',{...v,...mismatch})).toBe(false)
   for(const mismatch of [{title:'Other'},{baseRevisionId:'other'},{baseContentHash:'other'},
@@ -519,7 +519,7 @@ it('returns to the retained cut without a second request across locale switches'
 
 it.each(['en','zh-CN'])('renders a complete %s denial after a pending suggestion loses access',async locale=>{
   vi.spyOn(navigator,'language','get').mockReturnValue(locale==='en'?'zh-CN':'en')
-  const {ask,save}=await mount(recipe)
+  const {ask,save}=await mount(picture)
   let deny!:(reason:unknown)=>void
   ask.mockImplementationOnce(()=>new Promise((_,reject)=>{deny=reject}))
   change('Proposal conversation','21%')
@@ -663,9 +663,9 @@ it('distinguishes all business fields, nulls and ordered adjustments from object
   const source=Object.fromEntries(Object.entries(attribution).reverse()) as typeof attribution
   expect(sameDraft(a,{...b,split:{...b.split!,suggestion:source}})).toBe(true)
   for(const change of [{title:'another'},{baseRevisionId:'other'},{baseContentHash:'other'},
-    {recipe:null},{additional:true},{adjustments:[position(5)]}]) expect(sameDraft(a,{...b,...change})).toBe(false)
-  expect(sameDraft(a,{...b,recipe:undefined})).toBe(true)
-  const adjusted={...recipe,adjustments:[position(1),feather(2)]}
+    {placements:null},{additional:true},{adjustments:[position(5)]}]) expect(sameDraft(a,{...b,...change})).toBe(false)
+  expect(sameDraft(a,{...b,placements:undefined})).toBe(true)
+  const adjusted={...picture,adjustments:[position(1),feather(2)]}
   expect(sameDraft(adjusted,{...adjusted,adjustments:[...adjusted.adjustments].reverse()})).toBe(false)
   for(const change of [{fromVersion:2},{promptDigest:'b'.repeat(64)},{proposedTime:'1/1'}])
     expect(sameDraft(a,{...b,split:{...b.split!,suggestion:{...attribution,...change}}})).toBe(false)

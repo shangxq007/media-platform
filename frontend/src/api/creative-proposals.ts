@@ -7,14 +7,12 @@ const id = z.string().min(1)
 const nullable = z.string().nullish()
 const binding = z.object({ slot: z.string(), clipId: id, artifactId: id, contentDigest: id, streamId: id })
 const change = z.object({ clipId: id, field: z.enum(['POSITION_X_MICROS','MASK_FEATHER_KEY_MICROS']), keyTime: nullable, value: z.number().int() })
-const template = z.object({ pin: z.object({assetId:id, version:z.number().int().positive(), contentDigest:id}),
-  workflowId:id, workflowVersion:z.number().int().positive(), workflowDigest:id })
 const count = z.number().int().nonnegative()
 export const splitSource = z.object({promptDigest:z.string().regex(/^[0-9a-f]{64}$/),temperature:z.literal(0),
   tokenLimit:z.literal(1500),fromVersion:count,proposedTime:id})
 const draft = z.object({ title: id, refId: z.literal('main'), baseRevisionId: id, baseContentHash: id,
-  recipe: z.object({ recipeId: id, version: z.number().int(), contentDigest: id, bindings: binding.array(), template: template.optional() }).nullish(),
-  storyboard: boardAdoption.nullish(), split: z.object({ placement: binding, timelineTime: id, suggestion:splitSource.optional() }).nullish(), adjustments: change.array() })
+  placements: binding.array().min(1).max(8).nullish(),
+  storyboard: boardAdoption.nullish(), split: z.object({ placement: binding, timelineTime: id, suggestion:splitSource.optional() }).nullish(), adjustments: change.array() }).strict()
 const version = z.object({ proposalId: id, version: z.number().int(), predecessor: z.number().nullish(), authorId: id, origin: id, contentDigest: id, draft })
 const summary = z.object({ proposalId: id, currentVersion: z.number().int(), title: id, closed: z.boolean(), acceptedVersion: z.number().nullish() })
 const step = z.object({ definitionId: id, version: id, target: z.object({ clipId: id }).nullish(), parameters: z.record(z.string(),z.unknown()) })

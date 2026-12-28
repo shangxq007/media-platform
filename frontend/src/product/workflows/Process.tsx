@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { RunShelf, eligible, stage, type Installation } from './RunShelf'
+import { RunShelf, stage } from './RunShelf'
 import type { ProposalOutcome } from '../../api/creative-proposals'
 import type { Definition } from './graph'
 import { composed } from './Composition'
@@ -14,14 +14,6 @@ import {
 } from './graph'
 
 export type Pin = { assetId: string; version: number; contentDigest: string }
-export type Recipe = {
-  recipeId: string
-  version: number
-  contentDigest: string
-  name: string
-  archived: boolean
-  ownerProjectId: string
-}
 type Shot = {
   board: { boardId: string; version: number }
   occurrenceId: string
@@ -42,7 +34,6 @@ type Options = {
       start: string
       end: string
     }[]
-    recipes: Recipe[]
   }
   marks: {
     pin: Pin
@@ -69,7 +60,6 @@ type Intent = {
   clipId?: string
   sources?: Record<string, Pin>
   mark?: Pin
-  recipe?: Pick<Recipe, 'recipeId' | 'version' | 'contentDigest'>
   shot?: Shot
   origin?: string
   repeat: string
@@ -202,14 +192,7 @@ export function Process({
 }) {
   const { flows, root } = paths(scope)
   const endpoint = flows + '/runs'
-  const [templates, setTemplates] = useState<Installation[]>([])
-  const [quick, setQuick] = useState<{
-    snapshot: Snapshot
-    instance: Installation
-    inputs: Options
-    prior?: Intent
-  }>()
-  const snapshot = quick?.snapshot ?? editorSnapshot
+  const snapshot = editorSnapshot
   const [applied, setApplied] = useState<ProposalOutcome>()
   const editor =
     '/w/' +
@@ -225,9 +208,6 @@ export function Process({
     [busy, lock] = useState(false)
   const [pins, bind] = useState<Record<string, string>>({})
   const [options, load] = useState<Options>(),
-    [mark, choose] = useState(''),
-    [clip, place] = useState(''),
-    [recipe, chooseRecipe] = useState(''),
     [shot, pick] = useState('')
   const [title, name] = useState(''),
     [repeat, keep] = useState('ALL')
@@ -283,9 +263,6 @@ export function Process({
     ready,
     origin,
     repeat,
-    mark,
-    clip,
-    recipe,
     shot,
     title,
     options,
@@ -299,31 +276,13 @@ export function Process({
   const needsTarget = d?.parameters.some((p) => p.type === 'ShotSelection')
   const reads = d?.parameters.filter((p) => p.type === 'SourceMark') ?? []
   useLayoutEffect(() => {
-    load(quick?.inputs)
-    if (quick) {
-      const { instance, inputs, prior } = quick
-      chooseRecipe(instance.recipe!.recipeId + '/' + instance.recipe!.version)
-      place(prior?.clipId ?? '')
-      choose(
-        prior?.mark?.assetId ??
-          inputs.marks.find((x) => x.mark.decision === 'INTEREST')?.pin
-            .assetId ??
-          '',
-      )
-      name(prior?.title ?? 'Camera move')
-      keep(prior ? 'KEEP_MARK' : 'ALL')
-    }
+    load(undefined)
     bind({})
     pick('')
     plan(undefined)
-  }, [d?.definitionId, d?.versionNumber, ready, quick])
+  }, [d?.definitionId, d?.versionNumber, ready])
   const choice = shot ? options?.shots[Number(shot)] : undefined
-  const selected = shot
-    ? choice?.mark
-    : options?.marks.find((x) => x.pin.assetId === mark)?.pin
-  const r = options?.context?.recipes.find(
-    (x) => x.recipeId + '/' + x.version === recipe,
-  )
+  const selected = choice?.mark
   useEffect(() => {
     const turn = ++historyRequest.current
     request<string[]>(endpoint)
@@ -340,20 +299,6 @@ export function Process({
   }, [endpoint])
   const mounted = !!library
   const storage = useRef('')
-  useEffect(() => {
-    if (!mounted) return
-    let live = true
-    void request<Installation[]>(flows + '/packages/instances')
-      .then((rows) => {
-        if (live) setTemplates(rows)
-      })
-      .catch(() => {
-        if (live) say('Cannot read project templates. Check access.')
-      })
-    return () => {
-      live = false
-    }
-  }, [flows, library, mounted])
   useEffect(() => {
     if (!mounted) return
     let live = true
@@ -405,50 +350,6 @@ export function Process({
     if (item) sessionStorage.setItem(key, JSON.stringify(item))
     else sessionStorage.removeItem(key)
   }
-  async function useTemplate(
-    instance: Installation,
-    definition: Definition,
-    prior?: Intent,
-  ) {
-    const [snap, inputs] = await Promise.all([
-      request<Snapshot>(
-        flows +
-          '/' +
-          encodeURIComponent(definition.definitionId) +
-          '/' +
-          definition.versionNumber,
-      ),
-      request<Options>(flows + '/options'),
-    ])
-    if (
-      !eligible(instance, snap.definition) ||
-      !snap.editableProfile ||
-      !snap.planDigest
-    )
-      throw Error('Publish a compatible approval workflow first.')
-    setQuick({ snapshot: snap, instance, inputs, prior })
-    return 'Choose a placement, then preview the change.'
-  }
-  const binding = options?.context?.targets.find(
-    (t) => t.placement.clipId === clip,
-  )?.placement
-  const source = options?.marks.find((x) => x.pin.assetId === mark)?.mark.source
-  const remedy = !quick
-    ? ''
-    : !r ||
-        r.archived ||
-        r.contentDigest !== quick.instance.recipe?.contentDigest
-      ? 'Ask the source project to restore access to this exact recipe.'
-      : !title.trim() || !/^[ -~]{1,100}$/.test(title)
-        ? 'Enter 1–100 printable Basic Latin characters for this font.'
-        : !source
-          ? 'Select or create an interest mark on the original video.'
-          : !binding ||
-              binding.artifactId !== source.artifactId ||
-              binding.streamId !== source.streamId ||
-              binding.contentDigest !== source.contentDigest
-            ? 'Choose a placement of the marked original stream.'
-            : ''
   async function act(task: () => Promise<string>) {
     lock(true)
     try {
@@ -622,25 +523,17 @@ export function Process({
           : {}),
       }
     } else {
-      if (!options.context || !selected || (!shot && !r))
-        return 'Choose a mark, placement and recipe or an occurrence'
+      if (!options.context || !selected || !choice)
+        return 'Choose a marked shot occurrence and candidate'
       const { revisionId, contentHash } = options.context
       intent = {
         ...requestPin,
         revisionId,
         contentHash,
         mark: selected,
-        clipId: shot && choice ? choice.clipId : clip,
+        clipId: choice.clipId,
         title,
-        recipe:
-          !shot && r
-            ? {
-                recipeId: r.recipeId,
-                version: r.version,
-                contentDigest: r.contentDigest,
-              }
-            : undefined,
-        shot: shot && choice ? choice.shot : undefined,
+        shot: choice.shot,
         origin: repeat === 'ALL' ? undefined : origin,
         repeat,
       }
@@ -659,36 +552,7 @@ export function Process({
       <fieldset disabled={busy}>
         {library && (
           <>
-            <h3>Start from a private template</h3>
-            <nav>
-              {library.flatMap((def) =>
-                templates
-                  .filter((x) => eligible(x, def))
-                  .map((x) => (
-                    <button
-                      key={def.definitionId}
-                      onClick={() => void act(() => useTemplate(x, def))}
-                    >
-                      {def.name} v{def.versionNumber} · template v
-                      {x.file.pin.version} · recipe v{x.recipe?.version}
-                    </button>
-                  )),
-              )}
-              {quick && (
-                <button onClick={() => setQuick(undefined)}>
-                  Return to composer inputs
-                </button>
-              )}
-            </nav>
-            {!quick && (
-              <p>
-                Capture an animation recipe in the editor. Publish an approval
-                workflow in the composer below, share the recipe and install a
-                copy from another project in{' '}
-                <a href="#private-library">Portable templates</a>. Validate and
-                publish the copy.
-              </p>
-            )}
+            <a href="#private-library">Private workflow templates</a>
             <RunShelf
               ids={ids}
               endpoint={endpoint}
@@ -699,30 +563,6 @@ export function Process({
               <p>
                 <strong>{stage(detail)}</strong> · {detail.intent.title} ·{' '}
                 {detail.intent.clipId}
-                {templates
-                  .filter(
-                    (x) =>
-                      x.definitionId === detail.intent.definitionId &&
-                      x.recipe?.contentDigest ===
-                        detail.intent.recipe?.contentDigest &&
-                      x.recipe,
-                  )
-                  .map((x) => (
-                    <button
-                      key={x.definitionId}
-                      onClick={() =>
-                        void act(() =>
-                          useTemplate(
-                            x,
-                            detail.snapshot.definition,
-                            detail.intent,
-                          ),
-                        )
-                      }
-                    >
-                      Correct inputs in a linked run
-                    </button>
-                  ))}
               </p>
             )}
             {proposal && (
@@ -883,13 +723,6 @@ export function Process({
         </nav>
         {ready && (
           <>
-            {quick ? (
-              <p>
-                Animate one picture with {r?.name} ·{' '}
-                {quick.instance.font?.family} · approval prepares a proposal
-                only. Independent audio stays unchanged.
-              </p>
-            ) : (
               <button
                 onClick={() =>
                   void act(async () => {
@@ -911,14 +744,11 @@ export function Process({
                     load(v)
                     plan(undefined)
                     pick('')
-                    place('')
-                    choose('')
-                    chooseRecipe('')
                     name(
                       d.parameters.find((x) => x.parameterId === 'title')
                         ?.defaultValueRef ?? '',
                     )
-                    if (typed && needsTarget && !v.shots.length)
+                    if ((!typed || needsTarget) && !v.shots.length)
                       return 'No matching candidate at this revision. Register a choice for a placed occurrence.'
                     return (!typed || reads.length > 0) && !v.marks.length
                       ? 'Create a source mark first'
@@ -930,7 +760,6 @@ export function Process({
               >
                 Bind inputs
               </button>
-            )}
             {options && (
               <>
                 {typed ? (
@@ -1010,11 +839,10 @@ export function Process({
                       <label>
                         Shot option
                         <select
-                          disabled={!!quick}
                           value={shot}
                           onChange={(e) => pick(e.target.value)}
                         >
-                          <option value="">Use a recipe</option>
+                          <option value="">Select a shot occurrence</option>
                           {options.shots.map((v, i) => (
                             <option key={i} value={i}>
                               {v.label} · {v.shot.occurrenceId} / {v.clipId}
@@ -1027,62 +855,7 @@ export function Process({
                           name="Occurrence and candidate pins"
                           value={choice}
                         />
-                      ) : (
-                        <>
-                          <label>
-                            Mark
-                            <select
-                              value={mark}
-                              onChange={(e) => choose(e.target.value)}
-                            >
-                              <option value="">Select evidence</option>
-                              {options.marks.map(({ pin, mark: m }) => (
-                                <option key={pin.assetId} value={pin.assetId}>
-                                  {m.label} · {m.decision} v{pin.version} [
-                                  {m.start}, {m.end})
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label>
-                            Placement
-                            <select
-                              value={clip}
-                              onChange={(e) => place(e.target.value)}
-                            >
-                              <option value="">Select video</option>
-                              {options.context.targets.map((t) => (
-                                <option
-                                  key={t.placement.clipId}
-                                  value={t.placement.clipId}
-                                >
-                                  {t.placement.clipId} [{t.start}, {t.end}) ·{' '}
-                                  {t.placement.streamId?.split(':').pop()}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label>
-                            Animation recipe
-                            <select
-                              disabled={!!quick}
-                              value={recipe}
-                              onChange={(e) => chooseRecipe(e.target.value)}
-                            >
-                              <option value="">Select version</option>
-                              {options.context.recipes
-                                .filter((x) => !x.archived)
-                                .map((x) => (
-                                  <option
-                                    key={x.recipeId + '/' + x.version}
-                                    value={x.recipeId + '/' + x.version}
-                                  >
-                                    {x.name} v{x.version}
-                                  </option>
-                                ))}
-                            </select>
-                          </label>
-                        </>
+                      ) : null}
                       )}
                       <label>
                         Rerun policy
@@ -1106,8 +879,7 @@ export function Process({
                   Local only · external calls and charges blocked · compute time
                   unmetered · sound preserved
                 </p>
-                {remedy && <p role="status">{remedy}</p>}
-                <button disabled={!!remedy} onClick={() => void act(predict)}>
+                <button onClick={() => void act(predict)}>
                   Preview impact
                 </button>
                 {prepared && !uncertain && (
@@ -1199,9 +971,7 @@ export function Process({
                 <>
                   {detail.intent.title} · {detail.intent.clipId} · Mark v
                   {detail.intent.mark?.version} ·{' '}
-                  {detail.intent.recipe
-                    ? 'Recipe v' + detail.intent.recipe.version
-                    : 'Shot candidate'}
+                  Shot candidate
                 </>
               )}
             </p>

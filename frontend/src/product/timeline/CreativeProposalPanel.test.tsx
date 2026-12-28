@@ -9,7 +9,7 @@ afterEach(() => vi.restoreAllMocks())
 it('keeps the manual draft when a delayed suggestion arrives after the selection returns to the same picture', async () => {
   const binding = { slot:'frame',clipId:'A',artifactId:'asset',contentDigest:'content',streamId:'stream' }
   const draft: service.ProposalDraft = { title:'Window',refId:'main',baseRevisionId:'head',baseContentHash:'hash',
-    recipe:{ recipeId:'r',version:1,contentDigest:'digest',bindings:[binding] },adjustments:[] }
+    placements:[binding],adjustments:[] }
   const v = { proposalId:'p',version:1,contentDigest:'d',authorId:'u',origin:'MCP',draft }
   let resolve!: (value: { status:'SUGGESTED'; message:string; expectedVersion:number; proposalId:string; draft:service.ProposalDraft }) => void
   const save = vi.fn().mockRejectedValue(new Error('Version superseded'))

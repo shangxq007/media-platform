@@ -51,10 +51,9 @@ async function prepare(reply: () => Promise<typeof impact>) {
       ? {
           context: {
             targets: [{ placement: { clipId: 'c' } }],
-            recipes: [{ recipeId: 'r', version: 1, name: 'recipe' }],
           },
           marks: [{ pin: { assetId: 'm' }, mark: { label: 'test' } }],
-          shots: [],
+          shots: [{ label:'take', clipId:'c', mark:{assetId:'m',version:1,contentDigest:'source'}, shot:{occurrenceId:'second', candidateId:'candidate',candidateVersion:'version'} }],
         }
       : url.endsWith('/impact')
         ? reply()
@@ -63,9 +62,7 @@ async function prepare(reply: () => Promise<typeof impact>) {
   const ui = render(view(1))
   click('Bind inputs')
   await screen.findByText('Bind project inputs')
-  change('Mark', 'm')
-  change('Placement', 'c')
-  change('Animation recipe', 'r/1')
+  change('Shot option', '0')
   click('Preview impact')
   return ui
 }
@@ -142,21 +139,11 @@ it.each(['Approve preparation', 'Reject'])(
   },
 )
 async function choose() {
-  vi.stubGlobal(
-    'FontFace',
-    class {
-      async load() {
-        return { status: 'loaded' }
-      }
-    },
-  )
-  const font = new File(['font'], 'local.ttf')
   const file = new File(['{}'], 'test.json')
   request.mockImplementation(async (url: string) => {
     if (url.endsWith('/inspect'))
       return {
-        manifest: { digest: 'package' },
-        recipeAvailable: true,
+        manifest: { digest: 'package', contract: { format: 'private-creative-package.v2' } },
         missing: [],
       }
     if (url.endsWith('/install')) throw Error('Lost')
@@ -165,25 +152,23 @@ async function choose() {
   render(<Packages scope={scope} opened={() => {}} />)
   click('Portable templates & instances')
   change('Source project ID', 'a')
-  const inspect = async () => {
+  const inspect = async (consent = true) => {
     fireEvent.change(screen.getByLabelText('Template file'), {
       target: { files: [file] },
     })
     await screen.findByText('File loaded locally')
     click('Inspect dependencies')
-    await screen.findByLabelText('Local replacement title font')
-    fireEvent.click(screen.getByLabelText(/I have font rights/))
+    await screen.findByLabelText('I accept private use')
+    if (!consent) return
+    fireEvent.click(screen.getByLabelText(/I accept private use/))
     fireEvent.click(screen.getByLabelText(/Local only/))
   }
   await inspect()
-  fireEvent.change(screen.getByLabelText('Local replacement title font'), {
-    target: { files: [font] },
-  })
   return inspect
 }
-it('requires visible local font after replacement and renewed consent', async () => {
+it('requires renewed consent after replacing a package', async () => {
   const inspect = await choose()
-  await inspect()
+  await inspect(false)
   expect(
     (screen.getByText('Install private draft') as HTMLButtonElement).disabled,
   ).toBe(true)

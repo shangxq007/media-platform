@@ -1,30 +1,6 @@
 import { useEffect, useState } from 'react'
-import { request, type Definition } from './graph'
-import type { Detail, Pin, Recipe } from './Process'
-
-export type Installation = {
-  definitionId: string
-  generation: number
-  font?: { family: string }
-  recipe?: Pick<Recipe, 'recipeId' | 'version' | 'contentDigest'>
-  file: {
-    pin: Pin
-    manifest: { contract: { format: string; actions: string[] } }
-  }
-}
-
-export function eligible(instance: Installation, definition: Definition) {
-  const contract = instance.file.manifest.contract
-  return (
-    instance.definitionId === definition.definitionId &&
-    definition.status === 'PUBLISHED' &&
-    contract.format === 'private-creative-package.v1' &&
-    instance.recipe &&
-    instance.font &&
-    contract.actions.includes('WAIT') &&
-    contract.actions.includes('PREPARE_PROPOSAL')
-  )
-}
+import { request } from './graph'
+import type { Detail } from './Process'
 
 export function stage(d: Detail) {
   const { run, cancelRequested, pending } = d.handoff

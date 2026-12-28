@@ -80,14 +80,14 @@ export function reconcileProposal(base: ProposalDraft, local: ProposalDraft, lat
   for (const d of [base,local,latest]) {
     if (d.refId !== base.refId || d.baseRevisionId !== head.revisionId || d.baseContentHash !== head.contentHash)
       return invalid(t?.('timeline.proposal.conflict0') ?? 'The timeline basis changed. Keep the local details and select the intended edit on the current revision.')
-    if (!equalFields(d.recipe,base.recipe) || !!d.split !== !!base.split || !!d.storyboard !== !!base.storyboard)
-      return invalid(t?.('timeline.proposal.conflict1') ?? 'The recipe version, slot bindings or edit type changed. Inspect the local edit and select its source again.')
+    if (!equalFields(d.placements,base.placements) || !!d.split !== !!base.split || !!d.storyboard !== !!base.storyboard)
+      return invalid(t?.('timeline.proposal.conflict1') ?? 'The picture bindings or edit type changed. Inspect the local edit and select its source again.')
     if (d.storyboard) {
       if (!equalFields(d.storyboard.board,base.storyboard?.board)) return invalid(t?.('timeline.proposal.conflict2') ?? 'Pinned storyboard version changed. Select the intended version again.')
       if (d.storyboard.selections.some(s=>s.replace && !matchesSource(s.replace,clips.find(c=>c.clipId===s.replace?.clipId)))) return invalid(t?.('timeline.proposal.conflict3') ?? 'A replacement target changed. Locate the current placement.')
       continue
     }
-    const pins = d.recipe?.bindings ?? (d.split ? [d.split.placement] : [])
+    const pins = d.placements ?? (d.split ? [d.split.placement] : [])
     if (!pins.length || pins.some(pin => !matchesSource(pin,clips.find(clip => clip.clipId === pin.clipId))))
       return invalid(t?.('timeline.proposal.conflict4') ?? 'A source binding changed. Select the intended picture and stream again.')
     if (d.adjustments.some(a => !pins.some(pin => pin.clipId === a.clipId)

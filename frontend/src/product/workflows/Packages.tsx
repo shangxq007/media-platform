@@ -8,7 +8,7 @@ import {
   type Scope,
   type Snapshot,
 } from './graph'
-import type { Pin, Recipe } from './Process'
+import type { Pin } from './Process'
 type FilePin = {
   pin: Pin
   manifest: {
@@ -21,7 +21,6 @@ type FilePin = {
 }
 type Inspection = {
   manifest: FilePin['manifest']
-  recipeAvailable: boolean
   missing: string[]
 }
 type Installed = { instance: Instance; draft: Definition }
@@ -30,7 +29,6 @@ type Lookup = {
   generation: number
   sourceProject: string
   digest: string
-  fontDigest?: string
   turn: number
 }
 type Instance = {
@@ -39,7 +37,6 @@ type Instance = {
   generation: number
   file: FilePin
   definitionId: string
-  font?: { digest: string; family: string }
 }
 const ref = (f: FilePin) => f.pin.assetId + '/' + f.pin.version
 function download(f: FilePin) {
@@ -51,23 +48,6 @@ function download(f: FilePin) {
   a.download = 'workflow-' + f.pin.assetId + '-v' + f.pin.version + '.json'
   a.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 3000)
-}
-async function binding(file: File) {
-  if (file.size > 3000000) throw Error('Choose a font under 3 MB')
-  const bytes = await file.arrayBuffer()
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-  const fontDigest = Array.from(hash, (x) =>
-    x.toString(16).padStart(2, '0'),
-  ).join('')
-  const preview = await new FontFace('PrivateTitle', bytes).load()
-  if (preview.status !== 'loaded') throw Error('Incompatible title font')
-  const fontBase64 = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onerror = reject
-    reader.onload = () => resolve(String(reader.result).split(',')[1])
-    reader.readAsDataURL(file)
-  })
-  return { fontDigest, fontBase64 }
 }
 export function Packages({
   scope,
@@ -84,18 +64,14 @@ export function Packages({
   ) => void
   openingDisabled?: boolean
 }) {
-  const { root, flows } = paths(scope),
+  const { flows } = paths(scope),
     url = flows + '/packages'
   const [sources, setSources] = useState<{ id: string; name: string }[]>([])
   const [available, offer] = useState<FilePin[]>([])
   const [files, setFiles] = useState<FilePin[]>([]),
     [instances, setInstances] = useState<Instance[]>([])
-  const [recipes, setRecipes] = useState<Recipe[]>([]),
-    [selected, select] = useState(''),
-    [dest, to] = useState('')
   const [source, from] = useState(''),
-    [manifest, set] = useState(''),
-    [font, supply] = useState<File>()
+    [manifest, set] = useState('')
   const [inspection, show] = useState<Inspection>(),
     [instance, upgrade] = useState('')
   const [status, say] = useState(''),
@@ -117,7 +93,6 @@ export function Packages({
   function resetBinding() {
     epoch.current++
     resetFile(epoch.current)
-    supply(undefined)
     accept(false)
     budget(false)
   }
@@ -154,8 +129,7 @@ export function Packages({
       x.generation !== generation ||
       (expected &&
         (x.file.manifest.digest !== expected.digest ||
-          x.sourceProject !== expected.sourceProject ||
-          x.font?.digest !== expected.fontDigest))
+          x.sourceProject !== expected.sourceProject))
     )
       throw Error('Conflicting installation. Check instance history.')
     if (
@@ -179,14 +153,11 @@ export function Packages({
   }
   const d = snapshot?.definition
   const typed = composed(d)
-  const needsFont =
-    inspection?.manifest.contract?.format !== 'private-creative-package.v2'
   const latest = files
     .filter(
       (f) => f.manifest.contract.dependencies[0].identity === d?.definitionId,
     )
     .sort((a, b) => b.pin.version - a.pin.version)[0]
-  const recipe = recipes.find((r) => r.recipeId + '/' + r.version === selected)
   const current = instances.filter(
     (x) =>
       !instances.some(
@@ -202,17 +173,16 @@ export function Packages({
     } catch (e) {
       say(
         (e as Error).message +
-          ' · check the file, font, version, project rights and recipe grant.',
+          ' · check the file, version and project rights.',
       )
     } finally {
       lock(false)
     }
   }
   async function list() {
-    const [all, installed, choices] = await Promise.all([
+    const [all, installed] = await Promise.all([
       request<FilePin[]>(url),
       request<Instance[]>(url + '/instances'),
-      request<Recipe[]>(root + '/creative-recipes'),
     ])
     if (
       prior &&
@@ -226,9 +196,6 @@ export function Packages({
     }
     setFiles(all)
     setInstances(installed)
-    setRecipes(
-      choices.filter((r) => !r.archived && r.ownerProjectId === scope.project),
-    )
     return 'Library refreshed'
   }
   const selection = () =>
@@ -246,7 +213,7 @@ export function Packages({
               setSources(
                 home.recentProjects.filter((p) => p.id !== scope.project),
               )
-              return 'Choose a recent project to import from, or share your recipe below.'
+              return 'Choose a recent project to import from.'
             })
           }
         >
@@ -331,49 +298,19 @@ export function Packages({
           </p>
         )}
         <button onClick={() => void act(list)}>Refresh library</button>
-        {snapshot?.editableProfile && d?.status === 'PUBLISHED' && (
+        {typed && snapshot?.editableProfile && d?.status === 'PUBLISHED' && (
           <>
             <h3>Reference this published version</h3>
-            {!typed && (
-              <label>
-                Owned animated recipe
-                <select
-                  value={selected}
-                  onChange={(e) => select(e.target.value)}
-                >
-                  <option value="">Choose an animation</option>
-                  {recipes.map((r) => (
-                    <option
-                      key={r.recipeId + '/' + r.version}
-                      value={r.recipeId + '/' + r.version}
-                    >
-                      {r.name} v{r.version}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
             <p>
               Private inspection, use and adaptation only. Exports include role
               labels and defaults. Do not include private text.
             </p>
             <button
-              disabled={!typed && !recipe}
               onClick={() =>
                 void act(async () => {
-                  if (!typed && !recipe) return 'Select recipe'
-                  const binding =
-                    typed || !recipe
-                      ? undefined
-                      : {
-                          recipeId: recipe.recipeId,
-                          version: recipe.version,
-                          contentDigest: recipe.contentDigest,
-                        }
                   const file = await request<FilePin>(url, 'POST', {
                     definitionId: d.definitionId,
                     version: d.versionNumber,
-                    recipe: binding,
                     templateId: latest?.pin.assetId ?? crypto.randomUUID(),
                     prior: latest?.pin.version ?? 0,
                   })
@@ -384,32 +321,6 @@ export function Packages({
             >
               Publish template
             </button>
-            {!typed && (
-              <>
-                <label>
-                  Receiving project ID
-                  <input value={dest} onChange={(e) => to(e.target.value)} />
-                </label>
-                <button
-                  disabled={!recipe || !dest}
-                  onClick={() =>
-                    void act(async () => {
-                      await request(
-                        root +
-                          '/creative-recipes/' +
-                          encodeURIComponent(recipe!.recipeId) +
-                          '/grants/' +
-                          encodeURIComponent(dest),
-                        'PUT',
-                      )
-                      return 'Recipe access granted for this project. Execution still requires local permission.'
-                    })
-                  }
-                >
-                  Share recipe with project
-                </button>
-              </>
-            )}
           </>
         )}
         {files.map((f) => (
@@ -424,8 +335,7 @@ export function Packages({
           <div>
             <p>
               Check instance {pending.instanceId} · generation{' '}
-              {pending.generation} · package {pending.digest} · font{' '}
-              {pending.fontDigest}
+              {pending.generation} · package {pending.digest}
             </p>
             <button
               onClick={() =>
@@ -494,6 +404,7 @@ export function Packages({
                 'POST',
                 selection(),
               )
+              if (checked.manifest.contract.format !== 'private-creative-package.v2') throw Error('Unsupported package version')
               show(checked)
               await list()
               return 'Missing · ' + checked.missing.join(', ')
@@ -532,39 +443,13 @@ export function Packages({
                 available.
               </p>
             )}
-            {needsFont && (
-              <>
-                <label>
-                  Local replacement title font
-                  <input
-                    type="file"
-                    key={fileKey}
-                    accept=".ttf,.otf"
-                    onChange={(e) => {
-                      if (font) {
-                        accept(false)
-                        budget(false)
-                      }
-                      supply(e.target.files?.[0])
-                    }}
-                  />
-                </label>
-                <p>
-                  Font checked locally and on the project server for Basic Latin
-                  titles. Only its fingerprint and coverage are stored. No text
-                  rendering.
-                </p>
-              </>
-            )}
             <label>
               <input
                 type="checkbox"
                 checked={rights}
                 onChange={(e) => accept(e.target.checked)}
               />{' '}
-              {needsFont
-                ? 'I have font rights and accept private use'
-                : 'I accept private use'}
+              I accept private use
             </label>
             <label>
               <input
@@ -576,32 +461,23 @@ export function Packages({
             </label>
             <button
               disabled={
-                (needsFont && !font) ||
                 !rights ||
                 !local ||
-                !inspection.recipeAvailable ||
                 Boolean(pending && pending.turn !== fileKey) ||
                 Boolean(instance && !prior)
               }
               onClick={() =>
                 void act(async () => {
-                  if (needsFont && !font) return 'Font required'
                   const turn = epoch.current
-                  const bytes =
-                    needsFont && font
-                      ? await binding(font)
-                      : { fontDigest: undefined }
                   if (turn !== epoch.current) return 'Selection changed'
                   const lookup = pending ?? {
                     instanceId: prior?.instanceId ?? crypto.randomUUID(),
                     generation: (prior?.generation ?? 0) + 1,
                     sourceProject: source,
                     digest: inspection.manifest.digest,
-                    fontDigest: bytes.fontDigest,
                     turn: fileKey,
                   }
                   if (
-                    lookup.fontDigest !== bytes.fontDigest ||
                     lookup.digest !== inspection.manifest.digest ||
                     lookup.sourceProject !== source ||
                     (instance && lookup.instanceId !== instance) ||
@@ -613,7 +489,6 @@ export function Packages({
                   const install = {
                     instanceId: lookup.instanceId,
                     prior: lookup.generation - 1,
-                    ...bytes,
                     localOnly: local,
                     acceptPrivateUse: rights,
                   }
@@ -639,9 +514,7 @@ export function Packages({
           <p key={x.instanceId + '/' + x.generation}>
             Instance {x.instanceId} · generation {x.generation} · template{' '}
             {ref(x.file)} → definition {x.definitionId} ·{' '}
-            {x.font
-              ? x.font.family + ' / ' + x.font.digest
-              : 'Project inputs at run time'}
+            Project inputs at run time
             <button
               onClick={() =>
                 void act(() => recover(x.instanceId, x.generation))
