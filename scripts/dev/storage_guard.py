@@ -215,6 +215,18 @@ def run(a):
                 if deep:
                     last = time.monotonic()
                     save(state, r)
+        # A single-use build daemon may exit just after its client. Reap only
+        # terminated descendants. A live child in any session blocks settlement.
+        deadline = time.monotonic() + 0.3
+        while True:
+            require(not interrupted, "interrupted")
+            try:
+                pid, _ = os.waitpid(-1, os.WNOHANG)
+            except ChildProcessError:
+                break
+            require(time.monotonic() < deadline, "remaining descendants")
+            if not pid:
+                time.sleep(0.01)
         sample(r)
         require(not interrupted, "interrupted")
         try:

@@ -94,6 +94,14 @@ class GuardTest(unittest.TestCase):
         command[command.index("16")] = "8"
         self.assertEqual(75, subprocess.run(command, capture_output=True).returncode)
 
+    def test_exited_adopted_child_is_reaped_on_failure(self):
+        script = ("import os,time; pid=os.fork(); "
+                  "time.sleep(0.06 if not pid else 0); os._exit(0 if not pid else 9)")
+        self.assertEqual(self.launch(script), 9)
+        self.assertEqual(self.record()["state"], "settled")
+        self.assertEqual(self.record()["result"], 9)
+        self.assertEqual(self.launch("pass"), 0)
+
     def test_unreadable_use_and_outstanding_session(self):
         from unittest.mock import patch
         with patch.object(guard.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)):
