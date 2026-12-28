@@ -87,7 +87,7 @@ class BmfCpuWorkerRuntimeIntegrationTest {
                 Files.copy(output.content(), encoded);
             }
             var pixels = temp.resolve(size + ".yuv");
-            runFfmpeg(List.of("-i", encoded.toString(), "-an", "-pix_fmt", "yuv444p", "-fps_mode", "passthrough",
+            runFfmpeg(List.of("-i", encoded.toString(), "-an", "-pix_fmt", "yuv444p", "-vsync", "0",
                     "-f", "rawvideo", pixels.toString()), temp.resolve(size + "-decode.log"), Path.of(System.getProperty("bmf.test.scoringRuntime")).resolve("ffmpeg"));
             byte[] data = Files.readAllBytes(pixels);
             int planeSize = 427 * 180;
