@@ -38,7 +38,7 @@ public final class FfmpegCpuProvider {
             ProviderImplementationId.of("ffmpeg.cpu.native-pull.v1");
     public static final ProviderVersion VERSION = ProviderVersion.of("1.4.0");
     public static final ProviderExecutionContractVersion EXECUTION_CONTRACT_VERSION =
-            ProviderExecutionContractVersion.of(1, 2);
+            ProviderExecutionContractVersion.of(1, 3);
     public static final RuntimeSupportIdentifier RUNTIME_SUPPORT_IDENTIFIER =
             RuntimeSupportIdentifier.of("ffmpeg.cpu.v1");
     public static final CapabilityId COVER_CAPABILITY = CapabilityId.of("media.cover-image");
@@ -62,7 +62,6 @@ public final class FfmpegCpuProvider {
     public static final ContractVersionRange CAPABILITY_CONTRACT_RANGE =
             ContractVersionRange.exactly(ContractVersion.of(1, 0));
 
-    // Visual V1 cannot admit raster tasks. A filter alone cannot extend the lowering contract.
     public static final ProviderExecutionContract EXECUTION_CONTRACT =
             new ProviderExecutionContract(
                     ProviderExecutionContractSchemaVersion.of(1),
@@ -77,7 +76,8 @@ public final class FfmpegCpuProvider {
                             new ProviderCapabilityContractReference(
                                     OUTPUT_CAPABILITY, CAPABILITY_CONTRACT_RANGE),
                             new ProviderCapabilityContractReference(COVER_CAPABILITY, CAPABILITY_CONTRACT_RANGE),
-                            new ProviderCapabilityContractReference(THUMBNAIL_CAPABILITY, CAPABILITY_CONTRACT_RANGE)));
+                            new ProviderCapabilityContractReference(THUMBNAIL_CAPABILITY, CAPABILITY_CONTRACT_RANGE),
+                            new ProviderCapabilityContractReference(SUBTITLE_RASTERIZE_CAPABILITY, CAPABILITY_CONTRACT_RANGE)));
 
     public static final ProviderStaticCompatibility STATIC_COMPATIBILITY =
             new ProviderStaticCompatibility(
@@ -94,7 +94,7 @@ public final class FfmpegCpuProvider {
                     List.of(ProviderStaticCompatibility.SandboxMode.SANDBOXED),
                     List.of(ProviderStaticCompatibility.DeterminismClass.DETERMINISTIC),
                     List.of(),
-                    ProviderStaticCompatibility.LoweringSupport.SUPPORTED,
+                    ProviderStaticCompatibility.LoweringSupport.VISUAL_H264_TEXT_V2,
                     com.example.platform.execution.compatibility.MediaLoweringEnvelope.VISUAL_H264_V1);
 
     private static final List<ProviderCapabilitySupport> SUPPORTS = EXECUTION_CONTRACT.capabilityContractReferences()

@@ -256,7 +256,7 @@ public final class ProviderCandidateCanonicalCodec {
                         boundary -> boundary.value()))
                 .field("loweringSupport", compatibility.loweringSupport().name())
                 .field("mediaLowering", compatibility.mediaLowering().name())
-                .field("behavior", compatibility.mediaLowering().behaviorIdentity())
+                .field("behavior", compatibility.loweringBehaviorIdentity())
                 .build();
     }
 
@@ -288,11 +288,12 @@ public final class ProviderCandidateCanonicalCodec {
                 ProviderStaticCompatibility.LoweringSupport.class, reader.field("loweringSupport"));
         var envelope = enumValue(com.example.platform.execution.compatibility.MediaLoweringEnvelope.class,
                 reader.field("mediaLowering"));
-        if (!envelope.behaviorIdentity().equals(reader.field("behavior")) || reader.hasRemaining()) {
+        var compatibility = new ProviderStaticCompatibility(knowledge, artifacts, codecs, devices, runtimes, sandboxes,
+                determinism, boundaries, lowering, envelope);
+        if (!compatibility.loweringBehaviorIdentity().equals(reader.field("behavior")) || reader.hasRemaining()) {
             throw new UnsupportedPersistedConstructException("media lowering behavior differs from recorded declaration");
         }
-        return new ProviderStaticCompatibility(knowledge, artifacts, codecs, devices, runtimes, sandboxes,
-                determinism, boundaries, lowering, envelope);
+        return compatibility;
     }
 
     // ---------- shared scalars ----------

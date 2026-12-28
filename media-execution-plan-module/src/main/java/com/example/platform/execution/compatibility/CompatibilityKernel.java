@@ -65,7 +65,7 @@ public final class CompatibilityKernel {
         evaluateAdditionalConstraints(request, candidate, failures, evidence);
 
         if (candidate.staticCompatibility().loweringSupport() == LoweringSupport.UNSUPPORTED
-                || !candidate.staticCompatibility().mediaLowering().supports(request.physicalPlanUnit())) {
+                || !candidate.staticCompatibility().supportsLowering(request.physicalPlanUnit())) {
             add(failures, evidence,
                     StaticCompatibilityFailure.LOWERING_SEMANTICALLY_UNREPRESENTABLE,
                     ReferenceKind.LOWERING,

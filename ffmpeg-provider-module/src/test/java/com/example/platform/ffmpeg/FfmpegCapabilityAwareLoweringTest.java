@@ -457,11 +457,29 @@ class FfmpegCapabilityAwareLoweringTest {
         return task;
     }
 
+    @Test
+    void onlyTextV2AdmitsTypedRasterWithExactCoverageAndCapability() {
+        var task = rasterTask(timedTextRequirement("字幕", FontRational.whole(1), FontRational.whole(2)));
+        var unit = task.memberships().getFirst().physicalPlanUnit();
+        var declaration = FfmpegCpuProvider.STATIC_COMPATIBILITY;
+        assertThat(declaration.mediaLowering().supports(unit)).isFalse();
+        assertThat(com.example.platform.execution.compatibility.MediaLoweringEnvelope.TIMED_TRACKS_H264_V1
+                .supports(unit)).isFalse();
+        assertThat(declaration.supportsLowering(unit)).isTrue();
+        when(unit.capabilityRequirementRefs()).thenReturn(List.of(capabilityRef("media.transcode")));
+        assertThat(declaration.supportsLowering(unit)).isFalse();
+        when(unit.capabilityRequirementRefs()).thenReturn(List.of(capabilityRef("subtitle.rasterize")));
+        when(unit.executionCoverage()).thenReturn(null);
+        assertThat(declaration.supportsLowering(unit)).isFalse();
+    }
+
     private static ExecutableTask rasterTask(TimedTextMaterializationRequirement requirement) {
         ExecutableTask task = mock(ExecutableTask.class);
         ExecutableTaskMembership membership = mock(ExecutableTaskMembership.class);
         PhysicalPlanUnit unit = mock(PhysicalPlanUnit.class);
         when(unit.operationKey()).thenReturn("raster");
+        when(unit.sourceRenderNodeKind()).thenReturn(
+                new com.example.platform.render.domain.renderplan.RenderNodeKind.TimedText());
         when(unit.typedInputs()).thenReturn(List.of());
         when(unit.typedOutputs()).thenReturn(List.of(mock(OutputDeclaration.class)));
         when(unit.capabilityRequirementRefs()).thenReturn(List.of(capabilityRef("subtitle.rasterize")));
