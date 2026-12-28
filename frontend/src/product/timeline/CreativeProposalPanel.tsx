@@ -662,6 +662,22 @@ function ProposalEditor({ onReadAccess,exit,transport,head,tenant,timeline,disab
             edit({ ...draft,adjustments:[...draft.adjustments.filter(a => a.clipId !== target || a.field !== 'POSITION_X_MICROS'),
               { clipId:target,field:'POSITION_X_MICROS',value:Number(position) }] }); hint(false); setPosition('')
           }}>Stage position</Button>
+          {!stale && bindingsCurrent && selectedClip?.pictureChannels?.MASK_FEATHER?.map(key => {
+            const keyTime = formatRational(key.time)
+            const matches = (a: ProposalDraft['adjustments'][number]) => a.clipId === target &&
+              a.field === 'MASK_FEATHER_KEY_MICROS' && !!a.keyTime && sameCutTime(a.keyTime,keyTime)
+            const value = draft.adjustments.find(matches)?.value ?? key.value
+            return <label key={keyTime}>{t('timeline.proposal.feather')} · {keyTime}
+              <input type="range" min={0} max={500000} step={1} value={value}
+                disabled={!!suggestion?.draft || fieldsChanged} onChange={e => {
+                  const next = e.currentTarget.valueAsNumber
+                  if (!Number.isInteger(next) || next < 0 || next > 500000) return
+                  edit({ ...draft, adjustments:[...draft.adjustments.filter(a => !matches(a)),
+                    {clipId:target,field:'MASK_FEATHER_KEY_MICROS',keyTime,value:next}] })
+                }} />
+              <output>{value}</output>
+            </label>
+          })}
           {draft.adjustments.map((a,i) => <p key={a.clipId + a.field + a.keyTime}>{a.clipId} · {a.field} {a.keyTime} → {a.value}
             <Button type="button" disabled={!!suggestion?.draft || fieldsChanged} onClick={() => edit({ ...draft,adjustments:draft.adjustments.filter((_,n) => n !== i) })}>Remove adjustment</Button></p>)}
         </> : draft?.storyboard ? <ProposalSelection tenant={tenant} project={head.projectId} value={draft.storyboard} change={storyboard=>edit({...draft,storyboard})}/> : <>

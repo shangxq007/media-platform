@@ -10,6 +10,12 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import com.example.platform.timeline.canonical.*;
+import com.example.platform.timeline.canonicalmodel.CanonicalAutomationCurve;
+import com.example.platform.timeline.canonicalmodel.CanonicalAutomationKeyframe;
+import com.example.platform.timeline.semantics.effect.*;
+import com.example.platform.shared.time.MediaTime;
 
 class CreativeProposalDraftTest {
     final Target target=new Target("subject",null,null,null,null);
@@ -49,5 +55,46 @@ class CreativeProposalDraftTest {
             assertThrows(IllegalArgumentException.class,()->CreativeProposalDraft.decode("{\"clipId\":\"subject\",\"field\":\"POSITION_X_MICROS\""+fields+"}",CreativeProposalDraft.Adjustment.class));
         }
         assertThrows(IllegalArgumentException.class,()->CreativeProposalDraft.decode("{\"clipId\":\"c\",\"field\":\"POSITION_X_MICROS\",\"value\":1,\"order\":0}",CreativeProposalDraft.Adjustment.class));
+    }
+    @Test void discoversExistingLocalFeatherBeforeItsFirstAdjustmentAndOnlyWritesRequestedFields() {
+        var document=mock(TimelineDocument.class);
+        var track=mock(TimelineTrack.class);
+        var clip=mock(TimelineClip.class);
+        when(document.getTracks()).thenReturn(List.of(track));
+        when(track.type()).thenReturn(TrackType.VIDEO);
+        when(track.clips()).thenReturn(List.of(clip));
+        when(clip.getSourceKind()).thenReturn("MEDIA_STREAM");
+        when(clip.getClipId()).thenReturn(TimelineClipId.of("subject"));
+        when(clip.getArtifactId()).thenReturn("asset");
+        when(clip.getContentDigest()).thenReturn("digest");
+        when(clip.getMediaStreamId()).thenReturn("stream");
+        when(clip.getStartTime()).thenReturn(MediaTime.parse("8/1"));
+        when(clip.getTransform()).thenReturn(new VideoTransform(123,456,1000000,1000000,0,0,1000000,0,1000000,
+                1000000,new VideoTransform.Pivot(500000,500000,false,false)));
+        var curve=new CanonicalAutomationCurve("curve",PictureLayer.owner("subject"),"mask.v1.featherMicros",
+                PictureChannel.VALUE_TYPE,"HOLD",List.of(
+                new CanonicalAutomationKeyframe("a",MediaTime.ZERO,55000,"LINEAR"),
+                new CanonicalAutomationKeyframe("b",MediaTime.parse("37/29"),155000,"HOLD")));
+        when(document.getAutomations()).thenReturn(List.of(curve));
+        var x=new CreativeProposalDraft.Adjustment("subject",CreativeProposalDraft.Field.POSITION_X_MICROS,null,520000);
+        var first=draft(x);
+        assertEquals(1,first.authoredValues(document,json,false).size());
+        var options=first.resolve(first.authoredValues(document,json,true),json);
+        assertEquals(2,options.operations().size());
+        var keys=json.valueToTree(options.operations().getLast().parameters()).at("/channels/0/keys");
+        assertEquals("37/29",keys.get(1).get("time").asText());
+        var feather=new CreativeProposalDraft.Adjustment("subject",CreativeProposalDraft.Field.MASK_FEATHER_KEY_MICROS,"74/58",188000);
+        var second=draft(feather);
+        var preview=second.resolve(second.authoredValues(document,json,false),json);
+        assertEquals(1,preview.operations().size());
+        assertEquals(155000,preview.changes().getFirst().defaultValue().intValue());
+        var changed=json.valueToTree(preview.operations().getFirst().parameters()).at("/channels/0/keys");
+        assertEquals(keys.get(0),changed.get(0));
+        assertEquals(188000,changed.get(1).get("value").intValue());
+        assertEquals("HOLD",changed.get(1).get("easing").asText());
+        assertEquals(preview,second.resolve(second.authoredValues(document,json,false),json));
+        assertEquals(155000,curve.keyframes().getLast().value());
+        when(clip.getMediaStreamId()).thenReturn("other");
+        assertThrows(IllegalArgumentException.class,()->second.authoredValues(document,json,true));
     }
 }

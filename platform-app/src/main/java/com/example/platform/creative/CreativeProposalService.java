@@ -156,6 +156,13 @@ public class CreativeProposalService {
         editable(lineage(tenant,project,id,false),number);
         var version=load(tenant,project,id,number);
         requireHead(tenant,project,version.draft());
+        var draft=version.draft();
+        if (draft.placements()!=null) {
+            // Discovery may show existing keys even before the first change to a channel.
+            // The commit planner below still emits only the fields explicitly requested.
+            var document=StoryboardLibrary.document(documents,tenant,project,draft.baseRevisionId(),draft.baseContentHash());
+            return draft.resolve(draft.authoredValues(document,json,true),json);
+        }
         return plan(tenant,project,version,false).effective();
     }
     public Review preview(String tenant,String project,UUID id,int number) {
@@ -262,7 +269,7 @@ public class CreativeProposalService {
         String grantBasis="project";
         if (draft.placements()!=null) {
             var doc=StoryboardLibrary.document(documents,tenant,project,draft.baseRevisionId(),draft.baseContentHash());
-            defaults=draft.authoredValues(doc,json);
+            defaults=draft.authoredValues(doc,json,false);
         } else if (draft.storyboard()!=null) {
             var adoption=draft.storyboard();
             var board=boards.forAdoption(tenant,project,adoption.board(),completed);

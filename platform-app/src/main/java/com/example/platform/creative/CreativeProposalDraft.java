@@ -117,7 +117,7 @@ public record CreativeProposalDraft(String title, String refId, String baseRevis
     public record Resolved(List<TimelineOperationStep> operations, List<Delta> changes) {}
 
     // Derive only the requested fields from the authorized, revision-pinned document.
-    List<TimelineOperationStep> authoredValues(TimelineDocument document, ObjectMapper json) {
+    List<TimelineOperationStep> authoredValues(TimelineDocument document, ObjectMapper json, boolean discover) {
         var steps = new ArrayList<TimelineOperationStep>();
         for (var pin : placements) {
             var clip = document.getTracks().stream().filter(t -> t.type() == TrackType.VIDEO)
@@ -127,16 +127,20 @@ public record CreativeProposalDraft(String title, String refId, String baseRevis
                     .findFirst().orElseThrow(() -> invalid("Refresh the explicit placement and source pins"));
             var target = new TimelineBatchCommand.Target(pin.clipId(),null,null,null,null);
             for (Field field : Field.values()) {
-                if (adjustments.stream().noneMatch(a -> pin.clipId().equals(a.clipId()) && a.field()==field)) continue;
+                boolean requested = adjustments.stream().anyMatch(a -> pin.clipId().equals(a.clipId()) && a.field()==field);
+                if (!requested && !discover) continue;
                 var definition = field == Field.POSITION_X_MICROS ? OperationDefinition.V3.SET_VIDEO_TRANSFORM
                         : OperationDefinition.V3.SET_PICTURE_CHANNELS;
                 Map<String,Object> parameters;
                 if (field == Field.POSITION_X_MICROS) {
+                    if (!requested && (clip.getTransform()==null || clip.getTransform().pivot()==null)) continue;
                     if (clip.getTransform()==null || clip.getTransform().pivot()==null)
                         throw invalid("Select a picture with an authored pivot");
                     parameters = json.convertValue(clip.getTransform(), new TypeReference<>() {});
                 } else {
-                    parameters = Map.of("channels",authoredChannels(document,clip).stream()
+                    var channels = authoredChannels(document,clip);
+                    if (!requested && channels.stream().noneMatch(c -> c.property()==PictureChannel.Property.MASK_FEATHER)) continue;
+                    parameters = Map.of("channels",channels.stream()
                             .map(channel -> channelParameters(channel,json)).toList());
                 }
                 steps.add(new TimelineOperationStep(definition.definitionId().value(),definition.version().toString(),
@@ -188,7 +192,10 @@ public record CreativeProposalDraft(String title, String refId, String baseRevis
                 for (var channel : parameters.path("channels")) {
                     if (!"MASK_FEATHER".equals(channel.path("property").asText())) continue;
                     for (var key : channel.path("keys")) {
-                        if (MediaTime.parse(key.path("time").asText()).equals(MediaTime.parse(change.keyTime()))) target = (ObjectNode) key;
+                        if (MediaTime.parse(key.path("time").asText()).equals(MediaTime.parse(change.keyTime()))) {
+                            if (target != null) throw invalid("Ambiguous feather key");
+                            target = (ObjectNode) key;
+                        }
                     }
                 }
                 property = "value";

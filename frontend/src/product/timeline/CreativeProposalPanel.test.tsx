@@ -179,7 +179,7 @@ it('ignores a capture that resolves after A to B to A and preserves a staged cut
 
 it('stages a pinned picture adjustment without writing or selecting another placement',async()=>{
   const {save}=await setup()
-  fireEvent.click(screen.getByRole('button',{name:'Adjust picture position'}))
+  fireEvent.click(screen.getByRole('button',{name:'Adjust picture'}))
   expect(screen.getByLabelText('Bound pictures').textContent).toContain('B · same · v · sha')
   const submit=screen.getByRole<HTMLButtonElement>('button',{name:'Save proposal version'})
   expect(submit.disabled).toBe(true)
@@ -187,5 +187,18 @@ it('stages a pinned picture adjustment without writing or selecting another plac
   fireEvent.click(screen.getByRole('button',{name:'Stage position'}))
   expect(submit.disabled).toBe(false)
   expect(screen.getByText(/B · POSITION_X_MICROS/).textContent).toContain('312500')
+  expect(save).not.toHaveBeenCalled()
+})
+
+it('allows the first feather edit at an authored key on the selected picture, without applying it',async()=>{
+  const keys=[{time:parseRational('0/1'),value:55000},{time:parseRational('37/29'),value:155000}]
+  const {save}=await setup({pictureChannels:{MASK_FEATHER:keys}})
+  fireEvent.click(screen.getByRole('button',{name:'Adjust picture'}))
+  const knob=screen.getByRole<HTMLInputElement>('slider',{name:/Mask feather.*37\/29/})
+  expect(knob.value).toBe('155000')
+  fireEvent.change(knob,{target:{value:'188000'}})
+  expect(screen.getByText(/B · MASK_FEATHER_KEY_MICROS 37\/29/).textContent).toContain('188000')
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Save proposal version'}).disabled).toBe(false)
+  expect(keys[1].value).toBe(155000)
   expect(save).not.toHaveBeenCalled()
 })
