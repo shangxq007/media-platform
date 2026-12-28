@@ -347,7 +347,7 @@ egress:
       enabled: ${EGRESS_PROXY_JVM_ENABLED:false}
       host: ${EGRESS_PROXY_JVM_HOST:egress-proxy}
       port: ${EGRESS_PROXY_JVM_PORT:3128}
-      non-proxy-hosts: ${EGRESS_PROXY_JVM_NON_PROXY_HOSTS:localhost|127.*|*.svc|*.cluster.local|postgresql|minio|platform-api|sandbox-worker|egress-proxy}
+      non-proxy-hosts: ${EGRESS_PROXY_JVM_NON_PROXY_HOSTS:localhost|127.*|db|app|render-worker|object-storage|postgresql|minio|platform-api|sandbox-worker|egress-proxy}
 
 # Explicit administrative bootstrap only; ordinary startup does not seed RBAC.
 identity:

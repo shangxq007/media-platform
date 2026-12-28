@@ -353,8 +353,15 @@ class CentralWorkMatcherTest {
         RequestWorkResult result = new CentralWorkMatcher(boundary).match(
                 runtime.requestWork(), runtime.context(), List.of(work.candidate()));
 
-        assertThat(result).isInstanceOf(RequestWorkResult.NoWork.class);
+        assertThat(result).isEqualTo(new RequestWorkResult.CapacityUnavailable(
+                runtime.requestWork().requestWorkId(), RequestWorkFailureReason.RESERVATION_CONFLICT));
         assertThat(boundary.grantCalls()).isZero();
+
+        var emptyBoundary = new TaskCTestFixture.RecordingGrantBoundary();
+        var empty = new CentralWorkMatcher(emptyBoundary).match(
+                runtime.requestWork(), runtime.context(), List.of());
+        assertThat(empty).isEqualTo(new RequestWorkResult.NoWork(runtime.requestWork().requestWorkId()));
+        assertThat(emptyBoundary.grantCalls()).isZero();
     }
 
     @Test

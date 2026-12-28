@@ -79,9 +79,9 @@ public class EgressProxySmokeProperties {
 
         /**
          * Pipe-separated list of hosts that bypass the proxy.
-         * Java nonProxyHosts syntax: {@code localhost|127.*|*.svc|*.cluster.local}
+         * Java nonProxyHosts syntax: {@code localhost|127.*|db|app|render-worker|object-storage}
          */
-        private String nonProxyHosts = "localhost|127.*|*.svc|*.cluster.local|postgresql|minio|platform-api|sandbox-worker|egress-proxy";
+        private String nonProxyHosts = "localhost|127.*|db|app|render-worker|object-storage|postgresql|minio|platform-api|sandbox-worker|egress-proxy";
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
