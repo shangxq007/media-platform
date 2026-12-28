@@ -7,7 +7,7 @@ x-restricted: &restricted
   tmpfs: ["/tmp:rw,nosuid,nodev,size=256m"]
   deploy:
     resources:
-      limits: {cpus: "2", memory: 2G}
+      limits: {cpus: "2", memory: 2G, pids: 256}
       reservations: {cpus: "0.25", memory: 256M}
 
 x-egress: &egress

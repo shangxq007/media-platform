@@ -113,7 +113,7 @@ def validate(root, env, strict=False):
             continue
         require(s["read_only"] is True and s["cap_drop"] == ["ALL"] and
                 s["security_opt"] == ["no-new-privileges:true"] and s["tmpfs"] and
-                0 < s["pids_limit"] <= 256 and "ports" not in s, "missing containment")
+                0 < s["pids_limit"] == s["deploy"]["resources"]["limits"]["pids"] <= 256 and "ports" not in s, "missing containment")
         for key in ("reservations", "limits"):
             budget = s["deploy"]["resources"][key]
             require(float(budget["cpus"]) > 0 and re.fullmatch("[1-9][0-9]*[MG]", budget["memory"]),
