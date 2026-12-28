@@ -53,7 +53,6 @@ const ReviewedFramePair = z.object({
   beforePts: NativePts, afterPts: NativePts, boundaryPts: NativePts,
 })
 const EditReceiptSchema = z.object({
-  creativeRecipe: z.object({ recipeId: IdSchema, version: z.number().int().positive(), contentDigest: BatchDigest, bindingDigest: BatchDigest }).optional(),
   sourceRevisionId: IdSchema.optional(),
   formatVersion: z.enum(['operation-batch-provenance-v1','operation-batch-provenance-v3','operation-batch-provenance-v4','operation-batch-provenance-v5']), batchId: IdSchema, batchDigest: BatchDigest,
   baseRevisionId: IdSchema, finalCandidateHash: TimelineDigestSchema,
@@ -75,7 +74,7 @@ const EditReceiptSchema = z.object({
   : trace.formatVersion === 'operation-batch-provenance-v1'
   ? ['timeline.temporal.set-rate','timeline.clip.voiceover.replace','timeline.transition.audio-crossfade.create',
     'timeline.transition.audio-crossfade.update','timeline.transition.audio-crossfade.delete'].includes(trace.steps[0].definitionId)
-  : trace.formatVersion === 'operation-batch-provenance-v5' ? !!trace.creativeRecipe : trace.steps.some(step => step.proposalBasis !== undefined || step.renditionChange !== undefined))
+  : trace.formatVersion === 'operation-batch-provenance-v5' ? trace.steps.every(step => ['timeline.clip.transform.set','timeline.clip.picture-channels.set','timeline.clip.picture-layer.set'].includes(step.definitionId)) : trace.steps.some(step => step.proposalBasis !== undefined || step.renditionChange !== undefined))
   && trace.steps.every((step, index) => step.index === index
     && (!step.renditionChange || step.definitionId === 'timeline.clip.shot-rendition.replace') && (!step.proposalBasis || step.proposalBasis.stepIndex === index)))
 

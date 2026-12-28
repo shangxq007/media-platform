@@ -83,7 +83,7 @@ export interface RevisionChangeSummary {
 
 export interface RevisionEditReceipt {
   readonly sourceRevisionId?: string
-  readonly creativeRecipe?: { recipeId: string; version: number; contentDigest: string; bindingDigest: string }
+  readonly formatVersion?: string
   readonly batchId: string
   readonly batchDigest: string
   readonly baseRevisionId: string

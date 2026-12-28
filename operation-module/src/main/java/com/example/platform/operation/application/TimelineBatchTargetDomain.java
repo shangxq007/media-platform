@@ -1041,7 +1041,7 @@ public final class TimelineBatchTargetDomain implements BatchTargetDomain<Timeli
                         plan.baseRevisionId(), result.timelineContentHash(),
                         batch.target().refId(), plan.outcomes(), result.replayed());
             }
-            RevisionProvenance provenance = BatchCommitProvenance.of(plan, batch.message(), batch.operations(), batch.proposalBasis(), batch.recipeAdoption());
+            RevisionProvenance provenance = BatchCommitProvenance.of(plan, batch.message(), batch.operations(), batch.proposalBasis());
             TimelineRevisionCommands.RevisionWriteResult result =
                     batch.operations().getFirst().parameters() instanceof OperationParameters.RestoreRevisionParameters restore
                     ? revisions.saveRestoreForCommand(mutationContext, targetRef, plan.baseRevisionId(),

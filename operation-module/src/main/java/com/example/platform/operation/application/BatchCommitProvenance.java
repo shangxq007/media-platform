@@ -25,7 +25,7 @@ public final class BatchCommitProvenance {
 
     public static final String FORMAT_VERSION = "operation-batch-provenance-v1";
     private static final String RESTORE_FORMAT = "operation-batch-provenance-v3";
-    private static final String RECIPE_FORMAT = "operation-batch-provenance-v5";
+    private static final String HISTORICAL_V5 = "operation-batch-provenance-v5";
     private static final String PROPOSAL_FORMAT = "operation-batch-provenance-v4";
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -43,18 +43,12 @@ public final class BatchCommitProvenance {
 
     public static RevisionProvenance of(OperationBatchPlan<?> plan, String message,
             java.util.List<com.example.platform.operation.operation.OperationRequest> operations, List<ProposalBasis> basis) {
-        return of(plan, message, operations, basis, null);
-    }
-
-    public static RevisionProvenance of(OperationBatchPlan<?> plan, String message,
-            List<com.example.platform.operation.operation.OperationRequest> operations, List<ProposalBasis> basis,
-            com.example.platform.operation.batch.RecipeAdoption adoption) {
         boolean hasInputs = operations.stream().anyMatch(op -> op.parameters() instanceof
                 com.example.platform.operation.operation.OperationParameters.CompositionAspectParameters aspect && aspect.input() != null);
         boolean restoring = operations.stream().anyMatch(op -> op.parameters() instanceof
                 com.example.platform.operation.operation.OperationParameters.RestoreRevisionParameters);
         boolean replacesShot = operations.stream().anyMatch(op -> op.parameters() instanceof ReplaceShotRenditionParameters);
-        String version = adoption != null ? RECIPE_FORMAT : !basis.isEmpty() || replacesShot ? PROPOSAL_FORMAT : restoring ? RESTORE_FORMAT : hasInputs ? "operation-batch-provenance-v2" : FORMAT_VERSION;
+        String version = !basis.isEmpty() || replacesShot ? PROPOSAL_FORMAT : restoring ? RESTORE_FORMAT : hasInputs ? "operation-batch-provenance-v2" : FORMAT_VERSION;
         StringBuilder json = new StringBuilder(256 + plan.steps().size() * 220);
         json.append('{');
         field(json, "formatVersion", version).append(',');
@@ -67,9 +61,6 @@ public final class BatchCommitProvenance {
             json.append("null");
         } else {
             string(json, message);
-        }
-        if (adoption != null) {
-            json.append(",\"creativeRecipe\":").append(JSON.valueToTree(adoption).toString());
         }
         if (restoring) {
             var restore = (com.example.platform.operation.operation.OperationParameters.RestoreRevisionParameters)
@@ -128,7 +119,7 @@ public final class BatchCommitProvenance {
 
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public record Trace(String formatVersion, String batchId, String batchDigest, String baseRevisionId,
-                        String finalCandidateHash, String sourceRevisionId, List<TraceStep> steps, com.example.platform.operation.batch.RecipeAdoption creativeRecipe) {}
+                        String finalCandidateHash, String sourceRevisionId, List<TraceStep> steps) {}
 
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public record TraceStep(int index, String definitionId, String version, ProposalBasis proposalBasis,
@@ -142,9 +133,18 @@ public final class BatchCommitProvenance {
             var root = JSON.readTree(json);
             if (root == null) return Optional.empty();
             String format = root.path("formatVersion").textValue();
-            if (!RESTORE_FORMAT.equals(format) && !FORMAT_VERSION.equals(format) && !PROPOSAL_FORMAT.equals(format) && !RECIPE_FORMAT.equals(format)) return Optional.empty();
-            var recipe = RECIPE_FORMAT.equals(format) ? JSON.treeToValue(root.path("creativeRecipe"),
-                    com.example.platform.operation.batch.RecipeAdoption.class) : null;
+            if (!RESTORE_FORMAT.equals(format) && !FORMAT_VERSION.equals(format) && !PROPOSAL_FORMAT.equals(format) && !HISTORICAL_V5.equals(format)) return Optional.empty();
+            // Read only the committed edit steps of historic v5 revisions. No current
+            // command or replay authority is inferred from the retired metadata.
+            if (HISTORICAL_V5.equals(format)) {
+                var audit = root.path("creativeRecipe");
+                if (!audit.path("recipeId").asText("").matches("[a-zA-Z0-9-]{1,64}")
+                        || audit.path("version").asInt() < 1
+                        || !audit.path("contentDigest").asText("").matches("[0-9a-f]{64}")
+                        || !audit.path("bindingDigest").asText("").matches("[0-9a-f]{64}")
+                        || !audit.path("slots").isArray() || audit.path("slots").isEmpty()
+                        || audit.path("slots").size() > 8) return Optional.empty();
+            }
             var steps = root.path("steps");
             if (!steps.isArray() || steps.isEmpty() || steps.size() > com.example.platform.operation.batch.OperationBatchRequest.MAX_STEPS) {
                 return Optional.empty();
@@ -167,7 +167,7 @@ public final class BatchCommitProvenance {
                     "timeline.temporal.set-rate").contains(trace.getFirst().definitionId())) return Optional.empty();
             return Optional.of(new Trace(format, root.path("batchId").textValue(), root.path("batchDigest").textValue(),
                     root.path("baseRevisionId").textValue(), root.path("finalCandidateHash").textValue(),
-                    RESTORE_FORMAT.equals(format) ? root.path("sourceRevisionId").textValue() : null, List.copyOf(trace), recipe));
+                    RESTORE_FORMAT.equals(format) ? root.path("sourceRevisionId").textValue() : null, List.copyOf(trace)));
         } catch (JsonProcessingException | IllegalArgumentException malformed) {
             return Optional.empty();
         }

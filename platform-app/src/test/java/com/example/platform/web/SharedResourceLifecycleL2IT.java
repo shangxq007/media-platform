@@ -19,8 +19,6 @@ import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.PlatformException;
 import com.example.platform.shared.web.TenantContext;
 import com.example.platform.web.collaboration.*;
-import com.example.platform.web.render.CreativeRecipeController;
-import com.example.platform.creative.CreativeRecipeLibrary;
 import com.example.platform.security.TimelineProjectAuthorizationService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -60,14 +58,12 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
     private static final String MY = "/api/me/shared-resources";
     private static final String ADMIN = "/api/admin/shared-resources/grants";
     private static final String PROJECT = "/api/identity/projects/p";
-    private static final String RECIPES = "/api/tenants/t/projects/p/creative-recipes";
     private static final String TABLE = "entitlement.shared_resource_grant";
     private final ObjectMapper json = new ObjectMapper();
     private final DriverManagerDataSource source = new DriverManagerDataSource();
     private JdbcTemplate db;
     private MockMvc http;
     private CollaborationController ordinary;
-    private CreativeRecipeController recipes;
     private ClientExportController sessions;
     private SharedResourceAdminController management;
     private SharedResourceCollaborationAccessAdapter access;
@@ -99,7 +95,6 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         access = new SharedResourceCollaborationAccessAdapter(actors, auth);
         management = new SharedResourceAdminController(service, new AdminAuditHelper(publisher));
         var reads = new TimelineProjectAuthorizationService(auth, actors);
-        recipes = new CreativeRecipeController(new CreativeRecipeLibrary(dsl, json, reads, null, null, null), reads);
         sessions = ClientExportReadFixture.create(db, new RenderSurfaceAuthorization(auth, actors));
         // Only project and recipient projections are asserted. Commercial data and
         // feature flags remain unavailable in this isolated MVC slice.
@@ -108,7 +103,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         ordinary = new CollaborationController(service);
         var controllers = new java.util.ArrayList<>(spring.getBeansWithAnnotation(
                 org.springframework.web.bind.annotation.RestController.class).values());
-        controllers.addAll(List.of(ordinary, management, me, recipes, sessions));
+        controllers.addAll(List.of(ordinary, management, me, sessions));
         http = MockMvcBuilders.standaloneSetup(controllers.toArray()).build();
         return spring;
     }
@@ -223,7 +218,6 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         assertEquals(visible, perform("b", get("/api/identity/tenants/t/projects"), 200).size());
         if (independentRead) {
             assertEquals("p", perform("b", get(PROJECT), 200).required("id").asText());
-            assertEquals(0, perform("b", get(RECIPES), 200).size());
             assertEquals("CREATED", perform("b", get("/api/render/client-exports/e"), 200).required("status").asText());
         } else {
             member("b");
@@ -232,9 +226,8 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
                         () -> perform("b", get(PROJECT), 200));
                 assertInstanceOf(AuthorizationDeniedException.class, denied.getCause());
                 member("b");
-                assertThrows(AuthorizationDeniedException.class, () -> recipes.list("t", "p"));
                 assertThrows(AuthorizationDeniedException.class, () -> sessions.getSession("e"));
-                System.out.println("F2A b directDecisions=project,recipe,session:denied");
+                System.out.println("F2A b directDecisions=project,session:denied");
             } finally {
                 clear();
             }
