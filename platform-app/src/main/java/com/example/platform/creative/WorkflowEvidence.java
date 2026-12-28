@@ -36,7 +36,7 @@ public class WorkflowEvidence {
             packages.check(tenant,project,intent);
             var body = run.target().required("body");
             var actual = ReviewedContent.value(draft);
-            for (String key : java.util.List.of("recipe","storyboard","baseContentHash","baseRevisionId"))
+            for (String key : java.util.List.of("placements","storyboard","baseContentHash","baseRevisionId"))
                 if (!actual.path(key).equals(body.path(key))) throw new IllegalArgumentException("Rebind changed dependencies in a new run");
         });
     }

@@ -35,10 +35,9 @@ class CreativeProposalKeyTest {
         var transform = new TimelineOperationStep("timeline.clip.transform.set",target,Map.of());
         var channels = new TimelineOperationStep("timeline.clip.picture-channels.set",target,
                 Map.of("channels",fixture.equals("duplicate") ? List.of(channel,channel) : List.of(channel)));
-        var recipe = new RecipeUse("recipe",1,"a".repeat(64),List.of(binding));
-        var draft = new CreativeProposalDraft("keys","main","r",hash,recipe,null,List.of(
+        var draft = new CreativeProposalDraft("keys","main","r",hash,List.of(binding),null,List.of(
                 new Adjustment("first",Field.MASK_FEATHER_KEY_MICROS,"2/4",35000), x));
-        when(store.discover("t","p")).thenReturn(new Discovery("p","r",hash,List.of(selected),List.of()));
+        when(store.discover("t","p")).thenReturn(new Discovery("p","r",hash,List.of(selected)));
         when(store.history("t","p",id)).thenReturn(List.of(new Version(id,1,null,"a",Origin.MANUAL,"digest",draft)));
         when(store.resolveForSuggestion("t","p",id,1)).thenReturn(new Resolved(List.of(transform,channels),List.of()));
         when(store.outcome("t","p",id)).thenReturn(new Outcome(id,1,false,null,null,null,null));
@@ -77,8 +76,8 @@ class CreativeProposalKeyTest {
         String text = "第2个羽化关键帧调至21%";
         assertEquals("CLARIFY",suggest(text,"second").status());
         assertEquals("CLARIFY",suggest("第"+"9".repeat(1100)+"个羽化关键帧调至21%","first").status());
-        when(store.discover("t","p")).thenReturn(new Discovery("p","r",hash,List.of(selected),List.of()),
-                new Discovery("p","new",hash,List.of(selected),List.of()));
+        when(store.discover("t","p")).thenReturn(new Discovery("p","r",hash,List.of(selected)),
+                new Discovery("p","new",hash,List.of(selected)));
         assertEquals(409,assertThrows(ResponseStatusException.class,()->suggest(text,"first")).getStatusCode().value());
     }
 }

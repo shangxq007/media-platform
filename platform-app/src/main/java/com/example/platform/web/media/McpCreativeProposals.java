@@ -63,10 +63,10 @@ public class McpCreativeProposals {
         new Tool("storyboard.shot","Read the resolved intent, creative and camera identities, candidates and source dependencies.",List.of("projectId","boardId","expectedVersion","shotId")),
         new Tool("storyboard.create","Create a planning draft before or after acquiring media.",List.of("projectId","boardDraft")),
         new Tool("storyboard.revise","Save a successor to an exact expected board version.",List.of("projectId","boardId","expectedVersion","boardDraft")),
-        tool("context","Discover permitted recipes with immutable versions and destination placements with source, stream and timeline pins."),
+        tool("context","Discover authorized picture placements with source, stream and timeline pins."),
         tool("list","Find project proposals, their current version, status and title."),
         tool("history","Read all immutable versions, authors, origins and editable drafts.","proposalId"),
-        tool("create","Save a storyboard selection, recipe use or picture split. Does not edit the timeline.","draft"),
+        tool("create","Save a storyboard selection, picture adjustment or picture split. Does not edit the timeline.","draft"),
         tool("revise","Save a successor on the expected version. Retain your draft on conflict.","proposalId","expectedVersion","draft"),
         tool("preview","Review a complete version, candidate picture and actor-bound approval digest.","proposalId","expectedVersion"),
         tool("confirm","Explicitly approve the exact reviewed edit for the current principal. Requires project write.","proposalId","expectedVersion","digest"),
@@ -79,8 +79,6 @@ public class McpCreativeProposals {
         var text=Map.of("type","string","minLength",1);
         var binding=object(Map.of("slot",Map.of("type","string"),"clipId",text,"artifactId",text,"contentDigest",text,"streamId",text),
                 "slot","clipId","artifactId","contentDigest","streamId");
-        var recipe=object(Map.of("recipeId",text,"version",Map.of("type","integer","minimum",1),"contentDigest",text,"bindings",array(binding)),
-                "recipeId","version","contentDigest","bindings");
         var split=object(Map.of("placement",binding,"timelineTime",text),"placement","timelineTime");
         var edit=object(Map.of("clipId",text,"field",Map.of("enum",List.of("POSITION_X_MICROS","MASK_FEATHER_KEY_MICROS")),
                 "keyTime",Map.of("type",List.of("string","null")),"value",Map.of("type","integer")),"clipId","field","value");
@@ -113,7 +111,7 @@ public class McpCreativeProposals {
         var adoption=object(Map.of("board",pin,"trackId",text,"timelineStart",text,"audioTrackId",nullable(text),"selections",array(choice),"omitted",array(uuid)),
                 "board","trackId","timelineStart","selections","omitted");
         var draft=object(Map.of("title",text,"refId",Map.of("const","main"),"baseRevisionId",text,"baseContentHash",text,
-                "recipe",nullable(recipe),"split",nullable(split),"adjustments",array(edit),"storyboard",nullable(adoption)),"title","refId","baseRevisionId","baseContentHash");
+                "placements",nullable(array(binding)),"split",nullable(split),"adjustments",array(edit),"storyboard",nullable(adoption)),"title","refId","baseRevisionId","baseContentHash");
         var types=new LinkedHashMap<String,Object>(Map.of("revisionId",text,"projectId",text,"proposalId",Map.of("type","string","format","uuid"),"expectedVersion",Map.of("type","integer","minimum",1),
                 "draft",draft,"boardDraft",boardDraft,"boardId",uuid,"shotId",text,"digest",Map.of("type","string","pattern","^[0-9a-f]{64}$")));
         types.put("runId",uuid); types.put("definitionId",text);

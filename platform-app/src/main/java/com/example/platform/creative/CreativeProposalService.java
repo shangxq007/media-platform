@@ -42,8 +42,8 @@ public class CreativeProposalService {
     @Schema(name="CreativeProposalTarget", requiredProperties={"placement","start","end"})
     public record Target(Binding placement,String start,String end) {}
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    @Schema(name="CreativeProposalDiscovery", requiredProperties={"projectId","revisionId","contentHash","targets","recipes"})
-    public record Discovery(String projectId,String revisionId,String contentHash,List<Target> targets,List<CreativeRecipeLibrary.Version> recipes) {}
+    @Schema(name="CreativeProposalDiscovery", requiredProperties={"projectId","revisionId","contentHash","targets"})
+    public record Discovery(String projectId,String revisionId,String contentHash,List<Target> targets) {}
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Schema(name="CreativeProposalReview", requiredProperties={"version","approvingActor","reviewDigest","baseTimelineJson","defaults","effective","preview"})
     public record Review(Version version,String approvingActor,String reviewDigest,String baseTimelineJson,List<TimelineOperationStep> defaults,
@@ -54,18 +54,15 @@ public class CreativeProposalService {
     private final DSLContext db;
     private final ObjectMapper json;
     private final TimelineProjectAuthorizationService auth;
-    private final WorkflowPackages packages;
-    private final CreativeRecipeLibrary recipes;
     private final TimelineRevisionCommands documents;
     private final TimelineRevisionQueries revisions;
     private final TimelineBatchCommandMapper mapper;
     private final BatchInvocationPort batches;
 
-    public CreativeProposalService(DSLContext db,ObjectMapper json,TimelineProjectAuthorizationService auth,CreativeRecipeLibrary recipes,
-            TimelineRevisionCommands documents,TimelineRevisionQueries revisions,TimelineBatchCommandMapper mapper,BatchInvocationPort batches,StoryboardLibrary boards,WorkflowPackages packages) {
-        this.packages=packages;
+    public CreativeProposalService(DSLContext db,ObjectMapper json,TimelineProjectAuthorizationService auth,
+            TimelineRevisionCommands documents,TimelineRevisionQueries revisions,TimelineBatchCommandMapper mapper,BatchInvocationPort batches,StoryboardLibrary boards) {
         this.boards=boards;
-        this.db=db; this.json=json; this.auth=auth; this.recipes=recipes; this.revisions=revisions; this.documents=documents; this.mapper=mapper; this.batches=batches;
+        this.db=db; this.json=json; this.auth=auth; this.revisions=revisions; this.documents=documents; this.mapper=mapper; this.batches=batches;
     }
 
     @Transactional(readOnly=true)
@@ -76,7 +73,7 @@ public class CreativeProposalService {
         var targets = doc.getTracks().stream().filter(track -> track.type() == TrackType.VIDEO).flatMap(track -> track.clips().stream())
                 .filter(c -> "MEDIA_STREAM".equals(c.getSourceKind())).map(c -> new Target(new Binding("",c.getClipId().value(),
                         c.getArtifactId(),c.getContentDigest(),c.getMediaStreamId()),c.getStartTime().toString(),c.getEndTime().toString())).toList();
-        return new Discovery(project,head.id(),head.contentHash(),targets,recipes.list(tenant,project));
+        return new Discovery(project,head.id(),head.contentHash(),targets);
     }
 
     @Transactional(readOnly=true)
@@ -86,6 +83,7 @@ public class CreativeProposalService {
         return db.select(p.PROPOSAL_ID,p.CURRENT_VERSION,v.DRAFT,p.CLOSED,p.ACCEPTED_VERSION).from(p)
                 .join(v).on(v.PROPOSAL_ID.eq(p.PROPOSAL_ID).and(v.PROJECT_ID.eq(p.PROJECT_ID)).and(v.TENANT_ID.eq(p.TENANT_ID))
                         .and(v.VERSION.eq(p.CURRENT_VERSION))).where(p.TENANT_ID.eq(tenant).and(p.PROJECT_ID.eq(project)))
+                .and(org.jooq.impl.DSL.condition("not jsonb_exists({0}, 'recipe')", v.DRAFT))
                 .orderBy(v.CREATED_AT.desc(),p.PROPOSAL_ID).fetch(x -> new Summary(x.value1(),x.value2(),
                         decode(x.value3(),CreativeProposalDraft.class).title(),x.value4(),x.value5()));
     }
@@ -93,7 +91,8 @@ public class CreativeProposalService {
     public List<Version> history(String tenant,String project,UUID id) {
         auth.requireRead(tenant,project);
         var v=CREATIVE_PROPOSAL_VERSION;
-        var rows=db.selectFrom(v).where(versionKey(tenant,project,id)).orderBy(v.VERSION.desc()).fetch(this::version);
+        var rows=db.selectFrom(v).where(versionKey(tenant,project,id))
+                .and(org.jooq.impl.DSL.condition("not jsonb_exists({0}, 'recipe')", v.DRAFT)).orderBy(v.VERSION.desc()).fetch(this::version);
         if (rows.isEmpty()) throw unavailable();
         return rows;
     }
@@ -260,16 +259,10 @@ public class CreativeProposalService {
         var draft=version.draft();
         String command="p-"+version.proposalId()+"-"+version.version();
         List<TimelineOperationStep> defaults;
-        RecipeAdoption guard=null;
         String grantBasis="project";
-        if (draft.recipe()!=null) {
-            var use=draft.recipe();
-            if (use.template()!=null && !completed) packages.verifyProposalSource(tenant,project,use);
-            var prepared=recipes.prepare(tenant,project,use.recipeId(),use.version(),new CreativeRecipeLibrary.Adoption(command,draft.refId(),
-                    draft.baseRevisionId(),draft.baseContentHash(),use.contentDigest(),use.bindings()),completed);
-            defaults=prepared.expansion().operations();
-            guard=prepared.batch().recipeAdoption();
-            grantBasis=prepared.grantBasis();
+        if (draft.placements()!=null) {
+            var doc=StoryboardLibrary.document(documents,tenant,project,draft.baseRevisionId(),draft.baseContentHash());
+            defaults=draft.authoredValues(doc,json);
         } else if (draft.storyboard()!=null) {
             var adoption=draft.storyboard();
             var board=boards.forAdoption(tenant,project,adoption.board(),completed);
@@ -291,7 +284,7 @@ public class CreativeProposalService {
         var effective=draft.resolve(defaults,json);
         var batch=mapper.toBatchRequest(tenant,project,new TimelineBatchCommand(command,draft.baseRevisionId(),draft.baseContentHash(),
                 "Proposal "+version.proposalId()+" v"+version.version()+" "+version.contentDigest(),effective.operations(),draft.refId()));
-        return new Plan(grantBasis,guard==null?batch:batch.withRecipe(guard),defaults,effective);
+        return new Plan(grantBasis,batch,defaults,effective);
     }
     private String reviewDigest(String tenant,String project,Version version,String actor,String grantBasis,String batchDigest) {
         return ProjectCreativeVersions.digest(List.of("creative-proposal-review-v1",tenant,project,version.proposalId(),version.version(),
@@ -334,6 +327,10 @@ public class CreativeProposalService {
         catch (JsonProcessingException e) { throw new IllegalStateException("Cannot encode proposal",e); }
     }
     private <T>T decode(JSONB value,Class<T> type) {
+        if (type == CreativeProposalDraft.class) {
+            try { return CreativeProposalDraft.decode(value.data(),type); }
+            catch (IllegalArgumentException obsolete) { throw conflict("Stored proposal uses unsupported fields"); }
+        }
         try { return json.readValue(value.data(),type); }
         catch (JsonProcessingException e) { throw new IllegalStateException("Unreadable proposal",e); }
     }

@@ -67,7 +67,7 @@ class SemanticOpenApiConfiguration {
                 var post = route.getValue().getPost();
                 if (post == null) continue;
                 var errors = java.util.Map.of("400", "Invalid proposal fields or conditional header",
-                        "409", "Version, timeline basis, recipe grant or review changed. Reload and preview again.",
+                        "409", "Version, timeline basis, source pins or review changed. Reload and preview again.",
                         "422", "The operation is ineligible for the selected target");
                 errors.forEach((code, reason) -> post.getResponses().addApiResponse(code,
                         new io.swagger.v3.oas.models.responses.ApiResponse().description(reason).content(content)));
@@ -99,14 +99,13 @@ class SemanticOpenApiConfiguration {
                     java.util.Map.entry("TriggerDto", "referenceId referenceVersion"),
                     java.util.Map.entry("Snapshot", "planDigest"),
                     java.util.Map.entry("View", "failureCode"),
-                    java.util.Map.entry("Intent", "recipe shot origin revisionId contentHash mark clipId title"),
+                    java.util.Map.entry("Intent", "shot origin revisionId contentHash mark clipId title"),
                     java.util.Map.entry("Option", "mark"),
-                    java.util.Map.entry("PrivateWorkflowInstance", "recipe font"),
                     java.util.Map.entry("ChatResponseDto", "provider model"),
                     java.util.Map.entry("GenerateScriptResponseDto", "modelUsed"),
                     java.util.Map.entry("Detail", "transfer"),
                     java.util.Map.entry("Impact", "preview"),
-                    java.util.Map.entry("Publish", "templateId recipe"),
+                    java.util.Map.entry("Publish", "templateId"),
                     java.util.Map.entry("ShotGenerationRequest", "reference seed"),
                     java.util.Map.entry("ShotGenerationEffective", "referenceDigest executionProfileDigest authorizationExpiresAt"),
                     java.util.Map.entry("ShotGenerationPreview", "seed capabilityVersion profileDigest"),

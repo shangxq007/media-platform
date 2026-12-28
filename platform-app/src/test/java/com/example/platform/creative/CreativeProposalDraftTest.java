@@ -13,17 +13,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class CreativeProposalDraftTest {
     final Target target=new Target("subject",null,null,null,null);
-    final CreativeProposalDraft.RecipeUse recipe=new CreativeProposalDraft.RecipeUse("recipe",1,"a".repeat(64),
-            List.of(new Binding("detail","subject","asset","digest","stream")));
+    final List<Binding> placements =
+            List.of(new Binding("detail","subject","asset","digest","stream"));
     final List<TimelineOperationStep> steps=List.of(
             new TimelineOperationStep("timeline.clip.transform.set","2.0",target,Map.of("positionXMicros",500000,"positionYMicros",550000),null),
             new TimelineOperationStep("timeline.clip.picture-channels.set","1.0",target,Map.of("channels",List.of(Map.of("property","MASK_FEATHER",
                     "keys",List.of(Map.of("time","0/1","value",55000,"easing","SMOOTHSTEP"),Map.of("time","37/29","value",155000,"easing","HOLD"))))),null));
     final ObjectMapper json=new ObjectMapper();
     CreativeProposalDraft draft(CreativeProposalDraft.Adjustment... edits) {
-        return new CreativeProposalDraft("detail","main","revision","A".repeat(43)+"=",recipe,null,List.of(edits));
+        return new CreativeProposalDraft("detail","main","revision","A".repeat(43)+"=",placements,null,List.of(edits));
     }
-    @Test void patchesOnlyExistingFieldAndExactRationalKeyAndPreservesRecipeAndOrdering() {
+    @Test void patchesOnlyExistingFieldAndExactRationalKeyAndPreservesSourceAndOrdering() {
         var original=json.valueToTree(steps);
         var result=draft(new CreativeProposalDraft.Adjustment("subject",CreativeProposalDraft.Field.POSITION_X_MICROS,null,520000),
                 new CreativeProposalDraft.Adjustment("subject",CreativeProposalDraft.Field.MASK_FEATHER_KEY_MICROS,"74/58",210000)).resolve(steps,json);

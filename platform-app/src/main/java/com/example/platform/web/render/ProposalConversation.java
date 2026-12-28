@@ -48,7 +48,7 @@ public class ProposalConversation {
                     || !latest.draft().baseContentHash().equals(context.contentHash())) throw changed();
             draft=latest.draft();
             if (draft.storyboard()!=null) throw new IllegalArgumentException("Open the storyboard to review its occurrence selections");
-            List<String> ids=draft.recipe()!=null?draft.recipe().bindings().stream().map(Binding::clipId).toList()
+            List<String> ids=draft.placements()!=null?draft.placements().stream().map(Binding::clipId).toList()
                     :List.of(draft.split().placement().clipId());
             targets=targets.stream().filter(t -> ids.contains(t.placement().clipId())).toList();
         } else if (input.expectedVersion()!=0) throw changed();
@@ -124,7 +124,7 @@ public class ProposalConversation {
                 }
                 if (slot == edits.size()) edits.add(replacement);
                 else edits.set(slot, replacement);
-                candidate=new CreativeProposalDraft(draft.title(),draft.refId(),draft.baseRevisionId(),draft.baseContentHash(),draft.recipe(),null,edits);
+                candidate=new CreativeProposalDraft(draft.title(),draft.refId(),draft.baseRevisionId(),draft.baseContentHash(),draft.placements(),null,edits);
             }
         } catch (ArithmeticException | IllegalArgumentException outside) {
             return result(input,"CLARIFY","数值超出所选画面的可用范围，请修改。",null,response);

@@ -7,7 +7,6 @@ import com.example.platform.workflow.CreativeInputs;
 import com.example.platform.workflow.CreativeRuns;
 import com.example.platform.workflow.CreativeProgress;
 import com.example.platform.workflow.CreativeProgress.Transfer;
-import com.example.platform.operation.application.TimelineBatchCommand.Binding;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 import org.springframework.stereotype.Service;
@@ -34,34 +33,37 @@ public class CreativeProcess {
     }
 
     public enum Repeat { ALL, KEEP_MARK, KEEP_TARGET, KEEP_BOTH }
-    public record Recipe(String recipeId, int version, String contentDigest) {}
     public record Shot(StoryboardLibrary.Pin board, UUID occurrenceId, UUID candidateId, String candidateVersion) {}
     public record Intent(UUID key, String definitionId, int version, String planDigest, String revisionId, String contentHash,
-            CreativeAsset.Pin mark, String clipId, Recipe recipe, Shot shot, String title,
+            CreativeAsset.Pin mark, String clipId, @com.fasterxml.jackson.annotation.JsonProperty("recipe")
+            @io.swagger.v3.oas.annotations.media.Schema(hidden=true) JsonNode reserved, Shot shot, String title,
             String origin, Repeat repeat, int maxCalls, int maxCharge,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
             Map<String,CreativeAsset.Pin> sources) {
         public Intent(UUID key, String definitionId, int version, String planDigest, String revisionId,
-                      String contentHash, CreativeAsset.Pin mark, String clipId, Recipe recipe, Shot shot,
+                      String contentHash, CreativeAsset.Pin mark, String clipId, JsonNode reserved, Shot shot,
                       String title, String origin, Repeat repeat, int maxCalls, int maxCharge) {
-            this(key,definitionId,version,planDigest,revisionId,contentHash,mark,clipId,recipe,shot,title,origin,
+            this(key,definitionId,version,planDigest,revisionId,contentHash,mark,clipId,reserved,shot,title,origin,
                     repeat,maxCalls,maxCharge,null);
         }
 
         public boolean composed() { return sources != null; }
 
         public Intent {
+            // A null slot is part of the immutable run key. It never selects a target.
+            if (reserved != null && !reserved.isNull()) throw new IllegalArgumentException("Unsupported workflow target");
+            reserved = null;
             if (key==null || definitionId==null || version<1 || planDigest==null
                     || repeat==null || maxCalls!=0 || maxCharge!=0)
                 throw new IllegalArgumentException("Choose exact local inputs, no paid or outbound calls");
             if (sources != null) {
-                if (sources.size()>CreativeProfile.PROFILE.maximumNodes() || mark!=null || recipe!=null
+                if (sources.size()>CreativeProfile.PROFILE.maximumNodes() || mark!=null
                         || origin!=null || repeat!=Repeat.ALL || sources.values().stream().anyMatch(Objects::isNull))
                     throw new IllegalArgumentException("Use the declared local input roles");
                 sources = Map.copyOf(sources);
                 if (shot==null && (revisionId!=null || contentHash!=null || title!=null || clipId!=null))
                     throw new IllegalArgumentException("Evidence takes no editing target");
-            } else if (mark==null || (recipe==null)==(shot==null) || (repeat!=Repeat.ALL && origin==null)) {
+            } else if (mark==null || shot==null || (repeat!=Repeat.ALL && origin==null)) {
                 throw new IllegalArgumentException("Expected original mark and exactly one target");
             }
             if ((sources==null || shot!=null) && (revisionId==null || contentHash==null || clipId==null
@@ -118,26 +120,13 @@ public class CreativeProcess {
         return selected;
     }
 
-    private CreativeProposalDraft target(String t,String p,Intent i,SourceInterest.Mark mark) {
+    private CreativeProposalDraft target(String t,String p,Intent i) {
         var context=proposals.discover(t,p);
         if (!context.revisionId().equals(i.revisionId()) || !context.contentHash().equals(i.contentHash()))
             throw new IllegalArgumentException("Refresh the timeline head and review placement again");
         var target=context.targets().stream().filter(x -> x.placement().clipId().equals(i.clipId())).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Unknown placement"));
         var b=target.placement();
-        if (i.recipe()!=null) {
-            var r=i.recipe();
-            var def=context.recipes().stream().filter(v -> !v.archived() && v.recipeId().equals(r.recipeId())
-                    && v.version()==r.version() && v.contentDigest().equals(r.contentDigest())).findFirst()
-                    .orElseThrow(() -> new IllegalArgumentException("Recipe no longer available"));
-            var slots=def.definition().slots();
-            if(slots.size()!=1 || !b.artifactId().equals(mark.source().artifactId()) || !b.streamId().equals(mark.source().streamId())
-                    || !b.contentDigest().equals(mark.source().contentDigest()))
-                throw new IllegalArgumentException("Use one recipe slot on the marked original stream");
-            var use=new CreativeProposalDraft.RecipeUse(r.recipeId(),r.version(),r.contentDigest(),
-                    List.of(new Binding(slots.getFirst().name(),b.clipId(),b.artifactId(),b.contentDigest(),b.streamId())));
-            return new CreativeProposalDraft(i.title(),"main",i.revisionId(),i.contentHash(),use,null,List.of());
-        }
         var s=i.shot();
         if (s.board()==null || s.board().mode()!=StoryboardLibrary.SelectionMode.CURRENT)
             throw new IllegalArgumentException("Current board pin required");
@@ -160,14 +149,13 @@ public class CreativeProcess {
             throw new IllegalArgumentException("Input profile must match the pinned definition");
         if (i.composed()) return bind(t,p,i,snapshot);
         var m=marks.current(t,p,i.mark());
-        var proposal=target(t,p,i,m);
+        var proposal=target(t,p,i);
         proposals.checkDraft(t,p,proposal,i.key());
         var body = CreativeInputs.proposalBody(proposal);
         var data=new TreeMap<String,Object>();
         data.put("mark",Map.of("decision",m.decision(),"pin",i.mark(),"mark",m));
         var target=new TreeMap<String,Object>(Map.of("body",body,"sound","PRESERVE_INDEPENDENT","clipId",i.clipId()));
         packages.check(t,p,i).ifPresent(instance -> {
-            target.put("font",instance.font());
             target.put("template",instance.file().pin());
             target.put("instance",instance.instanceId());
         });
@@ -232,7 +220,7 @@ public class CreativeProcess {
         var target = new TreeMap<String,Object>();
         if (editing) {
             var selected = selection(t,p,i);
-            preview = target(t,p,resolved,null);
+            preview = target(t,p,resolved);
             proposals.checkDraft(t,p,preview,i.key());
             target.put("body",CreativeInputs.proposalBody(preview));
             target.put("choice",selected);
@@ -307,7 +295,8 @@ public class CreativeProcess {
             var i=effective(detail.intent(), detail.snapshot());
             packages.check(t,p,i);
             if (i.composed()) i.sources().values().forEach(pin -> marks.current(t,p,pin));
-            var expected=target(t,p,i,i.composed()?null:marks.current(t,p,i.mark()));
+            if (!i.composed()) marks.current(t,p,i.mark());
+            var expected=target(t,p,i);
             var draft=ReviewedContent.decode(result.draft(),CreativeProposalDraft.class);
             if(!expected.equals(draft))throw new IllegalArgumentException("Changed proposal binding");
             var saved=proposals.save(t,p,null,0,CreativeProposalDraft.Origin.MANUAL,draft);
@@ -338,7 +327,7 @@ public class CreativeProcess {
             if (source.isObject()) marks.read(tenant,project,ProjectCreativeVersions.pin(source));
         } else marks.read(tenant,project,intent.mark());
         var target = run.evidence().target();
-        packages.verifyRunBindings(tenant, project, definitionId, target, intent.recipe());
+        packages.verifyRunBindings(tenant, project, definitionId, target);
         return run;
     }
     public enum Action { PAUSE, RESUME, CANCEL, APPROVE, REJECT }

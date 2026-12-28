@@ -1,6 +1,8 @@
 package com.example.platform.creative;
 
-import com.example.platform.artifact.contract.CreativeAsset;
+import com.example.platform.timeline.canonical.*;
+import com.example.platform.timeline.semantics.effect.PictureAnimation;
+import com.example.platform.timeline.semantics.effect.PictureChannel;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -18,9 +20,9 @@ import java.util.*;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @Schema(requiredProperties={"title","refId","baseRevisionId","baseContentHash"})
 public record CreativeProposalDraft(String title, String refId, String baseRevisionId, String baseContentHash,
-        RecipeUse recipe, Split split, List<Adjustment> adjustments, StoryboardAdoption storyboard) {
-    public CreativeProposalDraft(String title,String refId,String baseRevisionId,String baseContentHash,RecipeUse recipe,Split split,List<Adjustment> adjustments) {
-        this(title,refId,baseRevisionId,baseContentHash,recipe,split,adjustments,null);
+        List<Binding> placements, Split split, List<Adjustment> adjustments, StoryboardAdoption storyboard) {
+    public CreativeProposalDraft(String title,String refId,String baseRevisionId,String baseContentHash,List<Binding> placements,Split split,List<Adjustment> adjustments) {
+        this(title,refId,baseRevisionId,baseContentHash,placements,split,adjustments,null);
     }
     private static final ObjectMapper INPUT = com.fasterxml.jackson.databind.json.JsonMapper.builder()
             .enable(com.fasterxml.jackson.core.StreamReadFeature.STRICT_DUPLICATE_DETECTION)
@@ -54,28 +56,6 @@ public record CreativeProposalDraft(String title, String refId, String baseRevis
     }
     public enum Origin { MANUAL, PAGE_AI, MCP, HTTP }
     public enum Field { POSITION_X_MICROS, MASK_FEATHER_KEY_MICROS }
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record TemplateSource(CreativeAsset.Pin pin, String workflowId, int workflowVersion,
-                                 String workflowDigest) {
-        public TemplateSource {
-            Objects.requireNonNull(pin);
-            if (workflowId == null || workflowId.isBlank() || workflowVersion < 1 || workflowDigest == null
-                    || workflowDigest.isBlank()) throw invalid("Incomplete workflow template reference");
-        }
-    }
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    @Schema(name="CreativeProposalRecipeUse", requiredProperties={"recipeId","version","contentDigest","bindings"})
-    public record RecipeUse(String recipeId, int version, String contentDigest, List<Binding> bindings,
-                            TemplateSource template) {
-        public RecipeUse(String recipeId, int version, String contentDigest, List<Binding> bindings) {
-            this(recipeId, version, contentDigest, bindings, null);
-        }
-        public RecipeUse {
-            if (recipeId == null || recipeId.isBlank() || version < 1 || contentDigest == null || !contentDigest.matches("[0-9a-f]{64}")
-                    || bindings == null || bindings.isEmpty() || bindings.size() > 8) throw invalid("Incomplete recipe version or bindings");
-            bindings = List.copyOf(bindings);
-        }
-    }
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Schema(name="CreativeProposalSplit", requiredProperties={"placement","timelineTime"})
     public record Split(Binding placement, String timelineTime, SplitSource suggestion) {
@@ -111,9 +91,22 @@ public record CreativeProposalDraft(String title, String refId, String baseRevis
         if (title == null || title.isBlank() || title.length() > 120 || !"main".equals(refId)
                 || baseRevisionId == null || baseRevisionId.isBlank() || baseContentHash == null
                 || !baseContentHash.matches(TimelineBatchCommand.TIMELINE_DIGEST)) throw invalid("Supply title, main ref and exact timeline basis");
-        if (java.util.stream.Stream.of(recipe,split,storyboard).filter(Objects::nonNull).count()!=1) throw invalid("Choose one edit source");
+        if (java.util.stream.Stream.of(placements,split,storyboard).filter(Objects::nonNull).count()!=1) throw invalid("Choose one edit source");
         adjustments = adjustments == null ? List.of() : List.copyOf(adjustments);
-        if (adjustments.size() > 64 || (recipe == null && !adjustments.isEmpty())) throw invalid("Unsupported adjustments for this source");
+        if (adjustments.size() > 64 || (placements == null && !adjustments.isEmpty())) throw invalid("Unsupported adjustments for this source");
+        if (placements != null) {
+            placements = List.copyOf(placements);
+            var selected = new HashSet<String>();
+            for (var pin : placements) {
+                if (pin.slot()==null || pin.clipId()==null || pin.clipId().isBlank() || !selected.add(pin.clipId())
+                        || pin.artifactId()==null || pin.artifactId().isBlank() || pin.contentDigest()==null
+                        || pin.contentDigest().isBlank() || pin.streamId()==null || pin.streamId().isBlank())
+                    throw invalid("Supply distinct placements and exact source pins");
+            }
+            if (placements.isEmpty() || placements.size()>8 ||
+                    !selected.equals(adjustments.stream().map(Adjustment::clipId).collect(java.util.stream.Collectors.toSet())))
+                throw invalid("Bind exactly the placements being adjusted");
+        }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -122,6 +115,55 @@ public record CreativeProposalDraft(String title, String refId, String baseRevis
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Schema(name="CreativeProposalResolved", requiredProperties={"operations","changes"})
     public record Resolved(List<TimelineOperationStep> operations, List<Delta> changes) {}
+
+    // Derive only the requested fields from the authorized, revision-pinned document.
+    List<TimelineOperationStep> authoredValues(TimelineDocument document, ObjectMapper json) {
+        var steps = new ArrayList<TimelineOperationStep>();
+        for (var pin : placements) {
+            var clip = document.getTracks().stream().filter(t -> t.type() == TrackType.VIDEO)
+                    .flatMap(t -> t.clips().stream()).filter(c -> "MEDIA_STREAM".equals(c.getSourceKind())
+                            && pin.clipId().equals(c.getClipId().value()) && pin.artifactId().equals(c.getArtifactId())
+                            && pin.contentDigest().equals(c.getContentDigest()) && pin.streamId().equals(c.getMediaStreamId()))
+                    .findFirst().orElseThrow(() -> invalid("Refresh the explicit placement and source pins"));
+            var target = new TimelineBatchCommand.Target(pin.clipId(),null,null,null,null);
+            for (Field field : Field.values()) {
+                if (adjustments.stream().noneMatch(a -> pin.clipId().equals(a.clipId()) && a.field()==field)) continue;
+                var definition = field == Field.POSITION_X_MICROS ? OperationDefinition.V3.SET_VIDEO_TRANSFORM
+                        : OperationDefinition.V3.SET_PICTURE_CHANNELS;
+                Map<String,Object> parameters;
+                if (field == Field.POSITION_X_MICROS) {
+                    if (clip.getTransform()==null || clip.getTransform().pivot()==null)
+                        throw invalid("Select a picture with an authored pivot");
+                    parameters = json.convertValue(clip.getTransform(), new TypeReference<>() {});
+                } else {
+                    parameters = Map.of("channels",authoredChannels(document,clip).stream()
+                            .map(channel -> channelParameters(channel,json)).toList());
+                }
+                steps.add(new TimelineOperationStep(definition.definitionId().value(),definition.version().toString(),
+                        target,parameters,null));
+            }
+        }
+        return List.copyOf(steps);
+    }
+
+    private static List<PictureChannel> authoredChannels(TimelineDocument document, TimelineClip clip) {
+        return document.getAutomations().stream().filter(curve -> PictureAnimation.belongs(curve, clip.getClipId().value(),
+                PictureAnimation.opacityTarget(clip))).map(curve -> PictureChannel.read(curve, clip.getStartTime()))
+                .sorted(Comparator.comparing(PictureChannel::property)).toList();
+    }
+
+    private static Map<String,Object> channelParameters(PictureChannel channel, ObjectMapper json) {
+        var keys = new ArrayList<Map<String,Object>>();
+        for (var key : channel.keys()) {
+            var fields = new TreeMap<String,Object>();
+            fields.put("time", key.time().ticks()+"/"+key.time().timeScale());
+            fields.put("value", key.value());
+            fields.put("easing", key.easing().mode().name());
+            if (key.easing().controls() != null) fields.put("controls", json.convertValue(key.easing().controls(), new TypeReference<Map<String,Object>>() {}));
+            keys.add(fields);
+        }
+        return Map.of("property", channel.property().name(), "keys", keys);
+    }
 
     Resolved resolve(List<TimelineOperationStep> defaults, ObjectMapper json) {
         var operations = new ArrayList<>(defaults);
@@ -136,7 +178,7 @@ public record CreativeProposalDraft(String title, String refId, String baseRevis
                 var step = operations.get(i);
                 if (step.target().clipId().equals(change.clipId()) && definition.equals(step.definitionId())) { index = i; break; }
             }
-            if (index < 0) throw invalid("The bound recipe does not edit this placement and field");
+            if (index < 0) throw invalid("No authored value for this placement and field");
             var step = operations.get(index);
             ObjectNode parameters = json.valueToTree(step.parameters());
             ObjectNode target = parameters;
