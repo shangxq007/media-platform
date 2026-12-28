@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import io.swagger.v3.oas.annotations.security.SecuritySchemes;
 import io.swagger.v3.oas.annotations.servers.Server;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.PathItem.HttpMethod;
 import org.springdoc.core.models.GroupedOpenApi;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -153,6 +154,44 @@ public class OpenApiConfiguration {
                 .displayName("Actuator")
                 .pathsToMatch("/actuator/**")
                 .build();
+    }
+
+    // Springdoc numbers overloaded handler names in discovery order. Preserve the
+    // published client method names when unrelated handlers disappear from the full export.
+    @Bean
+    org.springdoc.core.customizers.OpenApiCustomizer stableOperationIds() {
+        return api -> {
+            pin(api, "/api/artifacts/{artifactId}", HttpMethod.GET, "get_7");
+            pin(api, "/api/configs", HttpMethod.GET, "list_10");
+            pin(api, "/api/datasources", HttpMethod.GET, "list_17");
+            pin(api, "/api/extensions", HttpMethod.GET, "list_16");
+            pin(api, "/api/projects/{projectId}/deliveries", HttpMethod.GET, "list_9");
+            pin(api, "/api/render/projects/{projectId}/timeline/branches", HttpMethod.GET, "list_8");
+            pin(api, "/api/render/projects/{projectId}/timeline/revisions", HttpMethod.GET, "list_14");
+            pin(api, "/api/secrets/resolve", HttpMethod.GET, "resolve_1");
+            pin(api, "/api/tenants/{tenantId}/projects/{projectId}/render-jobs", HttpMethod.GET, "list_12");
+            pin(api, "/api/tenants/{tenantId}/projects/{projectId}/render-jobs/{renderJobId}/artifacts", HttpMethod.GET, "list_13");
+            pin(api, "/api/tenants/{tenant}/projects/{project}/surface-scenes", HttpMethod.GET, "list_11");
+            pin(api, "/api/analytics/nlq/preview", HttpMethod.POST, "preview_11");
+            pin(api, "/api/audit/compliance/records", HttpMethod.POST, "create_10");
+            pin(api, "/api/incremental-render/plans", HttpMethod.POST, "submit_5");
+            pin(api, "/api/notifications/events", HttpMethod.POST, "publish_3");
+            pin(api, "/api/projects/{projectId}/cover-images", HttpMethod.POST, "submit_3");
+            pin(api, "/api/projects/{projectId}/deliveries", HttpMethod.POST, "create_8");
+            pin(api, "/api/render/projects/{projectId}/timeline/branches", HttpMethod.POST, "create_6");
+            pin(api, "/api/render/projects/{projectId}/timeline/revisions/{revisionId}/portrait-composition-plan", HttpMethod.POST, "preview_10");
+            pin(api, "/api/render/projects/{projectId}/timeline/revisions/{revisionId}/temporal-hold-plan", HttpMethod.POST, "preview_9");
+            pin(api, "/api/render/projects/{projectId}/timeline/revisions/{revisionId}/transition-composition-plan", HttpMethod.POST, "preview_8");
+            pin(api, "/api/tenants/{tenantId}/projects/{projectId}/alignment-operations/create/apply", HttpMethod.POST, "apply_4");
+            pin(api, "/api/tenants/{tenantId}/projects/{projectId}/alignment-operations/create/preview", HttpMethod.POST, "preview_7");
+        };
+    }
+
+    private static void pin(OpenAPI api, String path, HttpMethod method, String id) {
+        var item = api.getPaths().get(path);
+        if (item == null) return;
+        var operation = item.readOperationsMap().get(method);
+        if (operation != null) operation.setOperationId(id);
     }
 
     @Bean
