@@ -24,8 +24,8 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.example.platform.timeline.api.composition.TimelineCanonicalRejectionException;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -46,7 +46,6 @@ class TimelineRepeatedMergeStabilityTest {
 
     private TimelineRevisionRepository revisionRepository;
     private TimelineSnapshotService snapshotService;
-    private TimelineRevisionRefMutation currentRevisionService;
     private TimelineMergeEngine engine;
     private ObjectMapper mapper = InternalTimelineJson.mapper();
 
@@ -55,26 +54,16 @@ class TimelineRepeatedMergeStabilityTest {
         TenantContext.set(TENANT);
         revisionRepository = mock(TimelineRevisionRepository.class);
         snapshotService = mock(TimelineSnapshotService.class);
-        currentRevisionService = mock(TimelineRevisionRefMutation.class);
         TimelineMergePreviewService previewService = new TimelineMergePreviewService(
                 new com.example.platform.timeline.diff.merge.TimelineMergeConflictDetector());
         TimelineNonConflictingMergePlanner planner = new TimelineNonConflictingMergePlanner(previewService);
-        org.jooq.DSLContext dslMockTime0 = org.mockito.Mockito.mock(org.jooq.DSLContext.class);
-org.jooq.Configuration cfgdslMockTime0 = org.mockito.Mockito.mock(org.jooq.Configuration.class);
-        org.jooq.DSLContext txDsldslMockTime0 = org.mockito.Mockito.mock(org.jooq.DSLContext.class, org.mockito.Answers.RETURNS_DEEP_STUBS);
-        org.mockito.Mockito.when(cfgdslMockTime0.dsl()).thenReturn(txDsldslMockTime0);
-        org.mockito.Mockito.when(dslMockTime0.transactionResult(org.mockito.ArgumentMatchers.<org.jooq.TransactionalCallable<Object>>any()))
-                .thenAnswer(inv -> {
-                    org.jooq.TransactionalCallable<Object> callable = inv.getArgument(0);
-                    return callable.run(cfgdslMockTime0);
-                });
-engine = new TimelineMergeEngine(revisionRepository, snapshotService, mock(TimelineRevisionSaveService.class),
+        engine = new TimelineMergeEngine(revisionRepository, snapshotService, mock(TimelineRevisionSaveService.class),
                 previewService, planner,
                 new com.example.platform.timeline.diff.application.TimelinePatchApplier(),
                 mapper,
                 org.mockito.Mockito.mock(com.example.platform.timeline.app.TimelineArtifactPinValidator.class),
                 org.mockito.Mockito.mock(com.example.platform.artifact.app.ArtifactPinService.class),
-                dslMockTime0);
+                mock(org.jooq.DSLContext.class));
     }
 
     @AfterEach
@@ -158,14 +147,12 @@ engine = new TimelineMergeEngine(revisionRepository, snapshotService, mock(Timel
         when(revisionRepository.findOwnedById("rev-base", PROJECT, TENANT)).thenReturn(Optional.of(row("rev-base", "snap-base")));
         when(revisionRepository.findOwnedById("rev-source", PROJECT, TENANT)).thenReturn(Optional.of(row("rev-source", "snap-source")));
         when(revisionRepository.findOwnedById("rev-target", PROJECT, TENANT)).thenReturn(Optional.of(row("rev-target", "snap-target")));
-                when(snapshotService.findOwnedById(PROJECT, TENANT, "snap-base"))
+        when(snapshotService.findOwnedById(PROJECT, TENANT, "snap-base"))
                 .thenReturn(Optional.of(new TimelineSnapshotView("snap-base", PROJECT, TENANT, base, "timeline-1.0")));
-                when(snapshotService.findOwnedById(PROJECT, TENANT, "snap-source"))
+        when(snapshotService.findOwnedById(PROJECT, TENANT, "snap-source"))
                 .thenReturn(Optional.of(new TimelineSnapshotView("snap-source", PROJECT, TENANT, source, "timeline-1.0")));
-                when(snapshotService.findOwnedById(PROJECT, TENANT, "snap-target"))
+        when(snapshotService.findOwnedById(PROJECT, TENANT, "snap-target"))
                 .thenReturn(Optional.of(new TimelineSnapshotView("snap-target", PROJECT, TENANT, target, "timeline-1.0")));
-        when(revisionRepository.listOwnedByProject(PROJECT, TENANT, null, null, null, 500)).thenReturn(List.of());
-        when(currentRevisionService.currentHead(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn("rev-target");
     }
 
     private TimelineMergeRequest request(String message) {
@@ -214,10 +201,10 @@ engine = new TimelineMergeEngine(revisionRepository, snapshotService, mock(Timel
         // Frame 7 @30fps (non-aligned): merged payload must pass the canonical
         // gate and convert back to a snapshot with the same semantic time.
         long frame = 7;
-        String base = payloadWithClipAtFrame(frame, 10);
+        String base = payloadWithClips(boundClip("c1", "ast-1", frame, 10), List.of());
         String source = payloadWithClips(
-                clip("c1", "ast-1", frame, 10),
-                List.of(clip("c2", "ast-2", 0, 5)));
+                boundClip("c1", "ast-1", frame, 10),
+                List.of(boundClip("c2", "ast-2", 0, 5)));
         stubRevisions(base, source, base);
 
         TimelineMergeResult merged = engine.mergeSemantic(request("reload"));
@@ -236,6 +223,33 @@ engine = new TimelineMergeEngine(revisionRepository, snapshotService, mock(Timel
         var start = snap.tracks().get(0).clips().get(0).start();
         var rate = snap.tracks().get(0).clips().get(0).rate();
         assertEquals(frame, start.toFrameExact(rate), "reload roundtrip drifted at frame=" + frame);
+    }
+
+    private ObjectNode boundClip(String id, String asset, long frame, long duration) {
+        var clip = clip(id, asset, frame, duration);
+        var binding = clip.putObject("sourceBinding");
+        binding.put("sourceKind", "MEDIA_STREAM");
+        binding.put("mediaStreamId", "stream-" + id);
+        binding.put("artifactId", asset);
+        binding.putObject("contentDigest").put("algorithm", "SHA_256").put("value", "a".repeat(64));
+        binding.put("sourceRangeStart", "0/1");
+        binding.put("sourceRangeEnd", duration + "/" + FPS);
+        return clip;
+    }
+
+    @Test
+    void unboundMergedOutputIsRejectedByCanonicalGate() {
+        String base = payloadWithClipAtFrame(7, 10);
+        String source = payloadWithClips(clip("c1", "ast-1", 7, 10),
+                List.of(clip("c2", "ast-2", 0, 5)));
+        stubRevisions(base, source, base);
+        var merged = engine.mergeSemantic(request("unbound"));
+        assertEquals(TimelineMergeResult.MergeStatus.MERGED, merged.status());
+        var doc = TimelineDocumentJsonSerializer.deserialize(merged.mergedPayloadJson());
+        var failure = assertThrows(TimelineCanonicalRejectionException.class,
+                () -> TimelineDocumentCandidateMapper.map(PROJECT, doc));
+        assertEquals(TimelineCanonicalRejectionException.Code.TIMELINE_SOURCE_REF_INVALID,
+                failure.adapterDiagnostics().getFirst().code());
     }
 
     private static String canonicalPayload(String importPayload) {

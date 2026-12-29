@@ -534,11 +534,11 @@ public class TimelinePatchApplier {
             String key = path.startsWith(prefix) ? path.substring(prefix.length()) : "";
             String entry = afterVal(op);
             if (key.isBlank() || key.equals(TimelineSnapshotConverter.ASPECT_KEY)
-                    || entry == null || !entry.startsWith(key + "=")) {
+                    || entry == null || (entry.contains("=") && !entry.startsWith(key + "="))) {
                 return fail(TimelinePatchApplicationIssueCode.INVALID_PAYLOAD, path, "Expected matching metadata key");
             }
             meta = new HashMap<>(s.safeMetadata());
-            meta.put(key, entry.substring(key.length() + 1));
+            meta.put(key, entry.startsWith(key + "=") ? entry.substring(key.length() + 1) : entry);
         }
         return ok(s.withMetadata(Map.copyOf(meta)));
     }

@@ -75,6 +75,8 @@ class TimelinePatchTextPreservationTest {
     void metadataPatchPreservesTextElements() {
         var op = change(TimelineChangeType.METADATA_CHANGED, "timeline.metadata.k", null, "v");
         var result = applier.apply(baseSnapshot(), patch(op));
+        assertTrue(result.isApplied());
+        assertEquals("v", result.patchedSnapshot().safeMetadata().get("k"));
         assertTextPreserved(result.patchedSnapshot(), "metadata patch");
     }
 
