@@ -2,16 +2,12 @@ package com.example.platform.artifact.domain;
 
 import com.example.platform.shared.identity.ArtifactId;
 import java.io.Serializable;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -119,17 +115,7 @@ public final class ProvenanceValidator implements Serializable {
      * </ul>
      */
     public static String canonicalEdgeId(ArtifactId childArtifactId, ArtifactId parentArtifactId) {
-        return sha256Hex(childArtifactId.value() + '\u0000' + parentArtifactId.value());
-    }
-
-    private static String sha256Hex(String value) {
-        MessageDigest sha256;
-        try {
-            sha256 = MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException("SHA-256 is unavailable", impossible);
-        }
-        return HexFormat.of().formatHex(sha256.digest(value.getBytes(StandardCharsets.UTF_8)));
+        return CanonicalSerializer.sha256Hex(childArtifactId.value() + '\u0000' + parentArtifactId.value());
     }
 
     /**
@@ -284,32 +270,22 @@ public final class ProvenanceValidator implements Serializable {
      * @return true if the graph is acyclic (DAG)
      */
     public static boolean isAcyclic(Collection<ProvenanceEdge> edges) {
-        Map<String, Set<String>> childToParents = new HashMap<>();
-        Set<String> allNodes = new HashSet<>();
-        for (ProvenanceEdge e : edges) {
-            childToParents.computeIfAbsent(e.childArtifactId().value(), k -> new HashSet<>())
-                    .add(e.parentArtifactId().value());
-            allNodes.add(e.parentArtifactId().value());
-            allNodes.add(e.childArtifactId().value());
-        }
-
-        // Kahn's algorithm: topological sort
+        // Count each directed pair once, matching the adjacency set used on removal.
         Map<String, Integer> inDegree = new HashMap<>();
-        // Build parent -> children for topological sort
         Map<String, Set<String>> parentToChildren = new HashMap<>();
-        for (ProvenanceEdge e : edges) {
-            inDegree.merge(e.childArtifactId().value(), 1, Integer::sum);
-            inDegree.putIfAbsent(e.parentArtifactId().value(), 0);
-            parentToChildren.computeIfAbsent(e.parentArtifactId().value(), k -> new HashSet<>())
-                    .add(e.childArtifactId().value());
+        for (ProvenanceEdge edge : edges) {
+            String parent = edge.parentArtifactId().value();
+            String child = edge.childArtifactId().value();
+            inDegree.putIfAbsent(parent, 0);
+            if (parentToChildren.computeIfAbsent(parent, k -> new HashSet<>()).add(child)) {
+                inDegree.merge(child, 1, Integer::sum);
+            }
         }
 
         ArrayDeque<String> queue = new ArrayDeque<>();
-        for (String node : allNodes) {
-            if (inDegree.getOrDefault(node, 0) == 0) {
-                queue.add(node);
-            }
-        }
+        inDegree.forEach((node, degree) -> {
+            if (degree == 0) queue.add(node);
+        });
 
         int processed = 0;
         while (!queue.isEmpty()) {
@@ -325,7 +301,7 @@ public final class ProvenanceValidator implements Serializable {
         }
 
         // If we processed all nodes, no cycle exists
-        return processed == allNodes.size();
+        return processed == inDegree.size();
     }
 
     /**

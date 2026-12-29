@@ -35,25 +35,4 @@ public final class CanonicalSerializer {
     public static String digestArtifact(Artifact artifact) {
         return sha256Hex(artifact.canonicalForm());
     }
-
-    /**
-     * Computes a deterministic digest for an ArtifactDescriptor.
-     */
-    public static String digestDescriptor(ArtifactDescriptor descriptor) {
-        return sha256Hex(descriptor.canonicalForm());
-    }
-
-    /**
-     * Computes a deterministic digest for a ProvenanceEdge.
-     */
-    public static String digestEdge(ProvenanceEdge edge) {
-        return sha256Hex(edge.canonicalForm());
-    }
-
-    /**
-     * Computes a deterministic digest for a ProvenanceOperation.
-     */
-    public static String digestOperation(ProvenanceOperation operation) {
-        return sha256Hex(operation.canonicalForm());
-    }
 }

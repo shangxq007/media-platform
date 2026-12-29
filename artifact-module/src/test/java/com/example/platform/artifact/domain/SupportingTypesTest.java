@@ -27,6 +27,19 @@ class SupportingTypesTest {
     @Nested
     @DisplayName("ArtifactDescriptor")
     class ArtifactDescriptorTest {
+        @Test
+        void bulkFieldsAreSnapshotsAndAcceptLaterAdditions() {
+            var tags = new java.util.HashMap<>(Map.of("a", "original"));
+            var builder = ArtifactDescriptor.builder().tags(tags).customFields(Map.of("key", "value"));
+            tags.clear();
+            var value = builder.tag("b", "next").customField("extra", "value").build();
+            assertThat(tags).isEmpty();
+            assertThat(value.tags()).containsEntry("a", "original").containsEntry("b", "next");
+            assertThat(value.customFields()).hasSize(2);
+            assertThat(value.toBuilder().tag("c", "third").build().tags()).hasSize(3);
+            assertThat(value.tags()).hasSize(2);
+        }
+
 
         @Test
         @DisplayName("Empty descriptor is valid")

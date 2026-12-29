@@ -182,6 +182,7 @@ class ProvenanceValidatorTest {
     @Test
     @DisplayName("Acyclic graph is accepted")
     void acyclicGraphAccepted() {
+        assertThat(ProvenanceValidator.isAcyclic(List.of())).isTrue();
         // A -> B, A -> C, B -> D, C -> D (diamond — no cycle)
         ArtifactId a = new ArtifactId("A");
         ArtifactId b = new ArtifactId("B");
@@ -201,6 +202,12 @@ class ProvenanceValidatorTest {
                 "req-4", "res-4", NOW);
 
         assertThat(ProvenanceValidator.isAcyclic(List.of(edge1, edge2, edge3, edge4))).isTrue();
+        var another = new ProvenanceEdge("edge-5", "tenant-1", a, b,
+                ProvenanceRelationType.GENERATED_FROM, "other", 1, "attempt-5", "req", "res", NOW);
+        assertThat(ProvenanceValidator.isAcyclic(List.of(edge1, another, edge2, edge3, edge4))).isTrue();
+        var reverse = new ProvenanceEdge("edge-6", "tenant-1", b, a,
+                ProvenanceRelationType.GENERATED_FROM, "reverse", 1, "attempt-6", "req", "res", NOW);
+        assertThat(ProvenanceValidator.isAcyclic(List.of(edge1, another, reverse))).isFalse();
     }
 
     @Test

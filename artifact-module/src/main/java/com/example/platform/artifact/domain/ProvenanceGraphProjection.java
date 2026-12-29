@@ -1,9 +1,6 @@
 package com.example.platform.artifact.domain;
 
 import java.io.Serializable;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -60,7 +57,7 @@ public final class ProvenanceGraphProjection implements Serializable {
         }
         sb.append("]}");
 
-        String digest = sha256Hex(sb.toString());
+        String digest = CanonicalSerializer.sha256Hex(sb.toString());
 
         return new ProvenanceGraphProjection(
                 tenantId,
@@ -74,22 +71,6 @@ public final class ProvenanceGraphProjection implements Serializable {
     public Set<String> artifactIds() { return artifactIds; }
     public List<String> canonicalEdges() { return canonicalEdges; }
     public String graphDigest() { return graphDigest; }
-
-    private static String sha256Hex(String input) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(input.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder(2 * hash.length);
-            for (byte b : hash) {
-                String h = Integer.toHexString(0xff & b);
-                if (h.length() == 1) hex.append('0');
-                hex.append(h);
-            }
-            return hex.toString();
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 algorithm not available", e);
-        }
-    }
 
     @Override
     public boolean equals(Object o) {

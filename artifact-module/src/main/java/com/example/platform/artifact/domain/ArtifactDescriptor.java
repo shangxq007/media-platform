@@ -47,8 +47,8 @@ public final class ArtifactDescriptor implements Serializable {
         return builder()
                 .title(this.title)
                 .description(this.description)
-                .tags(new LinkedHashMap<>(this.tags))
-                .customFields(new LinkedHashMap<>(this.customFields));
+                .tags(this.tags)
+                .customFields(this.customFields);
     }
 
     public static final class Builder {
@@ -59,8 +59,8 @@ public final class ArtifactDescriptor implements Serializable {
 
         public Builder title(String title) { this.title = title; return this; }
         public Builder description(String description) { this.description = description; return this; }
-        public Builder tags(Map<String, String> tags) { if (tags != null) this.tags = tags; return this; }
-        public Builder customFields(Map<String, String> cf) { if (cf != null) this.customFields = cf; return this; }
+        public Builder tags(Map<String, String> tags) { if (tags != null) this.tags = new LinkedHashMap<>(tags); return this; }
+        public Builder customFields(Map<String, String> cf) { if (cf != null) this.customFields = new LinkedHashMap<>(cf); return this; }
         public Builder tag(String key, String value) { this.tags.put(key, value); return this; }
         public Builder customField(String key, String value) { this.customFields.put(key, value); return this; }
 

@@ -22,9 +22,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.context.ApplicationEventPublisher;
 
-import static org.mockito.Mockito.mock;
 
 /**
  * GCR-2 TEST GROUPS R + S — historical reproducibility protection and
@@ -70,11 +68,7 @@ class ArtifactPinProtectionTest extends PostgresTestContainerSupport {
         pinRepository = new ArtifactPinRepository(dsl);
         ArtifactCatalogRepository catalogRepo = new ArtifactCatalogRepository(dsl);
         ArtifactRelationRepository relationRepo = new ArtifactRelationRepository(dsl);
-        com.example.platform.artifact.infrastructure.JooqArtifactCommitService commitService =
-                new com.example.platform.artifact.infrastructure.JooqArtifactCommitService(
-                        artifactRepository, relationRepo, dsl);
         ArtifactCatalogService catalog = new ArtifactCatalogService(catalogRepo, relationRepo);
-        ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
         lifecycleService = new ArtifactLifecycleService(
                 catalog, artifactRepository, pinRepository);
     }

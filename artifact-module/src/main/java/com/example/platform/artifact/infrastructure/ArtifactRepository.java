@@ -156,16 +156,7 @@ public class ArtifactRepository {
                                         .from(ARTIFACT)
                                         .where(ARTIFACT.ID.eq(ARTIFACT_REPLICA.ARTIFACT_ID)
                                                 .and(ARTIFACT.TENANT_ID.eq(tenantId))))))
-                .fetch()
-                .map(r -> new ArtifactReplicaBinding(
-                        r.get(ARTIFACT_REPLICA.ARTIFACT_ID) + ":" + r.get(ARTIFACT_REPLICA.REPLICA_ID),
-                        artifactId,
-                        new StorageObjectId(r.get(ARTIFACT_REPLICA.STORAGE_OBJECT_ID)),
-                        new StorageReplicaId(r.get(ARTIFACT_REPLICA.REPLICA_ID)),
-                        new StorageProviderId(r.get(ARTIFACT_REPLICA.PROVIDER_ID)),
-                        ReplicaRole.valueOf(r.get(ARTIFACT_REPLICA.ROLE)),
-                        r.get(ARTIFACT_REPLICA.REGION) == null ? "default" : r.get(ARTIFACT_REPLICA.REGION),
-                        r.get(ARTIFACT_REPLICA.CREATED_AT).toInstant(ZoneOffset.UTC)));
+                .fetch(r -> mapReplica(r, artifactId));
     }
 
     public Optional<ArtifactReplicaBinding> findReplica(String tenantId, ArtifactId artifactId, StorageReplicaId replicaId) {
@@ -179,16 +170,19 @@ public class ArtifactRepository {
                                         .from(ARTIFACT)
                                         .where(ARTIFACT.ID.eq(ARTIFACT_REPLICA.ARTIFACT_ID)
                                                 .and(ARTIFACT.TENANT_ID.eq(tenantId))))))
-                .fetchOptional()
-                .map(r -> new ArtifactReplicaBinding(
-                        r.get(ARTIFACT_REPLICA.ARTIFACT_ID) + ":" + r.get(ARTIFACT_REPLICA.REPLICA_ID),
-                        artifactId,
-                        new StorageObjectId(r.get(ARTIFACT_REPLICA.STORAGE_OBJECT_ID)),
-                        new StorageReplicaId(r.get(ARTIFACT_REPLICA.REPLICA_ID)),
-                        new StorageProviderId(r.get(ARTIFACT_REPLICA.PROVIDER_ID)),
-                        ReplicaRole.valueOf(r.get(ARTIFACT_REPLICA.ROLE)),
-                        r.get(ARTIFACT_REPLICA.REGION) == null ? "default" : r.get(ARTIFACT_REPLICA.REGION),
-                        r.get(ARTIFACT_REPLICA.CREATED_AT).toInstant(ZoneOffset.UTC)));
+                .fetchOptional(r -> mapReplica(r, artifactId));
+    }
+
+    private ArtifactReplicaBinding mapReplica(org.jooq.Record r, ArtifactId artifactId) {
+        return new ArtifactReplicaBinding(
+                r.get(ARTIFACT_REPLICA.ARTIFACT_ID) + ":" + r.get(ARTIFACT_REPLICA.REPLICA_ID),
+                artifactId,
+                new StorageObjectId(r.get(ARTIFACT_REPLICA.STORAGE_OBJECT_ID)),
+                new StorageReplicaId(r.get(ARTIFACT_REPLICA.REPLICA_ID)),
+                new StorageProviderId(r.get(ARTIFACT_REPLICA.PROVIDER_ID)),
+                ReplicaRole.valueOf(r.get(ARTIFACT_REPLICA.ROLE)),
+                r.get(ARTIFACT_REPLICA.REGION) == null ? "default" : r.get(ARTIFACT_REPLICA.REGION),
+                r.get(ARTIFACT_REPLICA.CREATED_AT).toInstant(ZoneOffset.UTC));
     }
 
     public long countReplicas(String tenantId, String artifactId) {
@@ -249,17 +243,7 @@ public class ArtifactRepository {
                 .and(ARTIFACT.PROJECT_ID.eq(projectId));
         return dsl.selectFrom(ARTIFACT)
                 .where(condition)
-                .fetch()
-                .map(r -> new Artifact(
-                        new ArtifactId(r.get(ARTIFACT.ID)),
-                        r.get(ARTIFACT.TENANT_ID),
-                        ContentDigest.sha256(r.get(ARTIFACT.CONTENT_DIGEST)),
-                        r.get(ARTIFACT.BYTE_LENGTH),
-                        ArtifactMediaType.valueOf(r.get(ARTIFACT.MEDIA_TYPE)),
-                        ArtifactKind.valueOf(r.get(ARTIFACT.ARTIFACT_KIND)),
-                        ArtifactState.valueOf(r.get(ARTIFACT.STATE)),
-                        r.get(ARTIFACT.SCHEMA_VERSION),
-                        r.get(ARTIFACT.CREATED_AT).toInstant(ZoneOffset.UTC)));
+                .fetch(this::mapArtifact);
     }
 
     public boolean markPurged(String tenantId, String artifactId) {
@@ -279,9 +263,5 @@ public class ArtifactRepository {
 
     private static LocalDateTime toDb(java.time.Instant instant) {
         return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
-    }
-
-    private static java.time.Instant toInstant(LocalDateTime ts) {
-        return ts == null ? null : ts.toInstant(ZoneOffset.UTC);
     }
 }

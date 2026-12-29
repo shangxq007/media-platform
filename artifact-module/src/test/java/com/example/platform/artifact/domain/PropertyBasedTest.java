@@ -26,6 +26,14 @@ class PropertyBasedTest {
     private static final ContentDigest DIGEST = ContentDigest.sha256("a".repeat(64));
 
     @Test
+    void historicalEdgeAndGraphDigestsStayStable() {
+        assertThat(ProvenanceValidator.canonicalEdgeId(new ArtifactId("C"), new ArtifactId("P")))
+                .isEqualTo("67efae05bf558c96b875597850a0c4bebe8fe29b94a763675f5ee9f1d6c4417b");
+        assertThat(ProvenanceGraphProjection.fromEdges("t", Set.of("B", "A"), List.of()).graphDigest())
+                .isEqualTo("af778fa11db767e7550c5003c82f6274b87b82c1a0f39b6a6fc7bb4f4f61f78b");
+    }
+
+    @Test
     @DisplayName("Property: canonical serialization is idempotent")
     void canonicalSerializationIdempotent() {
         Artifact artifact = new Artifact(new ArtifactId("art-001"), "tenant-1", DIGEST, 1000L,

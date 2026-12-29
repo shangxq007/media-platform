@@ -39,14 +39,4 @@ public record ArtifactCatalogEntry(
     public boolean isUsable() {
         return status == ArtifactStatus.ACTIVE;
     }
-
-    public ArtifactCatalogEntry withSizeBytes(Long sizeBytes) {
-        return new ArtifactCatalogEntry(id, renderJobId, projectId, format, resolution,
-                duration, sizeBytes, checksum, status, tombstonedAt, createdAt);
-    }
-
-    public ArtifactCatalogEntry withChecksum(String checksum) {
-        return new ArtifactCatalogEntry(id, renderJobId, projectId, format, resolution,
-                duration, sizeBytes, checksum, status, tombstonedAt, createdAt);
-    }
 }

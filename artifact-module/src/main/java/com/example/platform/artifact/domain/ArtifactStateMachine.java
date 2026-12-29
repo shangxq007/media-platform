@@ -73,8 +73,4 @@ public final class ArtifactStateMachine implements Serializable {
     public static boolean canReleaseFromQuarantine(ArtifactState from, ArtifactState to) {
         return from == ArtifactState.QUARANTINED && to == ArtifactState.AVAILABLE;
     }
-
-    public static String describeIllegalTransition(ArtifactState from, ArtifactState to) {
-        return "Illegal artifact state transition: " + from + " -> " + to;
-    }
 }

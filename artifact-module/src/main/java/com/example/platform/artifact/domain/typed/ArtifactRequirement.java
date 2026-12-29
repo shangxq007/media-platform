@@ -1,6 +1,5 @@
 package com.example.platform.artifact.domain.typed;
 
-import java.util.List;
 import java.util.Set;
 
 public record ArtifactRequirement(Set<LogicalArtifactKind> kinds, Set<String> mimeTypes, Set<String> formats,
@@ -13,7 +12,7 @@ public record ArtifactRequirement(Set<LogicalArtifactKind> kinds, Set<String> mi
     }
     public boolean accepts(TypedArtifact artifact) {
         return kinds.contains(artifact.kind()) && (mimeTypes.isEmpty() || mimeTypes.contains(artifact.mimeType()))
-            && (formats.isEmpty() || formats.contains(artifact.containerFormat())) && (codecs.isEmpty() || codecs.contains(artifact.encoding()))
+            && (formats.isEmpty() || artifact.containerFormat() != null && formats.contains(artifact.containerFormat())) && (codecs.isEmpty() || artifact.encoding() != null && codecs.contains(artifact.encoding()))
             && schemaVersions.accepts(artifact.schemaVersion());
     }
 }

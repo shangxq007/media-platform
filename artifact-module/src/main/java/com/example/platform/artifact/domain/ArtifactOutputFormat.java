@@ -24,6 +24,10 @@ public enum ArtifactOutputFormat {
             validate(input.readNBytes(4096));
             return;
         }
+        validateIso(input, totalLength);
+    }
+
+    private void validateIso(java.io.InputStream input, long totalLength) throws java.io.IOException {
         byte[] header = input.readNBytes(8);
         if (header.length != 8 || totalLength < 16 || !ascii(header, 4, "ftyp"))
             throw new IllegalArgumentException("Accepted output bytes do not match MIME " + mime);
@@ -32,9 +36,9 @@ public enum ArtifactOutputFormat {
             throw new IllegalArgumentException("Accepted output bytes do not match MIME " + mime);
         boolean qt = false, mp4 = false;
         var brands = java.util.Set.of("isom", "iso2", "iso3", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1", "dash", "M4V ");
-        for (int offset = 8; offset + 4 <= size; offset += 4) {
-            byte[] word = input.readNBytes(4);
-            if (word.length != 4) throw new IllegalArgumentException("Accepted output bytes do not match MIME " + mime);
+        byte[] word = new byte[4];
+        for (int offset = 8; offset <= size - 4; offset += 4) {
+            if (input.readNBytes(word, 0, 4) != 4) throw new IllegalArgumentException("Accepted output bytes do not match MIME " + mime);
             if (offset == 12) continue;
             String brand = new String(word, java.nio.charset.StandardCharsets.US_ASCII);
             qt |= brand.equals("qt  ");
@@ -46,8 +50,14 @@ public enum ArtifactOutputFormat {
     public void validate(byte[] bytes) {
         java.util.Objects.requireNonNull(bytes);
         boolean valid=switch(this) {
-            case MP4 -> isoBrand(bytes,false);
-            case QUICKTIME -> isoBrand(bytes,true);
+            case MP4, QUICKTIME -> {
+                try {
+                    validateIso(new java.io.ByteArrayInputStream(bytes), bytes.length);
+                    yield true;
+                } catch (java.io.IOException impossible) {
+                    throw new java.io.UncheckedIOException(impossible);
+                }
+            }
             case WEBM -> prefix(bytes,0x1a,0x45,0xdf,0xa3) && new String(bytes,0,Math.min(bytes.length,4096),java.nio.charset.StandardCharsets.ISO_8859_1).contains("webm");
             case WAV -> (ascii(bytes,0,"RIFF")||ascii(bytes,0,"RF64")) && ascii(bytes,8,"WAVE");
             case MP3 -> ascii(bytes,0,"ID3") || (bytes.length>=4 && (bytes[0]&255)==255 && (bytes[1]&224)==224 && (bytes[1]&6)!=0);
@@ -56,19 +66,6 @@ public enum ArtifactOutputFormat {
             case JPEG -> prefix(bytes,255,216,255);
         };
         if(!valid)throw new IllegalArgumentException("Accepted output bytes do not match MIME "+mime);
-    }
-    private static boolean isoBrand(byte[] bytes,boolean quicktime) {
-        if(bytes.length<16 || !ascii(bytes,4,"ftyp"))return false;
-        int size=java.nio.ByteBuffer.wrap(bytes,0,4).getInt();
-        if(size<16 || size>bytes.length)return false;
-        boolean qt=ascii(bytes,8,"qt  "),mp4=false;
-        var brands=java.util.Set.of("isom","iso2","iso3","iso4","iso5","iso6","mp41","mp42","avc1","dash","M4V ");
-        for(int offset=8;offset+4<=size;offset+=4) {
-            if(offset==12)continue;
-            String brand=new String(bytes,offset,4,java.nio.charset.StandardCharsets.US_ASCII);
-            qt|=brand.equals("qt  ");mp4|=brands.contains(brand);
-        }
-        return quicktime?qt:mp4&&!qt;
     }
     private static boolean ascii(byte[] bytes,int offset,String value) {
         if(bytes.length<offset+value.length())return false;

@@ -10,7 +10,13 @@ public record ParameterDefinition(String name, ParameterType type, boolean requi
         Objects.requireNonNull(type, "type");
         if (required && defaultValue != null && !defaultValue.isNull()) throw new IllegalArgumentException("required parameter cannot have a default");
         if (defaultValue != null && !type.accepts(defaultValue)) throw new IllegalArgumentException("default does not match parameter type");
+        if (defaultValue != null) defaultValue = defaultValue.deepCopy();
     }
+
+    @Override public JsonNode defaultValue() {
+        return defaultValue == null ? null : defaultValue.deepCopy();
+    }
+
     public enum ParameterType { STRING, INTEGER, NUMBER, BOOLEAN, OBJECT, ARRAY, ENUM;
         boolean accepts(JsonNode n) { return switch(this) { case STRING, ENUM -> n.isTextual(); case INTEGER -> n.isIntegralNumber(); case NUMBER -> n.isNumber(); case BOOLEAN -> n.isBoolean(); case OBJECT -> n.isObject(); case ARRAY -> n.isArray(); }; }
     }
