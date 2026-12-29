@@ -6,7 +6,7 @@ import com.example.platform.notification.domain.NotificationChannelBinding;
 import com.example.platform.notification.infrastructure.WebhookUrlValidator;
 import com.example.platform.auditcontract.api.AuditPort;
 import com.example.platform.shared.web.PlatformException;
-import com.example.platform.shared.web.TenantContext;
+import com.example.platform.shared.web.TenantGuard;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -36,15 +36,20 @@ public class NotificationChannelBindingService {
         this.webhookUrlValidator = webhookUrlValidator;
     }
 
+    private static org.jooq.Condition ownedBy(String userId) {
+        return NOTIFICATION_CHANNEL_BINDING.TENANT_ID.eq(TenantGuard.requireTenantId())
+                .and(NOTIFICATION_CHANNEL_BINDING.USER_ID.eq(userId))
+                .and(NOTIFICATION_CHANNEL_BINDING.WORKSPACE_ID.isNull());
+    }
+
     /** A user-level event has no authority over bindings in a particular workspace. */
     public Optional<String> verifiedProvider(String userId, String channel) {
-        var tenant = com.example.platform.shared.web.TenantGuard.requireTenantId();
         var b = NOTIFICATION_CHANNEL_BINDING;
         var matches = dsl.select(b.PROVIDER).from(b)
-                .where(b.TENANT_ID.eq(tenant).and(b.USER_ID.eq(userId)).and(b.WORKSPACE_ID.isNull()))
+                .where(ownedBy(userId))
                 .and(b.CHANNEL_TYPE.eq(channel)).and(b.ENABLED.isTrue())
                 .and(b.VERIFIED.isTrue()).and(b.VERIFICATION_STATUS.eq("VERIFIED"))
-                .and(b.DISABLED_REASON.isNull())
+                .and(b.DISABLED_REASON.isNull()).and(b.LAST_VERIFIED_AT.isNotNull())
                 .limit(2).fetch(b.PROVIDER);
         return matches.size() == 1 ? Optional.ofNullable(matches.getFirst()).filter(code -> !code.isBlank())
                 : Optional.empty();
@@ -53,7 +58,7 @@ public class NotificationChannelBindingService {
     public List<NotificationChannelBinding> listUserBindings(String userId) {
         return dsl.select()
                 .from(NOTIFICATION_CHANNEL_BINDING)
-                .where(NOTIFICATION_CHANNEL_BINDING.USER_ID.eq(userId))
+                .where(ownedBy(userId))
                 .and(NOTIFICATION_CHANNEL_BINDING.ENABLED.eq(true))
                 .orderBy(NOTIFICATION_CHANNEL_BINDING.CREATED_AT.desc())
                 .fetch(this::mapRecord);
@@ -62,8 +67,7 @@ public class NotificationChannelBindingService {
     public Optional<NotificationChannelBinding> findBinding(String bindingId, String userId) {
         var rec = dsl.select()
                 .from(NOTIFICATION_CHANNEL_BINDING)
-                .where(NOTIFICATION_CHANNEL_BINDING.ID.eq(bindingId))
-                .and(NOTIFICATION_CHANNEL_BINDING.USER_ID.eq(userId))
+                .where(ownedBy(userId).and(NOTIFICATION_CHANNEL_BINDING.ID.eq(bindingId)))
                 .fetchOne();
         return Optional.ofNullable(rec).map(this::mapRecord);
     }
@@ -81,7 +85,7 @@ public class NotificationChannelBindingService {
         }
 
         String bindingId = ("ncb_" + java.util.UUID.randomUUID().toString().replace("-", ""));
-        String tenantId = TenantContext.get();
+        String tenantId = TenantGuard.requireTenantId();
         LocalDateTime now = LocalDateTime.now();
         String masked = maskDestination(channelType, destination);
 
@@ -124,8 +128,9 @@ public class NotificationChannelBindingService {
                     .set(NOTIFICATION_CHANNEL_BINDING.DESTINATION_ENCRYPTED, destination)
                     .set(NOTIFICATION_CHANNEL_BINDING.VERIFIED, false)
                     .set(NOTIFICATION_CHANNEL_BINDING.VERIFICATION_STATUS, "PENDING")
+                    .setNull(NOTIFICATION_CHANNEL_BINDING.LAST_VERIFIED_AT)
                     .set(NOTIFICATION_CHANNEL_BINDING.UPDATED_AT, LocalDateTime.now())
-                    .where(NOTIFICATION_CHANNEL_BINDING.ID.eq(bindingId))
+                    .where(ownedBy(userId).and(NOTIFICATION_CHANNEL_BINDING.ID.eq(bindingId)))
                     .execute();
 
             audit.record("USER", "NOTIFICATION_CHANNEL_BOUND", "NOTIFICATION",
@@ -136,46 +141,16 @@ public class NotificationChannelBindingService {
         return findBinding(bindingId, userId).orElse(existing);
     }
 
+    /** A request alone cannot prove that the caller controls a destination. */
     public NotificationChannelBinding verifyBinding(String bindingId, String userId) {
-        NotificationChannelBinding existing = findBinding(bindingId, userId)
-                .orElseThrow(() -> new PlatformException(NotificationErrorCodes.CHANNEL_NOT_FOUND,
-                        "Channel binding not found: " + bindingId));
-
-        dsl.update(NOTIFICATION_CHANNEL_BINDING)
-                .set(NOTIFICATION_CHANNEL_BINDING.VERIFIED, true)
-                .set(NOTIFICATION_CHANNEL_BINDING.VERIFICATION_STATUS, "VERIFIED")
-                .set(NOTIFICATION_CHANNEL_BINDING.LAST_VERIFIED_AT, Instant.now())
-                .set(NOTIFICATION_CHANNEL_BINDING.UPDATED_AT, LocalDateTime.now())
-                .where(NOTIFICATION_CHANNEL_BINDING.ID.eq(bindingId))
-                .execute();
-
-        audit.record("USER", "NOTIFICATION_CHANNEL_VERIFIED", "NOTIFICATION",
-                "CHANNEL_BINDING", bindingId,
-                Map.of("userId", userId, "channelType", existing.channelType()));
-
-        return new NotificationChannelBinding(existing.bindingId(), existing.tenantId(),
-                existing.workspaceId(), existing.userId(), existing.channelType(),
-                existing.destinationMasked(), existing.destinationEncrypted(),
-                true, "VERIFIED", existing.enabled(), existing.provider(),
-                existing.failureCount(), existing.disabledReason(),
-                existing.createdAt(), OffsetDateTime.now(), existing.lastVerifiedAt());
-    }
-
-    public NotificationChannelBinding testBinding(String bindingId, String userId) {
-        NotificationChannelBinding existing = findBinding(bindingId, userId)
-                .orElseThrow(() -> new PlatformException(NotificationErrorCodes.CHANNEL_NOT_FOUND,
-                        "Channel binding not found: " + bindingId));
-
-        if (!existing.verified()) {
-            throw new PlatformException(NotificationErrorCodes.CHANNEL_TEST_FAILED,
-                    "Channel must be tested after verification");
+        var binding = findBinding(bindingId, userId)
+                .orElseThrow(() -> new PlatformException(NotificationErrorCodes.CHANNEL_NOT_FOUND));
+        if (!binding.enabled() || !binding.verified() || !"VERIFIED".equals(binding.verificationStatus())
+                || binding.disabledReason() != null || binding.lastVerifiedAt() == null) {
+            throw new PlatformException(com.example.platform.shared.web.CommonErrorCode.CONFLICT,
+                    "Independent destination verification required");
         }
-
-        audit.record("USER", "NOTIFICATION_CHANNEL_TESTED", "NOTIFICATION",
-                "CHANNEL_BINDING", bindingId,
-                Map.of("userId", userId, "channelType", existing.channelType()));
-
-        return existing;
+        return binding;
     }
 
     public NotificationChannelBinding disableBinding(String bindingId, String userId, String reason) {
@@ -183,23 +158,18 @@ public class NotificationChannelBindingService {
                 .orElseThrow(() -> new PlatformException(NotificationErrorCodes.CHANNEL_NOT_FOUND,
                         "Channel binding not found: " + bindingId));
 
-        dsl.update(NOTIFICATION_CHANNEL_BINDING)
+        var disabled = dsl.update(NOTIFICATION_CHANNEL_BINDING)
                 .set(NOTIFICATION_CHANNEL_BINDING.ENABLED, false)
                 .set(NOTIFICATION_CHANNEL_BINDING.DISABLED_REASON, reason)
                 .set(NOTIFICATION_CHANNEL_BINDING.UPDATED_AT, LocalDateTime.now())
-                .where(NOTIFICATION_CHANNEL_BINDING.ID.eq(bindingId))
-                .execute();
+                .where(ownedBy(userId).and(NOTIFICATION_CHANNEL_BINDING.ID.eq(bindingId)))
+                .returning().fetchSingle();
 
         audit.record("USER", "NOTIFICATION_CHANNEL_DISABLED", "NOTIFICATION",
                 "CHANNEL_BINDING", bindingId,
                 Map.of("userId", userId, "channelType", existing.channelType(), "reason", reason));
 
-        return new NotificationChannelBinding(existing.bindingId(), existing.tenantId(),
-                existing.workspaceId(), existing.userId(), existing.channelType(),
-                existing.destinationMasked(), existing.destinationEncrypted(),
-                existing.verified(), existing.verificationStatus(), false,
-                existing.provider(), existing.failureCount(), reason,
-                existing.createdAt(), OffsetDateTime.now(), existing.lastVerifiedAt());
+        return mapRecord(disabled);
     }
 
     public void deleteBinding(String bindingId, String userId) {
@@ -208,7 +178,7 @@ public class NotificationChannelBindingService {
                         "Channel binding not found: " + bindingId));
 
         dsl.deleteFrom(NOTIFICATION_CHANNEL_BINDING)
-                .where(NOTIFICATION_CHANNEL_BINDING.ID.eq(bindingId))
+                .where(ownedBy(userId).and(NOTIFICATION_CHANNEL_BINDING.ID.eq(bindingId)))
                 .execute();
 
         audit.record("USER", "NOTIFICATION_CHANNEL_DELETED", "NOTIFICATION",

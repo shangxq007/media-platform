@@ -26,9 +26,9 @@ class NotificationEventCatalogServiceTest extends PostgresTestContainerSupport {
 
     @BeforeAll
     static void setUpDatabase() {
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
         dataSource = createDataSource();
         dsl = DSL.using(dataSource, org.jooq.SQLDialect.POSTGRES);
-        NotificationTestSchemaFixture.createSchema(dsl);
     }
 
     @AfterAll

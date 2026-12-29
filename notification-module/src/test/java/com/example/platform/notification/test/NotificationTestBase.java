@@ -21,9 +21,9 @@ public abstract class NotificationTestBase extends PostgresTestContainerSupport 
 
     @BeforeAll
     static void initNotificationDatabase() {
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
         dataSource = createDataSource();
         dsl = DSL.using(dataSource, SQLDialect.POSTGRES);
-        NotificationTestSchemaFixture.createSchema(dsl);
     }
 
     @AfterAll
@@ -31,8 +31,14 @@ public abstract class NotificationTestBase extends PostgresTestContainerSupport 
         closeDataSource(dataSource);
     }
 
+    @org.junit.jupiter.api.AfterEach
+    void clearTestTenant() {
+        com.example.platform.shared.web.TenantContext.clear();
+    }
+
     @BeforeEach
     void cleanNotificationTables() {
+        com.example.platform.shared.web.TenantContext.set("notification-test");
         NotificationTestSchemaFixture.truncate(dsl);
     }
 }

@@ -175,6 +175,23 @@ class SpringNotificationEventPublisherTest extends PostgresTestContainerSupport 
                 + "where attempts=0 and status='UNAVAILABLE' and sent_at is null"));
     }
 
+    @Test
+    void theSameSubjectInAnotherTenantCannotSupplyConsentOrOverrideOptOut() {
+        String event = "render.job.completed";
+        bind("EMAIL", "email-a", "test-tenant", null);
+        preferenceService.updatePreferences("recipient", false, Map.of(), Map.of(), null, null, null, null, false);
+        TenantContext.set("other");
+        preferenceService.updatePreferences("recipient", true, Map.of("EMAIL", true), Map.of(), null, null, null, null, false);
+        subscriptionService.createSubscription("recipient", event, true, List.of("EMAIL"));
+        TenantContext.set("test-tenant");
+        assertFalse(preferenceService.getPreferences("recipient").globalEnabled());
+        assertTrue(subscriptionService.listUserSubscriptions("recipient").isEmpty());
+        assertTrue(subscriptionService.findSubscription("recipient", event).isEmpty());
+        publisher.publishToUser("recipient",event,Map.of());
+        assertTrue(transports.stream().allMatch(t -> t.calls.isEmpty()));
+        assertEquals(0, dsl.fetchValue("select count(*)::int from notification.notification_delivery_record"));
+    }
+
     private void seedEventDefinitions() {
         dsl.execute("""
             INSERT INTO notification.notification_event_definition (id, event_key, name, description, category, severity, visibility, user_configurable, critical, default_enabled, supported_channels, created_at, updated_at)

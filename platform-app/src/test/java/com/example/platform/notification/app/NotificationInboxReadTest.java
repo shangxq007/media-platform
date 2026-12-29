@@ -38,12 +38,24 @@ class NotificationInboxReadTest extends PostgresTestContainerSupport {
             assertFalse(item.createdAt().toInstant().isAfter(Instant.now()));
             assertTrue(service.markAsRead(item.id(), "other").isEmpty());
             assertFalse(service.listUserInbox("owner", 1).getFirst().read());
+            TenantContext.set("other-tenant");
+            assertTrue(service.listUserInbox("owner", 1).isEmpty());
+            assertTrue(service.markAsRead(item.id(), "owner").isEmpty());
+            assertEquals(0, service.getUnreadCount("owner"));
+            service.markAllAsRead("owner");
+            TenantContext.set("tenant");
+            assertEquals(1, service.getUnreadCount("owner"));
             var gate = new CyclicBarrier(2);
             var lower = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
             try (var pool = Executors.newFixedThreadPool(2)) {
                 var left = pool.submit(() -> {
-                    gate.await();
-                    return service.markAsRead(item.id(), "owner").orElseThrow();
+                    TenantContext.set("tenant");
+                    try {
+                        gate.await();
+                        return service.markAsRead(item.id(), "owner").orElseThrow();
+                    } finally {
+                        TenantContext.clear();
+                    }
                 });
                 gate.await();
                 var first = service.markAsRead(item.id(), "owner").orElseThrow();
@@ -95,6 +107,10 @@ class NotificationInboxReadTest extends PostgresTestContainerSupport {
                     && "NO_TRUSTED_RECIPIENT".equals(row.get("response_payload"))));
             var event = (String) rows.getFirst().get("event_id");
             assertEquals(java.util.List.of(rows.getFirst()), query.forEvent(event));
+            var controller = new NotificationController(null, query, null, null, null, null, null, null);
+            assertThrows(com.example.platform.shared.web.PlatformException.class, () -> controller.retry("alpha", event));
+            assertThrows(com.example.platform.shared.web.PlatformException.class, () -> controller.adminRetryDelivery("never-queued"));
+            assertEquals(rows, query.listDeliveries());
             TenantContext.set("beta");
             assertEquals(1, audit.findByResource("sample", "one").size());
             assertEquals(1, query.listDeliveries().size());

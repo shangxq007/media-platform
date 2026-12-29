@@ -1,7 +1,7 @@
 package com.example.platform.notification.app;
 
 import com.example.platform.notification.domain.NotificationInboxItem;
-import com.example.platform.shared.web.TenantContext;
+import com.example.platform.shared.web.TenantGuard;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -29,7 +29,7 @@ public class NotificationInboxService {
             String title, String message, String link, String actorId,
             String resourceType, String resourceId) {
         String id = ("ninb_" + java.util.UUID.randomUUID().toString().replace("-", ""));
-        String tenantId = TenantContext.get();
+        String tenantId = TenantGuard.requireTenantId();
         LocalDateTime now = utcNow();
 
         dsl.insertInto(NOTIFICATION_USER_INBOX)
@@ -51,20 +51,24 @@ public class NotificationInboxService {
     }
 
     public List<NotificationInboxItem> listUserInbox(String userId, int limit) {
-        return dsl.select()
-                .from(NOTIFICATION_USER_INBOX)
-                .where(NOTIFICATION_USER_INBOX.USER_ID.eq(userId))
-                .orderBy(NOTIFICATION_USER_INBOX.CREATED_AT.desc())
-                .limit(limit > 0 ? limit : 50)
-                .fetch(this::mapRecord);
+        return list(userId, limit, false);
     }
 
     public List<NotificationInboxItem> listUnread(String userId, int limit) {
-        return dsl.select()
-                .from(NOTIFICATION_USER_INBOX)
-                .where(NOTIFICATION_USER_INBOX.USER_ID.eq(userId))
-                .and(NOTIFICATION_USER_INBOX.READ.eq(false))
-                .orderBy(NOTIFICATION_USER_INBOX.CREATED_AT.desc())
+        return list(userId, limit, true);
+    }
+
+    private static org.jooq.Condition ownedBy(String userId) {
+        return NOTIFICATION_USER_INBOX.TENANT_ID.eq(TenantGuard.requireTenantId())
+                .and(NOTIFICATION_USER_INBOX.USER_ID.eq(userId))
+                .and(NOTIFICATION_USER_INBOX.WORKSPACE_ID.isNull());
+    }
+
+    private List<NotificationInboxItem> list(String userId, int limit, boolean unread) {
+        var condition = ownedBy(userId);
+        if (unread) condition = condition.and(NOTIFICATION_USER_INBOX.READ.isFalse());
+        return dsl.selectFrom(NOTIFICATION_USER_INBOX).where(condition)
+                .orderBy(NOTIFICATION_USER_INBOX.CREATED_AT.desc(), NOTIFICATION_USER_INBOX.ID)
                 .limit(limit > 0 ? limit : 50)
                 .fetch(this::mapRecord);
     }
@@ -72,13 +76,13 @@ public class NotificationInboxService {
     public long getUnreadCount(String userId) {
         return dsl.selectCount()
                 .from(NOTIFICATION_USER_INBOX)
-                .where(NOTIFICATION_USER_INBOX.USER_ID.eq(userId))
+                .where(ownedBy(userId))
                 .and(NOTIFICATION_USER_INBOX.READ.eq(false))
                 .fetchOne(0, Long.class);
     }
 
     public Optional<NotificationInboxItem> markAsRead(String id, String userId) {
-        var owned = NOTIFICATION_USER_INBOX.ID.eq(id).and(NOTIFICATION_USER_INBOX.USER_ID.eq(userId));
+        var owned = NOTIFICATION_USER_INBOX.ID.eq(id).and(ownedBy(userId));
         var updated = dsl.update(NOTIFICATION_USER_INBOX)
                 .set(NOTIFICATION_USER_INBOX.READ, true)
                 .set(NOTIFICATION_USER_INBOX.READ_AT, utcNow())
@@ -103,7 +107,7 @@ public class NotificationInboxService {
         dsl.update(NOTIFICATION_USER_INBOX)
                 .set(NOTIFICATION_USER_INBOX.READ, true)
                 .set(NOTIFICATION_USER_INBOX.READ_AT, utcNow())
-                .where(NOTIFICATION_USER_INBOX.USER_ID.eq(userId))
+                .where(ownedBy(userId))
                 .and(NOTIFICATION_USER_INBOX.READ.eq(false))
                 .execute();
     }

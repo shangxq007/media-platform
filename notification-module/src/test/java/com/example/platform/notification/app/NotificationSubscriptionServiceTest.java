@@ -49,9 +49,9 @@ class NotificationSubscriptionServiceTest extends PostgresTestContainerSupport {
 
     @BeforeAll
     static void setUpDatabase() {
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
         dataSource = createDataSource();
         dsl = DSL.using(dataSource, org.jooq.SQLDialect.POSTGRES);
-        NotificationTestSchemaFixture.createSchema(dsl);
     }
 
     @AfterAll
@@ -59,8 +59,14 @@ class NotificationSubscriptionServiceTest extends PostgresTestContainerSupport {
         closeDataSource(dataSource);
     }
 
+    @org.junit.jupiter.api.AfterEach
+    void clearTestTenant() {
+        com.example.platform.shared.web.TenantContext.clear();
+    }
+
     @BeforeEach
     void setUp() {
+        com.example.platform.shared.web.TenantContext.set("notification-test");
         NotificationTestSchemaFixture.truncate(dsl);
 
         catalogService = new NotificationEventCatalogService(dsl);

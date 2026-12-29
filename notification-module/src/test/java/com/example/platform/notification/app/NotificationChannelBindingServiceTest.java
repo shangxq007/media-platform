@@ -127,11 +127,21 @@ class NotificationChannelBindingServiceTest extends NotificationTestBase {
     }
 
     @Test
-    void testVerifiedBindingSucceeds() {
+    void verificationRequiresPriorProofAndCannotBeSharedAcrossTenants() {
         NotificationChannelBinding binding = bindingService.createBinding(
                 "user-1", "EMAIL", "test@example.com");
 
-        bindingService.verifyBinding(binding.bindingId(), "user-1");
+        assertThrows(PlatformException.class, () -> bindingService.verifyBinding(binding.bindingId(), "user-1"));
+        assertFalse(bindingService.findBinding(binding.bindingId(), "user-1").orElseThrow().verified());
+        verify(audit, never()).record(any(), eq("NOTIFICATION_CHANNEL_VERIFIED"), any(), any(), any(), any());
+        dsl.execute("update notification.notification_channel_binding set verified=true, verification_status='VERIFIED', "
+                + "last_verified_at=now(),provider='controlled' where id=?", binding.bindingId());
+        assertTrue(bindingService.verifyBinding(binding.bindingId(), "user-1").verified());
+        com.example.platform.shared.web.TenantContext.set("other");
+        assertTrue(bindingService.findBinding(binding.bindingId(), "user-1").isEmpty());
+        assertTrue(bindingService.listUserBindings("user-1").isEmpty());
+        assertThrows(PlatformException.class, () -> bindingService.deleteBinding(binding.bindingId(), "user-1"));
+        com.example.platform.shared.web.TenantContext.set("notification-test");
 
         Optional<NotificationChannelBinding> found = bindingService.findBinding(binding.bindingId(), "user-1");
         assertTrue(found.isPresent());

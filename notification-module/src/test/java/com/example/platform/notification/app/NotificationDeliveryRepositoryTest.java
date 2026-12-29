@@ -54,10 +54,12 @@ class NotificationDeliveryRepositoryTest extends PostgresTestContainerSupport {
                     + "('binding-b','tenant-b',null,'recipient','EMAIL',true,'VERIFIED',true,'foreign',now(),now()),"
                     + "('binding-c','tenant-a','scoped','recipient','EMAIL',true,'VERIFIED',true,'workspace',now(),now()),"
                     + "('binding-d','tenant-a',null,'recipient','EMAIL',false,'PENDING',true,'other',now(),now())");
+            assertTrue(service.verifiedProvider("recipient", "EMAIL").isEmpty(), "No verification time");
+            dsl.execute("update notification.notification_channel_binding set last_verified_at=now() where verified=true");
             assertEquals("bound", service.verifiedProvider("recipient", "EMAIL").orElseThrow());
             assertTrue(service.verifiedProvider("other", "EMAIL").isEmpty());
             assertTrue(service.verifiedProvider("recipient", "SMS").isEmpty());
-            dsl.execute("update notification.notification_channel_binding set verified=true,verification_status='VERIFIED' where id='binding-d'");
+            dsl.execute("update notification.notification_channel_binding set verified=true,verification_status='VERIFIED',last_verified_at=now() where id='binding-d'");
             assertTrue(service.verifiedProvider("recipient", "EMAIL").isEmpty());
             dsl.execute("update notification.notification_channel_binding set enabled=false where id='binding-d'");
             assertEquals("bound", service.verifiedProvider("recipient", "EMAIL").orElseThrow());

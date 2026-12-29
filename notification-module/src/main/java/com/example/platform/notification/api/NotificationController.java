@@ -97,14 +97,14 @@ public class NotificationController {
     @Operation(summary = "Retry notification delivery",
                description = "Retry delivery of a failed notification")
     @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "Retry queued successfully"),
+        @ApiResponse(responseCode = "409", description = "No supported safe retry"),
         @ApiResponse(responseCode = "403", description = "Cross-tenant access denied"),
         @ApiResponse(responseCode = "404", description = "Notification not found")
     })
     public Map<String, Object> retry(@PathVariable String tenantId, @PathVariable String notificationId) {
         TenantGuard.assertSameTenant(tenantId);
         queryService.forEvent(notificationId);
-        return Map.of("notificationId", notificationId, "status", "RETRY_QUEUED");
+        throw unavailable();
     }
 
     // -------------------------------------------------------------------------
@@ -213,9 +213,10 @@ public class NotificationController {
 
     @PostMapping("/me/notification-channels/{bindingId}/verify")
     @Operation(summary = "Verify channel binding",
-               description = "Trigger verification for a channel binding (e.g., send verification email)")
+               description = "Read existing independent verification for this user and tenant")
     @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "Verification initiated"),
+        @ApiResponse(responseCode = "200", description = "Existing destination verification confirmed"),
+        @ApiResponse(responseCode = "409", description = "Independent verification required"),
         @ApiResponse(responseCode = "401", description = "Unauthorized"),
         @ApiResponse(responseCode = "404", description = "Binding not found")
     })
@@ -231,15 +232,20 @@ public class NotificationController {
     @Operation(summary = "Test channel binding",
                description = "Send a test notification through a channel binding")
     @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "Test notification sent"),
+        @ApiResponse(responseCode = "409", description = "Channel test unavailable"),
         @ApiResponse(responseCode = "401", description = "Unauthorized"),
         @ApiResponse(responseCode = "404", description = "Binding not found")
     })
     public Map<String, Object> testChannelBinding(HttpServletRequest request,
             @PathVariable String bindingId) {
         String userId = resolveAuthenticatedUserId(request);
-        channelBindingService.testBinding(bindingId, userId);
-        return Map.of("bindingId", bindingId, "status", "TEST_SENT");
+        channelBindingService.verifyBinding(bindingId, userId);
+        throw unavailable();
+    }
+
+    private static com.example.platform.shared.web.PlatformException unavailable() {
+        return new com.example.platform.shared.web.PlatformException(
+                com.example.platform.shared.web.CommonErrorCode.CONFLICT, "Notification action unavailable");
     }
 
     @PostMapping("/me/notification-channels/{bindingId}/disable")
@@ -497,11 +503,12 @@ public class NotificationController {
     @Operation(summary = "Admin: Retry delivery",
                description = "Retry a failed notification delivery (admin only)")
     @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "Retry queued successfully"),
+        @ApiResponse(responseCode = "409", description = "No supported safe retry"),
         @ApiResponse(responseCode = "404", description = "Delivery not found")
     })
     public Map<String, Object> adminRetryDelivery(@PathVariable String deliveryId) {
-        return Map.of("deliveryId", deliveryId, "status", "RETRY_QUEUED");
+        TenantGuard.requireTenantId();
+        throw unavailable();
     }
 
     // -------------------------------------------------------------------------

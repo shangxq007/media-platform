@@ -6,7 +6,7 @@ import com.example.platform.notification.domain.NotificationEventDefinition;
 import com.example.platform.notification.domain.NotificationSubscription;
 import com.example.platform.auditcontract.api.AuditPort;
 import com.example.platform.shared.web.PlatformException;
-import com.example.platform.shared.web.TenantContext;
+import com.example.platform.shared.web.TenantGuard;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -32,10 +32,16 @@ public class NotificationSubscriptionService {
         this.catalogService = catalogService;
     }
 
+    private static org.jooq.Condition ownedBy(String userId) {
+        return NOTIFICATION_SUBSCRIPTION.TENANT_ID.eq(TenantGuard.requireTenantId())
+                .and(NOTIFICATION_SUBSCRIPTION.USER_ID.eq(userId))
+                .and(NOTIFICATION_SUBSCRIPTION.WORKSPACE_ID.isNull());
+    }
+
     public List<NotificationSubscription> listUserSubscriptions(String userId) {
         return dsl.select()
                 .from(NOTIFICATION_SUBSCRIPTION)
-                .where(NOTIFICATION_SUBSCRIPTION.USER_ID.eq(userId))
+                .where(ownedBy(userId))
                 .orderBy(NOTIFICATION_SUBSCRIPTION.EVENT_KEY)
                 .fetch(this::mapRecord);
     }
@@ -59,7 +65,7 @@ public class NotificationSubscriptionService {
     public Optional<NotificationSubscription> findSubscription(String userId, String eventKey) {
         var rec = dsl.select()
                 .from(NOTIFICATION_SUBSCRIPTION)
-                .where(NOTIFICATION_SUBSCRIPTION.USER_ID.eq(userId))
+                .where(ownedBy(userId))
                 .and(NOTIFICATION_SUBSCRIPTION.EVENT_KEY.eq(eventKey))
                 .fetchOne();
         return Optional.ofNullable(rec).map(this::mapRecord);
@@ -95,7 +101,7 @@ public class NotificationSubscriptionService {
         }
 
         String subscriptionId = ("nsu_" + java.util.UUID.randomUUID().toString().replace("-", ""));
-        String tenantId = TenantContext.get();
+        String tenantId = TenantGuard.requireTenantId();
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
 
         dsl.insertInto(NOTIFICATION_SUBSCRIPTION)
@@ -128,22 +134,18 @@ public class NotificationSubscriptionService {
         }
 
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        dsl.update(NOTIFICATION_SUBSCRIPTION)
+        var updated = dsl.update(NOTIFICATION_SUBSCRIPTION)
                 .set(NOTIFICATION_SUBSCRIPTION.ENABLED, enabled)
                 .set(NOTIFICATION_SUBSCRIPTION.CHANNELS, NotificationPayloadJson.toJson(channels != null && !channels.isEmpty() ? channels : existing.channels()))
                 .set(NOTIFICATION_SUBSCRIPTION.UPDATED_AT, now)
-                .where(NOTIFICATION_SUBSCRIPTION.ID.eq(existing.subscriptionId()))
-                .execute();
+                .where(ownedBy(userId).and(NOTIFICATION_SUBSCRIPTION.ID.eq(existing.subscriptionId())))
+                .returning().fetchSingle();
 
         audit.record("USER", "NOTIFICATION_SUBSCRIPTION_UPDATED", "NOTIFICATION",
                 "SUBSCRIPTION", existing.subscriptionId(),
                 Map.of("userId", userId, "eventKey", eventKey, "enabled", enabled));
 
-        return new NotificationSubscription(existing.subscriptionId(), existing.tenantId(),
-                existing.workspaceId(), existing.userId(), existing.eventKey(),
-                enabled, channels, existing.frequency(), existing.filters(),
-                existing.quietHoursStart(), existing.quietHoursEnd(), existing.quietHoursTimezone(),
-                existing.createdAt(), now.atOffset(ZoneOffset.UTC));
+        return mapRecord(updated);
     }
 
     public List<NotificationSubscription> batchUpdate(String userId, List<Map<String, Object>> updates) {

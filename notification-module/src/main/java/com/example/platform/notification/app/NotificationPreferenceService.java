@@ -4,9 +4,8 @@ import static com.example.platform.typedschema.jooq.generated.notification.table
 
 import com.example.platform.notification.domain.NotificationPreference;
 import com.example.platform.auditcontract.api.AuditPort;
-import com.example.platform.shared.web.TenantContext;
+import com.example.platform.shared.web.TenantGuard;
 import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Map;
 import org.jooq.DSLContext;
@@ -29,7 +28,8 @@ public class NotificationPreferenceService {
 
     public NotificationPreference getPreferences(String userId) {
         var rec = dsl.selectFrom(NOTIFICATION_PREFERENCE)
-                .where(NOTIFICATION_PREFERENCE.USER_ID.eq(userId))
+                .where(NOTIFICATION_PREFERENCE.TENANT_ID.eq(TenantGuard.requireTenantId()))
+                .and(NOTIFICATION_PREFERENCE.USER_ID.eq(userId))
                 .fetchOne();
         if (rec != null) return mapRecord(rec);
         return createDefaultPreferences(userId);
@@ -39,11 +39,11 @@ public class NotificationPreferenceService {
             Map<String, Boolean> channelEnabled, Map<String, Boolean> eventEnabled,
             String quietHoursStart, String quietHoursEnd, String quietHoursTimezone,
             String digestMode, boolean criticalOverride) {
-        String tenantId = TenantContext.get();
+        String tenantId = TenantGuard.requireTenantId();
         String preferenceId = ("npr_" + java.util.UUID.randomUUID().toString().replace("-", ""));
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
 
-        dsl.insertInto(NOTIFICATION_PREFERENCE)
+        var updated = dsl.insertInto(NOTIFICATION_PREFERENCE)
                 .set(NOTIFICATION_PREFERENCE.ID, preferenceId)
                 .set(NOTIFICATION_PREFERENCE.TENANT_ID, tenantId)
                 .set(NOTIFICATION_PREFERENCE.USER_ID, userId)
@@ -68,25 +68,20 @@ public class NotificationPreferenceService {
                 .set(NOTIFICATION_PREFERENCE.DIGEST_MODE, digestMode != null ? digestMode : "IMMEDIATE")
                 .set(NOTIFICATION_PREFERENCE.CRITICAL_OVERRIDE, criticalOverride)
                 .set(NOTIFICATION_PREFERENCE.UPDATED_AT, now)
-                .execute();
+                .returning().fetchSingle();
 
         audit.record("USER", "NOTIFICATION_PREFERENCE_UPDATED", "NOTIFICATION",
                 "PREFERENCE", userId,
                 Map.of("userId", userId, "globalEnabled", globalEnabled,
-                        "digestMode", digestMode, "criticalOverride", criticalOverride));
+                        "digestMode", updated.get(NOTIFICATION_PREFERENCE.DIGEST_MODE), "criticalOverride", criticalOverride));
 
         log.info("NotificationPreferenceService: updated preferences for user={}", userId);
-        OffsetDateTime nowOdt = now.atOffset(ZoneOffset.UTC);
-        return new NotificationPreference(preferenceId,
-                tenantId, userId, globalEnabled, channelEnabled, eventEnabled,
-                quietHoursStart, quietHoursEnd, quietHoursTimezone,
-                digestMode != null ? digestMode : "IMMEDIATE", criticalOverride,
-                nowOdt, nowOdt);
+        return mapRecord(updated);
     }
 
     private NotificationPreference createDefaultPreferences(String userId) {
         String preferenceId = ("npr_" + java.util.UUID.randomUUID().toString().replace("-", ""));
-        String tenantId = TenantContext.get();
+        String tenantId = TenantGuard.requireTenantId();
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         Map<String, Boolean> defaultChannels = Map.of("IN_APP", true, "EMAIL", true, "SMS", false, "WEBHOOK", false);
 
@@ -105,13 +100,12 @@ public class NotificationPreferenceService {
                 .doNothing()
                 .execute();
 
-        OffsetDateTime nowOdt = now.atOffset(ZoneOffset.UTC);
-        return new NotificationPreference(preferenceId, tenantId, userId,
-                true, defaultChannels, Map.of(), null, null, null,
-                "IMMEDIATE", true, nowOdt, nowOdt);
+        // An intervening preference update wins over the proposed defaults.
+        return mapRecord(dsl.selectFrom(NOTIFICATION_PREFERENCE)
+                .where(NOTIFICATION_PREFERENCE.TENANT_ID.eq(tenantId))
+                .and(NOTIFICATION_PREFERENCE.USER_ID.eq(userId)).fetchSingle());
     }
 
-    @SuppressWarnings("unchecked")
     private NotificationPreference mapRecord(Record rec) {
         String channelEnabledRaw = rec.get(NOTIFICATION_PREFERENCE.CHANNEL_ENABLED);
         Map<String, Boolean> channelEnabled = channelEnabledRaw != null && !channelEnabledRaw.isBlank()
