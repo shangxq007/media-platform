@@ -5,7 +5,6 @@ import com.example.platform.entitlement.domain.EntitlementCommandType;
 import com.example.platform.entitlement.domain.EntitlementGrantCommand;
 import com.example.platform.entitlement.infrastructure.EntitlementCommandAuditRepository;
 import com.example.platform.entitlement.infrastructure.EntitlementGrantRepository;
-import com.example.platform.entitlement.infrastructure.InMemoryEntitlementCache;
 import com.example.platform.entitlement.infrastructure.WorkspaceMemberEntitlementGrantRepository;
 import com.example.platform.shared.commercial.PrincipalRef;
 import com.example.platform.shared.commercial.PrincipalType;
@@ -33,7 +32,6 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -45,7 +43,6 @@ class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSuppo
     private static AnnotationConfigApplicationContext context;
     private static JdbcTemplate jdbc;
     private static EntitlementService authority;
-    private static InMemoryEntitlementCache cache;
 
     @BeforeAll
     static void startDatabase() {
@@ -54,7 +51,6 @@ class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSuppo
         context = new AnnotationConfigApplicationContext(TestConfiguration.class);
         jdbc = context.getBean(JdbcTemplate.class);
         authority = context.getBean(EntitlementService.class);
-        cache = context.getBean(InMemoryEntitlementCache.class);
     }
 
     @AfterAll
@@ -65,8 +61,7 @@ class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSuppo
 
     @BeforeEach
     void reset() {
-        jdbc.execute("TRUNCATE entitlement.entitlement_command_audit, entitlement.workspace_member_entitlement_grant, entitlement.entitlement_grant CASCADE");
-        cache.clear();
+        jdbc.execute("TRUNCATE entitlement.entitlement_command_audit, entitlement.workspace_member_entitlement_grant, entitlement.entitlement_grant");
     }
 
     @Test
@@ -149,17 +144,24 @@ class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSuppo
     }
 
     @Test
-    void persistenceFailureDoesNotMutateCacheOrGrantAccess() {
+    void persistenceFailureCannotPublishAGrantOrReuseAPreviousDecision() {
         PrincipalRef principal = principal("tenant-a", "user-a");
+        authority.execute(grant(principal, "verified", "previous", "verified-key", "actor"));
+        assertTrue(authority.checkFeature(principal, "previous").allowed());
+        assertEquals(List.of("previous"), authority.getSnapshot(principal).featureCodes());
         jdbc.execute("ALTER TABLE entitlement.entitlement_grant RENAME TO test_unavailable_grant");
         try {
             assertThrows(org.springframework.jdbc.BadSqlGrammarException.class, () -> authority.execute(
                     grant(principal, "grant-a", "feature-a", "db-down", "actor")));
-            assertNull(cache.get(principal.tenantId() + ":" + principal.principalId()));
             assertFalse(authority.checkFeature(principal, "feature-a").allowed());
+            assertFalse(authority.checkFeature(principal, "previous").allowed());
+            assertThrows(org.springframework.jdbc.BadSqlGrammarException.class, () -> authority.getSnapshot(principal));
         } finally {
             jdbc.execute("ALTER TABLE entitlement.test_unavailable_grant RENAME TO entitlement_grant");
         }
+        assertEquals(List.of("previous"), authority.getSnapshot(principal).featureCodes());
+        assertFalse(authority.checkFeature(principal, "feature-a").allowed());
+        assertEquals(1L, count("entitlement.entitlement_command_audit"));
     }
 
     @Test
@@ -253,7 +255,6 @@ class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSuppo
         private static DataSource dataSource;
         @Bean DataSource dataSource() { return dataSource; }
         @Bean JdbcTemplate jdbcTemplate(DataSource source) { return new JdbcTemplate(source); }
-        @Bean InMemoryEntitlementCache cache() { return new InMemoryEntitlementCache(); }
         @Bean EntitlementGrantRepository grantRepository(JdbcTemplate template) {
             return new EntitlementGrantRepository(template);
         }
@@ -265,8 +266,8 @@ class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSuppo
         }
         @Bean EntitlementService entitlementService(
                 EntitlementGrantRepository grants, WorkspaceMemberEntitlementGrantRepository workspace,
-                EntitlementCommandAuditRepository audit, InMemoryEntitlementCache cache) {
-            return new EntitlementService(grants, workspace, audit, cache);
+                EntitlementCommandAuditRepository audit) {
+            return new EntitlementService(grants, workspace, audit);
         }
         @Bean PlatformTransactionManager transactionManager(DataSource source) {
             return new DataSourceTransactionManager(source);

@@ -97,11 +97,21 @@ class CommercialAdmissionServiceTest {
     }
 
     @Test
+    void featureChecksWithoutAPrincipalStayClosedBeforeAnyRead() {
+        var grants = mock(EntitlementGrantRepository.class);
+        var workspace = mock(WorkspaceMemberEntitlementGrantRepository.class);
+        var reader = new EntitlementService(grants, workspace, mock(EntitlementCommandAuditRepository.class));
+        var refusal = reader.checkFeature(null, "render.job.create");
+        assertFalse(refusal.allowed());
+        assertEquals("principal-required", refusal.reasonCode());
+        verifyNoInteractions(grants, workspace);
+    }
+
+    @Test
     void advisoryAndLockedGrantsAgreeRegardlessOfOrderingAndRefuseFreshRevocation() {
         var repo = mock(EntitlementGrantRepository.class);
         var workspace = mock(WorkspaceMemberEntitlementGrantRepository.class);
-        var reader = new EntitlementService(repo, workspace, mock(EntitlementCommandAuditRepository.class),
-                new InMemoryEntitlementCache());
+        var reader = new EntitlementService(repo, workspace, mock(EntitlementCommandAuditRepository.class));
         var admission = new CommercialAdmissionService(reader, quota);
         for (String feature : List.of("render.job.create", "artifact.source.upload")) {
             var a = grant(feature, "a", "ACTIVE", null);

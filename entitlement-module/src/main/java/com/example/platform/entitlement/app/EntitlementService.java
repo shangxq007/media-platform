@@ -6,11 +6,9 @@ import com.example.platform.entitlement.domain.EntitlementCommandType;
 import com.example.platform.entitlement.domain.EntitlementGrantCommand;
 import com.example.platform.entitlement.domain.EntitlementGrantView;
 import com.example.platform.entitlement.domain.EntitlementSnapshot;
-import com.example.platform.entitlement.domain.FeatureCheckCommand;
 import com.example.platform.entitlement.domain.WorkspaceMemberEntitlementGrant;
 import com.example.platform.entitlement.infrastructure.EntitlementCommandAuditRepository;
 import com.example.platform.entitlement.infrastructure.EntitlementGrantRepository;
-import com.example.platform.entitlement.infrastructure.InMemoryEntitlementCache;
 import com.example.platform.entitlement.infrastructure.WorkspaceMemberEntitlementGrantRepository;
 import com.example.platform.shared.commercial.PrincipalRef;
 import java.time.Instant;
@@ -18,8 +16,6 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Sole logical command and fail-closed read boundary for Entitlement grants. */
 @Service
@@ -27,17 +23,14 @@ public class EntitlementService implements com.example.platform.entitlement.api.
     private final EntitlementGrantRepository grants;
     private final WorkspaceMemberEntitlementGrantRepository workspaceGrants;
     private final EntitlementCommandAuditRepository audit;
-    private final InMemoryEntitlementCache cache;
 
     public EntitlementService(
             EntitlementGrantRepository grants,
             WorkspaceMemberEntitlementGrantRepository workspaceGrants,
-            EntitlementCommandAuditRepository audit,
-            InMemoryEntitlementCache cache) {
+            EntitlementCommandAuditRepository audit) {
         this.grants = grants;
         this.workspaceGrants = workspaceGrants;
         this.audit = audit;
-        this.cache = cache;
     }
 
     /** Idempotency claim, state mutation, and durable audit completion are one transaction. */
@@ -54,7 +47,6 @@ public class EntitlementService implements com.example.platform.entitlement.api.
             case WORKSPACE_EXTEND -> extendWorkspace(command);
         };
         audit.complete(commandId, result, Instant.now());
-        publishProjectionAfterCommit(result);
         return new EntitlementCommandResult(commandId, result);
     }
 
@@ -109,16 +101,10 @@ public class EntitlementService implements com.example.platform.entitlement.api.
 
     @Transactional(readOnly = true)
     public List<EntitlementGrantView> listGrants(PrincipalRef principal) {
-        try {
-            Instant now = Instant.now();
-            java.util.ArrayList<EntitlementGrantView> result = new java.util.ArrayList<>(
-                    grants.findActive(principal, now));
-            result.addAll(workspaceGrants.findActive(principal, now));
-            return List.copyOf(result);
-        } catch (RuntimeException unavailable) {
-            cache.remove(cacheKey(principal));
-            throw unavailable;
-        }
+        Instant now = Instant.now();
+        var result = new java.util.ArrayList<>(grants.findActive(principal, now));
+        result.addAll(workspaceGrants.findActive(principal, now));
+        return List.copyOf(result);
     }
 
     @Transactional(readOnly = true)
@@ -133,18 +119,16 @@ public class EntitlementService implements com.example.platform.entitlement.api.
 
     @Transactional(readOnly = true)
     public AccessDecision checkFeature(PrincipalRef principal, String featureCode) {
+        if (principal == null) return decision(false, null, "principal-required");
         try {
             List<EntitlementGrantView> active = listGrants(principal);
             Instant now = Instant.now();
             var matches = eligible(active, principal, featureCode, null, null, now);
             if (matches.size() != 1) {
-                cache.remove(cacheKey(principal));
                 return decision(false, null, matches.isEmpty() ? "no-grant" : "ambiguous-grant");
             }
-            cache.put(project(principal, active, now));
             return decision(true, matches.getFirst().grantId(), "explicit-grant");
         } catch (RuntimeException unavailable) {
-            cache.remove(cacheKey(principal));
             return decision(false, null, "persistence-unavailable");
         }
     }
@@ -152,9 +136,7 @@ public class EntitlementService implements com.example.platform.entitlement.api.
     @Transactional(readOnly = true)
     public EntitlementSnapshot getSnapshot(PrincipalRef principal) {
         List<EntitlementGrantView> active = listGrants(principal);
-        var projection = project(principal, active, Instant.now());
-        cache.put(projection);
-        return projection;
+        return project(principal, active, Instant.now());
     }
 
     // Candidate selection only. Callers still own membership, resource authorization and locking.
@@ -179,30 +161,9 @@ public class EntitlementService implements com.example.platform.entitlement.api.
                 .filter(java.util.Objects::nonNull).distinct().toList();
         var expiry = visible.stream().map(EntitlementGrantView::expiresAt)
                 .filter(java.util.Objects::nonNull).min(Instant::compareTo).orElse(null);
-        return new EntitlementSnapshot(cacheKey(principal),
+        return new EntitlementSnapshot(principal.tenantId() + ":" + principal.principalId(),
                 visible.stream().map(EntitlementGrantView::bundleCode).sorted().toList(),
                 profiles.size() == 1 ? profiles.getFirst() : null, expiry);
-    }
-
-    /** Ambiguous legacy reads cannot grant access. */
-    public AccessDecision checkFeature(FeatureCheckCommand command) {
-        return decision(false, null, "principal-required");
-    }
-
-    public AccessDecision checkFeatureAccess(FeatureCheckCommand command) { return checkFeature(command); }
-
-    private void publishProjectionAfterCommit(EntitlementGrantView result) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) return;
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCommit() {
-                if ("ACTIVE".equals(result.status())) {
-                    cache.put(new EntitlementSnapshot(cacheKey(result.principal()),
-                            List.of(result.bundleCode()), result.quotaProfileCode(), result.expiresAt()));
-                } else {
-                    cache.remove(cacheKey(result.principal()));
-                }
-            }
-        });
     }
 
     private static AccessDecision decision(boolean allowed, String grantId, String reason) {
@@ -210,9 +171,4 @@ public class EntitlementService implements com.example.platform.entitlement.api.
                 allowed ? "Access granted" : "Access denied", null, List.of(), grantId,
                 null, null, null, null, List.of(), null, false);
     }
-
-    private static String cacheKey(PrincipalRef principal) {
-        return principal.tenantId() + ":" + principal.principalId();
-    }
-
 }
