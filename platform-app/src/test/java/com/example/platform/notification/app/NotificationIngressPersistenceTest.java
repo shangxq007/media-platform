@@ -60,10 +60,8 @@ class NotificationIngressPersistenceTest extends PostgresTestContainerSupport {
     @Import({OutboxBackedNotificationEventPublisher.class, NotificationOutboxEvents.class})
     static class Config {
         @Bean(destroyMethod="close") DataSource dataSource() {
-            DataSource ds = createDataSource();
-            org.flywaydb.core.Flyway.configure().dataSource(ds)
-                    .locations("classpath:db/migration").load().migrate();
-            return ds;
+            com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
+            return createDataSource();
         }
         @Bean DSLContext dsl(DataSource ds) { return DSL.using(new TransactionAwareDataSourceProxy(ds), SQLDialect.POSTGRES); }
         @Bean PlatformTransactionManager transactionManager(DataSource ds) { return new DataSourceTransactionManager(ds); }

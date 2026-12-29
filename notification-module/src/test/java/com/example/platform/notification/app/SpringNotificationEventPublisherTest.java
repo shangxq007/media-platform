@@ -12,19 +12,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.jooq.DSLContext;
-import org.jooq.impl.DSL;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
-import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
@@ -43,9 +37,7 @@ import org.springframework.test.context.TestPropertySource;
     properties = {
         "app.security.enabled=false",
         "app.identity.api-key-auth-enabled=false",
-        "spring.flyway.enabled=false",
-        "spring.sql.init.mode=never",
-        "spring.ai.openai.api-key=test-key"
+        "spring.sql.init.mode=never"
     }
 )
 @ActiveProfiles("test")
@@ -54,12 +46,14 @@ import org.springframework.test.context.TestPropertySource;
 })
 class SpringNotificationEventPublisherTest extends PostgresTestContainerSupport {
 
-    @SpringBootApplication
+    @org.springframework.boot.SpringBootConfiguration
     @EnableAutoConfiguration
-    @ComponentScan(basePackages = {
-        "com.example.platform.notification.app",
-        "com.example.platform.notification.infrastructure",
-        "com.example.platform.shared.web"
+    @org.springframework.context.annotation.Import({
+        SpringNotificationEventPublisher.class, NotificationEventCatalogService.class,
+        NotificationSubscriptionService.class, NotificationPreferenceService.class,
+        NotificationInboxService.class, NotificationRenderingService.class, NotificationChannelBindingService.class,
+        com.example.platform.notification.infrastructure.NotificationProviderRouter.class,
+        com.example.platform.notification.infrastructure.WebhookUrlValidator.class
     })
     static class TestNotificationConfig {
         @Bean
@@ -69,9 +63,6 @@ class SpringNotificationEventPublisherTest extends PostgresTestContainerSupport 
             };
         }
     }
-
-    private static javax.sql.DataSource schemaDataSource;
-    private static DSLContext schemaDsl;
 
     @Autowired
     private SpringNotificationEventPublisher publisher;
@@ -88,22 +79,10 @@ class SpringNotificationEventPublisherTest extends PostgresTestContainerSupport 
     @Autowired
     private NotificationEventCatalogService catalogService;
 
-    @BeforeAll
-    static void setUpSchema() {
-        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
-        schemaDataSource = createDataSource();
-        schemaDsl = DSL.using(schemaDataSource, org.jooq.SQLDialect.POSTGRES);
-    }
-
-    @AfterAll
-    static void tearDownSchema() {
-        closeDataSource(schemaDataSource);
-    }
-
     @BeforeEach
     void setUp() {
         TenantContext.set("test-tenant");
-        schemaDsl.execute("truncate table notification.notification_user_inbox, notification.notification_delivery_record, "
+        dsl.execute("truncate table notification.notification_user_inbox, notification.notification_delivery_record, "
                 + "notification.notification_preference, notification.notification_delivery, notification.notification_record, "
                 + "notification.notification_channel_binding, notification.notification_subscription, "
                 + "notification.notification_template, notification.notification_event_definition, notification.notification_event");
@@ -127,12 +106,12 @@ class SpringNotificationEventPublisherTest extends PostgresTestContainerSupport 
     }
 
     private void seedEventDefinitions() {
-        schemaDsl.execute("""
+        dsl.execute("""
             INSERT INTO notification.notification_event_definition (id, event_key, name, description, category, severity, visibility, user_configurable, critical, default_enabled, supported_channels, created_at, updated_at)
             VALUES ('1', 'render.job.completed', 'Render Job Completed', 'desc', 'RENDER', 'INFO', 'USER_CONFIGURABLE', true, false, true, '["IN_APP","EMAIL","SMS","WEBHOOK"]', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
             ON CONFLICT (event_key) DO NOTHING
         """);
-        schemaDsl.execute("""
+        dsl.execute("""
             INSERT INTO notification.notification_event_definition (id, event_key, name, description, category, severity, visibility, user_configurable, critical, default_enabled, supported_channels, created_at, updated_at)
             VALUES ('2', 'security.suspicious_activity', 'Security Alert', 'desc', 'SECURITY', 'CRITICAL', 'ADMIN_CONTROLLED', false, true, true, '["IN_APP","EMAIL","SMS","WEBHOOK"]', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
             ON CONFLICT (event_key) DO NOTHING
