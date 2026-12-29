@@ -58,7 +58,6 @@ frontend/scripts/verify-h4-route-reachability.mjs	REUSE	VIABLE_BUILD_TEST_GOVERN
 frontend/src/api/admin/analytics.ts	MIGRATE	ADMIN_CLIENT_SCOPE_AND_TYPED_CONTRACT
 frontend/src/api/admin/audit.ts	MIGRATE	ADMIN_CLIENT_SCOPE_AND_TYPED_CONTRACT
 frontend/src/api/admin/billing-admin.ts	MIGRATE	ADMIN_CLIENT_SCOPE_AND_TYPED_CONTRACT
-frontend/src/api/admin/config.ts	MIGRATE	ADMIN_CLIENT_SCOPE_AND_TYPED_CONTRACT
 frontend/src/api/admin/delivery.ts	MIGRATE	ADMIN_CLIENT_SCOPE_AND_TYPED_CONTRACT
 frontend/src/api/admin/entitlement-admin.ts	MIGRATE	ADMIN_CLIENT_SCOPE_AND_TYPED_CONTRACT
 frontend/src/api/admin/extension.ts	MIGRATE	ADMIN_CLIENT_SCOPE_AND_TYPED_CONTRACT
@@ -102,7 +101,6 @@ frontend/src/api/dev/index.ts	REUSE	CONTRACT_FIRST_DATA_FOUNDATION
 frontend/src/api/dev/safe-preflight-reports.client.ts	REUSE	CONTRACT_FIRST_DATA_FOUNDATION
 frontend/src/api/editorial-template.ts	REUSE	AUTHENTICATED_CONTRACT_CLIENT
 frontend/src/api/formal-render.ts	REUSE	FORMAL_REVISION_RENDER_PRODUCT_CLIENT
-frontend/src/api/graphqlClient.ts	REUSE	CONTRACT_FIRST_DATA_FOUNDATION
 frontend/src/api/guard/contract-guard.ts	REUSE	CONTRACT_FIRST_DATA_FOUNDATION
 frontend/src/api/import-metadata.ts	MIGRATE	HANDWRITTEN_OR_LEGACY_CLIENT_TO_PLATFORM_CLIENT
 frontend/src/api/index.ts	MIGRATE	HANDWRITTEN_OR_LEGACY_CLIENT_TO_PLATFORM_CLIENT
