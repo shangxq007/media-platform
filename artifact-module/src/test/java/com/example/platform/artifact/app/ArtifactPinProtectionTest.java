@@ -56,8 +56,22 @@ class ArtifactPinProtectionTest extends PostgresTestContainerSupport {
         dataSource = createDataSource();
         var settings = new Settings().withRenderNameCase(RenderNameCase.LOWER);
         dsl = DSL.using(dataSource, SQLDialect.POSTGRES, settings);
-        com.example.platform.artifact.testutil.ArtifactSchemaFixture.createCanonicalTables(
-                new org.springframework.jdbc.core.JdbcTemplate(dataSource));
+        // Use the migrated V1 graph. A pin must have a valid revision owner even in
+        // the negative Artifact cases, so an unrelated revision FK cannot pass them.
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        jdbc.update("insert into identity.tenant(id,name,status,created_at) values (?,?,'ACTIVE',now())",
+                TENANT, "Pin test");
+        jdbc.update("insert into identity.project(id,tenant_id,name,created_at) values ('proj-1',?,?,now())",
+                TENANT, "Pin project");
+        jdbc.update("""
+                insert into timeline.timeline_snapshot(id,tenant_id,project_id,payload_json,schema_version)
+                values ('snapshot-1',?,'proj-1','{"schemaVersion":"timeline-2.0","tracks":[]}', 'timeline-2.0')
+                """, TENANT);
+        jdbc.update("""
+                insert into timeline.timeline_revision(id,tenant_id,project_id,revision_number,snapshot_id,
+                    content_hash,schema_version,source,created_at)
+                values ('trev-hist-1',?,'proj-1',1,'snapshot-1',?,'timeline-2.0','pin-test',now())
+                """, TENANT, "c".repeat(64));
     }
 
     @AfterAll
@@ -136,24 +150,30 @@ class ArtifactPinProtectionTest extends PostgresTestContainerSupport {
     void r5_pinProtectionRequiresCanonicalArtifactPresence() {
         // DB FK (fk_artifact_pin_artifact) rejects a pin for a nonexistent Artifact —
         // canonical existence is database-enforced, not just application-validated.
-        assertThrows(org.jooq.exception.DataAccessException.class, () ->
-                pinRepository.insert("pin-x", "trev-x", "proj-x", "tenant-1",
+        var failure = assertThrows(org.jooq.exception.DataAccessException.class, () ->
+                pinRepository.insert("pin-x", "trev-hist-1", "proj-1", TENANT,
                         "art-phantom", DIGEST, Instant.now()));
+        assertArtifactConstraint(failure);
         assertFalse(pinRepository.isPinned("art-phantom"));
     }
 
     @Test
     void r6_pinProtectionRejectsCrossTenantArtifactOwnership() {
-        artifactRepository.insertRaw(new ArtifactId(ARTIFACT_ID), TENANT, DIGEST, 1024L,
+        artifactRepository.insertRaw(new ArtifactId(ARTIFACT_ID), "tenant-other", DIGEST, 1024L,
                 ArtifactMediaType.VIDEO, ArtifactKind.RENDER_MASTER, ArtifactState.AVAILABLE, null);
 
         var failure = assertThrows(org.jooq.exception.DataAccessException.class, () ->
-                pinRepository.insert("pin-cross-owner", "trev-x", "proj-x", "tenant-other",
+                pinRepository.insert("pin-cross-owner", "trev-hist-1", "proj-1", TENANT,
                         ARTIFACT_ID, DIGEST, Instant.now()));
 
+        assertArtifactConstraint(failure);
+        assertFalse(pinRepository.isPinned(ARTIFACT_ID));
+    }
+
+    private static void assertArtifactConstraint(org.jooq.exception.DataAccessException failure) {
         var postgresFailure = (org.postgresql.util.PSQLException) failure.getCause();
         assertEquals("23503", postgresFailure.getSQLState());
-        assertFalse(pinRepository.isPinned(ARTIFACT_ID));
+        assertEquals("fk_artifact_pin_artifact", postgresFailure.getServerErrorMessage().getConstraint());
     }
 
     @Test
