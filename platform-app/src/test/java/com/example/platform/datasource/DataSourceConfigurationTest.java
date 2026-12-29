@@ -32,7 +32,6 @@ class DataSourceConfigurationTest extends PostgresTestContainerSupport {
         Map<String, NamedDataSourceProperties> sources = new LinkedHashMap<>();
         sources.put(name, props);
         properties.setSources(sources);
-        properties.setFederationEnabled(false);
         return properties;
     }
 

@@ -1,5 +1,8 @@
 package com.example.platform.testinfra;
-import com.example.platform.DslContextConfiguration;
+import com.example.platform.datasource.DataSourceConfiguration;
+import com.example.platform.PlatformApplication;
+import com.example.platform.runtime.PlatformFfmpegWorkerApplication;
+import org.springframework.context.annotation.Import;
 import com.example.platform.shared.test.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -9,12 +12,23 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /** Uses the production jOOQ/Spring wiring against real PG18; inner owner commits cannot release caller locks. */
 class FirstRenderTransactionPostgresTest {
+ private static org.jooq.DSLContext productionContext(boolean worker, javax.sql.DataSource source,
+                                                     DataSourceTransactionManager manager) throws Exception {
+  var role=worker ? PlatformFfmpegWorkerApplication.class : PlatformApplication.class;
+  assertTrue(java.util.Arrays.asList(role.getAnnotation(Import.class).value()).contains(DataSourceConfiguration.class));
+  var db=new DataSourceConfiguration().dslContext(source,manager);
+  assertEquals(org.jooq.SQLDialect.POSTGRES,db.dialect());
+  assertEquals(org.jooq.conf.RenderNameCase.AS_IS,db.configuration().settings().getRenderNameCase());
+  assertInstanceOf(org.springframework.boot.jooq.autoconfigure.SpringTransactionProvider.class,
+          db.configuration().transactionProvider());
+  return db;
+ }
+
  @ParameterizedTest @ValueSource(booleans={false,true}) void nestedJooqCommitIsRolledBackWithOuterAcceptance(boolean worker) throws Exception {
   var provider=TestDatabaseConnectionProvider.fromControlledLaunch();
   try(var schema=TestDatabaseSchema.open(provider)) {
    var source=new SingleConnectionDataSource(schema.connection(),true);var manager=new DataSourceTransactionManager(source);
-   var db=worker ? new com.example.platform.datasource.DataSourceConfiguration().dslContext(source,manager)
-       : new DslContextConfiguration().dslContext(source,manager);
+   var db=productionContext(worker,source,manager);
    db.execute("create table transaction_probe(id int primary key)");
    assertThrows(IllegalStateException.class,()->new TransactionTemplate(manager).execute(tx->{
     db.execute("insert into transaction_probe values(1)");
@@ -28,8 +42,7 @@ class FirstRenderTransactionPostgresTest {
   var provider=TestDatabaseConnectionProvider.fromControlledLaunch();
   try(var schema=TestDatabaseSchema.open(provider);var contender=provider.openConnectionForSchema(schema.name())) {
    var source=new SingleConnectionDataSource(schema.connection(),true);var manager=new DataSourceTransactionManager(source);
-   var db=worker ? new com.example.platform.datasource.DataSourceConfiguration().dslContext(source,manager)
-       : new DslContextConfiguration().dslContext(source,manager);
+   var db=productionContext(worker,source,manager);
    db.execute("create table lock_probe(id int primary key)");db.execute("insert into lock_probe values(1)");
    new TransactionTemplate(manager).execute(tx->{
     db.fetch("select * from lock_probe for update");

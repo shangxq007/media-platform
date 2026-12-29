@@ -17,7 +17,7 @@ billing-module/src/test/java/com/example/platform/billing/app/BillingLedgerServi
 billing-module/src/test/java/com/example/platform/billing/app/CreditWalletServiceTest.java	CreditWalletServiceTest	SIMPLE	single DSL wallet repository; no nested tx
 billing-module/src/test/java/com/example/platform/billing/app/SubscriptionBillingServiceTest.java	SubscriptionBillingServiceTest	SIMPLE	single DSL subscription repository; no nested tx
 billing-module/src/test/java/com/example/platform/billing/infrastructure/CreditWalletJdbcRepositoryTest.java	CreditWalletJdbcRepositoryTest	SIMPLE	single DSL JDBC repository; no nested tx
-datasource-module/src/test/java/com/example/platform/datasource/DslContextRegistryTest.java	DslContextRegistryTest	SIMPLE	single DSL registry test; no concurrent tx
+platform-app/src/test/java/com/example/platform/datasource/DslContextRegistryTest.java	DslContextRegistryTest	SIMPLE	single DSL registry test; no concurrent tx
 delivery-module/src/test/java/com/example/platform/delivery/app/DeliveryDestinationUriIndexServiceTest.java	DeliveryDestinationUriIndexServiceTest	SIMPLE	single DSL; no nested tx
 delivery-module/src/test/java/com/example/platform/delivery/app/DeliveryStorageUriReferenceContributorTest.java	DeliveryStorageUriReferenceContributorTest	SIMPLE	single DSL; no nested tx
 user-analytics-module/src/test/java/com/example/platform/analytics/nlq/infrastructure/NlqJdbcRepositoryTest.java	NlqJdbcRepositoryTest	SIMPLE	single DSL JDBC repository; no nested tx

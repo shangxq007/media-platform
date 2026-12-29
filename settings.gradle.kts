@@ -19,7 +19,6 @@ include(
     "prompt-module",
     "secrets-config-module",
     "extension-module",
-    "datasource-module",
     "observability-module",
     "outbox-event-module",
     "audit-compliance-module",

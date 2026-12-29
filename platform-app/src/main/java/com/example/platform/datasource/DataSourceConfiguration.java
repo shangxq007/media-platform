@@ -54,6 +54,7 @@ public class DataSourceConfiguration {
         var config = new org.jooq.impl.DefaultConfiguration();
         config.set(new TransactionAwareDataSourceProxy(dataSource));
         config.set(SQLDialect.POSTGRES);
+        config.set(new org.jooq.conf.Settings().withRenderNameCase(org.jooq.conf.RenderNameCase.AS_IS));
         config.set(new org.springframework.boot.jooq.autoconfigure.SpringTransactionProvider(manager));
         org.slf4j.LoggerFactory.getLogger(DataSourceConfiguration.class).info("JOOQ_TRANSACTION_PROVIDER={}", config.transactionProvider().getClass().getName());
         return DSL.using(config);

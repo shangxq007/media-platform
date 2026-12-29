@@ -56,3 +56,5 @@ local com.example.platform.component.owners.AuthenticatedOwnerReadsHttpTest
 local com.example.platform.component.owners.ExportPanelScopeHttpTest
 local com.example.platform.component.workspace.WorkspaceAuthorityHttpTest
 local com.example.platform.component.ComponentBatchAssemblyTest
+local com.example.platform.datasource.DataSourceConfigurationTest
+local com.example.platform.datasource.DslContextRegistryTest

@@ -10,7 +10,6 @@ PROJECT	TEST_TASK	SOURCE_SET	DISCOVERED_TEST_COUNT	USES_SPRING_CONTEXT	USES_SPRI
 :commerce-module	test	test	27	NO	NO	NO	NO	YES	NO	NO	NO	NO	NO	NO	NO	NO	DATABASE_FIXTURE_REVIEW_PENDING	1	2g	REVIEW_REQUIRED	Database-oriented catalog tests have no affirmative isolated-fork evidence
 :composite-resource-module	test	test	34	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	2	2g	PURE_PARALLEL_SAFE	Hermes sealed promotion receipt V1 proves candidate profile correctness and collision-free two-fork execution
 :config-module	test	test	0	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	1	2g	REVIEW_REQUIRED	No discovered tests is not affirmative evidence for parallel execution
-:datasource-module	test	test	13	YES	YES	NO	NO	YES	NO	NO	NO	NO	YES	YES	NO	YES	SPRING_DATASOURCE_CONFIGURATION	1	2g	SPRING_HEAVY_BOUNDED	Spring datasource context is bounded to one fork without an exclusive host resource
 :delivery-module	test	test	17	NO	NO	NO	NO	NO	NO	NO	NO	YES	NO	NO	NO	NO	FILE_URI_FIXTURES	1	2g	REVIEW_REQUIRED	Filesystem URI fixtures have no affirmative isolation evidence
 :entitlement-module	test	test	104	YES	NO	NO	NO	YES	NO	NO	NO	NO	NO	NO	NO	NO	DATABASE_CONTROLLED_PG18	1	2g	SPRING_HEAVY_BOUNDED	Current whole-task PostgreSQL and programmatic Spring transaction-context tests are not certified by historical pure-suite evidence; one fork, exact source-bound validation required.
 :extension-module	test	test	263	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	2	2g	PURE_PARALLEL_SAFE	Hermes sealed promotion receipt V1 proves candidate profile correctness and collision-free two-fork execution

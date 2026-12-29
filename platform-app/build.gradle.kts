@@ -41,7 +41,6 @@ dependencies {
     implementation(project(":prompt-module"))
     implementation(project(":secrets-config-module"))
     implementation(project(":extension-module"))
-    implementation(project(":datasource-module"))
     implementation(project(":observability-module"))
     implementation(project(":outbox-event-module"))
     implementation(project(":audit-compliance-module"))
