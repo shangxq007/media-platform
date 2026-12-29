@@ -67,12 +67,11 @@ REQUIRED_CONTRACT_TOKENS = {
 REQUIRED_PRODUCTION_PATHS = {
     "shared-kernel/src/main/java/com/example/platform/shared/commercial/Money.java",
     "shared-kernel/src/main/java/com/example/platform/shared/commercial/PrincipalRef.java",
-    "shared-kernel/src/main/java/com/example/platform/shared/commercial/CommercialDecision.java",
-    "shared-kernel/src/main/java/com/example/platform/shared/commercial/EntitlementDecision.java",
-    "shared-kernel/src/main/java/com/example/platform/shared/commercial/QuotaDecision.java",
-    "shared-kernel/src/main/java/com/example/platform/shared/commercial/ExecutionCostProjection.java",
-    "shared-kernel/src/main/java/com/example/platform/shared/commercial/CommercialAdmissionPort.java",
-    "shared-kernel/src/main/java/com/example/platform/shared/commercial/QuotaConsumptionPort.java",
+    "entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/CommercialDecision.java",
+    "entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/EntitlementDecision.java",
+    "entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/QuotaDecision.java",
+    "entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/CommercialAdmissionPort.java",
+    "entitlement-module/src/main/java/com/example/platform/entitlement/api/commercial/QuotaConsumptionPort.java",
     "entitlement-module/src/main/java/com/example/platform/entitlement/app/EntitlementService.java",
     "entitlement-module/src/main/java/com/example/platform/entitlement/app/QuotaUsageAuthority.java",
     "entitlement-module/src/main/java/com/example/platform/entitlement/app/QuotaDecisionService.java",
@@ -89,6 +88,7 @@ REQUIRED_PRODUCTION_PATHS = {
 }
 
 RETIRED_JAVA_SHADOW_PATHS = {
+    "shared-kernel/src/main/java/com/example/platform/shared/commercial/ExecutionCostProjection.java",
     "render-module/src/main/java/com/example/platform/render/app/QuotaUsageRepository.java",
     "render-module/src/main/java/com/example/platform/render/app/RenderQuotaService.java",
     "quota-billing-module/src/main/java/com/example/platform/quota/app/QuotaService.java",
@@ -195,7 +195,7 @@ def _writer_paths(files: dict[str, str], table: str) -> list[str]:
     token = re.escape(table)
     patterns = (
         re.compile(rf"\b(?:insertInto|update|deleteFrom|mergeInto)\s*\(\s*{token}\b", re.I),
-        re.compile(rf"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO)\s+{token}\b", re.I),
+        re.compile(rf"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO)\s+(?:(?:\w+|\"\w+\")\s*\.\s*)?\"?{token}\b", re.I),
     )
     upper_token = table.upper()
     return sorted(path for path, source in files.items()
@@ -416,7 +416,7 @@ def validate_implementation(files: dict[str, str]) -> tuple[list[str], dict[str,
         errors.append(f"H5_TO_H1_INTERNAL_IMPORT_HITS={h5_h1_imports} expected=0")
 
     commercial_import_pattern = re.compile(
-        r"^import\s+com\.example\.platform\.(?:billing|entitlement|payment|commerce|quota)\.",
+        r"^import\s+(?:static\s+)?com\.example\.platform\.(?:billing|entitlement(?!\.api\.commercial\.)|payment|commerce|quota)\.",
         re.M,
     )
     h1_h5_imports = sum(
@@ -545,6 +545,13 @@ def mutation_self_test(files: dict[str, str]) -> list[str]:
 
     controls.append(("revived_federated_money", mutated(
         RETIRED_MONEY_PATH, "record MoneyDto(double amount) {}"), "RETIRED_MONEY_PROJECTION_COUNT"))
+    controls.append(("qualified_quota_writer", mutated(
+        "render-module/src/main/java/example/UnexpectedWriter.java",
+        'class X { String s = "INSERT INTO entitlement.quota_usage VALUES (?)"; }'), "WRITER_quota_usage"))
+    controls.append(("private_commercial_import", mutated(
+        "render-module/src/main/java/example/UnexpectedAccess.java",
+        "import com.example.platform.entitlement.app.CommercialAdmissionService;"),
+        "H1_TO_H5_COMMERCIAL_AUTHORITY_IMPORT_HITS"))
     controls.append(("added_quota_writer", mutated(
         "render-module/src/main/java/example/InjectedQuotaWriter.java",
         "class X { void x(){ dsl.insertInto(QUOTA_USAGE); } }"), "WRITER_quota_usage"))
