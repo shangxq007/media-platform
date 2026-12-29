@@ -27,35 +27,19 @@ class ProviderCostObservationJdbcRepositoryTest extends PostgresTestContainerSup
 
     @BeforeAll
     static void setUpDatabase() {
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
         dataSource = createDataSource();
-        var jdbc = new JdbcTemplate(dataSource);
-        jdbc.execute("""
-            CREATE TABLE IF NOT EXISTS billing.provider_cost_observation (
-                id varchar(64) primary key,
-                tenant_id varchar(64) not null,
-                project_id varchar(64),
-                actor_type varchar(32),
-                actor_ref varchar(128),
-                operation_ref varchar(128),
-                execution_ref varchar(128),
-                provider_ref varchar(128),
-                capability varchar(128),
-                amount_minor bigint not null,
-                currency_code varchar(8) not null,
-                cost_type varchar(32) not null,
-                source varchar(128),
-                observed_at timestamp not null,
-                usage_record_id varchar(64),
-                idempotency_key varchar(255) unique,
-                created_at timestamp not null default now()
-            )
-        """);
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void closeDatabase() {
+        closeDataSource(dataSource);
     }
 
     @BeforeEach
     void setUp() {
         var jdbc = new JdbcTemplate(dataSource);
-        jdbc.execute("TRUNCATE TABLE billing.provider_cost_observation CASCADE");
+        jdbc.execute("TRUNCATE TABLE billing.provider_cost_observation");
         repository = new ProviderCostObservationJdbcRepository(jdbc);
     }
 
@@ -87,7 +71,7 @@ class ProviderCostObservationJdbcRepositoryTest extends PostgresTestContainerSup
         assertEquals(CostType.REPORTED, saved.costType());
         assertEquals(0, saved.amountMinor().scale());
 
-        ProviderCostObservation reloaded = repository.findByIdempotencyKey("idem-prov-1").orElseThrow();
+        ProviderCostObservation reloaded = repository.findByIdempotencyKey("tenant-1", "idem-prov-1").orElseThrow();
         assertEquals(CostType.REPORTED, reloaded.costType());
         assertEquals(new BigDecimal("1999"), reloaded.amountMinor());
         assertEquals("provider-report", reloaded.source());
@@ -97,7 +81,7 @@ class ProviderCostObservationJdbcRepositoryTest extends PostgresTestContainerSup
     void insert_estimatedProvenancePreserved() {
         ProviderCostObservation saved = repository.insert(
                 observation("tenant-1", "idem-est-1", CostType.ESTIMATED));
-        assertEquals(CostType.ESTIMATED, repository.findByIdempotencyKey("idem-est-1")
+        assertEquals(CostType.ESTIMATED, repository.findByIdempotencyKey("tenant-1", "idem-est-1")
                 .orElseThrow().costType());
     }
 
@@ -106,6 +90,21 @@ class ProviderCostObservationJdbcRepositoryTest extends PostgresTestContainerSup
         ProviderCostObservation first = repository.insert(observation("tenant-1", "idem-dup", CostType.REPORTED));
         ProviderCostObservation second = repository.insert(observation("tenant-1", "idem-dup", CostType.REPORTED));
         assertEquals(first.observationId(), second.observationId());
+        assertEquals(1, countRows());
+    }
+
+    @Test
+    void globalKeyCannotDiscloseAnotherTenantOrAcceptChangedMoney() {
+        var first = repository.insert(observation("tenant-1", "same", CostType.REPORTED));
+        assertThrows(IllegalStateException.class,
+                () -> repository.insert(observation("tenant-2", "same", CostType.REPORTED)));
+        assertTrue(repository.findByIdempotencyKey("tenant-2", "same").isEmpty());
+        var changed = ProviderCostObservation.record(first.tenantId(), first.projectId(), first.actorRef(),
+                first.operationRef(), first.executionRef(), first.providerRef(), first.capability(),
+                new BigDecimal("2000"), first.currencyCode(), first.costType(), first.source(),
+                first.observedAt(), first.usageRecordId(), first.idempotencyKey());
+        assertThrows(IllegalStateException.class, () -> repository.insert(changed));
+        assertEquals(first, repository.findByIdempotencyKey("tenant-1", "same").orElseThrow());
         assertEquals(1, countRows());
     }
 
@@ -124,14 +123,14 @@ class ProviderCostObservationJdbcRepositoryTest extends PostgresTestContainerSup
     @Test
     void findByOperationRef_returnsMatchingObservations() {
         repository.insert(observation("tenant-1", "idem-op-1", CostType.REPORTED));
-        List<ProviderCostObservation> found = repository.findByOperationRef("op-1");
+        List<ProviderCostObservation> found = repository.findByOperationRef("tenant-1", "op-1");
         assertEquals(1, found.size());
         assertEquals("op-1", found.get(0).operationRef().operationId());
     }
 
     @Test
     void findByIdempotencyKey_missingReturnsEmpty() {
-        assertTrue(repository.findByIdempotencyKey("nope").isEmpty());
+        assertTrue(repository.findByIdempotencyKey("tenant-1", "nope").isEmpty());
     }
 
     private long countRows() {

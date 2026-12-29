@@ -32,35 +32,19 @@ class ProviderCostObservationCorrelationTest extends PostgresTestContainerSuppor
 
     @BeforeAll
     static void setUpDatabase() {
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
         dataSource = createDataSource();
-        var jdbc = new JdbcTemplate(dataSource);
-        jdbc.execute("""
-            CREATE TABLE IF NOT EXISTS billing.provider_cost_observation (
-                id varchar(64) primary key,
-                tenant_id varchar(64) not null,
-                project_id varchar(64),
-                actor_type varchar(32),
-                actor_ref varchar(128),
-                operation_ref varchar(128),
-                execution_ref varchar(128),
-                provider_ref varchar(128),
-                capability varchar(128),
-                amount_minor bigint not null,
-                currency_code varchar(8) not null,
-                cost_type varchar(32) not null,
-                source varchar(128),
-                observed_at timestamp not null,
-                usage_record_id varchar(64),
-                idempotency_key varchar(255) unique,
-                created_at timestamp not null default now()
-            )
-        """);
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void closeDatabase() {
+        closeDataSource(dataSource);
     }
 
     @BeforeEach
     void setUp() {
         var jdbc = new JdbcTemplate(dataSource);
-        jdbc.execute("TRUNCATE TABLE billing.provider_cost_observation CASCADE");
+        jdbc.execute("TRUNCATE TABLE billing.provider_cost_observation");
         repository = new ProviderCostObservationJdbcRepository(jdbc);
     }
 
@@ -90,7 +74,7 @@ class ProviderCostObservationCorrelationTest extends PostgresTestContainerSuppor
         // Unrelated observation linked to a different usage record.
         repository.insert(observation("idem-corr-3", "op-3", "usg-300", CostType.DERIVED));
 
-        List<ProviderCostObservation> found = repository.findByUsageRecordId("usg-100");
+        List<ProviderCostObservation> found = repository.findByUsageRecordId("tenant-1", "usg-100");
 
         assertEquals(1, found.size());
         assertEquals("usg-100", found.get(0).usageRecordId());
@@ -99,8 +83,26 @@ class ProviderCostObservationCorrelationTest extends PostgresTestContainerSuppor
     }
 
     @Test
+    void sharedCorrelationIdsReturnOnlyTheRequestedTenantAndNeverInventAnAttempt() {
+        for (var tenant : List.of("tenant-1", "tenant-2")) {
+            repository.insert(ProviderCostObservation.record(tenant, "project", null,
+                    OperationRef.of("shared"), "execution", new ProviderRef("provider"), "render",
+                    BigDecimal.ONE, "USD", CostType.REPORTED, "runtime", NOW, "shared-usage", tenant));
+        }
+        for (var tenant : List.of("tenant-1", "tenant-2")) {
+            var matches = repository.findByUsageRecordId(tenant, "shared-usage");
+            assertEquals(1, matches.size());
+            assertEquals(matches, repository.findByOperationRef(tenant, "shared"));
+            var cost = matches.getFirst();
+            assertEquals(tenant, cost.tenantId());
+            assertEquals("execution", cost.executionRef());
+            assertNull(cost.operationRef().attemptId());
+        }
+    }
+
+    @Test
     void findByUsageRecordId_noneReturnsEmpty() {
-        assertTrue(repository.findByUsageRecordId("usg-absent").isEmpty());
+        assertTrue(repository.findByUsageRecordId("tenant-1", "usg-absent").isEmpty());
     }
 
     @Test
@@ -109,7 +111,7 @@ class ProviderCostObservationCorrelationTest extends PostgresTestContainerSuppor
         repository.insert(observation("idem-op-2", "op-shared", "usg-101", CostType.ESTIMATED));
         repository.insert(observation("idem-op-3", "op-other", "usg-200", CostType.DERIVED));
 
-        List<ProviderCostObservation> found = repository.findByOperationRef("op-shared");
+        List<ProviderCostObservation> found = repository.findByOperationRef("tenant-1", "op-shared");
 
         assertEquals(2, found.size());
         assertTrue(found.stream().allMatch(o -> "op-shared".equals(o.operationRef().operationId())));
@@ -117,6 +119,6 @@ class ProviderCostObservationCorrelationTest extends PostgresTestContainerSuppor
 
     @Test
     void findByOperationRef_noneReturnsEmpty() {
-        assertTrue(repository.findByOperationRef("op-absent").isEmpty());
+        assertTrue(repository.findByOperationRef("tenant-1", "op-absent").isEmpty());
     }
 }

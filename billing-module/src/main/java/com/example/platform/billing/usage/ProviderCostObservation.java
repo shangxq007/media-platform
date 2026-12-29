@@ -55,6 +55,30 @@ public record ProviderCostObservation(
             String usageRecordId,
             String idempotencyKey) {
 
+        var fact = new ProviderCostObservation(
+                ("pco_" + java.util.UUID.randomUUID().toString().replace("-", "")),
+                tenantId,
+                projectId,
+                actorRef,
+                operationRef,
+                executionRef,
+                providerRef,
+                capability,
+                amountMinor,
+                currencyCode,
+                costType,
+                source,
+                observedAt,
+                usageRecordId,
+                idempotencyKey);
+        fact.validateForInsert();
+        return fact;
+    }
+
+    public void validateForInsert() {
+        if (observationId == null || observationId.isBlank()) {
+            throw new IllegalArgumentException("observationId must not be blank");
+        }
         Objects.requireNonNull(operationRef, "operationRef must not be null");
         Objects.requireNonNull(providerRef, "providerRef must not be null");
         Objects.requireNonNull(amountMinor, "amountMinor must not be null");
@@ -77,22 +101,6 @@ public record ProviderCostObservation(
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new IllegalArgumentException("idempotencyKey must not be blank");
         }
-
-        return new ProviderCostObservation(
-                ("pco_" + java.util.UUID.randomUUID().toString().replace("-", "")),
-                tenantId,
-                projectId,
-                actorRef,
-                operationRef,
-                executionRef,
-                providerRef,
-                capability,
-                amountMinor,
-                currencyCode,
-                costType,
-                source,
-                observedAt,
-                usageRecordId,
-                idempotencyKey);
+        amountMinor.longValueExact();
     }
 }

@@ -9,11 +9,9 @@ import com.example.platform.usage.api.ProviderRef;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -21,7 +19,8 @@ import java.util.Optional;
  * JdbcTemplate persistence for the canonical {@link ProviderCostObservation}.
  *
  * <p>Idempotency is enforced at the persistence level via
- * {@code INSERT ... ON CONFLICT (idempotency_key) DO NOTHING} followed by a select-back.</p>
+ * {@code INSERT ... ON CONFLICT (idempotency_key) DO NOTHING RETURNING *}.
+ * A conflict can return only the same tenant's matching stored fact.</p>
  */
 @Repository
 public class ProviderCostObservationJdbcRepository {
@@ -39,15 +38,16 @@ public class ProviderCostObservationJdbcRepository {
      * @return the effective persisted observation (inserted or pre-existing)
      */
     public ProviderCostObservation insert(ProviderCostObservation observation) {
-        int updated = jdbc.update("""
+        observation.validateForInsert();
+        var inserted = jdbc.query("""
                 INSERT INTO billing.provider_cost_observation (
                     id, tenant_id, project_id, actor_type, actor_ref,
                     operation_ref, execution_ref, provider_ref, capability,
                     amount_minor, currency_code, cost_type, source, observed_at,
                     usage_record_id, idempotency_key
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (idempotency_key) DO NOTHING
-                """,
+                ON CONFLICT (idempotency_key) DO NOTHING RETURNING *
+                """, this::mapRow,
                 observation.observationId(),
                 observation.tenantId(),
                 observation.projectId(),
@@ -65,17 +65,24 @@ public class ProviderCostObservationJdbcRepository {
                 observation.usageRecordId(),
                 observation.idempotencyKey());
 
-        if (updated == 1) {
-            return observation;
-        }
-        return findByIdempotencyKey(observation.idempotencyKey()).orElse(observation);
+        if (!inserted.isEmpty()) return inserted.getFirst();
+        var saved = findByIdempotencyKey(observation.tenantId(), observation.idempotencyKey())
+                .orElseThrow(() -> new IllegalStateException("Cost key is unavailable in tenant"));
+        // V1 stores the logical operation and optional execution, with no separate attempt column.
+        var expected = new ProviderCostObservation(saved.observationId(), observation.tenantId(),
+                observation.projectId(), observation.actorRef(), OperationRef.of(observation.operationRef().operationId()),
+                observation.executionRef(), observation.providerRef(), observation.capability(),
+                observation.amountMinor(), observation.currencyCode(), observation.costType(), observation.source(),
+                observation.observedAt().plusNanos(500).truncatedTo(java.time.temporal.ChronoUnit.MICROS),
+                observation.usageRecordId(), observation.idempotencyKey());
+        if (!saved.equals(expected)) throw new IllegalStateException("Cost key reused with different facts");
+        return saved;
     }
 
-    public Optional<ProviderCostObservation> findByIdempotencyKey(String idempotencyKey) {
-        List<ProviderCostObservation> rows = jdbc.query(
-                "SELECT * FROM billing.provider_cost_observation WHERE idempotency_key = ?",
-                this::mapRow, idempotencyKey);
-        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    public Optional<ProviderCostObservation> findByIdempotencyKey(String tenantId, String key) {
+        return jdbc.query("""
+                SELECT * FROM billing.provider_cost_observation WHERE tenant_id = ? AND idempotency_key = ?
+                """, this::mapRow, tenantId, key).stream().findFirst();
     }
 
     /** Tenant-constrained query — never returns rows from another tenant. */
@@ -85,17 +92,17 @@ public class ProviderCostObservationJdbcRepository {
                 this::mapRow, tenantId);
     }
 
-    public List<ProviderCostObservation> findByOperationRef(String operationRef) {
+    public List<ProviderCostObservation> findByOperationRef(String tenantId, String operationRef) {
         return jdbc.query(
-                "SELECT * FROM billing.provider_cost_observation WHERE operation_ref = ? ORDER BY observed_at",
-                this::mapRow, operationRef);
+                "SELECT * FROM billing.provider_cost_observation WHERE tenant_id = ? AND operation_ref = ? ORDER BY observed_at",
+                this::mapRow, tenantId, operationRef);
     }
 
     /** Finds cost observations linked to a specific usage record (cost↔usage correlation). */
-    public List<ProviderCostObservation> findByUsageRecordId(String usageRecordId) {
+    public List<ProviderCostObservation> findByUsageRecordId(String tenantId, String usageRecordId) {
         return jdbc.query(
-                "SELECT * FROM billing.provider_cost_observation WHERE usage_record_id = ? ORDER BY observed_at",
-                this::mapRow, usageRecordId);
+                "SELECT * FROM billing.provider_cost_observation WHERE tenant_id = ? AND usage_record_id = ? ORDER BY observed_at",
+                this::mapRow, tenantId, usageRecordId);
     }
 
     private ProviderCostObservation mapRow(ResultSet rs, int rowNum) throws SQLException {
@@ -106,13 +113,10 @@ public class ProviderCostObservationJdbcRepository {
             actorRef = new CanonicalActorRef(actorId, actorType);
         }
 
-        OperationRef operationRef = new OperationRef(
-                rs.getString("operation_ref"),
-                rs.getString("execution_ref"));
-
+        OperationRef operationRef = OperationRef.of(rs.getString("operation_ref"));
         ProviderRef providerRef = new ProviderRef(rs.getString("provider_ref"));
 
-        CostType costType = Enum.valueOf(CostType.class, rs.getString("cost_type"));
+        CostType costType = CostType.valueOf(rs.getString("cost_type"));
 
         return new ProviderCostObservation(
                 rs.getString("id"),
@@ -127,12 +131,8 @@ public class ProviderCostObservationJdbcRepository {
                 rs.getString("currency_code"),
                 costType,
                 rs.getString("source"),
-                toInstant(rs.getTimestamp("observed_at")),
+                rs.getTimestamp("observed_at").toInstant(),
                 rs.getString("usage_record_id"),
                 rs.getString("idempotency_key"));
-    }
-
-    private static Instant toInstant(Timestamp ts) {
-        return ts != null ? ts.toInstant() : null;
     }
 }
