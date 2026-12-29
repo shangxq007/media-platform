@@ -25,12 +25,13 @@ import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
+import static com.example.platform.typedschema.jooq.generated.notification.tables.NotificationDelivery.NOTIFICATION_DELIVERY;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /** Real V1 migration, published ingress, production codec/dispatcher and transactional listener.
- * Only the provider effect and template rendering are isolated test doubles. No external delivery.
+ * Inject failures at the local disposition write. The registered transport must remain untouched.
  */
 @SpringJUnitConfig(NotificationIngressPersistenceTest.Config.class)
 @org.springframework.test.context.TestPropertySource(properties="app.outbox.claim-lease-ms=1500")
@@ -63,7 +64,7 @@ class NotificationIngressPersistenceTest extends PostgresTestContainerSupport {
             com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
             return createDataSource();
         }
-        @Bean DSLContext dsl(DataSource ds) { return DSL.using(new TransactionAwareDataSourceProxy(ds), SQLDialect.POSTGRES); }
+        @Bean DSLContext dsl(DataSource ds) { return spy(DSL.using(new TransactionAwareDataSourceProxy(ds), SQLDialect.POSTGRES)); }
         @Bean PlatformTransactionManager transactionManager(DataSource ds) { return new DataSourceTransactionManager(ds); }
         @Bean OutboxEventRouter router(NotificationOutboxEvents catalog) { return new OutboxEventRouter(List.of(catalog)); }
         @Bean OutboxEventService outbox(DSLContext dsl, OutboxEventRouter router) {
@@ -73,11 +74,8 @@ class NotificationIngressPersistenceTest extends PostgresTestContainerSupport {
             return new OutboxEventDispatcher(service, publisher, router, 3, new SimpleMeterRegistry());
         }
         @Bean NotificationProvider provider() { return mock(NotificationProvider.class); }
-        @Bean NotificationEventHandler handler(DSLContext dsl, NotificationProvider provider) {
-            var renderer = mock(NotificationRenderingService.class);
-            when(renderer.render(any(), anyString(), anyString(), anyMap()))
-                    .thenReturn(new NotificationTemplatePayload("Subject", "Body"));
-            return new NotificationEventHandler(dsl, List.of(provider), renderer);
+        @Bean NotificationEventHandler handler(DSLContext dsl) {
+            return new NotificationEventHandler(dsl);
         }
     }
     private final NotificationEventPublisher ingress;
@@ -91,17 +89,17 @@ class NotificationIngressPersistenceTest extends PostgresTestContainerSupport {
 
     @BeforeEach void prepare() {
         dsl.execute("TRUNCATE infrastructure.outbox_events, notification.notification_event, notification.notification_delivery, notification.notification_delivery_record");
-        reset(provider); reset(rawOutbox);
-        when(provider.channel()).thenReturn("TEST");
-        when(provider.providerCode()).thenReturn("TEST");
-        when(provider.send(any())).thenReturn(new DeliveryResult("SENT", "{}"));
+        reset(provider, rawOutbox, dsl);
         TenantContext.set("ep20-tenant");
     }
-    @AfterEach void clearTenant() { TenantContext.clear(); }
+    @AfterEach void clearTenant() {
+        TenantContext.clear();
+        verifyNoInteractions(provider);
+    }
     private int count(String table) { return dsl.fetchCount(DSL.table(table)); }
     private String id() { return dsl.select(DSL.field("id", String.class)).from("infrastructure.outbox_events").fetchSingleInto(String.class); }
 
-    @Test void typedIngressReconstructsAndDeliversOnceForRepeatedProcessedKey() {
+    @Test void typedIngressRecordsOneDispositionForRepeatedProcessedKey() {
         assertEquals(1, context.getBeansOfType(NotificationEventPublisher.class).size());
         ingress.publish(event, "ep20-notification");
         String id = id();
@@ -114,7 +112,9 @@ class NotificationIngressPersistenceTest extends PostgresTestContainerSupport {
         assertEquals(event.eventType(), dsl.fetchOne("select event_type from notification.notification_event").get(0));
         ingress.publish(event, "ep20-notification");
         assertFalse(dispatcher.processOnce(id));
-        verify(provider, times(1)).send(any());
+        verify(dsl, times(1)).insertInto(NOTIFICATION_DELIVERY);
+        assertEquals("NO_TRUSTED_RECIPIENT",dsl.fetchValue("select response_payload from notification.notification_delivery"));
+        assertEquals(0,dsl.fetchValue("select attempt_count from notification.notification_delivery"));
     }
     @Test void missingTenantAndKeyScopeCollisionRejectWithoutAnotherRow() {
         TenantContext.clear();
@@ -133,8 +133,8 @@ class NotificationIngressPersistenceTest extends PostgresTestContainerSupport {
         }));
         assertEquals(0, count("infrastructure.outbox_events"));
     }
-    @Test void providerExceptionRollsBackNotificationRowsAndOutboxRecordsFailure() {
-        when(provider.send(any())).thenThrow(new IllegalStateException("isolated provider unavailable"));
+    @Test void receiptExceptionRollsBackNotificationRowsAndOutboxRecordsFailure() {
+        doThrow(new IllegalStateException("receipt unavailable")).when(dsl).insertInto(NOTIFICATION_DELIVERY);
         ingress.publish(event, "failed");
         String id=id();
         assertFalse(dispatcher.processOnce(id));
@@ -146,7 +146,7 @@ class NotificationIngressPersistenceTest extends PostgresTestContainerSupport {
         ingress.publish(event, null); ingress.publish(event, null);
         assertEquals(2, count("infrastructure.outbox_events"));
         for(String id:dsl.select(DSL.field("id",String.class)).from("infrastructure.outbox_events").fetchInto(String.class))assertTrue(dispatcher.processOnce(id));
-        assertEquals(2,count("notification.notification_event"));assertEquals(2,count("notification.notification_delivery"));verify(provider,times(2)).send(any());
+        assertEquals(2,count("notification.notification_event"));assertEquals(2,count("notification.notification_delivery"));verify(dsl,times(2)).insertInto(NOTIFICATION_DELIVERY);
     }
     @Test void postClaimReadFailureDoesNotStrandProcessing() {
         ingress.publish(event,"read-failure");String id=id();
@@ -169,7 +169,7 @@ class NotificationIngressPersistenceTest extends PostgresTestContainerSupport {
         assertFalse(dispatcher.processOnce(id));assertEquals("FAILED",outbox.readEvent(id).get("status"));
         dsl.execute("update infrastructure.outbox_events set next_attempt_at=? where id=?",java.time.LocalDateTime.now().minusSeconds(10),id);
         assertTrue(dispatcher.processOnce(id));assertEquals("PROCESSED",outbox.readEvent(id).get("status"));
-        assertEquals(1,count("notification.notification_event"));assertEquals(1,count("notification.notification_delivery"));verify(provider,times(1)).send(any());
+        assertEquals(1,count("notification.notification_event"));assertEquals(1,count("notification.notification_delivery"));verify(dsl,times(1)).insertInto(NOTIFICATION_DELIVERY);
     }
     private void due(String id){dsl.execute("update infrastructure.outbox_events set next_attempt_at=? where id=?",java.time.LocalDateTime.now().minusSeconds(10),id);}
     private void expire(String id){var table=com.example.platform.typedschema.jooq.generated.infrastructure.tables.OutboxEvents.OUTBOX_EVENTS;
@@ -187,7 +187,11 @@ class NotificationIngressPersistenceTest extends PostgresTestContainerSupport {
     @Test void longRunningListenerRenewsItsClaimBeyondTheInitialLease() throws Exception {
         ingress.publish(event,"renewal");String id=id();
         var entered=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);var renewed=new java.util.concurrent.CountDownLatch(4);
-        when(provider.send(any())).thenAnswer(call->{entered.countDown();if(!release.await(10,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("listener release timeout");return new DeliveryResult("SENT","{}");});
+        doAnswer(call -> {
+            entered.countDown();
+            if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("listener release timeout");
+            return call.callRealMethod();
+        }).when(dsl).insertInto(NOTIFICATION_DELIVERY);
         doAnswer(call->{boolean ok=(boolean)call.callRealMethod();if(ok)org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                 new org.springframework.transaction.support.TransactionSynchronization(){@Override public void afterCommit(){renewed.countDown();}});return ok;}).when(rawOutbox).renewClaim(any(OutboxClaim.class));
         try(var pool=java.util.concurrent.Executors.newSingleThreadExecutor()) {
@@ -214,14 +218,29 @@ class NotificationIngressPersistenceTest extends PostgresTestContainerSupport {
             }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException(e);}finally{TenantContext.clear();}}));
             assertTrue(ready.await(5,java.util.concurrent.TimeUnit.SECONDS));start.countDown();for(var future:futures)future.get(10,java.util.concurrent.TimeUnit.SECONDS);
         } finally{start.countDown();}
-        assertTrue(dispatcher.processOnce(id));assertEquals(1,count("notification.notification_event"));assertEquals(1,count("notification.notification_delivery"));verify(provider,times(1)).send(any());
+        assertTrue(dispatcher.processOnce(id));assertEquals(1,count("notification.notification_event"));assertEquals(1,count("notification.notification_delivery"));verify(dsl,times(1)).insertInto(NOTIFICATION_DELIVERY);
     }
-    @Test void listenerRollbackCanRetryAndUncertainProviderResultIsNotRelabeled() {
-        ingress.publish(event,"rollback-retry");String id=id();when(provider.send(any())).thenThrow(new IllegalStateException("provider unavailable"));
-        assertFalse(dispatcher.processOnce(id));assertEquals(0,count("notification.notification_event"));assertEquals(0,count("notification.notification_delivery"));
-        doReturn(new DeliveryResult("UNCERTAIN","unconfirmed")).when(provider).send(any());due(id);assertTrue(dispatcher.processOnce(id));
-        assertEquals(1,count("notification.notification_event"));assertEquals(1,count("notification.notification_delivery"));assertEquals("UNCERTAIN",dsl.fetchValue("select status from notification.notification_delivery"));
-        assertFalse(dispatcher.processOnce(id));verify(provider,times(2)).send(any());
+    @Test void listenerRollbackCanRetryAndUncertainHistoryIsNeverResent() {
+        ingress.publish(event,"rollback-retry");
+        String id = id();
+        doThrow(new IllegalStateException("receipt unavailable")).doCallRealMethod()
+                .when(dsl).insertInto(NOTIFICATION_DELIVERY);
+        assertFalse(dispatcher.processOnce(id));
+        assertEquals(0,count("notification.notification_event"));
+        assertEquals(0,count("notification.notification_delivery"));
+        due(id);
+        assertTrue(dispatcher.processOnce(id));
+        assertEquals(1,count("notification.notification_event"));
+        assertEquals(1,count("notification.notification_delivery"));
+        assertEquals("UNAVAILABLE",dsl.fetchValue("select status from notification.notification_delivery"));
+        // Simulate an existing uncertain reply at recovery, then replay the same durable key.
+        assertEquals(1, dsl.execute("update notification.notification_delivery set status='UNCERTAIN', attempt_count=1"));
+        com.example.platform.outbox.api.event.OutboxDeliveryContext.run(
+                new com.example.platform.outbox.api.event.OutboxDeliveryContext.Delivery(id, "ep20-tenant"),
+                () -> context.getBean(NotificationEventHandler.class).handle(event));
+        assertFalse(dispatcher.processOnce(id));
+        verify(dsl,times(2)).insertInto(NOTIFICATION_DELIVERY);
+        assertEquals("UNCERTAIN",dsl.fetchValue("select status from notification.notification_delivery"));
     }
     @Test void durableIdentityRequiresMatchingTenantAndIsRetiredAfterDispatch() {
         ingress.publish(event,"scope");String id=id();TenantContext.set("other");

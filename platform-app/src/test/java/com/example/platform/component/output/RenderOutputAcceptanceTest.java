@@ -53,7 +53,6 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
     static DataSource admin;
     static OutboxEventService rawOutbox;
     static OutboxEventDispatcher dispatcher;
-    static com.example.platform.notification.OutputNotifications notification;
     @EnableTransactionManagement(proxyTargetClass=true) static class Transactions {}
     @BeforeAll static void setup() throws Exception {
         root=Files.createTempDirectory("ep04-output-");
@@ -76,7 +75,7 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
             rawOutbox=spy(new OutboxEventService(context.getBean(DSLContext.class),3,context.getBean(PostgresNotificationService.class),context.getBean(OutboxEventRouter.class)));return rawOutbox;});
         context.registerBean(AuditService.class,()->new AuditService(context.getBean(DSLContext.class),null));
         context.registerBean(AuditEventHandler.class);
-        notification = new com.example.platform.notification.OutputNotifications(context);
+        com.example.platform.notification.ReviewNotificationFixture.install(context);
         context.registerBean(OutboxEventDispatcher.class,()->new OutboxEventDispatcher(context.getBean(OutboxEventService.class),context,context.getBean(OutboxEventRouter.class),3,new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
         context.registerBean(com.example.platform.artifact.api.event.ArtifactMetadataEventPublisher.class);
         context.registerBean(com.example.platform.artifact.app.ArtifactCatalogRepository.class);
@@ -93,7 +92,7 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
         dispatcher=context.getBean(OutboxEventDispatcher.class);
         output=context.getBean(StorageOutputPort.class); placements=context.getBean(StoragePlacementQuery.class);
     }
-    @BeforeEach void tenant(){TenantContext.set("ep04-tenant");reset(backend);reset(rawOutbox);notification.resetDelivery();
+    @BeforeEach void tenant(){TenantContext.set("ep04-tenant");reset(backend);reset(rawOutbox);
     }
     @AfterAll static void close() throws Exception {
         if(context!=null)context.close();

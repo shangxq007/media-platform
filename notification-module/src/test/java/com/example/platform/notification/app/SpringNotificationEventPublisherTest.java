@@ -56,6 +56,10 @@ class SpringNotificationEventPublisherTest extends PostgresTestContainerSupport 
         com.example.platform.notification.infrastructure.WebhookUrlValidator.class
     })
     static class TestNotificationConfig {
+        @Bean TestTransport email() { return new TestTransport("EMAIL", "ACCEPTED"); }
+        @Bean TestTransport webhook() { return new TestTransport("WEBHOOK", "FAILED"); }
+        @Bean TestTransport sms() { return new TestTransport("SMS", "UNCERTAIN"); }
+
         @Bean
         public AuditPort auditPort() {
             return (actorType, action, category, resourceType, resourceId, payload) -> {
@@ -86,6 +90,7 @@ class SpringNotificationEventPublisherTest extends PostgresTestContainerSupport 
                 + "notification.notification_preference, notification.notification_delivery, notification.notification_record, "
                 + "notification.notification_channel_binding, notification.notification_subscription, "
                 + "notification.notification_template, notification.notification_event_definition, notification.notification_event");
+        transports.forEach(t -> t.calls.clear());
         seedEventDefinitions();
     }
 
@@ -106,6 +111,68 @@ class SpringNotificationEventPublisherTest extends PostgresTestContainerSupport 
                         + "and i.tenant_id=d.tenant_id and i.user_id=d.user_id)")));
         assertEquals(3, dsl.fetchCount(dsl.selectFrom(org.jooq.impl.DSL.table("notification.notification_delivery_record"))
                 .where("status='UNAVAILABLE' and attempts=0 and sent_at is null and provider_message_id is null")));
+    }
+
+    static final class TestTransport implements NotificationProvider {
+        private final String channel;
+        private final String outcome;
+        final java.util.List<DeliveryCommand> calls = new java.util.ArrayList<>();
+
+        TestTransport(String channel, String outcome) { this.channel = channel; this.outcome = outcome; }
+        public String channel() { return channel; }
+        public String providerCode() { return "local-" + channel; }
+        public DeliveryResult send(DeliveryCommand command) {
+            calls.add(command);
+            if (outcome.equals("UNCERTAIN")) throw new IllegalStateException("Reply lost after send");
+            return new DeliveryResult(outcome, "controlled");
+        }
+    }
+
+    @Autowired private List<TestTransport> transports;
+
+    private void bind(String channel, String id, String tenant, String workspace) {
+        dsl.execute("""
+                insert into notification.notification_channel_binding
+                    (id, tenant_id, workspace_id, user_id, channel_type, provider, enabled, verified,
+                     verification_status, last_verified_at, created_at, updated_at)
+                values (?, ?, ?, 'recipient', ?, ?, true, true, 'VERIFIED', now(), now(), now())
+                """, id, tenant, workspace, channel, "local-" + channel);
+    }
+
+    @Test
+    void onlyAddressedVerifiedChannelsFanOutAndKeepIndependentReceipts() {
+        for (var transport : transports) bind(transport.channel(),transport.channel(),"test-tenant",null);
+        preferenceService.updatePreferences("recipient",true,
+                Map.of("EMAIL",true,"WEBHOOK",true,"SMS",true,"IN_APP",true),Map.of(),null,null,null,"IMMEDIATE",true);
+        publisher.publishToUser("recipient","render.job.completed",Map.of("subscriberId","forged"));
+        assertEquals(3,transports.size());
+        for (var transport : transports) {
+            assertEquals(1,transport.calls.size());
+            var command = transport.calls.getFirst();
+            assertEquals(transport.channel(), command.channel());
+            assertEquals("recipient", command.metadata().get("subscriberId"));
+            var row = dsl.fetchSingle("select status, attempts, sent_at, failed_at from notification.notification_delivery_record "
+                    + "where channel_type=? and user_id='recipient' and tenant_id='test-tenant'", transport.channel());
+            assertEquals(transport.outcome, row.get("status"));
+            assertEquals(1, row.get("attempts"));
+            assertEquals(transport.outcome.equals("ACCEPTED"), row.get("sent_at") != null);
+            assertEquals(transport.outcome.equals("FAILED"), row.get("failed_at") != null);
+        }
+        assertEquals(1,dsl.fetchValue("select count(*)::int from notification.notification_user_inbox where user_id='recipient'"));
+    }
+
+    @Test
+    void ambiguousOrWrongScopeBindingNeverTriggersATransport() {
+        bind("EMAIL","first","test-tenant",null);
+        bind("EMAIL","second","test-tenant",null);
+        bind("WEBHOOK","wrong-tenant","other",null);
+        bind("SMS","wrong-workspace","test-tenant","ws-other");
+        preferenceService.updatePreferences("recipient",true,
+                Map.of("EMAIL",true,"WEBHOOK",true,"SMS",true,"IN_APP",false),Map.of(),null,null,null,"IMMEDIATE",true);
+        publisher.publishToUser("recipient","render.job.completed",Map.of());
+        assertTrue(transports.stream().allMatch(transport -> transport.calls.isEmpty()));
+        assertEquals(3,dsl.fetchValue("select count(*)::int from notification.notification_delivery_record "
+                + "where attempts=0 and status='UNAVAILABLE' and sent_at is null"));
     }
 
     private void seedEventDefinitions() {

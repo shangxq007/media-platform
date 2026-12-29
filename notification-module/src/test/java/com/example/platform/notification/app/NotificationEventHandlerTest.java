@@ -2,24 +2,13 @@ package com.example.platform.notification.app;
 
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 
-import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.table;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.*;
 
-import com.example.platform.notification.domain.DeliveryCommand;
-import com.example.platform.notification.domain.DeliveryResult;
 import com.example.platform.notification.api.ingress.NotificationInboundEvent;
-import com.example.platform.notification.domain.NotificationProvider;
-import com.example.platform.notification.domain.NotificationTemplateCode;
-import com.example.platform.notification.domain.NotificationTemplatePayload;
 import com.example.platform.render.api.event.RenderJobCreatedEvent;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.BeforeAll;
@@ -29,12 +18,10 @@ import org.junit.jupiter.api.Test;
 
 class NotificationEventHandlerTest extends PostgresTestContainerSupport {
 
-    private static final AtomicInteger COUNTER = new AtomicInteger(0);
 
     private static javax.sql.DataSource dataSource;
     private static DSLContext dsl;
     private NotificationEventHandler handler;
-    private NotificationRenderingService renderingService;
 
     @BeforeAll
     static void setUpDatabase() {
@@ -52,36 +39,22 @@ class NotificationEventHandlerTest extends PostgresTestContainerSupport {
     void setUp() {
         dsl.execute("truncate table notification.notification_delivery, notification.notification_delivery_record, notification.notification_event");
 
-        renderingService = mock(NotificationRenderingService.class);
-        when(renderingService.render(
-                org.mockito.ArgumentMatchers.any(NotificationTemplateCode.class),
-                org.mockito.ArgumentMatchers.anyString(),
-                org.mockito.ArgumentMatchers.anyString(),
-                org.mockito.ArgumentMatchers.anyMap()
-        )).thenReturn(new NotificationTemplatePayload("test-subject", "test-body"));
+        handler = new NotificationEventHandler(dsl);
+    }
 
-        NotificationProvider emailProvider = new NotificationProvider() {
-            @Override public String channel() { return "EMAIL"; }
-            @Override public String providerCode() { return "stub-email"; }
-            @Override public DeliveryResult send(DeliveryCommand command) {
-                return new DeliveryResult("SENT", "{\"channel\":\"EMAIL\"}");
-            }
-        };
-
-        NotificationProvider webhookProvider = new NotificationProvider() {
-            @Override public String channel() { return "WEBHOOK"; }
-            @Override public String providerCode() { return "local-webhook"; }
-            @Override public DeliveryResult send(DeliveryCommand command) {
-                return new DeliveryResult("SENT", "{\"channel\":\"WEBHOOK\"}");
-            }
-        };
-
-        handler = new NotificationEventHandler(
-                dsl, List.of(emailProvider, webhookProvider), renderingService);
+    private void noDelivery() {
+        var row = dsl.fetchSingle("select channel, provider_code, status, attempt_count, request_payload, response_payload "
+                + "from notification.notification_delivery");
+        assertEquals("NONE", row.get("channel"));
+        assertEquals("NONE", row.get("provider_code"));
+        assertEquals("UNAVAILABLE", row.get("status"));
+        assertEquals(0, row.get("attempt_count"));
+        assertNull(row.get("request_payload"));
+        assertEquals("NO_TRUSTED_RECIPIENT", row.get("response_payload"));
     }
 
     @Test
-    void handlePersistsEventAndCreatesDeliveries() {
+    void handlePersistsEventAndRefusesUnaddressedDelivery() {
         NotificationInboundEvent event = new NotificationInboundEvent(
                 "render.job.created", "rj-123",
                 Map.of("renderJobId", "rj-123", "projectId", "proj-1"));
@@ -95,30 +68,17 @@ class NotificationEventHandlerTest extends PostgresTestContainerSupport {
         assertEquals("render.job.created", events.get(0).get("event_type"));
         assertEquals("rj-123", events.get(0).get("subject_id"));
 
-        List<Map<String, Object>> deliveries = dsl.select()
-                .from(table("notification.notification_delivery"))
-                .fetchMaps();
-        assertEquals(2, deliveries.size(), "Should create one delivery per provider");
+        noDelivery();
     }
 
     @Test
-    void handleRoutesToCorrectProviders() {
-        NotificationInboundEvent event = new NotificationInboundEvent(
-                "render.job.finished", "rj-456",
-                Map.of("renderJobId", "rj-456"));
-
+    void templateFieldsCannotSupplyRoutingAuthority() {
+        var event = new NotificationInboundEvent("render.job.finished", "rj-456",
+                Map.of("userId", "owner", "subscriberId", "owner", "workspaceId", "other",
+                        "tenantId", "foreign", "novuWorkflowId", "workflow", "channel", "EMAIL"));
         durable(() -> handler.handle(event));
-
-        List<Map<String, Object>> deliveries = dsl.select()
-                .from(table("notification.notification_delivery"))
-                .orderBy(field("channel"))
-                .fetchMaps();
-
-        assertEquals(2, deliveries.size());
-        assertEquals("EMAIL", deliveries.get(0).get("channel"));
-        assertEquals("stub-email", deliveries.get(0).get("provider_code"));
-        assertEquals("WEBHOOK", deliveries.get(1).get("channel"));
-        assertEquals("local-webhook", deliveries.get(1).get("provider_code"));
+        noDelivery();
+        assertEquals("notification-test", dsl.fetchValue("select event_tenant from notification.notification_delivery"));
     }
 
     @Test
@@ -133,49 +93,26 @@ class NotificationEventHandlerTest extends PostgresTestContainerSupport {
         assertEquals(1, events.size());
         assertEquals("render.job.created", events.get(0).get("event_type"));
         assertEquals("rj-789", events.get(0).get("subject_id"));
+        noDelivery();
     }
 
     @Test
-    void handleWithSingleProvider() {
-        NotificationEventHandler singleHandler = new NotificationEventHandler(
-                dsl,
-                List.of(new NotificationProvider() {
-                    @Override public String channel() { return "SMS"; }
-                    @Override public String providerCode() { return "stub-sms"; }
-                    @Override public DeliveryResult send(DeliveryCommand command) {
-                        return new DeliveryResult("SENT", "{\"channel\":\"SMS\"}");
-                    }
-                }),
-                renderingService);
-
-        durable(() -> singleHandler.handle(new NotificationInboundEvent(
-                "test.event", "sub-1", Map.of("key", "value"))));
-
-        List<Map<String, Object>> deliveries = dsl.select()
-                .from(table("notification.notification_delivery"))
-                .fetchMaps();
-        assertEquals(1, deliveries.size());
-        assertEquals("SMS", deliveries.get(0).get("channel"));
+    void aUserShapedResourceNameCannotBecomeASubscriber() {
+        durable(() -> handler.handle(new NotificationInboundEvent("test.event", "user-1", Map.of("title","user-1"))));
+        noDelivery();
     }
 
     @Test
-    void handleWithNoProviders() {
-        NotificationEventHandler emptyHandler = new NotificationEventHandler(
-                dsl, List.of(), renderingService);
-
-        durable(() -> emptyHandler.handle(new NotificationInboundEvent(
-                "test.event", "sub-1", Map.of("key", "value"))));
-
-        List<Map<String, Object>> events = dsl.select()
-                .from(table("notification.notification_event"))
-                .fetchMaps();
-        assertEquals(1, events.size(), "Event should still be persisted");
-
-        List<Map<String, Object>> deliveries = dsl.select()
-                .from(table("notification.notification_delivery"))
-                .fetchMaps();
-        assertEquals(0, deliveries.size(), "No deliveries without providers");
+    void replayAfterRestartKeepsTheSameRefusal() {
+        var event = new NotificationInboundEvent("test.event", "sub-1", Map.of());
+        durable(() -> handler.handle(event));
+        var id = dsl.fetchValue("select id from notification.notification_delivery");
+        durable(() -> new NotificationEventHandler(dsl).handle(event));
+        assertEquals(1, dsl.fetchCount(table("notification.notification_event")));
+        noDelivery();
+        assertEquals(id, dsl.fetchValue("select id from notification.notification_delivery"));
     }
+
     @Test
     void priorIdentityCannotBeReusedForAnotherSubject() {
         var event = new NotificationInboundEvent("render.job.created", "first", Map.of());

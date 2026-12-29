@@ -73,20 +73,7 @@ class NotificationInboxReadTest extends PostgresTestContainerSupport {
             var db = DSL.using(source, SQLDialect.POSTGRES);
             var audit = new com.example.platform.audit.app.AuditService(db, null);
             var query = new NotificationQueryService(db);
-            var render = org.mockito.Mockito.mock(NotificationRenderingService.class);
-            org.mockito.Mockito.when(render.render(org.mockito.ArgumentMatchers.any(),
-                    org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
-                    org.mockito.ArgumentMatchers.anyMap())).thenReturn(
-                    new com.example.platform.notification.domain.NotificationTemplatePayload("local", "local"));
-            var provider = new com.example.platform.notification.domain.NotificationProvider() {
-                public String channel() { return "EMAIL"; }
-                public String providerCode() { return "local"; }
-                public com.example.platform.notification.domain.DeliveryResult send(
-                        com.example.platform.notification.domain.DeliveryCommand command) {
-                    return new com.example.platform.notification.domain.DeliveryResult("SENT", "{}");
-                }
-            };
-            var handler = new NotificationEventHandler(db, java.util.List.of(provider), render);
+            var handler = new NotificationEventHandler(db);
             TenantContext.clear();
             audit.record("SYSTEM", "beta", "system", "sample", "one", null);
             for (String id : java.util.List.of("alpha-1", "alpha-2", "beta-1")) {
@@ -103,6 +90,9 @@ class NotificationInboxReadTest extends PostgresTestContainerSupport {
             assertEquals(2, audit.findByResource("sample", "one").size());
             var rows = query.listDeliveries();
             assertEquals(2, rows.size());
+            assertTrue(rows.stream().allMatch(row -> "UNAVAILABLE".equals(row.get("status"))
+                    && Integer.valueOf(0).equals(row.get("attempt_count"))
+                    && "NO_TRUSTED_RECIPIENT".equals(row.get("response_payload"))));
             var event = (String) rows.getFirst().get("event_id");
             assertEquals(java.util.List.of(rows.getFirst()), query.forEvent(event));
             TenantContext.set("beta");

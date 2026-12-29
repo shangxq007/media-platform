@@ -3,7 +3,6 @@ package com.example.platform.notification.app;
 import static com.example.platform.typedschema.jooq.generated.notification.tables.NotificationDelivery.NOTIFICATION_DELIVERY;
 import static com.example.platform.typedschema.jooq.generated.notification.tables.NotificationEvent.NOTIFICATION_EVENT;
 
-import com.example.platform.notification.domain.*;
 import com.example.platform.notification.api.ingress.NotificationInboundEvent;
 import com.example.platform.artifact.api.event.ArtifactCreatedEvent;
 import com.example.platform.render.api.event.RenderJobCreatedEvent;
@@ -18,7 +17,6 @@ import com.example.platform.timeline.api.event.TimelineReviewThreadResolvedEvent
 import com.example.platform.artifact.api.event.AssetEnrichedEvent;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.Map;
 import org.jooq.DSLContext;
 import org.slf4j.Logger;
@@ -32,14 +30,9 @@ public class NotificationEventHandler {
     private static final Logger log = LoggerFactory.getLogger(NotificationEventHandler.class);
 
     private final DSLContext dsl;
-    private final List<NotificationProvider> providers;
-    private final NotificationRenderingService renderingService;
 
-    public NotificationEventHandler(DSLContext dsl, List<NotificationProvider> providers,
-            NotificationRenderingService renderingService) {
+    public NotificationEventHandler(DSLContext dsl) {
         this.dsl = dsl;
-        this.providers = providers;
-        this.renderingService = renderingService;
     }
 
     @EventListener
@@ -93,12 +86,10 @@ public class NotificationEventHandler {
         handleFact(delivery.tenantId(), "notification-outbox:"+delivery.tenantId()+":"+delivery.eventId(),event);
     }
 
-    private void handleFact(String tenantId, String factKey,NotificationInboundEvent event) {
-        deliver(tenantId, "nev_"+java.util.UUID.nameUUIDFromBytes(factKey.getBytes(java.nio.charset.StandardCharsets.UTF_8)),event);
-    }
-
-    private void deliver(String tenantId, String eventId,NotificationInboundEvent event) {
-        int inserted=dsl.insertInto(NOTIFICATION_EVENT)
+    private void handleFact(String tenantId, String factKey, NotificationInboundEvent event) {
+        var eventId = "nev_" + java.util.UUID.nameUUIDFromBytes(
+                factKey.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        int inserted = dsl.insertInto(NOTIFICATION_EVENT)
                 .columns(NOTIFICATION_EVENT.ID, NOTIFICATION_EVENT.EVENT_TYPE, NOTIFICATION_EVENT.SUBJECT_ID, NOTIFICATION_EVENT.PAYLOAD, NOTIFICATION_EVENT.CREATED_AT, NOTIFICATION_EVENT.EVENT_TENANT, NOTIFICATION_EVENT.EVENT_SCOPE)
                 .values(eventId, event.eventType(), event.subjectId(), NotificationPayloadJson.toJson(event.payload()), LocalDateTime.now(ZoneOffset.UTC), tenantId, "TENANT")
                 // V14 also enforces uniqueness on (id, event_tenant). Concurrent inserts can hit either index.
@@ -113,16 +104,21 @@ public class NotificationEventHandler {
             return;
         }
 
-        var templateCode = NotificationTemplateCode.fromEventType(event.eventType());
-        var rendered = renderingService.render(templateCode, event.eventType(), event.subjectId(), event.payload());
-
-        for (var provider : providers) {
-            var result = provider.send(new DeliveryCommand(eventId, provider.channel(), rendered.subject(), rendered.body(), Map.of("subjectId", event.subjectId())));
-            dsl.insertInto(NOTIFICATION_DELIVERY)
-                    .columns(NOTIFICATION_DELIVERY.ID, NOTIFICATION_DELIVERY.EVENT_ID, NOTIFICATION_DELIVERY.CHANNEL, NOTIFICATION_DELIVERY.PROVIDER_CODE, NOTIFICATION_DELIVERY.STATUS, NOTIFICATION_DELIVERY.REQUEST_PAYLOAD, NOTIFICATION_DELIVERY.RESPONSE_PAYLOAD, NOTIFICATION_DELIVERY.ATTEMPT_COUNT, NOTIFICATION_DELIVERY.CREATED_AT, NOTIFICATION_DELIVERY.EVENT_TENANT, NOTIFICATION_DELIVERY.EVENT_SCOPE)
-                    .values(("ndl_" + java.util.UUID.randomUUID().toString().replace("-", "")), eventId, provider.channel(), provider.providerCode(), result.status(), rendered.body(), result.responsePayload(), 1, LocalDateTime.now(ZoneOffset.UTC), tenantId, "TENANT")
-                    .execute();
-        }
+        // V1 carries a resource identity and untrusted template data. Neither the
+        // actor nor any payload field is an authorized audience. Only the addressed
+        // publisher receives a recipient and can evaluate preferences and bindings.
+        dsl.insertInto(NOTIFICATION_DELIVERY)
+                .set(NOTIFICATION_DELIVERY.ID, "ndl_" + java.util.UUID.randomUUID())
+                .set(NOTIFICATION_DELIVERY.EVENT_ID, eventId)
+                .set(NOTIFICATION_DELIVERY.EVENT_TENANT, tenantId)
+                .set(NOTIFICATION_DELIVERY.EVENT_SCOPE, "TENANT")
+                .set(NOTIFICATION_DELIVERY.CHANNEL, "NONE")
+                .set(NOTIFICATION_DELIVERY.PROVIDER_CODE, "NONE")
+                .set(NOTIFICATION_DELIVERY.STATUS, "UNAVAILABLE")
+                .set(NOTIFICATION_DELIVERY.RESPONSE_PAYLOAD, "NO_TRUSTED_RECIPIENT")
+                .set(NOTIFICATION_DELIVERY.ATTEMPT_COUNT, 0)
+                .set(NOTIFICATION_DELIVERY.CREATED_AT, LocalDateTime.now(ZoneOffset.UTC))
+                .execute();
     }
 
     @EventListener
