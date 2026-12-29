@@ -675,6 +675,8 @@ def assert_summary_outcomes():
             except (SystemExit, ValueError, IndexError):
                 return False
     assert eligible([run], [job])
+    assert eligible([dict(run, head_branch='task/candidate'), run], [job])
+    assert eligible([dict(run, display_title=f'Foundation push {sha} from other'), run], [job])
     for bad in ([], [run, run], [dict(run, event='pull_request')], [dict(run, head_sha=base)],
                 [dict(run, display_title='other')], [dict(run, run_attempt=2)], [dict(run, conclusion='failure')]):
         assert not eligible(bad, [job])
@@ -773,9 +775,9 @@ def assert_authority_test_selection() -> None:
         return dict(exit_code=0, stdout=str(log))
     check.__globals__['run_command'] = record
     good = '<testsuite tests="1" errors="0" skipped="0" failures="0"><testcase classname="example.Sample" name="ok()"/></testsuite>'
-    one = [['example.Sample', 'ok', 'sample-ok']]
-    sibling = one + [['example.Sample', 'omitted', 'sample-omitted']]
-    other = one + [['example.Other', 'missing', 'other-missing']]
+    one = [['example.Sample', 'ok', 'sample-ok', 0]]
+    sibling = one + [['example.Sample', 'omitted', 'sample-omitted', 0]]
+    other = one + [['example.Other', 'missing', 'other-missing', 0]]
     invocations = ['ok()']
     for xml, required, expected, success in ((good, ['*Sample'], one, True), (None, ['*Sample'], one, False),
             (good, ['*Sample'], None, False), (good, ['*Sample'], sibling, False),
@@ -789,13 +791,14 @@ def assert_authority_test_selection() -> None:
             (old/'TEST-Sample.xml').write_text(good)
             outcome = check(Path(tmp), {'sample': required}, 10)
             assert (outcome['exit_code'] == 0) == success, outcome
-    for invocations, labels, success in ((['ok()[1]', 'ok()[2]'], ['ok()[1]'], False),
+    for invocations, labels, success in ((['ok()[1]'], ['ok()[1]'], False),
+                                         (['ok()[1]', 'ok()[2]'], ['ok()[1]'], False),
                                          (['ok()', 'ok()'], ['ok()', 'ok()'], False),
                                          (['ok()[1]', 'ok()[2]'], ['ok()[1]', 'ok()[2]'], True)):
         xml = (f'<testsuite tests="{len(labels)}" errors="0" skipped="0" failures="0">' +
                ''.join(f'<testcase classname="example.Sample" name="{label}"/>' for label in labels)
                + '</testsuite>')
-        expected = one
+        expected = [['example.Sample', 'ok', 'template', 2]]
         with tempfile.TemporaryDirectory() as tmp:
             outcome = check(Path(tmp), {'sample': None}, 10)
             assert (outcome['exit_code'] == 0) == success, outcome

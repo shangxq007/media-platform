@@ -83,6 +83,16 @@ class PgDecisionTest(unittest.TestCase):
             self.assertIn(b'explicit scenario conflicts', result.stderr)
             self.assertFalse(dest.exists())
 
+    def test_worker_cannot_supersede_derived_batch(self):
+        for flag in ('--n01-history', '--n02-branches', '--nle-browser'):
+            with tempfile.TemporaryDirectory() as tmp:
+                dest = Path(tmp)/'unallocated'
+                result = subprocess.run([sys.executable, '-IB', str(ENTRY), 'e2e', '--output', str(dest),
+                                         '--replace-worker', flag], capture_output=True, timeout=10)
+                self.assertEqual(2, result.returncode)
+                self.assertIn(b'Worker replacement', result.stderr)
+                self.assertFalse(dest.exists())
+
     def test_fenced_session_exit_requires_observed_zero(self):
         from unittest.mock import patch
         def probe(values):
@@ -117,10 +127,11 @@ class PgDecisionTest(unittest.TestCase):
                 (root/module).symlink_to(ROOT/module, target_is_directory=True)
             rel = Path('shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
             (root/rel).parent.mkdir(parents=True)
-            (root/rel).write_text(''.join(line for line in (ROOT/rel).read_text().splitlines(True)
-                                         if 'CrossProjectIsolationTest' not in line))
-            with self.assertRaisesRegex(ValueError, 'missing mandatory PG18 class.*CrossProjectIsolationTest'):
-                self.suite['plan'](root)
+            for required in ('CrossProjectIsolationTest', 'RenderTransactionPostgresTest'):
+                (root/rel).write_text(''.join(line for line in (ROOT/rel).read_text().splitlines(True)
+                                             if required not in line))
+                with self.assertRaisesRegex(ValueError, 'missing mandatory PG18 class.*' + required):
+                    self.suite['plan'](root)
 
     def test_invalid_selections_rejected(self):
         for selected, mode in (([], None), (None, 'targeted'), (['unknown'], 'targeted'),

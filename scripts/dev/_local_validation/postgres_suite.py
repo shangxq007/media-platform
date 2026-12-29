@@ -10,12 +10,19 @@ def database_consumers(source):
     """Concrete descendants require isolated PG even when the test lives in a parent."""
     parents = {}
     abstract = set()
+    isolated = set()
     for file in source.glob('*/src/test/java/**/*.java'):
         text = file.read_text()
         declaration = re.search(r'\b(?:(abstract)\s+)?class\s+' + re.escape(file.stem)
                                 + r'\s+extends\s+([\w.]+)', text)
+        name = '.'.join((*file.relative_to(source).parts[4:-1], file.stem))
+        # Direct launch consumers and transaction tests using the shared controlled
+        # world have no base class. The provider self-test has its own launcher mode.
+        if (name != 'com.example.platform.shared.test.TestDatabaseConnectionProviderTest'
+                and re.search(r'@(?:Test|ParameterizedTest|RepeatedTest)\b', text)
+                and ('fromControlledLaunch(' in text or file.match('*/testinfra/*PostgresTest.java'))):
+            isolated.add(name)
         if declaration:
-            name = '.'.join((*file.parts[len(source.parts)+4:-1], file.stem))
             if name in parents:
                 raise ValueError('ambiguous test identity: ' + name)
             parents[name] = declaration[2].split('.')[-1]
@@ -26,7 +33,7 @@ def database_consumers(source):
         found = {name for name, parent in parents.items() if parent in owners}
         new = {name.split('.')[-1] for name in found} - owners
         if not new:
-            return found - abstract
+            return (found | isolated) - abstract
         owners.update(new)
 
 

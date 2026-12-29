@@ -73,7 +73,7 @@ def validate(p, a):
      p.error('image reuse requires offline mode and both sealed supply arguments')
     if a.partial_render_streams and not a.replace_worker:
      p.error('--partial-render-streams requires the independent FFmpeg Worker recovery fixture')
-    if a.replace_worker and (a.combined_smoke or a.services_only or a.build_only or a.provider != 'ffmpeg' or a.scenario or a.nle_multitrack or a.operation_batch or a.nle_workflow or a.timeline_split or a.timeline_operation_editing):
+    if a.replace_worker and (a.n01_history or a.n02_branches or a.nle_browser or a.combined_smoke or a.services_only or a.build_only or a.provider != 'ffmpeg' or a.scenario or a.nle_multitrack or a.operation_batch or a.nle_workflow or a.timeline_split or a.timeline_operation_editing):
      p.error('Worker replacement uses the independent default FFmpeg render scenario')
     a.scenario=a.scenario or ('single-video-no-audio' if a.provider=='bmf' else 'default')
     if a.nle_browser:a.timeline_operation_editing=True
