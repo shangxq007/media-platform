@@ -22,4 +22,8 @@ public record NotificationEventDefinition(
         boolean archived,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt
-) {}
+) {
+    public boolean subscribable() {
+        return !archived && userConfigurable && "USER_CONFIGURABLE".equals(visibility);
+    }
+}

@@ -4,11 +4,9 @@ import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.notification.testsupport.NotificationTestSchemaFixture;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
 
 import com.example.platform.notification.domain.NotificationEventDefinition;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.BeforeAll;
@@ -17,8 +15,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class NotificationEventCatalogServiceTest extends PostgresTestContainerSupport {
-
-    private static final AtomicInteger COUNTER = new AtomicInteger(0);
 
     private static javax.sql.DataSource dataSource;
     private static DSLContext dsl;
@@ -118,10 +114,7 @@ class NotificationEventCatalogServiceTest extends PostgresTestContainerSupport {
 
     @Test
     void findByKeyReturnsEvent() {
-        NotificationEventCatalogService spyService = spy(service);
-        spyService.init();
-
-        var result = spyService.findByKey("render.job.completed");
+        var result = service.findByKey("render.job.completed");
         assertTrue(result.isPresent());
         assertEquals("Render Job Completed", result.get().name());
     }
@@ -161,10 +154,32 @@ class NotificationEventCatalogServiceTest extends PostgresTestContainerSupport {
 
     @Test
     void getSupportedChannelsFallsBackToAllChannels() {
-        List<String> channels = service.getSupportedChannels("render.job.completed");
+        assertEquals(1, dsl.execute("update notification.notification_event_definition "
+                + "set supported_channels=null where event_key='render.job.completed'"));
+        List<String> channels = service.getRequired("render.job.completed").supportedChannels();
         assertFalse(channels.isEmpty(), "Should return default channels when none specified");
         assertTrue(channels.contains("IN_APP"), "Default should include IN_APP");
         assertTrue(channels.contains("EMAIL"), "Default should include EMAIL");
+    }
+
+    @Test
+    void initializationPreservesArchivedEntriesAndConflictingVisibilityCannotOfferASubscription() {
+        String key = "render.job.completed";
+        var original = service.getRequired(key);
+        service.archive(key);
+        var restarted = new NotificationEventCatalogService(dsl);
+        restarted.init();
+        assertTrue(restarted.getRequired(key).archived());
+        assertFalse(restarted.isSubscribable(key));
+        assertEquals(1, dsl.execute("update notification.notification_event_definition "
+                + "set user_configurable=true where event_key='system.announcement'"));
+        assertFalse(restarted.isSubscribable("system.announcement"));
+        assertTrue(restarted.listUserConfigurableEvents().stream()
+                .noneMatch(e -> e.eventKey().equals("system.announcement") || e.eventKey().equals(key)));
+        var updated = restarted.update(key, original);
+        assertTrue(updated.archived());
+        assertEquals(restarted.getRequired(key), updated);
+        assertEquals(original.createdAt(), updated.createdAt());
     }
 
     @Test

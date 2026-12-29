@@ -5,26 +5,17 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.stream.Collectors;
-import jakarta.annotation.PostConstruct;
 import org.jooq.DSLContext;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import static com.example.platform.typedschema.jooq.generated.notification.tables.NotificationEventDefinition.NOTIFICATION_EVENT_DEFINITION;
 
 
 @Service
 public class NotificationEventCatalogService {
-    private static final Logger log = LoggerFactory.getLogger(NotificationEventCatalogService.class);
-
     private static final List<String> ALL_CHANNELS = List.of("IN_APP", "EMAIL", "SMS", "WEBHOOK");
 
     private final DSLContext dsl;
-    private final Map<String, NotificationEventDefinition> eventCache = new ConcurrentHashMap<>();
 
     public NotificationEventCatalogService(DSLContext dsl) {
         this.dsl = dsl;
@@ -32,24 +23,16 @@ public class NotificationEventCatalogService {
 
     private volatile boolean seeded = false;
 
-    /** Seeds built-in event definitions (idempotent). Used at startup and in tests. */
-    public void init() {
-        ensureSeeded();
-    }
-
-    private void ensureSeeded() {
+    /** Idempotent locally and across concurrent instances. */
+    public synchronized void init() {
         if (!seeded) {
-            synchronized (this) {
-                if (!seeded) {
-                    seedBuiltInEvents();
-                    seeded = true;
-                }
-            }
+            seedBuiltInEvents();
+            seeded = true;
         }
     }
 
     public List<NotificationEventDefinition> listAllEvents() {
-        ensureSeeded();
+        if (!seeded) init();
         return dsl.select()
                 .from(NOTIFICATION_EVENT_DEFINITION)
                 .where(NOTIFICATION_EVENT_DEFINITION.ARCHIVED.eq(false))
@@ -58,27 +41,11 @@ public class NotificationEventCatalogService {
     }
 
     public List<NotificationEventDefinition> listUserConfigurableEvents() {
-        ensureSeeded();
-        return dsl.select()
-                .from(NOTIFICATION_EVENT_DEFINITION)
-                .where(NOTIFICATION_EVENT_DEFINITION.ARCHIVED.eq(false))
-                .and(NOTIFICATION_EVENT_DEFINITION.USER_CONFIGURABLE.eq(true))
-                .orderBy(NOTIFICATION_EVENT_DEFINITION.CATEGORY, NOTIFICATION_EVENT_DEFINITION.NAME)
-                .fetch(this::mapRecord);
-    }
-
-    public List<NotificationEventDefinition> listEventsByCategory(String category) {
-        ensureSeeded();
-        return dsl.select()
-                .from(NOTIFICATION_EVENT_DEFINITION)
-                .where(NOTIFICATION_EVENT_DEFINITION.ARCHIVED.eq(false))
-                .and(NOTIFICATION_EVENT_DEFINITION.CATEGORY.eq(category))
-                .orderBy(NOTIFICATION_EVENT_DEFINITION.NAME)
-                .fetch(this::mapRecord);
+        return listAllEvents().stream().filter(NotificationEventDefinition::subscribable).toList();
     }
 
     public Optional<NotificationEventDefinition> findByKey(String eventKey) {
-        ensureSeeded();
+        if (!seeded) init();
         var rec = dsl.select()
                 .from(NOTIFICATION_EVENT_DEFINITION)
                 .where(NOTIFICATION_EVENT_DEFINITION.EVENT_KEY.eq(eventKey))
@@ -92,9 +59,13 @@ public class NotificationEventCatalogService {
     }
 
     public NotificationEventDefinition create(NotificationEventDefinition definition) {
-        String id = ("nevdef_" + java.util.UUID.randomUUID().toString().replace("-", ""));
-        LocalDateTime now = LocalDateTime.now();
-        dsl.insertInto(NOTIFICATION_EVENT_DEFINITION)
+        return insert(definition).returning().fetchSingle(this::mapRecord);
+    }
+
+    private org.jooq.InsertOnDuplicateStep<?> insert(NotificationEventDefinition definition) {
+        String id = "nevdef_" + java.util.UUID.randomUUID().toString().replace("-", "");
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        return dsl.insertInto(NOTIFICATION_EVENT_DEFINITION)
                 .columns(NOTIFICATION_EVENT_DEFINITION.ID, NOTIFICATION_EVENT_DEFINITION.EVENT_KEY, NOTIFICATION_EVENT_DEFINITION.NAME, NOTIFICATION_EVENT_DEFINITION.DESCRIPTION,
                         NOTIFICATION_EVENT_DEFINITION.CATEGORY, NOTIFICATION_EVENT_DEFINITION.SEVERITY, NOTIFICATION_EVENT_DEFINITION.VISIBILITY,
                         NOTIFICATION_EVENT_DEFINITION.USER_CONFIGURABLE, NOTIFICATION_EVENT_DEFINITION.CRITICAL, NOTIFICATION_EVENT_DEFINITION.DEFAULT_ENABLED,
@@ -108,23 +79,12 @@ public class NotificationEventCatalogService {
                         NotificationPayloadJson.toJson(definition.supportedChannels()), NotificationPayloadJson.toJson(definition.requiredPermissions()),
                         NotificationPayloadJson.toJson(definition.requiredEntitlements()), definition.featureFlagKey(),
                         definition.novuWorkflowId(), definition.localTemplateKey(),
-                        false, now, now)
-                .execute();
-        NotificationEventDefinition saved = new NotificationEventDefinition(
-                definition.eventKey(), definition.name(), definition.description(),
-                definition.category(), definition.severity(), definition.visibility(),
-                definition.userConfigurable(), definition.critical(), definition.defaultEnabled(),
-                definition.supportedChannels(), definition.requiredPermissions(),
-                definition.requiredEntitlements(), definition.featureFlagKey(),
-                definition.novuWorkflowId(), definition.localTemplateKey(),
-                false, now.atOffset(ZoneOffset.UTC), now.atOffset(ZoneOffset.UTC));
-        eventCache.put(definition.eventKey(), saved);
-        return saved;
+                        false, now, now);
     }
 
     public NotificationEventDefinition update(String eventKey, NotificationEventDefinition definition) {
-        LocalDateTime now = LocalDateTime.now();
-        dsl.update(NOTIFICATION_EVENT_DEFINITION)
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        return dsl.update(NOTIFICATION_EVENT_DEFINITION)
                 .set(NOTIFICATION_EVENT_DEFINITION.NAME, definition.name())
                 .set(NOTIFICATION_EVENT_DEFINITION.DESCRIPTION, definition.description())
                 .set(NOTIFICATION_EVENT_DEFINITION.CATEGORY, definition.category())
@@ -141,50 +101,16 @@ public class NotificationEventCatalogService {
                 .set(NOTIFICATION_EVENT_DEFINITION.LOCAL_TEMPLATE_KEY, definition.localTemplateKey())
                 .set(NOTIFICATION_EVENT_DEFINITION.UPDATED_AT, now)
                 .where(NOTIFICATION_EVENT_DEFINITION.EVENT_KEY.eq(eventKey))
-                .execute();
-        NotificationEventDefinition updated = new NotificationEventDefinition(
-                definition.eventKey(), definition.name(), definition.description(),
-                definition.category(), definition.severity(), definition.visibility(),
-                definition.userConfigurable(), definition.critical(), definition.defaultEnabled(),
-                definition.supportedChannels(), definition.requiredPermissions(),
-                definition.requiredEntitlements(), definition.featureFlagKey(),
-                definition.novuWorkflowId(), definition.localTemplateKey(),
-                definition.archived(), definition.createdAt(), now.atOffset(ZoneOffset.UTC));
-        eventCache.put(eventKey, updated);
-        return updated;
+                .returning().fetchSingle(this::mapRecord);
     }
 
     public void archive(String eventKey) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         dsl.update(NOTIFICATION_EVENT_DEFINITION)
                 .set(NOTIFICATION_EVENT_DEFINITION.ARCHIVED, true)
                 .set(NOTIFICATION_EVENT_DEFINITION.UPDATED_AT, now)
                 .where(NOTIFICATION_EVENT_DEFINITION.EVENT_KEY.eq(eventKey))
                 .execute();
-        NotificationEventDefinition existing = eventCache.get(eventKey);
-        if (existing != null) {
-            eventCache.put(eventKey, new NotificationEventDefinition(
-                    existing.eventKey(), existing.name(), existing.description(),
-                    existing.category(), existing.severity(), existing.visibility(),
-                    existing.userConfigurable(), existing.critical(), existing.defaultEnabled(),
-                    existing.supportedChannels(), existing.requiredPermissions(),
-                    existing.requiredEntitlements(), existing.featureFlagKey(),
-                    existing.novuWorkflowId(), existing.localTemplateKey(),
-                    true, existing.createdAt(), now.atOffset(ZoneOffset.UTC)));
-        }
-    }
-
-    public List<String> getSupportedChannels(String eventKey) {
-        return findByKey(eventKey)
-                .map(NotificationEventDefinition::supportedChannels)
-                .filter(channels -> channels != null && !channels.isEmpty())
-                .orElse(ALL_CHANNELS);
-    }
-
-    public boolean isUserConfigurable(String eventKey) {
-        return findByKey(eventKey)
-                .map(NotificationEventDefinition::userConfigurable)
-                .orElse(false);
     }
 
     public boolean isCritical(String eventKey) {
@@ -195,7 +121,7 @@ public class NotificationEventCatalogService {
 
     public boolean isSubscribable(String eventKey) {
         return findByKey(eventKey)
-                .map(def -> def.userConfigurable() && !"SYSTEM_ONLY".equals(def.visibility()))
+                .map(NotificationEventDefinition::subscribable)
                 .orElse(false);
     }
 
@@ -261,28 +187,18 @@ public class NotificationEventCatalogService {
         );
 
         for (NotificationEventDefinition event : builtInEvents) {
-            boolean exists = dsl.fetchExists(
-                    dsl.selectOne().from(NOTIFICATION_EVENT_DEFINITION)
-                            .where(NOTIFICATION_EVENT_DEFINITION.EVENT_KEY.eq(event.eventKey()))
-            );
-            if (!exists) {
-                create(event);
-                log.info("Seeded notification event definition: {}", event.eventKey());
-            } else {
-                eventCache.put(event.eventKey(), event);
-            }
+            insert(event).onConflict(NOTIFICATION_EVENT_DEFINITION.EVENT_KEY).doNothing().execute();
         }
     }
 
     private static NotificationEventDefinition builtin(String key, String name, String description,
             String category, String severity, String visibility,
             boolean userConfigurable, boolean critical, boolean defaultEnabled) {
-        OffsetDateTime now = OffsetDateTime.now();
         return new NotificationEventDefinition(
                 key, name, description, category, severity, visibility,
                 userConfigurable, critical, defaultEnabled,
                 ALL_CHANNELS, List.of(), List.of(),
-                null, null, null, false, now, now
+                null, null, null, false, null, null
         );
     }
 

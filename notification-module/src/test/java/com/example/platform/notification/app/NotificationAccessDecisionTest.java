@@ -9,10 +9,11 @@ import com.example.platform.notification.domain.NotificationChannelBinding;
 import com.example.platform.notification.domain.NotificationSubscription;
 import com.example.platform.notification.infrastructure.WebhookUrlValidator;
 import com.example.platform.auditcontract.api.AuditPort;
-import com.example.platform.shared.web.ConfigurableErrorCode;
+import com.example.platform.notification.api.NotificationController;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import com.example.platform.shared.web.PlatformException;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,45 +24,7 @@ class NotificationAccessDecisionTest extends NotificationTestBase {
     private NotificationSubscriptionService subscriptionService;
     private AuditPort audit;
 
-    private static final ConfigurableErrorCode CHANNEL_NOT_FOUND = new ConfigurableErrorCode(
-            "NOTIFICATION-404-003", 4042003,
-            Map.of("en", "Notification channel binding not found"),
-            "notification", 404);
-
-    private static final ConfigurableErrorCode SUBSCRIPTION_NOT_FOUND = new ConfigurableErrorCode(
-            "NOTIFICATION-404-002", 4042002,
-            Map.of("en", "Notification subscription not found"),
-            "notification", 404);
-
-    private static final ConfigurableErrorCode CHANNEL_UNSUPPORTED = new ConfigurableErrorCode(
-            "NOTIFICATION-400-003", 4002003,
-            Map.of("en", "Notification channel type unsupported"),
-            "notification", 400);
-
-    private static final ConfigurableErrorCode WEBHOOK_URL_INVALID = new ConfigurableErrorCode(
-            "NOTIFICATION-400-006", 4002006,
-            Map.of("en", "Invalid webhook URL"),
-            "notification", 400);
-
-    private static final ConfigurableErrorCode WEBHOOK_PRIVATE_IP_BLOCKED = new ConfigurableErrorCode(
-            "NOTIFICATION-403-001", 4032001,
-            Map.of("en", "Webhook URL resolved to private/internal IP and was blocked"),
-            "notification", 403);
-
-    private static final ConfigurableErrorCode SUBSCRIBABLE_ERROR = new ConfigurableErrorCode(
-            "NOTIFICATION-400-001", 4002001,
-            Map.of("en", "Notification event is not subscribable"),
-            "notification", 400);
-
-    private static final ConfigurableErrorCode CRITICAL_DISABLE_ERROR = new ConfigurableErrorCode(
-            "NOTIFICATION-400-010", 4002010,
-            Map.of("en", "Critical notification event cannot be disabled"),
-            "notification", 400);
-
-    private static final ConfigurableErrorCode CHANNEL_TEST_FAILED = new ConfigurableErrorCode(
-            "NOTIFICATION-400-005", 4002005,
-            Map.of("en", "Notification channel test failed"),
-            "notification", 400);
+    private NotificationEventCatalogService catalogService;
 
     @BeforeEach
     void setUp() {
@@ -71,10 +34,51 @@ class NotificationAccessDecisionTest extends NotificationTestBase {
         bindingService = new NotificationChannelBindingService(dsl, audit, webhookUrlValidator);
 
         // Create catalog service with event definitions
-        NotificationEventCatalogService catalogService = new NotificationEventCatalogService(dsl);
+        catalogService = new NotificationEventCatalogService(dsl);
         catalogService.init();
 
         subscriptionService = new NotificationSubscriptionService(dsl, audit, catalogService);
+    }
+
+    @Test
+    void personalRoutesExposeOnlyTheMaskedBindingAndVisibleCatalog() throws Exception {
+        var controller = new NotificationController(null, null, catalogService, bindingService,
+                subscriptionService, null, null, null);
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).build();
+        String address = "personal-user@example.invalid";
+        var binding = bindingService.createBinding("owner", "EMAIL", address);
+        assertEquals(1, dsl.execute("update notification.notification_channel_binding set provider=? where id=?",
+                "internal-route", binding.bindingId()));
+        var channels = mvc.perform(get("/api/me/notification-channels").requestAttr("jwt.subject", "owner"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].bindingId").value(binding.bindingId()))
+                .andExpect(jsonPath("$[0].destinationMasked").value("pe***@example.invalid"))
+                .andExpect(jsonPath("$[0].destinationEncrypted").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$[0].provider").doesNotHaveJsonPath())
+                .andReturn().getResponse().getContentAsString();
+        assertFalse(channels.contains(address));
+        assertFalse(channels.contains("internal-route"));
+        mvc.perform(get("/api/me/notification-channels").requestAttr("jwt.subject", "other")
+                .header("X-User-ID", "owner")).andExpect(status().isOk()).andExpect(content().json("[]"));
+        String event = "render.job.completed";
+        assertEquals(1, dsl.execute("update notification.notification_event_definition "
+                + "set novu_workflow_id=?, local_template_key=? where event_key=?", "internal-route", "template", event));
+        var catalog = mvc.perform(get("/api/notifications/events")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(catalog.contains(event));
+        assertFalse(catalog.contains("internal-route"));
+        assertFalse(catalog.contains("system.announcement"));
+        assertFalse(catalog.contains("localTemplateKey"));
+        mvc.perform(get("/api/notifications/events/" + event)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.eventKey").value(event))
+                .andExpect(jsonPath("$.novuWorkflowId").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.localTemplateKey").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.requiredPermissions").doesNotHaveJsonPath());
+        assertEquals(404, assertThrows(PlatformException.class,
+                () -> controller.getEventDetail("system.announcement")).getErrorCode().status());
+        catalogService.archive(event);
+        assertEquals(404, assertThrows(PlatformException.class,
+                () -> controller.getEventDetail(event)).getErrorCode().status());
     }
 
     @Test

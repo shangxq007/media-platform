@@ -108,7 +108,7 @@ public class NotificationChannelBindingService {
 
         log.info("NotificationChannelBindingService: created binding={} for user={}, channel={}", bindingId, userId, channelType);
         return new NotificationChannelBinding(bindingId, tenantId, null, userId, channelType,
-                masked, destination, false, "PENDING", true, null, 0, null, now.atOffset(ZoneOffset.UTC), now.atOffset(ZoneOffset.UTC), null);
+                masked, false, "PENDING", true, null, 0, null, now.atOffset(ZoneOffset.UTC), now.atOffset(ZoneOffset.UTC), null);
     }
 
     public NotificationChannelBinding updateBinding(String bindingId, String userId, String destination) {
@@ -210,7 +210,6 @@ public class NotificationChannelBindingService {
                 rec.get(NOTIFICATION_CHANNEL_BINDING.USER_ID, String.class),
                 rec.get(NOTIFICATION_CHANNEL_BINDING.CHANNEL_TYPE, String.class),
                 rec.get(NOTIFICATION_CHANNEL_BINDING.DESTINATION_MASKED, String.class),
-                rec.get(NOTIFICATION_CHANNEL_BINDING.DESTINATION_ENCRYPTED, String.class),
                 Boolean.TRUE.equals(rec.get(NOTIFICATION_CHANNEL_BINDING.VERIFIED, Boolean.class)),
                 rec.get(NOTIFICATION_CHANNEL_BINDING.VERIFICATION_STATUS, String.class),
                 Boolean.TRUE.equals(rec.get(NOTIFICATION_CHANNEL_BINDING.ENABLED, Boolean.class)),

@@ -9,7 +9,6 @@ public record NotificationChannelBinding(
         String userId,
         String channelType,
         String destinationMasked,
-        String destinationEncrypted,
         boolean verified,
         String verificationStatus,
         boolean enabled,

@@ -3,6 +3,9 @@ package com.example.platform.notification.api;
 import com.example.platform.notification.api.dto.*;
 import com.example.platform.notification.app.*;
 import com.example.platform.notification.domain.NotificationEventDefinition;
+import com.example.platform.notification.domain.NotificationChannelBinding;
+import com.example.platform.shared.web.CommonErrorCode;
+import com.example.platform.shared.web.PlatformException;
 import com.example.platform.notification.infrastructure.NovuNotificationProvider;
 import com.example.platform.notification.api.ingress.NotificationEventPublisher;
 import com.example.platform.notification.api.ingress.NotificationInboundEvent;
@@ -147,8 +150,9 @@ public class NotificationController {
     @Operation(summary = "List subscribable events",
                description = "Retrieve all notification events that users can subscribe to")
     @ApiResponse(responseCode = "200", description = "Successfully retrieved event catalog")
-    public List<NotificationEventDefinition> listUserSubscribableEvents() {
-        return catalogService.listUserConfigurableEvents();
+    public List<UserEvent> listUserSubscribableEvents() {
+        TenantGuard.requireTenantId();
+        return catalogService.listUserConfigurableEvents().stream().map(UserEvent::from).toList();
     }
 
     @GetMapping("/notifications/events/{eventKey}")
@@ -158,8 +162,10 @@ public class NotificationController {
         @ApiResponse(responseCode = "200", description = "Successfully retrieved event detail"),
         @ApiResponse(responseCode = "404", description = "Event not found")
     })
-    public NotificationEventDefinition getEventDetail(@PathVariable String eventKey) {
-        return catalogService.getRequired(eventKey);
+    public UserEvent getEventDetail(@PathVariable String eventKey) {
+        TenantGuard.requireTenantId();
+        return catalogService.findByKey(eventKey).filter(NotificationEventDefinition::subscribable)
+                .map(UserEvent::from).orElseThrow(() -> new PlatformException(CommonErrorCode.RESOURCE_NOT_FOUND));
     }
 
     // -------------------------------------------------------------------------
@@ -173,9 +179,9 @@ public class NotificationController {
         @ApiResponse(responseCode = "200", description = "Successfully retrieved channel bindings"),
         @ApiResponse(responseCode = "401", description = "Unauthorized")
     })
-    public List<?> getUserChannelBindings(HttpServletRequest request) {
+    public List<UserChannel> getUserChannelBindings(HttpServletRequest request) {
         String userId = resolveAuthenticatedUserId(request);
-        return channelBindingService.listUserBindings(userId);
+        return channelBindingService.listUserBindings(userId).stream().map(UserChannel::from).toList();
     }
 
     @PostMapping("/me/notification-channels")
@@ -244,8 +250,8 @@ public class NotificationController {
     }
 
     private static com.example.platform.shared.web.PlatformException unavailable() {
-        return new com.example.platform.shared.web.PlatformException(
-                com.example.platform.shared.web.CommonErrorCode.CONFLICT, "Notification action unavailable");
+        return new PlatformException(
+                CommonErrorCode.CONFLICT, "Notification action unavailable");
     }
 
     @PostMapping("/me/notification-channels/{bindingId}/disable")
@@ -546,12 +552,32 @@ public class NotificationController {
      * Resolves the authenticated user ID from the JWT subject set by {@code JwtAuthFilter}.
      * Never trusts client-supplied headers for user identity.
      */
-    private String resolveAuthenticatedUserId(HttpServletRequest request) {
-        Object subject = request.getAttribute("jwt.subject");
-        if (subject == null || ((String) subject).isBlank()) {
-            throw new com.example.platform.shared.web.PlatformException(
-                    com.example.platform.shared.web.CommonErrorCode.AUTHENTICATION_REQUIRED);
+    public record UserEvent(String eventKey, String name, String description, String category, String severity,
+            String visibility, boolean userConfigurable, boolean critical, boolean defaultEnabled,
+            List<String> supportedChannels, String featureFlagKey) {
+        static UserEvent from(NotificationEventDefinition event) {
+            return new UserEvent(event.eventKey(), event.name(), event.description(), event.category(), event.severity(),
+                    event.visibility(), event.userConfigurable(), event.critical(), event.defaultEnabled(),
+                    event.supportedChannels(), event.featureFlagKey());
         }
-        return (String) subject;
+    }
+
+    public record UserChannel(String bindingId, String tenantId, String workspaceId, String userId,
+            String channelType, String destinationMasked, boolean verified, String verificationStatus,
+            boolean enabled, int failureCount, java.time.OffsetDateTime createdAt) {
+        static UserChannel from(NotificationChannelBinding binding) {
+            return new UserChannel(binding.bindingId(), binding.tenantId(), binding.workspaceId(), binding.userId(),
+                    binding.channelType(), binding.destinationMasked(), binding.verified(), binding.verificationStatus(),
+                    binding.enabled(), binding.failureCount(), binding.createdAt());
+        }
+    }
+
+    private static String resolveAuthenticatedUserId(HttpServletRequest request) {
+        Object subject = request.getAttribute("jwt.subject");
+        if (!(subject instanceof String userId) || userId.isBlank()) {
+            throw new PlatformException(
+                    CommonErrorCode.AUTHENTICATION_REQUIRED);
+        }
+        return userId;
     }
 }
