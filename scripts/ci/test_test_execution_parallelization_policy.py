@@ -136,13 +136,13 @@ def test_repository_policy() -> None:
     import test_execution_policy as policy
 
     declared = policy.declared_test_tasks(ROOT)
-    require(len(declared) == 53, f"expected 53 declared Test task, got {len(declared)}")
+    require(len(declared) == 52, f"expected 52 declared Test task, got {len(declared)}")
     require((":platform-algorithms", "test") in declared,
             "realized platform-algorithms parent Test task is missing from the declared census")
     report = validate_repository(ROOT)
-    require(report.task_count == 53, f"expected 53 active Test task, got {report.task_count}")
+    require(report.task_count == 52, f"expected 52 active Test task, got {report.task_count}")
     require(report.serial_task_count > 0, "serial-only ledger must contain explicit tasks")
-    require(report.pure_task_count == 10, "database/Spring scopes must not retain historical pure promotion")
+    require(report.pure_task_count == 9, "database/Spring scopes must not retain historical pure promotion")
     require(POLICY_LEVELS == ("V0_PRE_COMMIT", "V1_IMPLEMENTATION", "V2_CANDIDATE_FCV", "V3_CHECKPOINT"),
             "validation levels changed")
 
@@ -154,7 +154,7 @@ def test_candidate_enrollment_is_the_complete_sealed_pure_census() -> None:
         (":ai-module", "test"), (":artifact-module", "test"), (":audio-module", "test"),
         (":audit-compliance-module", "test"), (":bmf-provider-module", "test"),
         (":color-image-module", "test"),
-        (":composite-resource-module", "test"), (":entitlement-module", "test"),
+        (":entitlement-module", "test"),
         (":extension-module", "test"),
         (":identity-access-module", "test"), (":media-execution-plan-module", "test"),
         (":operation-module", "test"), (":outbox-event-module", "test"),
@@ -165,7 +165,7 @@ def test_candidate_enrollment_is_the_complete_sealed_pure_census() -> None:
     rows = policy.read_tsv(ROOT / policy.CANDIDATE_ENROLLMENT, REQUIRED_CANDIDATE_ENROLLMENT_COLUMNS)
     actual = {(row["PROJECT"], row["TEST_TASK"]) for row in rows}
     require(actual == expected, f"candidate enrollment drift: missing={expected - actual}, extra={actual - expected}")
-    require(len(rows) == 19, f"expected 19 candidate rows, got {len(rows)}")
+    require(len(rows) == 18, f"expected 18 candidate rows, got {len(rows)}")
     for row in rows:
         require(row["PROPOSED_CLASSIFICATION"] == "PURE_PARALLEL_SAFE", "candidate is not proposed pure")
         require(row["BENCHMARK_EVIDENCE_REFERENCE"] == policy.PROMOTION_RECEIPT_PATH.as_posix(),

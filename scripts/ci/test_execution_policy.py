@@ -112,7 +112,7 @@ ORIGINAL_CANDIDATE_PROFILE_KEYS = frozenset({
     (":ai-module", "test"), (":artifact-module", "test"), (":audio-module", "test"),
     (":audit-compliance-module", "test"), (":bmf-provider-module", "test"),
     (":color-image-module", "test"),
-    (":composite-resource-module", "test"), (":entitlement-module", "test"),
+    (":entitlement-module", "test"),
     (":extension-module", "test"),
     (":identity-access-module", "test"), (":media-execution-plan-module", "test"),
     (":operation-module", "test"), (":outbox-event-module", "test"),
@@ -245,8 +245,8 @@ def validate_repository(root: Path) -> PolicyReport:
     if actual != expected:
         raise ValueError(f"topology ledger universe mismatch: missing={sorted(expected - actual)}, extra={sorted(actual - expected)}")
     owner_tasks = {(":audit-contract-module", "test"), (":usage-contract-module", "test"), (":font-pipeline-module", "test")}
-    if len(actual) != 53 or not owner_tasks.issubset(actual):
-        raise ValueError(f"expected 53 active Test tasks, got {len(actual)}")
+    if len(actual) != 52 or not owner_tasks.issubset(actual):
+        raise ValueError(f"expected 52 active Test tasks, got {len(actual)}")
     for project, task in owner_tasks:
         owner = next(row for row in topology if row["PROJECT"] == project and row["TEST_TASK"] == task)
         if owner["CLASSIFICATION"] != "REVIEW_REQUIRED" or owner["CURRENT_MAX_PARALLEL_FORKS"] != "1":

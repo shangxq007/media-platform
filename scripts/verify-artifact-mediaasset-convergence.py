@@ -246,6 +246,7 @@ def timeline_source_validation_failures(root: Path) -> list[str]:
 # route, provider, profile or shipped client may not restore an alternate owner.
 RETIRED_SURFACE = re.compile(
     r"graphql|graphiql|federation-query-module|/api/federation/query|/render/client-exports"
+    r"|composite-resource-module|compositeresource\.|CompositeResourceVersion|CompositeReferenceGraph"
     r"|cloud-resource-module|app\.cloud-resource|CloudResourceConfiguration|/api/cloud-resources"
     r"|ScheduleRegistryService|/internal/scheduler/run|/scheduler/overview|FederatedQueryGateway"
     r"|ClientExport(?:Service|Controller|SessionRepository)|deleteStorageUri"

@@ -38,7 +38,7 @@ failures = []
 # Standalone packaging is retired. These responsibilities remain in the app
 # or their existing owners, including analytics and social scheduling.
 for project in ("config-module", "datasource-module", "scheduler-module",
-                "cloud-resource-module", "federation-query-module"):
+                "cloud-resource-module", "federation-query-module", "composite-resource-module"):
     if re.search(r"""['"]:?(?:%s)['"]""" % re.escape(project), src):
         failures.append(f"retired project is included: {project}")
 
@@ -71,7 +71,7 @@ aggregate_covered = {
     "media-platform",  # system boundary itself
     # Provider/runtime, contract, and distribution modules are represented by
     # the Providers, PluginRuntime, Sandbox, or platform boundary containers.
-    "audit-contract-module", "bmf-provider-module", "composite-resource-module",
+    "audit-contract-module", "bmf-provider-module",
     "ffmpeg-provider-module", "provider-plugin-runtime-module",
     "sandbox-isolation-module", "usage-contract-module", "worker-fabric-module",
     "platform-distribution"

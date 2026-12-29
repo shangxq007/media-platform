@@ -22,16 +22,11 @@ tasks.withType<JavaCompile>().configureEach {
 
 dependencies {
     implementation(project(":color-image-module"))
-    // MCMV2-C: Media Canonical Model V2 domain module.
-    // Dependency direction (frozen): Media Canonical Model ← Timeline/Render/Workflow/AI/
-    // Delivery/Adapters. media-module MUST NOT depend on render-module/artifact-module/
-    // worker/provider modules. It depends only on shared-kernel (exact time/rate
-    // primitives, ArtifactId, Jsons) and typed-schema-module (jOOQ persistence types).
-
+    // Media uses shared identity and exact-time values, color contracts and
+    // typed persistence. Admission, physical placement and execution stay with
+    // their respective owners.
     api(project(":shared-kernel"))
     implementation(project(":typed-schema-module"))
-    implementation(project(":storage-module"))
-    implementation(project(":identity-access-module"))
 
     implementation("org.springframework:spring-tx")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")

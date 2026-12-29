@@ -251,6 +251,8 @@ with tempfile.TemporaryDirectory() as tmp:
         ("build.gradle.kts", 'implementation(project(":scheduler-module"))'),
         ("App.java", '@PostMapping("/internal/scheduler/run/{key}") String run(){return "TRIGGERED";}'),
         ("application.yml", "app.cloud-resource.enabled: true"),
+        ("settings.gradle.kts", 'include("composite-resource-module")'),
+        ("NewPin.java", 'import com.example.platform.compositeresource.domain.CompositeResourceVersion;'),
         ("Alternate.java", "class Alternate { void run(){storage.deleteStorageUri(uri);} }"),
         ("Alternate.java", '@RequestMapping("/api/render/client-exports") class Alternate {}'),
     ]:

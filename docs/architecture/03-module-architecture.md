@@ -45,7 +45,6 @@ API、流程 Worker、媒体 Worker 和迁移是不同的启动职责。远端�
 | bmf-provider-plugin-module | 进程内 BMF 贡献 | bmf-provider-module, extension-module, media-execution-plan-module, provider-plugin-runtime-module, sandbox-isolation-module, shared-kernel, worker-fabric-module |
 | color-image-module | 图像与色彩契约 | — |
 | commerce-module | 商品、购物车与订单 | shared-kernel, typed-schema-module |
-| composite-resource-module | 组合资源定义与解析 | shared-kernel |
 | composition-module | 组合定义与能力解析 | artifact-module, entitlement-module, extension-module, identity-access-module, media-execution-plan-module, media-module, shared-kernel, storage-module, worker-fabric-module |
 | delivery-module | 项目交付记录与读取 | artifact-module, identity-access-module, render-module, shared-kernel, storage-module, typed-schema-module |
 | entitlement-module | 授予、配额与覆盖 | audit-contract-module, billing-module, policy-governance-module, shared-kernel, typed-schema-module |

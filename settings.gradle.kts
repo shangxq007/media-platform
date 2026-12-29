@@ -51,7 +51,6 @@ include(
     "audio-module",
     "timeline-module",
     "operation-module",
-    "composite-resource-module",
     "composition-module",
 )
 
