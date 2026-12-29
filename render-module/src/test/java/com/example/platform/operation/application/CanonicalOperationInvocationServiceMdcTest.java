@@ -65,6 +65,23 @@ class CanonicalOperationInvocationServiceMdcTest {
         assertNull(MDC.get(TraceKeys.WORKFLOW_ID));
     }
 
+    @Test
+    void enclosingWorkflowSurvivesSuccessRejectionAndAbsentCorrelation() {
+        MDC.put(TraceKeys.WORKFLOW_ID, "outer");
+        var during = new AtomicReference<String>();
+        var service = canonicalCapturing(during);
+        service.invoke(textRequest(), context("inner"));
+        assertEquals("inner", during.get());
+        assertEquals("outer", MDC.get(TraceKeys.WORKFLOW_ID));
+        org.junit.jupiter.api.Assertions.assertThrows(
+                com.example.platform.operation.invocation.OperationInvocationException.class,
+                () -> service.invoke(null, context("rejected")));
+        assertEquals("outer", MDC.get(TraceKeys.WORKFLOW_ID));
+        service.invoke(textRequest(), context(null));
+        assertEquals("outer", during.get());
+        assertEquals("outer", MDC.get(TraceKeys.WORKFLOW_ID));
+    }
+
     // ---- fixtures ----
 
     private CanonicalOperationInvocationService canonicalCapturing(AtomicReference<String> during) {

@@ -40,16 +40,18 @@ public final class CanonicalOperationInvocationService implements OperationInvoc
             OperationRequest request, OperationInvocationContext context) {
         String correlationId = (context != null && context.provenance() != null)
                 ? context.provenance().correlationId() : null;
-        boolean mdcSet = false;
-        if (correlationId != null && !correlationId.isBlank()) {
-            MDC.put(TraceKeys.WORKFLOW_ID, correlationId);
-            mdcSet = true;
+        if (correlationId == null || correlationId.isBlank()) {
+            return invokeInternal(request, context);
         }
+        String previous = MDC.get(TraceKeys.WORKFLOW_ID);
+        MDC.put(TraceKeys.WORKFLOW_ID, correlationId);
         try {
             return invokeInternal(request, context);
         } finally {
-            if (mdcSet) {
+            if (previous == null) {
                 MDC.remove(TraceKeys.WORKFLOW_ID);
+            } else {
+                MDC.put(TraceKeys.WORKFLOW_ID, previous);
             }
         }
     }
@@ -72,7 +74,8 @@ public final class CanonicalOperationInvocationService implements OperationInvoc
                 .equals(request.definitionId());
         boolean importTimeline = OperationDefinition.V3.IMPORT_TIMELINE.definitionId()
                 .equals(request.definitionId());
-        boolean clipEdit = isClipEdit(request);
+        var edit = TimelineMediaClipOperationService.clipEditDefinition(request);
+        boolean clipEdit = edit != null;
         boolean addTrack = request != null && OperationDefinition.V3.ADD_TRACK.definitionId().equals(request.definitionId());
         boolean compositionAspect = request != null && OperationDefinition.V3.SET_COMPOSITION_ASPECT
                 .definitionId().equals(request.definitionId());
@@ -117,7 +120,8 @@ public final class CanonicalOperationInvocationService implements OperationInvoc
         if (compositionAspect && !validCompositionAspectRequest(request)) {
             throw failure(OperationInvocationFailureCode.INVALID_PARAMETER, "invalid-composition-aspect");
         }
-        if (clipEdit && !validClipEditParameters(request)) {
+        if (clipEdit && (!edit.version().equals(request.version())
+                || !edit.parameterType().isInstance(request.parameters()))) {
             throw failure(OperationInvocationFailureCode.INVALID_PARAMETER, "invalid-parameter");
         }
         if (alignment) {
@@ -184,7 +188,8 @@ public final class CanonicalOperationInvocationService implements OperationInvoc
                 && OperationDefinition.V3.INITIALIZE_TIMELINE.definitionId().equals(request.definitionId());
         boolean importTimeline = request != null && request.definitionId() != null
                 && OperationDefinition.V3.IMPORT_TIMELINE.definitionId().equals(request.definitionId());
-        boolean clipEdit = isClipEdit(request);
+        var edit = TimelineMediaClipOperationService.clipEditDefinition(request);
+        boolean clipEdit = edit != null;
         boolean addTrack = request != null && OperationDefinition.V3.ADD_TRACK.definitionId().equals(request.definitionId());
         boolean compositionAspect = request != null && OperationDefinition.V3.SET_COMPOSITION_ASPECT
                 .definitionId().equals(request.definitionId());
@@ -211,7 +216,8 @@ public final class CanonicalOperationInvocationService implements OperationInvoc
         if (compositionAspect && !validCompositionAspectRequest(request)) {
             throw failure(OperationInvocationFailureCode.INVALID_PARAMETER, "invalid-composition-aspect");
         }
-        if (clipEdit && !validClipEditParameters(request)) {
+        if (clipEdit && (!edit.version().equals(request.version())
+                || !edit.parameterType().isInstance(request.parameters()))) {
             throw failure(OperationInvocationFailureCode.UNSUPPORTED_OPERATION, "unsupported-operation-or-scope");
         }
         if (alignment
@@ -244,29 +250,6 @@ public final class CanonicalOperationInvocationService implements OperationInvoc
                 && request.target() instanceof OperationTargetRequest.TimelineTargetRequest target
                 && target.timelineId() != null && !target.timelineId().isBlank()
                 && request.parameters() instanceof OperationParameters.CompositionAspectParameters;
-    }
-
-    private static boolean isClipEdit(OperationRequest request) {
-        if (request == null || request.definitionId() == null) return false;
-        var id = request.definitionId();
-        return OperationDefinition.V1.MOVE.definitionId().equals(id)
-                || OperationDefinition.V1.TRIM.definitionId().equals(id)
-                || OperationDefinition.V1.DELETE.definitionId().equals(id)
-                || OperationDefinition.V3.SPLIT_CLIP.definitionId().equals(id)
-                || OperationDefinition.V3.RELOCATE_CLIP.definitionId().equals(id);
-    }
-
-    private static boolean validClipEditParameters(OperationRequest request) {
-        if (!OperationDefinition.V1.MOVE.version().equals(request.version())) return false;
-        if (OperationDefinition.V1.MOVE.definitionId().equals(request.definitionId()))
-            return request.parameters() instanceof OperationParameters.MoveParameters;
-        if (OperationDefinition.V1.TRIM.definitionId().equals(request.definitionId()))
-            return request.parameters() instanceof OperationParameters.TrimParameters;
-        if (OperationDefinition.V3.SPLIT_CLIP.definitionId().equals(request.definitionId()))
-            return request.parameters() instanceof OperationParameters.SplitParameters;
-        if (OperationDefinition.V3.RELOCATE_CLIP.definitionId().equals(request.definitionId()))
-            return request.parameters() instanceof OperationParameters.RelocateClipParameters;
-        return request.parameters() instanceof OperationParameters.NoParameters;
     }
 
     static String targetTimelineId(OperationRequest request) {

@@ -313,18 +313,20 @@ public class TimelineMediaClipOperationService {
                 List.of("exact Timeline target required"));
     }
 
-    private static boolean isClipEdit(OperationRequest request) {
+    static OperationDefinition clipEditDefinition(OperationRequest request) {
+        if (request == null) return null;
         var id = request.definitionId();
-        return OperationDefinition.V1.MOVE.definitionId().equals(id)
-                || OperationDefinition.V1.TRIM.definitionId().equals(id)
-                || OperationDefinition.V1.DELETE.definitionId().equals(id)
-                || OperationDefinition.V3.SPLIT_CLIP.definitionId().equals(id)
-                || OperationDefinition.V3.RELOCATE_CLIP.definitionId().equals(id);
+        if (OperationDefinition.V1.MOVE.definitionId().equals(id)) return OperationDefinition.V1.MOVE;
+        if (OperationDefinition.V1.TRIM.definitionId().equals(id)) return OperationDefinition.V1.TRIM;
+        if (OperationDefinition.V1.DELETE.definitionId().equals(id)) return OperationDefinition.V1.DELETE;
+        if (OperationDefinition.V3.SPLIT_CLIP.definitionId().equals(id)) return OperationDefinition.V3.SPLIT_CLIP;
+        if (OperationDefinition.V3.RELOCATE_CLIP.definitionId().equals(id)) return OperationDefinition.V3.RELOCATE_CLIP;
+        return null;
     }
 
     private PreparedOperation prepareForInvocation(String tenantId, String projectId,
             OperationRequest request, CanonicalActor actor) {
-        return isClipEdit(request) || OperationDefinition.V3.ADD_TRACK.definitionId().equals(request.definitionId())
+        return clipEditDefinition(request) != null || OperationDefinition.V3.ADD_TRACK.definitionId().equals(request.definitionId())
                 || OperationDefinition.V3.SET_COMPOSITION_ASPECT.definitionId().equals(request.definitionId())
                 ? prepareClipEdit(tenantId, projectId, request, actor)
                 : prepareInternal(tenantId, projectId, request, actor);
@@ -335,7 +337,7 @@ public class TimelineMediaClipOperationService {
         boolean trackAddition = OperationDefinition.V3.ADD_TRACK.definitionId().equals(request.definitionId())
                 && request.target() instanceof OperationTargetRequest.TimelineTargetRequest target
                 && projectId.equals(target.timelineId());
-        boolean clipEdit = isClipEdit(request)
+        boolean clipEdit = clipEditDefinition(request) != null
                 && request.target() instanceof OperationTargetRequest.ClipSelectionTargetRequest target
                 && projectId.equals(target.timelineId());
         boolean compositionAspect = OperationDefinition.V3.SET_COMPOSITION_ASPECT.definitionId().equals(request.definitionId())

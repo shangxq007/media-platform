@@ -87,6 +87,40 @@ class CanonicalOperationInvocationServiceTest {
     }
 
     @Test
+    void trimPreflightAndInvocationUseTheSameDefinitionAndTypedParameters() {
+        var owner = mock(TimelineMediaClipOperationService.class);
+        var service = new CanonicalOperationInvocationService(owner, mock(TextOperationService.class),
+                mock(AlignmentOperationService.class));
+        var target = new OperationTargetRequest.ClipSelectionTargetRequest(PROJECT,
+                new com.example.platform.timeline.semantics.selection.SelectionSpec.ExplicitObjectSelection(
+                        List.of(TimelineClipId.of("clip"))),
+                com.example.platform.timeline.semantics.selection.SelectionSpec.ExpansionPolicy.EXACT);
+        var context = context(TENANT);
+        var trim = OperationDefinition.V1.TRIM;
+        var parameters = new OperationParameters.TrimParameters(
+                OperationParameters.TrimParameters.TrimEdge.END, MediaTime.ofRational(1, 2));
+        var request = new OperationRequest(trim.definitionId(), trim.version(), target, parameters,
+                BASE_REVISION, "hash", null);
+        service.validate(request, context, PROJECT);
+        verify(owner).validateInvocation(request, context);
+        when(owner.invoke(request, context)).thenReturn(new TimelineMediaClipOperationService.InvocationOutcome(
+                ApplyResult.applied("plan", "cmd", BASE_REVISION, "next", "digest", "main")));
+        assertInstanceOf(OperationInvocationResult.Applied.class, service.invoke(request, context));
+        verify(owner).invoke(request, context);
+        for (var rejected : List.of(
+                new OperationRequest(trim.definitionId(), trim.version(), target,
+                        new OperationParameters.NoParameters(), BASE_REVISION, "hash", null),
+                new OperationRequest(trim.definitionId(), OperationDefinitionVersion.of(2, 0), target,
+                        parameters, BASE_REVISION, "hash", null))) {
+            assertEquals(OperationInvocationFailureCode.UNSUPPORTED_OPERATION, assertThrows(
+                    OperationInvocationException.class, () -> service.validate(rejected, context, PROJECT)).code());
+            assertEquals(OperationInvocationFailureCode.INVALID_PARAMETER, assertThrows(
+                    OperationInvocationException.class, () -> service.invoke(rejected, context)).code());
+        }
+        verifyNoMoreInteractions(owner);
+    }
+
+    @Test
     void unsupportedDefinitionFailsBeforeAnyOperationMechanics() {
         TimelineMediaClipOperationService mediaClipService =
                 mock(TimelineMediaClipOperationService.class);
