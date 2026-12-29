@@ -15,6 +15,11 @@ import com.example.platform.timeline.adapter.TimelineRevisionRepository;
 import com.example.platform.timeline.adapter.TimelineSnapshotService;
 import com.example.platform.timeline.canonical.TimelineClip;
 import com.example.platform.timeline.canonical.TimelineDocument;
+import com.example.platform.timeline.semantics.relationship.AlignmentId;
+import com.example.platform.timeline.semantics.relationship.AlignmentRelationship;
+import com.example.platform.timeline.semantics.relationship.SourceBaseline;
+import com.example.platform.timeline.semantics.relationship.SourceUnitId;
+import java.util.Set;
 import com.example.platform.timeline.canonical.TimelineMetadata;
 import com.example.platform.timeline.canonical.TimelineTrack;
 import com.example.platform.timeline.canonical.TrackType;
@@ -97,6 +102,34 @@ class TimelineMergeEngineTest {
                 org.mockito.ArgumentMatchers.argThat(document ->
                         TimelineDocumentJsonSerializer.serialize(document)
                                 .equals(result.mergedPayloadJson())));
+    }
+
+    @Test
+    void replacementWithDottedAlignmentIdSurvivesMergeAndReloadExactlyOnce() {
+        var before = aligned("d1");
+        var changed = aligned("d2");
+        stubDocuments(before, changed, changed);
+
+        var result = engine.mergeSemantic(request());
+
+        assertEquals(TimelineMergeResult.MergeStatus.MERGED, result.status());
+        var reloaded = TimelineDocumentJsonSerializer.deserialize(result.mergedPayloadJson());
+        assertEquals(changed.getSemanticRelationships(), reloaded.getSemanticRelationships());
+    }
+
+    @Test
+    void competingReplacementsOfOneAlignmentRequireResolution() {
+        stubDocuments(aligned("d1"), aligned("d2"), aligned("d3"));
+        assertEquals(TimelineMergeResult.MergeStatus.CONFLICTS, engine.mergeSemantic(request()).status());
+    }
+
+    private static TimelineDocument aligned(String derived) {
+        var doc = document(0, 1_000);
+        var alignment = new AlignmentRelationship(AlignmentId.of("align.1"),
+                Set.of(SourceUnitId.of("s1")), Set.of(SourceUnitId.of(derived)),
+                new SourceBaseline("rev-1", "digest-1"), List.of());
+        return new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION, doc.getTracks(),
+                doc.getMetadata(), doc.getAudioMix(), List.of(alignment));
     }
 
     private void stubDocuments(

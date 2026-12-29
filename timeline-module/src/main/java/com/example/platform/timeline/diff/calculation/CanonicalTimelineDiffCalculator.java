@@ -928,12 +928,7 @@ public class CanonicalTimelineDiffCalculator {
             meta.put("contentDigest", clip.contentDigest());
         }
         if (clip.temporalMapping() != null) {
-            try {
-                meta.put("temporalMapping", com.example.platform.timeline.api.serialization.InternalTimelineJson.mapper()
-                        .writeValueAsString(clip.temporalMapping()));
-            } catch (Exception e) {
-                throw new IllegalStateException("TemporalMapping canonical encoding failed", e);
-            }
+            meta.put("temporalMapping", temporalMappingJson(clip.temporalMapping()));
         }
         return new TimelineChangeOperation(
                 new TimelineChangeOperationId("op-" + (++seq[0])),

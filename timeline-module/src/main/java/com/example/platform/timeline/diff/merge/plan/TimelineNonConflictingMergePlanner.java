@@ -130,9 +130,9 @@ public class TimelineNonConflictingMergePlanner {
         }
 
         // Process ours operations
-        Map<String, List<TimelineChangeOperation>> oursByPath = groupByPath(
+        Map<String, List<TimelineChangeOperation>> oursByPath = TimelineMergeConflictDetector.groupByPath(
                 analysis.oursDiff() != null ? analysis.oursDiff().operations() : List.of());
-        Map<String, List<TimelineChangeOperation>> theirsByPath = groupByPath(
+        Map<String, List<TimelineChangeOperation>> theirsByPath = TimelineMergeConflictDetector.groupByPath(
                 analysis.theirsDiff() != null ? analysis.theirsDiff().operations() : List.of());
 
         Set<String> allPaths = new LinkedHashSet<>();
@@ -162,7 +162,7 @@ public class TimelineNonConflictingMergePlanner {
 
             if (!oursEmpty && !theirsEmpty) {
                 // Both sides touched this path
-                if (areIdenticalChanges(oursOps, theirsOps)) {
+                if (TimelineMergeConflictDetector.areIdenticalChanges(oursOps, theirsOps)) {
                     // Identical same-path change
                     if (effectivePolicy == TimelineMergePlanPolicy.ALLOW_IDENTICAL_SAME_PATH_CHANGES) {
                         // Skip as duplicate
@@ -273,8 +273,13 @@ public class TimelineNonConflictingMergePlanner {
         operations.sort(Comparator
                 .comparingInt((TimelineMergePlanOperation op) -> operationStatusOrder(op.status()))
                 .thenComparingInt(op -> operationSourceOrder(op.source()))
-                .thenComparingInt(op -> op.operation() != null && op.operation().type() != null
-                        ? op.operation().type().ordinal() : Integer.MAX_VALUE)
+                // Preserve the diff's remove-then-add order for a replacement at one path.
+                .thenComparingInt(op -> {
+                    if (op.operation() == null) return Integer.MAX_VALUE;
+                    var type = op.operation().type();
+                    return type == TimelineChangeType.RELATIONSHIP_REMOVED
+                            ? TimelineChangeType.RELATIONSHIP_ADDED.ordinal() : type.ordinal();
+                })
                 .thenComparing(op -> op.path() != null ? op.path() : ""));
 
         // Build summary
@@ -346,32 +351,6 @@ public class TimelineNonConflictingMergePlanner {
                     "theirs", "Theirs snapshot must not be null"));
         }
         return issues;
-    }
-
-    private boolean areIdenticalChanges(List<TimelineChangeOperation> oursOps,
-                                         List<TimelineChangeOperation> theirsOps) {
-        if (oursOps.size() != theirsOps.size()) return false;
-        for (int i = 0; i < oursOps.size(); i++) {
-            TimelineChangeOperation oo = oursOps.get(i);
-            TimelineChangeOperation to = theirsOps.get(i);
-            if (oo.type() != to.type()) return false;
-            String oursAfter = oo.afterValue() != null ? oo.afterValue().stringValue() : null;
-            String theirsAfter = to.afterValue() != null ? to.afterValue().stringValue() : null;
-            if (!Objects.equals(oursAfter, theirsAfter)) return false;
-        }
-        return true;
-    }
-
-    private Map<String, List<TimelineChangeOperation>> groupByPath(List<TimelineChangeOperation> ops) {
-        Map<String, List<TimelineChangeOperation>> map = new LinkedHashMap<>();
-        if (ops != null) {
-            for (TimelineChangeOperation op : ops) {
-                if (op.path() != null && op.path().value() != null) {
-                    map.computeIfAbsent(op.path().value(), k -> new ArrayList<>()).add(op);
-                }
-            }
-        }
-        return map;
     }
 
     private boolean isForbiddenPath(String path) {

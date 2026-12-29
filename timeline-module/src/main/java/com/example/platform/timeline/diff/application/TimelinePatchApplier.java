@@ -6,6 +6,7 @@ import com.example.platform.timeline.diff.calculation.*;
 import com.example.platform.shared.time.FrameRate;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding;
+import com.example.platform.timeline.semantics.relationship.RelationshipCanonicalSemantics;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -133,9 +134,13 @@ public class TimelinePatchApplier {
                     "Relationship add without canonical payload");
         }
         try {
-            com.example.platform.timeline.semantics.relationship.SemanticRelationship rel =
-                    com.example.platform.timeline.api.serialization.InternalTimelineJson.mapper()
-                            .readValue(enc, com.example.platform.timeline.semantics.relationship.SemanticRelationship.class);
+            var rel = RelationshipCanonicalSemantics.fromCanonicalJson(enc);
+            String key = relationshipKey(rel);
+            if (!key.equals(relationshipTarget(op))
+                    || s.semanticRelationships().stream().anyMatch(r -> relationshipKey(r).equals(key))) {
+                return fail(TimelinePatchApplicationIssueCode.INVALID_PAYLOAD, op.path().value(),
+                        "Relationship add requires a matching, unused identity");
+            }
             java.util.List<com.example.platform.timeline.semantics.relationship.SemanticRelationship> rels =
                     new java.util.ArrayList<>(s.semanticRelationships());
             rels.add(rel);
@@ -146,8 +151,14 @@ public class TimelinePatchApplier {
         }
     }
 
+    private static String relationshipTarget(TimelineChangeOperation op) {
+        String prefix = "timeline.semanticRelationships.";
+        String path = op.path().value();
+        return path.startsWith(prefix) ? path.substring(prefix.length()) : null;
+    }
+
     private TimelinePatchApplicationResult applyRelationshipRemoved(CanonicalTimelineSnapshot s, TimelineChangeOperation op) {
-        String key = op.path().value().substring(op.path().value().lastIndexOf('.') + 1);
+        String key = relationshipTarget(op);
         java.util.List<com.example.platform.timeline.semantics.relationship.SemanticRelationship> rels =
                 new java.util.ArrayList<>(s.semanticRelationships());
         boolean removed = rels.removeIf(r -> relationshipKey(r).equals(key));
@@ -162,7 +173,7 @@ public class TimelinePatchApplier {
      *  canonical after payload. Decode/replacement delegated to the
      *  Relationship-local authority; never remove+add. */
     private TimelinePatchApplicationResult applySyncAnchorChanged(CanonicalTimelineSnapshot s, TimelineChangeOperation op) {
-        String key = op.path().value().substring(op.path().value().lastIndexOf('.') + 1);
+        String key = relationshipTarget(op);
         Map<String, String> meta = op.safeMetadata() != null ? op.safeMetadata() : Map.of();
         String enc = meta.get("relationship");
         if (enc == null || enc.isBlank()) {
@@ -170,15 +181,12 @@ public class TimelinePatchApplier {
                     "SYNC_ANCHOR_CHANGED without canonical payload");
         }
         try {
-            com.example.platform.timeline.semantics.relationship.SemanticRelationship replacement =
-                    com.example.platform.timeline.semantics.relationship.RelationshipCanonicalSemantics
-                            .fromCanonicalJson(enc);
+            var replacement = RelationshipCanonicalSemantics.fromCanonicalJson(enc);
             if (!(replacement instanceof com.example.platform.timeline.semantics.relationship.SyncRelationship)) {
                 return fail(TimelinePatchApplicationIssueCode.INVALID_PAYLOAD, op.path().value(),
                         "SYNC_ANCHOR_CHANGED payload is not a SyncRelationship");
             }
-            if (!com.example.platform.timeline.semantics.relationship.RelationshipCanonicalSemantics
-                    .canonicalKey(replacement).equals(key)) {
+            if (!relationshipKey(replacement).equals(key)) {
                 return fail(TimelinePatchApplicationIssueCode.INVALID_PAYLOAD, op.path().value(),
                         "SYNC_ANCHOR_CHANGED payload identity does not match path");
             }
@@ -205,14 +213,13 @@ public class TimelinePatchApplier {
 
     private TimelinePatchApplicationResult applyGroupMember(CanonicalTimelineSnapshot s, TimelineChangeOperation op,
                                                             boolean add) {
-        String key = op.path().value().substring(op.path().value().lastIndexOf('.') + 1);
+        String key = relationshipTarget(op);
         String member = add ? op.afterValue().stringValue() : op.beforeValue().stringValue();
         java.util.List<com.example.platform.timeline.semantics.relationship.SemanticRelationship> rels =
                 new java.util.ArrayList<>(s.semanticRelationships());
         for (int i = 0; i < rels.size(); i++) {
             var r = rels.get(i);
-            if (com.example.platform.timeline.semantics.relationship.RelationshipCanonicalSemantics
-                    .canonicalKey(r).equals(key)
+            if (relationshipKey(r).equals(key)
                     && r instanceof com.example.platform.timeline.semantics.relationship.GroupRelationship g) {
                 // R4-A3: membership mutation delegated to the Relationship-local
                 // authority — Timeline never manipulates Group member sets directly.
@@ -229,17 +236,14 @@ public class TimelinePatchApplier {
     /** R4-A3: identity delegated to the Relationship-local authority — no
      *  duplicated group:/sync: grammar, no identityHashCode fallback anywhere. */
     private static String relationshipKey(com.example.platform.timeline.semantics.relationship.SemanticRelationship r) {
-        return com.example.platform.timeline.semantics.relationship.RelationshipCanonicalSemantics
-                .canonicalKey(r);
+        return RelationshipCanonicalSemantics.canonicalKey(r);
     }
 
     // --- Duration ---
 
     private TimelinePatchApplicationResult applyDuration(CanonicalTimelineSnapshot s, TimelineChangeOperation op) {
         MediaTime val = parseMediaTime(afterVal(op), s.duration());
-        return ok(new CanonicalTimelineSnapshot(s.id(), s.revisionId(), val,
-                s.tracks(), s.watermarks(),
-                s.templateApplications(), s.workflowSteps(), s.outputProfile(), s.safeMetadata(), s.textElements(), s.transitions(), s.automations(), s.audioMix(), s.semanticRelationships()));
+        return ok(s.withDuration(val));
     }
 
     // --- Track ---
@@ -286,7 +290,7 @@ public class TimelinePatchApplier {
         }
         List<CanonicalTimelineTrackSnapshot> tracks = new ArrayList<>(s.tracks());
         tracks.add(new CanonicalTimelineTrackSnapshot(id, s.tracks().size(), kind, clips, Map.of()));
-        return ok(withTracks(s, tracks));
+        return ok(s.withTracks(tracks));
     }
 
     private TimelinePatchApplicationResult applyTrackRemoved(CanonicalTimelineSnapshot s, TimelineChangeOperation op) {
@@ -296,7 +300,7 @@ public class TimelinePatchApplier {
         if (tracks.size() == s.tracks().size()) {
             return fail(TimelinePatchApplicationIssueCode.TARGET_NOT_FOUND, op.path().value(), "Track not found: " + id);
         }
-        return ok(withTracks(s, tracks));
+        return ok(s.withTracks(tracks));
     }
 
     private TimelinePatchApplicationResult applyTrackReordered(CanonicalTimelineSnapshot s, TimelineChangeOperation op) {
@@ -308,7 +312,7 @@ public class TimelinePatchApplier {
                         ? new CanonicalTimelineTrackSnapshot(t.trackId(), newOrder, t.kind(), t.clips(), t.safeMetadata())
                         : t)
                 .collect(Collectors.toList());
-        return ok(withTracks(s, tracks));
+        return ok(s.withTracks(tracks));
     }
 
     // --- Clip ---
@@ -510,10 +514,7 @@ public class TimelinePatchApplier {
         var aspect = com.example.platform.timeline.canonical.CompositionAspectRatio.fromKey(afterVal(op));
         var metadata = new HashMap<>(s.safeMetadata());
         metadata.put(TimelineSnapshotConverter.ASPECT_KEY, aspect.toString());
-        return ok(new CanonicalTimelineSnapshot(s.id(), s.revisionId(), s.duration(), s.tracks(),
-                s.watermarks(), s.templateApplications(), s.workflowSteps(), s.outputProfile(),
-                metadata, s.textElements(), s.transitions(), s.automations(),
-                s.audioMix(), s.semanticRelationships()));
+        return ok(s.withMetadata(metadata));
     }
 
     private TimelinePatchApplicationResult applyMetadata(CanonicalTimelineSnapshot s, TimelineChangeOperation op) {
@@ -530,10 +531,7 @@ public class TimelinePatchApplier {
                 }
             }
         }
-        return ok(new CanonicalTimelineSnapshot(s.id(), s.revisionId(), s.duration(),
-                s.tracks(), s.watermarks(), s.templateApplications(),
-                s.workflowSteps(), s.outputProfile(), meta, s.textElements(),
-                s.transitions(), s.automations(), s.audioMix(), s.semanticRelationships()));
+        return ok(s.withMetadata(meta));
     }
 
     // --- EFFECT / TRANSITION / AUTOMATION apply
@@ -662,10 +660,7 @@ public class TimelinePatchApplier {
             // Transition was added on this side.
             transitions.add(updated);
         }
-        return ok(new CanonicalTimelineSnapshot(s.id(), s.revisionId(), s.duration(),
-                s.tracks(), s.watermarks(), s.templateApplications(),
-                s.workflowSteps(), s.outputProfile(), s.safeMetadata(), s.textElements(),
-                List.copyOf(transitions), s.automations(), s.audioMix(), s.semanticRelationships()));
+        return ok(s.withTransitions(transitions));
     }
 
     private TimelinePatchApplicationResult applyAutomationChanged(CanonicalTimelineSnapshot s, TimelineChangeOperation op) {
@@ -717,10 +712,7 @@ public class TimelinePatchApplier {
         if (!replaced) {
             automations.add(updated);
         }
-        return ok(new CanonicalTimelineSnapshot(s.id(), s.revisionId(), s.duration(),
-                s.tracks(), s.watermarks(), s.templateApplications(),
-                s.workflowSteps(), s.outputProfile(), s.safeMetadata(), s.textElements(),
-                s.transitions(), List.copyOf(automations), s.audioMix(), s.semanticRelationships()));
+        return ok(s.withAutomations(automations));
     }
 
     // --- Helpers ---
@@ -889,15 +881,9 @@ public class TimelinePatchApplier {
         return new CanonicalTimelineTrackSnapshot(t.trackId(), t.order(), t.kind(), clips, t.safeMetadata());
     }
 
-    private CanonicalTimelineSnapshot withTracks(CanonicalTimelineSnapshot s, List<CanonicalTimelineTrackSnapshot> tracks) {
-        return new CanonicalTimelineSnapshot(s.id(), s.revisionId(), s.duration(),
-                tracks, s.watermarks(), s.templateApplications(),
-                s.workflowSteps(), s.outputProfile(), s.safeMetadata(), s.textElements(), s.transitions(), s.automations(), s.audioMix(), s.semanticRelationships());
-    }
-
     private CanonicalTimelineSnapshot withUpdatedTrack(CanonicalTimelineSnapshot s, String trackId, CanonicalTimelineTrackSnapshot updated) {
         List<CanonicalTimelineTrackSnapshot> tracks = s.tracks().stream()
                 .map(t -> t.trackId().equals(trackId) ? updated : t).collect(Collectors.toList());
-        return withTracks(s, tracks);
+        return s.withTracks(tracks);
     }
 }

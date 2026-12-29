@@ -5,7 +5,6 @@ import com.example.platform.timeline.diff.TimelineChangeType;
 import com.example.platform.timeline.diff.TimelineDiff;
 import com.example.platform.timeline.diff.calculation.*;
 import java.util.*;
-import java.util.stream.Collectors;
 
 /**
  * Three-way merge conflict detector. Pure in-memory, side-effect free.
@@ -235,22 +234,24 @@ public class TimelineMergeConflictDetector {
 
     // --- Helpers ---
 
-    private boolean areIdenticalChanges(List<TimelineChangeOperation> oursOps,
-                                         List<TimelineChangeOperation> theirsOps) {
-        if (oursOps.size() != theirsOps.size()) return false;
-        // Compare by type and after-value
-        for (int i = 0; i < oursOps.size(); i++) {
-            TimelineChangeOperation oo = oursOps.get(i);
-            TimelineChangeOperation to = theirsOps.get(i);
-            if (oo.type() != to.type()) return false;
-            String oursAfter = oo.afterValue() != null ? oo.afterValue().stringValue() : null;
-            String theirsAfter = to.afterValue() != null ? to.afterValue().stringValue() : null;
-            if (!Objects.equals(oursAfter, theirsAfter)) return false;
+    /** IDs are local sequence numbers. Removals carry their member in beforeValue,
+     *  and additions can carry their entire binding or relationship in metadata. */
+    public static boolean areIdenticalChanges(List<TimelineChangeOperation> ours,
+                                              List<TimelineChangeOperation> theirs) {
+        if (ours.size() != theirs.size()) return false;
+        for (int i = 0; i < ours.size(); i++) {
+            var left = ours.get(i);
+            var right = theirs.get(i);
+            if (left.type() != right.type() || left.scope() != right.scope()
+                    || !left.path().equals(right.path())
+                    || !Objects.equals(left.beforeValue(), right.beforeValue())
+                    || !Objects.equals(left.afterValue(), right.afterValue())
+                    || !Objects.equals(left.safeMetadata(), right.safeMetadata())) return false;
         }
         return true;
     }
 
-    private Map<String, List<TimelineChangeOperation>> groupByPath(List<TimelineChangeOperation> ops) {
+    public static Map<String, List<TimelineChangeOperation>> groupByPath(List<TimelineChangeOperation> ops) {
         Map<String, List<TimelineChangeOperation>> map = new LinkedHashMap<>();
         if (ops != null) {
             for (TimelineChangeOperation op : ops) {

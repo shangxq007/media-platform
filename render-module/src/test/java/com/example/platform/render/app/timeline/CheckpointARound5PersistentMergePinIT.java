@@ -405,6 +405,37 @@ class CheckpointARound5PersistentMergePinIT extends PostgresTestContainerSupport
                 "head must remain at the last saved revision (merge rolled back)");
     }
 
+    @Test
+    void differentBindingsForTheSameNewClipLeaveNoMergeEffects() {
+        String productId = "prod-conflict-" + java.util.UUID.randomUUID();
+        insertProduct(productId);
+        insertArtifact("art-1", DIGEST_HEX);
+        insertArtifact("art-2", DIGEST_HEX);
+        buildServices(queryReturning(artifactFor("art-1", DIGEST_HEX)));
+        var mapper = InternalTimelineJson.mapper();
+        persistRevision("base", productId, null, 1,
+                internalPayload(mapper, "tl-1", 1000L, "art-1", DIGEST_HEX));
+        persistRevision("source", productId, "base", 2,
+                twoClipPayload(mapper, "tl-1", "art-1", "art-1", DIGEST_HEX));
+        persistRevision("target", productId, "base", 3,
+                twoClipPayload(mapper, "tl-1", "art-1", "art-2", DIGEST_HEX));
+        var ref = com.example.platform.timeline.revisioncommand.RevisionRef.main(TENANT, productId);
+        assertTrue(currentRevisionService.bootstrap(dsl, ref, "target"));
+        long snapshots = countSnapshots(productId);
+
+        var result = mergeEngine.merge(com.example.platform.render.testsupport.TimelineMutationTestSupport
+                .mergeRequest(productId, TENANT, "base", "source", "target",
+                        RenderTestSchemaFixture.SERVER_ACTOR, "merge"));
+
+        assertEquals(TimelineMergeResult.MergeStatus.CONFLICTS, result.status());
+        assertTrue(result.hasConflicts());
+        assertEquals(3, countRevisions(productId));
+        assertEquals(snapshots, countSnapshots(productId));
+        assertEquals(0, dsl.fetchCount(DSL.selectFrom(ARTIFACT_PIN)
+                .where(ARTIFACT_PIN.PROJECT_ID.eq(productId))));
+        assertEquals("target", currentRevisionService.currentHead(dsl, ref));
+    }
+
     private long countRevisions(String productId) {
         return dsl.fetchCount(DSL.selectFrom(TIMELINE_REVISION)
                 .where(TIMELINE_REVISION.PROJECT_ID.eq(productId)));
