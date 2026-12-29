@@ -1,5 +1,6 @@
 package com.example.platform.operation.application;
 
+import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
 import com.example.platform.operation.operation.OperationDefinition;
 import com.example.platform.operation.operation.OperationDefinitionVersion;
@@ -64,6 +65,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Timeline-owned command transaction.
  */
 class OperationPlanConcurrencyIT extends PostgresTestContainerSupport {
+    private static final ArtifactSourceFactsQuery NO_GEOMETRY =
+            (tenant, project, id, digest) -> java.util.Optional.empty();
 
     private static final String TENANT = "tenant-operation-it";
     private static DataSource dataSource;
@@ -153,7 +156,7 @@ class OperationPlanConcurrencyIT extends PostgresTestContainerSupport {
                 com.example.platform.shared.authorization.CanonicalActor.user(
                         "alice", TENANT, java.util.Set.of(), "test"), authorization);
 
-        var result = new OperationPlanApplyService(service)
+        var result = new OperationPlanApplyService(service, NO_GEOMETRY)
                 .apply(plan, context, productId, base);
 
         assertEquals(root.revisionId(), result.parentRevisionId());

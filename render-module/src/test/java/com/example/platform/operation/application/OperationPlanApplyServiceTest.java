@@ -1,5 +1,6 @@
 package com.example.platform.operation.application;
 
+import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
 import com.example.platform.operation.operation.OperationDefinition;
 import com.example.platform.operation.operation.OperationDefinitionVersion;
@@ -38,6 +39,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 class OperationPlanApplyServiceTest {
+    private static final ArtifactSourceFactsQuery NO_GEOMETRY =
+            (tenant, project, id, digest) -> java.util.Optional.empty();
 
     @Test
     void springAutodetectsOnlyConstructorWithoutAutowiredSelector() {
@@ -50,6 +53,7 @@ class OperationPlanApplyServiceTest {
         TimelineRevisionSaveService writer = mock(TimelineRevisionSaveService.class);
         try (var context = new AnnotationConfigApplicationContext()) {
             context.registerBean(TimelineRevisionSaveService.class, () -> writer);
+            context.registerBean(ArtifactSourceFactsQuery.class, () -> NO_GEOMETRY);
             context.register(OperationPlanApplyService.class);
             context.refresh();
 
@@ -88,7 +92,7 @@ class OperationPlanApplyServiceTest {
                 "R0", "tenant-a", actor,
                 authorization);
 
-        ApplyResult result = new OperationPlanApplyService(writer)
+        ApplyResult result = new OperationPlanApplyService(writer, NO_GEOMETRY)
                 .apply(plan, context, "project", base);
         assertEquals(ApplyResult.NO_OP, result.status());
         ArgumentCaptor<TimelineMutationContext> mutationContext =
@@ -131,7 +135,7 @@ class OperationPlanApplyServiceTest {
                 authorization);
 
         PlanException failure = assertThrows(PlanException.class,
-                () -> new OperationPlanApplyService(writer)
+                () -> new OperationPlanApplyService(writer, NO_GEOMETRY)
                         .apply(plan, context, "project", base));
         assertEquals(PlanErrorCode.AUTHORIZATION_CONTEXT_MISMATCH, failure.code());
         verifyNoInteractions(writer);

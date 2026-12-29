@@ -1,5 +1,9 @@
 package com.example.platform.operation.application;
 
+import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
+import com.example.platform.artifact.contract.ArtifactSourceFacts;
+import com.example.platform.artifact.contract.SourceStreamEvidence;
+import com.example.platform.timeline.semantics.effect.VideoTransform;
 import com.example.platform.timeline.api.composition.TimelineSourceValidation;
 import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
 import com.example.platform.operation.plan.AuthorizationDecision;
@@ -43,6 +47,8 @@ import static org.mockito.Mockito.*;
 
 /** Full H7 application path with the real operation/validation/apply coordinators. */
 class H7FirstRealMediaCutTest {
+    private static final ArtifactSourceFactsQuery NO_GEOMETRY =
+            (tenant, project, id, digest) -> java.util.Optional.empty();
 
     private static final String PROJECT = "timeline-T";
     private static final String TENANT = "tenant-A";
@@ -53,6 +59,59 @@ class H7FirstRealMediaCutTest {
 
     @Test
     void previewAuthorizeAtomicApplyNewRevisionAndRenderHandoff() {
+        assertHandoff(NO_GEOMETRY, VideoTransform.IDENTITY);
+    }
+
+    @Test
+    void rotatedSourceWithNonSquarePixelsKeepsItsExactInitialFit() {
+        var facts = observedGeometry();
+        assertHandoff(facts, new VideoTransform(341797, 0, 316406, 1000000, 0, 0, 1000000, 0, 1000000, 1000000));
+        verify(facts, times(3)).find(eq(TENANT), eq(PROJECT), any(), any());
+    }
+
+    private static ArtifactSourceFactsQuery observedGeometry() {
+        var duration = MediaTime.ofRational(20, 1);
+        var evidence = new SourceStreamEvidence("source-observation-v2", 0, "1/1", 0L, "0", "4:3", 90,
+                null, 270, 640, null, null, null, null, null,
+                List.of(new SourceStreamEvidence.Sample(0, 20)), null, null);
+        var video = new ArtifactSourceFacts.Stream("stream-S-video", ArtifactSourceFacts.Kind.VIDEO, duration,
+                "27:64", false, null, null, null, null, evidence);
+        ArtifactSourceFactsQuery facts = mock(ArtifactSourceFactsQuery.class);
+        when(facts.find(eq(TENANT), eq(PROJECT), argThat(id -> "artifact-S-v1".equals(id.value())),
+                argThat(pin -> DIGEST.equals(pin.canonicalValue()))))
+                .thenReturn(Optional.of(new ArtifactSourceFacts(duration, List.of(video))));
+        return facts;
+    }
+
+    @Test
+    void changedGeometryAfterAuthorizationRejectsTheFrozenPlanBeforeWriting() {
+        TimelineDocument base = baseTimeline();
+        var facts = observedGeometry();
+        var writer = mock(TimelineRevisionSaveService.class);
+        when(writer.findById(TENANT, BASE_REVISION)).thenReturn(revision(BASE_REVISION, null, base, "base"));
+        when(writer.findPayloadDocument(TENANT, BASE_REVISION)).thenReturn(Optional.of(base));
+        var sources = mock(TimelineSourceValidation.class);
+        when(sources.validate(any(), anyString(), anyString(), any()))
+                .thenReturn(new TimelineSourceValidation.ValidationResult(true, List.of()));
+        AuthorizationDecisionPort grant = request -> {
+            if ("WRITE".equals(request.action().permissionKey())) {
+                doReturn(Optional.empty()).when(facts).find(any(), any(), any(), any());
+            }
+            return com.example.platform.shared.authorization.AuthorizationDecision.allow("test");
+        };
+        var service = new TimelineMediaClipOperationService(writer, sources, new InternalTimelineValidationService(),
+                grant, new OperationPlanApplyService(writer, facts), facts);
+        var command = request(DIGESTER.digest(base));
+        var actor = actor("editor", TENANT);
+        var preview = service.preview(TENANT, PROJECT, command, actor);
+        var failure = assertThrows(TimelineOperationException.class, () -> service.authorizeAndApply(
+                TENANT, PROJECT, command, preview.planDigest(), "changed-geometry", actor));
+        assertEquals(TimelineOperationException.Code.PLAN_CHANGED, failure.code());
+        verify(facts, times(3)).find(eq(TENANT), eq(PROJECT), any(), any());
+        verify(writer, never()).saveRevisionForCommand(any(), any(), any(), any(), any());
+    }
+
+    private static void assertHandoff(ArtifactSourceFactsQuery facts, VideoTransform expected) {
         TimelineDocument base = baseTimeline();
         String baseHash = DIGESTER.digest(base);
         TimelineRevision baseRevision = revision(BASE_REVISION, null, base, "base-author");
@@ -91,9 +150,9 @@ class H7FirstRealMediaCutTest {
             }
             return com.example.platform.shared.authorization.AuthorizationDecision.allow("rbac-v1");
         };
-        var apply = spy(new OperationPlanApplyService(writer));
+        var apply = spy(new OperationPlanApplyService(writer, facts));
         var service = new TimelineMediaClipOperationService(
-                writer, sourceValidator, new InternalTimelineValidationService(), authorization, apply);
+                writer, sourceValidator, new InternalTimelineValidationService(), authorization, apply, facts);
         AddMediaClipCommand request = request(baseHash);
 
         var preview = service.preview(TENANT, PROJECT, request, actor("editor-1", TENANT));
@@ -140,6 +199,7 @@ class H7FirstRealMediaCutTest {
                         && binding.sourceRange().end().equals(MediaTime.ofRational(20, 1))),
                 eq(TENANT), eq(PROJECT), eq(TrackType.VIDEO));
 
+        assertEquals(expected, savedDocument.get().getTracks().getFirst().clips().getFirst().getTransform());
         TimelineRevision resultingRevision = revision(
                 applied.newRevisionId(), BASE_REVISION,
                 savedDocument.get(), "editor-1");
@@ -165,7 +225,7 @@ class H7FirstRealMediaCutTest {
         var service = new TimelineMediaClipOperationService(
                 writer, sources, new InternalTimelineValidationService(),
                 request -> com.example.platform.shared.authorization.AuthorizationDecision.allow("rbac"),
-                apply);
+                apply, NO_GEOMETRY);
 
         AddMediaClipCommand stale = request("not-the-base-hash");
         TimelineOperationException staleFailure = assertThrows(TimelineOperationException.class,
@@ -199,7 +259,7 @@ class H7FirstRealMediaCutTest {
         var service = new TimelineMediaClipOperationService(
                 writer, sources, new InternalTimelineValidationService(),
                 request -> com.example.platform.shared.authorization.AuthorizationDecision.allow("rbac"),
-                apply);
+                apply, NO_GEOMETRY);
 
         AddMediaClipCommand exact = request(DIGESTER.digest(base));
         TimelineOperationException failure = assertThrows(TimelineOperationException.class,
@@ -230,7 +290,7 @@ class H7FirstRealMediaCutTest {
         var service = new TimelineMediaClipOperationService(
                 writer, sources, new InternalTimelineValidationService(),
                 request -> com.example.platform.shared.authorization.AuthorizationDecision.allow("rbac"),
-                apply);
+                apply, NO_GEOMETRY);
 
         AddMediaClipCommand command = request(DIGESTER.digest(base));
         var preview = service.preview(TENANT, PROJECT, command, actor("editor", TENANT));
@@ -263,7 +323,7 @@ class H7FirstRealMediaCutTest {
                 writer, sources, new InternalTimelineValidationService(),
                 request -> com.example.platform.shared.authorization.AuthorizationDecision.deny(
                         "RBAC_DENY", "RBAC", "hidden"),
-                new OperationPlanApplyService(writer));
+                new OperationPlanApplyService(writer, NO_GEOMETRY), NO_GEOMETRY);
 
         TimelineOperationException failure = assertThrows(TimelineOperationException.class,
                 () -> service.preview(TENANT, PROJECT, request("unknown"), actor("viewer", TENANT)));
@@ -280,7 +340,7 @@ class H7FirstRealMediaCutTest {
         var service = new TimelineMediaClipOperationService(
                 writer, sources, new InternalTimelineValidationService(),
                 request -> com.example.platform.shared.authorization.AuthorizationDecision.allow("rbac"),
-                new OperationPlanApplyService(writer));
+                new OperationPlanApplyService(writer, NO_GEOMETRY), NO_GEOMETRY);
 
         TimelineOperationException failure = assertThrows(TimelineOperationException.class,
                 () -> service.preview(TENANT, PROJECT, request("unknown"),

@@ -1,5 +1,6 @@
 package com.example.platform.operation.application;
 
+import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -62,6 +63,8 @@ import org.junit.jupiter.api.Test;
  * i.e. the sourceInstance fix must not "bypass" font resolution.
  */
 class TextOperationFontGateTest {
+    private static final ArtifactSourceFactsQuery NO_GEOMETRY =
+            (tenant, project, id, digest) -> java.util.Optional.empty();
 
     private static final String TENANT = "tenant-1";
     private static final String PROJECT = "project-1";
@@ -78,7 +81,7 @@ class TextOperationFontGateTest {
         TimelineRevisionCommands revisionSaveService = mock(TimelineRevisionCommands.class);
         TimelineValidation timelineValidator = mock(TimelineValidation.class);
         AuthorizationDecisionPort authorizationPort = mock(AuthorizationDecisionPort.class);
-        OperationPlanApplyService applyService = new OperationPlanApplyService(revisionSaveService);
+        OperationPlanApplyService applyService = new OperationPlanApplyService(revisionSaveService, NO_GEOMETRY);
         TextOperationPlanner.FontResolutionInput fontInput =
                 new TextOperationPlanner.FontResolutionInput(
                         new TechnicalFontResolver(runtime()),

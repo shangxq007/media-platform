@@ -1,5 +1,6 @@
 package com.example.platform.operation.application;
 
+import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -53,6 +54,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 class TimelineClipEditOperationServiceTest {
+    private static final ArtifactSourceFactsQuery NO_GEOMETRY =
+            (tenant, project, id, digest) -> java.util.Optional.empty();
 
     private static final String TENANT = "tenant-edit";
     private static final String PROJECT = "timeline-edit";
@@ -209,7 +212,7 @@ class TimelineClipEditOperationServiceTest {
                 com.example.platform.shared.authorization.AuthorizationDecision.allow("test");
         var service = new TimelineMediaClipOperationService(writer, sources,
                 new InternalTimelineValidationService(), authorization,
-                new OperationPlanApplyService(writer));
+                new OperationPlanApplyService(writer, NO_GEOMETRY), NO_GEOMETRY);
         CanonicalActor actor = CanonicalActor.user("editor", TENANT, Set.of("EDITOR"), "test");
         return new Fixture(base, baseHash, saved, writer, service, actor);
     }

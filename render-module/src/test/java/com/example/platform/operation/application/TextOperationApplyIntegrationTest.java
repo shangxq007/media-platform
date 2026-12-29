@@ -1,5 +1,6 @@
 package com.example.platform.operation.application;
 
+import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -60,6 +61,8 @@ import org.junit.jupiter.api.Test;
  * preview -> authorizeAndApply -> OperationPlanApplyService.apply -> writer.
  */
 class TextOperationApplyIntegrationTest {
+    private static final ArtifactSourceFactsQuery NO_GEOMETRY =
+            (tenant, project, id, digest) -> java.util.Optional.empty();
 
     private static final String TENANT = "tenant-1";
     private static final String PROJECT = "project-1";
@@ -80,7 +83,7 @@ class TextOperationApplyIntegrationTest {
         timelineValidator = mock(TimelineValidation.class);
         authorizationPort = mock(AuthorizationDecisionPort.class);
         // REAL apply service (not mocked) — this is the point of the test.
-        OperationPlanApplyService applyService = new OperationPlanApplyService(revisionSaveService);
+        OperationPlanApplyService applyService = new OperationPlanApplyService(revisionSaveService, NO_GEOMETRY);
         // Production-shaped minimal input: empty catalog. The four ops below do not
         // require font resolution, so they must succeed regardless.
         TextOperationPlanner.FontResolutionInput fontInput =

@@ -188,18 +188,19 @@ public abstract class CanonicalRevisionTransactions {
                             outcome, aid, tenant, proj, pinned.canonicalValue(),
                             rows.isEmpty() ? null : (String) rows.get(0).get("content_digest"), null);
                 };
-        var sourceValidator = new com.example.platform.timeline.app.ArtifactPinTimelineSourceValidator(pins,
+        com.example.platform.artifact.app.ArtifactSourceFactsQuery facts =
                 (tenant, proj, aid, digest) -> java.util.Optional.of(
                         new com.example.platform.artifact.contract.ArtifactSourceFacts(MediaTime.ofTicks(20, 1),
                                 List.of(new com.example.platform.artifact.contract.ArtifactSourceFacts.Stream(
                                         mediaStreamId, com.example.platform.artifact.contract.ArtifactSourceFacts.Kind.VIDEO,
-                                        MediaTime.ofTicks(20, 1))))));
+                                        MediaTime.ofTicks(20, 1)))));
+        var sourceValidator = new com.example.platform.timeline.app.ArtifactPinTimelineSourceValidator(pins, facts);
         var operationService = new com.example.platform.operation.application.TimelineMediaClipOperationService(
                 saveService,
                 sourceValidator,
                 new com.example.platform.timeline.app.InternalTimelineValidationService(),
                 request -> com.example.platform.shared.authorization.AuthorizationDecision.allow("test"),
-                new com.example.platform.operation.application.OperationPlanApplyService(saveService));
+                new com.example.platform.operation.application.OperationPlanApplyService(saveService, facts), facts);
         var command = new com.example.platform.operation.application.AddMediaClipCommand(
                 base.revisionId(), base.semanticContext().timelineContentDigest(),
                 "video-main", "clip-h7", mediaStreamId,

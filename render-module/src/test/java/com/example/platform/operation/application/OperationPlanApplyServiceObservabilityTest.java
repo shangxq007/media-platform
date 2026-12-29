@@ -1,5 +1,6 @@
 package com.example.platform.operation.application;
 
+import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -53,6 +54,8 @@ import org.slf4j.LoggerFactory;
  * {@link ListAppender} captures the real SLF4J output).
  */
 class OperationPlanApplyServiceObservabilityTest {
+    private static final ArtifactSourceFactsQuery NO_GEOMETRY =
+            (tenant, project, id, digest) -> java.util.Optional.empty();
 
     private Logger logger;
     private ListAppender<ILoggingEvent> appender;
@@ -78,7 +81,7 @@ class OperationPlanApplyServiceObservabilityTest {
         OperationPlan plan = noOpPlan(base);
         TimelineRevisionSaveService writer = writerReturningNoOp(base);
 
-        new OperationPlanApplyService(writer)
+        new OperationPlanApplyService(writer, NO_GEOMETRY)
                 .apply(plan, context(plan, null), "project", base);
 
         assertTrue(messages().stream().anyMatch(m ->
@@ -100,7 +103,7 @@ class OperationPlanApplyServiceObservabilityTest {
                 plan.baseRevisionId(), "tenant-a", actor, denied);
 
         PlanException failure = assertThrows(PlanException.class,
-                () -> new OperationPlanApplyService(writer).apply(plan, context, "project", base));
+                () -> new OperationPlanApplyService(writer, NO_GEOMETRY).apply(plan, context, "project", base));
 
         assertEquals(PlanErrorCode.AUTHORIZATION_DENIED, failure.code());
         assertTrue(messages().stream().anyMatch(m ->
@@ -123,7 +126,7 @@ class OperationPlanApplyServiceObservabilityTest {
                 "R-other", "tenant-a", actor, allowed);
 
         PlanException failure = assertThrows(PlanException.class,
-                () -> new OperationPlanApplyService(writer)
+                () -> new OperationPlanApplyService(writer, NO_GEOMETRY)
                         .apply(plan, staleContext, "project", base));
 
         assertEquals(PlanErrorCode.STALE_BASE_REVISION, failure.code());
@@ -139,7 +142,7 @@ class OperationPlanApplyServiceObservabilityTest {
         OperationPlan plan = noOpPlan(base);
         TimelineRevisionSaveService writer = writerReturningNoOp(base);
 
-        new OperationPlanApplyService(writer)
+        new OperationPlanApplyService(writer, NO_GEOMETRY)
                 .apply(plan, context(plan, null), "project", base);
 
         assertTrue(messages().stream().noneMatch(m -> m.contains("operation.apply.fail")),

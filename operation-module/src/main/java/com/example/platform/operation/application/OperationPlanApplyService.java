@@ -1,5 +1,6 @@
 package com.example.platform.operation.application;
 
+import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
 import com.example.platform.operation.operation.OperationParameters;
 import com.example.platform.operation.plan.ApplyContext;
@@ -41,7 +42,10 @@ public class OperationPlanApplyService {
     private final TimelineContentDigester digester = new TimelineContentDigester();
     private final OperationPlanner planner = new OperationPlanner();
 
-    public OperationPlanApplyService(TimelineRevisionCommands revisionSaveService) {
+    private final ArtifactSourceFactsQuery sourceFacts;
+
+    public OperationPlanApplyService(TimelineRevisionCommands revisionSaveService, ArtifactSourceFactsQuery sourceFacts) {
+        this.sourceFacts = Objects.requireNonNull(sourceFacts, "sourceFacts");
         this.revisionSaveService = Objects.requireNonNull(revisionSaveService, "revisionSaveService");
     }
 
@@ -117,8 +121,11 @@ public class OperationPlanApplyService {
         // replanRequired=false — they are consumed as a frozen plan (the 3-arg
         // planner has no text cases, and text resolution inputs are absent at apply).
         if (plan.replanRequired()) {
-            OperationPlan verified = planner.plan(
-                    plan.sourceInstance(), context.expectedHeadRevisionId(), exactBase);
+            var instance = plan.sourceInstance();
+            OperationPlan verified = instance.parameters() instanceof OperationParameters.AddMediaClipParameters add
+                    ? planner.planWithInitialTransform(instance, context.expectedHeadRevisionId(), exactBase,
+                            SourcePlacementGeometry.initial(sourceFacts, context.tenantId(), projectId, add, exactBase))
+                    : planner.plan(instance, context.expectedHeadRevisionId(), exactBase);
             if (!verified.planDigest().equals(plan.planDigest())
                     || !verified.candidateContentHash().equals(plan.candidateContentHash())) {
                 log.warn("operation.apply.fail failureCode={} planDigest={}",

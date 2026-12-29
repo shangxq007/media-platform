@@ -1554,7 +1554,8 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
     void singleMainTrimRetainsEffectsOnSelectedAndOtherClipAndReplaysOnce() {
         var base = revisionWithEffects(null, List.of(blur("z-first", "4"), blur("a-second", "13")));
         var reference = base.semanticContext().effectReference();
-        var apply = new OperationPlanApplyService(saveService);
+        var apply = new OperationPlanApplyService(saveService,
+                (tenant, project, id, digest) -> { throw new AssertionError("trim must not load placement facts"); });
         long initial = count("timeline.timeline_revision");
         long commands = count("timeline.apply_command");
         for (String clip : List.of("clip-b", "clip-a")) {

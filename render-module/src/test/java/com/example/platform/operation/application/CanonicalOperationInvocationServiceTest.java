@@ -1,5 +1,6 @@
 package com.example.platform.operation.application;
 
+import com.example.platform.artifact.app.ArtifactSourceFactsQuery;
 import com.example.platform.timeline.api.composition.TimelineSourceValidation;
 import com.example.platform.timeline.api.revision.TimelineRevisionCommands;
 import com.example.platform.operation.invocation.OperationInvocationContext;
@@ -66,6 +67,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class CanonicalOperationInvocationServiceTest {
+    private static final ArtifactSourceFactsQuery NO_GEOMETRY =
+            (tenant, project, id, digest) -> java.util.Optional.empty();
 
     private static final String TENANT = "tenant-A";
     private static final String PROJECT = "timeline-T";
@@ -202,7 +205,7 @@ class CanonicalOperationInvocationServiceTest {
         };
         var h7Service = new TimelineMediaClipOperationService(
                 writer, sources, new InternalTimelineValidationService(), authorization,
-                new OperationPlanApplyService(writer));
+                new OperationPlanApplyService(writer, NO_GEOMETRY), NO_GEOMETRY);
         OperationInvocationPort port = new CanonicalOperationInvocationService(h7Service, mock(TextOperationService.class), mock(AlignmentOperationService.class));
         OperationRequest request = validRequest(baseHash);
         OperationInvocationContext context = new OperationInvocationContext(
@@ -259,7 +262,7 @@ class CanonicalOperationInvocationServiceTest {
             return com.example.platform.shared.authorization.AuthorizationDecision.allow("rbac-v1");
         };
         var owner = new TimelineMediaClipOperationService(writer, mock(TimelineSourceValidation.class),
-                new InternalTimelineValidationService(), authorization, new OperationPlanApplyService(writer));
+                new InternalTimelineValidationService(), authorization, new OperationPlanApplyService(writer, NO_GEOMETRY), NO_GEOMETRY);
         OperationInvocationPort port = new CanonicalOperationInvocationService(owner,
                 mock(TextOperationService.class), mock(AlignmentOperationService.class));
         var definition = OperationDefinition.V3.SET_COMPOSITION_ASPECT;
@@ -352,7 +355,7 @@ class CanonicalOperationInvocationServiceTest {
                         "WRONG_TENANT", "rbac", "hidden");
         var h7Service = new TimelineMediaClipOperationService(
                 writer, sources, new InternalTimelineValidationService(), authorization,
-                new OperationPlanApplyService(writer));
+                new OperationPlanApplyService(writer, NO_GEOMETRY), NO_GEOMETRY);
         OperationInvocationPort port = new CanonicalOperationInvocationService(h7Service, mock(TextOperationService.class), mock(AlignmentOperationService.class));
 
         OperationInvocationException failure = assertThrows(
