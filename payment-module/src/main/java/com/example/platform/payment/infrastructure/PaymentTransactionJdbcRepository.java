@@ -80,7 +80,7 @@ public class PaymentTransactionJdbcRepository {
         }
         if (current.providerReference() != null) {
             if (!current.providerReference().equals(command.providerReference())
-                    || !optional(current.redirectUrl()).equals(optional(command.redirectUrl()))) {
+                    || !normalize(current.redirectUrl()).equals(normalize(command.redirectUrl()))) {
                 throw new IllegalStateException("Provider result differs from durable binding");
             }
             return current;
@@ -139,15 +139,23 @@ public class PaymentTransactionJdbcRepository {
                 expectedVersion);
     }
 
-    public PaymentTransaction projectVerification(VerifyPaymentCommand command,
-                                                  PaymentVerificationResult verification) {
+    public PaymentTransaction requireVerificationTarget(VerifyPaymentCommand command) {
         PaymentTransaction current = requireForUpdate(command.principal(), command.transactionId());
         if (!current.providerCode().equals(command.providerCode())
-                || !current.providerReference().equals(command.providerReference())) {
+                || !command.providerReference().equals(current.providerReference())) {
             throw new IllegalStateException("Verification transaction binding mismatch");
         }
         if (current.version() != command.expectedVersion()) {
             throw new IllegalStateException("Verification optimistic CAS rejected");
+        }
+        return current;
+    }
+
+    public PaymentTransaction projectVerification(VerifyPaymentCommand command,
+                                                  PaymentVerificationResult verification) {
+        PaymentTransaction current = requireVerificationTarget(command);
+        if (verification.canonicalState() == PaymentState.SETTLED && !verification.verified()) {
+            throw new IllegalStateException("Unverified payment cannot settle");
         }
         if (current.state().terminalForProviderProjection()) {
             if (current.state() == verification.canonicalState()) return current;
@@ -189,13 +197,16 @@ public class PaymentTransactionJdbcRepository {
         Long cursor = current.providerEventCursor();
         if (cursor != null && command.eventCursor() <= cursor) {
             outcome = "IGNORED_STALE";
-        } else if (current.state().terminalForProviderProjection()) {
+        } else if (current.state().terminalForProviderProjection()
+                && !confirmsVerifiedPayment(current, command)) {
             outcome = "IGNORED_TERMINAL";
         } else {
             if (current.version() != command.expectedVersion()) {
                 throw new IllegalStateException("Webhook optimistic CAS rejected");
             }
-            requireLegalProviderTransition(current.state(), command.state());
+            if (current.state() != PaymentState.SETTLED) {
+                requireLegalProviderTransition(current.state(), command.state());
+            }
             long captured = command.state() == PaymentState.SETTLED
                     ? current.amount().amountMinor() : current.capturedAmount().amountMinor();
             int updated = jdbc.update("""
@@ -213,6 +224,34 @@ public class PaymentTransactionJdbcRepository {
         }
         insertWebhookReceipt(command, outcome);
         return result;
+    }
+
+    // The payment row is locked. A poll can establish capture, but only the first
+    // verified settlement callback can enqueue fulfillment. Never backfill from a snapshot.
+    private boolean confirmsVerifiedPayment(PaymentTransaction current, ApplyWebhookCommand command) {
+        if (current.state() != PaymentState.SETTLED || command.state() != PaymentState.SETTLED
+                || !current.amount().equals(current.capturedAmount()) || current.refundedAmount().amountMinor() != 0) {
+            return false;
+        }
+        PrincipalRef owner = current.principal();
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM payment.payment_command c
+                    WHERE c.tenant_id = ? AND c.transaction_id = ? AND c.result_version = ?
+                      AND c.principal_type = ? AND c.principal_id = ?
+                      AND c.workspace_id = ? AND c.organization_id = ?
+                      AND c.command_type = 'VERIFY' AND c.result_state = 'SETTLED'
+                      AND NOT EXISTS (SELECT 1 FROM payment.payment_outbox o
+                          WHERE o.tenant_id = c.tenant_id AND o.aggregate_id = c.transaction_id)
+                      AND NOT EXISTS (SELECT 1 FROM payment.provider_webhook_receipt w
+                          WHERE w.tenant_id = c.tenant_id AND w.transaction_id = c.transaction_id
+                            AND w.canonical_state = 'SETTLED' AND w.processing_outcome <> 'IGNORED_STALE')
+                      AND NOT EXISTS (SELECT 1 FROM payment.payment_refund r
+                          WHERE r.tenant_id = c.tenant_id AND r.transaction_id = c.transaction_id)
+                )
+                """, Boolean.class, owner.tenantId(), current.transactionId(), current.version(),
+                owner.principalType().name(), owner.principalId(),
+                normalize(owner.workspaceId()), normalize(owner.organizationId())));
     }
 
     private void insertWebhookReceipt(ApplyWebhookCommand command, String outcome) {
@@ -475,9 +514,7 @@ public class PaymentTransactionJdbcRepository {
 
     private static void requireLegalProviderTransition(PaymentState from, PaymentState to) {
         boolean legal = switch (from) {
-            case INITIATED -> to == PaymentState.PENDING || to == PaymentState.AUTHORIZED
-                    || to == PaymentState.SETTLED || to == PaymentState.FAILED || to == PaymentState.CANCELLED;
-            case PENDING -> to == PaymentState.PENDING || to == PaymentState.AUTHORIZED
+            case INITIATED, PENDING -> to == PaymentState.PENDING || to == PaymentState.AUTHORIZED
                     || to == PaymentState.SETTLED || to == PaymentState.FAILED || to == PaymentState.CANCELLED;
             case AUTHORIZED -> to == PaymentState.AUTHORIZED || to == PaymentState.SETTLED
                     || to == PaymentState.FAILED || to == PaymentState.CANCELLED;
@@ -495,7 +532,6 @@ public class PaymentTransactionJdbcRepository {
     }
     private static String normalize(String value) { return value == null ? "" : value; }
     private static String denormalize(String value) { return value == null || value.isEmpty() ? null : value; }
-    private static String optional(String value) { return value == null ? "" : value; }
 
     public record StoredCommand(String transactionId, String fingerprint, String resultFingerprint,
                                 PaymentState resultState, long resultVersion) {}

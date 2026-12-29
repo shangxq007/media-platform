@@ -147,6 +147,95 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
         assertThrows(IllegalStateException.class, () -> authority.verifyPayment(new VerifyPaymentCommand(
                 settled.principal(), settled.transactionId(), "stripe", settled.providerReference(),
                 pending.version(), "stale-verify", "api", "verify", "trace-stale", NOW)));
+        assertEquals(0, provider.verifyCalls.get());
+        assertEquals(1, count("payment.payment_outbox"));
+    }
+
+    private static PaymentTransactionAuthority restart() {
+        return new PaymentTransactionAuthority(java.util.List.of(provider),
+                new PaymentTransactionJdbcRepository(jdbc), context.getBean(PlatformTransactionManager.class));
+    }
+
+    private static VerifyPaymentCommand verify(PaymentTransaction transaction, PrincipalRef principal, String reference) {
+        return new VerifyPaymentCommand(principal, transaction.transactionId(), transaction.providerCode(),
+                reference, transaction.version(), "poll-" + transaction.transactionId(), "api", "verify", "trace", NOW);
+    }
+
+    @Test
+    void verificationChecksScopeAndBindingBeforeLookupAndRejectsUnverifiedCapture() {
+        var pending = authority.initiateCheckout(checkout("tenant-a", "txn-scope", "cs-scope", "create", 750));
+        for (PrincipalRef foreign : java.util.List.of(principal("tenant-b"),
+                new PrincipalRef("tenant-a", PrincipalType.USER, "user-1", "other", null))) {
+            assertThrows(IllegalStateException.class, () ->
+                    authority.verifyPayment(verify(pending, foreign, pending.providerReference())));
+        }
+        assertThrows(IllegalStateException.class, () ->
+                authority.verifyPayment(verify(pending, pending.principal(), "different-reference")));
+        assertEquals(0, provider.verifyCalls.get());
+        provider.verified = false;
+        assertThrows(IllegalStateException.class, () ->
+                authority.verifyPayment(verify(pending, pending.principal(), pending.providerReference())));
+        assertEquals(1, provider.verifyCalls.get());
+        assertEquals(pending, authority.find(pending.principal(), pending.transactionId()).orElseThrow());
+        assertEquals(0, count("payment.payment_outbox"));
+        assertEquals(0, count("payment.payment_command WHERE command_type='VERIFY'"));
+    }
+
+    @Test
+    void pollThenSignedConfirmationSurvivesRollbackAndRestartWithoutReissuingSettlement() {
+        var pending = authority.initiateCheckout(checkout("tenant-a", "txn-poll", "cs-poll", "create", 750));
+        var authorized = authority.applyWebhook(webhook(pending, "auth", 10, PaymentState.AUTHORIZED, "a", pending.version()));
+        var poll = verify(authorized, authorized.principal(), authorized.providerReference());
+        var captured = authority.verifyPayment(poll);
+        assertEquals(PaymentState.SETTLED, captured.state());
+        assertEquals(captured.amount(), captured.capturedAmount());
+        assertEquals(captured, restart().verifyPayment(poll));
+        assertEquals(1, provider.verifyCalls.get());
+        assertEquals(0, count("payment.payment_outbox"));
+        assertEquals(captured, authority.applyWebhook(webhook(captured, "stale", 9,
+                PaymentState.SETTLED, "b", captured.version())));
+        assertEquals(0, count("payment.payment_outbox"));
+        var payment = webhook(captured, "confirm", 11, PaymentState.SETTLED, "c", captured.version());
+        installFailureTrigger("fail_payment_outbox", "payment_outbox", "BEFORE", "INSERT");
+        assertThrows(RuntimeException.class, () -> authority.applyWebhook(payment));
+        assertEquals(captured, authority.find(captured.principal(), captured.transactionId()).orElseThrow());
+        assertEquals(0, count("payment.provider_webhook_receipt WHERE event_id='confirm'"));
+        assertEquals(0, count("payment.payment_outbox"));
+        jdbc.execute("DROP TRIGGER fail_payment_outbox ON payment.payment_outbox");
+        var confirmed = restart().applyWebhook(payment);
+        assertEquals(captured.version() + 1, confirmed.version());
+        assertEquals(11L, confirmed.providerEventCursor());
+        assertEquals(captured.capturedAmount(), confirmed.capturedAmount());
+        assertEquals(confirmed, authority.applyWebhook(payment));
+        assertEquals(confirmed, authority.verifyPayment(poll));
+        assertEquals(1, provider.verifyCalls.get());
+        assertEquals(1, count("payment.provider_webhook_receipt WHERE event_id='confirm' AND processing_outcome='PROJECTED'"));
+        assertEquals(1, count("payment.payment_outbox WHERE dispatched_at IS NULL"));
+        assertEquals(confirmed, authority.applyWebhook(webhook(confirmed, "another", 12,
+                PaymentState.SETTLED, "d", confirmed.version())));
+        assertEquals(1, count("payment.payment_outbox"));
+    }
+
+    @Test
+    void concurrentDistinctConfirmationsAfterPollingEnqueueExactlyOnce() throws Exception {
+        var pending = authority.initiateCheckout(checkout("tenant-a", "txn-race", "cs-race", "create", 750));
+        var capture = authority.verifyPayment(verify(pending, pending.principal(), pending.providerReference()));
+        CountDownLatch start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var a = pool.submit(() -> {
+                start.await();
+                return authority.applyWebhook(webhook(capture, "one", 1, PaymentState.SETTLED, "a", capture.version()));
+            });
+            var b = pool.submit(() -> {
+                start.await();
+                return restart().applyWebhook(webhook(capture, "two", 2, PaymentState.SETTLED, "b", capture.version()));
+            });
+            start.countDown();
+            assertEquals(a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS));
+        }
+        assertEquals(2, count("payment.provider_webhook_receipt"));
+        assertEquals(1, count("payment.provider_webhook_receipt WHERE processing_outcome='PROJECTED'"));
+        assertEquals(1, count("payment.payment_outbox"));
     }
 
     @Test
@@ -187,9 +276,7 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
     void durableCheckoutBindingSurvivesAuthorityRestartAndIsTenantScoped() {
         PaymentTransaction created = authority.initiateCheckout(
                 checkout("tenant-a", "txn-restart", "checkout-restart", "restart-key", 100));
-        PaymentTransactionAuthority restarted = new PaymentTransactionAuthority(
-                java.util.List.of(provider), new PaymentTransactionJdbcRepository(jdbc),
-                context.getBean(PlatformTransactionManager.class));
+        PaymentTransactionAuthority restarted = restart();
         assertEquals(created.transactionId(), restarted.findByCheckout(
                 principal("tenant-a"), "checkout-restart").orElseThrow().transactionId());
         assertEquals(0, restarted.findByCheckout(principal("tenant-b"), "checkout-restart").stream().count());
@@ -370,11 +457,21 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
 
     static final class RecordingProvider implements PaymentProvider {
         final AtomicInteger checkoutCalls = new AtomicInteger();
+        final AtomicInteger verifyCalls = new AtomicInteger();
         final AtomicInteger refundCalls = new AtomicInteger();
         volatile boolean failCheckout;
         volatile boolean failRefund;
 
-        void reset() { checkoutCalls.set(0); refundCalls.set(0); failCheckout = false; failRefund = false; }
+        volatile boolean verified;
+
+        void reset() {
+            checkoutCalls.set(0);
+            verifyCalls.set(0);
+            refundCalls.set(0);
+            failCheckout = false;
+            failRefund = false;
+            verified = true;
+        }
         @Override public ProviderCode code() { return new ProviderCode("stripe"); }
         @Override public CheckoutResult createCheckout(InitiateCheckoutCommand command) {
             checkoutCalls.incrementAndGet();
@@ -383,7 +480,8 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
                     "https://pay/" + command.checkoutSessionId());
         }
         @Override public PaymentVerificationResult verifyPayment(ProviderVerificationRequest command) {
-            return new PaymentVerificationResult(true, "succeeded", PaymentState.SETTLED);
+            verifyCalls.incrementAndGet();
+            return new PaymentVerificationResult(verified, "succeeded", PaymentState.SETTLED);
         }
         @Override public ProviderRefundResult refund(ProviderRefundRequest command) {
             refundCalls.incrementAndGet();

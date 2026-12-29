@@ -104,27 +104,18 @@ public class PaymentTransactionAuthority {
     }
 
     public PaymentTransaction verifyPayment(VerifyPaymentCommand command) {
-        PaymentTransactionJdbcRepository.StoredCommand prior = required(transactions.execute(status -> {
-            repository.lockIdentity(command.principal().tenantId(), command.idempotencyKey());
-            return repository.findCommand(command.principal(), command.idempotencyKey())
-                    .orElse(new PaymentTransactionJdbcRepository.StoredCommand("", "", null,
-                            PaymentState.INITIATED, -1));
+        Optional<PaymentTransaction> replay = required(transactions.execute(status -> {
+            Optional<PaymentTransaction> previous = verificationReplay(command);
+            if (previous.isEmpty()) repository.requireVerificationTarget(command);
+            return previous;
         }));
-        if (prior.resultVersion() >= 0) {
-            requireFingerprint(prior.fingerprint(), command.fingerprint(), "verification");
-            return repository.find(command.principal(), prior.transactionId()).orElseThrow();
-        }
+        if (replay.isPresent()) return replay.get();
         PaymentProvider provider = requireProvider(command.providerCode());
         PaymentVerificationResult verification = provider.verifyPayment(new ProviderVerificationRequest(
                 command.providerReference(), command.idempotencyKey(), command.traceId()));
         return required(transactions.execute(status -> {
-            repository.lockIdentity(command.principal().tenantId(), command.idempotencyKey());
-            PaymentTransactionJdbcRepository.StoredCommand concurrent = repository
-                    .findCommand(command.principal(), command.idempotencyKey()).orElse(null);
-            if (concurrent != null) {
-                requireFingerprint(concurrent.fingerprint(), command.fingerprint(), "verification");
-                return repository.find(command.principal(), concurrent.transactionId()).orElseThrow();
-            }
+            Optional<PaymentTransaction> concurrent = verificationReplay(command);
+            if (concurrent.isPresent()) return concurrent.get();
             PaymentTransaction result = repository.projectVerification(command, verification);
             repository.saveCommand(command.principal(), command.idempotencyKey(), "VERIFY",
                     command.transactionId(), command.fingerprint(), verification.externalState(),
@@ -132,6 +123,14 @@ public class PaymentTransactionAuthority {
                     command.traceId(), command.occurredAt());
             return result;
         }));
+    }
+
+    private Optional<PaymentTransaction> verificationReplay(VerifyPaymentCommand command) {
+        repository.lockIdentity(command.principal().tenantId(), command.idempotencyKey());
+        return repository.findCommand(command.principal(), command.idempotencyKey()).map(prior -> {
+            requireFingerprint(prior.fingerprint(), command.fingerprint(), "verification");
+            return repository.find(command.principal(), prior.transactionId()).orElseThrow();
+        });
     }
 
     public PaymentTransaction applyWebhook(ApplyWebhookCommand command) {
