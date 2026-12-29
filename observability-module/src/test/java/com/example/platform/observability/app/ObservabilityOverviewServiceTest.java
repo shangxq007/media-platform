@@ -29,7 +29,7 @@ class ObservabilityOverviewServiceTest {
     void overviewReturnsCorrectModuleIdentifier() {
         Map<String, Object> result = service.overview();
         assertEquals("observability-module", result.get("module"));
-        assertEquals("active", result.get("status"));
+        assertEquals("UNKNOWN", result.get("status"));
     }
 
     @Test

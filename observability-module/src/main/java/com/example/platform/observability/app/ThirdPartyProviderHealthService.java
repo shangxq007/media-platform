@@ -41,10 +41,10 @@ public class ThirdPartyProviderHealthService {
             String type = resolveProviderType(provider);
             circuitBreakers.put(provider, new ProviderCircuitBreakerState(
                     provider, ProviderCircuitBreakerState.STATE_CLOSED,
-                    0, 0, 0.0, null, OffsetDateTime.now(), null));
+                    0, 0, 0.0, null, null, null));
             slaMetrics.put(provider, new ProviderSlaMetric(
                     "sla-" + provider, provider, type,
-                    1.0, 0, 0, 0, 0, 1.0, OffsetDateTime.now()));
+                    0.0, 0, null, 0, 0, 1.0, null));
             usageMetrics.put(provider, new ProviderUsageMetric(
                     "usage-" + provider, provider, type,
                     0, 0, 0, 0, 0, OffsetDateTime.now()));
@@ -69,10 +69,10 @@ public class ThirdPartyProviderHealthService {
     /**
      * Record a provider request result.
      */
-    public void recordProviderResult(String providerKey, boolean success, long latencyMs, double cost) {
+    public synchronized void recordProviderResult(String providerKey, boolean success, long latencyMs, double cost) {
         ProviderCircuitBreakerState cb = circuitBreakers.getOrDefault(providerKey,
                 new ProviderCircuitBreakerState(providerKey, ProviderCircuitBreakerState.STATE_CLOSED,
-                        0, 0, 0.0, null, OffsetDateTime.now(), null));
+                        0, 0, 0.0, null, null, null));
 
         int newFailures = success ? cb.failureCount() : cb.failureCount() + 1;
         int newSuccesses = success ? cb.successCount() + 1 : cb.successCount();
@@ -97,7 +97,7 @@ public class ThirdPartyProviderHealthService {
 
         ProviderCircuitBreakerState updated = new ProviderCircuitBreakerState(
                 providerKey, newState, newFailures, newSuccesses, failureRate,
-                success ? null : OffsetDateTime.now(),
+                success ? cb.lastFailureAt() : OffsetDateTime.now(),
                 success ? OffsetDateTime.now() : cb.lastSuccessAt(),
                 nextRetry);
         circuitBreakers.put(providerKey, updated);
@@ -105,13 +105,14 @@ public class ThirdPartyProviderHealthService {
         // Update SLA metrics
         ProviderSlaMetric currentSla = slaMetrics.getOrDefault(providerKey,
                 new ProviderSlaMetric("sla-" + providerKey, providerKey, resolveProviderType(providerKey),
-                        1.0, 0, 0, 0, 0, 1.0, OffsetDateTime.now()));
+                        0.0, 0, null, 0, 0, 1.0, null));
         int newTotal = currentSla.totalRequests() + 1;
         int newFailed = currentSla.failedRequests() + (success ? 0 : 1);
         double newSuccessRate = (double) (newTotal - newFailed) / newTotal;
         ProviderSlaMetric updatedSla = new ProviderSlaMetric(
                 currentSla.metricId(), providerKey, currentSla.providerType(),
-                newSuccessRate, latencyMs, latencyMs, newTotal, newFailed,
+                newSuccessRate, currentSla.avgLatencyMs() + (latencyMs - currentSla.avgLatencyMs()) / newTotal,
+                null, newTotal, newFailed,
                 Math.max(0, currentSla.errorBudgetRemaining() - (success ? 0 : 0.001)),
                 OffsetDateTime.now());
         slaMetrics.put(providerKey, updatedSla);
@@ -167,19 +168,19 @@ public class ThirdPartyProviderHealthService {
     /**
      * Get overall health summary for all monitored providers.
      */
-    public Map<String, Object> getHealthSummary() {
+    public synchronized Map<String, Object> getHealthSummary() {
         Map<String, Object> summary = new LinkedHashMap<>();
         for (String provider : MONITORED_PROVIDERS) {
             ProviderSlaMetric sla = slaMetrics.get(provider);
             ProviderCircuitBreakerState cb = circuitBreakers.get(provider);
             ProviderUsageMetric usage = usageMetrics.get(provider);
             Map<String, Object> providerInfo = new LinkedHashMap<>();
-            if (sla != null) {
-                providerInfo.put("healthStatus", sla.healthStatus());
+            providerInfo.put("healthStatus", sla == null ? "UNKNOWN" : sla.healthStatus());
+            if (sla != null && sla.totalRequests() > 0) {
                 providerInfo.put("successRate", String.format("%.2f%%", sla.successRate() * 100));
                 providerInfo.put("avgLatencyMs", sla.avgLatencyMs());
             }
-            if (cb != null) {
+            if (cb != null && cb.successCount() + cb.failureCount() > 0) {
                 providerInfo.put("circuitState", cb.state());
                 providerInfo.put("failureRate", String.format("%.2f%%", cb.failureRate() * 100));
             }

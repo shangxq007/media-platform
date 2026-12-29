@@ -29,14 +29,14 @@ public record ProblematicDataRule(
                 ProblematicDataType.INVALID_STATE_TRANSITION, ProblematicSeverity.MEDIUM,
                 "RenderJob stuck in non-terminal state for too long",
                 "status IN ('PROCESSING', 'RENDERING') AND updated_at < NOW() - INTERVAL '30 minutes'",
-                true, "MARK_STALE_AND_RETRY", true);
+                false, null, true);
     }
 
     public static ProblematicDataRule duplicateRenderJob() {
         return new ProblematicDataRule("RJB-003", "Duplicate RenderJob",
                 ProblematicDataType.DUPLICATE_ENTRY, ProblematicSeverity.LOW,
                 "Multiple render jobs with same project+profile+timeline hash",
-                "same_project_profile_timeline_count > 1", true, "MARK_DUPLICATE", true);
+                "same_project_profile_timeline_count > 1", false, null, true);
     }
 
     // Prompt detection rules
@@ -69,7 +69,7 @@ public record ProblematicDataRule(
                 ProblematicDataType.PERFORMANCE_ANOMALY, ProblematicSeverity.MEDIUM,
                 "Remote worker has not sent heartbeat within expected interval",
                 "worker_last_heartbeat < NOW() - INTERVAL '5 minutes'",
-                true, "MARK_WORKER_OFFLINE", true);
+                false, null, true);
     }
 
     // KPI/SLA detection rules
@@ -99,7 +99,7 @@ public record ProblematicDataRule(
         return new ProblematicDataRule("AST-002", "Orphan Artifact Blob",
                 ProblematicDataType.LOGIC_CONFLICT, ProblematicSeverity.MEDIUM,
                 "Tombstoned catalog artifact still has storage object",
-                "artifact.status = TOMBSTONED AND blob.exists = true", true, "RUN_ARTIFACT_GC", true);
+                "artifact.status = TOMBSTONED AND blob.exists = true", false, null, true);
     }
 
     public static ProblematicDataRule unresolvedAssetUri() {

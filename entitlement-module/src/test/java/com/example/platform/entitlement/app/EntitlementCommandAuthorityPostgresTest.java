@@ -39,8 +39,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSupport {
 
-    private static final Instant EFFECTIVE = Instant.parse("2026-08-29T00:00:00Z");
-    private static final Instant EXPIRY = Instant.parse("2026-09-29T00:00:00Z");
+    private static final Instant EFFECTIVE = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).minusSeconds(1);
+    private static final Instant EXPIRY = EFFECTIVE.plusSeconds(600);
     private static DataSource dataSource;
     private static AnnotationConfigApplicationContext context;
     private static JdbcTemplate jdbc;
@@ -55,7 +55,6 @@ class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSuppo
         jdbc = context.getBean(JdbcTemplate.class);
         authority = context.getBean(EntitlementService.class);
         cache = context.getBean(InMemoryEntitlementCache.class);
-        createTables();
     }
 
     @AfterAll
@@ -66,7 +65,6 @@ class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSuppo
 
     @BeforeEach
     void reset() {
-        createTables();
         jdbc.execute("TRUNCATE entitlement.entitlement_command_audit, entitlement.workspace_member_entitlement_grant, entitlement.entitlement_grant CASCADE");
         cache.clear();
     }
@@ -138,8 +136,14 @@ class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSuppo
     @Test
     void forcedAuditCompletionFailureRollsBackGrantAndCommandClaim() {
         PrincipalRef principal = principal("tenant-a", "user-a");
-        assertThrows(RuntimeException.class, () -> authority.execute(
-                grant(principal, "grant-a", "feature-a", "rollback", "force-audit-failure")));
+        jdbc.execute("ALTER TABLE entitlement.entitlement_command_audit ADD CONSTRAINT test_completion_failure "
+                + "CHECK (completed_at IS NULL OR actor <> 'force-audit-failure')");
+        try {
+            assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> authority.execute(
+                    grant(principal, "grant-a", "feature-a", "rollback", "force-audit-failure")));
+        } finally {
+            jdbc.execute("ALTER TABLE entitlement.entitlement_command_audit DROP CONSTRAINT test_completion_failure");
+        }
         assertEquals(0L, count("entitlement.entitlement_grant"));
         assertEquals(0L, count("entitlement.entitlement_command_audit"));
     }
@@ -147,12 +151,15 @@ class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSuppo
     @Test
     void persistenceFailureDoesNotMutateCacheOrGrantAccess() {
         PrincipalRef principal = principal("tenant-a", "user-a");
-        jdbc.execute("DROP TABLE entitlement_grant");
-
-        assertThrows(RuntimeException.class, () -> authority.execute(
-                grant(principal, "grant-a", "feature-a", "db-down", "actor")));
-        assertNull(cache.get(principal.tenantId() + ":" + principal.principalId()));
-        assertFalse(authority.checkFeature(principal, "feature-a").allowed());
+        jdbc.execute("ALTER TABLE entitlement.entitlement_grant RENAME TO test_unavailable_grant");
+        try {
+            assertThrows(org.springframework.jdbc.BadSqlGrammarException.class, () -> authority.execute(
+                    grant(principal, "grant-a", "feature-a", "db-down", "actor")));
+            assertNull(cache.get(principal.tenantId() + ":" + principal.principalId()));
+            assertFalse(authority.checkFeature(principal, "feature-a").allowed());
+        } finally {
+            jdbc.execute("ALTER TABLE entitlement.test_unavailable_grant RENAME TO entitlement_grant");
+        }
     }
 
     @Test
@@ -168,45 +175,6 @@ class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSuppo
         PrincipalRef wrongTenant = new PrincipalRef(
                 "tenant-b", PrincipalType.USER, "member-a", "workspace-a", null);
         assertFalse(authority.checkFeature(wrongTenant, "feature-a").allowed());
-    }
-
-    private static void createTables() {
-        jdbc.execute("""
-                CREATE TABLE IF NOT EXISTS entitlement.entitlement_grant (
-                    id varchar(64) primary key, tenant_id varchar(64) not null,
-                    subject_type varchar(32) not null, subject_id varchar(128) not null,
-                    bundle_code varchar(128) not null, quota_profile_code varchar(128),
-                    source_type varchar(32) not null, source_ref varchar(255) not null,
-                    grant_status varchar(32) not null, effective_at timestamptz not null,
-                    expires_at timestamptz, version bigint not null,
-                    created_at timestamptz not null, updated_at timestamptz not null,
-                    unique (tenant_id, subject_type, subject_id, bundle_code, source_type, source_ref))
-                """);
-        jdbc.execute("""
-                CREATE TABLE IF NOT EXISTS entitlement.workspace_member_entitlement_grant (
-                    id varchar(64) primary key, tenant_id varchar(64) not null,
-                    workspace_id varchar(64) not null, principal_type varchar(32) not null,
-                    member_id varchar(128) not null, feature_key varchar(128) not null,
-                    quota_amount bigint not null default 0,
-                    source_type varchar(32) not null, source_ref varchar(255) not null,
-                    starts_at timestamptz not null, expires_at timestamptz,
-                    status varchar(32) not null, version bigint not null,
-                    granted_by varchar(128) not null, created_at timestamptz not null,
-                    updated_at timestamptz not null,
-                    unique (tenant_id, workspace_id, principal_type, member_id, feature_key, source_type, source_ref))
-                """);
-        jdbc.execute("""
-                CREATE TABLE IF NOT EXISTS entitlement.entitlement_command_audit (
-                    id varchar(64) primary key, tenant_id varchar(64) not null,
-                    principal_type varchar(32) not null, principal_id varchar(128) not null,
-                    idempotency_key varchar(255) not null, command_type varchar(32) not null,
-                    payload_fingerprint text not null, result_snapshot text,
-                    actor varchar(128) not null, reason varchar(512) not null,
-                    trace_id varchar(128) not null, created_at timestamptz not null,
-                    completed_at timestamptz,
-                    unique (tenant_id, idempotency_key),
-                    check (completed_at is null or actor <> 'force-audit-failure'))
-                """);
     }
 
     private static EntitlementGrantCommand grant(

@@ -319,16 +319,8 @@ public class ProblematicDataDetectionService {
                 null, workerId,
                 ProblematicDataStatus.DETECTED,
                 null, null,
-                isHumanReviewRequired(severity, problematicType),
+                true,
                 null, OffsetDateTime.now(), null, null);
-    }
-
-    private boolean isHumanReviewRequired(ProblematicSeverity severity, ProblematicDataType type) {
-        return severity == ProblematicSeverity.CRITICAL
-                || severity == ProblematicSeverity.HIGH
-                || type == ProblematicDataType.SLA_BREACH
-                || type == ProblematicDataType.MISSING_FIELD
-                || type == ProblematicDataType.OUTPUT_MISMATCH;
     }
 
     private Double toDouble(Object value) {

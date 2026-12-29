@@ -310,7 +310,7 @@
 - UsageAnomalyDetectionService - 8 条异常检测规则
 - UserExperienceGuard - 用户体验保护（永不取消运行中任务）
 - ProblematicDataDetectionService - 问题数据检测（12 条规则）
-- ProblematicDataAutoFixService - 自动修复与隔离
+- 异常检测仅标记人工复核，修复与隔离须由所属业务确认
 
 **接口:**
 - `GET /api/v1/audit/compliance/overview` - 审计概览

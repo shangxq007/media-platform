@@ -25,6 +25,13 @@ class ThirdPartyProviderHealthServiceTest {
             assertNotNull(sla, "SLA metric should exist for " + provider);
             ProviderCircuitBreakerState cb = service.getCircuitBreaker(provider);
             assertNotNull(cb, "Circuit breaker should exist for " + provider);
+            assertNull(cb.lastSuccessAt());
+            assertFalse(sla.isHealthy());
+            assertEquals("UNKNOWN", sla.healthStatus());
+            var summary = (java.util.Map<?, ?>) service.getHealthSummary().get(provider);
+            assertEquals("UNKNOWN", summary.get("healthStatus"));
+            assertFalse(summary.containsKey("successRate"));
+            assertFalse(summary.containsKey("failureRate"));
         }
     }
 
@@ -35,6 +42,9 @@ class ThirdPartyProviderHealthServiceTest {
         assertNotNull(sla);
         assertEquals(1.0, sla.successRate());
         assertEquals("HEALTHY", sla.healthStatus());
+        service.recordProviderResult("javacv", false, 300, 0.01);
+        assertEquals(200.0, service.getSlaMetric("javacv").avgLatencyMs());
+        assertEquals(0.5, service.getSlaMetric("javacv").successRate());
     }
 
     @Test

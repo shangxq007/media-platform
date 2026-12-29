@@ -165,4 +165,28 @@ class ProblematicDataDetectionServiceTest {
                 eq("SYSTEM"), eq("problematic-data-detector"), eq("PROBLEMATIC_DATA_DETECTED"),
                 eq("problematic_data"), anyString(), any(Map.class));
     }
+
+    @Test
+    void detectionCannotCertifyDomainEffects() {
+        assertFalse(service.getActiveRules().isEmpty());
+        for (var rule : service.getActiveRules()) {
+            assertFalse(rule.autoFixable(), rule.ruleId());
+            assertNull(rule.autoFixAction(), rule.ruleId());
+        }
+        var found = new java.util.ArrayList<>(service.detectRenderJobIssues("job", "tenant", "member",
+                Map.of("status", "PROCESSING", "minutesInState", 45L)));
+        assertFalse(found.isEmpty());
+        found.addAll(service.detectAssetIntegrityFindings("project", "tenant",
+                java.util.List.of(Map.of("ruleId", "AST-002"))));
+        assertTrue(found.size() >= 2);
+        for (var record : found) {
+            assertEquals(ProblematicDataStatus.DETECTED, record.status());
+            assertNull(record.autoFixApplied());
+            assertNull(record.quarantineTable());
+            assertTrue(record.requiresHumanReview());
+        }
+        verify(auditService, times(found.size())).record(eq("SYSTEM"), eq("problematic-data-detector"),
+                eq("PROBLEMATIC_DATA_DETECTED"), eq("problematic_data"), anyString(), anyMap());
+        verifyNoMoreInteractions(auditService);
+    }
 }

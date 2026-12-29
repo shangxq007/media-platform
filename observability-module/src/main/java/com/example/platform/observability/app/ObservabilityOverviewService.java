@@ -12,7 +12,7 @@ public class ObservabilityOverviewService {
     public Map<String, Object> overview() {
         return Map.of(
                 "module", "observability-module",
-                "status", "active",
+                "status", "UNKNOWN",
                 "description", "系统可观测性模块，提供 trace/request 关联与基础可观测约定。",
                 "timestamp", OffsetDateTime.now().toString(),
                 "traceKeys", List.of(
