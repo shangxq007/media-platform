@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import secrets
+import time
 
 def inventory(source):
     path = source / 'shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt'
@@ -81,6 +82,23 @@ def verified_cases(out, slot=None, target=None):
     return cases
 
 
+def confirm_closed(command, admin, podenv, attempt, database, role):
+    # Login and new connections are already fenced. Observe backend exit without
+    # terminating sessions. Keep every observation and fail closed on ambiguity.
+    for i in range(6):
+        key = 'suite-zero-' + attempt + (f'-{i}' if i else '')
+        active = command(key, admin + ['-A', '-t'], environment=podenv,
+                         input=f"SELECT count(*) FROM pg_stat_activity WHERE datname='{database}' OR usename='{role}';")
+        count = active.strip()
+        if count == '0':
+            return
+        if not re.fullmatch('[1-9][0-9]*', count):
+            raise RuntimeError('unknown PostgreSQL session state')
+        if i < 5:
+            time.sleep(0.2)
+    raise RuntimeError('PostgreSQL attempt still in use')
+
+
 def run_postgres_suite(root, source, binding, admin, podenv, command, selection=None, mode=None, impact=None):
     scope, selected = plan(source, selection, mode, impact)
     result_dir = root / '04-tests/pg18'
@@ -123,10 +141,7 @@ def run_postgres_suite(root, source, binding, admin, podenv, command, selection=
         outcomes.append(dict(target=target, passed=command_ok and bool(cases), cases=cases))
         command('suite-fence-' + attempt, admin, environment=podenv, input=
                 "ALTER ROLE " + role + " NOLOGIN; ALTER DATABASE " + database + " ALLOW_CONNECTIONS false;")
-        active = command('suite-zero-' + attempt, admin + ['-A', '-t'], environment=podenv,
-                         input=f"SELECT count(*) FROM pg_stat_activity WHERE datname='{database}' OR usename='{role}';")
-        if active.strip() != '0':
-            raise RuntimeError('PostgreSQL attempt still in use')
+        confirm_closed(command, admin, podenv, attempt, database, role)
         password_file.unlink()
     result = dict(executor_closed=True, scope=scope, targets=outcomes, passed=len(outcomes) == len(selected) > 0 and all(o['passed'] for o in outcomes))
     (result_dir / 'result.json').write_text(json.dumps(result, indent=2) + '\n')

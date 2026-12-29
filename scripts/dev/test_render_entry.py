@@ -73,6 +73,21 @@ class PgDecisionTest(unittest.TestCase):
                 self.assertIn(b'cannot consume a product scenario', result.stderr)
                 self.assertFalse(dest.exists())
 
+    def test_fenced_session_exit_requires_observed_zero(self):
+        from unittest.mock import patch
+        def probe(values):
+            keys = []
+            def command(key, *args, **kwargs):
+                keys.append(key)
+                return next(values)
+            with patch('time.sleep'):
+                self.suite['confirm_closed'](command, [], {}, 's68', 'database', 'role')
+            return keys
+        self.assertEqual(['suite-zero-s68', 'suite-zero-s68-1'], probe(iter(['1', '0'])))
+        for values in (['1']*6, [''], ['unexpected'], ['0\n1']):
+            with self.assertRaises(RuntimeError):
+                probe(iter(values))
+
     def test_missing_inherited_shard_fails_even_with_other_entries(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
