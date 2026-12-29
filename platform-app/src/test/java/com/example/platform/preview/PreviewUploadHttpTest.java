@@ -54,7 +54,7 @@ class PreviewUploadHttpTest extends PostgresTestContainerSupport {
         if(tenantHeader!=null)request.header("X-Tenant-Id",tenantHeader);
         return http.send(request.POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build(),HttpResponse.BodyHandlers.ofString());
     }
-    @Autowired org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping mappings;
+    @Autowired List<org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping> mappings;
 
     private void assertRetired(String key, String bearer, byte[] content, String hint) throws Exception {
         var response=upload(key,bearer,content,hint);
@@ -66,8 +66,13 @@ class PreviewUploadHttpTest extends PostgresTestContainerSupport {
     }
 
     @Test void noRegisteredUploadHandlerOrEvenAuthorizedWrite() throws Exception {
-        assertFalse(mappings.getHandlerMethods().keySet().stream()
-                .flatMap(m -> m.getPatternValues().stream()).anyMatch("/api/preview/media"::equals));
+        var routes = mappings.stream().flatMap(mapping -> mapping.getHandlerMethods().entrySet().stream()).toList();
+        assertTrue(routes.stream().anyMatch(route ->
+                route.getValue().getBeanType().equals(com.example.platform.artifact.api.SourceArtifactContentController.class)
+                && route.getKey().getMethodsCondition().getMethods().contains(org.springframework.web.bind.annotation.RequestMethod.GET)
+                && route.getKey().getPatternValues().contains("/api/tenants/{tenantId}/projects/{projectId}/source-artifacts/{artifactId}/content")));
+        assertFalse(routes.stream().flatMap(route -> route.getKey().getPatternValues().stream())
+                .anyMatch(path -> path.matches("/api/preview/media/?")));
         for(int i=0;i<2;i++) assertRetired("retry",token("preview-user"),media(),null);
     }
 
