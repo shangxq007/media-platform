@@ -16,12 +16,9 @@ class SocialPostProjectionTimestampPostgresTest extends PostgresTestContainerSup
     static final Instant T = Instant.parse("2026-09-20T12:00:00.123456Z");
     static org.springframework.jdbc.core.JdbcTemplate jdbc;
     @BeforeAll static void database() {
-        String schema = isolatedSchemaName();
-        org.flywaydb.core.Flyway.configure().dataSource(jdbcUrl(), username(), password())
-                .schemas("public").defaultSchema("public").locations("classpath:db/migration").load().migrate();
-        jdbc = new org.springframework.jdbc.core.JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
-                jdbcUrl() + (jdbcUrl().contains("?") ? "&" : "?") + "currentSchema=" + schema,
-                username(), password()));
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
+        jdbc = new org.springframework.jdbc.core.JdbcTemplate(
+                new org.springframework.jdbc.datasource.DriverManagerDataSource(jdbcUrl(), username(), password()));
     }
     @Test void allEntityBindingsAndRawCounterexampleInDifferentTimezones() {
         inZone(repo -> {

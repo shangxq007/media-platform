@@ -34,13 +34,7 @@ class SocialPublicationOwnershipPostgresTest extends PostgresTestContainerSuppor
     @Autowired PlatformTransactionManager manager;
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean PlatformAdapter provider;
     @MockitoBean(name="taskScheduler") TaskScheduler clock;
-    static final String SCHEMA=isolatedSchemaName();
-    @org.springframework.test.context.DynamicPropertySource
-    static void schema(org.springframework.test.context.DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> jdbcUrl()+(jdbcUrl().contains("?")?"&":"?")+"currentSchema="+SCHEMA);
-        registry.add("spring.flyway.schemas", () -> SCHEMA);
-        registry.add("spring.flyway.default-schema", () -> SCHEMA);
-    }
+    // The controlled selector owns a separate database. Flyway and the HTTP application use that same database.
     String tenant, actor, project, account, id, workspace;
 
     @BeforeEach void fixture() {

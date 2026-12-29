@@ -77,7 +77,7 @@ public final class SocialAccountReadService {
         }
         return new PublicationAccountResponse(
                 account.accountId(), displayName,
-                displayName == null || displayName.isBlank()
+                displayName == null
                         ? PublicationAccountResponse.DisplayNameAvailability.NOT_PROVIDED
                         : PublicationAccountResponse.DisplayNameAvailability.AVAILABLE,
                 account.platformType(), projectId, account.bindingVersion(),

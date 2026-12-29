@@ -5,7 +5,6 @@ import com.example.platform.social.app.*;
 import com.example.platform.social.domain.*;
 import com.example.platform.social.infrastructure.persistence.*;
 import com.example.platform.social.infrastructure.platform.*;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.*;
@@ -26,10 +25,9 @@ class SocialSchedulerCompositionPostgresTest extends PostgresTestContainerSuppor
     @Import({PostSchedulerService.class, SocialPublishService.class, SocialPostRepository.class, ConnectedPlatformRepository.class})
     static class Assembly {}
     @BeforeAll static void migrate() {
-        String schema = isolatedSchemaName();
-        Flyway.configure().dataSource(jdbcUrl(), username(), password()).schemas("public").defaultSchema("public")
-                .locations("classpath:db/migration").load().migrate();
-        jdbc = new JdbcTemplate(new DriverManagerDataSource(jdbcUrl() + (jdbcUrl().contains("?") ? "&" : "?") + "currentSchema=" + schema, username(), password()));
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
+        jdbc = new JdbcTemplate(
+                new org.springframework.jdbc.datasource.DriverManagerDataSource(jdbcUrl(), username(), password()));
     }
     @BeforeEach void fixture() {
         jdbc.update("DELETE FROM publication.social_post");

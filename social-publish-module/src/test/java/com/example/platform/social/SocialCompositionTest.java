@@ -36,6 +36,12 @@ class SocialCompositionTest {
                 .withBean(org.springframework.transaction.PlatformTransactionManager.class, () -> mock(org.springframework.transaction.PlatformTransactionManager.class))
                 .withBean(TaskScheduler.class, () -> mock(TaskScheduler.class));
     }
+    @Test void unregisteredAdaptersCannotReturnFabricatedSuccessEvenByReflection() {
+        for (String adapter : List.of("InstagramPlatformAdapter", "LinkedInPlatformAdapter", "TikTokPlatformAdapter")) {
+            assertThatThrownBy(() -> Class.forName(PlatformAdapter.class.getPackageName() + "." + adapter))
+                    .isInstanceOf(ClassNotFoundException.class);
+        }
+    }
     @Test void disabledKeepsReadsAndRejectsMutationWithoutWork() {
         for (String setting : new String[]{"", "app.social-publish.enabled=false"}) {
             var posts = mock(SocialPostRepository.class);

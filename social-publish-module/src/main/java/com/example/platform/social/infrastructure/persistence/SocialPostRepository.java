@@ -49,6 +49,16 @@ public class SocialPostRepository {
         return post;
     }
 
+    // The old ownership migration classified historical failures and in-flight work as unresolved.
+    // Preserve the original row. Only a recorded pre-dispatch rejection can justify retry.
+    private static final String KNOWN_OUTCOME = """
+            (status <> 'PUBLISHING' OR publication_attempt_id IS NOT NULL)
+            AND (status <> 'FAILED' OR (publication_attempt_id IS NOT NULL
+                AND error_code IS NOT DISTINCT FROM 'PRE_DISPATCH_REJECTED'
+                AND dispatch_started_at IS NULL AND attempt_credential_revision IS NULL
+                AND platform_post_id IS NULL AND platform_post_url IS NULL AND published_at IS NULL))
+            """;
+
     /** One durable owner; no lease expiry or automatic redispatch of interrupted attempts. */
     public record Attempt(SocialPost post, String token) {}
 
@@ -63,8 +73,8 @@ public class SocialPostRepository {
                     attempt_binding_version=connected_platform_binding_version, updated_at=?
                 WHERE id=? AND tenant_id=? AND user_id=? AND status=? AND dispatch_started_at IS NULL
                   AND (status <> 'SCHEDULED' OR scheduled_at <= ?)
-                RETURNING *
-                """, rowMapper, token, utcTimestamp(now), id, tenant, actor, expected.name(), utcTimestamp(now));
+                AND
+                """ + KNOWN_OUTCOME + " RETURNING *", rowMapper, token, utcTimestamp(now), id, tenant, actor, expected.name(), utcTimestamp(now));
         return rows.stream().findFirst().map(post -> new Attempt(post, token));
     }
 
@@ -120,7 +130,8 @@ public class SocialPostRepository {
                 UPDATE publication.social_post SET status='SCHEDULED', scheduled_at=?, updated_at=?
                 WHERE id=? AND tenant_id=? AND user_id=? AND dispatch_started_at IS NULL
                   AND status IN ('DRAFT','SCHEDULED','FAILED','CANCELLED')
-                """, utcTimestamp(schedule), utcTimestamp(now), id, tenant, actor) == 1;
+                AND
+                """ + KNOWN_OUTCOME, utcTimestamp(schedule), utcTimestamp(now), id, tenant, actor) == 1;
     }
 
     /** Cancellation fences late completions. Dispatched work remains unresolved, never retryable. */
@@ -132,7 +143,8 @@ public class SocialPostRepository {
                     error_message=CASE WHEN dispatch_started_at IS NULL THEN NULL ELSE 'External request cannot be recalled' END,
                     updated_at=?
                 WHERE id=? AND tenant_id=? AND user_id=? AND status IN ('DRAFT','SCHEDULED','FAILED','PUBLISHING')
-                """, utcTimestamp(now), id, tenant, actor) == 1;
+                AND
+                """ + KNOWN_OUTCOME, utcTimestamp(now), id, tenant, actor) == 1;
     }
 
     public boolean delete(String tenant, String actor, String id) {
@@ -140,13 +152,15 @@ public class SocialPostRepository {
         return jdbc.update("""
                 DELETE FROM publication.social_post WHERE id=? AND tenant_id=? AND user_id=?
                   AND dispatch_started_at IS NULL AND status IN ('DRAFT','SCHEDULED','FAILED','CANCELLED')
-                """, id, tenant, actor) == 1;
+                AND
+                """ + KNOWN_OUTCOME, id, tenant, actor) == 1;
     }
 
     public Optional<SocialPost> findById(String id) {
         String tenantId = TenantGuard.requireTenantId();
         List<SocialPost> results = jdbc.query(
-                "SELECT * FROM publication.social_post WHERE id = ? AND tenant_id = ?", rowMapper, id, tenantId);
+                "SELECT *, (" + KNOWN_OUTCOME + ") AS known_outcome FROM publication.social_post WHERE id = ? AND tenant_id = ?",
+                (rs, n) -> mapRow(rs, rs.getBoolean("known_outcome") ? rs.getString("status") : "UNRESOLVED"), id, tenantId);
         return results.isEmpty() ? Optional.empty() : Optional.of(results.get(0));
     }
 
@@ -249,6 +263,10 @@ public class SocialPostRepository {
     }
 
     private SocialPost mapRow(ResultSet rs) throws SQLException {
+        return mapRow(rs, rs.getString("status"));
+    }
+
+    private SocialPost mapRow(ResultSet rs, String status) throws SQLException {
         return new SocialPost(
                 rs.getString("id"),
                 rs.getString("tenant_id"),
@@ -260,7 +278,7 @@ public class SocialPostRepository {
                 rs.getString("content_text"),
                 parseJsonArray(rs.getString("media_urls")),
                 PlatformType.valueOf(rs.getString("platform_type")),
-                PostStatus.valueOf(rs.getString("status")),
+                PostStatus.valueOf(status),
                 rs.getString("platform_post_id"),
                 rs.getString("platform_post_url"),
                 readInstant(rs, "scheduled_at"),

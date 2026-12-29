@@ -11,6 +11,9 @@ public final class LocalPg18Bootstrap {
         if (com.example.platform.component.workspace.WorkspaceScopeUpgrade.appliesTo(selected)) {
             com.example.platform.component.workspace.WorkspaceScopeUpgrade.upgrade(provider, selected);
         }
+        if (com.example.platform.social.SocialOwnershipMigrationPostgresTest.class.getName().equals(selected)) {
+            com.example.platform.social.SocialOwnershipMigrationPostgresTest.upgrade(provider);
+        }
         var result=Flyway.configure().dataSource(provider.jdbcUrl(),provider.username(),provider.secret())
             .locations("classpath:db/migration").defaultSchema("public").validateMigrationNaming(true).load().migrate();
         System.out.println("REAL_PG18_FLYWAY migrations="+result.migrationsExecuted+" success="+result.success);

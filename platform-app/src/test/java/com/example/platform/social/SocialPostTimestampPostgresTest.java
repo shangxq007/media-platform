@@ -6,10 +6,8 @@ import com.example.platform.social.app.PostSchedulerService;
 import com.example.platform.social.app.SocialPublishService;
 import com.example.platform.social.domain.*;
 import com.example.platform.social.infrastructure.persistence.SocialPostRepository;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import java.time.*;
@@ -24,12 +22,9 @@ class SocialPostTimestampPostgresTest extends PostgresTestContainerSupport {
 
     @BeforeAll
     static void database() {
-        String schema = isolatedSchemaName();
-        Flyway.configure().dataSource(jdbcUrl(), username(), password())
-                .schemas("public").defaultSchema("public").locations("classpath:db/migration").load().migrate();
-        jdbc = new JdbcTemplate(new DriverManagerDataSource(
-                jdbcUrl() + (jdbcUrl().contains("?") ? "&" : "?") + "currentSchema=" + schema,
-                username(), password()));
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
+        jdbc = new JdbcTemplate(
+                new org.springframework.jdbc.datasource.DriverManagerDataSource(jdbcUrl(), username(), password()));
     }
 
     @BeforeEach
@@ -59,7 +54,7 @@ class SocialPostTimestampPostgresTest extends PostgresTestContainerSupport {
         assertThat(repository.findScheduledBefore(CUTOFF)).extracting(SocialPost::id)
                 .containsExactlyInAnyOrder("before", "exact");
         assertThat(repository.findScheduledBefore(CUTOFF.minusSeconds(2))).isEmpty();
-        assertThat(jdbc.queryForObject("SELECT data_type FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='social_post' AND column_name='scheduled_at'", String.class))
+        assertThat(jdbc.queryForObject("SELECT data_type FROM information_schema.columns WHERE table_schema='publication' AND table_name='social_post' AND column_name='scheduled_at'", String.class))
                 .isEqualTo("timestamp without time zone");
     }
 
@@ -111,12 +106,15 @@ class SocialPostTimestampPostgresTest extends PostgresTestContainerSupport {
     }
 
     @Test
-    void databaseFailurePropagatesToCaller() {
-        JdbcTemplate broken = new JdbcTemplate(new DriverManagerDataSource(
-                jdbcUrl() + (jdbcUrl().contains("?") ? "&" : "?") + "currentSchema=missing_social_schema",
-                username(), password()));
-        assertThatThrownBy(() -> new SocialPostRepository(broken).findScheduledBefore(CUTOFF))
-                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+    void databaseFailurePropagatesToCaller() throws Exception {
+        // A search_path change cannot make a qualified table disappear. Break this connection only.
+        try (var connection = openConnection()) {
+            var broken = new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true));
+            connection.close();
+            assertThatThrownBy(() -> new SocialPostRepository(broken).findScheduledBefore(CUTOFF))
+                    .isInstanceOf(org.springframework.dao.DataAccessException.class)
+                    .hasRootCauseInstanceOf(java.sql.SQLException.class);
+        }
     }
 
     @Test
