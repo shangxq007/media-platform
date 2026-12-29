@@ -262,7 +262,8 @@ class OperationPlannerFieldPreservationTest {
     @Test
     void syncCreateRebuildPreservesUntouchedFields() {
         TimelineDocument base = RichTimelineDocument.rich();
-        OperationInstance inst = instance(OperationDefinition.V1.CREATE_SYNC, timelineTarget(),
+        OperationInstance inst = instance(OperationDefinition.V1.CREATE_SYNC,
+                new OperationTarget.SyncTarget("SYNC(clip-2,clip-3)"),
                 new OperationParameters.CreateSyncParameters(TimelineClipId.of("clip-2"), MediaTime.ZERO,
                         TimelineClipId.of("clip-3"), MediaTime.ZERO));
 

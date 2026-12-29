@@ -1255,6 +1255,32 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void syncTargetMismatchCannotClaimACommandAndReversedInputKeepsBothOffsets() {
+        var base = saveRevision(twoClipDocument());
+        var a = TimelineClipId.of("clip-a");
+        var b = TimelineClipId.of("clip-b");
+        var expected = SyncRelationship.of(a, time("1/1"), b, time("3/1"));
+        var parameters = new OperationParameters.CreateSyncParameters(b, time("3/1"), a, time("1/1"));
+        var create = OperationDefinition.V1.CREATE_SYNC;
+        var mismatch = new OperationRequest(create.definitionId(), create.version(),
+                new OperationTargetRequest.SyncTargetRequest("SYNC(clip-a,other)"), parameters,
+                base.revisionId(), hash(base), null);
+        assertEquals(BatchErrorCode.STEP_PLAN_FAILED, assertThrows(BatchException.class,
+                () -> commit("sync-pair", base, mismatch, null)).code());
+        assertEquals(base.revisionId(), head());
+        assertEquals(0, count("timeline.apply_command"));
+        var request = new OperationRequest(create.definitionId(), create.version(),
+                new OperationTargetRequest.SyncTargetRequest(expected.identityKey()), parameters,
+                base.revisionId(), hash(base), null);
+        var saved = commit("sync-pair", base, request, null);
+        assertEquals(List.of(expected), saveService.findPayloadDocument(TENANT, saved.newRevisionId())
+                .orElseThrow().getSemanticRelationships());
+        assertTrue(commit("sync-pair", base, request, null).replayed());
+        assertEquals(2, count("timeline.timeline_revision"));
+        assertEquals(1, count("timeline.apply_command"));
+    }
+
+    @Test
     void syncCreateAndRemoveInOneBatchIsSemanticNoOp() {
         TimelineRevision base = saveRevision(twoClipDocument());
         TimelineClipId endpointA = TimelineClipId.of("clip-a");

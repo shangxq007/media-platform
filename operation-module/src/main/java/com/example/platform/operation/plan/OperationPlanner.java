@@ -1939,10 +1939,27 @@ public final class OperationPlanner {
         return rebuild(base, base.getTracks(), base.getAudioMix(), rels);
     }
 
+    private static void validateSyncAnchors(TimelineDocument base, SyncRelationship sync) {
+        var a = clipOf(base, sync.endpointA());
+        var b = clipOf(base, sync.endpointB());
+        requireLocalAnchor(sync.localAnchorA(), a.getEndTime().subtract(a.getStartTime()));
+        requireLocalAnchor(sync.localAnchorB(), b.getEndTime().subtract(b.getStartTime()));
+    }
+
     private TimelineDocument planSyncCreate(OperationInstance inst, TimelineDocument base, List<PlannedChange> changes) {
         var params = (OperationParameters.CreateSyncParameters) inst.parameters();
         SyncRelationship sync = SyncRelationship.of(params.endpointA(), params.localAnchorA(),
                 params.endpointB(), params.localAnchorB());
+        if (!(inst.target() instanceof OperationTarget.SyncTarget target)
+                || !sync.identityKey().equals(target.syncIdentityKey())) {
+            throw new PlanException(PlanErrorCode.INVALID_PLAN, "sync target does not match the requested pair");
+        }
+        validateSyncAnchors(base, sync);
+        for (var relation : base.getSemanticRelationships()) {
+            if (relation instanceof SyncRelationship existing && existing.identityKey().equals(target.syncIdentityKey())) {
+                throw new PlanException(PlanErrorCode.INVALID_PLAN, "sync already exists");
+            }
+        }
         List<SemanticRelationship> rels = new ArrayList<>(base.getSemanticRelationships());
         rels.add(sync);
         changes.add(new PlannedChange.RelationshipAdded(sync));
@@ -1961,6 +1978,7 @@ public final class OperationPlanner {
                 found = true;
                 SyncRelationship updated = SyncRelationship.of(s.endpointA(), params.localAnchorA(),
                         s.endpointB(), params.localAnchorB());
+                validateSyncAnchors(base, updated);
                 rels.add(updated);
                 changes.add(new PlannedChange.RelationshipAdded(updated));
                 continue;

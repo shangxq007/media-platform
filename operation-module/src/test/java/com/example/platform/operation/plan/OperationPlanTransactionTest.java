@@ -221,6 +221,39 @@ class OperationPlanTransactionTest {
                 assertThrows(PlanException.class, () -> PLANNER.plan(huge, REV, base)).code());
     }
 
+    @Test
+    void syncRequiresTheExactPairAndAnchorsThatFitBothEndpoints() {
+        var a = TimelineClipId.of("clip-a");
+        var b = TimelineClipId.of("clip-b");
+        var one = MediaTime.ofRational(1, 1);
+        var three = MediaTime.ofRational(3, 1);
+        var five = MediaTime.ofRational(5, 1);
+        var expected = SyncRelationship.of(a, one, b, three);
+        var pair = new OperationTarget.SyncTarget(expected.identityKey());
+        var reversed = new OperationParameters.CreateSyncParameters(b, three, a, one);
+        var base = docWith(List.of(), AudioMix.EMPTY);
+        var hash = new TimelineContentDigester().digest(base);
+        var candidate = PLANNER.plan(instance(OperationDefinition.V1.CREATE_SYNC, reversed, pair, hash),
+                REV, base).candidateTimeline();
+        assertEquals(List.of(expected), candidate.getSemanticRelationships());
+        var updatedHash = new TimelineContentDigester().digest(candidate);
+        assertEquals(PlanErrorCode.INVALID_PLAN, assertThrows(PlanException.class, () -> PLANNER.plan(
+                instance(OperationDefinition.V1.CREATE_SYNC, reversed, pair, updatedHash), REV, candidate)).code());
+        assertEquals(PlanErrorCode.SYNC_ANCHOR_INVALIDATED, assertThrows(PlanException.class, () -> PLANNER.plan(
+                instance(OperationDefinition.V1.UPDATE_SYNC_ANCHOR, new OperationParameters.UpdateSyncAnchorParameters(
+                        one, five), pair, updatedHash), REV, candidate)).code());
+        assertEquals(PlanErrorCode.SYNC_ANCHOR_INVALIDATED, assertThrows(PlanException.class, () -> PLANNER.plan(
+                instance(OperationDefinition.V1.CREATE_SYNC, new OperationParameters.CreateSyncParameters(
+                        a, five, b, one), pair, hash), REV, base)).code());
+        var other = new OperationTarget.SyncTarget("SYNC(clip-a,missing)");
+        assertEquals(PlanErrorCode.INVALID_PLAN, assertThrows(PlanException.class, () -> PLANNER.plan(
+                instance(OperationDefinition.V1.CREATE_SYNC, reversed, other, hash), REV, base)).code());
+        assertEquals(PlanErrorCode.TARGET_MISSING, assertThrows(PlanException.class, () -> PLANNER.plan(
+                instance(OperationDefinition.V1.CREATE_SYNC, new OperationParameters.CreateSyncParameters(
+                        a, one, TimelineClipId.of("missing"), one), other, hash), REV, base)).code());
+        assertEquals(updatedHash, new TimelineContentDigester().digest(candidate));
+    }
+
     // ---- NO_OP ----
     @Test
     void semanticNoOpDetected() {
