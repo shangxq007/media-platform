@@ -197,6 +197,15 @@ public class SourceMediaSandboxProbe implements ArtifactSourceProbePort {
     }
 
     static JsonNode verifiedOutput(com.example.platform.sandbox.SandboxExecutionResult result) {
+        // The launcher classifies all nonzero child exits as PROCESS_CRASHED.
+        // Recognize FFprobe's invalid input response without hiding isolation,
+        // startup, resource or cleanup failures behind a user input error.
+        if (result.exitCode().orElse(-1) == 1 && !result.stderr().truncated()
+                && result.failure().map(f -> f.code() == com.example.platform.sandbox.SandboxFailureCode.PROCESS_CRASHED)
+                        .orElse(false)
+                && result.stderr().utf8().stripTrailing().endsWith(": Invalid data found when processing input")) {
+            throw new IllegalArgumentException("invalid source media");
+        }
         if (result.failure().isPresent() || result.exitCode().isEmpty()) {
             throw new IllegalStateException("source probe unavailable");
         }

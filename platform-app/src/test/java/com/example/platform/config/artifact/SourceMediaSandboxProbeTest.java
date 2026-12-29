@@ -7,6 +7,8 @@ import com.example.platform.shared.identity.ArtifactId;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import com.example.platform.sandbox.BoundedCapture;
+import com.example.platform.sandbox.SandboxFailure;
+import com.example.platform.sandbox.SandboxFailureCode;
 import com.example.platform.sandbox.SandboxExecutionResult;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -85,5 +87,21 @@ class SourceMediaSandboxProbeTest {
                 new SandboxExecutionResult(OptionalInt.of(0), ok, empty, Optional.empty(), null));
         ((com.fasterxml.jackson.databind.node.ObjectNode) output.at("/streams/0")).put("index", 0.5);
         assertThrows(IllegalArgumentException.class, () -> SourceMediaSandboxProbe.stillImage(ARTIFACT, output));
+    }
+
+    @Test void distinguishesRejectedInputFromSandboxFailureWithTheSameExitCode() {
+        byte[] diagnostic = "source.bin: Invalid data found when processing input".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var output = new BoundedCapture(new byte[0], false);
+        var error = new BoundedCapture(diagnostic, false);
+        var process = Optional.of(SandboxFailure.of(SandboxFailureCode.PROCESS_CRASHED, "nonzero", java.util.Set.of()));
+        var setup = Optional.of(SandboxFailure.of(SandboxFailureCode.SANDBOX_SETUP_FAILED, "setup", java.util.Set.of()));
+        assertThrows(IllegalArgumentException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
+                new SandboxExecutionResult(OptionalInt.of(1), output, error, process, null)));
+        assertThrows(IllegalStateException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
+                new SandboxExecutionResult(OptionalInt.of(1), output, error, setup, null)));
+        assertThrows(IllegalStateException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
+                new SandboxExecutionResult(OptionalInt.of(1), output, new BoundedCapture(diagnostic, true), process, null)));
+        assertThrows(IllegalStateException.class, () -> SourceMediaSandboxProbe.verifiedOutput(
+                new SandboxExecutionResult(OptionalInt.of(139), output, error, process, null)));
     }
 }

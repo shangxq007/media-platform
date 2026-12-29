@@ -35,6 +35,65 @@ def is_java_production_source(path: Path) -> bool:
 def has_spring_role(text: str) -> bool:
     return any(role in text for role in SPRING_ROLES)
 
+def dual_identity(fields: set[str]) -> bool:
+    return bool(fields & {"assetId", "assetVersionId"} and "artifactId" in fields
+                and fields & {"contentDigest", "mediaStreamId"})
+
+
+def source_contracts(code: str):
+    """Read field names per declaration, excluding nested types and method bodies."""
+    if not ("assetId" in code or "assetVersionId" in code):
+        return
+    tokens = re.findall(r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|[a-zA-Z_$]\w*|[{}();,=]', code)
+    depth, declarations = 0, []
+    for i, token in enumerate(tokens):
+        if token in ("class", "record", "interface") and i + 1 < len(tokens) and tokens[i + 1].isidentifier():
+            declarations.append((depth, set()))
+        if token == "{":
+            depth += 1
+        elif token == "}":
+            depth -= 1
+            if declarations and depth == declarations[-1][0]:
+                yield declarations.pop()[1]
+        elif declarations:
+            base, fields = declarations[-1]
+            if depth <= base + 1:
+                if token.startswith('"') and i >= 2 and tokens[i - 2] == "JsonProperty":
+                    fields.add(token[1:-1])
+                elif i + 1 < len(tokens) and tokens[i + 1] in {",", ";", ")", "="}:
+                    fields.add(token)
+
+
+def schema_failures(runtime: dict) -> list[str]:
+    schemas = runtime.get("components", {}).get("schemas", {})
+    if not schemas:
+        return ["no public schemas discovered"]
+    failures = []
+
+    def fields(node, seen):
+        names = set(node.get("properties", {}))
+        ref = node.get("$ref", "").removeprefix("#/components/schemas/")
+        if ref in schemas and ref not in seen:
+            names.update(fields(schemas[ref], seen | {ref}))
+        for part in node.get("allOf", []):
+            names.update(fields(part, seen))
+        return names
+
+    def visit(node, path):
+        if isinstance(node, dict):
+            names = fields(node, set())
+            if "mediaAssetId" in names or dual_identity(names) or node.get("name") == "mediaAssetId":
+                failures.append(f"dual identity in public schema: {path}")
+            for key, child in node.items():
+                visit(child, f"{path}/{key}")
+        elif isinstance(node, list):
+            for index, child in enumerate(node):
+                visit(child, f"{path}/{index}")
+
+    visit(runtime, "#")
+    return failures
+
+
 def authority_violations(code: str) -> set[str]:
     findings = set()
     for contract in LEGACY_AUTHORITY_CONTRACTS:
@@ -48,12 +107,8 @@ def authority_violations(code: str) -> set[str]:
         findings.add("retired profile")
     if re.search(r"\b(?:media_asset|media_assets|media_asset_versions|media_asset_artifact)\b", code, re.I):
         findings.add("legacy persistence")
-    if re.search(r"\b(?:record|class)\s+\w+\s*\([^)]*\b(?:assetId|assetVersionId)\b[^)]*\)", code):
-        fields = re.findall(r"\b(?:record|class)\s+\w+\s*\(([^)]*)\)", code)
-        if any(re.search(r"\b(?:assetId|assetVersionId)\b", f) and
-               re.search(r"\bartifactId\b", f) and re.search(r"\b(?:contentDigest|mediaStreamId)\b", f)
-               for f in fields):
-            findings.add("alternate materialized source identity")
+    if any(dual_identity(fields) for fields in source_contracts(code)):
+        findings.add("alternate materialized source identity")
     return findings
 
 
@@ -147,10 +202,16 @@ def timeline_source_validation_failures(root: Path) -> list[str]:
             failures.append(f"unregistered Timeline source validator: {path}")
             continue
         default_profile_implementations.append(str(path))
+        # String literals cannot attest an invocation. The behavioral validator
+        # tests exercise the outcome, stream and range branches with real facts.
+        code = re.sub(r'"(?:\\.|[^"\\])*"', '""', executable(text))
         compact = re.sub(r"\s+", "", code)
         for required in ("ArtifactSourcePinAuthority", "ArtifactSourceFactsQuery",
-                         ".resolvePin(tenant,project,binding.artifactId(),binding.contentDigest())",
-                         ".find(tenant,project,binding.artifactId(),binding.contentDigest())",
+                         "=pins.resolvePin(tenant,project,binding.artifactId(),binding.contentDigest())",
+                         "switch(resolution.outcome())", "caseRESOLVED->null",
+                         "failure==null?validateFacts(", ":invalid(failure)",
+                         "=sourceFacts.find(tenant,project,binding.artifactId(),binding.contentDigest())",
+                         "if(facts.isEmpty())returninvalid(",
                          "binding.mediaStreamId()", "binding.sourceRange()"):
             if required not in compact:
                 failures.append(f"incomplete Timeline source validation: {path}:{required}")
@@ -179,14 +240,15 @@ def find_failures(root: Path) -> list[str]:
     # reachability surface even when no Java source names the deleted type.
     for path in root.glob("**/build.gradle*"):
         text = path.read_text()
-        for deleted_type in DELETED_LEGACY_TYPES:
+        for deleted_type in LEGACY_AUTHORITY_CONTRACTS:
             if re.search(rf"\b{re.escape(deleted_type)}\b", text):
                 failures.append(f"Gradle wiring names deleted legacy authority: {path}:{deleted_type}")
     for path in root.glob("**/src/main/resources/**/*"):
-        if not path.is_file() or path.suffix not in {".xml", ".yml", ".yaml", ".properties"}:
+        if not path.is_file() or (path.suffix not in {".xml", ".yml", ".yaml", ".properties", ".imports", ".factories"}
+                                  and "META-INF/services" not in path.as_posix()):
             continue
         text = path.read_text()
-        for deleted_type in DELETED_LEGACY_TYPES:
+        for deleted_type in LEGACY_AUTHORITY_CONTRACTS:
             if re.search(rf"\b{re.escape(deleted_type)}\b", text):
                 failures.append(f"resource component wiring names deleted legacy authority: {path}:{deleted_type}")
     for path in [
@@ -208,9 +270,7 @@ def find_failures(root: Path) -> list[str]:
     if (root / "platform-app/src/main/java/com/example/platform/web/media/MediaAssetLifecycleController.java").exists():
         failures.append("MediaAsset lifecycle controller remains present")
     runtime = json.loads((root / "docs/api/openapi-preview-current.json").read_text())
-    for name, schema in runtime.get("components", {}).get("schemas", {}).items():
-        if "mediaAssetId" in schema.get("properties", {}):
-            failures.append(f"dual identity in public schema: {name}")
+    failures.extend(schema_failures(runtime))
     for route in ("/api/media/assets/{assetId}/delete-check", "/api/media/assets/{assetId}/tombstone", "/api/media/assets/gc/run"):
         if route in runtime.get("paths", {}): failures.append(f"retired runtime route remains: {route}")
     for name in ("openapi.base.yaml", "openapi.candidate.yaml", "openapi.breaking.yaml"):

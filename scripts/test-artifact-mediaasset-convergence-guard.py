@@ -115,6 +115,8 @@ with tempfile.TemporaryDirectory() as tmp:
 for invalid in (
     "record Input(String mediaAssetId, String artifactId) {}",
     "record Renamed(String assetId, String artifactId, String contentDigest) {}",
+    "class Renamed { private String assetId; ArtifactId artifactId; String contentDigest; }",
+    'record Other(@JsonProperty("assetId") String source, ArtifactId artifactId, String mediaStreamId) {}',
     "class Adapter { MediaAssets repo; }",
     "class Reader { Object old = new FfprobeMediaProbeNormalizer(); }",
     "@Service class Handler { MediaAuthorization auth; }",
@@ -127,10 +129,22 @@ for invalid in (
         raise SystemExit(f"unrejected retired source: {invalid}")
 for valid in (
     "record Source(ArtifactId artifactId, ContentDigest contentDigest, MediaStreamId mediaStreamId) {}",
+    "class Two { record A(String assetId) {} record B(String artifactId, String contentDigest) {} }",
     "@Component class Reader { MediaProbeObservation raw; MediaTime duration; }",
 ):
     if module.source_failures(Path("Current.java"), valid):
         raise SystemExit(f"live media facts incorrectly rejected: {valid}")
+
+for nested in (
+    {"items": {"properties": {"mediaAssetId": {}}}},
+    {"allOf": [{"properties": {"assetId": {}}}, {"$ref": "#/components/schemas/Pin"}]},
+):
+    schemas = {"Pin": {"properties": {"artifactId": {}, "contentDigest": {}}}, "Wrapper": nested}
+    if not module.schema_failures({"components": {"schemas": schemas}}):
+        raise SystemExit("nested dual identity missed")
+    del schemas["Wrapper"]
+    if module.schema_failures({"components": {"schemas": schemas}}):
+        raise SystemExit("single pin schema rejected")
 
 # V27: the published Timeline source-validation port must keep a default-profile
 # implementation, and that implementation must not be backed by a retired media authority.
@@ -151,11 +165,16 @@ import org.springframework.stereotype.Component;
 @Component
 class ArtifactPinValidator implements TimelineSourceValidation {
     ArtifactSourcePinAuthority pins;
-    ArtifactSourceFactsQuery facts;
-    void validate(Binding binding, String tenant, String project) {
-        pins.resolvePin(tenant, project, binding.artifactId(), binding.contentDigest());
-        facts.find(tenant, project, binding.artifactId(), binding.contentDigest());
-        check(binding.mediaStreamId(), binding.sourceRange());
+    ArtifactSourceFactsQuery sourceFacts;
+    Object validate(Binding binding, String tenant, String project) {
+        var resolution = pins.resolvePin(tenant, project, binding.artifactId(), binding.contentDigest());
+        var failure = switch (resolution.outcome()) { case RESOLVED -> null; default -> "invalid"; };
+        return failure == null ? validateFacts(binding, tenant, project) : invalid(failure);
+    }
+    Object validateFacts(Binding binding, String tenant, String project) {
+        var facts = sourceFacts.find(tenant, project, binding.artifactId(), binding.contentDigest());
+        if (facts.isEmpty()) return invalid("missing");
+        return check(binding.mediaStreamId(), binding.sourceRange());
     }
 }
 """
@@ -192,7 +211,7 @@ with tempfile.TemporaryDirectory() as tmp:
     if not module.timeline_source_validation_failures(tree):
         raise SystemExit("media-backed default-profile source validation was not rejected")
 
-for changed in ("binding.contentDigest()", "binding.artifactId()", "binding.mediaStreamId()", "binding.sourceRange()"):
+for changed in ("resolution.outcome()", "facts.isEmpty()", "invalid(failure)", "binding.contentDigest()", "binding.artifactId()", "binding.mediaStreamId()", "binding.sourceRange()"):
     with tempfile.TemporaryDirectory() as tmp:
         tree = Path(tmp)
         write_fixture_tree(tree, ("fixture/Renamed.java", ARTIFACT_NATIVE_IMPLEMENTATION.replace(changed, "wrong")))
