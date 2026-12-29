@@ -181,6 +181,19 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.record()["result"], 9)
         self.assertEqual(self.launch("pass"), 0)
 
+    def test_disappearing_descendant_never_counts_partial_scan(self):
+        from unittest.mock import patch
+        missing = f"du: cannot access '{self.root}/temp': No such file or directory\n".encode()
+        partial = subprocess.CompletedProcess([], 1, b"0\troot", missing)
+        complete = subprocess.CompletedProcess([], 0, b"8192\troot", b"")
+        denied = subprocess.CompletedProcess([], 1, b"0\troot", missing + b"du: Permission denied\n")
+        with patch.object(guard.subprocess, "run", side_effect=[partial, complete]):
+            self.assertEqual(guard.allocation(self.root), 8192)
+        for responses in ([partial, partial], [denied], [partial, denied]):
+            with patch.object(guard.subprocess, "run", side_effect=responses):
+                with self.assertRaises(RuntimeError):
+                    guard.allocation(self.root)
+
     def test_unreadable_use_and_outstanding_session(self):
         from unittest.mock import patch
         with patch.object(guard.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)):

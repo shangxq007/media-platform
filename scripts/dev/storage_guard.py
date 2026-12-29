@@ -134,9 +134,20 @@ def allocation(root, rootless=False):
         # Do not change ownership, skip unreadable files or enter a live container.
         private_state(root)
         command = ["/usr/bin/unshare", "--map-auto", "--map-root-user", "--", *command]
-    result = subprocess.run(command,
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20)
-    require(result.returncode == 0, "incomplete allocation visibility")
+    # VFS can unlink an attempt's transient files while du walks the tree.
+    # Never count a partial scan. Retry once only for vanished descendants.
+    original = identity(root)
+    for attempt in range(2):
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                env={**os.environ, "LC_ALL": "C"}, timeout=20)
+        require(identity(root) == original, "allocation root changed")
+        if result.returncode == 0:
+            break
+        errors = (result.stderr or b"").splitlines()
+        prefix = b"du: cannot access '" + os.fsencode(root) + b"/"
+        require(attempt == 0 and result.returncode == 1 and errors and
+                all(e.startswith(prefix) and e.endswith(b"': No such file or directory")
+                    for e in errors), "incomplete allocation visibility")
     return int(result.stdout.split()[0])
 
 
