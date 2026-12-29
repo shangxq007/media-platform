@@ -65,6 +65,26 @@ class PreviewUploadHttpTest extends PostgresTestContainerSupport {
         assertEquals(0L,jdbc.queryForObject("select count(*) from render.product where tenant_id=?",Long.class,tenant));
     }
 
+    @Test void runtimeContractKeepsScopedAccessAndOmitsRetiredMediaRoutes() throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v3/api-docs"))
+                .timeout(java.time.Duration.ofSeconds(45)).GET().build();
+        var response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, response.statusCode());
+        var schema = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.body());
+        assertTrue(schema.path("openapi").asText().startsWith("3.1."));
+        String scratch = System.getProperty("media.platform.pg18.scratch");
+        if (scratch != null) {
+            Files.write(Path.of(scratch).resolve("preview-openapi.json"), response.body(), StandardOpenOption.CREATE_NEW);
+        }
+        var paths = schema.path("paths");
+        var access = paths.path("/api/tenants/{tenantId}/projects/{projectId}/source-artifacts/{artifactId}/content");
+        assertFalse(access.path("get").path("operationId").asText().isBlank());
+        paths.fieldNames().forEachRemaining(path -> {
+            assertFalse(path.matches("/api/preview/media/?"));
+            assertFalse(path.matches("/api/(?:projects/[^/]+/|assets/[^/]+/)?products(?:/.*)?"));
+        });
+    }
+
     @Test void noRegisteredUploadHandlerOrEvenAuthorizedWrite() throws Exception {
         var routes = mappings.stream().flatMap(mapping -> mapping.getHandlerMethods().entrySet().stream()).toList();
         assertTrue(routes.stream().anyMatch(route ->

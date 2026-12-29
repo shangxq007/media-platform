@@ -77,6 +77,47 @@ class GraphRenderLifecycleIT {
         int count(String table){return db.fetchCount(org.jooq.impl.DSL.table(table));}
         public void close() throws Exception{schema.close();}
     }
+    @Test void artifactListingAndFanInAreBoundToDurableScopes() throws Exception {
+        try (var w = new World()) {
+            var queries = ArtifactPinFixture.query(w.db);
+            var service = new com.example.platform.artifact.app.ArtifactApplicationService(
+                    ArtifactPinFixture.application(w.db), queries);
+            var scope = new ArtifactScope("tenant-a","project-a","job-a");
+            assertEquals(0, service.countArtifacts(scope));
+            assertTrue(service.listArtifacts(scope, 10).isEmpty());
+            for (String id : List.of("one","two","three","mix")) {
+                w.artifact(id, "tenant-a", "project-a", "job-a", "RENDER_MASTER");
+            }
+            w.artifact("foreign", "tenant-b", "project-b", "job-b", "RENDER_MASTER");
+            var rows = service.listArtifacts(scope, 10);
+            assertEquals(4, service.countArtifacts(scope));
+            assertEquals(4, rows.size());
+            assertEquals(Set.of("one","two","three","mix"), rows.stream()
+                    .map(item -> item.artifactId().value()).collect(java.util.stream.Collectors.toSet()));
+            assertEquals(rows.subList(0,2), service.listArtifacts(scope, 2));
+            assertEquals(rows.subList(0,1), service.listArtifacts(scope, 0));
+            for (var other : List.of(new ArtifactScope("tenant-a","project-b","job-a"),
+                    new ArtifactScope("tenant-a","project-a","job-b"))) {
+                assertTrue(service.listArtifacts(other, 10).isEmpty());
+                assertEquals(0, service.countArtifacts(other));
+            }
+            var edges = new com.example.platform.artifact.app.ArtifactRelationRepository(w.db);
+            var target = new com.example.platform.shared.identity.ArtifactId("mix");
+            for (String id : List.of("one","two","three","foreign")) {
+                edges.save(new com.example.platform.artifact.domain.ArtifactRelation(
+                        "rel-" + id, id, "mix", "GENERATED_FROM"));
+            }
+            var upstream = queries.boundedAncestorTraversal("tenant-a", target, 2);
+            assertEquals(3, upstream.size());
+            assertEquals(Set.of("one","two","three"), upstream.stream()
+                    .map(id -> id.value()).collect(java.util.stream.Collectors.toSet()));
+            assertTrue(queries.boundedDescendantTraversal("tenant-a", target, 2).isEmpty());
+            for (var id : upstream) {
+                assertEquals(List.of(target), queries.boundedDescendantTraversal("tenant-a", id, 2));
+            }
+        }
+    }
+
     @Test void sameProjectRetainsEachCompletedOutputAndRequiresItsOwnPinnedRevision() throws Exception {
         try (var w = new World()) {
             var projects = mock(ProjectReadQuery.class);
