@@ -79,13 +79,9 @@ The shell smoke tests share `scripts/smoke/lib/dev-auth.sh`:
 * `smoke_dev_auth_token` calls `/api/dev/auth/token` with the `X-Dev-Auth-Secret` header.
   The secret is passed through a curl config on stdin, so it does not appear in `ps`.
 
-Usage:
-
-```bash
-export DEV_AUTH_SECRET='...'
-RENDER_EXECUTION_WRITE=1 bash scripts/smoke/render-execution-smoke.sh
-REAL_MEDIA_RENDER_WRITE=1 bash scripts/smoke/real-media-render-smoke.sh
-```
+Use [the verification entry](../dev/verify.md) for real render checks. The retired smoke
+scripts targeted obsolete preview and execution routes. A development token cannot establish
+ordinary-member authorization, Worker execution, accepted output or scoped download.
 
 ## Verifying the setup
 

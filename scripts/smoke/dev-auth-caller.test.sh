@@ -24,7 +24,6 @@ trap cleanup EXIT
 # fail-closed assertions. $TMP/repo/scripts/smoke is the "repo" the scripts believe in.
 mkdir -p "$TMP/bin" "$TMP/work" "$TMP/repo/scripts"
 cp -R "$SCRIPT_DIR" "$TMP/repo/scripts/smoke"
-SMOKE="$TMP/repo/scripts/smoke"
 
 # Stub curl: records argv to $STUB_CURL_LOG, records stdin when invoked with
 # --config -, and answers with a canned JSON body according to $STUB_CURL_MODE.
@@ -103,39 +102,17 @@ check "targets the canonical path" "$(grep -q 'url = "http://127.0.0.1:8088/api/
 check "sends the secret header" "$(grep -q "X-Dev-Auth-Secret: $SECRET" "$STUB_CURL_LOG" && echo 0 || echo 1)"
 check "secret absent from curl argv" "$(grep '^ARGV:' "$STUB_CURL_LOG" | grep -q "$SECRET" && echo 1 || echo 0)"
 
-# 5. render-execution-smoke.sh fails closed before minting a token.
-echo "5. render-execution-smoke.sh fails closed without a secret"
+# Verify the shared caller refuses before any transport, even if token minting is requested.
+echo "5. missing development authorization cannot reach curl"
 : > "$STUB_CURL_LOG"
 set +e
-output="$(cd "$TMP/work" && env -u DEV_AUTH_SECRET RENDER_EXECUTION_WRITE=1 STUB_CURL_MODE=health \
-    bash "$SMOKE/render-execution-smoke.sh" 2>&1)"
-rc=$?
-set -e
-check "exits non-zero" "$([ "$rc" -ne 0 ] && echo 0 || echo 1)"
-check "prints setup guidance" "$(echo "$output" | grep -q 'DEV_AUTH_SECRET is not set' && echo 0 || echo 1)"
-check "never calls the dev auth endpoint" "$(grep -q 'dev/auth' "$STUB_CURL_LOG" && echo 1 || echo 0)"
-
-# 6. real-media-render-smoke.sh fails closed before any network call.
-echo "6. real-media-render-smoke.sh fails closed before any network call"
-: > "$STUB_CURL_LOG"
-set +e
-output="$(cd "$TMP/work" && env -u DEV_AUTH_SECRET REAL_MEDIA_RENDER_WRITE=1 \
-    bash "$SMOKE/real-media-render-smoke.sh" 2>&1)"
+output="$(cd "$TMP/work" && env -u DEV_AUTH_SECRET bash -c \
+    '. "$1/repo/scripts/smoke/lib/dev-auth.sh"; smoke_require_dev_auth_secret && smoke_dev_auth_token "http://127.0.0.1:8088"' _ "$TMP" 2>&1)"
 rc=$?
 set -e
 check "exits non-zero" "$([ "$rc" -ne 0 ] && echo 0 || echo 1)"
 check "prints setup guidance" "$(echo "$output" | grep -q 'DEV_AUTH_SECRET is not set' && echo 0 || echo 1)"
 check "made no network call" "$([ ! -s "$STUB_CURL_LOG" ] && echo 0 || echo 1)"
-
-# 7. With a secret, real-media-render-smoke.sh passes the token gate using the secret header.
-echo "7. real-media-render-smoke.sh mints a token when the secret is set"
-: > "$STUB_CURL_LOG"
-set +e
-output="$(cd "$TMP/work" && env DEV_AUTH_SECRET="$SECRET" REAL_MEDIA_RENDER_WRITE=1 \
-    bash "$SMOKE/real-media-render-smoke.sh" 2>&1)"
-set -e
-check "reports a token was obtained" "$(echo "$output" | grep -q 'Token obtained' && echo 0 || echo 1)"
-check "sent the secret header" "$(grep -q "X-Dev-Auth-Secret: $SECRET" "$STUB_CURL_LOG" && echo 0 || echo 1)"
 
 echo ""
 if [ "$FAILURES" -eq 0 ]; then
