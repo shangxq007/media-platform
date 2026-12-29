@@ -63,7 +63,6 @@ class SemanticJobProjectIsolationTest extends PostgresTestContainerSupport {
     static void createSchema() {
         dataSource = createDataSource();
         dsl = DSL.using(dataSource, SQLDialect.POSTGRES);
-        RenderTestSchemaFixture.createSchema(dsl);
     }
 
     @AfterAll

@@ -1,457 +1,13 @@
 package com.example.platform.render.testsupport;
 
-import java.util.function.Consumer;
+import com.example.platform.shared.test.TestDatabaseConnectionProvider;
 import org.jooq.DSLContext;
-import org.jooq.impl.DSL;
 
-/**
- * Lightweight unit-test-only schema. It is deliberately noncanonical and must never be used
- * as evidence for PostgreSQL ownership, Flyway parity, canonical persistence, or V2 acceptance.
- * Canonical integration tests apply the exact production V1 migration instead.
- */
+/** Fixtures for a single controlled PG18 class. The launcher owns the database and migrations. */
 public final class RenderTestSchemaFixture {
-
-    public static final boolean CANONICAL_POSTGRES_COVERAGE = false;
     public static final String SERVER_ACTOR = "server:test-actor";
 
     private RenderTestSchemaFixture() {}
-
-    public static void createSchema(DSLContext dsl) {
-        // Drop all tables to ensure fresh schema (handles schema evolution)
-        dsl.execute("""
-            DROP TABLE IF EXISTS
-                flyway_schema_history,
-                apply_command,
-                timeline_revision_ref,
-                timeline_revision_parent,
-                project_revision_counter,
-                timeline_revision,
-                timeline_snapshot,
-                artifact_pin,
-                artifact_replica,
-                artifact,
-                media_probe_observation,
-                media_stream,
-                media_asset_artifact,
-                media_asset,
-                client_export_session,
-                quota_usage_operation,
-                quota_usage,
-                render_job_status_history,
-                render_job,
-                product,
-                project
-            CASCADE
-        """);
-
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS identity.project (
-                id varchar(64) primary key,
-                tenant_id varchar(64) not null,
-                name varchar(255) not null,
-                description text,
-                status varchar(32) not null,
-                created_at timestamp not null,
-                unique (tenant_id, id)
-            )
-        """);
-
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS render.product (
-                product_id varchar(64) primary key,
-                tenant_id varchar(64),
-                project_id varchar(64),
-                owner_asset_id varchar(64),
-                product_type varchar(32) not null,
-                representation_kind varchar(32) not null,
-                producer_type varchar(32),
-                producer_id varchar(64),
-                source_timeline_revision_id varchar(64),
-                status varchar(32) not null,
-                storage_reference_id varchar(256),
-                checksum varchar(128),
-                content_hash varchar(128),
-                mime_type varchar(64),
-                version integer not null default 1,
-                metadata_json text,
-                created_at timestamp not null,
-                updated_at timestamp not null
-            )
-        """);
-
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS render.render_job (
-                id varchar(64) primary key,
-                project_id varchar(128) not null,
-                timeline_snapshot_id varchar(128),
-                profile varchar(128),
-                status varchar(32),
-                created_at timestamp,
-                error_message text,
-                tenant_id varchar(64),
-                initiator_type varchar(32) not null,
-                initiator_id varchar(128) not null,
-                initiator_tenant_id varchar(64) not null,
-                timeline_revision_id varchar(64),
-                updated_at timestamp with time zone
-            )
-        """);
-
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS render.render_job_status_history (
-                id varchar(64) primary key,
-                job_id varchar(64) not null,
-                from_status varchar(30),
-                to_status varchar(30) not null,
-                reason varchar(255),
-                error_code varchar(100),
-                occurred_at timestamp not null
-            )
-        """);
-
-
-
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS entitlement.quota_usage (
-                id varchar(64) primary key,
-                tenant_id varchar(64) not null,
-                principal_type varchar(32) not null,
-                principal_id varchar(128) not null,
-                workspace_scope varchar(64) not null default '',
-                organization_scope varchar(64) not null default '',
-                quota_key varchar(128) not null,
-                period_start timestamptz not null,
-                period_end timestamptz not null,
-                usage_value bigint not null default 0 check (usage_value >= 0),
-                created_at timestamptz not null,
-                updated_at timestamptz not null,
-                unique (tenant_id, principal_type, principal_id, workspace_scope,
-                        organization_scope, quota_key, period_start, period_end)
-            )
-        """);
-
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS entitlement.quota_usage_operation (
-                id varchar(64) primary key,
-                tenant_id varchar(64) not null,
-                principal_type varchar(32) not null,
-                principal_id varchar(128) not null,
-                workspace_scope varchar(64) not null default '',
-                organization_scope varchar(64) not null default '',
-                quota_key varchar(128) not null,
-                period_start timestamptz not null,
-                period_end timestamptz not null,
-                signed_delta bigint not null,
-                limit_value bigint not null check (limit_value >= 0),
-                idempotency_key varchar(255) not null,
-                operation_kind varchar(32) not null check (
-                    operation_kind in ('CONSUMPTION', 'ADJUSTMENT', 'REVERSAL', 'RECONCILIATION')),
-                outcome varchar(32) not null check (outcome in ('PENDING', 'APPLIED', 'REJECTED')),
-                usage_before bigint,
-                usage_after bigint,
-                rejection_reason varchar(64),
-                trace_id varchar(128) not null,
-                reason varchar(512) not null,
-                occurred_at timestamptz not null,
-                created_at timestamptz not null,
-                unique (tenant_id, principal_type, principal_id, workspace_scope,
-                        organization_scope, idempotency_key)
-            )
-        """);
-
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS render.client_export_session (
-                id varchar(64) primary key,
-                tenant_id varchar(64) not null,
-                workspace_id varchar(64),
-                project_id varchar(64) not null,
-                user_id varchar(128),
-                timeline_snapshot_id varchar(64),
-                export_type varchar(32) not null default 'CLIENT_BROWSER',
-                preset varchar(64),
-                status varchar(32) not null default 'CREATED',
-                progress int not null default 0,
-                resolution varchar(32) default '1280x720',
-                fps int default 30,
-                format varchar(16) default 'webm',
-                watermark_enabled boolean default true,
-                video_bitrate int,
-                audio_bitrate int,
-                max_duration_sec int,
-                output_uri varchar(512),
-                artifact_id varchar(64),
-                download_path varchar(512),
-                error_code varchar(64),
-                error_message varchar(1024),
-                created_at timestamp not null default now(),
-                updated_at timestamp not null default now(),
-                expires_at timestamp
-            )
-        """);
-
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS media_asset (
-                id varchar(64) primary key,
-                tenant_id varchar(64) not null,
-                project_id varchar(128) not null,
-                storage_key text not null,
-                media_type varchar(32) not null,
-                filename varchar(256),
-                size_bytes bigint,
-                checksum varchar(128),
-                media_version varchar(64),
-                owner_id varchar(128),
-                entity_ref text,
-                classification varchar(64),
-                license varchar(128),
-                retention_policy varchar(128),
-                security_level varchar(64),
-                contains_pii boolean not null default false,
-                ai_generated boolean not null default false,
-                created_at timestamp not null,
-                updated_at timestamp,
-                publish_status varchar(32) not null default 'DRAFT'
-            )
-        """);
-
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS media.media_stream (
-                id varchar(64) primary key,
-                media_asset_id varchar(64) not null,
-                stream_index int not null,
-                stream_kind varchar(16) not null,
-                codec varchar(64),
-                timebase_num bigint not null,
-                timebase_den bigint not null,
-                rate_num bigint,
-                rate_den bigint,
-                is_vfr boolean not null default false,
-                width int,
-                height int,
-                pixel_format varchar(64),
-                sample_rate int,
-                channels int,
-                channel_layout varchar(64),
-                sample_format varchar(64),
-                bit_depth int,
-                color_primaries varchar(64),
-                color_transfer varchar(64),
-                color_matrix varchar(64),
-                color_range varchar(64),
-                hdr_mastering_display_ref varchar(128),
-                hdr_content_light_ref varchar(128),
-                container_stream_description varchar(128)
-            )
-        """);
-
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS media_asset_artifact (
-                media_asset_id varchar(64) not null,
-                artifact_id varchar(64) not null,
-                relationship varchar(16) not null,
-                created_at timestamp not null default now(),
-                constraint pk_maa primary key (media_asset_id, artifact_id, relationship)
-            )
-        """);
-
-        // GCR-2: canonical Artifact tables (artifact + artifact_replica + artifact_pin)
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS artifacts.artifact (
-                id varchar(64) primary key,
-                tenant_id varchar(64) not null,
-                project_id varchar(64),
-                render_job_id varchar(64),
-                content_digest varchar(128) not null,
-                byte_length bigint not null,
-                media_type varchar(32) not null,
-                artifact_kind varchar(32) not null,
-                state varchar(32) not null,
-                schema_version int not null default 1,
-                created_at timestamp not null,
-                tombstoned_at timestamp,
-                unique (tenant_id, id)
-            )
-        """);
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS artifacts.artifact_replica (
-                artifact_id varchar(64) not null,
-                replica_id varchar(64) not null,
-                provider_id varchar(64) not null,
-                storage_object_id varchar(128) not null,
-                region varchar(64),
-                role varchar(32) not null,
-                state varchar(32) not null default 'ACTIVE',
-                created_at timestamp not null,
-                primary key (artifact_id, replica_id),
-                constraint fk_replica_artifact foreign key (artifact_id) references artifacts.artifact(id)
-            )
-        """);
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS artifacts.artifact_pin (
-                pin_id varchar(64) primary key,
-                tenant_id varchar(64) not null,
-                revision_id varchar(64) not null,
-                project_id varchar(64) not null,
-                artifact_id varchar(64) not null,
-                content_digest varchar(128) not null,
-                pinned_at timestamp not null,
-                constraint uq_pin_revision_artifact unique (tenant_id, project_id, revision_id, artifact_id),
-                constraint fk_pin_artifact foreign key (tenant_id, artifact_id)
-                    references artifacts.artifact(tenant_id, id)
-            )
-        """);
-
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS media.media_probe_observation (
-                id varchar(64) primary key,
-                tenant_id varchar(64) not null,
-                project_id varchar(64) not null,
-                media_asset_id varchar(64) not null,
-                provider varchar(64),
-                raw_payload text,
-                valid boolean not null default false,
-                client_export_compatible boolean not null default false,
-                normalize_required boolean not null default true,
-                warnings varchar(4096),
-                error_message varchar(1024),
-                probed_at timestamp not null default now()
-            )
-        """);
-
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS timeline.timeline_snapshot (
-                id varchar(64) primary key,
-                project_id varchar(64) not null,
-                tenant_id varchar(64) not null,
-                payload_json text not null,
-                schema_version varchar(32) not null default 'timeline-1.0',
-                content_hash varchar(64),
-                revision_number int,
-                semantic_revision_id varchar(64),
-                created_at timestamp,
-                unique (tenant_id, project_id, id),
-                unique (tenant_id, project_id, semantic_revision_id),
-                foreign key (tenant_id, project_id)
-                    references identity.project(tenant_id, id)
-            )
-        """);
-
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS timeline.timeline_revision (
-                id varchar(64) primary key,
-                project_id varchar(64) not null,
-                tenant_id varchar(64) not null,
-                parent_revision_id varchar(64),
-                revision_number int not null,
-                snapshot_id varchar(64) not null,
-                internal_revision int not null,
-                content_hash varchar(64) not null,
-                schema_version varchar(32) not null default 'timeline-1.0',
-                source varchar(32) not null,
-                author_user_id varchar(64),
-                edit_session_id varchar(64),
-                message varchar(512),
-                change_summary_json text,
-                patch_ops_json text,
-                labels_json varchar(512),
-                is_merge boolean not null default false,
-                merge_parent_revision_ids text,
-                merge_base_revision_id varchar(64),
-                created_at timestamp not null,
-                unique (tenant_id, project_id, id),
-                unique (project_id, id),
-                foreign key (tenant_id, project_id)
-                    references identity.project(tenant_id, id),
-                foreign key (tenant_id, project_id, parent_revision_id)
-                    references timeline.timeline_revision(tenant_id, project_id, id)
-                    deferrable initially deferred,
-                foreign key (tenant_id, project_id, snapshot_id)
-                    references timeline.timeline_snapshot(tenant_id, project_id, id)
-            )
-        """);
-
-        dsl.execute("create unique index if not exists ux_timeline_revision_project_num "
-                + "on timeline_revision(project_id, revision_number)");
-        dsl.execute("alter table timeline.timeline_snapshot add constraint "
-                + "fk_timeline_snapshot_semantic_revision foreign key "
-                + "(tenant_id, project_id, semantic_revision_id) references "
-                + "timeline_revision(tenant_id, project_id, id)");
-        dsl.execute("alter table artifacts.artifact_pin add constraint "
-                + "fk_artifact_pin_revision foreign key "
-                + "(tenant_id, project_id, revision_id) references "
-                + "timeline_revision(tenant_id, project_id, id)");
-        dsl.execute("alter table artifacts.artifact_pin add constraint "
-                + "fk_artifact_pin_project foreign key (tenant_id, project_id) "
-                + "references identity.project(tenant_id, id)");
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS timeline.project_revision_counter (
-                project_id varchar(64) primary key,
-                next_revision_number bigint not null
-            )
-        """);
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS timeline.timeline_revision_parent (
-                tenant_id varchar(64) not null,
-                project_id varchar(64) not null,
-                revision_id varchar(64) not null,
-                parent_revision_id varchar(64) not null,
-                parent_order int not null,
-                primary key (tenant_id, project_id, revision_id, parent_order),
-                unique (tenant_id, project_id, revision_id, parent_revision_id),
-                check (parent_order >= 0),
-                check (revision_id <> parent_revision_id),
-                foreign key (tenant_id, project_id, revision_id)
-                    references timeline.timeline_revision(tenant_id, project_id, id),
-                foreign key (tenant_id, project_id, parent_revision_id)
-                    references timeline.timeline_revision(tenant_id, project_id, id)
-                    deferrable initially deferred
-            )
-        """);
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS timeline.timeline_revision_ref (
-                tenant_id varchar(64) not null,
-                project_id varchar(64) not null,
-                ref_id varchar(64) not null,
-                head_revision_id varchar(64),
-                version bigint not null default 0,
-                updated_at timestamp not null default current_timestamp,
-                primary key (tenant_id, project_id, ref_id),
-                foreign key (tenant_id, project_id, head_revision_id)
-                    references timeline.timeline_revision(tenant_id, project_id, id)
-                    deferrable initially deferred
-            )
-        """);
-        dsl.execute("""
-            CREATE TABLE IF NOT EXISTS timeline.apply_command (
-                apply_command_id varchar(64) primary key,
-                plan_digest varchar(64) not null,
-                fingerprint varchar(64) not null,
-                status varchar(16) not null,
-                result_revision_id varchar(64),
-                result_content_hash varchar(64),
-                result_status varchar(16),
-                tenant_id varchar(64) not null,
-                project_id varchar(64) not null,
-                command_domain varchar(32) not null default 'OPERATION_PLAN',
-                target_ref_id varchar(64) not null,
-                expected_head_revision_id varchar(64),
-                expected_result_status varchar(32) not null,
-                created_at timestamp not null default current_timestamp,
-                completed_at timestamp,
-                foreign key (tenant_id, project_id)
-                    references identity.project(tenant_id, id),
-                foreign key (tenant_id, project_id, target_ref_id)
-                    references timeline.timeline_revision_ref(tenant_id, project_id, ref_id)
-                    deferrable initially deferred,
-                foreign key (tenant_id, project_id, expected_head_revision_id)
-                    references timeline.timeline_revision(tenant_id, project_id, id)
-                    deferrable initially deferred,
-                foreign key (tenant_id, project_id, result_revision_id)
-                    references timeline.timeline_revision(tenant_id, project_id, id)
-                    deferrable initially deferred
-            )
-        """);
-    }
 
     /** Creates the trusted ownership row required by every canonical Timeline test project. */
     public static void insertCanonicalProject(DSLContext dsl, String tenantId, String projectId) {
@@ -461,6 +17,8 @@ public final class RenderTestSchemaFixture {
         if (projectId == null || projectId.isBlank() || projectId.length() > 64) {
             throw new IllegalArgumentException("projectId must be 1..64 characters");
         }
+        dsl.execute("insert into identity.tenant (id, name, created_at) values (?, ?, now()) "
+                        + "on conflict (id) do nothing", tenantId, tenantId);
         dsl.execute("insert into identity.project (id, tenant_id, name, status, created_at) "
                         + "values (?, ?, ?, 'ACTIVE', now())",
                 projectId, tenantId, projectId);
@@ -483,43 +41,48 @@ public final class RenderTestSchemaFixture {
                 revisionId, projectId, tenantId, snapshotId, "fixture-digest-" + revisionId);
     }
 
-    /**
-     * Plants an intentionally corrupt row graph so application fail-closed behavior can be
-     * tested even though the V1-equivalent foreign keys correctly reject that graph normally.
-     * The bypass is transaction-local and all constraints remain enabled afterwards.
-     */
-    public static void plantCorruptFixture(DSLContext dsl, Consumer<DSLContext> mutation) {
-        dsl.transaction(configuration -> {
-            DSLContext tx = DSL.using(configuration);
-            tx.execute("set local session_replication_role = replica");
-            mutation.accept(tx);
-        });
-    }
-
     public static void truncate(DSLContext dsl) {
-        dsl.execute("""
-            TRUNCATE TABLE
-                timeline.apply_command,
-                timeline.timeline_revision_ref,
-                timeline.timeline_revision_parent,
-                timeline.project_revision_counter,
-                timeline.timeline_revision,
-                timeline.timeline_snapshot,
-                media.media_probe_observation,
-                media.media_stream,
-                media_asset_artifact,
-                media_asset,
-                artifacts.artifact_pin,
-                artifacts.artifact_replica,
-                artifacts.artifact,
-                render.client_export_session,
-                entitlement.quota_usage_operation,
-                entitlement.quota_usage,
-                render.render_job_status_history,
-                render.render_job,
-                render.product,
-                identity.project
-            RESTART IDENTITY CASCADE
-        """);
+        var provider = TestDatabaseConnectionProvider.fromControlledLaunch();
+        if (!provider.isIsolatedLocalResource() || !"pgsuite".equals(provider.runId())
+                || !provider.attemptId().matches("s[0-9]+")) {
+            throw new IllegalStateException("An isolated PG18 suite database is required");
+        }
+        dsl.connection(connection -> {
+            if (!connection.getCatalog().equals("mp_f8_pgsuite_" + provider.attemptId())
+                    || !connection.getMetaData().getUserName().equals(provider.username())) {
+                throw new IllegalStateException("Unexpected test database or role");
+            }
+            try (var statement = connection.createStatement()) {
+                try (var rows = statement.executeQuery(
+                        "select count(*) from public.flyway_schema_history "
+                                + "where success and ((version='1' and checksum=-1975529748) or version='2')")) {
+                    if (!rows.next() || rows.getInt(1) != 2) {
+                        throw new IllegalStateException("Missing canonical baseline or domain relocation");
+                    }
+                }
+                statement.execute("""
+                    TRUNCATE TABLE
+                        timeline.apply_command,
+                        timeline.timeline_revision_ref,
+                        timeline.timeline_revision_parent,
+                        timeline.project_revision_counter,
+                        timeline.timeline_revision,
+                        timeline.timeline_snapshot,
+                        media.media_probe_observation,
+                        media.media_stream,
+                        artifacts.artifact_pin,
+                        artifacts.artifact_replica,
+                        artifacts.artifact,
+                        render.client_export_session,
+                        entitlement.quota_usage_operation,
+                        entitlement.quota_usage,
+                        render.render_job_status_history,
+                        render.render_job,
+                        render.product,
+                        identity.project
+                    RESTART IDENTITY CASCADE
+                    """);
+            }
+        });
     }
 }

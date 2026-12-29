@@ -33,7 +33,6 @@ class RenderJobRepositoryTest extends PostgresTestContainerSupport {
     static void setUpDatabase() {
         dataSource = createDataSource();
         dsl = DSL.using(dataSource, org.jooq.SQLDialect.POSTGRES);
-        RenderTestSchemaFixture.createSchema(dsl);
     }
 
     @AfterAll
@@ -44,6 +43,11 @@ class RenderJobRepositoryTest extends PostgresTestContainerSupport {
     @BeforeEach
     void setUp() {
         RenderTestSchemaFixture.truncate(dsl);
+        for (int n : java.util.List.of(1, 2, 3, 4, 7, 12)) {
+            RenderTestSchemaFixture.insertCanonicalProject(dsl, "tenant-" + n, "proj-" + n);
+        }
+        RenderTestSchemaFixture.insertCanonicalProject(dsl, "tenant-7", "proj-8");
+        RenderTestSchemaFixture.insertCanonicalProject(dsl, "cas-tenant", "cas-project");
         repository = new RenderJobRepository(dsl);
     }
 

@@ -73,21 +73,6 @@ class OperationPlanConcurrencyIT extends PostgresTestContainerSupport {
     static void setUpDatabase() {
         dataSource = createDataSource();
         dsl = DSL.using(dataSource, org.jooq.SQLDialect.POSTGRES);
-        RenderTestSchemaFixture.createSchema(dsl);
-        dsl.execute("""
-                create table if not exists timeline.apply_command (
-                    apply_command_id varchar(64) primary key,
-                    plan_digest varchar(64) not null,
-                    fingerprint varchar(64) not null,
-                    status varchar(16) not null,
-                    result_revision_id varchar(64),
-                    result_content_hash varchar(64),
-                    result_status varchar(16),
-                    project_id varchar(64),
-                    command_domain varchar(32) not null,
-                    created_at timestamp not null default current_timestamp,
-                    completed_at timestamp)
-                """);
     }
 
     @AfterAll
@@ -98,7 +83,6 @@ class OperationPlanConcurrencyIT extends PostgresTestContainerSupport {
     @BeforeEach
     void reset() {
         RenderTestSchemaFixture.truncate(dsl);
-        dsl.execute("delete from timeline.apply_command");
         com.example.platform.shared.web.TenantContext.set(TENANT);
     }
 

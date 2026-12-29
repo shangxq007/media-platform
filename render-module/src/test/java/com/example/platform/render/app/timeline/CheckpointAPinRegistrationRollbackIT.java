@@ -66,7 +66,6 @@ class CheckpointAPinRegistrationRollbackIT extends PostgresTestContainerSupport 
     static void setUpDatabase() {
         dataSource = createDataSource();
         dsl = DSL.using(dataSource, org.jooq.SQLDialect.POSTGRES);
-        RenderTestSchemaFixture.createSchema(dsl);
     }
 
     @AfterAll

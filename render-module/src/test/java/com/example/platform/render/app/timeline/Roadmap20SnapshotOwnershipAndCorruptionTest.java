@@ -35,7 +35,6 @@ class Roadmap20SnapshotOwnershipAndCorruptionTest extends PostgresTestContainerS
     static void setUpDatabase() {
         dataSource = createDataSource();
         dsl = org.jooq.impl.DSL.using(dataSource, org.jooq.SQLDialect.POSTGRES);
-        com.example.platform.render.testsupport.RenderTestSchemaFixture.createSchema(dsl);
     }
 
     @AfterAll
@@ -46,10 +45,8 @@ class Roadmap20SnapshotOwnershipAndCorruptionTest extends PostgresTestContainerS
     @BeforeEach
     void setUp() {
         com.example.platform.render.testsupport.RenderTestSchemaFixture.truncate(dsl);
-        dsl.execute("insert into identity.project (id, tenant_id, name, status, created_at) "
-                + "values ('proj-a', 'tenant-a', 'a', 'ACTIVE', now()) on conflict (id) do nothing");
-        dsl.execute("insert into identity.project (id, tenant_id, name, status, created_at) "
-                + "values ('proj-b', 'tenant-b', 'b', 'ACTIVE', now()) on conflict (id) do nothing");
+        com.example.platform.render.testsupport.RenderTestSchemaFixture.insertCanonicalProject(dsl, "tenant-a", "proj-a");
+        com.example.platform.render.testsupport.RenderTestSchemaFixture.insertCanonicalProject(dsl, "tenant-b", "proj-b");
     }
 
     private static EffectSemanticSnapshotAuthority authority() {

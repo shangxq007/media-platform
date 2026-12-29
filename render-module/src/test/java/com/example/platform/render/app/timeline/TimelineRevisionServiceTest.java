@@ -53,7 +53,6 @@ class TimelineRevisionServiceTest extends PostgresTestContainerSupport {
     static void setUpDatabase() {
         dataSource = createDataSource();
         dsl = DSL.using(dataSource, org.jooq.SQLDialect.POSTGRES);
-        RenderTestSchemaFixture.createSchema(dsl);
     }
 
     @AfterAll
@@ -173,6 +172,8 @@ class TimelineRevisionServiceTest extends PostgresTestContainerSupport {
     private String saveRevision(
             String projectId, String tenantId, String source,
             String authorUserId, String editSessionId, String message) {
+        dsl.execute("insert into identity.tenant (id, name, created_at) values (?, ?, now()) "
+                + "on conflict (id) do nothing", tenantId, tenantId);
         dsl.execute("insert into identity.project (id, tenant_id, name, status, created_at) "
                         + "values (?, ?, ?, 'ACTIVE', now()) on conflict (id) do nothing",
                 projectId, tenantId, projectId);

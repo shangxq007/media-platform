@@ -32,7 +32,6 @@ class CheckpointAPostFinalReviewHeadCasIT extends PostgresTestContainerSupport {
     void setUp() {
         dataSource = createDataSource();
         dsl = DSL.using(dataSource, org.jooq.SQLDialect.POSTGRES);
-        com.example.platform.render.testsupport.RenderTestSchemaFixture.createSchema(dsl);
         com.example.platform.render.testsupport.RenderTestSchemaFixture.truncate(dsl);
         mutation = new TimelineRevisionRefMutation(dsl);
         adapter = new TimelineRevisionRefHeadUpdateAdapter(mutation);

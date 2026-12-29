@@ -45,7 +45,6 @@ class Roadmap20TransactionAtomicityTest extends PostgresTestContainerSupport {
     static void setUpDatabase() {
         dataSource = createDataSource();
         dsl = org.jooq.impl.DSL.using(dataSource, org.jooq.SQLDialect.POSTGRES);
-        com.example.platform.render.testsupport.RenderTestSchemaFixture.createSchema(dsl);
     }
 
     @AfterAll

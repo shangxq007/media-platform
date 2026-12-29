@@ -48,7 +48,6 @@ class Roadmap20RevisionContextOwnershipAndRestoreTest extends PostgresTestContai
     static void setUpDatabase() {
         dataSource = createDataSource();
         dsl = org.jooq.impl.DSL.using(dataSource, org.jooq.SQLDialect.POSTGRES);
-        com.example.platform.render.testsupport.RenderTestSchemaFixture.createSchema(dsl);
     }
 
     @AfterAll
@@ -60,9 +59,7 @@ class Roadmap20RevisionContextOwnershipAndRestoreTest extends PostgresTestContai
     void setUp() {
         com.example.platform.render.testsupport.RenderTestSchemaFixture.truncate(dsl);
         for (String p : new String[]{"proj-a", "proj-b"}) {
-            dsl.execute("insert into identity.project (id, tenant_id, name, status, created_at) "
-                    + "values ('" + p + "', '" + p + "-t', '" + p + "', 'ACTIVE', now()) "
-                    + "on conflict (id) do nothing");
+            com.example.platform.render.testsupport.RenderTestSchemaFixture.insertCanonicalProject(dsl, p + "-t", p);
         }
         currentRevisionService = new TimelineRevisionRefMutation(dsl);
         com.example.platform.shared.web.TenantContext.set("proj-a-t");
@@ -81,11 +78,53 @@ class Roadmap20RevisionContextOwnershipAndRestoreTest extends PostgresTestContai
                 + "on conflict (id) do nothing");
     }
 
+    // Inject the anomalous reference at the lookup boundary. The real scoped
+    // query runs against intact FK-protected rows in the launch-owned database.
+    private String recordedSnapshot;
+    private String lookupSnapshot;
+    private boolean faultRead;
+
+    private com.example.platform.timeline.adapter.TimelineSnapshotService snapshots() {
+        return new com.example.platform.timeline.adapter.TimelineSnapshotService(dsl) {
+            @Override
+            public java.util.Optional<com.example.platform.timeline.api.revision.TimelineSnapshotView> findOwnedById(
+                    DSLContext read, String project, String tenant, String id) {
+                if (recordedSnapshot != null && recordedSnapshot.equals(id)) {
+                    faultRead = true;
+                    return super.findOwnedById(read, project, tenant, lookupSnapshot);
+                }
+                return super.findOwnedById(read, project, tenant, id);
+            }
+        };
+    }
+
+    private void foreignSnapshot(String revisionId, String foreignId) {
+        recordedSnapshot = dsl.fetchSingle("select snapshot_id from timeline.timeline_revision where id = ?",
+                revisionId).get(0, String.class);
+        assertNotEquals(recordedSnapshot, foreignId);
+        assertEquals("23503", assertThrows(org.jooq.exception.DataAccessException.class,
+                () -> dsl.execute("update timeline.timeline_revision set snapshot_id = ? where id = ?",
+                        foreignId, revisionId)).sqlState());
+        assertTrue(new com.example.platform.timeline.adapter.TimelineSnapshotService(dsl)
+                .findOwnedById("proj-b", "proj-b-t", foreignId).isPresent());
+        lookupSnapshot = foreignId;
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void verifyScopedLookupWasExercised() {
+        com.example.platform.shared.web.TenantContext.clear();
+        if (recordedSnapshot != null) {
+            assertTrue(faultRead, "The production path must actually query the substituted snapshot");
+            assertEquals(1, dsl.fetchCount(dsl.selectOne().from("timeline.timeline_snapshot")
+                    .where(org.jooq.impl.DSL.field("id", String.class).eq(recordedSnapshot))));
+        }
+    }
+
     private TimelineRevisionSaveService saveService() {
         return new TimelineRevisionSaveService(
                 dsl, currentRevisionService,
                 new com.example.platform.timeline.canonical.TimelineContentDigester(),
-                new com.example.platform.timeline.adapter.TimelineSnapshotService(dsl),
+                snapshots(),
                 new TimelineArtifactPinValidator(
                         new com.example.platform.artifact.infrastructure.JooqArtifactQueryService(
                                 new com.example.platform.artifact.infrastructure.ArtifactRepository(dsl),
@@ -251,8 +290,10 @@ class Roadmap20RevisionContextOwnershipAndRestoreTest extends PostgresTestContai
         var rev = com.example.platform.render.testsupport.TimelineMutationTestSupport.saveWithEffects(svc, productId, null, sampleDocument(), List.of(), List.of(), "u");
         String snapId = dsl.fetchOne("select snapshot_id from timeline.timeline_revision where id = ?",
                 rev.revisionId()).get(0, String.class);
-        com.example.platform.render.testsupport.RenderTestSchemaFixture.plantCorruptFixture(
-                dsl, tx -> tx.execute("delete from timeline.timeline_snapshot where id = ?", snapId));
+        assertEquals("23503", assertThrows(org.jooq.exception.DataAccessException.class,
+                () -> dsl.execute("delete from timeline.timeline_snapshot where id = ?", snapId)).sqlState());
+        recordedSnapshot = snapId;
+        lookupSnapshot = "missing-" + java.util.UUID.randomUUID();
         assertThrows(IllegalStateException.class,
                 () -> com.example.platform.render.testsupport.TimelineMutationTestSupport.restore(svc, productId, rev.revisionId(), rev.revisionId(), "u"),
                 "RST2: missing snapshot payload row FAILS CLOSED");
@@ -274,10 +315,13 @@ class Roadmap20RevisionContextOwnershipAndRestoreTest extends PostgresTestContai
         String productId = "proj-a";
         TimelineRevisionSaveService svc = saveService();
         var rev = com.example.platform.render.testsupport.TimelineMutationTestSupport.saveWithEffects(svc, productId, null, sampleDocument(), List.of(), List.of(), "u");
-        com.example.platform.render.testsupport.RenderTestSchemaFixture.plantCorruptFixture(
-                dsl, tx -> tx.execute(
-                        "update timeline.timeline_snapshot set project_id = 'proj-b', tenant_id = 'proj-b-t' "
-                                + "where id = ?", "revctx_" + rev.revisionId()));
+        String contextId = "revctx_" + rev.revisionId();
+        assertEquals("23503", assertThrows(org.jooq.exception.DataAccessException.class,
+                () -> dsl.execute("update timeline.timeline_snapshot set project_id='proj-b', tenant_id='proj-b-t' "
+                        + "where id=?", contextId)).sqlState());
+        // A foreign payload may share the expected lookup key, never the owned revision relation.
+        assertEquals(1, dsl.execute("update timeline.timeline_snapshot set project_id='proj-b', "
+                + "tenant_id='proj-b-t', semantic_revision_id=null where id=?", contextId));
         assertThrows(Exception.class,
                 () -> com.example.platform.render.testsupport.TimelineMutationTestSupport.restore(svc, productId, rev.revisionId(), rev.revisionId(), "u"),
                 "RST4: revctx wrong ownership FAILS CLOSED");
@@ -373,11 +417,7 @@ class Roadmap20RevisionContextOwnershipAndRestoreTest extends PostgresTestContai
                         com.example.platform.audio.domain.mix.AudioMix.EMPTY, List.of(), List.of()), List.of(), List.of(), "u");
         String rbSnap = dsl.fetchOne("select snapshot_id from timeline.timeline_revision where id = ?",
                 rb.revisionId()).get(0, String.class);
-        // corrupt RA to point at RB's snapshot
-        com.example.platform.render.testsupport.RenderTestSchemaFixture.plantCorruptFixture(
-                dsl, tx -> tx.execute(
-                        "update timeline.timeline_revision set snapshot_id = ? where id = ?",
-                        rbSnap, ra.revisionId()));
+        foreignSnapshot(ra.revisionId(), rbSnap);
         com.example.platform.shared.web.TenantContext.set(tenantA);
         TimelineRevisionSaveService svcA2 = saveService();
         assertThrows(Exception.class,
@@ -610,11 +650,7 @@ class Roadmap20RevisionContextOwnershipAndRestoreTest extends PostgresTestContai
                         com.example.platform.audio.domain.mix.AudioMix.EMPTY, List.of(), List.of()), List.of(), List.of(), "u");
         String rbSnap = dsl.fetchOne("select snapshot_id from timeline.timeline_revision where id = ?",
                 rb.revisionId()).get(0, String.class);
-        // corrupt RA.snapshot_id → RB.snapshot_id (foreign snapshot)
-        com.example.platform.render.testsupport.RenderTestSchemaFixture.plantCorruptFixture(
-                dsl, tx -> tx.execute(
-                        "update timeline.timeline_revision set snapshot_id = ? where id = ?",
-                        rbSnap, ra.revisionId()));
+        foreignSnapshot(ra.revisionId(), rbSnap);
         com.example.platform.shared.web.TenantContext.set(tenantA);
         // DIRECT hydration-helper call: the foreign payload must NOT be
         // returned — Optional.empty / fail closed (no foreign payload).
@@ -640,10 +676,7 @@ class Roadmap20RevisionContextOwnershipAndRestoreTest extends PostgresTestContai
                         com.example.platform.audio.domain.mix.AudioMix.EMPTY, List.of(), List.of()), List.of(), List.of(), "u");
         String rbSnap = dsl.fetchOne("select snapshot_id from timeline.timeline_revision where id = ?",
                 rb.revisionId()).get(0, String.class);
-        com.example.platform.render.testsupport.RenderTestSchemaFixture.plantCorruptFixture(
-                dsl, tx -> tx.execute(
-                        "update timeline.timeline_revision set snapshot_id = ? where id = ?",
-                        rbSnap, ra.revisionId()));
+        foreignSnapshot(ra.revisionId(), rbSnap);
         com.example.platform.shared.web.TenantContext.set(tenantA);
         // construct a VALID patch based on RA (base digest = RA timeline digest)
         com.example.platform.timeline.canonical.TimelineContentDigester digester =
@@ -684,10 +717,7 @@ class Roadmap20RevisionContextOwnershipAndRestoreTest extends PostgresTestContai
                         com.example.platform.audio.domain.mix.AudioMix.EMPTY, List.of(), List.of()), List.of(), List.of(), "u");
         String rbSnap = dsl.fetchOne("select snapshot_id from timeline.timeline_revision where id = ?",
                 rb.revisionId()).get(0, String.class);
-        com.example.platform.render.testsupport.RenderTestSchemaFixture.plantCorruptFixture(
-                dsl, tx -> tx.execute(
-                        "update timeline.timeline_revision set snapshot_id = ? where id = ?",
-                        rbSnap, ra.revisionId()));
+        foreignSnapshot(ra.revisionId(), rbSnap);
         com.example.platform.shared.web.TenantContext.set(tenantA);
         com.example.platform.timeline.canonical.TimelineContentDigester digester =
                 new com.example.platform.timeline.canonical.TimelineContentDigester();

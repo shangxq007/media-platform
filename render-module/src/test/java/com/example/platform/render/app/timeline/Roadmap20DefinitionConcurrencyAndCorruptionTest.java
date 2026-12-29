@@ -53,7 +53,6 @@ class Roadmap20DefinitionConcurrencyAndCorruptionTest extends PostgresTestContai
     static void setUpDatabase() {
         dataSource = createDataSource();
         dsl = DSL.using(dataSource, org.jooq.SQLDialect.POSTGRES);
-        com.example.platform.render.testsupport.RenderTestSchemaFixture.createSchema(dsl);
     }
 
     @AfterAll
