@@ -43,11 +43,14 @@ class PreviewUploadHttpTest extends PostgresTestContainerSupport {
             .expiration(new Date(System.currentTimeMillis()+600000)).signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8))).compact();}
     byte[] media() throws Exception {try(var input=getClass().getResourceAsStream("/render-output-fixture.mp4")){return Objects.requireNonNull(input).readAllBytes();}}
     HttpResponse<String> upload(String key,String bearer,byte[] bytes,String tenantHeader) throws Exception {
+        return uploadAt("/api/preview/media",key,bearer,bytes,tenantHeader);
+    }
+    HttpResponse<String> uploadAt(String path,String key,String bearer,byte[] bytes,String tenantHeader) throws Exception {
         String boundary="ep16-boundary";
         var body=new java.io.ByteArrayOutputStream();
         body.write(("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"input.mp4\"\r\nContent-Type: video/mp4\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         body.write(bytes);body.write(("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.UTF_8));
-        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/preview/media"))
+        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path))
                 .header("Content-Type","multipart/form-data; boundary="+boundary);
         if(key!=null)request.header("Idempotency-Key",key);
         if(bearer!=null)request.header("Authorization","Bearer "+bearer);
@@ -67,6 +70,22 @@ class PreviewUploadHttpTest extends PostgresTestContainerSupport {
 
     @Test void runtimeContractKeepsScopedAccessAndOmitsRetiredMediaRoutes() throws Exception {
         OutboxOpenApiTest.assertContract(port, false);
+    }
+
+    @Test void rawUploadCannotIssueProductsOrWriteStorage() throws Exception {
+        String path="/api/tenants/"+tenant+"/projects/preview-project/upload/raw-media";
+        assertFalse(mappings.stream().flatMap(mapping -> mapping.getHandlerMethods().keySet().stream())
+                .flatMap(route -> route.getPatternValues().stream()).anyMatch(route -> route.endsWith("/upload/raw-media")));
+        List<Path> before;
+        try (var files=Files.walk(ROOT)) { before=files.sorted().toList(); }
+        for (String user : List.of("preview-user","denied-user","anonymous")) {
+            var response=uploadAt(path,"retired","anonymous".equals(user)?null:token(user),media(),tenant);
+            assertTrue(Set.of(401,403,404,405).contains(response.statusCode()));
+            assertFalse(response.body().contains("productId"));
+        }
+        try (var files=Files.walk(ROOT)) { assertEquals(before,files.sorted().toList()); }
+        assertEquals(0L,jdbc.queryForObject("select count(*) from storage.storage_write_intent where tenant_id=?",Long.class,tenant));
+        assertEquals(0L,jdbc.queryForObject("select count(*) from render.product where tenant_id=?",Long.class,tenant));
     }
 
     @Test void noRegisteredUploadHandlerOrEvenAuthorizedWrite() throws Exception {

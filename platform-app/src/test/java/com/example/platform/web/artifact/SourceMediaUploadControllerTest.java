@@ -140,7 +140,7 @@ class SourceMediaUploadControllerTest {
                 commercial, quota, new QuotaPolicyService(), storage, artifacts, sourceFacts, sourceCatalog, manager,
                 mock(com.example.platform.creative.CameraLibrary.class));
         byte[] media = new byte[]{0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0};
-        var file = new MockMultipartFile("file", "source.mp4", "video/mp4", media);
+        var file = new MockMultipartFile("file", "C:\\private/inputs/source.mp4", "video/mp4", media);
         if (failure != null) {
             org.junit.jupiter.api.function.Executable first =
                     () -> controller.upload("tenant-a", "project-a", "upload-1", file, null, null);
@@ -234,6 +234,13 @@ class SourceMediaUploadControllerTest {
 
         assertThrows(ResponseStatusException.class,
                 () -> controller.upload("tenant-a", "project-a", "upload-1", invalid, null, null));
+        for (var refused : java.util.List.of(
+                new MockMultipartFile("file", "empty.mp4", "video/mp4", new byte[0]),
+                new MockMultipartFile("file", "x".repeat(257), "video/mp4", new byte[]{1}),
+                new MockMultipartFile("file", "hint.mp4", "application/octet-stream", new byte[]{1}))) {
+            assertThrows(ResponseStatusException.class,
+                    () -> controller.upload("tenant-a", "project-a", "upload-1", refused, null, null));
+        }
         verifyNoInteractions(quota, storage, artifacts);
     }
 }

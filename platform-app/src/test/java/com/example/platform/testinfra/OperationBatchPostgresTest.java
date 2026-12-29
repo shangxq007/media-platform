@@ -157,6 +157,16 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
         jdbc.update("insert into identity.project(id,tenant_id,name,created_at) values (?,?,'Batch',now())",
                 PROJECT, TENANT);
 
+        // The previous fixture used a label without an Artifact. A persisted
+        // clip now pins a tenant/project-owned source and its exact digest.
+        for (String kind : List.of("VIDEO", "AUDIO")) {
+            jdbc.update("""
+                    insert into artifacts.artifact(id,tenant_id,project_id,content_digest,byte_length,
+                        media_type,artifact_kind,state,schema_version,created_at)
+                    values (?,?,?,?,1024,?,'SOURCE_MEDIA','AVAILABLE',1,now())
+                    """, "batch-" + kind, TENANT, PROJECT, ("VIDEO".equals(kind) ? "b" : "c").repeat(64), kind);
+        }
+
         digester = new TimelineContentDigester();
         eventRouter = new OutboxEventRouter(List.of(new TimelineOutboxEvents()));
         outbox = org.mockito.Mockito.spy(new OutboxEventService(dsl, 3,
@@ -2297,7 +2307,7 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
     @Test
     void audioGainCurvePreservesStaticRouteInOneRevision() {
         var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
-                List.of(new TimelineTrack("audio-main", "Audio", TrackType.AUDIO, List.of(clip("clip-a", 1, 5)))),
+                List.of(new TimelineTrack("audio-main", "Audio", TrackType.AUDIO, List.of(clip("clip-a", 1, 5, true)))),
                 new TimelineMetadata("gain", "exact-v1", Map.of()));
         var base = saveRevision(doc);
         var def = OperationDefinition.V3.SET_GAIN_KEYS;
@@ -2685,7 +2695,12 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
     }
 
     private static TimelineClip clip(String clipId, long start, long end) {
-        return new TimelineClip(clipId, null, null, null,
+        return clip(clipId, start, end, false);
+    }
+
+    private static TimelineClip clip(String clipId, long start, long end, boolean audio) {
+        return new TimelineClip(clipId, audio ? "audio-stream" : "video-stream",
+                audio ? "batch-AUDIO" : "batch-VIDEO", (audio ? "c" : "b").repeat(64),
                 MediaTime.ofRational(start, 1), MediaTime.ofRational(end, 1),
                 MediaTime.ZERO, MediaTime.ofRational(end - start, 1), "MEDIA_STREAM",
                 ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.FORWARD));

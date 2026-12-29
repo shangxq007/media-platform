@@ -7,8 +7,8 @@ case "${1:-}" in
     ./gradlew --no-daemon --console=plain \
       :outbox-event-module:test :notification-module:test :audit-compliance-module:test \
       :identity-access-module:test --tests '*PermissionServiceTest' --tests '*RbacAuthorizationDecisionPortTest' --tests '*ProjectReadAuthorizationTest' \
-      :render-module:test --tests '*SearchReindexTaskHandlerTest' --tests '*RawMediaProductRegistrationFacadeTest' --tests '*RenderOutboxEventsTest' \
-      :platform-app:test --tests '*MarketplaceMigrationTest' --tests '*MarketplaceRetirementMigrationTest' --tests '*TimelineReviewOwnerIntegrationTest' --tests '*TimelineEventBoundaryTest' --tests '*MediaOwnerIntegrationTest' --tests '*MediaAuthorityBoundaryTest' --tests '*JwtAuthFilterTest' --tests '*OutboxNotificationCompositionTest' --tests '*NotificationIngressPersistenceTest' --tests '*ModularityTest'
+      :render-module:test --tests '*SearchReindexTaskHandlerTest' --tests '*RenderOutboxEventsTest' \
+      :platform-app:test --tests '*SourceMediaUploadControllerTest' --tests '*MarketplaceMigrationTest' --tests '*MarketplaceRetirementMigrationTest' --tests '*TimelineReviewOwnerIntegrationTest' --tests '*TimelineEventBoundaryTest' --tests '*MediaOwnerIntegrationTest' --tests '*MediaAuthorityBoundaryTest' --tests '*JwtAuthFilterTest' --tests '*OutboxNotificationCompositionTest' --tests '*NotificationIngressPersistenceTest' --tests '*ModularityTest'
     ;;
   workflow)
     # Requires an isolated Temporal service (EP07_TEMPORAL_TARGET, default 127.0.0.1:17233)
@@ -66,11 +66,11 @@ case "${1:-}" in
       :outbox-event-module:test \
       :storage-module:test :media-module:test \
       :artifact-module:test --tests '*ArtifactCommitServiceTest' --tests '*ArtifactApplicationServiceTest' --tests '*JooqArtifactCommitServiceProvenance*' \
-      :render-module:test --tests '*RenderArtifactStorageServiceTest' --tests '*RenderOutputRegistrationServiceTest' --tests '*RawMediaProductRegistrationFacadeTest' --tests '*PreviewArtifactQueryServiceTest' --tests 'com.example.platform.render.app.asset.*' --tests '*AssetServiceTest' --tests '*MediaAssetProbeServiceTest' --tests '*TimelineResolverRejectionTest' --tests '*TimelineSpecResolverTest' --tests '*TimelineScriptParserTest' --tests '*TimelineScriptParserEffectsTest' \
+      :render-module:test --tests '*RenderArtifactStorageServiceTest' --tests '*RenderOutputRegistrationServiceTest' --tests '*PreviewArtifactQueryServiceTest' --tests 'com.example.platform.render.app.asset.*' --tests '*AssetServiceTest' --tests '*MediaAssetProbeServiceTest' --tests '*TimelineResolverRejectionTest' --tests '*TimelineSpecResolverTest' --tests '*TimelineScriptParserTest' --tests '*TimelineScriptParserEffectsTest' \
         --tests '*RenderJobFailureInitiatorTest' --tests '*RenderJobFailureDurabilityIntegrationTest' --tests '*StaleRenderJobCompensatorTest' --tests '*RenderJobLeaseServiceTest' \
         --tests '*RenderOrchestratorServiceCharacterizationTest' --tests '*RenderPipelineE2ECharacterizationTest' \
         --tests '*RenderCacheHashInvalidationNotifierTest' --tests '*RenderInitiatorContractTest' --tests '*C1Cnm1Cr1RateContractTest' --tests '*FrameRateTest' --tests 'com.example.platform.render.ir.*' --tests '*OpenTimelineioAdapterTest' --tests '*OpenTimelineioAdapterMetadataTest' \
-      :platform-app:test --tests '*ProviderRuntimeExecutionCompositionTest' --tests '*RenderOutputAcceptanceTest' --tests '*RenderTimeBoundaryTest' --tests '*OtherDomainEventBoundaryTest' --tests '*PreviewUploadHttpTest' --tests '*PreviewCoordinationBoundaryTest' --tests '*MediaOwnerIntegrationTest' --tests '*MediaAuthorityBoundaryTest' --tests 'com.example.platform.ingest.*' --tests 'com.example.platform.web.assets.*' --tests '*ModularityTest'
+      :platform-app:test --tests '*SourceMediaUploadControllerTest' --tests '*ProviderRuntimeExecutionCompositionTest' --tests '*RenderOutputAcceptanceTest' --tests '*RenderTimeBoundaryTest' --tests '*OtherDomainEventBoundaryTest' --tests '*PreviewUploadHttpTest' --tests '*PreviewCoordinationBoundaryTest' --tests '*MediaOwnerIntegrationTest' --tests '*MediaAuthorityBoundaryTest' --tests 'com.example.platform.ingest.*' --tests 'com.example.platform.web.assets.*' --tests '*ModularityTest'
     ;;
   outbox)
     ./gradlew --no-daemon --console=plain \

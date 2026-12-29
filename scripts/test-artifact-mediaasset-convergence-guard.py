@@ -23,6 +23,11 @@ for reader in ("InternalTimelineCandidateAdapter.java", "TimelineDocumentJsonSer
         if not module.source_failures(location, mutant):
             raise SystemExit(f"secondary identity or removed rejection missed in {reader}")
 
+for source in ('@PostMapping("/upload/raw-media") void upload() {}',
+               '@Bean RawMediaProductRegistrationFacade register() {}'):
+    if not module.source_failures(Path("Renamed.java"), source):
+        raise SystemExit("retired raw upload writer was not rejected")
+
 # Negative fixture: a deleted authority reintroduced as a default-profile Spring
 # bean/adapter must fail the role-aware guard before packaging.
 negative = """
