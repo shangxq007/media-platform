@@ -219,4 +219,36 @@ class CompositionCapabilityCatalogCoverImageTest {
         assertThat(availabilityOf(underTest.projection(), "media.thumbnail"))
                 .isEqualTo(Availability.AVAILABLE);
     }
+
+    @Test
+    void bindingUsesTheExactCompatibleRegistrationEvenWhenAnotherPluginSortsFirst() {
+        var fixture = composition();
+        registerProvider(fixture.registry(), "media.alpha", "media.thumbnail", "Artifact", "ProviderExecutionOutput");
+        registerProvider(fixture.registry(), "media.beta", "media.thumbnail", "Artifact", "Artifact");
+        assertThat(fixture.projection().resolveProviderBound("media.thumbnail", "1.0").orElseThrow()
+                .providerRegistryReference()).isEqualTo("media.beta@1.0.0");
+        assertThat(fixture.projection().resolveProviderBound("media.thumbnail", "2.0")).isEmpty();
+    }
+
+    @Test
+    void unhealthyCompatibleAndHealthyIncompatibleCannotCombineTheirQualifications() {
+        var fixture = composition();
+        registerProvider(fixture.registry(), "media.alpha", "media.cover-image", "ExecutableTask", "Artifact");
+        registerProvider(fixture.registry(), "media.beta", "media.cover-image", "Artifact", "Artifact");
+        var plugins = org.mockito.Mockito.spy(fixture.registry());
+        org.mockito.Mockito.doReturn(new com.example.platform.extension.domain.PluginHealth(
+                "media.beta", com.example.platform.extension.domain.PluginHealth.State.UNHEALTHY))
+                .when(plugins).healthOf("media.beta");
+        var projection = new RegistryAvailabilityProjection((CapabilityRegistryPort) fixture.registry(), plugins);
+        assertThat(availabilityOf(projection, "media.cover-image")).isEqualTo(Availability.UNAVAILABLE);
+        assertThat(projection.resolveProviderBound("media.cover-image", "1.0")).isEmpty();
+    }
+
+    @Test
+    void aManifestAloneCannotSupplyTheMissingTranscodeAdapter() {
+        var fixture = composition();
+        registerProvider(fixture.registry(), "media.alpha", "media.transcode", "Artifact", "Artifact");
+        assertThat(availabilityOf(fixture.projection(), "media.transcode")).isEqualTo(Availability.UNAVAILABLE);
+        assertThat(fixture.projection().resolveProviderBound("media.transcode", "1.0")).isEmpty();
+    }
 }
