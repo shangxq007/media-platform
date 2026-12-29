@@ -217,7 +217,7 @@ class GuardTest(unittest.TestCase):
 
     def test_unmetered_render_stack_cannot_create_output(self):
         target = self.root / "never"
-        result = subprocess.run([sys.executable, "-IB", str(GUARD.with_name("verify")), "e2e",
+        result = subprocess.run([sys.executable, "-IB", str(GUARD.parent / "_local_validation/render_stack.py"),
                                  "--output", str(target)], env={"PATH": "/usr/bin:/bin"},
                                 capture_output=True, timeout=8)
         self.assertIn(b"Storage reservation required", result.stderr)

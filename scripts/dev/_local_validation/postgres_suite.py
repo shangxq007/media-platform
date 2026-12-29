@@ -13,7 +13,24 @@ def inventory(source):
     targets = [line.split()[1] for line in lines]
     if len(set(targets)) != len(targets):
         raise ValueError('duplicate PG18 inventory')
+    # Method shards have to include inherited tests. Keep existing shard numbers stable.
+    owner = 'com.example.platform.H7V2CanonicalOwnershipInvariantTest'
+    base = source / 'platform-app/src/test/java/com/example/platform'
+    methods = set()
+    for fixture in ('H7V2CanonicalOwnershipInvariantTest.java', 'migration/CanonicalRevisionTransactions.java'):
+        body = (base / fixture).read_text()
+        found = re.findall(r'@Test\b(?:(?!@Test\b|\{).)*?void\s+(\w+)\s*\(', body, re.S)
+        if not found or len(found) != len(re.findall(r'@Test\b', body)):
+            raise ValueError('unresolved inherited PG18 coverage')
+        methods.update(owner + '#' + name for name in found)
+    if {name for name in targets if name.partition('#')[0] == owner} != methods:
+        raise ValueError('incomplete PG18 method coverage')
     return targets
+
+
+def covers(cases, target):
+    owner, _, method = target.partition('#')
+    return any(f'[class:{owner}]' in case and (not method or f':{method}(' in case) for case in cases)
 
 
 def plan(source, selection=None, mode=None, impact=None):
@@ -58,6 +75,8 @@ def verified_cases(out, slot=None, target=None):
             or any(not case.endswith(' SUCCESSFUL') for case in cases)
             or any(counts[key] != len(cases) for key in ('found', 'started', 'successful'))
             or any(counts[key] for key in ('skipped', 'aborted', 'failed'))):
+        return []
+    if target is None and any(line.startswith('PG18_SUITE_SHARD ') for line in stdout.splitlines()):
         return []
     return cases
 

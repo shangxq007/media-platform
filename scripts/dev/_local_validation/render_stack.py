@@ -48,6 +48,13 @@ def arguments(p):
     p.add_argument('--pg18-impact', choices=('services-readiness','ui-rehearsal'))
 
 def validate(p, a):
+    exclusive = (a.build_only, a.services_only, a.pg18_only)
+    scenario = any((a.combined_smoke, a.operation_batch, a.timeline_split, a.nle_workflow,
+                    a.replace_worker, a.partial_render_streams, a.nle_browser,
+                    a.timeline_operation_editing, a.nle_multitrack, a.scenario,
+                    any(value for name, value in vars(a).items() if name[0] == 'n' and name[1:3].isdigit())))
+    if sum(exclusive) > 1 or (any(exclusive) and scenario):
+        p.error('build, services and database modes cannot consume a product scenario')
     sys.path.insert(0,str(HELP))
     from postgres_suite import plan
     try:
@@ -102,7 +109,19 @@ def validate(p, a):
          or a.timeline_operation_editing or a.nle_browser or a.combined_smoke):
       p.error('PG18-only requires isolated offline database inputs and no application scenario')
     elif bool(a.postgres_archive)!=bool(a.temporal_archive) or (a.offline and not a.postgres_archive):p.error('offline validation requires both explicit PostgreSQL and Temporal image archives')
-    if not (a.pg18_only or a.build_only) and (not a.source_ffmpeg.is_absolute() or not a.source_ffmpeg.is_file() or a.source_ffmpeg.is_symlink() or not os.access(a.source_ffmpeg,os.X_OK)):p.error('source FFmpeg must be an executable absolute nonsymlink file')
+    if not (a.pg18_only or a.build_only or a.services_only) and (not a.source_ffmpeg.is_absolute() or not a.source_ffmpeg.is_file() or a.source_ffmpeg.is_symlink() or not os.access(a.source_ffmpeg,os.X_OK)):p.error('source FFmpeg must be an executable absolute nonsymlink file')
+    if a.gradle:
+        executable = a.gradle.absolute()
+        if (executable != executable.resolve() or executable.parts[-2:] != ('bin','gradle')
+                or not executable.is_file() or not os.access(executable, os.X_OK)):
+            p.error('invalid Gradle distribution')
+        wrapper = (W/'gradle/wrapper/gradle-wrapper.properties').read_text()
+        version = next(line for line in wrapper.splitlines() if line.startswith('distributionUrl='))
+        version = version.split('/gradle-')[-1].rsplit('-',1)[0]
+        if not (executable.parents[1]/'lib'/('gradle-launcher-'+version+'.jar')).is_file():
+            p.error('distribution does not match pinned Gradle')
+    elif a.offline:
+        p.error('offline isolation requires --gradle from the approved distribution')
     raw=a.output.absolute()
     if '..' in raw.parts or any(x.is_symlink() for x in [raw,*raw.parents]):p.error('output traversal or symlink refused')
     R=raw.resolve()
@@ -111,7 +130,7 @@ def validate(p, a):
     if not a.build_only:
      tools += ['podman','nsenter','openssl']
     if not a.pg18_only and not a.build_only:
-     tools += ['ffmpeg','curl']
+     tools += ['curl'] if a.services_only else ['ffmpeg','curl']
     for tool in tools:
      if not shutil.which(tool):p.error('required tool missing: '+tool)
     # Provider-aware preflight. The FFmpeg provider keeps every existing requirement; the BMF provider

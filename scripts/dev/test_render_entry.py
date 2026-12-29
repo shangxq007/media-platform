@@ -62,6 +62,29 @@ class PgDecisionTest(unittest.TestCase):
             self.assertEqual(('targeted', [(i, self.targets[i]) for i in slots]),
                              plan(ROOT, [self.targets[i] for i in reversed(slots)], 'targeted'))
 
+    def test_conflicting_exercises_never_report_setup_as_success(self):
+        for arguments in (['--services-only', '--operation-batch'], ['--build-only', '--nle-browser'],
+                          ['--services-only', '--n13-dissolve'], ['--pg18-only', '--n01-history']):
+            with tempfile.TemporaryDirectory() as tmp:
+                dest = Path(tmp)/'unallocated'
+                result = subprocess.run([sys.executable, '-IB', str(ENTRY), 'e2e', '--output',
+                                         str(dest), *arguments], capture_output=True, timeout=10)
+                self.assertEqual(2, result.returncode)
+                self.assertIn(b'cannot consume a product scenario', result.stderr)
+                self.assertFalse(dest.exists())
+
+    def test_missing_inherited_shard_fails_even_with_other_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rel = Path('shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
+            (root/rel).parent.mkdir(parents=True)
+            (root/rel).write_text((ROOT/rel).read_text().replace(
+                'H7V2CanonicalOwnershipInvariantTest#saveRevisionCanonicalReloadHasExactContentDigest',
+                'H7V2CanonicalOwnershipInvariantTest#other'))
+            (root/'platform-app').symlink_to(ROOT/'platform-app', target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, 'method coverage'):
+                self.suite['inventory'](root)
+
     def test_invalid_selections_rejected(self):
         for selected, mode in (([], None), (None, 'targeted'), (['unknown'], 'targeted'),
                                ([self.targets[0]]*2, 'targeted'), (self.targets, 'full'),
