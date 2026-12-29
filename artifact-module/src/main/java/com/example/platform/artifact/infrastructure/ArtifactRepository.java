@@ -108,24 +108,32 @@ public class ArtifactRepository {
     public Optional<Artifact> findById(String tenantId, ArtifactId artifactId) {
         return dsl.selectFrom(ARTIFACT)
                 .where(ARTIFACT.ID.eq(artifactId.value()).and(ARTIFACT.TENANT_ID.eq(tenantId)))
-                .fetchOptional()
-                .map(r -> new Artifact(
-                        new ArtifactId(r.get(ARTIFACT.ID)),
-                        r.get(ARTIFACT.TENANT_ID),
-                        ContentDigest.sha256(r.get(ARTIFACT.CONTENT_DIGEST)),
-                        r.get(ARTIFACT.BYTE_LENGTH),
-                        ArtifactMediaType.valueOf(r.get(ARTIFACT.MEDIA_TYPE)),
-                        ArtifactKind.valueOf(r.get(ARTIFACT.ARTIFACT_KIND)),
-                        ArtifactState.valueOf(r.get(ARTIFACT.STATE)),
-                        r.get(ARTIFACT.SCHEMA_VERSION),
-                        r.get(ARTIFACT.CREATED_AT).toInstant(ZoneOffset.UTC)));
+                .fetchOptional(this::mapArtifact);
+    }
+
+    Optional<Artifact> findInWorkspace(String tenantId, String workspaceId, ArtifactId artifactId) {
+        return dsl.selectFrom(ARTIFACT)
+                .where(ARTIFACT.TENANT_ID.eq(tenantId))
+                .and(ARTIFACT.ID.eq(artifactId.value()))
+                .and(WORKSPACE_ID.eq(workspaceId))
+                .fetchOptional(this::mapArtifact);
+    }
+
+    private Artifact mapArtifact(org.jooq.Record r) {
+        return new Artifact(
+                new ArtifactId(r.get(ARTIFACT.ID)), r.get(ARTIFACT.TENANT_ID),
+                ContentDigest.sha256(r.get(ARTIFACT.CONTENT_DIGEST)), r.get(ARTIFACT.BYTE_LENGTH),
+                ArtifactMediaType.valueOf(r.get(ARTIFACT.MEDIA_TYPE)),
+                ArtifactKind.valueOf(r.get(ARTIFACT.ARTIFACT_KIND)),
+                ArtifactState.valueOf(r.get(ARTIFACT.STATE)), r.get(ARTIFACT.SCHEMA_VERSION),
+                r.get(ARTIFACT.CREATED_AT).toInstant(ZoneOffset.UTC));
     }
 
     public boolean existsInWorkspace(String tenantId, String workspaceId, ArtifactId artifactId) {
         return dsl.fetchExists(dsl.selectOne().from(ARTIFACT)
                 .where(ARTIFACT.TENANT_ID.eq(tenantId))
                 .and(ARTIFACT.ID.eq(artifactId.value()))
-                .and(org.jooq.impl.DSL.field(org.jooq.impl.DSL.name("workspace_id"), String.class).eq(workspaceId)));
+                .and(WORKSPACE_ID.eq(workspaceId)));
     }
 
     public List<Artifact> findByContentDigest(String tenantId, ContentDigest digest, int limit) {
@@ -133,17 +141,7 @@ public class ArtifactRepository {
                 .where(ARTIFACT.TENANT_ID.eq(tenantId)
                         .and(ARTIFACT.CONTENT_DIGEST.eq(digest.canonicalValue())))
                 .limit(limit)
-                .fetch()
-                .map(r -> new Artifact(
-                        new ArtifactId(r.get(ARTIFACT.ID)),
-                        r.get(ARTIFACT.TENANT_ID),
-                        ContentDigest.sha256(r.get(ARTIFACT.CONTENT_DIGEST)),
-                        r.get(ARTIFACT.BYTE_LENGTH),
-                        ArtifactMediaType.valueOf(r.get(ARTIFACT.MEDIA_TYPE)),
-                        ArtifactKind.valueOf(r.get(ARTIFACT.ARTIFACT_KIND)),
-                        ArtifactState.valueOf(r.get(ARTIFACT.STATE)),
-                        r.get(ARTIFACT.SCHEMA_VERSION),
-                        r.get(ARTIFACT.CREATED_AT).toInstant(ZoneOffset.UTC)));
+                .fetch(this::mapArtifact);
     }
 
     public List<ArtifactReplicaBinding> listReplicas(String tenantId, ArtifactId artifactId) {

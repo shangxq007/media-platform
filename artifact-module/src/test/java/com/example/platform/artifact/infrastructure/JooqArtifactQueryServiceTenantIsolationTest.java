@@ -97,9 +97,41 @@ class JooqArtifactQueryServiceTenantIsolationTest extends PostgresTestContainerS
                 ReplicaRole.PRIMARY, "us-east-1", Instant.now()));
     }
 
-    private void seedRelation(String id, String source, String target, String type) {
+    private void seedRelation(String id, String parent, String child, String type) {
+        // Persist the same orientation as JooqArtifactCommitService.
         relationRepository.save(new com.example.platform.artifact.domain.ArtifactRelation(
-                id, source, target, type));
+                id, child, parent, type));
+    }
+
+    @Test
+    void lineageFiltersBothEndpointsByStoredWorkspaceAndTenant() {
+        var root = new ArtifactId("root");
+        for (String id : List.of("root", "parent", "child", "other")) seedArtifact(id, TENANT_A, DIGEST);
+        seedArtifact("foreign", TENANT_B, DIGEST_B);
+        dsl.execute("update artifacts.artifact set project_id = 'p', workspace_id = 'ws'");
+        dsl.execute("update artifacts.artifact set workspace_id = 'outside' where id = 'other'");
+        seedRelation("a", "parent", "root", "GENERATED_FROM");
+        seedRelation("b", "root", "child", "GENERATED_FROM");
+        seedRelation("c", "root", "other", "GENERATED_FROM");
+        seedRelation("d", "other", "root", "GENERATED_FROM");
+        seedRelation("e", "foreign", "root", "GENERATED_FROM");
+        seedRelation("f", "root", "foreign", "GENERATED_FROM");
+
+        assertEquals(queryService.getArtifact(TENANT_A, root).orElseThrow(),
+                queryService.findArtifact(TENANT_A, "ws", root).orElseThrow());
+        assertTrue(queryService.findArtifact(TENANT_B, "ws", root).isEmpty());
+        var lineage = queryService.lineage(TENANT_A, "ws", root);
+        assertEquals(List.of("parent"), lineage.parents());
+        assertEquals(List.of("child"), lineage.children());
+        for (String scope : List.of("p", "outside", " ")) {
+            assertTrue(queryService.findArtifact(TENANT_A, scope, root).isEmpty());
+            assertTrue(queryService.lineage(TENANT_A, scope, root).parents().isEmpty());
+            assertTrue(queryService.lineage(TENANT_A, scope, root).children().isEmpty());
+        }
+        assertEquals(2, queryService.listChildren(TENANT_A, root).size());
+        assertEquals(2, queryService.listParents(TENANT_A, root).size());
+        assertTrue(relationRepository.hasRelationInTenant(TENANT_A, "root"));
+        assertFalse(relationRepository.hasRelationInTenant(TENANT_B, "root"));
     }
 
     // ─── Q1: getArtifact cross tenant ───
@@ -248,6 +280,7 @@ class JooqArtifactQueryServiceTenantIsolationTest extends PostgresTestContainerS
         // tenant-a traversal from A1 → A2 must NOT surface B1.
         seedRelation("rel-ok", "A1", "A2", "GENERATED_FROM");
         var descendants = queryService.boundedDescendantTraversal(TENANT_A, new ArtifactId("A1"), 5);
+        assertEquals(List.of(new ArtifactId("A2")), descendants);
         assertTrue(descendants.stream().noneMatch(id -> id.value().equals("B1")),
                 "B1 must not appear in tenant-a traversal: " + descendants);
 
@@ -261,6 +294,7 @@ class JooqArtifactQueryServiceTenantIsolationTest extends PostgresTestContainerS
                 "B1 must not appear in tenant-a provenance");
 
         // And the reverse direction: tenant-b must not see A2 via B1.
+        assertTrue(queryService.listParents(TENANT_B, new ArtifactId("B1")).isEmpty());
         var bDescendants = queryService.boundedDescendantTraversal(TENANT_B, new ArtifactId("B1"), 5);
         assertTrue(bDescendants.stream().noneMatch(id -> id.value().equals("A2")),
                 "A2 must not appear in tenant-b traversal");

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jooq.impl.DSL;
 
 import org.springframework.stereotype.Repository;
 import static com.example.platform.typedschema.jooq.generated.artifacts.tables.Artifact.ARTIFACT;
@@ -42,6 +43,18 @@ public class ArtifactRelationRepository {
      * canonical Artifact ownership — no tenant column added to artifact_relation.
      */
     public List<ArtifactRelation> findByArtifactIdScopedToTenant(String tenantId, String artifactId) {
+        return tenantRelations(tenantId, artifactId).fetch(this::mapRecord);
+    }
+
+    public List<ArtifactRelation> findInWorkspace(String tenantId, String workspaceId, String artifactId) {
+        if (workspaceId == null || workspaceId.isBlank()) return List.of();
+        return tenantRelations(tenantId, artifactId)
+                .and(DSL.field(DSL.name("sa", "workspace_id"), String.class).eq(workspaceId))
+                .and(DSL.field(DSL.name("ta", "workspace_id"), String.class).eq(workspaceId))
+                .fetch(this::mapRecord);
+    }
+
+    private org.jooq.SelectConditionStep<?> tenantRelations(String tenantId, String artifactId) {
         requireTenantId(tenantId);
         var sourceArtifact = ARTIFACT.as("sa");
         var targetArtifact = ARTIFACT.as("ta");
@@ -53,8 +66,7 @@ public class ArtifactRelationRepository {
                 .where((ARTIFACT_RELATION.SOURCE_ARTIFACT_ID.eq(artifactId)
                                 .or(ARTIFACT_RELATION.TARGET_ARTIFACT_ID.eq(artifactId)))
                         .and(sourceArtifact.TENANT_ID.eq(tenantId))
-                        .and(targetArtifact.TENANT_ID.eq(tenantId)))
-                .fetch(this::mapRecord);
+                        .and(targetArtifact.TENANT_ID.eq(tenantId)));
     }
 
     /** Complete canonical outgoing set for an owned root, including anomalous parent relations.
@@ -71,17 +83,7 @@ public class ArtifactRelationRepository {
 
     /** Whether a relation exists for the artifact with BOTH peers in the tenant. */
     public boolean hasRelationInTenant(String tenantId, String artifactId) {
-        requireTenantId(tenantId);
-        var sourceArtifact = ARTIFACT.as("sa");
-        var targetArtifact = ARTIFACT.as("ta");
-        return dsl.fetchExists(dsl.selectOne()
-                .from(ARTIFACT_RELATION)
-                .join(sourceArtifact).on(sourceArtifact.ID.eq(ARTIFACT_RELATION.SOURCE_ARTIFACT_ID))
-                .join(targetArtifact).on(targetArtifact.ID.eq(ARTIFACT_RELATION.TARGET_ARTIFACT_ID))
-                .where((ARTIFACT_RELATION.SOURCE_ARTIFACT_ID.eq(artifactId)
-                                .or(ARTIFACT_RELATION.TARGET_ARTIFACT_ID.eq(artifactId)))
-                        .and(sourceArtifact.TENANT_ID.eq(tenantId))
-                        .and(targetArtifact.TENANT_ID.eq(tenantId))));
+        return dsl.fetchExists(tenantRelations(tenantId, artifactId));
     }
 
     public List<Map<String, Object>> findReferenceMapsScopedToTenant(String tenantId, String artifactId) {

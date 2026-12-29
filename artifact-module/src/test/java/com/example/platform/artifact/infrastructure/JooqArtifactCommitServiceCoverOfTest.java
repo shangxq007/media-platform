@@ -148,6 +148,17 @@ class JooqArtifactCommitServiceCoverOfTest extends PostgresTestContainerSupport 
                 ARTIFACT_RELATION.SOURCE_ARTIFACT_ID.eq(COVER_ARTIFACT_ID)
                         .and(ARTIFACT_RELATION.TARGET_ARTIFACT_ID.eq(SUBJECT_ARTIFACT_ID))
                         .and(ARTIFACT_RELATION.RELATION_TYPE.eq("COVER_OF")))).isOne();
+        var query = new JooqArtifactQueryService(new ArtifactRepository(dsl), new ArtifactRelationRepository(dsl));
+        var cover = new ArtifactId(COVER_ARTIFACT_ID);
+        var subject = new ArtifactId(SUBJECT_ARTIFACT_ID);
+        assertThat(query.listParents(TENANT, cover)).containsExactly(subject);
+        assertThat(query.listChildren(TENANT, subject)).containsExactly(cover);
+        assertThat(query.getDirectProvenance(TENANT, cover)).singleElement().satisfies(edge -> {
+            assertThat(edge.parentArtifactId()).isEqualTo(subject);
+            assertThat(edge.childArtifactId()).isEqualTo(cover);
+            assertThat(edge.edgeId()).isEqualTo(result.provenanceEdges().get(0).edgeId());
+        });
+        assertThat(query.lineage(TENANT, "project-cover", cover).parents()).containsExactly(SUBJECT_ARTIFACT_ID);
         assertThat(dsl.fetchCount(ARTIFACT_RELATION,
                 ARTIFACT_RELATION.SOURCE_ARTIFACT_ID.eq(SUBJECT_ARTIFACT_ID))).isZero();
     }

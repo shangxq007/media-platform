@@ -3,6 +3,13 @@ package com.example.platform.composition;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.example.platform.artifact.app.ArtifactWorkspaceAccessQuery;
+import com.example.platform.artifact.domain.Artifact;
+import com.example.platform.artifact.domain.ArtifactKind;
+import com.example.platform.artifact.domain.ArtifactMediaType;
+import com.example.platform.artifact.domain.ArtifactState;
+import com.example.platform.shared.digest.ContentDigest;
+import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.composition.app.*;
 import com.example.platform.composition.domain.CompositionModels.*;
 import com.example.platform.execution.admission.ProviderBoundExecutionPlan;
@@ -15,7 +22,7 @@ class CompositionAdmissionServiceResolutionTest {
         var repo = mock(CompositionAdmissionRepository.class); var charge = mock(CompositionQuotaChargePort.class);
         var results = mock(CompositionResultRepository.class); var access = mock(CompositionAccess.class);
         when(access.resolve("workspace-selection")).thenReturn(new CompositionAccess.Scope("tenant", "workspace", "actor"));
-        var workflow = workflow();
+        var workflow = workflow(Set.of());
         var revisions = (CompositionPublishedRevisionAuthority) (t,w,id,v) -> Optional.of(new CompositionPublishedRevisionAuthority.PublishedRevision(workflow, "server-fingerprint"));
         var resources = (CompositionResourceResolver) (wf,t,w) -> new CompositionResourceResolver.ResourceResolution(Set.of());
         var entitlements = (CompositionEntitlementQuotaResolver) (wf,t,w,a) ->
@@ -35,10 +42,29 @@ class CompositionAdmissionServiceResolutionTest {
         assertThrows(IllegalArgumentException.class, () -> service.admit(mock(com.example.platform.execution.planning.PlatformExecutionPlan.class)));
     }
 
-    private static TemplateWorkflow workflow() {
+    @Test void compositionUsesOnlyWorkspaceOwnedActiveAssets() {
+        var access = mock(ArtifactWorkspaceAccessQuery.class);
+        var resolver = new CanonicalCompositionResourceResolver(access);
+        var id = new ArtifactId("source");
+        var asset = new Artifact(id, "tenant", ContentDigest.sha256("b".repeat(64)), 1,
+                ArtifactMediaType.VIDEO, ArtifactKind.RENDER_MASTER, ArtifactState.AVAILABLE, 1, java.time.Instant.EPOCH);
+        var requirement = "RENDER_MASTER|VIDEO|source";
+        var template = workflow(Set.of(requirement));
+        assertThrows(IllegalArgumentException.class, () -> resolver.resolve(template, "tenant", "other"));
+        verifyNoInteractions(access);
+        assertThrows(IllegalArgumentException.class, () -> resolver.resolve(template, "tenant", "workspace"));
+        when(access.findArtifact("tenant", "workspace", id)).thenReturn(Optional.of(asset));
+        assertEquals(List.of(requirement), resolver.resolve(template, "tenant", "workspace").references());
+        var mismatch = workflow(Set.of("RENDER_MASTER|IMAGE|source"));
+        assertThrows(IllegalArgumentException.class, () -> resolver.resolve(mismatch, "tenant", "workspace"));
+        when(access.findArtifact("tenant", "workspace", id)).thenReturn(Optional.of(asset.withState(ArtifactState.REGISTERING)));
+        assertThrows(IllegalArgumentException.class, () -> resolver.resolve(template, "tenant", "workspace"));
+    }
+
+    private static TemplateWorkflow workflow(Set<String> assets) {
         return new TemplateWorkflow("composition", "1.0", "Composition",
                 List.of(new WorkflowStep("source", "media.thumbnail", "1.0", Map.of(), Set.of(), Set.of())), List.of(), List.of(),
-                Set.of("media.thumbnail"), Set.of(ExecutionMode.ASYNCHRONOUS), Set.of(),
+                Set.of("media.thumbnail"), Set.of(ExecutionMode.ASYNCHRONOUS), assets,
                 List.of(new WorkflowOutput("result", "ImageAsset", "source", "output")),
                 new WorkflowEntry("input", new ContractRef("MediaAsset", "1"), "source", "input"),
                 new CostEstimate(BigDecimal.ONE, "quota", new BigDecimal("0.10")), new Reliability(true, true, 1), Lifecycle.PUBLISHED, "tenant", "workspace", 1);

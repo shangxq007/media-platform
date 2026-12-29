@@ -1,7 +1,9 @@
 package com.example.platform.artifact.infrastructure;
 
 import com.example.platform.artifact.app.ArtifactRelationRepository;
+import com.example.platform.artifact.app.ArtifactWorkspaceAccessQuery;
 import com.example.platform.artifact.domain.Artifact;
+import com.example.platform.artifact.domain.ArtifactRelation;
 import com.example.platform.artifact.domain.ArtifactQueryService;
 import com.example.platform.artifact.domain.ArtifactReplicaBinding;
 import com.example.platform.artifact.domain.ProvenanceEdge;
@@ -28,7 +30,7 @@ import org.springframework.stereotype.Service;
  * public semantics: maxDepth < 1 → empty, limit <= 0 → 1.
  */
 @Service
-public class JooqArtifactQueryService implements ArtifactQueryService {
+public class JooqArtifactQueryService implements ArtifactQueryService, ArtifactWorkspaceAccessQuery {
 
     private final ArtifactRepository artifactRepository;
     private final ArtifactRelationRepository relationRepository;
@@ -45,9 +47,24 @@ public class JooqArtifactQueryService implements ArtifactQueryService {
     }
 
     @Override
-    public boolean isAuthorizedWorkspace(String tenantId, String workspaceId, ArtifactId artifactId) {
-        return workspaceId != null && !workspaceId.isBlank()
-                && artifactRepository.existsInWorkspace(tenantId, workspaceId, artifactId);
+    public Optional<Artifact> findArtifact(String tenantId, String workspaceId, ArtifactId artifactId) {
+        if (workspaceId == null || workspaceId.isBlank()) return Optional.empty();
+        return artifactRepository.findInWorkspace(tenantId, workspaceId, artifactId);
+    }
+
+    @Override
+    public Lineage lineage(String tenantId, String workspaceId, ArtifactId artifactId) {
+        var relations = relationRepository.findInWorkspace(tenantId, workspaceId, artifactId.value());
+        return new Lineage(parents(relations, artifactId), children(relations, artifactId));
+    }
+
+    // Canonical commits store the derived artifact as source and its parent as target.
+    private static List<String> parents(List<ArtifactRelation> relations, ArtifactId id) {
+        return relations.stream().filter(r -> r.sourceId().equals(id.value())).map(ArtifactRelation::targetId).toList();
+    }
+
+    private static List<String> children(List<ArtifactRelation> relations, ArtifactId id) {
+        return relations.stream().filter(r -> r.targetId().equals(id.value())).map(ArtifactRelation::sourceId).toList();
     }
 
     @Override
@@ -63,20 +80,14 @@ public class JooqArtifactQueryService implements ArtifactQueryService {
 
     @Override
     public List<ArtifactId> listParents(String tenantId, ArtifactId artifactId) {
-        // Tenant-scoped relation lookup: both peers must belong to the tenant.
-        return relationRepository.findByArtifactIdScopedToTenant(tenantId, artifactId.value()).stream()
-                .filter(r -> r.targetId().equals(artifactId.value()))
-                .map(r -> new ArtifactId(r.sourceId()))
-                .toList();
+        var relations = relationRepository.findByArtifactIdScopedToTenant(tenantId, artifactId.value());
+        return parents(relations, artifactId).stream().map(ArtifactId::new).toList();
     }
 
     @Override
     public List<ArtifactId> listChildren(String tenantId, ArtifactId artifactId) {
-        // Tenant-scoped relation lookup: both peers must belong to the tenant.
-        return relationRepository.findByArtifactIdScopedToTenant(tenantId, artifactId.value()).stream()
-                .filter(r -> r.sourceId().equals(artifactId.value()))
-                .map(r -> new ArtifactId(r.targetId()))
-                .toList();
+        var relations = relationRepository.findByArtifactIdScopedToTenant(tenantId, artifactId.value());
+        return children(relations, artifactId).stream().map(ArtifactId::new).toList();
     }
 
     @Override
@@ -92,8 +103,8 @@ public class JooqArtifactQueryService implements ArtifactQueryService {
             }
             edges.add(new ProvenanceEdge(
                     r.id(), tenantId,
-                    new ArtifactId(r.sourceId()),
                     new ArtifactId(r.targetId()),
+                    new ArtifactId(r.sourceId()),
                     type, "unknown", 1, "unknown", "", "", java.time.Instant.EPOCH));
         }
         return edges;

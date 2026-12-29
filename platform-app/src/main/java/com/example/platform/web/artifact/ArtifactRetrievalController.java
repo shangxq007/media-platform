@@ -1,6 +1,6 @@
 package com.example.platform.web.artifact;
 
-import com.example.platform.artifact.domain.ArtifactQueryService;
+import com.example.platform.artifact.app.ArtifactWorkspaceAccessQuery;
 import com.example.platform.identity.api.authorization.AuthorizationDecisionPort;
 import com.example.platform.identity.api.authorization.CanonicalActorResolver;
 import com.example.platform.shared.authorization.AuthorizableResourceRef;
@@ -28,11 +28,11 @@ public final class ArtifactRetrievalController {
     private static final AuthorizationAction WORKSPACE_READ = new AuthorizationAction(
             "READ", AuthorizationResourceType.WORKSPACE, "Read artifact workspace");
 
-    private final ArtifactQueryService artifacts;
+    private final ArtifactWorkspaceAccessQuery artifacts;
     private final AuthorizationDecisionPort authorization;
     private final CanonicalActorResolver actorResolver;
 
-    public ArtifactRetrievalController(ArtifactQueryService artifacts,
+    public ArtifactRetrievalController(ArtifactWorkspaceAccessQuery artifacts,
             AuthorizationDecisionPort authorization, CanonicalActorResolver actorResolver) {
         this.artifacts = artifacts;
         this.authorization = authorization;
@@ -69,9 +69,8 @@ public final class ArtifactRetrievalController {
     public ResponseEntity<?> get(@PathVariable String artifactId, @RequestParam String workspaceId) {
         String tenant = TenantContext.get();
         if (tenant == null || tenant.isBlank()) return ResponseEntity.status(401).build();
-        if (!artifacts.isAuthorizedWorkspace(tenant, workspaceId, new ArtifactId(artifactId))) return ResponseEntity.notFound().build();
         requireWorkspaceRead(tenant, workspaceId);
-        return artifacts.getArtifact(tenant, new ArtifactId(artifactId))
+        return artifacts.findArtifact(tenant, workspaceId, new ArtifactId(artifactId))
                 .filter(a -> a.contentDigest() != null && a.contentDigest().canonicalValue() != null
                         && !a.contentDigest().canonicalValue().isBlank() && a.byteLength() >= 0)
                 .<ResponseEntity<?>>map(a -> ResponseEntity.ok(Map.of(
@@ -87,13 +86,10 @@ public final class ArtifactRetrievalController {
         String tenant = TenantContext.get();
         if (tenant == null || tenant.isBlank()) return ResponseEntity.status(401).build();
         var id = new ArtifactId(artifactId);
-        if (!artifacts.isAuthorizedWorkspace(tenant, workspaceId, id) || artifacts.getArtifact(tenant, id).isEmpty()) {
-            return ResponseEntity.notFound().build();
-        }
         requireWorkspaceRead(tenant, workspaceId);
-        return ResponseEntity.ok(Map.of("artifactId", artifactId,
-                "workspaceId", workspaceId,
-                "parents", artifacts.listParents(tenant, id).stream().map(ArtifactId::value).toList(),
-                "children", artifacts.listChildren(tenant, id).stream().map(ArtifactId::value).toList()));
+        if (artifacts.findArtifact(tenant, workspaceId, id).isEmpty()) return ResponseEntity.notFound().build();
+        var lineage = artifacts.lineage(tenant, workspaceId, id);
+        return ResponseEntity.ok(Map.of("artifactId", artifactId, "workspaceId", workspaceId,
+                "parents", lineage.parents(), "children", lineage.children()));
     }
 }
