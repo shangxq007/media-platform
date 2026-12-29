@@ -30,6 +30,42 @@ class WebhookPayloadSupportTest {
     }
 
     @Test
+    void completionAndSubstringsAreInsufficientToConfirmPayment() {
+        for (String type : java.util.List.of("payment.unpaid", "checkout.session.completed",
+                "payment.incomplete", "unrelated.paid", "payment.unsuccessful")) {
+            assertEquals(PaymentState.PENDING, parse(type, "").canonicalState(), type);
+        }
+        assertEquals(PaymentState.PENDING, parse("checkout.session.completed", ",\"status\":\"complete\"").canonicalState());
+        assertEquals(PaymentState.REFUNDED, parse("refund.succeeded", ",\"status\":\"succeeded\"").canonicalState());
+        assertEquals(PaymentState.SETTLED, parse("payment.succeeded", "").canonicalState());
+        assertEquals(PaymentState.CANCELLED, parse("checkout.session.expired", "").canonicalState());
+        assertEquals(PaymentState.FAILED, parse("payment_failed", "").canonicalState());
+        assertEquals(PaymentState.AUTHORIZED, parse("payment.authorized", "").canonicalState());
+    }
+
+    @Test
+    void rejectsAmbiguousPayloadsWithoutGuessingPaymentOrOrdering() {
+        for (String fields : java.util.List.of(
+                ",\"status\":\"unpaid\",\"status\":\"paid\"",
+                ",\"status\":\"paid\",\"data\":{\"object\":{\"payment_status\":\"unpaid\"}}",
+                ",\"status\":\"paid\",\"data\":{\"object\":{\"status\":\"failed\"}}",
+                ",\"externalReference\":\"other\"", ",\"version\":1.2", ",\"version\":-1",
+                ",\"created\":12,\"version\":\"bad\"", ",\"status\":{}", ",\"status\":\"unknown\"")) {
+            assertThrows(IllegalArgumentException.class, () -> parse("payment.succeeded", fields), fields);
+        }
+        assertThrows(IllegalArgumentException.class, () -> parse("payment.failed", ",\"status\":\"paid\""));
+        assertThrows(IllegalArgumentException.class, () -> WebhookPayloadSupport.parseCommerceWebhook(
+                "{\"id\":\"evt\",\"type\":\"payment.succeeded\"}"));
+        assertThrows(IllegalArgumentException.class, () -> WebhookPayloadSupport.parseCommerceWebhook(
+                "{\"id\":\"evt\",\"type\":\"payment.succeeded\",\"payment_id\":\"p\"} {}"));
+    }
+
+    private static com.example.platform.payment.domain.WebhookParseResult parse(String event, String fields) {
+        return WebhookPayloadSupport.parseCommerceWebhook(
+                "{\"id\":\"evt\",\"type\":\"" + event + "\",\"payment_id\":\"p\"" + fields + "}");
+    }
+
+    @Test
     void missingProviderEventIdentityFailsClosed() {
         assertThrows(IllegalArgumentException.class, () ->
                 WebhookPayloadSupport.parseCommerceWebhook(

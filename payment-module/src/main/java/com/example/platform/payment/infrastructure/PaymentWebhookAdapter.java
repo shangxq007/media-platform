@@ -45,6 +45,11 @@ public class PaymentWebhookAdapter {
         PaymentTransaction transaction = authority.findByProviderReference(
                         providerCode, parsed.providerReference())
                 .orElseThrow(() -> new IllegalStateException("Webhook payment transaction binding not found"));
+        if (parsed.tenantId() != null && !transaction.principal().tenantId().equals(parsed.tenantId())
+                || parsed.userId() != null && !transaction.principal().principalId().equals(parsed.userId())
+                || parsed.checkoutSessionId() != null && !transaction.checkoutSessionId().equals(parsed.checkoutSessionId())) {
+            throw new IllegalStateException("Webhook metadata conflicts with the payment binding");
+        }
         Instant receivedAt = Instant.now();
         Instant occurredAt = parsed.occurredAt() == null ? receivedAt : parsed.occurredAt();
         return authority.applyWebhook(new ApplyWebhookCommand(

@@ -2,99 +2,121 @@ package com.example.platform.payment.infrastructure;
 
 import com.example.platform.payment.domain.WebhookParseResult;
 import com.example.platform.payment.domain.PaymentState;
-import com.fasterxml.jackson.core.type.TypeReference;
-
+import com.fasterxml.jackson.core.StreamReadFeature;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectReader;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import java.io.IOException;
 import java.time.Instant;
-import java.util.Map;
+import java.util.Locale;
 
 public final class WebhookPayloadSupport {
-
-    private static final TypeReference<Map<String, Object>> MAP = new TypeReference<>() {};
+    private static final ObjectReader READER = JsonMapper.builder()
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .build().readerFor(JsonNode.class);
 
     private WebhookPayloadSupport() {}
 
     public static WebhookParseResult parseCommerceWebhook(String body) {
         if (body == null || body.isBlank()) throw new IllegalArgumentException("Webhook body is required");
+        JsonNode event;
         try {
-            Map<String, Object> payload = PaymentWebhookJson.fromJson(body, MAP);
-            Map<String, Object> object = nestedObject(payload);
-            Map<String, Object> metadata = nestedMap(object.get("metadata"));
-            String eventId = stringOr(payload.get("eventId"), payload.get("event_id"), payload.get("id"));
-            String eventType = required(stringOr(payload.get("type"), payload.get("eventType")), "event type");
-            String reference = required(stringOr(payload.get("providerReference"),
-                    payload.get("externalReference"), payload.get("payment_id"),
-                    object.get("payment_id"), object.get("id")), "provider reference");
-            eventId = required(eventId, "provider event ID");
-            long cursor = longOr(payload.get("eventVersion"), payload.get("version"),
-                    payload.get("created"), payload.get("timestamp"));
-            String status = stringOr(payload.get("canonicalStatus"), payload.get("status"),
-                    object.get("payment_status"), object.get("status"));
-            PaymentState state = canonicalState(eventType, status);
-            Instant occurredAt = cursor > 1_000_000_000L ? Instant.ofEpochSecond(cursor) : Instant.EPOCH;
-            String checkoutSessionId = stringOr(payload.get("checkoutSessionId"),
-                    payload.get("checkout_session_id"), object.get("client_reference_id"),
-                    metadata.get("checkout_session_id"));
-            String tenantId = stringOr(payload.get("tenantId"), payload.get("tenant_id"), metadata.get("tenant_id"));
-            String userId = stringOr(payload.get("userId"), payload.get("user_id"), metadata.get("user_id"));
-            return new WebhookParseResult(eventId, eventType, cursor, reference, state,
-                    occurredAt, checkoutSessionId, tenantId, userId);
-        } catch (RuntimeException failure) {
-            throw failure;
-        } catch (Exception failure) {
-            throw new IllegalArgumentException("Malformed payment webhook", failure);
+            event = READER.readValue(body);
+        } catch (IOException invalid) {
+            throw new IllegalArgumentException("Malformed payment webhook");
         }
+        if (event == null || !event.isObject()) throw new IllegalArgumentException("Expected a webhook object");
+        JsonNode nested = event.path("data").path("object");
+        JsonNode object = nested.isObject() ? nested : event;
+        JsonNode metadata = object.path("metadata");
+        String id = required("provider event ID", event.get("eventId"), event.get("event_id"), event.get("id"));
+        String type = required("event type", event.get("type"), event.get("eventType"));
+        // A flat event's own ID never identifies the payment.
+        String reference = required("provider reference", event.get("providerReference"),
+                event.get("externalReference"), event.get("payment_id"), nested.get("payment_id"), nested.get("id"));
+        long cursor = cursor(event);
+        String payment = consistent(event.get("canonicalStatus"), event.get("status"), object.get("payment_status"));
+        PaymentState state = canonicalState(type, payment, consistent(object.get("status")));
+        return new WebhookParseResult(id, type, cursor, reference, state,
+                cursor > 1_000_000_000L ? Instant.ofEpochSecond(cursor) : Instant.EPOCH,
+                consistent(event.get("checkoutSessionId"), event.get("checkout_session_id"),
+                        object.get("client_reference_id"), metadata.get("checkout_session_id")),
+                consistent(event.get("tenantId"), event.get("tenant_id"), metadata.get("tenant_id")),
+                consistent(event.get("userId"), event.get("user_id"), metadata.get("user_id")));
     }
 
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> nestedObject(Map<String, Object> payload) {
-        Map<String, Object> data = nestedMap(payload.get("data"));
-        Map<String, Object> object = nestedMap(data.get("object"));
-        return object.isEmpty() ? payload : object;
+    private static PaymentState canonicalState(String type, String payment, String detail) {
+        String event = type.toLowerCase(Locale.ROOT);
+        if (event.contains("refund")) return PaymentState.REFUNDED;
+        PaymentState indicated = switch (event) {
+            case "payment.succeeded", "payment_succeeded", "payment_intent.succeeded",
+                    "checkout.session.async_payment_succeeded", "charge.succeeded",
+                    "payment.paid", "payment.charged" -> PaymentState.SETTLED;
+            case "payment.authorized", "payment_authorized" -> PaymentState.AUTHORIZED;
+            case "payment.failed", "payment_failed", "payment_intent.payment_failed",
+                    "checkout.session.async_payment_failed", "charge.failed" -> PaymentState.FAILED;
+            case "payment.canceled", "payment.cancelled", "payment_cancelled",
+                    "payment_intent.canceled", "checkout.session.expired" -> PaymentState.CANCELLED;
+            default -> PaymentState.PENDING;
+        };
+        // A completed checkout can still be unpaid. Only a payment outcome can confirm it.
+        String status = payment == null ? detail : payment;
+        if (status == null) return indicated;
+        return switch (status.toLowerCase(Locale.ROOT)) {
+            case "unpaid", "pending", "processing", "open", "requires_payment_method",
+                    "complete", "completed" -> PaymentState.PENDING;
+            case "authorized", "authorised" -> PaymentState.AUTHORIZED;
+            case "failed", "failure" -> PaymentState.FAILED;
+            case "canceled", "cancelled", "expired" -> PaymentState.CANCELLED;
+            case "paid", "succeeded", "charged", "settled" -> {
+                boolean checkout = event.equals("checkout.session.completed")
+                        || event.equals("checkout.session.async_payment_succeeded");
+                if ((!checkout && indicated != PaymentState.SETTLED)
+                        || (detail != null && !detail.equalsIgnoreCase(status)
+                            && !(checkout && detail.equalsIgnoreCase("complete")))) {
+                    throw new IllegalArgumentException("Inconsistent payment event");
+                }
+                yield PaymentState.SETTLED;
+            }
+            default -> throw new IllegalArgumentException("Unknown payment state");
+        };
     }
 
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> nestedMap(Object value) {
-        return value instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
-    }
-
-    private static PaymentState canonicalState(String eventType, String status) {
-        String normalizedStatus = status == null ? "" : status.trim().toLowerCase();
-        if (java.util.Set.of("unpaid", "pending", "processing", "open", "requires_payment_method")
-                .contains(normalizedStatus)) return PaymentState.PENDING;
-        if (java.util.Set.of("paid", "succeeded", "charged", "complete", "completed")
-                .contains(normalizedStatus)) return PaymentState.SETTLED;
-        if (normalizedStatus.contains("authoriz")) return PaymentState.AUTHORIZED;
-        if (normalizedStatus.contains("fail")) return PaymentState.FAILED;
-        if (normalizedStatus.contains("cancel") || normalizedStatus.contains("expire")) return PaymentState.CANCELLED;
-        String normalizedEvent = eventType.toLowerCase();
-        if (normalizedEvent.contains("refund")) return PaymentState.REFUNDED;
-        if (normalizedEvent.contains("succeed") || normalizedEvent.contains("paid")
-                || normalizedEvent.contains("charged") || normalizedEvent.contains("complete")) return PaymentState.SETTLED;
-        if (normalizedEvent.contains("authoriz")) return PaymentState.AUTHORIZED;
-        if (normalizedEvent.contains("fail")) return PaymentState.FAILED;
-        if (normalizedEvent.contains("cancel") || normalizedEvent.contains("expire")) return PaymentState.CANCELLED;
-        return PaymentState.PENDING;
-    }
-
-    private static long longOr(Object... values) {
-        for (Object value : values) {
-            if (value instanceof Number number) return number.longValue();
-            if (value != null) try { return Long.parseLong(value.toString()); } catch (NumberFormatException ignored) {}
+    private static long cursor(JsonNode event) {
+        for (String field : new String[]{"eventVersion", "version", "created", "timestamp"}) {
+            JsonNode value = event.get(field);
+            if (value == null || value.isNull()) continue;
+            if (value.isIntegralNumber() || value.isTextual()) {
+                try {
+                    long cursor = Long.parseLong(value.asText());
+                    if (cursor >= 0) return cursor;
+                } catch (NumberFormatException invalid) {
+                    // Do not fall back to an unrelated timestamp on a malformed version.
+                }
+            }
+            throw new IllegalArgumentException("Invalid payment event cursor");
         }
         return 0L;
     }
 
-    private static String required(String value, String name) {
-        if (value == null || value.isBlank()) throw new IllegalArgumentException(name + " is required");
+    private static String required(String name, JsonNode... values) {
+        String value = consistent(values);
+        if (value == null) throw new IllegalArgumentException(name + " is required");
         return value;
     }
 
-    private static String stringOr(Object... values) {
-        for (Object value : values) {
-            if (value != null && !value.toString().isBlank()) {
-                return value.toString();
+    private static String consistent(JsonNode... values) {
+        String result = null;
+        for (JsonNode value : values) {
+            if (value == null || value.isNull()) continue;
+            if (!value.isTextual() || value.textValue().isBlank()
+                    || result != null && !result.equals(value.textValue())) {
+                throw new IllegalArgumentException("Invalid or conflicting webhook field");
             }
+            result = value.textValue();
         }
-        return null;
+        return result;
     }
 }

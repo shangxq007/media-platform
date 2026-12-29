@@ -129,6 +129,22 @@ class PaymentWebhookAdapterTest {
         assertEquals(7, applied.eventCursor());
     }
 
+    @Test
+    void signedConflictingMetadataCannotRedirectAHistoricalBinding() throws Exception {
+        var historical = new PaymentWebhookAdapter(List.of(), authority, stripe, new HyperswitchPaymentProperties());
+        when(authority.findByProviderReference("stripe", "pi_1")).thenReturn(Optional.of(transaction()));
+        long timestamp = Instant.now().getEpochSecond();
+        for (String key : List.of("tenant_id", "user_id", "checkout_session_id")) {
+            String body = """
+                    {"id":"evt_1","type":"payment.succeeded","providerReference":"pi_1","metadata":{"%s":"other"}}
+                    """.formatted(key);
+            var headers = Map.of("Stripe-Signature", "t=" + timestamp + ",v1=" +
+                    hmac("whsec_test", timestamp + "." + body));
+            assertThrows(IllegalStateException.class, () -> historical.handle("stripe", headers, body));
+        }
+        verify(authority, never()).applyWebhook(any());
+    }
+
     private static PaymentTransaction transaction() {
         PrincipalRef principal = PrincipalRef.tenantScoped("tenant-1", PrincipalType.USER, "user-1");
         return new PaymentTransaction("txn-1", principal, "order-1", "checkout-1", "stripe",
