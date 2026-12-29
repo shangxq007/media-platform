@@ -232,6 +232,40 @@ for changed in ("resolution.outcome()", "facts.isEmpty()", "invalid(failure)", "
 with tempfile.TemporaryDirectory() as tmp:
     if not module.timeline_source_validation_failures(Path(tmp)):
         raise SystemExit("empty validator discovery")
+with tempfile.TemporaryDirectory() as tmp:
+    valid = module.default_context_factories(
+        Path("platform-app/src/main/java/com/example/platform/datasource/DataSourceConfiguration.java"),
+        "@Bean @Primary public DSLContext dslContext(DataSource source){return create(source);}")
+    duplicate = module.default_context_factories(Path("Renamed.java"),
+        "@Bean public org.jooq.DSLContext renamed(){return build();}")
+    if module.context_failures(valid) or not module.context_failures(valid + duplicate) or not module.context_failures([]):
+        raise SystemExit("invalid default context selection")
+    for name, content in [
+        ("settings.gradle.kts", 'include(":federation-query-module")'),
+        ("settings.gradle.kts", 'implementation("org.springframework.boot:spring-boot-starter-graphql")'),
+        ("application-temporal.yml", "spring.graphql.path: /query"),
+        ("schema.graphqls", "type Query { ok: Boolean }"),
+        ("frontend/src/request.ts", "fetch('/graph' + 'ql')"),
+        ("frontend/package.json", '{"dependencies":{"graphql-request":"1"}}'),
+        ("META-INF/services/test", "old.TimelineAssetGcScheduler"),
+        ("build.gradle.kts", 'implementation(project(":scheduler-module"))'),
+        ("App.java", '@PostMapping("/internal/scheduler/run/{key}") String run(){return "TRIGGERED";}'),
+        ("application.yml", "app.cloud-resource.enabled: true"),
+        ("Alternate.java", "class Alternate { void run(){storage.deleteStorageUri(uri);} }"),
+        ("Alternate.java", '@RequestMapping("/api/render/client-exports") class Alternate {}'),
+    ]:
+        path = Path(tmp) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+        if not module.retired_surface(path, path.read_text()):
+            raise SystemExit(f"missed retired surface in {name}")
+    for name, content in [
+        ("audit/app/AuditCategory.java", "enum AuditCategory {\\n GRAPHQL_OPERATION,\\n OTHER }"),
+        ("GraphAlgorithms.java", "class GraphAlgorithms { /* former /graphql route */ }"),
+        ("Delivery.java", "class Delivery { void fetch(){delivery.read(artifactId);} }"),
+    ]:
+        if module.retired_surface(Path(tmp) / name, content):
+            raise SystemExit(f"legitimate owner rejected in {name}")
 result = subprocess.run(["python3", str(guard)], cwd=ROOT, text=True, capture_output=True)
 if result.returncode != 0:
     raise SystemExit(result.stdout + result.stderr)

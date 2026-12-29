@@ -242,26 +242,82 @@ def timeline_source_validation_failures(root: Path) -> list[str]:
     return failures
 
 
+# Historical audit values and migration bytes remain readable. A production
+# route, provider, profile or shipped client may not restore an alternate owner.
+RETIRED_SURFACE = re.compile(
+    r"graphql|graphiql|federation-query-module|/api/federation/query|/render/client-exports"
+    r"|cloud-resource-module|app\.cloud-resource|CloudResourceConfiguration|/api/cloud-resources"
+    r"|ScheduleRegistryService|/internal/scheduler/run|/scheduler/overview|FederatedQueryGateway"
+    r"|ClientExport(?:Service|Controller|SessionRepository)|deleteStorageUri"
+    r"|TimelineAsset(?:GcService|GcScheduler|LifecycleService)"
+    r"|RenderPlanExecutionService|DagExecutionEngine|RemotionTool|MLTTool", re.I)
+
+
+def default_context_factories(path: Path, text: str) -> list[str]:
+    declarations = re.finditer(
+        r"@(?:[\w.]+\.)?Bean\b(?P<header>[^{};]*?)\b(?:[\w.]+\.)?DSLContext\s+(?P<name>\w+)\s*\(",
+        executable(text))
+    return [path.as_posix() + "#" + match["name"] for match in declarations
+            if not re.search(r"@(?:[\w.]+\.)?Qualifier\b", match["header"])]
+
+
+def context_failures(factories: list[str]) -> list[str]:
+    expected = "platform-app/src/main/java/com/example/platform/datasource/DataSourceConfiguration.java#dslContext"
+    return [] if factories == [expected] else [f"ambiguous default jOOQ assembly: {sorted(factories)}"]
+
+
+def retired_surface(path: Path, text: str) -> list[str]:
+    if path.suffix in {".graphql", ".graphqls", ".gql"}:
+        return [f"retired platform query schema: {path}"]
+    if path.suffix in {".java", ".kt", ".kts", ".gradle", ".ts", ".tsx", ".js", ".jsx", ".mjs"}:
+        text = executable(text)
+        # Match a route or type split into adjacent string literals.
+        text = re.sub(r"""["']\s*\+\s*["']""", "", text)
+    if path.as_posix().endswith("/audit/app/AuditCategory.java"):
+        text = re.sub(r"(?m)^[ \t]*GRAPHQL_OPERATION,[ \t]*$", "", text)
+    if path.suffix in {".gradle", ".kts"} and re.search(
+            r"""['"]:?(?:scheduler|config|datasource)-module['"]""", text):
+        return [f"retired standalone project: {path}"]
+    match = RETIRED_SURFACE.search(text)
+    return [f"retired platform surface: {path}:{match.group()}"] if match else []
+
+
 def find_failures(root: Path) -> list[str]:
+    factories = []
     failures = []
     for path in root.glob("**/src/main/java/**/*.java"):
         if not is_java_production_source(path):
             continue
-        failures.extend(source_failures(path, path.read_text()))
+        text = path.read_text()
+        failures.extend(source_failures(path, text))
+        failures.extend(retired_surface(path, text))
+        factories.extend(default_context_factories(path.relative_to(root), text))
+    failures.extend(context_failures(factories))
+    for path in [*root.glob("settings.gradle*"), *root.glob("gradle/*.toml"),
+                 *root.glob("frontend/package*.json"), *root.glob("frontend/vite.config.*"),
+                 *root.glob("frontend/.env.example")]:
+        failures.extend(retired_surface(path, path.read_text()))
+    for folder in ("frontend/src", "frontend/public"):
+        for path in (root / folder).rglob("*"):
+            if path.is_file() and path.suffix in {".ts", ".tsx", ".js", ".jsx", ".mjs", ".json",
+                                                  ".html", ".graphql", ".graphqls", ".gql"}:
+                failures.extend(retired_surface(path, path.read_text()))
     failures.extend(unfenced_consumer_failures(root))
     failures.extend(timeline_source_validation_failures(root))
     # Dependency and external component wiring are part of the production
     # reachability surface even when no Java source names the deleted type.
     for path in root.glob("**/build.gradle*"):
         text = path.read_text()
+        failures.extend(retired_surface(path, text))
         for deleted_type in LEGACY_AUTHORITY_CONTRACTS:
             if re.search(rf"\b{re.escape(deleted_type)}\b", text):
                 failures.append(f"Gradle wiring names deleted legacy authority: {path}:{deleted_type}")
     for path in root.glob("**/src/main/resources/**/*"):
-        if not path.is_file() or (path.suffix not in {".xml", ".yml", ".yaml", ".properties", ".imports", ".factories"}
+        if not path.is_file() or (path.suffix not in {".xml", ".yml", ".yaml", ".properties", ".imports", ".factories", ".graphql", ".graphqls", ".gql"}
                                   and "META-INF/services" not in path.as_posix()):
             continue
         text = path.read_text()
+        failures.extend(retired_surface(path, text))
         for deleted_type in LEGACY_AUTHORITY_CONTRACTS:
             if re.search(rf"\b{re.escape(deleted_type)}\b", text):
                 failures.append(f"resource component wiring names deleted legacy authority: {path}:{deleted_type}")

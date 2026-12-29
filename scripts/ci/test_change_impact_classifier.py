@@ -81,7 +81,9 @@ spec.loader.exec_module(classifier)
 CASES = (
     ("governance", "docs/architecture/governance/example.md", {"governance"}, {"architecture_drift"}),
     ("docs", "docs/development/example.md", {"docs"}, set()),
-    ("frontend", "frontend/src/example.ts", {"frontend"}, {"frontend_ci"}),
+    ("frontend", "frontend/src/example.ts", {"frontend"}, {"frontend_ci", "architecture_drift"}),
+    ("client-dependencies", "frontend/package-lock.json", {"frontend"}, {"frontend_ci", "architecture_drift"}),
+    ("client-generator", "frontend/vite.config.ts", {"frontend"}, {"frontend_ci", "architecture_drift"}),
     ("backend-test", "render-module/src/test/java/ExampleTest.java", {"backend_test"}, {"backend_ci"}),
     ("backend-runtime", "render-module/src/main/java/Example.java", {"backend_runtime"}, {"backend_ci", "architecture_drift", "semgrep_validation", "runtime_image_publish"}),
     ("build-graph", "render-module/build.gradle.kts", {"build_graph"}, {"backend_ci", "architecture_drift", "semgrep_validation", "runtime_image_publish"}),

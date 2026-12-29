@@ -225,7 +225,7 @@ class Classification:
             "backend_ci": full_ci or bool(categories & BACKEND_CATEGORIES),
             "frontend_ci": full_ci or "frontend" in categories,
             "architecture_drift": full_ci
-            or bool(categories & {"governance", "backend_runtime", "backend_verification", "build_graph"}),
+            or bool(categories & {"governance", "frontend", "backend_runtime", "backend_verification", "build_graph"}),
             "gitops_validation": full_ci or "gitops" in categories,
             "semgrep_validation": full_ci
             or bool(categories & {"backend_runtime", "build_graph", "semgrep"}),
