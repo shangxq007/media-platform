@@ -22,7 +22,7 @@ class CompositionProviderBoundExecutionPlanAdapterTest {
         assertEquals("1.0", plan.publishedRevision().version());
         assertEquals(1, plan.publishedRevision().revision());
         assertEquals("provider.test", plan.capabilityBindings().getFirst().providerIdentity().registryReference());
-        assertEquals("ImageAsset", plan.outputs().getFirst().contract());
+        assertEquals("Artifact", plan.outputs().getFirst().contract());
         assertEquals(ProviderBoundExecutionPlan.ExecutionMode.ASYNCHRONOUS, plan.executionMode());
     }
 
@@ -58,8 +58,8 @@ class CompositionProviderBoundExecutionPlanAdapterTest {
         return new TemplateWorkflow("composition", "1.0", "Composition",
                 List.of(new WorkflowStep("source", "media.thumbnail", "1.0", Map.of(), Set.of(), Set.of())),
                 List.of(), List.of(), Set.of("media.thumbnail"), Set.of(ExecutionMode.ASYNCHRONOUS), Set.of(),
-                List.of(new WorkflowOutput("result", "ImageAsset", "source", "output")),
-                new WorkflowEntry("input", new ContractRef("MediaAsset", "1"), "source", "input"),
+                List.of(new WorkflowOutput("result", "Artifact", "source", "output")),
+                new WorkflowEntry("input", new ContractRef("Artifact", "1"), "source", "input"),
                 new CostEstimate(BigDecimal.ONE, "quota", BigDecimal.ONE), new Reliability(true, true, 1),
                 lifecycle, "tenant", "workspace", 1);
     }
@@ -70,7 +70,7 @@ class CompositionProviderBoundExecutionPlanAdapterTest {
         private Authority(boolean missing) { this.missing = missing; }
         @Override public List<CapabilityAvailability> publicAvailability() {
             return List.of(new CapabilityAvailability("media.thumbnail", "1.0",
-                    new ContractRef("MediaAsset", "1"), new ContractRef("ImageAsset", "1"), Set.of(), Set.of(),
+                    new ContractRef("Artifact", "1"), new ContractRef("Artifact", "1"), Set.of(), Set.of(),
                     Set.of(ExecutionMode.ASYNCHRONOUS), Availability.AVAILABLE, "test",
                     new CostEstimate(BigDecimal.ONE, "quota", BigDecimal.ONE), new Reliability(true, true, 1), Set.of(), Set.of()));
         }
@@ -80,7 +80,64 @@ class CompositionProviderBoundExecutionPlanAdapterTest {
         @Override public Optional<ProviderBoundCapability> resolveProviderBound(String id, String version) {
             if (missing) return Optional.empty();
             return Optional.of(new ProviderBoundCapability(id, version, "provider.test", "contract-1",
-                    "MediaAsset", "1", "ImageAsset", "1"));
+                    "Artifact", "1", "Artifact", "1"));
         }
+    }
+
+    @Test
+    void bindsOnceEvenIfRegistrationDisappearsBeforeOutputConstruction() {
+        var authority = org.mockito.Mockito.spy(new Authority());
+        var first = AUTHORITY.resolveProviderBound("media.thumbnail", "1.0");
+        org.mockito.Mockito.doReturn(first, Optional.empty()).when(authority)
+                .resolveProviderBound("media.thumbnail", "1.0");
+        var plan = lower(workflow(Lifecycle.PUBLISHED), authority);
+        assertEquals("1", plan.outputs().getFirst().contractVersion());
+        org.mockito.Mockito.verify(authority).resolveProviderBound("media.thumbnail", "1.0");
+    }
+
+    @Test
+    void realCatalogPinsSupportedRangeAndRejectsOtherVersions() {
+        var fixture = CompositionCapabilityCatalogCoverImageTest.composition();
+        CompositionCapabilityCatalogCoverImageTest.registerProvider(fixture.registry(),
+                "media.thumb", "media.thumbnail", "Artifact", "Artifact");
+        var w = workflow(Lifecycle.PUBLISHED);
+        var ranged = new TemplateWorkflow(w.id(), w.version(), w.name(),
+                List.of(new WorkflowStep("source", "media.thumbnail", ">=1.0", Map.of(), Set.of(), Set.of())),
+                w.bindings(), w.parameters(), w.requiredCapabilities(), w.executionModes(), w.requiredAssets(),
+                w.entitlements(), w.outputs(), w.entry(), w.estimate(), w.reliability(),
+                w.lifecycle(), w.tenantId(), w.workspaceId(), w.revision());
+        var plan = lower(ranged, fixture.projection());
+        var pin = plan.capabilityBindings().getFirst();
+        assertEquals("1.0", pin.capabilityVersion());
+        assertEquals("media.thumb@1.0.0", pin.providerIdentity().registryReference());
+        assertEquals("1.0", fixture.projection().resolveProviderBound("media.thumbnail", ">=1.0")
+                .orElseThrow().capabilityVersion());
+        assertTrue(fixture.projection().resolveProviderBound("media.thumbnail", ">=2.0").isEmpty());
+    }
+
+    @Test
+    void savedWorkflowCannotLoseItsGrantRequirementOrPublishWithoutIt() {
+        var w = workflow(Lifecycle.DRAFT);
+        var required = Set.of(new EntitlementRequirement("video.edit", "2"));
+        var draft = new TemplateWorkflow(w.id(), w.version(), w.name(), w.steps(), w.bindings(),
+                w.parameters(), w.requiredCapabilities(), w.executionModes(), w.requiredAssets(),
+                required, w.outputs(), w.entry(), w.estimate(), w.reliability(),
+                w.lifecycle(), w.tenantId(), w.workspaceId(), w.revision());
+        var access = org.mockito.Mockito.mock(CompositionAccess.class);
+        org.mockito.Mockito.when(access.resolve("workspace"))
+                .thenReturn(new CompositionAccess.Scope("tenant","workspace","actor"));
+        var repository = org.mockito.Mockito.mock(CompositionRepository.class);
+        var resources = org.mockito.Mockito.mock(CompositionResourceAuthority.class);
+        var service = new CompositionService(AUTHORITY, repository, access, resources);
+        var saved = service.saveWorkflow(draft, "other");
+        assertEquals(required, saved.entitlements());
+        assertEquals(w.revision() + 1, saved.revision());
+        org.mockito.Mockito.when(repository.draft(CompositionRepository.Kind.WORKFLOW, "tenant", "workspace", w.id(),
+                TemplateWorkflow.class)).thenReturn(Optional.of(saved));
+        org.mockito.Mockito.when(resources.resolve("tenant", "workspace", "actor", w.id(), Set.of(),
+                Set.of(), BigDecimal.ONE)).thenReturn(new CompositionResourceAuthority.ResourceCheck(
+                        Set.of(), Set.of(), List.of()));
+        assertThrows(CompositionService.ValidationException.class,
+                () -> service.publishWorkflow("tenant", "workspace", w.id()));
     }
 }

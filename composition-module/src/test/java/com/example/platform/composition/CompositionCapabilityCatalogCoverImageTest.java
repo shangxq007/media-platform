@@ -39,16 +39,16 @@ class CompositionCapabilityCatalogCoverImageTest {
     }
 
     /** Registry-backed projection plus the registry it was built over (for provider registration). */
-    private record Composition(PluginRegistrationPort registry, RegistryAvailabilityProjection projection) {}
+    record Composition(PluginRegistrationPort registry, RegistryAvailabilityProjection projection) {}
 
-    private static Composition composition() {
+    static Composition composition() {
         PluginRegistrationPort registry = PluginRegistries.standalone();
         return new Composition(registry,
                 new RegistryAvailabilityProjection((CapabilityRegistryPort) registry, registry));
     }
 
     /** A provider contribution declaring one capability with the given reference-type names. */
-    private static void registerProvider(
+    static void registerProvider(
             PluginRegistrationPort registry,
             String pluginId,
             String capabilityId,
