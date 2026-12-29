@@ -49,3 +49,9 @@ local com.example.platform.H7V2CanonicalOwnershipInvariantTest#canonicalTimeline
 local com.example.platform.H7V2CanonicalOwnershipInvariantTest#mergeCreatedRevisionCanonicalReloadAndParentsAreTargetThenSource
 local com.example.platform.H7V2CanonicalOwnershipInvariantTest#concurrentAllocatorUsesIndependentConnectionsAndAllocatesDistinctProjectNumbers
 local com.example.platform.artifact.api.CrossProjectIsolationTest
+local com.example.platform.render.app.StaleRenderJobCompensatorTest
+local com.example.platform.render.app.timeline.TimelineAssetGcServiceTest
+local com.example.platform.analytics.nlq.infrastructure.NlqJdbcRepositoryTest
+local com.example.platform.component.owners.AuthenticatedOwnerReadsHttpTest
+local com.example.platform.component.owners.ExportPanelScopeHttpTest
+local com.example.platform.component.workspace.WorkspaceAuthorityHttpTest

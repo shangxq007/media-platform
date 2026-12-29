@@ -47,9 +47,14 @@ def run_postgres_suite(root, source, binding, admin, podenv, command, selection=
         if evidence['state'] != 'COMPLETE' or not evidence['executor_closed']:
             raise RuntimeError('PostgreSQL suite executor identity or completion uncertain')
         stdout = (out / 'stdout.log').read_text()
+        # A successful invocation alone cannot prove that all selected cases ran.
+        counts = {name: int(value) for value, name in re.findall(
+            r'\[\s*(\d+) tests (found|skipped|started|aborted|successful|failed)\s*\]', stdout)}
         passed = (evidence['proof']['exit_code'] == 0 and
                   'PG18_SUITE_SHARD ' + str(slot) + ' ' + target in stdout and
-                  re.search(r'\[\s*[1-9][0-9]* tests successful\s*\]', stdout) is not None)
+                  counts.get('found', 0) > 0 and
+                  counts['found'] == counts.get('started') == counts.get('successful') and
+                  all(counts.get(key) == 0 for key in ('skipped', 'aborted', 'failed')))
         outcomes.append(dict(target=target, passed=passed))
         command('suite-fence-' + attempt, admin, environment=podenv, input=
                 "ALTER ROLE " + role + " NOLOGIN; ALTER DATABASE " + database + " ALLOW_CONNECTIONS false;")
