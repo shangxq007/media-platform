@@ -4,7 +4,7 @@ import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
 import java.util.Objects;
 
-/** Immutable timeline/render input reference owned by the platform, independent of MediaAsset. */
+/** Immutable timeline/render input reference owned by the platform, bound to an exact Artifact version. */
 public record ArtifactSourceReference(
         int contractVersion,
         ArtifactId artifactId,

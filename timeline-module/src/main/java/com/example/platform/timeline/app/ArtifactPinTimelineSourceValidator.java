@@ -11,7 +11,6 @@ import com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 /**
@@ -22,15 +21,10 @@ import org.springframework.stereotype.Component;
  * digest and usable lifecycle through {@link ArtifactSourcePinAuthority}, then checks the
  * Artifact-owned normalized source duration and stream identity for the exact pin.
  *
- * <p>This bean is the default-profile authority. The retired media-backed
- * {@code TimelineSourceReferenceValidator} remains fenced behind {@code legacy-media-disabled},
- * and this implementation is disabled in that profile so exactly one implementation is active.
- *
  * <p>Resolution is scope-bound: without an explicit tenant and project the validator fails closed
  * instead of consulting ambient context or falling back to a structural-only verdict.
  */
 @Component
-@Profile("!legacy-media-disabled")
 public class ArtifactPinTimelineSourceValidator implements TimelineSourceValidation, TimelineVideoSourceInspection {
 
     private static final String SCOPE_REQUIRED =
