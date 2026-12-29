@@ -7,7 +7,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -85,11 +84,6 @@ public class HyperswitchHttpPaymentProvider implements PaymentProvider {
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new IllegalStateException("Hyperswitch refund failed", failure);
         }
-    }
-
-    @Override
-    public WebhookParseResult parseWebhook(Map<String, String> headers, String body) {
-        return WebhookPayloadSupport.parseCommerceWebhook(body);
     }
 
     private static String trimTrailingSlash(String url) {

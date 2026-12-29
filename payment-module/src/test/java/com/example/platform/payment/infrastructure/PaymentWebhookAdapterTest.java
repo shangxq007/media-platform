@@ -13,8 +13,6 @@ import com.example.platform.payment.domain.ApplyWebhookCommand;
 import com.example.platform.payment.domain.PaymentProvider;
 import com.example.platform.payment.domain.PaymentState;
 import com.example.platform.payment.domain.PaymentTransaction;
-import com.example.platform.payment.domain.ProviderCode;
-import com.example.platform.payment.domain.WebhookParseResult;
 import com.example.platform.shared.commercial.Money;
 import com.example.platform.shared.commercial.PrincipalRef;
 import com.example.platform.shared.commercial.PrincipalType;
@@ -29,18 +27,15 @@ import org.junit.jupiter.api.Test;
 
 class PaymentWebhookAdapterTest {
     private PaymentTransactionAuthority authority;
-    private PaymentProvider provider;
     private PaymentWebhookAdapter adapter;
     private StripePaymentProperties stripe;
 
     @BeforeEach
     void setUp() {
         authority = mock(PaymentTransactionAuthority.class);
-        provider = mock(PaymentProvider.class);
-        when(provider.code()).thenReturn(new ProviderCode("stripe"));
         stripe = new StripePaymentProperties();
         stripe.setWebhookSecret("whsec_test");
-        adapter = new PaymentWebhookAdapter(List.of(provider), authority, stripe,
+        adapter = new PaymentWebhookAdapter(authority, stripe,
                 new HyperswitchPaymentProperties());
     }
 
@@ -48,25 +43,51 @@ class PaymentWebhookAdapterTest {
     void invalidSignatureIsRejectedBeforeParsingOrWriting() {
         assertThrows(IllegalArgumentException.class,
                 () -> adapter.handle("stripe", Map.of(), "{\"id\":\"evt_1\"}"));
-        verify(provider, never()).parseWebhook(any(), any());
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> adapter.handle("stripe", Map.of(), "not-json"));
+        assertEquals("Webhook signature validation failed", refused.getMessage());
+        org.mockito.Mockito.verifyNoInteractions(authority);
         verify(authority, never()).applyWebhook(any());
     }
 
     @Test
     void validSignatureUsesProviderEventIdentityAndDurableBinding() throws Exception {
-        String body = "{\"id\":\"evt_1\"}";
+        String body = """
+                {"id":"evt_1","type":"payment.succeeded","version":7,"providerReference":"pi_1","status":"paid"}
+                """;
         long timestamp = System.currentTimeMillis() / 1000L;
         Map<String, String> headers = Map.of("Stripe-Signature",
                 "t=" + timestamp + ",v1=" + hmac("whsec_test", timestamp + "." + body));
-        WebhookParseResult parsed = new WebhookParseResult("evt_1", "payment.succeeded", 7,
-                "pi_1", PaymentState.SETTLED, Instant.EPOCH, null, null, null);
         PaymentTransaction transaction = transaction();
-        when(provider.parseWebhook(headers, body)).thenReturn(parsed);
         when(authority.findByProviderReference("stripe", "pi_1")).thenReturn(Optional.of(transaction));
         when(authority.applyWebhook(any(ApplyWebhookCommand.class))).thenReturn(transaction);
 
         assertEquals(transaction, adapter.handle("stripe", headers, body));
-        verify(authority).applyWebhook(any(ApplyWebhookCommand.class));
+        verify(authority).applyWebhook(org.mockito.ArgumentMatchers.argThat(command ->
+                command.signatureVerified() && command.eventId().equals("evt_1")
+                        && command.eventCursor() == 7 && command.transactionId().equals(transaction.transactionId())
+                        && command.principal().equals(transaction.principal())));
+    }
+
+    @Test
+    void hyperswitchHistoryVerifiesTheExactBodyWithoutAnOutboundProvider() throws Exception {
+        var properties = new HyperswitchPaymentProperties();
+        properties.setWebhookSecret("fixture");
+        var historical = new PaymentWebhookAdapter(authority, stripe, properties);
+        String body = """
+                {"event_id":"evt_h","type":"payment_succeeded","payment_id":"pay_h","status":"succeeded",
+                 "metadata":{"tenant_id":"tenant-1","user_id":"user-1","checkout_session_id":"checkout-1"}}
+                """;
+        var headers = Map.of("x-hmac-sha256", hmac("fixture", body));
+        assertThrows(IllegalArgumentException.class, () -> historical.handle("hyperswitch", headers, body + " "));
+        org.mockito.Mockito.verifyNoInteractions(authority);
+        var binding = transaction("hyperswitch", "pay_h");
+        when(authority.findByProviderReference("hyperswitch", "pay_h")).thenReturn(Optional.of(binding));
+        historical.handle("hyperswitch", headers, body);
+        verify(authority).applyWebhook(org.mockito.ArgumentMatchers.argThat(command ->
+                command.signatureVerified() && command.providerCode().equals("hyperswitch")
+                        && command.providerReference().equals("pay_h") && command.principal().equals(binding.principal())
+                        && command.eventId().equals("evt_h") && command.state() == PaymentState.SETTLED));
     }
 
     @Test
@@ -115,7 +136,7 @@ class PaymentWebhookAdapterTest {
 
     @Test
     void historicalCallbackRequiresAValidSignatureAndAnExistingBindingWithoutEchoingIt() throws Exception {
-        var historical = new PaymentWebhookAdapter(List.of(), authority, stripe, new HyperswitchPaymentProperties());
+        var historical = new PaymentWebhookAdapter(authority, stripe, new HyperswitchPaymentProperties());
         String body = """
                 {"id":"evt_1","type":"payment.succeeded","version":7,"providerReference":"pi_1","status":"paid"}
                 """;
@@ -148,7 +169,7 @@ class PaymentWebhookAdapterTest {
 
     @Test
     void signedConflictingMetadataCannotRedirectAHistoricalBinding() throws Exception {
-        var historical = new PaymentWebhookAdapter(List.of(), authority, stripe, new HyperswitchPaymentProperties());
+        var historical = new PaymentWebhookAdapter(authority, stripe, new HyperswitchPaymentProperties());
         when(authority.findByProviderReference("stripe", "pi_1")).thenReturn(Optional.of(transaction()));
         long timestamp = Instant.now().getEpochSecond();
         for (String key : List.of("tenant_id", "user_id", "checkout_session_id")) {
@@ -163,14 +184,18 @@ class PaymentWebhookAdapterTest {
     }
 
     private static PaymentTransaction transaction() {
+        return transaction("stripe", "pi_1");
+    }
+
+    private static PaymentTransaction transaction(String provider, String reference) {
         PrincipalRef principal = PrincipalRef.tenantScoped("tenant-1", PrincipalType.USER, "user-1");
-        return new PaymentTransaction("txn-1", principal, "order-1", "checkout-1", "stripe",
-                "pi_1", "https://pay", new Money(100, "USD"), PaymentState.PENDING,
+        return new PaymentTransaction("txn-1", principal, "order-1", "checkout-1", provider,
+                reference, "https://pay", new Money(100, "USD"), PaymentState.PENDING,
                 null, new Money(0, "USD"), new Money(0, "USD"), 2, "commerce", "trace",
                 Instant.EPOCH, Instant.EPOCH);
     }
 
-    private static String hmac(String secret, String payload) throws Exception {
+    static String hmac(String secret, String payload) throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(secret.getBytes(java.nio.charset.StandardCharsets.UTF_8), "HmacSHA256"));
         return java.util.HexFormat.of().formatHex(mac.doFinal(

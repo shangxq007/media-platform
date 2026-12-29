@@ -10,7 +10,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.util.Map;
 
 /**
  * Historical Stripe session verification, callbacks and refund reconciliation. Active when {@code platform.payment.stripe.enabled=true}.
@@ -84,11 +83,6 @@ public class StripeHttpPaymentProvider implements PaymentProvider {
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new IllegalStateException("Stripe refund failed", failure);
         }
-    }
-
-    @Override
-    public WebhookParseResult parseWebhook(Map<String, String> headers, String body) {
-        return WebhookPayloadSupport.parseCommerceWebhook(body);
     }
 
     private static String encode(String value) {

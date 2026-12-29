@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.example.platform.payment.domain.PaymentState;
 import com.example.platform.payment.domain.ProviderVerificationRequest;
 import com.example.platform.payment.domain.WebhookParseResult;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class HyperswitchHttpPaymentProviderTest {
@@ -21,11 +20,6 @@ class HyperswitchHttpPaymentProviderTest {
 
     @Test
     void parseWebhookExtractsSucceededPayment() {
-        HyperswitchPaymentProperties props = new HyperswitchPaymentProperties();
-        props.setEnabled(true);
-        props.setApiKey("test");
-        HyperswitchHttpPaymentProvider provider = new HyperswitchHttpPaymentProvider(props);
-
         String body = """
                 {
                   "event_id": "evt_abc123",
@@ -39,7 +33,7 @@ class HyperswitchHttpPaymentProviderTest {
                   }
                 }
                 """;
-        WebhookParseResult result = provider.parseWebhook(Map.of(), body);
+        WebhookParseResult result = WebhookPayloadSupport.parseCommerceWebhook(body);
 
         assertEquals("payment_succeeded", result.eventType());
         assertEquals(PaymentState.SETTLED, result.canonicalState());

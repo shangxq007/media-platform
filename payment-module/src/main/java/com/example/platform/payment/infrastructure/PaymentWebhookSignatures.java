@@ -6,16 +6,31 @@ import java.util.Map;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-/**
- * Stripe webhook signature verification (v1 HMAC-SHA256).
- */
-public final class StripeWebhookSignatureVerifier {
-
+/** Historical callback signatures. Each channel keeps its own wire format. */
+final class PaymentWebhookSignatures {
     private static final long MAX_CLOCK_SKEW_SECONDS = 300;
 
-    private StripeWebhookSignatureVerifier() {}
+    private PaymentWebhookSignatures() {}
 
-    public static boolean verify(Map<String, String> headers, String body, String webhookSecret) {
+    static boolean hyperswitch(Map<String, String> headers, String body, String webhookSecret) {
+        if (webhookSecret == null || webhookSecret.isBlank() || body == null) {
+            return false;
+        }
+        String signatureHeader = headerValue(headers, "X-Hmac-SHA256");
+        if (signatureHeader == null || signatureHeader.isBlank()) {
+            return false;
+        }
+        try {
+            String expected = hmacHex(webhookSecret, body);
+            return MessageDigest.isEqual(
+                    expected.getBytes(StandardCharsets.UTF_8),
+                    signatureHeader.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    static boolean stripe(Map<String, String> headers, String body, String webhookSecret) {
         if (webhookSecret == null || webhookSecret.isBlank() || body == null) {
             return false;
         }
@@ -39,7 +54,7 @@ public final class StripeWebhookSignatureVerifier {
         try {
             long ts = Long.parseLong(timestamp);
             long now = System.currentTimeMillis() / 1000L;
-            if (Math.abs(now - ts) > MAX_CLOCK_SKEW_SECONDS) {
+            if (ts < now - MAX_CLOCK_SKEW_SECONDS || ts > now + MAX_CLOCK_SKEW_SECONDS) {
                 return false;
             }
             String payload = timestamp + "." + body;
@@ -67,12 +82,6 @@ public final class StripeWebhookSignatureVerifier {
     private static String hmacHex(String secret, String payload) throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-        byte[] hash = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
-        StringBuilder sb = new StringBuilder();
-        for (byte b : hash) {
-            sb.append(String.format("%02x", b));
-        }
-        return sb.toString();
+        return java.util.HexFormat.of().formatHex(mac.doFinal(payload.getBytes(StandardCharsets.UTF_8)));
     }
-
 }

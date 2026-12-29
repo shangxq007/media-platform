@@ -16,14 +16,12 @@ import com.example.platform.payment.domain.ProviderRefundResult;
 import com.example.platform.payment.domain.ProviderVerificationRequest;
 import com.example.platform.payment.domain.RefundPaymentCommand;
 import com.example.platform.payment.domain.VerifyPaymentCommand;
-import com.example.platform.payment.domain.WebhookParseResult;
 import com.example.platform.payment.infrastructure.PaymentTransactionJdbcRepository;
 import com.example.platform.shared.commercial.Money;
 import com.example.platform.shared.commercial.PrincipalRef;
 import com.example.platform.shared.commercial.PrincipalType;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import java.time.Instant;
-import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -577,9 +575,6 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
             if (failRefund) throw new IllegalStateException("provider refund failed");
             if (pendingRefund) return new ProviderRefundResult(false, "pending-ref", "pending");
             return new ProviderRefundResult(true, "refund-ref-" + command.idempotencyKey(), "succeeded");
-        }
-        @Override public WebhookParseResult parseWebhook(Map<String, String> headers, String body) {
-            throw new UnsupportedOperationException();
         }
     }
 }

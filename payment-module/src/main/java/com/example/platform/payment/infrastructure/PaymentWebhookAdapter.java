@@ -2,7 +2,6 @@ package com.example.platform.payment.infrastructure;
 
 import com.example.platform.payment.app.PaymentTransactionAuthority;
 import com.example.platform.payment.domain.ApplyWebhookCommand;
-import com.example.platform.payment.domain.PaymentProvider;
 import com.example.platform.payment.domain.PaymentTransaction;
 import com.example.platform.payment.domain.WebhookParseResult;
 import java.nio.charset.StandardCharsets;
@@ -10,24 +9,19 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.HexFormat;
-import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 /** Provider edge: verifies signatures and parses raw bodies before any Payment mutation. */
 @Component
 public class PaymentWebhookAdapter {
-    private final Map<String, PaymentProvider> providers;
     private final PaymentTransactionAuthority authority;
     private final StripePaymentProperties stripeProperties;
     private final HyperswitchPaymentProperties hyperswitchProperties;
 
-    public PaymentWebhookAdapter(List<PaymentProvider> providers, PaymentTransactionAuthority authority,
+    public PaymentWebhookAdapter(PaymentTransactionAuthority authority,
                                  StripePaymentProperties stripeProperties,
                                  HyperswitchPaymentProperties hyperswitchProperties) {
-        this.providers = providers.stream().collect(Collectors.toUnmodifiableMap(
-                provider -> provider.code().value(), provider -> provider));
         this.authority = authority;
         this.stripeProperties = stripeProperties;
         this.hyperswitchProperties = hyperswitchProperties;
@@ -37,11 +31,7 @@ public class PaymentWebhookAdapter {
         if (!verifySignature(providerCode, headers, body)) {
             throw new IllegalArgumentException("Webhook signature validation failed");
         }
-        // Both channels use the same parser for signed callbacks on historical bindings.
-        // Disabling outbound payments does not discard those callbacks.
-        PaymentProvider provider = providers.get(providerCode);
-        WebhookParseResult parsed = provider == null
-                ? WebhookPayloadSupport.parseCommerceWebhook(body) : provider.parseWebhook(headers, body);
+        WebhookParseResult parsed = WebhookPayloadSupport.parseCommerceWebhook(body);
         PaymentTransaction transaction = authority.findByProviderReference(
                         providerCode, parsed.providerReference())
                 .orElseThrow(() -> new IllegalStateException("Webhook payment transaction binding not found"));
@@ -62,10 +52,10 @@ public class PaymentWebhookAdapter {
 
     private boolean verifySignature(String providerCode, Map<String, String> headers, String body) {
         if ("stripe".equals(providerCode)) {
-            return StripeWebhookSignatureVerifier.verify(headers, body, stripeProperties.getWebhookSecret());
+            return PaymentWebhookSignatures.stripe(headers, body, stripeProperties.getWebhookSecret());
         }
         if ("hyperswitch".equals(providerCode)) {
-            return HyperswitchWebhookSignatureVerifier.verify(headers, body,
+            return PaymentWebhookSignatures.hyperswitch(headers, body,
                     hyperswitchProperties.getWebhookSecret());
         }
         return false;
