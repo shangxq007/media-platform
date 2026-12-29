@@ -13,11 +13,8 @@ java {
     }
 }
 
-// AUDIO_V2 (A2): canonical Audio Mix authority lives in audio-module (pure domain,
-// no Spring beans, no infra). Depends only on shared-kernel. Render -> audio is the
-// only consumer direction; audio never depends on render/timeline (no cycle).
+// AudioMix owns the domain and its wire encoding. It has no project dependencies.
 dependencies {
-    implementation(project(":shared-kernel"))
     // CHECKPOINT_A Round 4 (R4-A4): AudioMixCanonicalSemantics owns the
     // AudioMix canonical representation (deterministic JSON). jackson-databind
     // is a serialization library (not Spring/infra); the AudioMix wire shape is
