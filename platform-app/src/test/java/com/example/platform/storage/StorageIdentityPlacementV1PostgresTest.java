@@ -48,9 +48,7 @@ import com.example.platform.storage.infrastructure.identity.JdbcStorageObjectAut
 import com.example.platform.storage.infrastructure.identity.JdbcStorageWriteIntentRepository;
 import com.example.platform.storage.infrastructure.migration.JdbcStorageDatabaseBindingObserver;
 import com.example.platform.storage.infrastructure.migration.JdbcStorageDatabaseBindingRepository;
-import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -60,7 +58,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import javax.sql.DataSource;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -69,17 +66,15 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 /** Real-PostgreSQL proof for the corrected bounded M0/M1 canonical V1 schema. */
 class StorageIdentityPlacementV1PostgresTest extends PostgresTestContainerSupport {
 
-    private static final String SCHEMA = isolatedSchemaName();
+    private static final String SCHEMA = "storage";
     private static final Instant NOW = Instant.parse("2026-08-30T00:00:00Z");
     private static final String FINGERPRINT = "a".repeat(64);
-    private static DataSource adminDataSource;
     private static DataSource testDataSource;
     private static JdbcTemplate jdbc;
     private static StorageObjectIssuance issuance;
@@ -89,28 +84,10 @@ class StorageIdentityPlacementV1PostgresTest extends PostgresTestContainerSuppor
     private static AnnotationConfigApplicationContext context;
 
     @BeforeAll
-    static void migrateCanonicalV1AndCreateTransactionalBoundaries() throws Exception {
-        adminDataSource = createDataSource();
-        try (Connection connection = adminDataSource.getConnection();
-             Statement statement = connection.createStatement()) {
-            statement.execute("create schema " + SCHEMA);
-        }
-        Flyway.configure()
-                .dataSource(jdbcUrl(), username(), password())
-                .locations("classpath:db/migration")
-                .schemas("public")
-                .defaultSchema("public")
-                .load()
-                .migrate();
-
-        DriverManagerDataSource scoped = new DriverManagerDataSource();
-        String separator = jdbcUrl().contains("?") ? "&" : "?";
-        scoped.setUrl(jdbcUrl() + separator + "currentSchema=" + SCHEMA);
-        scoped.setUsername(username());
-        scoped.setPassword(password());
-        scoped.setDriverClassName(driverClassName());
-        testDataSource = scoped;
-
+    static void migrateCanonicalV1AndCreateTransactionalBoundaries() {
+        // V1 starts in public. V2 relocates the database objects to their owning schemas.
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
+        testDataSource = createDataSource();
         context = new AnnotationConfigApplicationContext();
         context.register(TestTransactionConfiguration.class);
         context.refresh();
@@ -126,13 +103,7 @@ class StorageIdentityPlacementV1PostgresTest extends PostgresTestContainerSuppor
         if (context != null) {
             context.close();
         }
-        if (adminDataSource != null) {
-            try (Connection connection = adminDataSource.getConnection();
-                 Statement statement = connection.createStatement()) {
-                statement.execute("drop schema if exists " + SCHEMA + " cascade");
-            }
-        }
-        closeDataSource(adminDataSource);
+        closeDataSource(testDataSource);
     }
 
     @Test
@@ -149,7 +120,9 @@ class StorageIdentityPlacementV1PostgresTest extends PostgresTestContainerSuppor
                 "storage_identity_classification_evidence",
                 "storage_identity_migration_journal"
         }) {
-            assertEquals(0, tableCount(removed));
+            assertEquals(0, jdbc.queryForObject(
+                    "select count(*) from information_schema.tables where table_name = ?",
+                    Integer.class, removed), removed);
         }
         assertEquals(0, jdbc.queryForObject("""
                 select count(*) from information_schema.columns
@@ -158,12 +131,21 @@ class StorageIdentityPlacementV1PostgresTest extends PostgresTestContainerSuppor
                                       'storage_placement_receipt', 'storage_write_intent')
                    and data_type in ('json', 'jsonb')
                 """, Integer.class, SCHEMA));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from information_schema.tables
+                 where table_schema = 'artifacts' and table_name = 'artifact_replica'
+                """, Integer.class));
         assertEquals(0, jdbc.queryForObject("""
                 select count(*) from information_schema.table_constraints
                  where table_schema = ? and table_name = 'artifact_replica'
                    and constraint_type = 'FOREIGN KEY'
                    and constraint_name like '%storage_logical%'
-                """, Integer.class, SCHEMA), "M2+ Artifact cutover must remain absent");
+                """, Integer.class, "artifacts"), "M2+ Artifact cutover must remain absent");
+        assertEquals(0, jdbc.queryForObject("""
+                select count(*) from pg_constraint
+                 where contype = 'f' and conrelid = 'artifacts.artifact_replica'::regclass
+                   and confrelid = 'storage.storage_logical_object'::regclass
+                """, Integer.class), "Logical object FK must remain absent regardless of its name");
     }
 
     @Test
@@ -258,9 +240,9 @@ class StorageIdentityPlacementV1PostgresTest extends PostgresTestContainerSuppor
         assertTrue(objects.findPlacement(new StorageOwnershipScope("other", "project-multi"),
                 original.objectId(), replica).isEmpty());
         insertPlacement(original.objectId().value(), "replica-multi-b", "correlation-multi-b");
-        insertAdditionalReceipt(
+        insertReceipt(
                 original.objectId().value(), "replica-multi-b", "receipt-multi-b",
-                "receipt-key-b", "correlation-multi-b");
+                "receipt-key-b", "correlation-multi-b", "ADDITIONAL_PLACEMENT");
         DataIntegrityViolationException impersonation = assertThrows(
                 DataIntegrityViolationException.class,
                 () -> insertReceipt(
@@ -538,13 +520,6 @@ class StorageIdentityPlacementV1PostgresTest extends PostgresTestContainerSuppor
                           'AVAILABLE', 'SHA_256', ?, 42, ?, now())
                 """, replicaId, objectId, "opaque/" + replicaId,
                 "0".repeat(64), correlationId);
-    }
-
-    private static void insertAdditionalReceipt(
-            String objectId, String replicaId, String receiptId,
-            String receiptKey, String correlationId) {
-        insertReceipt(objectId, replicaId, receiptId, receiptKey, correlationId,
-                "ADDITIONAL_PLACEMENT");
     }
 
     private static void insertReceipt(
