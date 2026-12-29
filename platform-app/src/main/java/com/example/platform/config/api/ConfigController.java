@@ -27,10 +27,23 @@ public class ConfigController {
         return service.list(namespace);
     }
 
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    @ResponseStatus(org.springframework.http.HttpStatus.BAD_REQUEST)
+    public void rejectMalformedRequest() {
+        // Never echo a configuration value or decoder detail.
+    }
+
     @PostMapping
     public void upsert(@Valid @RequestBody UpsertConfigRequest request,
                        jakarta.servlet.http.HttpServletRequest caller) {
         requirePlatformAdministrator(caller);
+        try (var parser = new com.fasterxml.jackson.core.JsonFactory().createParser(request.valueJson())) {
+            if (parser.nextToken() == null || parser.skipChildren().nextToken() != null) {
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST);
+            }
+        } catch (java.io.IOException invalid) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST);
+        }
         service.upsert(request.namespaceKey(), request.configKey(), request.valueJson());
     }
 }

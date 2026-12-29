@@ -72,6 +72,8 @@ class HealthControllerTest extends PostgresTestContainerSupport {
   assertEquals(403,store(tenantAdmin,json).statusCode());
   assertEquals(400,store(admin,json.replace("}",",\"key\":\"other\"}")).statusCode());
   assertEquals(400,store(admin,json.replace("configKey","key")).statusCode());
+  assertEquals(400,store(admin,json.replace("\"1\"","\"1 2\"")).statusCode());
+  assertEquals(400,store(admin,json.replace("\"1\"","\"{\"")).statusCode());
   var before=get(path,admin);
   assertEquals(200,before.statusCode());
   assertEquals("[]",before.body());
