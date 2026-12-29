@@ -13,6 +13,10 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class InMemoryProviderTest {
+    private final StorageNamespace ns = new StorageNamespace("t1", "p1", NamespaceClass.SOURCE,
+            RegionPolicy.SINGLE_REGION, DataClassification.INTERNAL);
+    private final ContentDigest digest = ContentDigest.sha256("872e4e50ce9990d8b041330c47c9ddd11bec6b503ae9386a99da8584e9bb12c4");
+
     private InMemoryStorageProvider createProvider() {
         StorageProviderId pid = new StorageProviderId("mem");
         Map<ProviderCapability, CapabilitySupport> caps = Map.of(
@@ -24,8 +28,6 @@ class InMemoryProviderTest {
     }
     @Test void beginAndCompleteWrite() {
         InMemoryStorageProvider provider = createProvider();
-        StorageNamespace ns = new StorageNamespace("t1", "p1", NamespaceClass.SOURCE, RegionPolicy.SINGLE_REGION, DataClassification.INTERNAL);
-        ContentDigest digest = ContentDigest.sha256("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
         StorageWriteSession session = provider.beginWrite("ws-1", ns, digest, 10);
         provider.write(session, "HelloWorld".getBytes(), 0, 10);
         WriteSessionResult result = provider.completeWrite(session, digest);
@@ -35,8 +37,6 @@ class InMemoryProviderTest {
     }
     @Test void duplicateCommit_returnsSame() {
         InMemoryStorageProvider provider = createProvider();
-        StorageNamespace ns = new StorageNamespace("t1", "p1", NamespaceClass.SOURCE, RegionPolicy.SINGLE_REGION, DataClassification.INTERNAL);
-        ContentDigest digest = ContentDigest.sha256("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
         StorageWriteSession session = provider.beginWrite("ws-1", ns, digest, 10);
         provider.write(session, "HelloWorld".getBytes(), 0, 10);
         WriteSessionResult r1 = provider.completeWrite(session, digest);
@@ -47,8 +47,6 @@ class InMemoryProviderTest {
     }
     @Test void openRead_returnsData() throws Exception {
         InMemoryStorageProvider provider = createProvider();
-        StorageNamespace ns = new StorageNamespace("t1", "p1", NamespaceClass.SOURCE, RegionPolicy.SINGLE_REGION, DataClassification.INTERNAL);
-        ContentDigest digest = ContentDigest.sha256("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
         StorageWriteSession session = provider.beginWrite("ws-1", ns, digest, 10);
         provider.write(session, "HelloWorld".getBytes(), 0, 10);
         provider.completeWrite(session, digest);
@@ -60,13 +58,16 @@ class InMemoryProviderTest {
     }
     @Test void abortWrite_allowsNewAttempt() {
         InMemoryStorageProvider provider = createProvider();
-        StorageNamespace ns = new StorageNamespace("t1", "p1", NamespaceClass.SOURCE, RegionPolicy.SINGLE_REGION, DataClassification.INTERNAL);
-        ContentDigest digest = ContentDigest.sha256("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
         StorageWriteSession session = provider.beginWrite("ws-1", ns, digest, 10);
         provider.write(session, "HelloWorld".getBytes(), 0, 10);
         provider.abortWrite(session);
         StorageWriteSession session2 = provider.beginWrite("ws-2", ns, digest, 10);
         assertNotNull(session2);
+        provider.abortWrite(session2);
+        assertThrows(IllegalStateException.class, () -> provider.completeWrite(session, digest));
+        var retry = provider.beginWrite("ws-1", ns, digest, 10);
+        provider.write(retry, "HelloWorld".getBytes(), 0, 10);
+        assertFalse(provider.completeWrite(retry, digest).alreadyCommitted());
     }
     @Test void delete_isIdempotent() {
         InMemoryStorageProvider provider = createProvider();
@@ -78,14 +79,59 @@ class InMemoryProviderTest {
         assertFalse(r2.deleted());
         assertTrue(r2.alreadyDeleted());
     }
+    @Test void onlyExactContentCanBePublishedOrReplayed() {
+        var provider = createProvider();
+        var a = provider.beginWrite("ws-1", ns, digest, 10);
+        var b = provider.beginWrite("ws-1", ns, digest, 10);
+        var wrong = ContentDigest.sha256("b".repeat(64));
+        provider.write(a, "WrongBytes".getBytes(), 0, 10);
+        assertThrows(IllegalStateException.class, () -> provider.completeWrite(a, digest));
+        provider.abortWrite(a);
+        provider.write(b, "Hello".getBytes(), 0, 5);
+        assertThrows(IllegalStateException.class, () -> provider.completeWrite(b, digest));
+        assertTrue(provider.stat(new StorageObjectId("obj-ws-1")).isEmpty());
+        provider.write(b, "World".getBytes(), 0, 5);
+        assertThrows(IllegalStateException.class, () -> provider.completeWrite(b, wrong));
+        var result = provider.completeWrite(b, digest);
+        for (var conflict : List.of(provider.beginWrite("ws-1", ns, wrong, 10),
+                provider.beginWrite("ws-1", ns, digest, 11),
+                provider.beginWrite("ws-1", new StorageNamespace("other", "p1", ns.namespaceClass(),
+                        ns.regionPolicy(), ns.dataClassification()), digest, 10))) {
+            assertThrows(IllegalStateException.class, () -> provider.completeWrite(conflict, conflict.expectedDigest()));
+            provider.abortWrite(conflict);
+        }
+        assertEquals(digest, provider.stat(result.objectId()).orElseThrow().digest());
+    }
+
+    @Test void copyAndInclusiveRangesSurviveSourceDeletionButDeletedKeysCannotBeReplayed() throws Exception {
+        var provider = createProvider();
+        var session = provider.beginWrite("ws-1", ns, digest, 10);
+        var target = new StorageObjectId("copy");
+        assertThrows(IllegalStateException.class, () -> provider.copy(new StorageObjectId("missing"), target, ns));
+        provider.write(session, "HelloWorld".getBytes(), 0, 10);
+        var id = provider.completeWrite(session, digest).objectId();
+        provider.copy(id, target, ns);
+        var delete = new StorageDeletionRequest(id, false);
+        assertTrue(provider.delete(delete).deleted());
+        assertTrue(provider.delete(delete).alreadyDeleted());
+        assertTrue(provider.stat(id).isEmpty());
+        assertThrows(IllegalStateException.class, () -> provider.completeWrite(session, digest));
+        var expected = Map.of(new ByteRange(2, 4), "llo", new ByteRange(5, Long.MAX_VALUE), "World",
+                new ByteRange(Long.MAX_VALUE, Long.MAX_VALUE), "");
+        for (var sample : expected.entrySet()) {
+            var request = new StorageReadRequest(target, Optional.of(sample.getKey()), IntegrityRequirement.NONE);
+            try (var in = provider.openRead(request).orElseThrow()) {
+                assertArrayEquals(sample.getValue().getBytes(), in.readAllBytes());
+            }
+        }
+    }
+
     @Test void health_returnsHealthy() {
         InMemoryStorageProvider provider = createProvider();
         assertTrue(provider.health().healthy());
     }
     @Test void stat_returnsMetadata() {
         InMemoryStorageProvider provider = createProvider();
-        StorageNamespace ns = new StorageNamespace("t1", "p1", NamespaceClass.SOURCE, RegionPolicy.SINGLE_REGION, DataClassification.INTERNAL);
-        ContentDigest digest = ContentDigest.sha256("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
         StorageWriteSession session = provider.beginWrite("ws-1", ns, digest, 10);
         provider.write(session, "HelloWorld".getBytes(), 0, 10);
         provider.completeWrite(session, digest);
@@ -93,5 +139,7 @@ class InMemoryProviderTest {
         Optional<StorageObjectMetadata> stat = provider.stat(objId);
         assertTrue(stat.isPresent());
         assertEquals(10, stat.get().length());
+        assertEquals(digest, stat.get().digest());
+        assertEquals(objId, stat.get().objectId());
     }
 }

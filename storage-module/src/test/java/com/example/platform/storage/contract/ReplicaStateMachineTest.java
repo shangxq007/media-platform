@@ -28,10 +28,13 @@ class ReplicaStateMachineTest {
     @Test void deletingToDeleted_isValid() {
         assertTrue(StorageReplicaStateMachine.canTransition(ReplicaState.DELETING, ReplicaState.DELETED));
     }
-    @Test void deterministicOrdering() {
-        // Run 100 times to check stability
-        for (int i = 0; i < 100; i++) {
-            assertTrue(StorageReplicaStateMachine.canTransition(ReplicaState.PENDING, ReplicaState.UPLOADING));
+    @Test void failedRetriesMustUploadAndVerifyAgain() {
+        for (var failure : java.util.List.of(ReplicaState.UPLOADING, ReplicaState.VERIFYING, ReplicaState.DELETING)) {
+            assertTrue(StorageReplicaStateMachine.canTransition(failure, ReplicaState.FAILED));
+            assertFalse(StorageReplicaStateMachine.canTransition(ReplicaState.FAILED, ReplicaState.VERIFYING));
+            assertTrue(StorageReplicaStateMachine.canTransition(ReplicaState.FAILED, ReplicaState.UPLOADING));
+            assertTrue(StorageReplicaStateMachine.canTransition(ReplicaState.UPLOADING, ReplicaState.VERIFYING));
+            assertTrue(StorageReplicaStateMachine.canTransition(ReplicaState.VERIFYING, ReplicaState.AVAILABLE));
             assertFalse(StorageReplicaStateMachine.canTransition(ReplicaState.DELETED, ReplicaState.AVAILABLE));
         }
     }

@@ -117,22 +117,14 @@ class StorageKeyPolicyTest {
         assertThrows(SecurityException.class, () -> StorageKeyPolicy.assertValidPath(path));
     }
 
-    // --- Double-encoded traversal rejected ---
+    // Single decoding leaves a literal percent sequence.
 
     @ParameterizedTest
     @ValueSource(strings = {
             "tenant/t1/%252e%252e/secret",
             "tenant/t1/%252e%252e%252fsecret",
     })
-    void assertValidPathRejectsDoubleEncodedTraversal(String path) {
-        // After single decode, %252e becomes %2e, which still contains % — 
-        // the decoded result won't contain ".." but the residual encoding is suspicious.
-        // Our single-pass decode will decode %252e -> %2e, which is not ".." so it passes.
-        // However, the segment "%2e" is not a valid traversal — it's just a literal string.
-        // This is acceptable: single-pass decode is sufficient. Double-encoded strings
-        // won't survive as traversal after one decode pass.
-        // If we wanted to be stricter, we could reject any residual % in segments.
-        // For now, this is acceptable — the key protection is that ".." never survives decode.
+    void doubleEncodingLeavesLiteralSegmentsAfterOneDecode(String path) {
         StorageKeyPolicy.assertValidPath(path);
     }
 
@@ -188,13 +180,13 @@ class StorageKeyPolicyTest {
     // --- Edge cases ---
 
     @Test
-    void assertValidPathRejectsDotSegment() {
+    void dotSegmentIsSkipped() {
         // "." segments are silently skipped (not a security risk), so this should NOT throw
         StorageKeyPolicy.assertValidPath("tenant/t1/./file");
     }
 
     @Test
-    void assertValidPathRejectsEmptyPath() {
+    void emptyPathHasNoSegments() {
         // Empty string has no segments — should be valid (empty key)
         StorageKeyPolicy.assertValidPath("");
     }
