@@ -1,5 +1,13 @@
 package com.example.platform.testinfra;
 
+import com.example.platform.identity.api.authorization.*;
+import com.example.platform.identity.api.project.ProjectReadQuery;
+import com.example.platform.identity.api.dto.ProjectResponse;
+import com.example.platform.shared.authorization.*;
+import com.example.platform.shared.web.PlatformException;
+import com.example.platform.render.domain.RenderJobKey;
+import com.example.platform.render.domain.RenderJobKey.*;
+import com.example.platform.artifact.app.ArtifactScope;
 import com.example.platform.shared.test.*;
 import com.example.platform.shared.web.TenantContext;
 import com.example.platform.render.api.GraphRenderLifecycle.*;
@@ -69,6 +77,57 @@ class GraphRenderLifecycleIT {
         int count(String table){return db.fetchCount(org.jooq.impl.DSL.table(table));}
         public void close() throws Exception{schema.close();}
     }
+    @Test void sameProjectRetainsEachCompletedOutputAndRequiresItsOwnPinnedRevision() throws Exception {
+        try (var w = new World()) {
+            var projects = mock(ProjectReadQuery.class);
+            var actors = mock(CanonicalActorResolver.class);
+            var authorization = mock(AuthorizationDecisionPort.class, CALLS_REAL_METHODS);
+            when(actors.resolveCurrentActor()).thenReturn(Optional.of(
+                    CanonicalActor.user("user-a", "tenant-a", Set.of(), "test")));
+            when(projects.getProject("tenant-a", "project-a")).thenReturn(
+                    new ProjectResponse("project-a", "tenant-a", "Project", "", "ACTIVE", java.time.Instant.EPOCH));
+            when(authorization.decide(any())).thenReturn(AuthorizationDecision.allow("test"));
+            var service = new RenderJobService(w.jobs, mock(com.example.platform.render.app.event.RenderLifecyclePublisher.class),
+                    new RenderJobStatusHistoryRepository(w.db), null, projects, actors, authorization,
+                    mock(RenderAcceptanceContextService.class));
+            var query = new GraphAcceptedOutputQuery(new GraphRenderExecutionRepository(w.db));
+            var first = new ArtifactScope("tenant-a", "project-a", "job-a");
+            var second = new ArtifactScope("tenant-a", "project-a", "job-a2");
+            var tenant = new Tenant("tenant-a");
+            var project = new Project("project-a");
+            w.jobs.pinRevision(new RenderJobKey(tenant, project, new Job("job-a")), "revision-1");
+            var start = w.begin();
+            w.ready(start);
+            w.tx(() -> w.owner.complete(start, w.output()));
+            String task = "d".repeat(64);
+            w.db.execute("insert into render.render_job(id,project_id,tenant_id,timeline_snapshot_id,profile,status,initiator_type,initiator_id,initiator_tenant_id,created_at) values('job-a2','project-a','tenant-a','snapshot-2','test','QUEUED','USER','user-a','tenant-a',current_timestamp)");
+            w.db.execute("insert into worker_fabric.wf_execution_backend_selection(selection_id,task_id,backend,placement_authority_scope,active,selected_at) values('selection2',?,'NATIVE_PULL_WORKER','PLATFORM_MANAGED',true,now())",task);
+            w.db.execute("insert into worker_fabric.wf_execution_ownership_generation(task_id,generation,created_at) values(?,1,now())",task);
+            w.db.execute("insert into worker_fabric.wf_execution_attempt(attempt_id,task_id,generation,backend,state,backend_selection_id,created_at,updated_at) values('task-attempt-2',?,1,'NATIVE_PULL_WORKER','CREATED','selection2',now(),now())",task);
+            w.jobs.pinRevision(new RenderJobKey(tenant, project, new Job("job-a2")), "revision-2");
+            var next = w.tx(() -> w.owner.begin("tenant-a","job-a2","plan-ref-2","e".repeat(64),"f".repeat(64),task));
+            var output = new Output(task,"task-attempt-2",1,"artifact-second");
+            w.tx(() -> { w.owner.bindOutput(next, output); return null; });
+            w.artifact("artifact-second","tenant-a","project-a","job-a2","RENDER_MASTER");
+            assertTrue(query.find(second).isEmpty());
+            assertEquals("artifact-final", query.find(first).orElseThrow().value());
+            w.tx(() -> w.owner.complete(next, output));
+            assertEquals("artifact-second", query.find(second).orElseThrow().value());
+            assertEquals("artifact-final", query.find(first).orElseThrow().value());
+            w.tx(() -> {
+                service.requireIncrementalReference("tenant-a","project-a","job-a","revision-1");
+                service.requireIncrementalReference("tenant-a","project-a","job-a2","revision-2");
+                for (String bad : Arrays.asList(null, "", "revision-2", "snapshot")) {
+                    assertThrows(PlatformException.class,
+                            () -> service.requireIncrementalReference("tenant-a","project-a","job-a",bad));
+                }
+                assertThrows(PlatformException.class,
+                        () -> service.requireIncrementalReference("tenant-a","project-a","job-a2","revision-1"));
+                return null;
+            });
+        }
+    }
+
     @Test void exactFinalOutputCompletesOnceWithQuotaAndTypedFacts() throws Exception {
         try(var w=new World()) {
             var e=w.begin();assertEquals("EXECUTING",w.state());assertEquals(e,w.begin());w.ready(e);

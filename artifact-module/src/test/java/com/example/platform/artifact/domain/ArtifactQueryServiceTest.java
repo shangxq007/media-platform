@@ -187,6 +187,27 @@ class ArtifactQueryServiceTest {
                 ReplicaRole.PRIMARY, "us-east-1", NOW);
     }
 
+    @Test
+    void fanInIncludesEverySourceButNeverTreatsChildrenAsAncestors() {
+        for (String source : List.of("A", "B", "C")) addArtifactWithEdge(source, "tenant-1", null);
+        addArtifactWithEdge("mix", "tenant-1", "A");
+        addArtifactWithEdge("export", "tenant-1", "mix");
+        var mix = new ArtifactId("mix");
+        for (String source : List.of("B", "C")) {
+            queryService.addEdge(new ProvenanceEdge("extra-" + source, "tenant-1", new ArtifactId(source),
+                    mix, ProvenanceRelationType.GENERATED_FROM, "op-1", 1, "attempt-1",
+                    "req-digest", "res-digest", NOW));
+            var upstream = queryService.boundedAncestorTraversal("tenant-1", mix, 3);
+            assertThat(upstream).extracting(ArtifactId::value).containsExactlyInAnyOrderElementsOf(
+                    source.equals("B") ? List.of("A", "B") : List.of("A", "B", "C"));
+            assertThat(queryService.boundedDescendantTraversal("tenant-1", new ArtifactId(source), 3))
+                    .containsExactly(mix, new ArtifactId("export"));
+        }
+        assertThat(queryService.boundedAncestorTraversal("tenant-1", new ArtifactId("export"), 1))
+                .containsExactly(mix);
+        assertThat(queryService.boundedAncestorTraversal("tenant-2", mix, 3)).isEmpty();
+    }
+
     private void addArtifactWithEdge(String id, String tenantId, String parentId) {
         Artifact artifact = createArtifact(id, tenantId);
         ArtifactReplicaBinding binding = createBinding(id);

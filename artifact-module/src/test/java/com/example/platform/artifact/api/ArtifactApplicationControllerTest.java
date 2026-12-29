@@ -61,7 +61,22 @@ class ArtifactApplicationControllerTest {
         assertEquals(1, result.total());
         assertEquals("artifact-a", result.items().getFirst().id());
         assertEquals("SHA_256:" + "a".repeat(64), result.items().getFirst().contentDigest());
-        assertFalse(result.toString().contains("storage"));
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+        com.fasterxml.jackson.databind.JsonNode wire = mapper.valueToTree(result);
+        assertEquals(java.util.Set.of("items", "total"), keys(wire));
+        assertEquals(1, wire.path("total").asInt());
+        assertEquals(1, wire.path("items").size());
+        var item = wire.path("items").get(0);
+        assertEquals(java.util.Set.of("id", "type", "kind", "contentDigest", "byteLength",
+                "state", "integrityState", "createdAt"), keys(item));
+        assertEquals("artifact-a", item.path("id").textValue());
+        assertEquals("RENDER_MASTER", item.path("kind").textValue());
+    }
+
+    private static java.util.Set<String> keys(com.fasterxml.jackson.databind.JsonNode node) {
+        var names = new java.util.HashSet<String>();
+        node.fieldNames().forEachRemaining(names::add);
+        return names;
     }
 
     @Test
