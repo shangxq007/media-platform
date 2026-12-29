@@ -143,6 +143,35 @@ class ExportPanelScopeHttpTest extends AuthenticatedOwnerReadsHttpTest {
   } finally {com.example.platform.shared.web.TenantContext.clear();}
  }
 
+ @Test void retiredMarketWorkspaceCannotActOnAnAuthorizedProjectSource() throws Exception {
+  var owner = actor();
+  String ws = workspace(owner), project = project(owner,ws);
+  String catalog = "/api/tenants/"+owner.tenant()+"/projects/"+project+"/source-media";
+  var initial = http(owner,"GET",catalog,null,ws);
+  assertEquals(200, initial.statusCode());
+  assertEquals("[]", initial.body());
+  String source = "source-"+UUID.randomUUID();
+  db.update("insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,byte_length,"
+          +"media_type,artifact_kind,state,created_at) values (?,?,?,?,?,1,'VIDEO','SOURCE_MEDIA','AVAILABLE',now())",
+          source,owner.tenant(),project,ws,ContentDigest.sha256("c".repeat(64)).canonicalValue());
+  var mappings = context.getBeansOfType(org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class);
+  var patterns = mappings.values().stream().flatMap(m -> m.getHandlerMethods().keySet().stream())
+          .flatMap(m -> m.getPatternValues().stream()).toList();
+  assertTrue(patterns.contains("/api/tenants/{tenantId}/projects/{projectId}/source-media"));
+  assertFalse(patterns.stream().anyMatch(path -> path.contains("/marketplace")));
+  String counts = """
+          select (select count(*) from marketplace.marketplace_command) commands,
+                 (select count(*) from marketplace.marketplace_listing) listings,
+                 (select count(*) from infrastructure.outbox_events) events,
+                 (select count(*) from artifacts.artifact) artifacts
+          """;
+  var before = db.queryForMap(counts);
+  var rejected = http(owner,"GET","/api/assets/"+source+"/workspace/marketplace",null,ws);
+  assertTrue(Set.of(403,404,405).contains(rejected.statusCode()),"old marketplace status "+rejected.statusCode());
+  assertEquals(before,db.queryForMap(counts));
+  assertEquals(200,renders(owner,project,ws).statusCode());
+ }
+
  @Test void validatedWorkspaceReachesTheDecisionOwnerAndFreeDefaultsAreReadOnly() throws Exception {
   var a=actor();String ws=workspace(a),p=project(a,ws);
   var expected=durableState();
