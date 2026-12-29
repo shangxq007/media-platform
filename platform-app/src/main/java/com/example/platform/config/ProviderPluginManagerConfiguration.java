@@ -2,6 +2,7 @@ package com.example.platform.config;
 
 import com.example.platform.extension.api.port.PluginRegistrationPort;
 import com.example.platform.providerplugin.ProviderPluginHost;
+import com.example.platform.providerplugin.execution.LocalProcessExecutionBackend;
 import com.example.platform.providerplugin.execution.RuntimeExecutionBackends;
 import com.example.platform.sandbox.execution.ExecutionBackendRegistry;
 import java.nio.file.Path;
@@ -18,21 +19,10 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class ProviderPluginManagerConfiguration {
 
-    /**
-     * Composition-root backend assembly. The generic provider-plugin host no longer hardcodes a
-     * concrete provider backend: the LocalProcess backend always exists, and the BMF backend is
-     * contributed only when the same flag that enables the BMF provider contribution is on.
-     */
+    /** BMF is available only through the typed provider catalog and native Worker binding. */
     @Bean
-    ExecutionBackendRegistry executionBackendRegistry(
-            @Value("${platform.bmf-provider.enabled:false}") boolean bmfEnabled) {
-        java.util.List<com.example.platform.sandbox.execution.ExecutionBackend> backends =
-                new java.util.ArrayList<>();
-        backends.add(new com.example.platform.providerplugin.execution.LocalProcessExecutionBackend());
-        if (bmfEnabled) {
-            backends.add(com.example.platform.bmfprovider.BmfProviderPlugin.executionBackend());
-        }
-        return new RuntimeExecutionBackends(backends);
+    ExecutionBackendRegistry executionBackendRegistry() {
+        return new RuntimeExecutionBackends(List.of(new LocalProcessExecutionBackend()));
     }
 
     @Bean(destroyMethod = "close")

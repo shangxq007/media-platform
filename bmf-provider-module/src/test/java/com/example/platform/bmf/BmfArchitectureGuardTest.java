@@ -281,7 +281,6 @@ class BmfArchitectureGuardTest {
                 .containsExactlyInAnyOrder(
                         "src/main/java/com/example/platform/bmf/BmfCpuProvider.java",
                         "src/main/java/com/example/platform/bmf/BmfOperation.java",
-                        "src/main/java/com/example/platform/bmf/BmfExecutionBackend.java",
                         "src/main/java/com/example/platform/bmf/BmfCpuTranscodePlan.java",
                         "src/main/java/com/example/platform/bmf/BmfCpuTranscodeLowerer.java",
                         "src/main/java/com/example/platform/bmf/BmfCpuRuntimeAdapter.java",
