@@ -10,7 +10,6 @@ import com.example.platform.extension.domain.ToolRunRequest;
 import com.example.platform.extension.domain.ToolRunResult;
 import com.example.platform.sandbox.SandboxCancellation;
 import com.example.platform.sandbox.SandboxExecutionResult;
-import com.example.platform.sandbox.SandboxFailure;
 import com.example.platform.sandbox.SandboxFailureCode;
 import com.example.platform.sandbox.SandboxProcessExecutionPort;
 import java.io.IOException;
@@ -28,7 +27,7 @@ import org.springframework.stereotype.Component;
 /** Composition adapter from extension-owned tool ports to the canonical sandbox process port. */
 @Component
 public final class ExtensionSandboxToolRunnerAdapter implements ProcessToolRunner, ToolRunner {
-    private static final long DEFAULT_CAPTURE_BYTES = 4L * 1024 * 1024;
+    private static final ToolExecutionSafetyPolicy DEFAULT_POLICY = ToolExecutionSafetyPolicy.defaults();
     private static final Map<String, String> DEFAULT_ENVIRONMENT =
             Map.of("PATH", "/usr/bin:/bin", "LANG", "C");
 
@@ -43,45 +42,41 @@ public final class ExtensionSandboxToolRunnerAdapter implements ProcessToolRunne
 
     @Override
     public ToolExecutionResult execute(ToolExecutionRequest request) {
-        return execute(request, ToolExecutionSafetyPolicy.defaults());
+        return execute(request, DEFAULT_POLICY);
     }
 
     @Override
     public ToolExecutionResult execute(
             ToolExecutionRequest request, ToolExecutionSafetyPolicy policy) {
-        ToolExecutionSafetyPolicy effective =
-                policy == null ? ToolExecutionSafetyPolicy.defaults() : policy;
-        if (effective.networkAccess()) {
-            throw new IllegalArgumentException("unbounded network access has no sandbox representation");
-        }
-        String executable = toolRegistry.resolveExecutable(request.toolKey());
+        var tool = toolRegistry.findTool(request.toolKey())
+                .orElseThrow(() -> new IllegalArgumentException("Unknown tool"));
+        String executable = tool.executable();
         requireAllowedExecutable(executable);
-        String requestedWorkingDirectory = request.workingDirectory() != null
-                ? request.workingDirectory()
-                : effective.workingDirectory();
-        Path workspace = requireWorkspace(requestedWorkingDirectory);
-        long timeoutMillis = request.timeoutMillis() > 0
-                ? request.timeoutMillis()
-                : effective.timeoutMillis();
+        var registered = tool.executionSafetyPolicy() == null ? DEFAULT_POLICY : tool.executionSafetyPolicy();
+        var supplied = policy == null ? DEFAULT_POLICY : policy;
+        Path workspace = requireWorkspace(request.workingDirectory() != null
+                ? request.workingDirectory() : supplied.workingDirectory());
+        checkPolicy(registered, workspace);
+        checkPolicy(supplied, workspace);
+        long timeoutMillis = Math.min(registered.timeoutMillis(), supplied.timeoutMillis());
+        if (request.timeoutMillis() > 0) timeoutMillis = Math.min(timeoutMillis, request.timeoutMillis());
+        long captureBytes = Math.min(registered.maxOutputBytes(), supplied.maxOutputBytes());
         List<String> command = command(executable, request.args());
         Map<String, String> environment = new LinkedHashMap<>(request.environment());
         DEFAULT_ENVIRONMENT.forEach(environment::putIfAbsent);
         Instant started = Instant.now();
         SandboxExecutionResult result = executeSandbox(
-                command, workspace, environment, timeoutMillis, effective.maxOutputBytes());
+                command, workspace, environment, timeoutMillis, captureBytes);
         Instant ended = Instant.now();
         int exitCode = result.exitCode().orElse(-1);
         boolean truncated = result.stdout().truncated() || result.stderr().truncated();
-        String stderr = result.failure()
-                .map(ExtensionSandboxToolRunnerAdapter::failureDescription)
-                .orElseGet(() -> result.stderr().utf8());
         boolean timedOut = result.failure()
                 .map(failure -> failure.code() == SandboxFailureCode.PROCESS_TIMEOUT)
                 .orElse(false);
         return new ToolExecutionResult(
                 exitCode,
                 result.stdout().utf8(),
-                stderr,
+                errorOutput(result),
                 timedOut,
                 started,
                 ended,
@@ -101,11 +96,8 @@ public final class ExtensionSandboxToolRunnerAdapter implements ProcessToolRunne
                 workspace,
                 DEFAULT_ENVIRONMENT,
                 request.timeoutMillis(),
-                DEFAULT_CAPTURE_BYTES);
-        String stderr = result.failure()
-                .map(ExtensionSandboxToolRunnerAdapter::failureDescription)
-                .orElseGet(() -> result.stderr().utf8());
-        return new ToolRunResult(result.exitCode().orElse(-1), result.stdout().utf8(), stderr);
+                DEFAULT_POLICY.maxOutputBytes());
+        return new ToolRunResult(result.exitCode().orElse(-1), result.stdout().utf8(), errorOutput(result));
     }
 
     private SandboxExecutionResult executeSandbox(
@@ -135,6 +127,15 @@ public final class ExtensionSandboxToolRunnerAdapter implements ProcessToolRunne
         }
     }
 
+    private static void checkPolicy(ToolExecutionSafetyPolicy policy, Path workspace) {
+        if (policy.networkAccess() || !policy.allowedOutputPaths().isEmpty()) {
+            throw new IllegalArgumentException("unsupported network or output path policy");
+        }
+        if (policy.workingDirectory() != null && !requireWorkspace(policy.workingDirectory()).equals(workspace)) {
+            throw new IllegalArgumentException("working directory differs from tool policy");
+        }
+    }
+
     private static Path requireWorkspace(String requestedWorkingDirectory) {
         if (requestedWorkingDirectory == null || requestedWorkingDirectory.isBlank()) {
             throw new IllegalArgumentException("explicit bounded working directory is required");
@@ -155,7 +156,8 @@ public final class ExtensionSandboxToolRunnerAdapter implements ProcessToolRunne
         return command;
     }
 
-    private static String failureDescription(SandboxFailure failure) {
-        return failure.code() + ": " + failure.message();
+    private static String errorOutput(SandboxExecutionResult result) {
+        return result.failure().map(failure -> failure.code() + ": " + failure.message())
+                .orElseGet(() -> result.stderr().utf8());
     }
 }

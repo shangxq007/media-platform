@@ -174,7 +174,9 @@ render:
 - `render.queue.depth` — pending jobs in queue
 
 ### Logging
-- Tool execution stdout/stderr captured in `ToolExecutionLog`
+- The registered process tool returns bounded stdout and stderr in `ToolExecutionResult`.
+  Check the timeout and truncation flags. The adapter does not persist these
+  streams as an audit log. Keep raw tool output out of logs.
 - Structured logging with job ID correlation
 
 ### Health Checks

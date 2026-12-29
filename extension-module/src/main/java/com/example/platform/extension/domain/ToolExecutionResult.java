@@ -31,31 +31,4 @@ public record ToolExecutionResult(
     public boolean isSuccess() {
         return exitCode == 0 && !timedOut;
     }
-
-    /**
-     * Creates a successful result.
-     */
-    public static ToolExecutionResult success(int exitCode, String stdout, String stderr,
-            Instant startTime, Instant endTime) {
-        return new ToolExecutionResult(exitCode, stdout, stderr, false, startTime, endTime,
-                Duration.between(startTime, endTime), false);
-    }
-
-    /**
-     * Creates a failed result (non-zero exit code).
-     */
-    public static ToolExecutionResult failed(int exitCode, String stdout, String stderr,
-            Instant startTime, Instant endTime) {
-        return new ToolExecutionResult(exitCode, stdout, stderr, false, startTime, endTime,
-                Duration.between(startTime, endTime), false);
-    }
-
-    /**
-     * Creates a timed-out result.
-     */
-    public static ToolExecutionResult timedOut(String stdout, String stderr,
-            Instant startTime, Instant endTime) {
-        return new ToolExecutionResult(-1, stdout, stderr, true, startTime, endTime,
-                Duration.between(startTime, endTime), false);
-    }
 }
