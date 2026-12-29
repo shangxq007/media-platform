@@ -11,6 +11,8 @@
 
 ## 当前依赖与运行入口
 
+[按用户操作定位代码与测试](current/current-module-status.md)
+
 [Owner 决定](../governance/OWNER_DECISIONS.md)和[模块状态及退役记录](current/current-module-status.md)说明约束与候选处理。下表从 settings 与各工程 build.gradle.kts 的正式依赖生成。以 Gradle 的 projects 输出及各角色实际类路径为准。根工程、隐式父工程和 HOLD 适配器分别统计。配置管理和命名数据源由应用维护，默认 PostgreSQL 上下文参与 Spring 事务。
 
 ```mermaid

@@ -1,12 +1,155 @@
 ---
 status: current
-last_verified: 2026-06-22
-scope: preview
+last_verified: 2026-12-30
+scope: source-project-navigation
 truth_level: implemented
 owner: platform
 ---
 
 # Current Module Status
+
+**CURRENT · 从用户操作找代码**
+
+遇到导出异常，先从同一项目、同一修订开始。下列四步可以区分素材、编辑、渲染和交付问题。
+
+1. [上传与探测](#02-素材接入与存储)。保留请求键，核对 Artifact、流和摘要。遇到拒绝先查[身份](#01-身份项目与访问)与[额度](#10-用量成本与商业功能)。
+2. [剪辑、保存与重开](#03-编辑时间线与修订)。对照预览里的剪辑、应用回执里的修订和重开时请求的快照。字幕差异另查[排版](#04-字幕字体与图像)。
+3. [按修订提交渲染](#06-渲染提交与执行规划)。跟踪作业和计划标识。无法绑定时查[引擎与插件](#07-媒体引擎与插件)，已经绑定但未启动时查[调度与隔离](#08-调度执行与隔离)。
+4. [私有取回](#09-交付通知与发布)。核对交付记录指向的作业与产物，再核对实际返回的长度和摘要。需要还原事件顺序时查[审计](#11-审计可观测性与分析)。
+
+十二组是阅读顺序，每个源工程只列一次主归属。原有十九项职责继续由原组件决定。跨组排查顺着方法调用查下一位责任方。工程边界见[模块依赖图](../03-module-architecture.md)，变更依据见[有效决定](../../governance/OWNER_DECISIONS.md)。
+
+按 [Gradle 设置](../../../settings.gradle.kts)统计，默认构建包含 **48 个源工程**，连同保留的可选源码共 **49 个**。根工程与隐式父工程 `platform-algorithms` 只参与组织，默认项目模型共 50 项。没有复合构建引入的额外源工程。生成的 jOOQ 类型随 `typed-schema-module` 计一次。OpenDAL 仍在默认构建中。角色包、部署容器、测试夹具与付费订阅功能不另算工程。
+
+**TARGET**　中长期希望将默认源工程控制在 30 个以内。每次合并需核对职责、传递依赖、角色包和回滚。远端渲染 Worker 不应因合并获得计费或用量依赖。数量不参与产品验收。
+
+**HISTORICAL**　`marketplace-module`、`federation-query-module`、`scheduler-module`、`cloud-resource-module`、`composite-resource-module`、`config-module`、`datasource-module` 已退出默认工程清单。定时与工作流见第 08 组，当前配置和数据源从第 12 组的装配入口追踪。下方保留早期清单供查旧提交。
+
+## 01 身份、项目与访问
+
+**成员能打开项目，为什么不能保存？**
+
+从 [`TimelineProjectAuthorizationService.requireWrite`](../../../platform-app/src/main/java/com/example/platform/security/TimelineProjectAuthorizationService.java) 进入，比较当前登录主体、请求租户与项目。[`RbacAuthorizationDecisionPort.decide`](../../../identity-access-module/src/main/java/com/example/platform/identity/app/RbacAuthorizationDecisionPort.java) 判断成员和资源权限，[`ProjectScopeService.resolveForAcceptance`](../../../identity-access-module/src/main/java/com/example/platform/identity/app/ProjectScopeService.java) 在受理时核对活动工作区。项目归属由身份域提供，写权限与功能额度分别判定。
+
+先查 [`TimelineProjectAuthorizationServiceTest.tenantMismatchFailsBeforeAuthorizationDecision`](../../../platform-app/src/test/java/com/example/platform/web/render/TimelineProjectAuthorizationServiceTest.java)。路径和会话租户冲突时，授权服务应在进入资源决策前拒绝。再查 [`AccountResourceExecutionAcceptanceTest`](../../../platform-app/src/test/java/com/example/platform/component/workspace/AccountResourceExecutionAcceptanceTest.java) 对历史归属、成员变化和资源回滚的覆盖。
+
+主归属工程　[`identity-access-module`](../../../identity-access-module/build.gradle.kts)、[`entitlement-module`](../../../entitlement-module/build.gradle.kts)、[`policy-governance-module`](../../../policy-governance-module/build.gradle.kts)
+
+## 02 素材接入与存储
+
+**上传成功后，剪辑器为何仍找不到可用视频流？**
+
+在 `platform-app` 先定位 [`SourceMediaUploadController.upload`](../../../platform-app/src/main/java/com/example/platform/web/artifact/SourceMediaUploadController.java)。沿请求键查 Storage 的对象回执，再看 [`ArtifactUploadAdmissionService.prepare`](../../../artifact-module/src/main/java/com/example/platform/artifact/infrastructure/ArtifactUploadAdmissionService.java) 的探测结果及 [`ArtifactUploadAdmissionService.admitPrepared`](../../../artifact-module/src/main/java/com/example/platform/artifact/infrastructure/ArtifactUploadAdmissionService.java) 的提交。[`MediaProbeNormalizer.normalizeSource`](../../../media-module/src/main/java/com/example/platform/media/domain/probe/MediaProbeNormalizer.java) 解析流事实。Storage 管字节与副本，Artifact 管准入、摘要及版本身份，媒体流标识用于选择具体流。
+
+[`SourceMediaUploadControllerTest.retryAfterStorageInterruptionDoesNotProbeOrChargeFirstAttempt`](../../../platform-app/src/test/java/com/example/platform/web/artifact/SourceMediaUploadControllerTest.java) 覆盖写入中断。恢复时从原键查明已有事实，避免重传或重复扣量。若物理副本失效，进一步核对 [`JdbcStorageObjectAuthorityRepository.findPlacement`](../../../storage-module/src/main/java/com/example/platform/storage/infrastructure/identity/JdbcStorageObjectAuthorityRepository.java)。
+
+主归属工程　[`artifact-module`](../../../artifact-module/build.gradle.kts)、[`media-module`](../../../media-module/build.gradle.kts)、[`storage-module`](../../../storage-module/build.gradle.kts)、[`storage-provider-opendal`](../../../storage-provider-opendal/build.gradle.kts)
+
+## 03 编辑、时间线与修订
+
+**预览正确，保存后重开却回到旧剪辑，先看哪里？**
+
+在 `platform-app` 对照 [`TimelineClipEditOperationController.preview`](../../../platform-app/src/main/java/com/example/platform/web/render/TimelineClipEditOperationController.java) 和 [`TimelineClipEditOperationController.apply`](../../../platform-app/src/main/java/com/example/platform/web/render/TimelineClipEditOperationController.java)。[`TimelineClipEditCommand.toOperationRequest`](../../../operation-module/src/main/java/com/example/platform/operation/application/TimelineClipEditCommand.java) 将编辑意图转换为精确时间和目标。只有应用分支能提交变更。音频路由与画面编排属于创作状态。
+
+在 `timeline-module` 从 [`TimelineRevisionSaveService.saveRevisionForCommand`](../../../timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionSaveService.java) 跟到 [`TimelineRevisionRepository`](../../../timeline-module/src/main/java/com/example/platform/timeline/adapter/TimelineRevisionRepository.java)。对照命令、预期父修订、实际头和固定的 Artifact。重开从 [`TimelineRevisionController.revisionSnapshot`](../../../platform-app/src/main/java/com/example/platform/web/render/TimelineRevisionController.java) 追至 [`TimelineSnapshotService.findOwnedById`](../../../timeline-module/src/main/java/com/example/platform/timeline/adapter/TimelineSnapshotService.java)，核对同一项目与租户。[`TimelineRevisionSaveServiceSnapshotIntegrationTest.conflict_leavesNoOrphanSnapshotPayload`](../../../render-module/src/test/java/com/example/platform/render/app/timeline/TimelineRevisionSaveServiceSnapshotIntegrationTest.java) 检查头冲突后没有孤立快照。
+
+主归属工程　[`operation-module`](../../../operation-module/build.gradle.kts)、[`timeline-module`](../../../timeline-module/build.gradle.kts)、[`audio-module`](../../../audio-module/build.gradle.kts)、[`composition-module`](../../../composition-module/build.gradle.kts)
+
+## 04 字幕、字体与图像
+
+**字幕里一个表情缺失，是字体覆盖还是换行导致的？**
+
+[`SubtitleLayoutController.layout`](../../../platform-app/src/main/java/com/example/platform/web/render/SubtitleLayoutController.java) 先核对项目读权限，再把输出宽度、字体区间和选区交给 [`SubtitleBlockLayout.png`](../../../font-text-module/src/main/java/com/example/platform/fonttext/typography/SubtitleBlockLayout.java)。比较返回的 PNG 与同一字体清单下的布局。[`TechnicalFontResolver.resolve`](../../../font-text-module/src/main/java/com/example/platform/fonttext/resolution/TechnicalFontResolver.java) 负责按受支持的覆盖范围选字形。图像与色彩处理保留自己的像素语义，字幕原文和时间仍归第 03 组。
+
+[`SubtitleBlockLayoutTest.pinnedEmojiSequencesRenderAndUnsupportedGlyphsAreRejected`](../../../font-text-module/src/test/java/com/example/platform/fonttext/typography/SubtitleBlockLayoutTest.java) 同时覆盖可显示的组合表情和不支持的字形。后者应明确拒绝。
+
+主归属工程　[`font-text-module`](../../../font-text-module/build.gradle.kts)、[`font-pipeline-module`](../../../font-pipeline-module/build.gradle.kts)、[`color-image-module`](../../../color-image-module/build.gradle.kts)
+
+## 05 智能辅助与模板
+
+**智能建议已经预览，为何确认时还要再审？**
+
+[`CreativeProposalController.confirm`](../../../platform-app/src/main/java/com/example/platform/web/render/CreativeProposalController.java) 接收指定版本。[`CreativeProposalService.confirm`](../../../platform-app/src/main/java/com/example/platform/creative/CreativeProposalService.java) 核对审阅人、摘要、工作流证据和当前版本头，再把确定的批次交给 Operation。提案服务保存版本与采纳回执。创作素材的镜头和相机引用随版本核对，建议与模板不直接改时间线。
+
+计划变化时应重新预览。[`CreativeProposalDraftTest.missingPlacementTimeOrDuplicatedFieldFailsWithoutChangingAnySourceStep`](../../../platform-app/src/test/java/com/example/platform/creative/CreativeProposalDraftTest.java) 检查缺失时间与重复字段都不会改写原步骤。人工编辑仍从第 03 组进入。
+
+**DEFERRED**　[`spring-ai-adapter`](../../../spring-ai-adapter/build.gradle.kts) 保持 HOLD，只有显式选择才进入构建，历史编译问题仍待处理。
+
+主归属工程　[`ai-module`](../../../ai-module/build.gradle.kts)、[`prompt-module`](../../../prompt-module/build.gradle.kts)
+
+## 06 渲染提交与执行规划
+
+**导出已返回作业号，是否已经渲染完成？**
+
+在 `platform-app` 从 [`RenderJobSubmissionController.submit`](../../../platform-app/src/main/java/com/example/platform/config/render/RenderJobSubmissionController.java) 进入 [`RevisionRenderSubmissionService.submit`](../../../platform-app/src/main/java/com/example/platform/config/render/RevisionRenderSubmissionService.java)。它按固定修订授权，调用 [`RenderSubmissionIdempotencyService.reserve`](../../../platform-app/src/main/java/com/example/platform/config/render/RenderSubmissionIdempotencyService.java) 和 [`RevisionRenderPlanningAndBindingService.planAndBind`](../../../platform-app/src/main/java/com/example/platform/config/render/RevisionRenderPlanningAndBindingService.java)。图算法处理遍历与依赖，规划组件决定执行计划与绑定。[`RenderBoundGraphService.save`](../../../platform-app/src/main/java/com/example/platform/config/render/RenderBoundGraphService.java) 持久化绑定输入。
+
+在 `render-module` 从 [`RenderJobRepository.findByIdAndProjectAndTenant`](../../../render-module/src/main/java/com/example/platform/render/infrastructure/RenderJobRepository.java) 查实际作业。响应中的 `PLANNED` 只描述受理时计划。同键不同请求应冲突。[`RenderJobSubmissionControllerTest.replayNormalizesFrameRateAndDistinguishesRaster`](../../../platform-app/src/test/java/com/example/platform/config/render/RenderJobSubmissionControllerTest.java) 检查等值帧率与不同画幅。[`RenderJobRepositoryTest.findByIdAndProjectAndTenantRejectsWrongProject`](../../../render-module/src/test/java/com/example/platform/render/infrastructure/RenderJobRepositoryTest.java) 检查跨项目拒读。
+
+主归属工程　[`render-module`](../../../render-module/build.gradle.kts)、[`render-plan-contracts`](../../../render-plan-contracts/build.gradle.kts)、[`media-capability-contracts`](../../../media-capability-contracts/build.gradle.kts)、[`media-execution-plan-module`](../../../media-execution-plan-module/build.gradle.kts)、[`platform-algorithms/graph`](../../../platform-algorithms/graph/build.gradle.kts)
+
+## 07 媒体引擎与插件
+
+**插件已安装，为什么仍不能执行渲染？**
+
+[`ProviderPluginHost.loadAndStart`](../../../provider-plugin-runtime-module/src/main/java/com/example/platform/providerplugin/ProviderPluginHost.java) 负责可信加载，[`ProviderPluginHost.catalog`](../../../provider-plugin-runtime-module/src/main/java/com/example/platform/providerplugin/ProviderPluginHost.java) 提供已登记的类型化贡献。[`FfmpegProviderPluginContribution.createRuntimeBinding`](../../../ffmpeg-provider-module/src/main/java/com/example/platform/ffmpeg/FfmpegProviderPluginContribution.java) 核对可执行文件和字体分发，错配时拒绝绑定。BMF 引擎与 [`BmfProviderExtension`](../../../bmf-provider-plugin-module/src/main/java/com/example/platform/bmfprovider/BmfProviderExtension.java) 桥接分别保留。平台契约决定能力，插件提供实现，业务接口不接收具体实现身份。
+
+[`ProviderPluginHostLifecycleTest.load_failure_stops_and_unloads_pf4j_and_clears_partial_typed_catalog`](../../../provider-plugin-runtime-module/src/test/java/com/example/platform/providerplugin/ProviderPluginHostLifecycleTest.java) 验证加载失败后的回收。FFmpeg 和 BMF 的契约分别查 [`FfmpegProviderPluginContributionTest`](../../../ffmpeg-provider-module/src/test/java/com/example/platform/ffmpeg/FfmpegProviderPluginContributionTest.java) 与 [`BmfCpuProviderContractTest`](../../../bmf-provider-module/src/test/java/com/example/platform/bmf/BmfCpuProviderContractTest.java)。
+
+主归属工程　[`provider-plugin-runtime-module`](../../../provider-plugin-runtime-module/build.gradle.kts)、[`ffmpeg-provider-module`](../../../ffmpeg-provider-module/build.gradle.kts)、[`bmf-provider-module`](../../../bmf-provider-module/build.gradle.kts)、[`bmf-provider-plugin-module`](../../../bmf-provider-plugin-module/build.gradle.kts)、[`extension-module`](../../../extension-module/build.gradle.kts)
+
+## 08 调度、执行与隔离
+
+**作业已入队，工作进程为什么没有产出？**
+
+从 [`RenderJobDispatchService.tryDispatch`](../../../platform-app/src/main/java/com/example/platform/config/render/RenderJobDispatchService.java) 查作业锁、派发意图和截止时间。[`TemporalRenderJobWorkflowStarter.start`](../../../platform-app/src/main/java/com/example/platform/config/render/TemporalRenderJobWorkflowStarter.java) 用固定工作流身份发起调度。派发记录由渲染域保留，Worker Fabric 管领取、租约与执行回执，[`SandboxRuntimeCommandExecutor.execute`](../../../worker-fabric-module/src/main/java/com/example/platform/workerfabric/domain/providernative/SandboxRuntimeCommandExecutor.java) 负责受限执行。远端渲染与沙箱进程各有独立角色。
+
+[`TemporalRenderJobWorkflowStarterTest.missingTemporalClientFailsClosed`](../../../platform-app/src/test/java/com/example/platform/config/render/TemporalRenderJobWorkflowStarterTest.java) 区分服务不可用和已启动。即使进程返回零，缺少输出仍须拒绝，见 [`SandboxRuntimeCommandExecutorTest.exit_zero_without_candidate_bytes_cannot_reach_output_staging_or_completion`](../../../worker-fabric-module/src/test/java/com/example/platform/workerfabric/domain/providernative/SandboxRuntimeCommandExecutorTest.java)。
+
+主归属工程　[`workflow-module`](../../../workflow-module/build.gradle.kts)、[`worker-fabric-module`](../../../worker-fabric-module/build.gradle.kts)、[`remote-render-worker`](../../../remote-render-worker/build.gradle.kts)、[`sandbox-isolation-module`](../../../sandbox-isolation-module/build.gradle.kts)、[`sandbox-worker`](../../../sandbox-worker/build.gradle.kts)
+
+## 09 交付、通知与发布
+
+**收到了完成通知，为什么还是不能下载成片？**
+
+分三步检查，分别保留结果。
+
+1. [`NotificationEventHandler.handle`](../../../notification-module/src/main/java/com/example/platform/notification/app/NotificationEventHandler.java) 处理事件。用 [`NotificationEventHandlerTest.handlePersistsEventAndRefusesUnaddressedDelivery`](../../../notification-module/src/test/java/com/example/platform/notification/app/NotificationEventHandlerTest.java) 核对缺少可信收件人时的处理。通知、出站事件与社交发布均不能授予下载权。
+2. 从 [`ProjectDeliveryController.result`](../../../delivery-module/src/main/java/com/example/platform/delivery/api/ProjectDeliveryController.java) 进入 [`DeliveryService.result`](../../../delivery-module/src/main/java/com/example/platform/delivery/app/DeliveryService.java)，核对项目权限、源作业和交付记录选中的 Artifact。[`DeliveryServiceTest.readyRecordCannotBypassArtifactRevocation`](../../../delivery-module/src/test/java/com/example/platform/delivery/app/DeliveryServiceTest.java) 检查已撤权的产物。
+3. 从 [`ArtifactContentController.content`](../../../artifact-module/src/main/java/com/example/platform/artifact/api/ArtifactContentController.java) 查 [`ArtifactContentReadService.read`](../../../artifact-module/src/main/java/com/example/platform/artifact/infrastructure/ArtifactContentReadService.java)，核对租户、项目、作业、当前副本和实际字节。[`ArtifactContentReadTest.wrongLengthOrDigestIsNotDisclosedEvenIfStorageClaimsVerification`](../../../artifact-module/src/test/java/com/example/platform/artifact/app/ArtifactContentReadTest.java) 检查长度或摘要错误时拒绝返回。
+
+主归属工程　[`delivery-module`](../../../delivery-module/build.gradle.kts)、[`notification-module`](../../../notification-module/build.gradle.kts)、[`social-publish-module`](../../../social-publish-module/build.gradle.kts)、[`outbox-event-module`](../../../outbox-event-module/build.gradle.kts)
+
+## 10 用量、成本与商业功能
+
+**上传重试后，怎样确认额度只扣了一次？**
+
+沿第 02 组的请求键查 [`CommercialAdmissionService.decideForAcceptance`](../../../entitlement-module/src/main/java/com/example/platform/entitlement/app/CommercialAdmissionService.java)、[`QuotaUsageAuthority.execute`](../../../entitlement-module/src/main/java/com/example/platform/entitlement/app/QuotaUsageAuthority.java) 和 [`QuotaUsageJdbcRepository.apply`](../../../entitlement-module/src/main/java/com/example/platform/entitlement/infrastructure/QuotaUsageJdbcRepository.java)。额度归第 01 组的权益服务，按主体、周期和操作键核对回执。[`UsageBillingController.getLedger`](../../../billing-module/src/main/java/com/example/platform/billing/api/UsageBillingController.java) 提供账务读取。成本、账本与历史结算应各按原单位核对。
+
+[`QuotaUsageAuthorityPostgresTest.concurrentDuplicateKeyHasOneAuditRowAndOneCommittedResult`](../../../entitlement-module/src/test/java/com/example/platform/entitlement/app/QuotaUsageAuthorityPostgresTest.java) 验证并发同键。载荷改变时应拒绝，见 [`QuotaUsageAuthorityPostgresTest.reusedIdempotencyKeyWithDifferentSemanticPayloadFailsClosed`](../../../entitlement-module/src/test/java/com/example/platform/entitlement/app/QuotaUsageAuthorityPostgresTest.java)。商城、购物车与新结账入口已收缩，原订单、支付与未结义务仍需保留。付费订阅计入 `billing-module`。
+
+主归属工程　[`usage-contract-module`](../../../usage-contract-module/build.gradle.kts)、[`billing-module`](../../../billing-module/build.gradle.kts)、[`commerce-module`](../../../commerce-module/build.gradle.kts)、[`payment-module`](../../../payment-module/build.gradle.kts)
+
+## 11 审计、可观测性与分析
+
+**如何查明一次操作为何被拒，又避免泄露敏感信息？**
+
+从 [`AuditQueryController.getRecord`](../../../audit-compliance-module/src/main/java/com/example/platform/audit/api/AuditQueryController.java) 进入 [`AuditQueryService.findById`](../../../audit-compliance-module/src/main/java/com/example/platform/audit/app/AuditQueryService.java)。核对事件时间、动作、资源与主体，查看 [`AuditService.record`](../../../audit-compliance-module/src/main/java/com/example/platform/audit/app/AuditService.java) 留下的事实和 [`AuditQueryService.sanitizePayload`](../../../audit-compliance-module/src/main/java/com/example/platform/audit/app/AuditQueryService.java) 的输出。可观测性用于定位请求，统计分析不决定权限或结算。
+
+[`AuditQueryServiceTest.findById_notFound_returnsEmpty`](../../../audit-compliance-module/src/test/java/com/example/platform/audit/app/AuditQueryServiceTest.java) 检查不存在的记录，[`AuditQueryServiceTest.sanitizePayload_redactsSensitiveKeys`](../../../audit-compliance-module/src/test/java/com/example/platform/audit/app/AuditQueryServiceTest.java) 检查敏感字段脱敏。
+
+主归属工程　[`observability-module`](../../../observability-module/build.gradle.kts)、[`audit-compliance-module`](../../../audit-compliance-module/build.gradle.kts)、[`audit-contract-module`](../../../audit-contract-module/build.gradle.kts)、[`user-analytics-module`](../../../user-analytics-module/build.gradle.kts)
+
+## 12 应用装配与共享基础
+
+**相同的代码在一种启动方式下可用，另一种为什么拒绝启动？**
+
+从 [`PlatformApplication.main`](../../../platform-app/src/main/java/com/example/platform/PlatformApplication.java) 找到应用装配，再按[启动配置](current-startup-profiles.md)核对角色、条件 Bean 和分发包。[`ProductionSafetyValidator.validateProductionReadiness`](../../../platform-app/src/main/java/com/example/platform/production/ProductionSafetyValidator.java) 负责启动前检查。共享内核提供基础类型，生成的数据库类型由[迁移基线](../../database/flyway-migration-baseline.md)约束，密钥配置留在受控环境。
+
+[`ProductionSafetyValidatorTest.failsWhenJwtUsesInsecureDefault`](../../../platform-app/src/test/java/com/example/platform/production/ProductionSafetyValidatorTest.java) 验证不安全的默认值被拒绝。排障记录只需检查结果和配置项名。
+
+主归属工程　[`platform-app`](../../../platform-app/build.gradle.kts)、[`platform-distribution`](../../../platform-distribution/build.gradle.kts)、[`shared-kernel`](../../../shared-kernel/build.gradle.kts)、[`typed-schema-module`](../../../typed-schema-module/build.gradle.kts)、[`secrets-config-module`](../../../secrets-config-module/build.gradle.kts)
+
+---
 
 > Treat the June 2026 inventory below as historical context. Check the [current handoff](../governance/project-state/current-state.yaml) and [capability lookup](../../../ARCHITECTURE_AND_CAPABILITIES.md) before reuse.
 

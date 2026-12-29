@@ -31,6 +31,8 @@ Automated deployment, unrestricted generation and model access are outside this 
 
 ## Architecture Overview
 
+[Trace an upload, edit, render or download through the code and tests · 中文导航](docs/architecture/current/current-module-status.md)
+
 - `frontend/src/product` contains the mounted editors. `platform-app` owns application wiring and the creative workspace.
 - Domain modules own permissions, revisions, assets, execution and delivery. See the [architecture entry](docs/architecture/current/architecture-entrypoint.md) and [development principles](docs/engineering/functional-development-and-module-principles.md).
 - [Build and storage baseline](docs/development/canonical-baseline.md) covers project counts, database migrations and image contexts.

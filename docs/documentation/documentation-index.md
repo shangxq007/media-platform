@@ -1,5 +1,7 @@
 # Documentation index
 
+[中文开发导航 · 十二组业务入口、决策方法与拒绝用例](../architecture/current/current-module-status.md)
+
 Classification checkpoint: 2026-09-22. The [path-level classification inventory](../architecture/governance/document-classification-inventory.tsv) assigns exactly one document class to each in-scope artifact. Classification controls navigation; old `ACTIVE` or `canonical` labels retained inside evidence do not promote it to current guidance.
 
 ## Current normative guidance

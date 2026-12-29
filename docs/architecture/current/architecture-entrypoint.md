@@ -26,6 +26,8 @@ blocks_v5: false
 
 # Current Architecture Entrypoint
 
+[按用户操作找代码和测试 · 十二组开发导航](current-module-status.md)
+
 [Capability lookup](../../../ARCHITECTURE_AND_CAPABILITIES.md) · [Retirements and retained obligations](../../governance/OWNER_DECISIONS.md#od-041-retirement-and-preservation) · [Validation scope](../governance/project-state/validation-inventory.yaml)
 
 从[项目交接索引](../governance/project-state/current-state.yaml)进入，依次核对[当前决定](../../governance/OWNER_DECISIONS.md)、[模块和写入边界](../03-module-architecture.md)、[能力与证据](../governance/project-state/creation-capabilities.md)及[下一项决定](../governance/project-state/creation-roadmap.md)。索引首段记录主线。候选的提交、树和实测结果以独立读回及外部交付回执为准。

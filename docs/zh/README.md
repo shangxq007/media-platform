@@ -1,5 +1,7 @@
 # 媒体平台 (Media Platform)
 
+[当前开发导航 · 按业务问题找代码与测试](../architecture/current/current-module-status.md)
+
 > **状态:** 生产就绪审查完成 (Prompt 13-53)  
 > **最后更新:** 2026-05-14  
 > **版本:** 0.1.0

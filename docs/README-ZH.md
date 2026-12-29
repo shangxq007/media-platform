@@ -1,5 +1,7 @@
 # 媒体平台使用路线
 
+[开发导航 · 从上传、剪辑、导出到私有下载](architecture/current/current-module-status.md)
+
 [技术索引](documentation/documentation-index.md)统一维护契约、实施说明和历史材料的入口。
 
 1. 按[本地构建指南](development/canonical-baseline.md)配置 JDK 25、Gradle 包装器、Podman 和 PostgreSQL 18。先用独立目录跑一次 CPU 渲染，按[验证指南](dev/verify.md)排查缺失的编码器、身份服务和工作进程。
