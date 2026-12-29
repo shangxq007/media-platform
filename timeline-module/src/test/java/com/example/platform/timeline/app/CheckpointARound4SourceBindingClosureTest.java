@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import com.example.platform.timeline.canonicalmodel.TimelineClipEffect;
+import com.example.platform.timeline.diff.TimelineRenderImpactLevel;
 import com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping;
 import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
 
@@ -130,9 +131,9 @@ class CheckpointARound4SourceBindingClosureTest {
                 candidateWithBinding(moved, range.start(), 2, 2), "r1");
         var slower = TimelineSnapshotConverter.toSnapshot(
                 candidateWithBinding(moved, range.start(), 4, 1), "r2");
-        assertPatchedPin(base, after, "r0", moved);
-        assertPatchedPin(after, slower, "r1", moved);
-        assertPatchedPin(slower, base, "r2", BINDING);
+        assertPatchedPin(base, after, "r0", moved, TimelineRenderImpactLevel.PARTIAL_RERENDER);
+        assertPatchedPin(after, slower, "r1", moved, TimelineRenderImpactLevel.FULL_RERENDER);
+        assertPatchedPin(slower, base, "r2", BINDING, TimelineRenderImpactLevel.FULL_RERENDER);
     }
 
     @Test
@@ -144,17 +145,17 @@ class CheckpointARound4SourceBindingClosureTest {
         var effects = TimelineSnapshotConverter.toSnapshot(
                 candidateWithBinding(OTHER_BINDING, MediaTime.ZERO, 2, 1,
                         List.of(new TimelineClipEffect("fx1", "blur", Map.of("radius", 3)))), "r3");
-        assertPatchedPin(base, replaced, "r0", OTHER_BINDING);
-        assertPatchedPin(replaced, timed, "r1", OTHER_BINDING);
-        assertPatchedPin(timed, effects, "r2", OTHER_BINDING);
+        assertPatchedPin(base, replaced, "r0", OTHER_BINDING, TimelineRenderImpactLevel.PARTIAL_RERENDER);
+        assertPatchedPin(replaced, timed, "r1", OTHER_BINDING, TimelineRenderImpactLevel.PARTIAL_RERENDER);
+        assertPatchedPin(timed, effects, "r2", OTHER_BINDING, TimelineRenderImpactLevel.PARTIAL_RERENDER);
     }
 
     private void assertPatchedPin(CanonicalTimelineSnapshot base, CanonicalTimelineSnapshot after,
-                                  String revision, MediaStreamSourceBinding expected) {
+                                  String revision, MediaStreamSourceBinding expected,
+                                  TimelineRenderImpactLevel expectedImpact) {
         var diff = new com.example.platform.timeline.diff.calculation.CanonicalTimelineDiffCalculator()
                 .calculate(base, after).diff();
-        assertEquals(com.example.platform.timeline.diff.TimelineRenderImpactLevel.PARTIAL_RERENDER,
-                diff.renderImpact().level());
+        assertEquals(expectedImpact, diff.renderImpact().level());
         var ops = diff.operations();
         var result = new TimelinePatchApplier().apply(
                 base, new TimelinePatch(new TimelinePatchId("range"), revision, ops, null, Map.of()));
