@@ -32,7 +32,7 @@ public class BillableUsageJdbcRepository {
 
     public AppendResult appendResult(BillableUsage usage) {
         Objects.requireNonNull(usage, "usage must not be null");
-        int inserted = jdbc.update("""
+        var inserted = jdbc.query("""
                 INSERT INTO billing.billable_usage (
                     billable_usage_id, tenant_id, principal_type, principal_id,
                     observed_usage_id, observed_dimension, observed_quantity_base_units,
@@ -42,8 +42,8 @@ public class BillableUsageJdbcRepository {
                     transformation_details, source_observation_timestamp, metered_at,
                     idempotency_key, trace_id, provenance_reference
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT DO NOTHING
-                """,
+                ON CONFLICT DO NOTHING RETURNING *
+                """, this::mapRow,
                 usage.billableUsageId(),
                 usage.tenantId(),
                 usage.principalRef().actorType(),
@@ -65,8 +65,8 @@ public class BillableUsageJdbcRepository {
                 usage.idempotencyKey(),
                 usage.traceId(),
                 usage.provenanceReference());
-        if (inserted == 1) {
-            return new AppendResult(usage, true);
+        if (!inserted.isEmpty()) {
+            return new AppendResult(inserted.getFirst(), true);
         }
         BillableUsage existing = findByTenantAndIdempotencyKey(
                 usage.tenantId(), usage.idempotencyKey()).orElseThrow(

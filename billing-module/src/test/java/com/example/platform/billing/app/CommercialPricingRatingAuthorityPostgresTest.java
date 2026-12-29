@@ -1,5 +1,6 @@
 package com.example.platform.billing.app;
 
+import static com.example.platform.billing.ConcurrentCalls.concurrently;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -29,11 +30,6 @@ import com.example.platform.usage.api.UsageUnit;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -235,7 +231,7 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
         RateUsageCommand command = new RateUsageCommand(
                 usage, "rule-api", 1, "concurrent-rate", EFFECTIVE, "trace-rate");
 
-        List<RatedUsageRecord> results = concurrently(12, () -> rating.rate(command));
+        List<RatedUsageRecord> results = concurrently(12, 20, ignored -> rating.rate(command));
 
         assertEquals(1, results.stream().distinct().count());
         assertEquals(1L, ratedRepository.countByTenant(tenant));
@@ -286,30 +282,6 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
                 UsageDimension.REQUEST, exact, "meter-rule", "v1",
                 MeteringTransformationKind.IDENTITY, "identity", EFFECTIVE, EFFECTIVE,
                 "bill-idem-" + id, "trace-bill", "observed-" + id);
-    }
-
-    private static <T> List<T> concurrently(int workers, java.util.concurrent.Callable<T> action)
-            throws Exception {
-        ExecutorService pool = Executors.newFixedThreadPool(workers);
-        CountDownLatch ready = new CountDownLatch(workers);
-        CountDownLatch start = new CountDownLatch(1);
-        try {
-            List<Future<T>> futures = new java.util.ArrayList<>();
-            for (int index = 0; index < workers; index++) {
-                futures.add(pool.submit(() -> {
-                    ready.countDown();
-                    start.await(10, TimeUnit.SECONDS);
-                    return action.call();
-                }));
-            }
-            ready.await(10, TimeUnit.SECONDS);
-            start.countDown();
-            List<T> results = new java.util.ArrayList<>();
-            for (Future<T> future : futures) results.add(future.get(20, TimeUnit.SECONDS));
-            return results;
-        } finally {
-            pool.shutdownNow();
-        }
     }
 
     @Configuration

@@ -1,5 +1,6 @@
 package com.example.platform.billing.app;
 
+import static com.example.platform.billing.ConcurrentCalls.concurrently;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -17,11 +18,6 @@ import com.example.platform.shared.commercial.PrincipalType;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -73,6 +69,7 @@ class BillingInvoiceLedgerAuthorityPostgresTest extends PostgresTestContainerSup
                          billing.billable_usage, billing.observed_runtime_usage
                 """);
         persistRated("rated-1", 2, 10, "USD");
+        persistRated("rated-eur", 1, 5, "EUR");
         persistRated("rated-issue", 2, 10, "USD");
         persistRated("rated-concurrent", 1, 7, "USD");
         persistRated("rated-rollback", 1, 9, "USD");
@@ -197,6 +194,10 @@ class BillingInvoiceLedgerAuthorityPostgresTest extends PostgresTestContainerSup
                 "void", "trace", NOW));
         assertEquals(InvoiceStatus.VOID, voided.status());
         assertEquals(3, ledger.findByTenant("tenant-a").size());
+        var reversal = ledger.findByReference("tenant-a", "INVOICE_VOID", "invoice-void",
+                BillingLedgerEntry.TYPE_ADJUSTMENT).orElseThrow();
+        assertEquals(new Money(-8, "USD"), reversal.amount());
+        assertEquals(principal("tenant-a"), reversal.principal());
     }
 
     @Test
@@ -208,7 +209,7 @@ class BillingInvoiceLedgerAuthorityPostgresTest extends PostgresTestContainerSup
         InvoiceCommand command = InvoiceCommand.finalizeInvoice(principal("tenant-a"),
                 "invoice-concurrent", 2, "same-finalize", "actor", "issue", "trace", NOW);
 
-        List<InvoiceCommandResult> results = concurrently(10, () -> service.execute(command));
+        List<InvoiceCommandResult> results = concurrently(10, 20, ignored -> service.execute(command));
 
         assertEquals(1, results.stream().distinct().count());
         assertEquals(1, ledger.findByTenant("tenant-a").size());
@@ -297,30 +298,6 @@ class BillingInvoiceLedgerAuthorityPostgresTest extends PostgresTestContainerSup
 
     private static PrincipalRef principal(String tenant) {
         return PrincipalRef.tenantScoped(tenant, PrincipalType.USER, "user-1");
-    }
-
-    private static <T> List<T> concurrently(int workers, java.util.concurrent.Callable<T> action)
-            throws Exception {
-        ExecutorService pool = Executors.newFixedThreadPool(workers);
-        CountDownLatch ready = new CountDownLatch(workers);
-        CountDownLatch start = new CountDownLatch(1);
-        try {
-            List<Future<T>> futures = new java.util.ArrayList<>();
-            for (int index = 0; index < workers; index++) {
-                futures.add(pool.submit(() -> {
-                    ready.countDown();
-                    start.await(10, TimeUnit.SECONDS);
-                    return action.call();
-                }));
-            }
-            ready.await(10, TimeUnit.SECONDS);
-            start.countDown();
-            List<T> results = new java.util.ArrayList<>();
-            for (Future<T> future : futures) results.add(future.get(20, TimeUnit.SECONDS));
-            return results;
-        } finally {
-            pool.shutdownNow();
-        }
     }
 
     @Configuration

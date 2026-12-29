@@ -1,7 +1,9 @@
 package com.example.platform.billing.app;
 
+import static com.example.platform.billing.ConcurrentCalls.concurrently;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.platform.billing.domain.CreditWalletCommand;
 import com.example.platform.billing.domain.CreditWalletCommandResult;
@@ -12,11 +14,6 @@ import com.example.platform.shared.commercial.PrincipalType;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -179,7 +176,7 @@ class CreditWalletAuthorityPostgresTest extends PostgresTestContainerSupport {
         service.execute(CreditWalletCommand.credit(principal("tenant-a"), "wallet-concurrent",
                 new Money(100, "USD"), 1, "TOPUP", "c", "credit",
                 "credit-c", "actor", "credit", "trace", NOW));
-        List<Outcome> debits = concurrently(2, index -> () -> attempt(() -> service.execute(
+        List<Outcome> debits = concurrently(2, 20, index -> attempt(() -> service.execute(
                 CreditWalletCommand.debit(principal("tenant-a"), "wallet-concurrent",
                         new Money(80, "USD"), 2, "USAGE", "debit-" + index, "debit",
                         "debit-c-" + index, "actor", "debit", "trace", NOW))));
@@ -191,7 +188,7 @@ class CreditWalletAuthorityPostgresTest extends PostgresTestContainerSupport {
         service.execute(CreditWalletCommand.credit(principal("tenant-a", "user-2"), "wallet-reserve",
                 new Money(100, "USD"), 1, "TOPUP", "r", "credit",
                 "credit-r", "actor", "credit", "trace", NOW));
-        List<Outcome> reserves = concurrently(2, index -> () -> attempt(() -> service.execute(
+        List<Outcome> reserves = concurrently(2, 20, index -> attempt(() -> service.execute(
                 CreditWalletCommand.reserve(principal("tenant-a", "user-2"), "wallet-reserve",
                         "reservation-" + index, new Money(80, "USD"), 2,
                         "RENDER", "job-" + index, "reserve", "reserve-c-" + index,
@@ -213,7 +210,7 @@ class CreditWalletAuthorityPostgresTest extends PostgresTestContainerSupport {
                 new Money(50, "USD"), 3, "RENDER", "job-f", "finalize",
                 "finalize-f", "actor", "finalize", "trace", NOW);
 
-        List<CreditWalletCommandResult> results = concurrently(10, ignored -> () -> service.execute(command));
+        List<CreditWalletCommandResult> results = concurrently(10, 20, ignored -> service.execute(command));
 
         assertEquals(1, results.stream().distinct().count());
         assertEquals(new Money(50, "USD"), results.get(0).wallet().balance());
@@ -240,6 +237,45 @@ class CreditWalletAuthorityPostgresTest extends PostgresTestContainerSupport {
         jdbc.execute("DROP TRIGGER fail_credit_transaction ON billing.credit_transaction");
         jdbc.execute("DROP FUNCTION fail_credit_transaction_for_test()");
 
+        rejectCommandReceipt();
+        assertThrows(RuntimeException.class, () -> service.execute(
+                CreditWalletCommand.credit(principal("tenant-a"), "wallet-rollback",
+                        new Money(100, "USD"), 1, "TOPUP", "audit", "credit",
+                        "audit-fail", "actor", "credit", "trace", NOW)));
+        assertEquals(0L, repository.findWalletForUpdate("tenant-a", "wallet-rollback")
+                .orElseThrow().balanceMinor());
+        assertEquals(0, repository.findTransactions("tenant-a", "wallet-rollback").size());
+    }
+
+    @Test
+    void failedReservationReceiptLeavesNoHoldAndCanRetryAfterRestart() {
+        createWallet("wallet", "tenant-a", "USD");
+        service.execute(CreditWalletCommand.credit(principal("tenant-a"), "wallet", new Money(100, "USD"),
+                1, "TOPUP", "ref", "credit", "credit", "actor", "credit", "trace", NOW));
+        var command = CreditWalletCommand.reserve(principal("tenant-a"), "wallet", "hold",
+                new Money(70, "USD"), 2, "RENDER", "job", "reserve", "reserve", "actor", "reserve", "trace", NOW);
+        rejectCommandReceipt();
+        try {
+            var failure = assertThrows(org.springframework.dao.DataAccessException.class, () -> service.execute(command));
+            assertTrue(failure.getMostSpecificCause().getMessage().contains("audit failure"));
+            assertEquals(100L, repository.findWalletForUpdate("tenant-a", "wallet").orElseThrow().balanceMinor());
+            assertEquals(java.util.Optional.empty(), repository.findReservationForUpdate("tenant-a", "wallet", "hold"));
+            assertEquals(java.util.Optional.empty(), repository.findCommand("tenant-a", "reserve"));
+            assertEquals(1, repository.findTransactions("tenant-a", "wallet").size());
+        } finally {
+            jdbc.execute("DROP TRIGGER fail_credit_command ON billing.credit_wallet_command");
+            jdbc.execute("DROP FUNCTION fail_credit_command_for_test()");
+        }
+        restartService();
+        var receipt = service.execute(command);
+        assertEquals(receipt, service.execute(command));
+        assertEquals(100L, receipt.wallet().balanceMinor());
+        assertEquals(70L, repository.activeReservedMinor("tenant-a", "wallet"));
+        assertEquals(2, repository.findTransactions("tenant-a", "wallet").size());
+        assertEquals("hold", receipt.reservationId());
+    }
+
+    private static void rejectCommandReceipt() {
         jdbc.execute("""
                 CREATE FUNCTION fail_credit_command_for_test() RETURNS trigger AS $$
                 BEGIN RAISE EXCEPTION 'audit failure'; END; $$ LANGUAGE plpgsql
@@ -248,13 +284,6 @@ class CreditWalletAuthorityPostgresTest extends PostgresTestContainerSupport {
                 CREATE TRIGGER fail_credit_command BEFORE INSERT ON billing.credit_wallet_command
                 FOR EACH ROW EXECUTE FUNCTION fail_credit_command_for_test()
                 """);
-        assertThrows(RuntimeException.class, () -> service.execute(
-                CreditWalletCommand.credit(principal("tenant-a"), "wallet-rollback",
-                        new Money(100, "USD"), 1, "TOPUP", "audit", "credit",
-                        "audit-fail", "actor", "credit", "trace", NOW)));
-        assertEquals(0L, repository.findWalletForUpdate("tenant-a", "wallet-rollback")
-                .orElseThrow().balanceMinor());
-        assertEquals(0, repository.findTransactions("tenant-a", "wallet-rollback").size());
     }
 
     private static void createWallet(String walletId, String tenant, String currency) {
@@ -274,26 +303,6 @@ class CreditWalletAuthorityPostgresTest extends PostgresTestContainerSupport {
     private static Outcome attempt(Runnable action) {
         try { action.run(); return new Outcome(true); }
         catch (IllegalStateException expected) { return new Outcome(false); }
-    }
-
-    private static <T> List<T> concurrently(int workers,
-            java.util.function.IntFunction<java.util.concurrent.Callable<T>> actions) throws Exception {
-        ExecutorService pool = Executors.newFixedThreadPool(workers);
-        CountDownLatch ready = new CountDownLatch(workers);
-        CountDownLatch start = new CountDownLatch(1);
-        try {
-            List<Future<T>> futures = new java.util.ArrayList<>();
-            for (int index = 0; index < workers; index++) {
-                var action = actions.apply(index);
-                futures.add(pool.submit(() -> {
-                    ready.countDown(); start.await(10, TimeUnit.SECONDS); return action.call();
-                }));
-            }
-            ready.await(10, TimeUnit.SECONDS); start.countDown();
-            List<T> results = new java.util.ArrayList<>();
-            for (Future<T> future : futures) results.add(future.get(20, TimeUnit.SECONDS));
-            return results;
-        } finally { pool.shutdownNow(); }
     }
 
     record Outcome(boolean success) {}

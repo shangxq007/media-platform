@@ -62,7 +62,8 @@ class UsageOutboxEventAtomicityTest extends PostgresTestContainerSupport {
 
     @Test
     void outboxFailureRollsBackObservationWithoutHalfState() {
-        assertThrows(RuntimeException.class, () -> publisher.appendWithOutbox(observation()));
+        var failure = assertThrows(RuntimeException.class, () -> publisher.appendWithOutbox(observation()));
+        assertEquals("forced outbox failure", failure.getMessage());
         assertEquals(0L, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM billing.observed_runtime_usage", Long.class));
     }

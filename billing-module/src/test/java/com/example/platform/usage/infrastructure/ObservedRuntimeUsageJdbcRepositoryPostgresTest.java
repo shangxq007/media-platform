@@ -1,5 +1,6 @@
 package com.example.platform.usage.infrastructure;
 
+import static com.example.platform.billing.ConcurrentCalls.concurrently;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -16,13 +17,7 @@ import com.example.platform.usage.api.UsageProvenance;
 import com.example.platform.usage.api.UsageQuantity;
 import com.example.platform.usage.api.UsageUnit;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -101,6 +96,29 @@ class ObservedRuntimeUsageJdbcRepositoryPostgresTest extends PostgresTestContain
     }
 
     @Test
+    void subMicrosecondRoundingMatchesStoredObservationAndStillRejectsChangedTime() {
+        var input = preciseObservation(499);
+        var first = repository.append(input);
+        assertEquals(OCCURRED, first.occurredAt());
+        assertEquals(OBSERVED.plusNanos(1_000), first.observedAt());
+        assertEquals(RECORDED.plusSeconds(1), first.recordedAt());
+        assertEquals(first, repository.findByTenantAndId("tenant-a", first.observedUsageId()).orElseThrow());
+        assertEquals(first, repository.append(input));
+        assertEquals(first, repository.append(preciseObservation(499)));
+        assertThrows(IllegalStateException.class, () -> repository.append(preciseObservation(500)));
+        assertEquals(1L, countRows());
+    }
+
+    private static ObservedRuntimeUsage preciseObservation(int nanos) {
+        return ObservedRuntimeUsage.observe("tenant-a", "project-a", new CanonicalActorRef("user-a", "USER"),
+                OperationRef.of("operation-a", "attempt-a"), "execution-a", new ProviderRef("provider-a"),
+                "capability-a", UsageDimension.DURATION, UsageQuantity.fromBaseUnits(1, UsageUnit.MILLISECONDS),
+                RuntimeOutcome.SUCCEEDED, OCCURRED.plusNanos(nanos), OBSERVED.plusNanos(500),
+                RECORDED.plusNanos(999_999_999), UsageProvenance.REPORTED, "runtime", "source-ref-a",
+                "trace-a", "precision");
+    }
+
+    @Test
     void readsAreTenantScoped() {
         ObservedRuntimeUsage saved = repository.append(observation(
                 "tenant-a", "attempt-1", "tenant-key", 1, RuntimeOutcome.SUCCEEDED));
@@ -113,7 +131,7 @@ class ObservedRuntimeUsageJdbcRepositoryPostgresTest extends PostgresTestContain
 
     @Test
     void concurrentDuplicateCreatesOneRow() throws Exception {
-        List<ObservedRuntimeUsage> results = concurrently(12, () -> repository.append(observation(
+        List<ObservedRuntimeUsage> results = concurrently(12, 30, ignored -> repository.append(observation(
                 "tenant-a", "attempt-1", "concurrent-key", 9, RuntimeOutcome.SUCCEEDED)));
 
         assertEquals(1, results.stream().distinct().count());
@@ -167,36 +185,5 @@ class ObservedRuntimeUsageJdbcRepositoryPostgresTest extends PostgresTestContain
 
     private static long countRows() {
         return jdbc.queryForObject("SELECT COUNT(*) FROM billing.observed_runtime_usage", Long.class);
-    }
-
-    private static <T> List<T> concurrently(int count, ThrowingSupplier<T> supplier)
-            throws Exception {
-        ExecutorService executor = Executors.newFixedThreadPool(count);
-        CountDownLatch ready = new CountDownLatch(count);
-        CountDownLatch start = new CountDownLatch(1);
-        try {
-            List<Future<T>> futures = new ArrayList<>();
-            for (int index = 0; index < count; index++) {
-                futures.add(executor.submit(() -> {
-                    ready.countDown();
-                    assertTrue(start.await(10, TimeUnit.SECONDS));
-                    return supplier.get();
-                }));
-            }
-            assertTrue(ready.await(10, TimeUnit.SECONDS));
-            start.countDown();
-            List<T> results = new ArrayList<>();
-            for (Future<T> future : futures) {
-                results.add(future.get(30, TimeUnit.SECONDS));
-            }
-            return results;
-        } finally {
-            executor.shutdownNow();
-        }
-    }
-
-    @FunctionalInterface
-    private interface ThrowingSupplier<T> {
-        T get() throws Exception;
     }
 }

@@ -31,7 +31,7 @@ public class ObservedRuntimeUsageJdbcRepository {
 
     public ObservedRuntimeUsage append(ObservedRuntimeUsage observation) {
         Objects.requireNonNull(observation, "observation must not be null");
-        int inserted = jdbc.update("""
+        var inserted = jdbc.query("""
                 INSERT INTO billing.observed_runtime_usage (
                     observed_usage_id, tenant_id, project_id, principal_type, principal_id,
                     operation_ref, attempt_ref, execution_ref, provider_ref, capability,
@@ -39,8 +39,8 @@ public class ObservedRuntimeUsageJdbcRepository {
                     occurred_at, observed_at, recorded_at, provenance, source,
                     source_reference, trace_id, idempotency_key
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
-                """,
+                ON CONFLICT (tenant_id, idempotency_key) DO NOTHING RETURNING *
+                """, this::mapRow,
                 observation.observedUsageId(),
                 observation.tenantId(),
                 observation.projectId(),
@@ -63,13 +63,13 @@ public class ObservedRuntimeUsageJdbcRepository {
                 observation.sourceReference(),
                 observation.traceId(),
                 observation.idempotencyKey());
-        if (inserted == 1) {
-            return observation;
+        if (!inserted.isEmpty()) {
+            return inserted.getFirst();
         }
         ObservedRuntimeUsage existing = findByTenantAndIdempotencyKey(
                 observation.tenantId(), observation.idempotencyKey()).orElseThrow(
                         () -> new IllegalStateException("Observation conflict row was not readable"));
-        if (!sameSemanticPayload(existing, observation)) {
+        if (!existing.equals(persistedPayload(observation, existing.observedUsageId()))) {
             throw new IllegalStateException(
                     "Idempotency key reused with different observed usage payload");
         }
@@ -126,26 +126,17 @@ public class ObservedRuntimeUsageJdbcRepository {
                 rs.getString("idempotency_key"));
     }
 
-    private static boolean sameSemanticPayload(
-            ObservedRuntimeUsage left, ObservedRuntimeUsage right) {
-        return Objects.equals(left.tenantId(), right.tenantId())
-                && Objects.equals(left.projectId(), right.projectId())
-                && Objects.equals(left.principalRef(), right.principalRef())
-                && Objects.equals(left.operationRef(), right.operationRef())
-                && Objects.equals(left.executionRef(), right.executionRef())
-                && Objects.equals(left.providerRef(), right.providerRef())
-                && Objects.equals(left.capability(), right.capability())
-                && left.dimension() == right.dimension()
-                && Objects.equals(left.quantity(), right.quantity())
-                && left.outcome() == right.outcome()
-                && Objects.equals(left.occurredAt(), right.occurredAt())
-                && Objects.equals(left.observedAt(), right.observedAt())
-                && Objects.equals(left.recordedAt(), right.recordedAt())
-                && left.provenance() == right.provenance()
-                && Objects.equals(left.source(), right.source())
-                && Objects.equals(left.sourceReference(), right.sourceReference())
-                && Objects.equals(left.traceId(), right.traceId())
-                && Objects.equals(left.idempotencyKey(), right.idempotencyKey());
+    // A replay can propose another generated ID. Compare every fact at the precision stored by PostgreSQL.
+    private static ObservedRuntimeUsage persistedPayload(ObservedRuntimeUsage fact, String storedId) {
+        return new ObservedRuntimeUsage(storedId, fact.tenantId(), fact.projectId(), fact.principalRef(),
+                fact.operationRef(), fact.executionRef(), fact.providerRef(), fact.capability(),
+                fact.dimension(), fact.quantity(), fact.outcome(), micros(fact.occurredAt()),
+                micros(fact.observedAt()), micros(fact.recordedAt()), fact.provenance(), fact.source(),
+                fact.sourceReference(), fact.traceId(), fact.idempotencyKey());
+    }
+
+    private static Instant micros(Instant value) {
+        return value.plusNanos(500).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

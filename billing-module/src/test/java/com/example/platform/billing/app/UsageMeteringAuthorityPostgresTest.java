@@ -1,5 +1,6 @@
 package com.example.platform.billing.app;
 
+import static com.example.platform.billing.ConcurrentCalls.concurrently;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -24,13 +25,7 @@ import com.example.platform.usage.api.UsageQuantity;
 import com.example.platform.usage.api.UsageUnit;
 import com.example.platform.usage.infrastructure.ObservedRuntimeUsageJdbcRepository;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -60,6 +55,7 @@ class UsageMeteringAuthorityPostgresTest extends PostgresTestContainerSupport {
 
     @BeforeAll
     static void createSchema() {
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
         dataSource = createDataSource();
         TestConfiguration.dataSource = dataSource;
         context = new AnnotationConfigApplicationContext(TestConfiguration.class);
@@ -69,50 +65,6 @@ class UsageMeteringAuthorityPostgresTest extends PostgresTestContainerSupport {
         billable = context.getBean(BillableUsageJdbcRepository.class);
         rules = context.getBean(MeteringRuleRegistry.class);
         audit = context.getBean(TestAudit.class);
-        jdbc.execute("""
-                CREATE TABLE IF NOT EXISTS billing.observed_runtime_usage (
-                    observed_usage_id varchar(64) primary key,
-                    tenant_id varchar(64) not null,
-                    project_id varchar(64), principal_type varchar(32) not null,
-                    principal_id varchar(128) not null, operation_ref varchar(128) not null,
-                    attempt_ref varchar(128) not null, execution_ref varchar(128),
-                    provider_ref varchar(128) not null, capability varchar(128) not null,
-                    dimension varchar(64) not null, quantity_base_units bigint not null,
-                    quantity_unit varchar(32) not null, operation_outcome varchar(32) not null,
-                    occurred_at timestamptz not null, observed_at timestamptz not null,
-                    recorded_at timestamptz not null, provenance varchar(32) not null,
-                    source varchar(128) not null, source_reference varchar(255) not null,
-                    trace_id varchar(128) not null, idempotency_key varchar(255) not null,
-                    unique (tenant_id, idempotency_key)
-                )
-                """);
-        jdbc.execute("""
-                CREATE TABLE IF NOT EXISTS billing.billable_usage (
-                    billable_usage_id varchar(64) primary key,
-                    tenant_id varchar(64) not null,
-                    principal_type varchar(32) not null,
-                    principal_id varchar(128) not null,
-                    observed_usage_id varchar(64) not null,
-                    observed_dimension varchar(64) not null,
-                    observed_quantity_base_units bigint not null,
-                    observed_quantity_unit varchar(32) not null,
-                    billable_meter varchar(128) not null,
-                    billable_dimension varchar(64) not null,
-                    billable_quantity_base_units bigint not null,
-                    billable_quantity_unit varchar(32) not null,
-                    metering_rule_id varchar(128) not null,
-                    metering_rule_version varchar(64) not null,
-                    transformation_kind varchar(64) not null,
-                    transformation_details text not null,
-                    source_observation_timestamp timestamptz not null,
-                    metered_at timestamptz not null,
-                    idempotency_key varchar(255) not null,
-                    trace_id varchar(128) not null,
-                    provenance_reference varchar(512) not null,
-                    unique (tenant_id, idempotency_key),
-                    unique (tenant_id, observed_usage_id, metering_rule_id, metering_rule_version)
-                )
-                """);
     }
 
     @AfterAll
@@ -127,10 +79,22 @@ class UsageMeteringAuthorityPostgresTest extends PostgresTestContainerSupport {
     void reset() {
         jdbc.execute("DROP TRIGGER IF EXISTS fail_billable_insert ON billing.billable_usage");
         jdbc.execute("DROP FUNCTION IF EXISTS fail_billable_insert_for_test()");
-        jdbc.execute("TRUNCATE TABLE billing.billable_usage, billing.observed_runtime_usage");
+        jdbc.execute("TRUNCATE TABLE billing.rated_usage_record, billing.billable_usage, billing.observed_runtime_usage");
         rules.clear();
         rules.register(millisecondsToSeconds("runtime-duration", "v1"));
         audit.reset();
+    }
+
+    @Test
+    void firstMeteringResultAndRetryShareTheStoredTimestamp() {
+        var fact = observations.append(observation("precision", 1_501));
+        var command = new MeterUsageCommand("tenant-a", fact.observedUsageId(),
+                "runtime-duration", "v1", METERED.plusNanos(750), "trace-meter");
+        var first = service.meter(command);
+        assertEquals(METERED.plusNanos(1_000), first.meteredAt());
+        assertEquals(first, service.meter(command));
+        assertEquals(1L, billableCount());
+        assertEquals(1L, audit.successfulCalls);
     }
 
     @Test
@@ -195,7 +159,7 @@ class UsageMeteringAuthorityPostgresTest extends PostgresTestContainerSupport {
         ObservedRuntimeUsage observation = observations.append(observation("concurrent-key", 1_501));
         MeterUsageCommand command = command(observation, "runtime-duration", "v1");
 
-        List<BillableUsage> results = concurrently(12, () -> service.meter(command));
+        List<BillableUsage> results = concurrently(12, 30, ignored -> service.meter(command));
 
         assertEquals(1, results.stream().distinct().count());
         assertEquals(1L, billableCount());
@@ -253,9 +217,9 @@ class UsageMeteringAuthorityPostgresTest extends PostgresTestContainerSupport {
         ObservedRuntimeUsage observation = observations.append(observation("audit-key", 1_501));
         audit.fail = true;
 
-        assertThrows(RuntimeException.class,
+        var failure = assertThrows(RuntimeException.class,
                 () -> service.meter(command(observation, "runtime-duration", "v1")));
-
+        assertEquals("forced billable audit failure", failure.getMessage());
         assertEquals(0L, billableCount());
         assertEquals(0L, audit.successfulCalls);
     }
@@ -273,8 +237,9 @@ class UsageMeteringAuthorityPostgresTest extends PostgresTestContainerSupport {
                 FOR EACH ROW EXECUTE FUNCTION fail_billable_insert_for_test()
                 """);
 
-        assertThrows(RuntimeException.class,
+        var failure = assertThrows(org.springframework.dao.DataAccessException.class,
                 () -> service.meter(command(observation, "runtime-duration", "v1")));
+        assertTrue(failure.getMostSpecificCause().getMessage().contains("forced billable failure"));
 
         assertEquals(0L, billableCount());
         assertEquals(0L, audit.successfulCalls);
@@ -323,37 +288,6 @@ class UsageMeteringAuthorityPostgresTest extends PostgresTestContainerSupport {
 
     private static long billableCount() {
         return jdbc.queryForObject("SELECT COUNT(*) FROM billing.billable_usage", Long.class);
-    }
-
-    private static <T> List<T> concurrently(int count, ThrowingSupplier<T> supplier)
-            throws Exception {
-        ExecutorService executor = Executors.newFixedThreadPool(count);
-        CountDownLatch ready = new CountDownLatch(count);
-        CountDownLatch start = new CountDownLatch(1);
-        try {
-            List<Future<T>> futures = new ArrayList<>();
-            for (int index = 0; index < count; index++) {
-                futures.add(executor.submit(() -> {
-                    ready.countDown();
-                    assertTrue(start.await(10, TimeUnit.SECONDS));
-                    return supplier.get();
-                }));
-            }
-            assertTrue(ready.await(10, TimeUnit.SECONDS));
-            start.countDown();
-            List<T> results = new ArrayList<>();
-            for (Future<T> future : futures) {
-                results.add(future.get(30, TimeUnit.SECONDS));
-            }
-            return results;
-        } finally {
-            executor.shutdownNow();
-        }
-    }
-
-    @FunctionalInterface
-    private interface ThrowingSupplier<T> {
-        T get() throws Exception;
     }
 
     static final class TestAudit implements BillableUsageAuditPort {
