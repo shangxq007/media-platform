@@ -1,7 +1,7 @@
 package com.example.platform.entitlement.app;
 
 import com.example.platform.entitlement.domain.*;
-import com.example.platform.policy.featureflag.domain.FeatureFlagDecision;
+import java.math.BigDecimal;
 import com.example.platform.shared.commercial.PrincipalRef;
 import com.example.platform.shared.commercial.PrincipalType;
 import org.slf4j.Logger;
@@ -68,6 +68,7 @@ public class AccessDecisionService {
             );
         }
 
+        BigDecimal remaining = null;
         if (request.requestedQuota() != null && request.requestedQuota().signum() > 0) {
             Instant decidedAt = Instant.now();
             YearMonth month = YearMonth.from(decidedAt.atZone(ZoneOffset.UTC));
@@ -80,6 +81,7 @@ public class AccessDecisionService {
                             request.requestedQuota(),
                             "access-check:" + request.tenantId() + ":" + request.featureKey(),
                             decidedAt);
+            remaining = quotaDecision.limitUnits().subtract(quotaDecision.usedUnits());
             if (!quotaDecision.allowed()) {
                 return new AccessDecision(
                         false, "QUOTA_EXCEEDED", "QUOTA_POLICY",
@@ -89,7 +91,7 @@ public class AccessDecisionService {
                         entitlementDecision.matchedGrantId(),
                         entitlementDecision.matchedOverrideId(),
                         entitlementDecision.matchedWorkspacePoolId(),
-                        quotaDecision.limitUnits().subtract(quotaDecision.usedUnits()),
+                        remaining,
                         null,
                         List.of("Request a quota increase or reduce usage"),
                         entitlementDecision.expiresAt(),
@@ -99,23 +101,6 @@ public class AccessDecisionService {
                         ffResult.reasons()
                 );
             }
-            return new AccessDecision(
-                    true, "ALLOW", entitlementDecision.reasonCode(),
-                    "Access granted",
-                    entitlementDecision.currentTier(),
-                    entitlementDecision.matchedPolicies(),
-                    entitlementDecision.matchedGrantId(),
-                    entitlementDecision.matchedOverrideId(),
-                    entitlementDecision.matchedWorkspacePoolId(),
-                    quotaDecision.limitUnits().subtract(quotaDecision.usedUnits()),
-                    null,
-                    List.of(),
-                    entitlementDecision.expiresAt(),
-                    false,
-                    ffResult.decisions(),
-                    ffResult.disabledByFlag(),
-                    ffResult.reasons()
-            );
         }
 
         return new AccessDecision(
@@ -126,7 +111,7 @@ public class AccessDecisionService {
                 entitlementDecision.matchedGrantId(),
                 entitlementDecision.matchedOverrideId(),
                 entitlementDecision.matchedWorkspacePoolId(),
-                null,
+                remaining,
                 null,
                 List.of(),
                 entitlementDecision.expiresAt(),
@@ -135,10 +120,6 @@ public class AccessDecisionService {
                 ffResult.disabledByFlag(),
                 ffResult.reasons()
         );
-    }
-
-    public EntitlementDecision evaluateEntitlement(AccessCheckRequest request) {
-        return entitlementDecisionService.evaluate(request);
     }
 
     private static PrincipalRef principal(AccessCheckRequest request) {

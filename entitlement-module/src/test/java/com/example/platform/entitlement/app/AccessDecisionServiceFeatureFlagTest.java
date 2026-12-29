@@ -6,9 +6,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import com.example.platform.entitlement.domain.*;
-import com.example.platform.entitlement.domain.QuotaUsageQuery;
+import static com.example.platform.entitlement.app.AccessDecisionServiceTest.grant;
 import com.example.platform.policy.featureflag.domain.*;
-import com.example.platform.entitlement.api.commercial.CommercialDecisionReason;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -20,7 +19,6 @@ class AccessDecisionServiceFeatureFlagTest {
 
     private AccessDecisionService accessDecisionService;
     private EntitlementDecisionService entitlementDecisionService;
-    private QuotaDecisionService quotaDecisionService;
     private AccessDecisionFeatureFlagService featureFlagService;
 
     @BeforeEach
@@ -30,17 +28,8 @@ class AccessDecisionServiceFeatureFlagTest {
         when(entitlements.listGrants(any())).thenAnswer(call -> List.of(
                 grant(call.getArgument(0), "export.preset.default_1080p"), grant(call.getArgument(0), "render.job.create")));
         QuotaPolicyService quotaPolicyService = new QuotaPolicyService();
-        QuotaUsageAuthority quotaUsageAuthority = mock(QuotaUsageAuthority.class);
-        when(quotaUsageAuthority.decide(any(QuotaUsageQuery.class))).thenAnswer(invocation -> {
-            QuotaUsageQuery query = invocation.getArgument(0);
-            boolean allowed = query.requestedUnits().compareTo(query.limitUnits()) <= 0;
-            return new com.example.platform.entitlement.api.commercial.QuotaDecision(
-                    query.principal(), query.quotaKey(), query.requestedUnits(),
-                    query.limitUnits(), 0, allowed,
-                    allowed ? CommercialDecisionReason.ALLOWED : CommercialDecisionReason.QUOTA_EXCEEDED,
-                    java.util.List.of(), "quota-usage-v1", query.traceId(), query.decidedAt());
-        });
-        quotaDecisionService = new QuotaDecisionService(quotaPolicyService, quotaUsageAuthority);
+        QuotaUsageAuthority quotaUsageAuthority = AccessDecisionServiceTest.emptyUsage();
+        var quotaDecisionService = new QuotaDecisionService(quotaPolicyService, quotaUsageAuthority);
         entitlementDecisionService = new EntitlementDecisionService(policyService, entitlements,
                 java.util.Optional.empty(), java.util.Optional.empty(), java.util.Optional.empty(),
                 java.util.Optional.of(quotaPolicyService), java.util.Optional.of(quotaUsageAuthority));
@@ -142,7 +131,7 @@ class AccessDecisionServiceFeatureFlagTest {
     }
 
     @Test
-    void evaluateEntitlementStillWorks() {
+    void directEntitlementQueryDoesNotConsultFeatureFlags() {
         AccessCheckRequest request = new AccessCheckRequest(
                 "tenant-1", null, "user-1",
                 "TENANT", "tenant-1",
@@ -150,18 +139,24 @@ class AccessDecisionServiceFeatureFlagTest {
                 "export.preset.free_720p_watermarked", "free_720p_watermarked", null,
                 "api", null, Map.of());
 
-        AccessDecisionFeatureFlagService.FeatureFlagAccessResult ffResult =
-                new AccessDecisionFeatureFlagService.FeatureFlagAccessResult(
-                        List.of(), false, List.of());
-        when(featureFlagService.evaluateForAccessDecision(request)).thenReturn(ffResult);
-
-        EntitlementDecision decision = accessDecisionService.evaluateEntitlement(request);
+        EntitlementDecision decision = entitlementDecisionService.evaluate(request);
         assertNotNull(decision);
         assertNotNull(decision.currentTier());
+        verifyNoInteractions(featureFlagService);
     }
 
-    private static EntitlementGrantView grant(com.example.platform.shared.commercial.PrincipalRef principal, String key) {
-        return new EntitlementGrantView("grant-" + key, principal, key, null,
-                "TEST", "test", "ACTIVE", java.time.Instant.EPOCH, null, 1, false);
+    @Test
+    void unrelatedFlagCannotReplaceGrantOrBecomeAnAuthorizationDecision() {
+        var request = new AccessCheckRequest("tenant-1", null, "user-1", "TENANT", "tenant-1",
+                "render", "render", null, "render.job.create", null, null, "api", null, Map.of());
+        var flag = new FeatureFlagDecision("export.gpu.v2.enabled", false, "disabled", "FLAG_DISABLED",
+                FeatureFlagProviderType.LOCAL, null, "tenant-1", null, "user-1", Instant.now(), Map.of());
+        when(featureFlagService.evaluateForAccessDecision(request)).thenReturn(
+                new AccessDecisionFeatureFlagService.FeatureFlagAccessResult(List.of(flag), true, List.of("disabled")));
+        var decision = accessDecisionService.check(request);
+        assertTrue(decision.allowed());
+        assertTrue(decision.disabledByFeatureFlag());
+        assertEquals(List.of(flag), decision.matchedFeatureFlags());
+        assertEquals("grant-render.job.create", decision.matchedGrantId());
     }
 }

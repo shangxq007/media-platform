@@ -27,14 +27,14 @@ class AccessDecisionFeatureFlagServiceTest {
         service = new AccessDecisionFeatureFlagService(featureFlagService, auditService);
     }
 
+    private static AccessCheckRequest request(String workspace) {
+        return new AccessCheckRequest("tenant-1", workspace, "user-1", "TENANT", "tenant-1",
+                "export", "export", null, "default_1080p", "default_1080p", null, "api", null, Map.of());
+    }
+
     @Test
     void evaluateForAccessDecisionWithEnabledFlags() {
-        AccessCheckRequest request = new AccessCheckRequest(
-                "tenant-1", "ws-1", "user-1",
-                "TENANT", "tenant-1",
-                "export", "export", null,
-                "default_1080p", "default_1080p", null,
-                "api", null, Map.of());
+        AccessCheckRequest request = request("ws-1");
 
         when(featureFlagService.getFlagsForContext(any(FeatureFlagContext.class)))
                 .thenReturn(List.of(
@@ -60,12 +60,7 @@ class AccessDecisionFeatureFlagServiceTest {
 
     @Test
     void evaluateForAccessDecisionWithDisabledFlag() {
-        AccessCheckRequest request = new AccessCheckRequest(
-                "tenant-1", "ws-1", "user-1",
-                "TENANT", "tenant-1",
-                "export", "export", null,
-                "default_1080p", "default_1080p", null,
-                "api", null, Map.of());
+        AccessCheckRequest request = request("ws-1");
 
         when(featureFlagService.getFlagsForContext(any(FeatureFlagContext.class)))
                 .thenReturn(List.of(
@@ -90,12 +85,7 @@ class AccessDecisionFeatureFlagServiceTest {
 
     @Test
     void evaluateForAccessDecisionSkipsArchivedFlags() {
-        AccessCheckRequest request = new AccessCheckRequest(
-                "tenant-1", null, "user-1",
-                "TENANT", "tenant-1",
-                "export", "export", null,
-                "default_1080p", "default_1080p", null,
-                "api", null, Map.of());
+        AccessCheckRequest request = request(null);
 
         when(featureFlagService.getFlagsForContext(any(FeatureFlagContext.class)))
                 .thenReturn(List.of(
@@ -115,12 +105,7 @@ class AccessDecisionFeatureFlagServiceTest {
 
     @Test
     void evaluateForAccessDecisionSkipsDisabledFlags() {
-        AccessCheckRequest request = new AccessCheckRequest(
-                "tenant-1", null, "user-1",
-                "TENANT", "tenant-1",
-                "export", "export", null,
-                "default_1080p", "default_1080p", null,
-                "api", null, Map.of());
+        AccessCheckRequest request = request(null);
 
         when(featureFlagService.getFlagsForContext(any(FeatureFlagContext.class)))
                 .thenReturn(List.of(
@@ -138,13 +123,13 @@ class AccessDecisionFeatureFlagServiceTest {
     }
 
     @Test
-    void evaluateSpecificFlags() {
-        AccessCheckRequest request = new AccessCheckRequest(
-                "tenant-1", "ws-1", "user-1",
-                "TENANT", "tenant-1",
-                "export", "export", null,
-                "default_1080p", "default_1080p", null,
-                "api", null, Map.of());
+    void evaluatesBothRelevantFlagsInOrderAndAuditsEachOnce() {
+        AccessCheckRequest request = request("ws-1");
+        when(featureFlagService.getFlagsForContext(any())).thenReturn(List.of(
+                new FeatureFlagDefinition("flag1", "First", null, FeatureFlagType.BOOLEAN, false,
+                        List.of(), List.of(), true, "owner", List.of(), Instant.now(), Instant.now(), false),
+                new FeatureFlagDefinition("flag2", "Second", null, FeatureFlagType.BOOLEAN, false,
+                        List.of(), List.of(), true, "owner", List.of(), Instant.now(), Instant.now(), false)));
 
         when(featureFlagService.evaluate(any(FeatureFlagEvaluationRequest.class)))
                 .thenReturn(new FeatureFlagEvaluationResult(
@@ -156,23 +141,23 @@ class AccessDecisionFeatureFlagServiceTest {
                                 "FLAG_DISABLED", FeatureFlagProviderType.LOCAL, null,
                                 "tenant-1", "ws-1", "user-1", Instant.now(), Map.of())));
 
-        List<FeatureFlagDecision> decisions = service.evaluateSpecificFlags(
-                request, List.of("flag1", "flag2"));
+        var result = service.evaluateForAccessDecision(request);
+        List<FeatureFlagDecision> decisions = result.decisions();
+        assertTrue(result.disabledByFlag());
+        assertEquals(List.of("Feature flag 'flag2' is disabled (FLAG_DISABLED)"), result.reasons());
 
         assertEquals(2, decisions.size());
         assertTrue(decisions.get(0).enabled());
         assertFalse(decisions.get(1).enabled());
+        var order = inOrder(auditService);
+        order.verify(auditService).auditEvaluated(decisions.getFirst(), "user-1");
+        order.verify(auditService).auditEvaluated(decisions.getLast(), "user-1");
         verify(auditService, times(2)).auditEvaluated(any(FeatureFlagDecision.class), eq("user-1"));
     }
 
     @Test
     void evaluateForAccessDecisionWithNoFlags() {
-        AccessCheckRequest request = new AccessCheckRequest(
-                "tenant-1", null, "user-1",
-                "TENANT", "tenant-1",
-                "export", "export", null,
-                "default_1080p", "default_1080p", null,
-                "api", null, Map.of());
+        AccessCheckRequest request = request(null);
 
         when(featureFlagService.getFlagsForContext(any(FeatureFlagContext.class)))
                 .thenReturn(List.of());

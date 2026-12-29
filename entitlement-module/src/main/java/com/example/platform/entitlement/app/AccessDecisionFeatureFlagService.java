@@ -31,7 +31,6 @@ public class AccessDecisionFeatureFlagService {
 
         List<FeatureFlagDecision> decisions = new ArrayList<>();
         List<String> reasons = new ArrayList<>();
-        boolean disabledByFlag = false;
 
         List<FeatureFlagDefinition> relevantFlags = featureFlagService.getFlagsForContext(ffContext);
 
@@ -57,29 +56,7 @@ public class AccessDecisionFeatureFlagService {
             }
         }
 
-        boolean hasBlockingFlag = decisions.stream().anyMatch(d -> !d.enabled());
-
-        return new FeatureFlagAccessResult(decisions, hasBlockingFlag, reasons);
-    }
-
-    public List<FeatureFlagDecision> evaluateSpecificFlags(AccessCheckRequest request,
-                                                            List<String> flagKeys) {
-        FeatureFlagContext ffContext = buildContext(request);
-        List<FeatureFlagDecision> decisions = new ArrayList<>();
-
-        for (String flagKey : flagKeys) {
-            FeatureFlagEvaluationRequest evalRequest = new FeatureFlagEvaluationRequest(
-                    flagKey, ffContext, false);
-            FeatureFlagEvaluationResult result = featureFlagService.evaluate(evalRequest);
-            FeatureFlagDecision decision = result.decision();
-            decisions.add(decision);
-
-            if (auditService != null) {
-                auditService.auditEvaluated(decision, request.userId());
-            }
-        }
-
-        return decisions;
+        return new FeatureFlagAccessResult(decisions, !reasons.isEmpty(), reasons);
     }
 
     private FeatureFlagContext buildContext(AccessCheckRequest request) {

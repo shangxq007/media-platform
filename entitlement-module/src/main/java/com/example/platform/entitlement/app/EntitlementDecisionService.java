@@ -60,7 +60,8 @@ class EntitlementDecisionService implements EntitlementDecisionQuery {
         Object selection = request.context() == null ? null : request.context().get("requestedGrantId");
         if (selection != null && (!(selection instanceof String id) || id.isBlank()))
             return persistenceDenied(tier, matchedPolicies, "invalid grant selection");
-        boolean pinned = selection != null || requiredVersion(request) != null;
+        String version = requiredVersion(request);
+        boolean pinned = selection != null || version != null;
         if ("USER".equalsIgnoreCase(request.subjectType()) && (request.userId() == null
                 || !request.userId().equals(request.subjectId())))
             return persistenceDenied(tier, matchedPolicies, "subject mismatch");
@@ -98,7 +99,7 @@ class EntitlementDecisionService implements EntitlementDecisionQuery {
                 PrincipalRef principal = new PrincipalRef(request.tenantId(),
                         principalType(request.subjectType()), request.subjectId(), request.workspaceId(), null);
                 var matches = EntitlementService.eligible(entitlementService.listGrants(principal), principal,
-                        request.featureKey(), (String) selection, requiredVersion(request), now);
+                        request.featureKey(), (String) selection, version, now);
                 // Composition pins require the exact workspace principal, unlike a general feature read.
                 if (request.requirement() != null)
                     matches = matches.stream().filter(g -> principal.equals(g.principal())).toList();
@@ -155,15 +156,12 @@ class EntitlementDecisionService implements EntitlementDecisionQuery {
         if (poolRepository != null && request.workspaceId() != null && request.featureKey() != null && !pinned) {
             try {
                 var pool = poolRepository.findByWorkspaceAndFeature(request.workspaceId(), request.featureKey()).orElse(null);
-                if (pool != null) {
-                    java.math.BigDecimal remaining = java.math.BigDecimal.valueOf(pool.totalQuota())
-                            .subtract(java.math.BigDecimal.valueOf(pool.usedQuota())).max(java.math.BigDecimal.ZERO);
-                    if (remaining.signum() > 0) {
-                        matchedPolicies.add("workspace-pool:" + pool.id());
-                        return new EntitlementDecision(true, "ALLOW", EntitlementDecisionReason.WORKSPACE_POOL.name(),
-                                "Access granted by workspace entitlement pool", tier, matchedPolicies, null, null,
-                                pool.id(), remaining, null, List.of(), null, false);
-                    }
+                if (pool != null && pool.usedQuota() >= 0 && pool.totalQuota() > pool.usedQuota()) {
+                    var remaining = java.math.BigDecimal.valueOf(pool.totalQuota() - pool.usedQuota());
+                    matchedPolicies.add("workspace-pool:" + pool.id());
+                    return new EntitlementDecision(true, "ALLOW", EntitlementDecisionReason.WORKSPACE_POOL.name(),
+                            "Access granted by workspace entitlement pool", tier, matchedPolicies, null, null,
+                            pool.id(), remaining, null, List.of(), null, false);
                 }
             } catch (Exception e) {
                 log.warn("Pool check failed: {}", e.getMessage());
@@ -176,7 +174,7 @@ class EntitlementDecisionService implements EntitlementDecisionQuery {
                 false, "DENY", EntitlementDecisionReason.DEFAULT_DENY.name(),
                 "Access denied: no active entitlement grant", tier,
                 matchedPolicies, null, null, null, null,
-                null, buildUpgradeOptions(tier), null, false);
+                null, List.of("Review available commercial offerings"), null, false);
     }
 
     private java.math.BigDecimal quotaRemaining(AccessCheckRequest request) {
@@ -199,13 +197,6 @@ class EntitlementDecisionService implements EntitlementDecisionQuery {
             if (!"composition.admit".equals(request.action())) return null;
             throw new IllegalStateException("quota availability unavailable", unavailable);
         }
-    }
-
-    private static Optional<Instant> instantContext(AccessCheckRequest request, String key) {
-        Object value = request.context() == null ? null : request.context().get(key);
-        if (value == null) return Optional.empty();
-        try { return Optional.of(Instant.parse(String.valueOf(value))); }
-        catch (RuntimeException invalid) { throw new IllegalArgumentException("invalid " + key); }
     }
 
     private static String requiredVersion(AccessCheckRequest request) {
@@ -231,10 +222,6 @@ class EntitlementDecisionService implements EntitlementDecisionQuery {
         }
         String type = request.resourceType().toLowerCase();
         return "project".equals(type) || "export".equals(type);
-    }
-
-    private List<String> buildUpgradeOptions(String currentTier) {
-        return List.of("Review available commercial offerings");
     }
 
     private EntitlementDecision persistenceDenied(

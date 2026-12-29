@@ -21,7 +21,6 @@ class AccessDecisionServiceTest {
 
     private AccessDecisionService accessDecisionService;
     private EntitlementDecisionService entitlementDecisionService;
-    private QuotaDecisionService quotaDecisionService;
 
     @BeforeEach
     void setUp() {
@@ -36,17 +35,8 @@ class AccessDecisionServiceTest {
                 grant(call.getArgument(0), "render.job.create"),
                 grant(call.getArgument(0), "ai.model.premium")));
         QuotaPolicyService quotaPolicyService = new QuotaPolicyService();
-        QuotaUsageAuthority quotaUsageAuthority = mock(QuotaUsageAuthority.class);
-        when(quotaUsageAuthority.decide(any(QuotaUsageQuery.class))).thenAnswer(invocation -> {
-            QuotaUsageQuery query = invocation.getArgument(0);
-            boolean allowed = query.requestedUnits().compareTo(query.limitUnits()) <= 0;
-            return new com.example.platform.entitlement.api.commercial.QuotaDecision(
-                    query.principal(), query.quotaKey(), query.requestedUnits(),
-                    query.limitUnits(), 0, allowed,
-                    allowed ? CommercialDecisionReason.ALLOWED : CommercialDecisionReason.QUOTA_EXCEEDED,
-                    java.util.List.of(), "quota-usage-v1", query.traceId(), query.decidedAt());
-        });
-        quotaDecisionService = new QuotaDecisionService(quotaPolicyService, quotaUsageAuthority);
+        QuotaUsageAuthority quotaUsageAuthority = AccessDecisionServiceTest.emptyUsage();
+        var quotaDecisionService = new QuotaDecisionService(quotaPolicyService, quotaUsageAuthority);
         entitlementDecisionService = new EntitlementDecisionService(policyService, entitlements,
                 java.util.Optional.empty(), java.util.Optional.empty(), java.util.Optional.empty(),
                 java.util.Optional.of(quotaPolicyService), java.util.Optional.of(quotaUsageAuthority));
@@ -54,7 +44,7 @@ class AccessDecisionServiceTest {
     }
 
     @Test
-    void checkReturnsAllowForKnownTier() {
+    void explicitGrantAllowsAndPreservesDisplayTier() {
         AccessCheckRequest request = new AccessCheckRequest(
                 "tenant-enterprise", null, "user-1",
                 "TENANT", "tenant-enterprise",
@@ -66,10 +56,12 @@ class AccessDecisionServiceTest {
         assertNotNull(decision);
         assertTrue(decision.allowed());
         assertEquals("ENTERPRISE", decision.currentTier());
+        assertEquals("grant-export.preset.default_1080p", decision.matchedGrantId());
+        assertNull(decision.quotaRemaining());
     }
 
     @Test
-    void checkReturnsDenyForFreeTierWithGpuPreset() {
+    void missingGpuGrantDeniesWithUpgradeOptions() {
         AccessCheckRequest request = new AccessCheckRequest(
                 "tenant-1", null, "user-1",
                 "TENANT", "tenant-1",
@@ -96,6 +88,7 @@ class AccessDecisionServiceTest {
         AccessDecision decision = accessDecisionService.check(request);
         assertNotNull(decision);
         assertTrue(decision.allowed());
+        assertEquals(0, BigDecimal.valueOf(10000).compareTo(decision.quotaRemaining()));
     }
 
     @Test
@@ -110,6 +103,9 @@ class AccessDecisionServiceTest {
         AccessDecision decision = accessDecisionService.check(request);
         assertNotNull(decision);
         assertFalse(decision.allowed());
+        assertEquals("QUOTA_EXCEEDED", decision.decision());
+        assertEquals("QUOTA_POLICY", decision.reasonCode());
+        assertEquals(0, BigDecimal.valueOf(100).compareTo(decision.quotaRemaining()));
     }
 
     @Test
@@ -121,7 +117,7 @@ class AccessDecisionServiceTest {
                 "export.preset.free_720p_watermarked", "free_720p_watermarked", null,
                 "api", null, Map.of());
 
-        EntitlementDecision decision = accessDecisionService.evaluateEntitlement(request);
+        EntitlementDecision decision = entitlementDecisionService.evaluate(request);
         assertNotNull(decision);
         assertNotNull(decision.currentTier());
     }
@@ -141,7 +137,21 @@ class AccessDecisionServiceTest {
         assertEquals("DEFAULT_DENY", decision.reasonCode());
     }
 
-    private static EntitlementGrantView grant(com.example.platform.shared.commercial.PrincipalRef principal, String key) {
+    static QuotaUsageAuthority emptyUsage() {
+        QuotaUsageAuthority quotaUsageAuthority = mock(QuotaUsageAuthority.class);
+        when(quotaUsageAuthority.decide(any(QuotaUsageQuery.class))).thenAnswer(invocation -> {
+            QuotaUsageQuery query = invocation.getArgument(0);
+            boolean allowed = query.requestedUnits().compareTo(query.limitUnits()) <= 0;
+            return new com.example.platform.entitlement.api.commercial.QuotaDecision(
+                    query.principal(), query.quotaKey(), query.requestedUnits(),
+                    query.limitUnits(), 0, allowed,
+                    allowed ? CommercialDecisionReason.ALLOWED : CommercialDecisionReason.QUOTA_EXCEEDED,
+                    java.util.List.of(), "quota-usage-v1", query.traceId(), query.decidedAt());
+        });
+        return quotaUsageAuthority;
+    }
+
+    static EntitlementGrantView grant(com.example.platform.shared.commercial.PrincipalRef principal, String key) {
         return new EntitlementGrantView("grant-" + key, principal, key, null,
                 "TEST", "test", "ACTIVE", java.time.Instant.EPOCH, null, 1, false);
     }

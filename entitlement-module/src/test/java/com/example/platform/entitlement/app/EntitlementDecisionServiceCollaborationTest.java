@@ -56,16 +56,18 @@ class EntitlementDecisionServiceCollaborationTest {
         assertTrue(decision.allowed());
         assertEquals("SHARED_RESOURCE_GRANT", decision.reasonCode());
     }
+    private static AccessCheckRequest composition(String requiredVersion) {
+        return new AccessCheckRequest("t", "ws", "u", "USER", "u",
+                "composition.admit", "COMPOSITION", "composition-1", "render.job.create", null, null, "WEB", null, Map.of(),
+                new AccessCheckRequest.VersionedRequirement("render.job.create", requiredVersion, "composition",
+                        java.time.Instant.parse("2026-09-01T00:00:00Z"), java.time.Instant.parse("2026-10-01T00:00:00Z")));
+    }
+
     @Test
     void directGrantPublishesRemainingQuota() {
-        when(entitlementService.listGrants(any())).thenReturn(List.of(
-                new EntitlementGrantView("grant-1", new PrincipalRef("tenant-1", PrincipalType.USER, "user-2", "workspace-1", null),
-                        "render.job.create", null, "TEST", "test", "ACTIVE", java.time.Instant.parse("2026-01-01T00:00:00Z"), null, 7, true)));
-        AccessCheckRequest request = new AccessCheckRequest("tenant-1", "workspace-1", "user-2", "USER", "user-2",
-                "composition.admit", "COMPOSITION", "composition-1", "render.job.create", null, null, "WEB", null, Map.of(),
-                new AccessCheckRequest.VersionedRequirement("render.job.create", "7", "composition",
-                        java.time.Instant.parse("2026-09-01T00:00:00Z"), java.time.Instant.parse("2026-10-01T00:00:00Z")));
-        EntitlementDecision decision = decisionService.evaluate(request);
+        var member = new PrincipalRef("t", PrincipalType.USER, "u", "ws", null);
+        when(entitlementService.listGrants(member)).thenReturn(List.of(grant(member, "grant-1", 7)));
+        EntitlementDecision decision = decisionService.evaluate(composition("7"));
         assertTrue(decision.allowed());
         assertEquals("grant-1", decision.matchedGrantId());
         assertEquals(7, decision.authoritativeGrant().version());
@@ -74,17 +76,36 @@ class EntitlementDecisionServiceCollaborationTest {
 
     @Test
     void mismatchedPublishedGrantVersionFailsClosed() {
-        when(entitlementService.listGrants(any())).thenReturn(List.of(
-                new EntitlementGrantView("grant-1", null, "render.job.create", null, "TEST", "test", "ACTIVE", null, null, 6, false)));
-        AccessCheckRequest request = new AccessCheckRequest("tenant-1", "workspace-1", "user-2", "USER", "user-2",
-                "composition.admit", "COMPOSITION", "composition-1", "render.job.create", null, null, "WEB", null, Map.of(),
-                new AccessCheckRequest.VersionedRequirement("render.job.create", "7", "composition",
-                        java.time.Instant.parse("2026-09-01T00:00:00Z"), java.time.Instant.parse("2026-10-01T00:00:00Z")));
-        EntitlementDecision decision = decisionService.evaluate(request);
+        var member = new PrincipalRef("t", PrincipalType.USER, "u", "ws", null);
+        when(entitlementService.listGrants(member)).thenReturn(List.of(grant(member, "grant-1", 6)));
+        assertTrue(decisionService.evaluate(composition("6")).allowed());
+        EntitlementDecision decision = decisionService.evaluate(composition("7"));
         assertTrue(!decision.allowed());
         assertEquals("DEFAULT_DENY", decision.reasonCode());
     }
 
+    @Test
+    void unversionedPreviewCannotSubstituteGrantZeroForPublishedVersionOne() {
+        var member = new PrincipalRef("t", PrincipalType.USER, "u", "ws", null);
+        when(entitlementService.listGrants(member)).thenReturn(List.of(grant(member, "new", 0)));
+        assertEquals("new", decisionService.evaluate(query(Map.of())).matchedGrantId());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> composition("0"));
+        org.junit.jupiter.api.Assertions.assertFalse(decisionService.evaluate(composition("1")).allowed());
+    }
+
+    @Test
+    void invalidPoolBalancesCannotProduceAvailability() {
+        var pool = mock(com.example.platform.entitlement.infrastructure.WorkspaceEntitlementPoolRepository.class);
+        var checks = new EntitlementDecisionService(policyService, entitlementService, java.util.Optional.empty(),
+                java.util.Optional.of(pool), java.util.Optional.of(collaborationAccessPort),
+                java.util.Optional.of(new QuotaPolicyService()), java.util.Optional.of(quotaUsageAuthority));
+        for (long used : List.of(Long.MIN_VALUE, -1L, 10L, 11L)) {
+            when(pool.findByWorkspaceAndFeature("ws", "render.job.create")).thenReturn(java.util.Optional.of(
+                    new com.example.platform.entitlement.domain.WorkspaceEntitlementPool(
+                            "p", "ws", "render.job.create", 10, used, "month", null, null)));
+            org.junit.jupiter.api.Assertions.assertFalse(checks.evaluate(query(Map.of())).allowed());
+        }
+    }
 
     @Test
     void filterBeforeCheckingAmbiguityAndNeverInferPriority() {
