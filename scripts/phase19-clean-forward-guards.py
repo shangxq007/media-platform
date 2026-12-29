@@ -138,6 +138,18 @@ SEMANTIC_FORBIDDEN = re.compile(
     re.IGNORECASE | re.MULTILINE)
 
 
+def semantic_test_path(target: str) -> Path:
+    # The 49 historical renames are frozen. Their non-executable planning
+    # contracts now live exclusively with the regression scenarios.
+    if not re.fullmatch(
+            r"render-module/src/main/java/com/example/platform/render/domain/"
+            r"(?:effect|transition|plan)/[A-Za-z0-9_]+[.]java", target):
+        fail(f"unexpected semantic successor path: {target}")
+    if (ROOT / target).exists():
+        fail(f"test-only planner restored in production: {target}")
+    return ROOT / target.replace("/src/main/", "/src/test/", 1)
+
+
 def assert_semantic_safe(path: Path, surface: str) -> None:
     match = SEMANTIC_FORBIDDEN.search(executable_java(path.read_text(errors="replace")))
     if match:
@@ -399,7 +411,7 @@ def main() -> None:
         if row["classification"] == "RENAMED_PROVIDER_NEUTRAL_SOURCE":
             target_path = str(row["rename_target"])
             target_symbol = Path(target_path).stem
-            target_current = ROOT / target_path
+            target_current = semantic_test_path(target_path)
             if not target_current.is_file():
                 fail(f"provider-neutral successor missing: {source_path} -> {target_path}")
             target_content = target_current.read_text(errors="replace")
@@ -434,8 +446,9 @@ def main() -> None:
         fail("exact FFmpegBaselineEffectOperation provider-neutral mapping differs")
     if (ROOT / baseline_source).exists():
         fail("FFmpegBaselineEffectOperation legacy current source is present")
-    if not (ROOT / baseline_target).is_file() or not declares_symbol(
-            (ROOT / baseline_target).read_text(errors="replace"), "BaselineEffectOperation"):
+    successor = semantic_test_path(baseline_target)
+    if not successor.is_file() or not declares_symbol(
+            successor.read_text(errors="replace"), "BaselineEffectOperation"):
         fail("exact BaselineEffectOperation provider-neutral successor is invalid")
 
     settings = (ROOT / "settings.gradle.kts").read_text()
@@ -541,6 +554,9 @@ def main() -> None:
         java_source(module / "src/main/java")
         for module in ROOT.iterdir()
         if module.is_dir() and (module / "src/main/java").is_dir())
+    if re.search(r"\bpackage\s+com\.example\.platform\.render\.domain\."
+                 r"(?:plan|effect|transition|scenario|visual)\b", executable_java(all_main_source)):
+        fail("test-only planner package restored in production")
     declarations = set(re.findall(
         r"\b(?:class|interface|record|enum)\s+(\w*(?:ffmpeg|ffprobe)\w*)",
         all_main_source, flags=re.IGNORECASE))

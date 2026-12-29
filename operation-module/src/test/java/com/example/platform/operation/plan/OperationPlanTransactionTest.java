@@ -1,4 +1,4 @@
-package com.example.platform.render.domain.plan;
+package com.example.platform.operation.plan;
 
 import com.example.platform.audio.domain.mix.AudioGain;
 import com.example.platform.audio.domain.mix.AudioMix;
@@ -9,12 +9,6 @@ import com.example.platform.operation.operation.OperationDefinition;
 import com.example.platform.operation.operation.OperationInstance;
 import com.example.platform.operation.operation.OperationParameters;
 import com.example.platform.operation.operation.OperationTarget;
-import com.example.platform.operation.plan.AuthorizationDecision;
-import com.example.platform.operation.plan.OperationPlan;
-import com.example.platform.operation.plan.OperationPlanner;
-import com.example.platform.operation.plan.OperationPlanPreview;
-import com.example.platform.operation.plan.PlanException;
-import com.example.platform.operation.plan.PlannedChange;
 import com.example.platform.timeline.canonical.TimelineClip;
 import com.example.platform.timeline.canonical.TimelineClipId;
 import com.example.platform.timeline.canonical.TimelineContentDigester;

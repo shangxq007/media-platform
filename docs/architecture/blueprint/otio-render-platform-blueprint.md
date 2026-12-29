@@ -1681,22 +1681,12 @@ Execution Backend / Render Providers (Execution Layer)
 - [API Scenario Runner and E2E Validation Harness](../../review/api-scenario-runner-e2e-validation-harness-v0.md) — P2X.0 internal scenario runner validating the full planning flow from timeline editing through effect/transition/render planning. Pure, side-effect-free. Does not execute FFmpeg, does not call OpenCue, does not create RenderJob/Product, does not call StorageRuntime/ProductRuntime, does not expose public APIs, and does not use Artifact DAG.
 - [Blueprint and Reference Project Alignment after P2X.0](../../review/blueprint-reference-project-alignment-after-p2x0-v0.md) — P2REF.0 alignment pass clarifying implemented vs not-implemented status, reference project classifications, Provider Binding DSL position, OpenCue position, and updated roadmap.
 
-### Current Planning Chain (Post-P2X.0)
+### Planning scenarios and the compile pipeline
 
-The platform now has two coexisting paths:
+The P2X scenarios, visual examples and baseline planners live in the render test source set. They check historical planning constraints and produce no execution commands. The [current system state](../current/current-system-state.md) describes their scope.
 
-**Path 1: New Planning Chain (P2TLE.0 → P2X.0)** — Pure, side-effect-free, validated by scenario runner:
-```text
-BasicTimeline / TimelineSpec
-  → BasicTimelineValidator
-  → VisualCapabilityContract
-  → FFmpegBaselineEffectPlanner
-  → FFmpegBaselineTransitionPlanner
-  → FFmpegLibassBasicRenderPlanner
-  → InternalScenarioRunner
-```
+The diagram below records the earlier N4–N7.5 compile pipeline. The former local runner is historical. Current FFmpeg execution uses a compiled render plan and an isolated worker.
 
-**Path 2: Compile Pipeline (N4-N7.5)** — Existing implementation with execution capability:
 ```text
 TimelineRevision
   → NormalizedTimeline
@@ -1705,15 +1695,6 @@ TimelineRevision
   → ProviderBindingPlan
   → RenderExecutionPlan
   → LocalExecutionPlanRunner (FFmpeg baseline)
-```
-
-**Future convergence:**
-```text
-InternalScenarioRunner
-  → future RenderExecutionPlan bridge
-  → future Local Runner smoke
-  → future OpenCue ExecutionEnvironment smoke
-  → future Product registration
 ```
 
 **Future Provider Binding DSL evolution:**

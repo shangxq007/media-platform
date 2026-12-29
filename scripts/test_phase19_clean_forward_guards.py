@@ -13,7 +13,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 GUARD = ROOT / "scripts/phase19-clean-forward-guards.py"
-MUTATION_CONTROL_TOTAL = 8
+MUTATION_CONTROL_TOTAL = 9
 FIXTURE_MODULES = (
     "ffmpeg-provider-module",
     "render-module",
@@ -138,7 +138,7 @@ class Phase19CleanForwardGuardMutationTest(unittest.TestCase):
     def test_exact_provider_neutral_successor_missing_fails(self) -> None:
         with self.fixture() as root:
             successor = root / (
-                "render-module/src/main/java/com/example/platform/render/domain/"
+                "render-module/src/test/java/com/example/platform/render/domain/"
                 "effect/BaselineEffectOperation.java")
             successor.unlink()
 
@@ -149,6 +149,7 @@ class Phase19CleanForwardGuardMutationTest(unittest.TestCase):
             legacy = root / (
                 "render-module/src/main/java/com/example/platform/render/domain/"
                 "effect/FFmpegBaselineEffectOperation.java")
+            legacy.parent.mkdir(parents=True, exist_ok=True)
             legacy.write_text(
                 "package com.example.platform.render.domain.effect;\n"
                 "public record FFmpegBaselineEffectOperation(String value) {}\n")
@@ -159,7 +160,7 @@ class Phase19CleanForwardGuardMutationTest(unittest.TestCase):
     def test_provider_neutral_successor_execution_contamination_fails(self) -> None:
         with self.fixture() as root:
             successor = root / (
-                "render-module/src/main/java/com/example/platform/render/domain/"
+                "render-module/src/test/java/com/example/platform/render/domain/"
                 "effect/BaselineEffectOperation.java")
             successor.write_text(
                 successor.read_text()
@@ -169,6 +170,14 @@ class Phase19CleanForwardGuardMutationTest(unittest.TestCase):
 
             self.assert_guard_fails(
                 root, "provider-neutral semantic successor acquired execution authority")
+
+    def test_return_of_test_planner_to_production_fails(self) -> None:
+        with self.fixture() as root:
+            relative = "java/com/example/platform/render/domain/effect/BaselineEffectOperation.java"
+            production = root / "render-module/src/main" / relative
+            production.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(root / "render-module/src/test" / relative, production)
+            self.assert_guard_fails(root, "test-only planner restored in production")
 
     def test_unexplained_new_ffmpeg_named_declaration_fails(self) -> None:
         with self.fixture() as root:

@@ -380,25 +380,20 @@ General Template System design has been accepted (ADR-022). Caption Template Ren
 - [FFmpeg Baseline Transition Plan](../../review/ffmpeg-baseline-transition-plan-v0.md) — P2R.2 pure FFmpeg Baseline Transition Plan. Maps semantic timeline transition references to bounded internal FFmpeg baseline transition operations, with typed parameter validation, clip relationship validation, deterministic ordering, conservative policy, and safety boundaries. Does not execute FFmpeg, does not generate public raw filtergraphs, does not create RenderJob/Product, does not call StorageRuntime/ProductRuntime, does not use OpenCue, and does not use Artifact DAG.
 - [FFmpeg/libass Basic Timeline Render Plan](../../review/ffmpeg-libass-basic-timeline-render-plan-v0.md) — P2R.3 pure FFmpeg/libass Basic Timeline Render Plan. Composes BasicTimeline validation, FFmpeg baseline effect planning, FFmpeg baseline transition planning, caption/watermark overlay semantics, and output profile validation into a deterministic internal render plan. Does not execute FFmpeg/libass, does not generate public raw filtergraphs, does not create RenderJob/Product, does not call StorageRuntime/ProductRuntime, does not use OpenCue, and does not use Artifact DAG.
 
-> P2X.0 introduced an internal API/Agent Scenario Runner and E2E Validation Harness. It validates the current core planning flow from timeline editing through visual capability validation, FFmpeg baseline effect planning, FFmpeg baseline transition planning, and FFmpeg/libass basic timeline render planning. It does not execute FFmpeg, does not call OpenCue, does not create RenderJob/Product, does not call StorageRuntime/ProductRuntime, does not expose public APIs, and does not use Artifact DAG.
+## 11. P2X.0 planning scenarios (2026-06-29)
 
-## 11. P2X.0 — Current Planning Chain and Roadmap Position (2026-06-29)
-
-### Current Implemented Planning Chain
+The render module keeps the P2X scenarios under `src/test`. They exercise typed effect and transition parameters, forbidden operations, planning order and validation against the historical timeline examples. The production API and worker classpaths exclude these models.
 
 ```text
-BasicTimeline / TimelineSpec
-  → BasicTimelineValidator (P2TLE.0)
-  → VisualCapabilityContract (P2R.0)
-  → FFmpegBaselineEffectPlanner (P2R.1)
-  → FFmpegBaselineTransitionPlanner (P2R.2)
-  → FFmpegLibassBasicRenderPlanner (P2R.3)
-  → InternalScenarioRunner (P2X.0)
+TimelineSpec and visual capability checks
+  → BaselineEffectPlanner and BaselineTransitionPlanner
+  → BasicRenderPlanner
+  → InternalScenarioRunner
 ```
 
-This chain is fully implemented, pure, side-effect-free, and validated by 10 internal scenarios.
+The compiled render path owns execution. The FFmpeg contribution binds the compiled plan through the sandbox runtime. The operation module tests transaction semantics directly against its own planner.
 
-### Current Implemented Compile Pipeline (Separate Path)
+### Historical N4–N7.5 compile pipeline
 
 ```text
 TimelineRevision
@@ -410,9 +405,9 @@ TimelineRevision
   → LocalExecutionPlanRunner (FFmpeg baseline)
 ```
 
-This compile pipeline is implemented and tested (N4-N7.5). It is a separate path from the new planning chain above. Both paths coexist.
+This diagram and the two lists below record the earlier N4–N7.5 and P2X milestones. The local runner and provider-specific planner names are historical.
 
-### What Is Implemented
+### Coverage at that milestone
 
 - Basic Timeline Editing and Validation (P2TLE.0)
 - Visual Capability Contract for Effects and Transitions (P2R.0)
@@ -425,7 +420,7 @@ This compile pipeline is implemented and tested (N4-N7.5). It is a separate path
 - FFmpeg as production baseline provider
 - Caption Template Render backend MVP (P2C.0-P2C.6)
 
-### What Is NOT Yet Implemented
+### Open items at that milestone
 
 - No FFmpeg execution through the new planning chain (planning only, no execution)
 - No OpenCue integration
