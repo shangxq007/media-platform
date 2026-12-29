@@ -66,22 +66,26 @@ REQUIRED_GOVERNED_RUNTIME_SOURCE_COUNT = 135
 # Ordered creative workflows retain the same Operation writer. Pin the port
 # and review-order validator alongside the existing v1 and v2 entry points.
 # G-ARCHITECTURE-R2 keeps the moved owners pinned, including split mapping and digest inputs.
+# The retired asset label cannot select a source. Attest preflight alongside the
+# exact Artifact, digest, stream, clip, restore and invocation boundaries. Creative
+# runs keep the same writer and reject retired targets in historical null slots.
 GOVERNED_RUNTIME_SOURCE_SHA256 = {
+    "operation-module/src/main/java/com/example/platform/operation/application/TimelineSourcePreflight.java": "10867c35e77adf3a8e0e40077cb3c9faa0e1d3ca1ed8443f931f1319bb1b966b",
     "platform-app/src/main/java/com/example/platform/creative/ReviewedContent.java": "27ac44eba4d3c1f1de535321df4d9f72d9e131a6126b64f86159cabd77bbdda2",
     "workflow-module/src/main/java/com/example/platform/workflow/Generation.java": "5de10da816c46573dd0f73b3acc9263509f2ab87af481df4a136ed037b95f6d7",
     "workflow-module/src/main/java/com/example/platform/workflow/definition/api/dto/DefinitionMapping.java": "ea36b57d19998e8e34e9afd2de680a0914f20b35037dcadc23ed74230f17cb02",
     "workflow-module/src/main/java/com/example/platform/workflow/CreativeProfile.java": "442dca925b5a2310385d5d8f7a1a356cfcd3672da362cd1a2794144b89a849da",
     "workflow-module/src/main/java/com/example/platform/workflow/CreativeInputs.java": "18f44cb2e1215f3a537b8c395060dc238a6ab411952f2b89bfa1e4a0a576bf74",
-    "platform-app/src/main/java/com/example/platform/creative/ProjectCreativeVersions.java": "e254658f3596906226f8133e2e79ce669a47d8ba1a48dd87331ee047a5fc4171",
+    "platform-app/src/main/java/com/example/platform/creative/ProjectCreativeVersions.java": "f1cdc5acfac13c281cb192f0db41d77cd6170391ec12839c1647247dcbe06130",
     "workflow-module/src/main/java/com/example/platform/workflow/UserWorkflowDefinitionDto.java": "c256edd18eceb779c7cc1d1e6de3922893759377b2dee6732b3fb4355bb70584",
     "workflow-module/src/main/java/com/example/platform/workflow/plan/CreativePorts.java": "c826c944700752c86419c35333b8a4ca46c7e36a1a2e32481843f91f5090344b",
-    "platform-app/src/main/java/com/example/platform/creative/CreativeProcess.java": "52ee5b14b828aa7d68f456209e5c98fda30e7aa0766dd826d8b6965bf487e365",
+    "platform-app/src/main/java/com/example/platform/creative/CreativeProcess.java": "53e7c57ee2250ffe36225cb2b3e852d40d3a6acf75867a0afdc3ccec3cc7686c",
     "platform-app/src/main/java/com/example/platform/web/render/CreativeProcessController.java": "4c87db345090fea08b4f793448af867dabe274fabcf84a17a3fef6cc04fcdbee",
     "platform-app/src/main/java/com/example/platform/creative/CreativeWorkflowCatalog.java": "6ae438dcb314ac7562c7724b72bad7316cb0c77748c99f0a7c8cef9abd0a7872",
     "platform-app/src/main/java/com/example/platform/web/render/CreativeWorkflowController.java": "7fcf483217db2bb2d5bdde65026904c10b033945aab4076c49bce0ff7db9edc7",
-    "platform-app/src/main/java/com/example/platform/creative/WorkflowEvidence.java": "224ef30139a0a6e4c0a2d74d70aba63a534e66a165f2e8910a8d9a2640df2eac",
+    "platform-app/src/main/java/com/example/platform/creative/WorkflowEvidence.java": "ac3539dc0dc8c54f596d6f0c17b1081384da9084aec9a4b1e4a54927337335d9",
     "platform-app/src/main/java/com/example/platform/web/render/WorkflowPackageController.java": "29b73cf18104d80f19e0c16bc5143205404f97f679de6b80df6d60cfdb05922d",
-    "platform-app/src/main/java/com/example/platform/creative/WorkflowPackages.java": "f388816bb1e39f69444df4d0477e794e63df1b5f0f082d6663a98162a74ba9dd",
+    "platform-app/src/main/java/com/example/platform/creative/WorkflowPackages.java": "631cd3b22f86f8d0c38908d178d974b91bb07ca29d601671da7a49d835275eb2",
     "workflow-module/src/main/java/com/example/platform/workflow/plan/CreativePlan.java": "a3f689e119b4d5617a1bdd785e6479f00522add509354177ecdaed1911b27266",
     "workflow-module/src/main/java/com/example/platform/workflow/run/CreativeResults.java": "4f673e5ebc9589b558d2b39d20d1539995491630485fa00d576a2b18413db13e",
     "artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactSourceFactsQuery.java": "57b8e873c6aa3793812769cfc32007795923b3f9979352f49934cdc46e56f63a",
@@ -110,21 +114,21 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "operation-module/src/main/java/com/example/platform/operation/plan/OperationPlan.java": "0886dbdcb705e90b1f6dae782cc77c7397c19e3f5fc3a623f6f3b68afea8694f",
     "operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanDigest.java": "aeb75df76a5427977c0f6a3d8d14511da6c140771a2ce44615c80d18df59e9c0",
     "operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanPreview.java": "12475f907cd003853ca5cd054812c2f60a6702bcceb5b5968a68d18b79908b1d",
-    "operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java": "42ffa4f43bb2d81dceb03dece1ae53ed35c5dfd4dfda2f1e23ab0bd995fef075",
+    "operation-module/src/main/java/com/example/platform/operation/plan/OperationPlanner.java": "d5f439e631f71d0b965aac6ec4c2d5dc345858750f201a4ff958be5f1786e0f3",
     "operation-module/src/main/java/com/example/platform/operation/plan/PlanErrorCode.java": "65767188af0add681d1a7b1baf4a3fc36a60f6e943f18eeecfd3e72bdd9864fd",
     "operation-module/src/main/java/com/example/platform/operation/plan/PlanException.java": "7ac7420787a16623891f8cab2bbff2e269fc9f8ebbfc67e6696fa067286fe5af",
     "operation-module/src/main/java/com/example/platform/operation/plan/SubtitleCuePlanner.java": "ecc9a3b4026d51c3048ccd732bae69bcc67f7a9b041b5d45eba57a7e2f1648a6",
     "operation-module/src/main/java/com/example/platform/operation/plan/TargetRevisionRef.java": "830ddf30c78343bb185b8cde6c9e446cc3569a376b5299600eda537e6a405b00",
-    "operation-module/src/main/java/com/example/platform/operation/application/AddMediaClipCommand.java": "245fde68c66a6e48a8fd9497c6ca32e60f09a9106849177a226b1a3412a599a1",
+    "operation-module/src/main/java/com/example/platform/operation/application/AddMediaClipCommand.java": "d1c80fa1321d724fdfbfce8b3ebf3fb403748cc48ee70d80ff38ab1abf70c423",
     "operation-module/src/main/java/com/example/platform/operation/application/AddMediaClipPreview.java": "ea81c64c9c9409e56c851bc32a145451ee3ff05f6519e49a5b127811cab8487c",
     "operation-module/src/main/java/com/example/platform/operation/application/AddMediaClipResult.java": "1c95bc74d00783fdfbbb404b0229d6c77f61661379fe0a9aef9df8395304a730",
     "operation-module/src/main/java/com/example/platform/operation/application/CanonicalOperationInvocationService.java": "fbe974bc16eee3f4d80cd927e1474ec2144646124861b2ba7415704ba761e534",
-    "operation-module/src/main/java/com/example/platform/operation/application/TimelineMediaClipOperationService.java": "bf361752b1fa88488eb962de7dc1b8556406117f32f7a35eb73225de97aaf984",
+    "operation-module/src/main/java/com/example/platform/operation/application/TimelineMediaClipOperationService.java": "0ea56b6eb6f00d7af0643eb85187b476989ed56582e1508e021cce5abbd126f3",
     "operation-module/src/main/java/com/example/platform/operation/application/TimelineOperationException.java": "a95327f79b06256dbd5964d9a6288035b2f22f1e9e2a48d3f57ce3817ec3cf72",
     "operation-module/src/main/java/com/example/platform/operation/application/OperationPlanApplyService.java": "c801f35b1838c58895ac23977c26e9bd1bc397944f1886d02e9c35d299be18d2",
     "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizableResourceRef.java": "0d5480a73113dad46a460df734c8f78e2af85f0a29a105dc6bde729dc94a4dfd",
     "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationAction.java": "d81d141a81d6ee48df1c8a8d07bcbfd6fb0091f15a35d7ffd74e9540fb1c2b06",
-    "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationContext.java": "a4dd30141dad146a293535a626b7abf5657baccc7d21fb12a0a3e7f8f5deb975",
+    "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationContext.java": "4e203c97e264ab93d6d88e955a4a73212837d53ef6e4e5af128172c7b8e3538a",
     "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationDecision.java": "f91212d6ab675f6b79630066a5fb2c4b835fce5d4e2aeee5c3555e46f8617b6a",
     "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationRequest.java": "073cea2503ab79e5a43fd40d0a7fd56105d47457c818a0e79ee81ece49b2a743",
     "shared-kernel/src/main/java/com/example/platform/shared/authorization/AuthorizationResourceType.java": "93507e3282ba2e3bb3129912f233ef6528bcf58014cf0b916f8dc3df3f0324b9",
@@ -144,21 +148,21 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineSnapshotQueries.java": "800a0e3a92d9b5d251616e26cae35bbb44683fda6e663164c1e618872dd4c953",
     "timeline-module/src/main/java/com/example/platform/timeline/api/revision/TimelineSnapshotView.java": "befa0d4fb1ff0d98ac64bfa1fa65d9de73f11be4d41784fb420a26670b0289f7",
     "timeline-module/src/main/java/com/example/platform/timeline/app/HeadUpdatePort.java": "97a4ef46cb8c7aaf87d421ee40f1bf638d53573f40e2ea3a7e1873c49641f911",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/HistoricalRevisionRestoreVerifier.java": "d90bbdeb20af0685ceca68585b6a343b22015a124e8ea04f6f4c0d88fef21fe3",
+    "timeline-module/src/main/java/com/example/platform/timeline/app/HistoricalRevisionRestoreVerifier.java": "74e1366ad7eb2819d9d03b03ce18bb45ecc7573f06e06a0feab660e8f598dc6c",
     "timeline-module/src/main/java/com/example/platform/timeline/app/InternalTimelineValidationService.java": "976808886528e0a738af40cab164f10279cf44eb927b43b4abdfaef132997b1d",
     "timeline-module/src/main/java/com/example/platform/timeline/app/ProjectRevisionNumberAllocator.java": "6a73b6fcf036dee4436e8a252b46217fe2bc9edc30f962e20cbe8b2e5397ddc8",
     "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineArtifactPinExtractor.java": "c9145480210ab02f3c1c142f662819239db5bed87dd4e61bd7c11e94286295bf",
     "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineArtifactPinValidator.java": "e250c3bd8e2476f8d8b5794c386d4dde6431d613081e6f69df6fe83863668059",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineDocumentCandidateMapper.java": "a009728f8f71087cb6f2e8a6a44f991ccba8d45619d292cd3ea167750764773a",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineDocumentJsonSerializer.java": "608f0a67164419b2d7e75f9925434107547894d2b282078671c3dc337a3f13b6",
+    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineDocumentCandidateMapper.java": "b8cfffcef4455d2712270d2ddd8c2bd0d616e64dccf52c711ae5a0b2ec0c10a4",
+    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineDocumentJsonSerializer.java": "8dde650de59c436d64d2bbb4256f87e9e90922cb470ee03a314623de3eaed1a9",
     "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionPersistencePort.java": "c59c4ba1bd607903ca8b8328789e3fc11f460f11c6638a3cc7e148bca78bc8f9",
     "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionRefHeadUpdateAdapter.java": "6aaac36d7e5dbc73100d04c1ab6c6b8adceeb9c1c801cedcd1f440f6db54ea9b",
     "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionRefMutation.java": "0b587f2305ae4fcce1cee5305a311433582a652c528c9023fd3278b198a54559",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionSaveService.java": "862d0153b407ca1c4c32ef4d3a974258e06697ae78c62527ea2be0c2cf503790",
-    "timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClip.java": "1da08c90ad4bf7d6107f001c8ae4cdeadae7597c55f1d8685d56db8dbf3ccc71",
+    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionSaveService.java": "3590b8785485f6574e552947309a57f48935a36e2b8894923f630b1378f89556",
+    "timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClip.java": "0064789101a709e37bad0495d37e6ab101075cd3c6ef55dbcf31423f7b244cd2",
     "timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineClipId.java": "fbbe75799ec35aedd0fa7c98024185bb7b49a76dee73ee1b16f6711b90a7dd1a",
-    "timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineContentDigester.java": "7410cacc54ef86b99f1ff3d2691f2ac4a1eb593f64e5f3ebbfc1864462eb4324",
-    "timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java": "7378f11ebb9177ac2d7a0cf59e5b3695857cd99fe1c90f54bf0749441c52fb9b",
+    "timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineContentDigester.java": "87add6b8e12abff7975700ded1b33a5e8befaee2cc00c2d7767b0902c06beab9",
+    "timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineDocument.java": "89b8fe47d622c31f6be006e697140dca108181b8912a1fbfbe6f95cb788f211f",
     "timeline-module/src/main/java/com/example/platform/timeline/canonical/TimelineTrack.java": "6d3910b282248acf48f3d80af8a9748c1c591de3d8a01837a8b673fcccafa961",
     "timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineCandidate.java": "4039473937cce481057cadd58a34a917eefd2dba11e367267081c39f19b65699",
     "timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineCanonicalNormalizer.java": "010ca5883b0c2bed72eaef109bfa112dc5af46ba903a90c9c4833c42b27cf339",
@@ -168,7 +172,7 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "timeline-module/src/main/java/com/example/platform/timeline/canonicalmodel/TimelineValidationResult.java": "52fc87b77567e1bb4abf8f836aa0b7315e2ece4069f14e68357a482b5fa469df",
     "timeline-module/src/main/java/com/example/platform/timeline/revisioncommand/RevisionRef.java": "58a4322f58c9f7f8610ce65f47298858b7dc2b822fae382096dfeb952e1ba5d6",
     "timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaClip.java": "175949b2089f05c75bcdba390eb4aeaa3d0ed3fdb13778bb7eab3c2042b24cf0",
-    "timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java": "ea525f6cd9d8350d1b986db1bbdb15d416fc75e66293c78fbf7c75a6ac991a0a",
+    "timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java": "898180aa069c326d9f88b85cec4568091cc5b1d1df6108b91ae271d49472e391",
     "timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectInstance.java": "2cd3000310ae06efd56358c00c10584f77ff85f85ee2e478c60c453401d0e804",
     "timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshot.java": "559794ceb2764daf4161d7989897c7819883d90520a7c2b1564dd8834d6b5d62",
     "timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshotAuthority.java": "a5e2dd0cd2ac1e522c8fe17844e07207cdf77e4e8363c3ec24f43d5030011267",
@@ -3204,6 +3208,11 @@ def run_self_test(
         "catalog-module/src/main/java/com/example/platform/catalog/UnchangedCatalogProjection.java",
         "package com.example.platform.catalog; "
         "final class UnchangedCatalogProjection { String displayLabel; }")))
+
+    cases.append(("source_preflight_stream_cannot_substitute_for_artifact", (
+        "H8_GOVERNED_RUNTIME_SOURCE_HASH_MISMATCH_COUNT",), replace_once(
+            sources, "operation/application/TimelineSourcePreflight.java",
+            "new ArtifactId(clip.getArtifactId())", "new ArtifactId(clip.getMediaStreamId())")))
 
     old_failures = 0
     new_failures = 0

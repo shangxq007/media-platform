@@ -207,6 +207,8 @@ class H8OperationInvocationBoundaryGuardTest {
                 .matcher(result.output());
         assertTrue(total.find(), result.output());
         assertTrue(Integer.parseInt(total.group(1)) >= 206, result.output());
+        assertTrue(result.output().contains(
+                "H8_MUTATION source_preflight_stream_cannot_substitute_for_artifact=PASS"), result.output());
         REQUIRED_RECOVERY_CONTROLS.forEach(control -> assertTrue(result.output().lines()
                 .anyMatch(line -> line.startsWith("H8_MUTATION " + control + "=PASS")),
                 "missing recovery negative control: " + control + "\n" + result.output()));
@@ -229,16 +231,23 @@ class H8OperationInvocationBoundaryGuardTest {
         assertTrue(original.contains(rule), "guard rule mutation anchor must exist");
         Path temporaryDirectory = Files.createTempDirectory("h8-guard-rule-removal-");
         Path mutatedGuard = temporaryDirectory.resolve(GUARD.getFileName());
+        Path mutatedHelper = temporaryDirectory.resolve(HELPER.getFileName());
+        Files.copy(HELPER, mutatedHelper);
         try {
             Files.writeString(mutatedGuard, original.replace(rule, ""));
             Result result = run(List.of(
                     "python3", mutatedGuard.toString(), "--root", ROOT.toString()));
 
             assertNotEquals(0, result.exitCode(), result.output());
+            assertTrue(result.output().contains("H8_SCOPE_ATTESTATION_CURRENT_HEAD_DESCENDANT=PASS"), result.output());
+            assertTrue(result.output().contains("H8_GOVERNED_RUNTIME_SOURCE_HASH_MISMATCH_COUNT=0"), result.output());
+            assertTrue(result.output().contains("H8_OPERATION_INVOCATION_BOUNDARY_GUARD=FAIL"), result.output());
+            assertFalse(result.output().contains("ModuleNotFoundError"), result.output());
             assertThrows(AssertionError.class, () -> assertExactCensus(result),
                     "removing a guard rule must make the JUnit exact-census assertion fail");
         } finally {
             Files.deleteIfExists(mutatedGuard);
+            Files.deleteIfExists(mutatedHelper);
             Files.deleteIfExists(temporaryDirectory);
         }
     }
