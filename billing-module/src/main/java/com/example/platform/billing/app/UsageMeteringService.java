@@ -83,10 +83,6 @@ public class UsageMeteringService {
                 .toList();
     }
 
-    public List<BillableUsage> getBillableUsageByTenant(String tenantId) {
-        return billableUsage.findByTenant(tenantId);
-    }
-
     /** Read-only compatibility projection; it never accepts or creates legacy records. */
     public List<UsageRecord> getUsage(String tenantId, String meterKey) {
         if (tenantId == null || tenantId.isBlank()) {

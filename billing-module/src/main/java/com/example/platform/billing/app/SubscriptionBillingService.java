@@ -7,13 +7,11 @@ import com.example.platform.billing.domain.SubscriptionContractRole;
 import com.example.platform.billing.domain.SubscriptionPlan;
 import com.example.platform.billing.infrastructure.SubscriptionJdbcRepository;
 import com.example.platform.shared.commercial.PrincipalRef;
-import com.example.platform.shared.commercial.PrincipalType;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,7 +20,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class SubscriptionBillingService {
 
-    private final ConcurrentHashMap<String, SubscriptionPlan> planProjection = new ConcurrentHashMap<>();
     private final SubscriptionJdbcRepository repository;
 
     public SubscriptionBillingService(SubscriptionJdbcRepository repository) { this.repository = repository; }
@@ -35,23 +32,18 @@ public class SubscriptionBillingService {
         SubscriptionPlan plan = new SubscriptionPlan(("plan_" + java.util.UUID.randomUUID().toString().replace("-", "")), planKey, name, description,
                 billingInterval, basePriceMinor, currencyCode, includedQuota, "ACTIVE", now, now);
         repository.savePlan(plan);
-        planProjection.put(planKey, plan);
         return plan;
     }
 
     @Transactional(readOnly = true)
     public SubscriptionPlan getPlan(String planKey) {
-        SubscriptionPlan plan = repository.findPlanByKey(planKey).orElse(null);
-        if (plan != null) planProjection.put(planKey, plan);
-        return plan;
+        return repository.findPlanByKey(planKey).orElse(null);
     }
 
     @Transactional(readOnly = true)
     public List<SubscriptionPlan> listPlans() {
-        List<SubscriptionPlan> plans = repository.loadAllPlans().stream()
+        return repository.loadAllPlans().stream()
                 .filter(plan -> "ACTIVE".equals(plan.status())).toList();
-        plans.forEach(plan -> planProjection.put(plan.planKey(), plan));
-        return plans;
     }
 
     /** Claim, mutation, replacement cancellation, and audit completion share one transaction. */
@@ -140,25 +132,6 @@ public class SubscriptionBillingService {
             }
         }
         return Map.copyOf(merged);
-    }
-
-    @Transactional(readOnly = true)
-    public Map<String, Long> getEffectiveIncludedQuota(String tenantId, String userId) {
-        return getEffectiveIncludedQuota(
-                PrincipalRef.tenantScoped(tenantId, PrincipalType.USER, userId));
-    }
-
-    @Transactional(readOnly = true)
-    public List<SubscriptionContract> listActiveSubscriptionsAllTenants() {
-        Instant now = Instant.now();
-        return repository.loadAllContracts().stream()
-                .filter(contract -> contract.isActiveAt(now)).toList();
-    }
-
-    @Transactional(readOnly = true)
-    public void processBillingCycle() {
-        repository.loadAllContracts().stream()
-                .filter(contract -> contract.isActiveAt(Instant.now())).toList();
     }
 
     private SubscriptionPlan requirePlan(String planKey) {

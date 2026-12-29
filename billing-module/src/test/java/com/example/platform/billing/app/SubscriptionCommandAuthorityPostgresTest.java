@@ -39,6 +39,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SubscriptionCommandAuthorityPostgresTest extends PostgresTestContainerSupport {
 
+    private static final Instant EFFECTIVE_AT = Instant.now()
+            .truncatedTo(java.time.temporal.ChronoUnit.MICROS).minusSeconds(60);
     private static DataSource dataSource;
     private static AnnotationConfigApplicationContext context;
     private static JdbcTemplate jdbc;
@@ -51,40 +53,13 @@ class SubscriptionCommandAuthorityPostgresTest extends PostgresTestContainerSupp
         context = new AnnotationConfigApplicationContext(TestConfiguration.class);
         jdbc = context.getBean(JdbcTemplate.class);
         authority = context.getBean(SubscriptionBillingService.class);
-        jdbc.execute("""
-                CREATE TABLE IF NOT EXISTS billing.subscription_plan (
-                    id varchar(64) primary key, plan_key varchar(128) not null unique,
-                    name varchar(255) not null, description text, billing_interval varchar(32) not null,
-                    base_price_minor bigint not null, currency_code varchar(8) not null,
-                    included_quota text, status varchar(32) not null,
-                    created_at timestamptz not null, updated_at timestamptz not null)
-                """);
-        jdbc.execute("""
-                CREATE TABLE IF NOT EXISTS billing.subscription_contract (
-                    id varchar(64) primary key, tenant_id varchar(64) not null,
-                    subject_type varchar(32) not null, subject_id varchar(128) not null,
-                    canonical_product_code varchar(128) not null, contract_role varchar(32) not null,
-                    contract_state varchar(32) not null, period_start_at timestamptz not null,
-                    period_end_at timestamptz, created_at timestamptz not null,
-                    updated_at timestamptz not null, plan_key varchar(128) not null,
-                    included_quota_used text, version bigint not null)
-                """);
-        jdbc.execute("""
-                CREATE UNIQUE INDEX IF NOT EXISTS uq_subscription_active_base
-                ON subscription_contract (tenant_id, subject_type, subject_id)
-                WHERE contract_state = 'ACTIVE' AND contract_role = 'BASE'
-                """);
-        jdbc.execute("""
-                CREATE TABLE IF NOT EXISTS billing.subscription_command (
-                    id varchar(64) primary key, tenant_id varchar(64) not null,
-                    principal_type varchar(32) not null, principal_id varchar(128) not null,
-                    idempotency_key varchar(255) not null, command_type varchar(32) not null,
-                    payload_fingerprint text not null, result_snapshot text,
-                    actor varchar(128) not null, reason varchar(512) not null,
-                    trace_id varchar(128) not null, created_at timestamptz not null,
-                    completed_at timestamptz,
-                    unique (tenant_id, idempotency_key))
-                """);
+        assertTrue(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM pg_indexes
+                WHERE schemaname = 'billing' AND indexname = 'uq_subscription_contract_active_base'
+                AND indexdef LIKE 'CREATE UNIQUE INDEX%')
+                """, Boolean.class));
+        authority.createPlan("fixture-basic", "Basic", "", "MONTHLY", 1000, "USD", Map.of());
+        authority.createPlan("fixture-pro", "Pro", "", "MONTHLY", 3000, "USD", Map.of());
     }
 
     @AfterAll
@@ -95,15 +70,14 @@ class SubscriptionCommandAuthorityPostgresTest extends PostgresTestContainerSupp
 
     @BeforeEach
     void reset() {
-        jdbc.execute("TRUNCATE billing.subscription_command, billing.subscription_contract, billing.subscription_plan CASCADE");
-        authority.createPlan("basic", "Basic", "", "MONTHLY", 1000, "USD", Map.of());
-        authority.createPlan("pro", "Pro", "", "MONTHLY", 3000, "USD", Map.of());
+        jdbc.update("DELETE FROM billing.subscription_command WHERE tenant_id IN ('tenant-a','tenant-b')");
+        jdbc.update("DELETE FROM billing.subscription_contract WHERE tenant_id IN ('tenant-a','tenant-b','tenant-z')");
     }
 
     @Test
     void exactDuplicateReplaysAndDifferentPayloadFailsClosed() {
         PrincipalRef principal = principal("tenant-a", "user-a");
-        SubscriptionCommand create = create(principal, "contract-a", "basic", "same-key");
+        SubscriptionCommand create = create(principal, "contract-a", "fixture-basic", "same-key");
 
         SubscriptionCommandResult first = authority.execute(create);
         SubscriptionCommandResult replay = authority.execute(create);
@@ -113,14 +87,14 @@ class SubscriptionCommandAuthorityPostgresTest extends PostgresTestContainerSupp
         assertEquals(1L, count("billing.subscription_contract"));
         assertEquals(1L, count("billing.subscription_command"));
         assertThrows(IllegalStateException.class,
-                () -> authority.execute(create(principal, "contract-b", "pro", "same-key")));
+                () -> authority.execute(create(principal, "contract-b", "fixture-pro", "same-key")));
     }
 
     @Test
     void staleIllegalAndCrossTenantTransitionsFailClosed() {
         PrincipalRef tenantA = principal("tenant-a", "shared-user");
         PrincipalRef tenantB = principal("tenant-b", "shared-user");
-        SubscriptionCommandResult created = authority.execute(create(tenantA, "contract-a", "basic", "create-a"));
+        SubscriptionCommandResult created = authority.execute(create(tenantA, "contract-a", "fixture-basic", "create-a"));
 
         assertNull(authority.getContract(tenantB, "contract-a"));
         assertThrows(IllegalArgumentException.class, () -> authority.execute(
@@ -131,7 +105,7 @@ class SubscriptionCommandAuthorityPostgresTest extends PostgresTestContainerSupp
                         created.contract().version(), "cancel-a"));
         assertEquals("CANCELLED", cancelled.contract().lifecycleState());
         assertThrows(IllegalStateException.class, () -> authority.execute(
-                transition(tenantA, SubscriptionCommandType.CHANGE, "contract-a", "pro",
+                transition(tenantA, SubscriptionCommandType.CHANGE, "contract-a", "fixture-pro",
                         created.contract().version(), "stale-change")));
         assertThrows(IllegalStateException.class, () -> authority.execute(
                 transition(tenantA, SubscriptionCommandType.CANCEL, "contract-a", null,
@@ -141,7 +115,7 @@ class SubscriptionCommandAuthorityPostgresTest extends PostgresTestContainerSupp
     @Test
     void concurrentTransitionHasExactlyOneWinner() throws Exception {
         PrincipalRef principal = principal("tenant-a", "user-a");
-        SubscriptionCommandResult created = authority.execute(create(principal, "contract-a", "basic", "create-a"));
+        SubscriptionCommandResult created = authority.execute(create(principal, "contract-a", "fixture-basic", "create-a"));
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -154,7 +128,7 @@ class SubscriptionCommandAuthorityPostgresTest extends PostgresTestContainerSupp
                     assertTrue(start.await(10, TimeUnit.SECONDS));
                     try {
                         authority.execute(transition(principal, SubscriptionCommandType.CHANGE,
-                                "contract-a", "pro", created.contract().version(), "race-" + index));
+                                "contract-a", "fixture-pro", created.contract().version(), "race-" + index));
                         return true;
                     } catch (IllegalStateException expected) {
                         return false;
@@ -175,18 +149,18 @@ class SubscriptionCommandAuthorityPostgresTest extends PostgresTestContainerSupp
     @Test
     void baseReplacementIsAtomicAndForcedInsertFailureRollsBackPriorCancellation() {
         PrincipalRef principal = principal("tenant-a", "user-a");
-        authority.execute(create(principal, "old-base", "basic", "create-old"));
+        authority.execute(create(principal, "old-base", "fixture-basic", "create-old"));
         jdbc.update("""
                 INSERT INTO billing.subscription_contract
                     (id, tenant_id, subject_type, subject_id, canonical_product_code, contract_role,
                      contract_state, period_start_at, period_end_at, created_at, updated_at,
                      plan_key, included_quota_used, version)
-                VALUES ('collision', 'tenant-z', 'USER', 'user-z', 'basic', 'ADD_ON',
-                        'ACTIVE', now(), now() + interval '30 days', now(), now(), 'basic', '{}', 0)
+                VALUES ('collision', 'tenant-z', 'USER', 'user-z', 'fixture-basic', 'ADD_ON',
+                        'ACTIVE', now(), now() + interval '30 days', now(), now(), 'fixture-basic', '{}', 0)
                 """);
 
         assertThrows(RuntimeException.class,
-                () -> authority.execute(create(principal, "collision", "pro", "replace-fails")));
+                () -> authority.execute(create(principal, "collision", "fixture-pro", "replace-fails")));
 
         assertEquals("ACTIVE", authority.getContract(principal, "old-base").lifecycleState());
         assertEquals(1L, authority.listActiveSubscriptions(principal).stream()
@@ -198,13 +172,27 @@ class SubscriptionCommandAuthorityPostgresTest extends PostgresTestContainerSupp
     @Test
     void successfulBaseReplacementCancelsPriorBaseInSameCommand() {
         PrincipalRef principal = principal("tenant-a", "user-a");
-        authority.execute(create(principal, "old-base", "basic", "create-old"));
+        authority.execute(create(principal, "old-base", "fixture-basic", "create-old"));
         SubscriptionCommandResult replacement = authority.execute(
-                create(principal, "new-base", "pro", "replace-ok"));
+                create(principal, "new-base", "fixture-pro", "replace-ok"));
 
         assertEquals("CANCELLED", authority.getContract(principal, "old-base").lifecycleState());
         assertEquals("ACTIVE", replacement.contract().lifecycleState());
         assertNotEquals("old-base", replacement.contract().contractId());
+    }
+
+    @Test
+    void expiredContractIsStillReplayableButNoLongerCurrent() {
+        var owner = principal("tenant-a", "user-a");
+        var command = new SubscriptionCommand(SubscriptionCommandType.CREATE, owner, "expired",
+                "fixture-pro", "fixture-pro", 30, SubscriptionContractRole.BASE, 0,
+                "expire", "actor", "test", "trace-expired", EFFECTIVE_AT.minusSeconds(31 * 86400L));
+        var first = authority.execute(command);
+        assertEquals(first, authority.execute(command));
+        assertNull(authority.getCurrentSubscription(owner));
+        assertTrue(authority.listActiveSubscriptions(owner).isEmpty());
+        assertEquals(first.contract(), authority.getContract(owner, "expired"));
+        assertNull(authority.getContract(principal("tenant-a", "user-b"), "expired"));
     }
 
     private static SubscriptionCommand create(
@@ -212,7 +200,7 @@ class SubscriptionCommandAuthorityPostgresTest extends PostgresTestContainerSupp
         return new SubscriptionCommand(
                 SubscriptionCommandType.CREATE, principal, contractId, planKey, planKey,
                 30, SubscriptionContractRole.BASE, 0, key, "actor", "test", "trace-" + key,
-                Instant.parse("2026-08-29T00:00:00Z"));
+                EFFECTIVE_AT);
     }
 
     private static SubscriptionCommand transition(
@@ -220,7 +208,7 @@ class SubscriptionCommandAuthorityPostgresTest extends PostgresTestContainerSupp
             String planKey, long expectedVersion, String key) {
         return new SubscriptionCommand(type, principal, contractId, planKey, planKey,
                 30, SubscriptionContractRole.BASE, expectedVersion, key,
-                "actor", "test", "trace-" + key, Instant.parse("2026-08-29T00:00:00Z"));
+                "actor", "test", "trace-" + key, EFFECTIVE_AT);
     }
 
     private static PrincipalRef principal(String tenant, String user) {

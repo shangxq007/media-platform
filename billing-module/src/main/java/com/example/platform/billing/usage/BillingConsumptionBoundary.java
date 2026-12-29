@@ -3,8 +3,7 @@ package com.example.platform.billing.usage;
 /**
  * Billing consumption boundary: BILLING_CONSUMES_USAGE.
  *
- * <p>Canonical usage facts are consumed here by existing billing consumers
- * ({@code RatingEngine} / {@code BillingCycleService}) via the compatibility adapter.
+ * <p>The rating engine consumes metered usage with its original lineage.
  * Billing does NOT invent execution usage — it only projects and consumes canonical
  * facts emitted by the platform.</p>
  */

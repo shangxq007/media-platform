@@ -3,9 +3,6 @@ package com.example.platform.billing.api;
 import com.example.platform.billing.api.dto.*;
 import com.example.platform.billing.app.SubscriptionBillingService;
 import com.example.platform.billing.domain.SubscriptionContract;
-import com.example.platform.billing.domain.SubscriptionCommand;
-import com.example.platform.billing.domain.SubscriptionCommandType;
-import com.example.platform.billing.domain.SubscriptionContractRole;
 import com.example.platform.billing.domain.SubscriptionPlan;
 import com.example.platform.auditcontract.api.AdminAuditPublisher;
 import com.example.platform.shared.commercial.PrincipalRef;
@@ -73,28 +70,6 @@ public class SubscriptionBillingController {
                 PrincipalRef.tenantScoped(effectiveTenant, PrincipalType.ORGANIZATION, effectiveTenant));
     }
 
-    @PostMapping("/billing/subscriptions/cancel")
-    public SubscriptionResponse cancel(@RequestBody CancelSubscriptionRequest request) {
-        String tenantId = resolveTenantId(request.tenantId());
-        String actor = requireSubscriptionManager();
-        PrincipalRef principal = PrincipalRef.tenantScoped(tenantId, PrincipalType.ORGANIZATION, tenantId);
-        SubscriptionContract contract = subscriptionBillingService.execute(new SubscriptionCommand(
-                SubscriptionCommandType.CANCEL, principal, request.contractId(), null, null, 0,
-                SubscriptionContractRole.BASE, request.expectedVersion(), request.idempotencyKey(),
-                actor, request.reason(), request.traceId(), request.effectiveAt())).contract();
-        return toSubscriptionResponse(contract);
-    }
-
-    /** Roles/subject are server attributes populated from the validated tenant membership. */
-    private String requireSubscriptionManager() {
-        var attributes=org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
-        if(!(attributes instanceof org.springframework.web.context.request.ServletRequestAttributes servlet))throw new SecurityException("Authenticated tenant manager required");
-        var request=servlet.getRequest();requireAdminRole(request);
-        Object actor=request.getAttribute("jwt.subject");
-        if(actor==null||actor.toString().isBlank())throw new SecurityException("Authenticated tenant manager required");
-        return actor.toString();
-    }
-
     private String resolveTenantId(String requestedTenantId) {
         String contextTenant = com.example.platform.shared.web.TenantContext.get();
         if (contextTenant == null || contextTenant.isBlank()) {
@@ -105,10 +80,6 @@ public class SubscriptionBillingController {
             throw new IllegalArgumentException("Tenant ID does not match authenticated tenant");
         }
         return contextTenant;
-    }
-
-    private void requireAdminRole(HttpServletRequest request) {
-        requireAdminRole(request, "ADMIN_BILLING_OPERATION", "billing", null, null);
     }
 
     private void requireAdminRole(HttpServletRequest request, String action,

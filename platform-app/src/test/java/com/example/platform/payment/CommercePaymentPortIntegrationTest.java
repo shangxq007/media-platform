@@ -61,6 +61,19 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
     @MockitoBean PurchaseFulfillmentPort fulfillment;
     @AfterEach void clear(){TenantContext.clear();}
 
+    @Test void subscriptionHistoryRemainsReadableWithoutCancellationOrCycleWrites() {
+        var mappings = context.getBean("requestMappingHandlerMapping",
+                org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class);
+        var routes = mappings.getHandlerMethods().keySet().stream()
+                .flatMap(info -> info.getPatternValues().stream()).toList();
+        assertTrue(routes.stream().anyMatch(path -> path.endsWith("/billing/subscriptions/current")));
+        assertTrue(routes.stream().anyMatch(path -> path.endsWith("/billing/subscriptions/effective-quota")));
+        assertFalse(routes.stream().anyMatch(path -> path.contains("/billing/cycles/")
+                || path.endsWith("/billing/subscriptions/cancel")));
+        assertFalse(context.containsBean("billingCycleService"));
+        verifyNoInteractions(fulfillment);
+    }
+
     private InitiateCheckoutCommand historicalPayment(String id, String tenant, String actor, long amount, Instant at) {
         return new InitiateCheckoutCommand("ptx_" + id, PrincipalRef.tenantScoped(tenant, PrincipalType.USER, actor),
                 null, id, "ep11-test", new Money(amount, "USD"), "pro_monthly", "https://test.invalid/success",

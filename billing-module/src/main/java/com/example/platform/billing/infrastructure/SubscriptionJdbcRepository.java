@@ -163,10 +163,6 @@ public class SubscriptionJdbcRepository {
         return jdbc.query("SELECT * FROM billing.subscription_plan ORDER BY created_at", this::mapPlan);
     }
 
-    public List<SubscriptionContract> loadAllContracts() {
-        return jdbc.query("SELECT * FROM billing.subscription_contract ORDER BY created_at", this::mapContract);
-    }
-
     public Optional<SubscriptionPlan> findPlanByKey(String planKey) {
         List<SubscriptionPlan> rows = jdbc.query(
                 "SELECT * FROM billing.subscription_plan WHERE plan_key = ?", this::mapPlan, planKey);
