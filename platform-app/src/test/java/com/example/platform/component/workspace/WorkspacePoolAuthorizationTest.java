@@ -63,6 +63,78 @@ class WorkspacePoolAuthorizationTest extends WorkspaceAuthorityHttpTest {
         assertEquals(5,count("select used_quota from entitlement.workspace_entitlement_pool where workspace_id=?",ws));
         assertEquals(1,count("select count(*) from policy.audit_records where resource_id=? and action='workspace.pool.reclaimed' and actor_id=?",ws,outsider));
     }
+    @Test void exhaustedPoolReplaysOriginalAllocationAndRevocationWithoutAdditionalEffects() throws Exception {
+        String ws = setupPool();
+        String route = poolPath(ws) + "/allocate";
+        var body = new HashMap<>(allocation(member));
+        body.put("quotaAmount", 100);
+        var first = call("POST", route, body, creator);
+        assertEquals(200, first.statusCode(), first.body());
+        String grant = json.readTree(first.body()).get("id").asText();
+        assertEquals(100, count("select quota_amount from entitlement.workspace_member_entitlement_grant where id=?", grant));
+        var before = state(ws);
+        var replay = call("POST", route, body, creator);
+        assertEquals(200, replay.statusCode(), replay.body());
+        assertEquals(json.readTree(first.body()), json.readTree(replay.body()));
+        assertEquals(before, state(ws));
+        var conflict = new HashMap<>(body);
+        conflict.put("quotaAmount", 99);
+        assertEquals(409, call("POST", route, conflict, creator).statusCode());
+        conflict = new HashMap<>(body);
+        conflict.put("startsAt", json.readTree(first.body()).get("startsAt").asText());
+        assertEquals(409, call("POST", route, conflict, creator).statusCode());
+        assertEquals(409, call("POST", route, allocation(member), creator).statusCode());
+        assertEquals(before, state(ws));
+
+        String revoke = "/api/workspaces/" + ws + "/entitlements/grants/" + grant + "/revoke";
+        var request = Map.of("memberId", member, "expectedVersion", 0, "sourceRef", "test",
+                "idempotencyKey", UUID.randomUUID().toString(), "reason", "test", "traceId", "ir");
+        var result = call("POST", revoke, request, creator);
+        assertEquals(200, result.statusCode(), result.body());
+        before = state(ws);
+        var again = call("POST", revoke, request, creator);
+        assertEquals(200, again.statusCode(), again.body());
+        assertEquals(json.readTree(result.body()), json.readTree(again.body()));
+        assertEquals(json.readTree(first.body()), json.readTree(call("POST", route, body, creator).body()));
+        assertEquals(before, state(ws));
+        assertEquals(200, call("POST", poolPath(ws) + "/reclaim", body, creator).statusCode());
+        assertEquals(0, count("select quota_amount from entitlement.workspace_member_entitlement_grant where id=? and status='REVOKED'", grant));
+    }
+
+    @Test void reclaimCannotBorrowFromAnotherMemberOrGuessHistoricalZeroRows() throws Exception {
+        String ws = setupPool();
+        String endpoint = poolPath(ws);
+        for (var target : List.of(member, member, creator)) {
+            assertEquals(200, call("POST", endpoint + "/allocate", allocation(target), creator).statusCode());
+        }
+        String balance = "select sum(quota_amount) from entitlement.workspace_member_entitlement_grant where workspace_id=? and member_id=?";
+        var body = new HashMap<>(allocation(member));
+        var before = state(ws);
+        for (long amount : List.of(0L, -1L, Long.MIN_VALUE, Long.MAX_VALUE)) {
+            body.put("quotaAmount", amount);
+            for (var route : List.of("/allocate", "/reclaim")) {
+                assertEquals(400, call("POST", endpoint + route, body, creator).statusCode());
+                assertEquals(before, state(ws));
+            }
+        }
+        body.put("quotaAmount", 21);
+        assertEquals(409, call("POST", endpoint + "/reclaim", body, creator).statusCode());
+        assertEquals(before, state(ws));
+        body.put("quotaAmount", 15);
+        assertEquals(200, call("POST", endpoint + "/reclaim", body, creator).statusCode());
+        assertEquals(5, count(balance, ws, member));
+        assertEquals(10, count(balance, ws, creator));
+        assertEquals(15, count("select used_quota from entitlement.workspace_entitlement_pool where workspace_id=?", ws));
+        before = state(ws);
+        assertEquals(409, call("POST", endpoint + "/reclaim", body, creator).statusCode());
+        assertEquals(before, state(ws));
+        assertEquals(2, jdbc.update("update entitlement.workspace_member_entitlement_grant set quota_amount=0 where workspace_id=? and member_id=?", ws, member));
+        body.put("quotaAmount", 1);
+        before = state(ws);
+        assertEquals(409, call("POST", endpoint + "/reclaim", body, creator).statusCode());
+        assertEquals(before, state(ws));
+    }
+
     @Test void allNativeResourceEntrypointsRejectNonmembersAndForeignTenantsWithoutMutation() throws Exception {
         String ws=setupPool();var allowed=call("POST",poolPath(ws)+"/allocate",allocation(member),creator);
         assertEquals(200,allowed.statusCode(),allowed.body());String grant=json.readTree(allowed.body()).get("id").asText();
@@ -146,7 +218,7 @@ class WorkspacePoolAuthorizationTest extends WorkspaceAuthorityHttpTest {
             var response=call("POST",poolPath(ws)+"/allocate",allocation(member),creator);
             assertEquals(500,response.statusCode(),response.body());assertEquals(before,state(ws));
         } finally {
-            jdbc.execute("drop trigger if exists "+fault+" on audit_records");jdbc.execute("drop function "+fault+"()");
+            jdbc.execute("drop trigger if exists "+fault+" on policy.audit_records");jdbc.execute("drop function "+fault+"()");
         }
         assertEquals(200,call("POST",poolPath(ws)+"/allocate",allocation(member),creator).statusCode());
     }

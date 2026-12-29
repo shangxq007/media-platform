@@ -99,10 +99,9 @@ public class WorkspaceController {
         String effectiveActor = workspaceService.requireManagementActor(workspaceId);
         String tenantId = requireTenantContext();
         workspaceService.requireWorkspaceUser(workspaceId, request.memberId(), true);
-        Instant startsAt = request.startsAt() != null ? request.startsAt() : Instant.now();
         return poolService.allocateToMember(
                 tenantId, workspaceId, request.featureKey(), request.memberId(),
-                request.quotaAmount(), startsAt, request.expiresAt(), effectiveActor,
+                request.quotaAmount(), request.startsAt(), request.expiresAt(), effectiveActor,
                 request.sourceRef(), request.idempotencyKey(), request.reason(), request.traceId());
     }
 
@@ -120,7 +119,7 @@ public class WorkspaceController {
         String actor = workspaceService.requireManagementActor(workspaceId);
         // Reclaim remains available after a local member is removed.
         workspaceService.requireWorkspaceUser(workspaceId, request.memberId(), false);
-        poolService.reclaimFromMember(workspaceId, request.memberId(), request.featureKey(),
+        poolService.reclaimFromMember(requireTenantContext(), workspaceId, request.memberId(), request.featureKey(),
                 request.quotaAmount(), actor);
         return Map.of("status", "reclaimed");
     }

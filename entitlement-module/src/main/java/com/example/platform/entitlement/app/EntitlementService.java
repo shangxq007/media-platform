@@ -8,6 +8,7 @@ import com.example.platform.entitlement.domain.EntitlementGrantView;
 import com.example.platform.entitlement.domain.EntitlementSnapshot;
 import com.example.platform.entitlement.domain.WorkspaceMemberEntitlementGrant;
 import com.example.platform.entitlement.infrastructure.EntitlementCommandAuditRepository;
+import com.example.platform.entitlement.infrastructure.EntitlementCommandAuditRepository.Receipt;
 import com.example.platform.entitlement.infrastructure.EntitlementGrantRepository;
 import com.example.platform.entitlement.infrastructure.WorkspaceMemberEntitlementGrantRepository;
 import com.example.platform.shared.commercial.PrincipalRef;
@@ -36,18 +37,36 @@ public class EntitlementService implements com.example.platform.entitlement.api.
     /** Idempotency claim, state mutation, and durable audit completion are one transaction. */
     @Transactional
     public EntitlementCommandResult execute(EntitlementGrantCommand command) {
-        String commandId = ("ent_cmd_" + java.util.UUID.randomUUID().toString().replace("-", ""));
-        if (!audit.claim(commandId, command, Instant.now())) return audit.replay(command);
+        return issue(command, 0, command.effectiveAt()).result();
+    }
+
+    // Called under the same transaction and pool lock as the usage update.
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    Receipt issue(EntitlementGrantCommand command, long amount, Instant requestedStart) {
+        if (amount < 0 || (amount > 0 && command.commandType() != EntitlementCommandType.WORKSPACE_GRANT)) {
+            throw new IllegalArgumentException("Invalid workspace grant amount");
+        }
+        String commandId = "ent_cmd_" + java.util.UUID.randomUUID().toString().replace("-", "");
+        Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        String fingerprint = audit.fingerprint(command, amount, requestedStart);
+        if (!audit.claim(commandId, command, fingerprint, now)) {
+            return audit.replay(command, fingerprint, amount > 0);
+        }
         EntitlementGrantView result = switch (command.commandType()) {
             case GRANT -> grants.insert(command, Instant.now());
             case REVOKE -> grants.transition(command, "REVOKED", currentExpiry(command));
             case EXTEND -> extendGeneric(command);
-            case WORKSPACE_GRANT -> workspaceGrants.insert(command, Instant.now());
+            case WORKSPACE_GRANT -> workspaceGrants.insert(command, amount, now);
             case WORKSPACE_REVOKE -> workspaceGrants.transition(command, "REVOKED", currentExpiry(command));
             case WORKSPACE_EXTEND -> extendWorkspace(command);
         };
         audit.complete(commandId, result, Instant.now());
-        return new EntitlementCommandResult(commandId, result);
+        return new Receipt(new EntitlementCommandResult(commandId, result), now, false);
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    void reclaim(PrincipalRef member, String feature, long amount) {
+        workspaceGrants.reclaim(member, feature, amount);
     }
 
     private EntitlementGrantView extendGeneric(EntitlementGrantCommand command) {

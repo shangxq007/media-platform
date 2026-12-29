@@ -16,7 +16,18 @@ public class EntitlementCommandAuditRepository {
 
     public EntitlementCommandAuditRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
-    public boolean claim(String commandId, EntitlementGrantCommand command, Instant now) {
+    public record Receipt(EntitlementCommandResult result, Instant createdAt, boolean replayed) {}
+
+    // Frame the caller's facts. A generated allocation ID and an omitted start are not retry inputs.
+    public String fingerprint(EntitlementGrantCommand command, long amount, Instant requestedStart) {
+        return EntitlementPersistenceJson.toJson(new Object[] {
+                command.commandType(), command.principal(), amount > 0 ? null : command.grantId(),
+                command.bundleCode(), command.quotaProfileCode(), command.sourceType(), command.sourceRef(),
+                requestedStart, command.expiresAt(), command.expectedVersion(), amount, command.actor(), command.reason()
+        });
+    }
+
+    public boolean claim(String commandId, EntitlementGrantCommand command, String fingerprint, Instant now) {
         return jdbc.update("""
                 INSERT INTO entitlement.entitlement_command_audit
                     (id, tenant_id, principal_type, principal_id, idempotency_key,
@@ -25,23 +36,35 @@ public class EntitlementCommandAuditRepository {
                 ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
                 """, commandId, command.principal().tenantId(), command.principal().principalType().name(),
                 command.principal().principalId(), command.idempotencyKey(), command.commandType().name(),
-                command.fingerprint(), command.actor(), command.reason(), command.traceId(),
+                fingerprint, command.actor(), command.reason(), command.traceId(),
                 Timestamp.from(now)) == 1;
     }
 
-    public EntitlementCommandResult replay(EntitlementGrantCommand command) {
-        List<EntitlementCommandResult> rows = jdbc.query("""
-                SELECT id, payload_fingerprint, result_snapshot
+    public Receipt replay(EntitlementGrantCommand command, String fingerprint, boolean pooled) {
+        List<Receipt> rows = jdbc.query("""
+                SELECT id, payload_fingerprint, result_snapshot, created_at, actor, reason
                 FROM entitlement.entitlement_command_audit WHERE tenant_id = ? AND idempotency_key = ?
                 """, (rs, row) -> {
-                    if (!command.fingerprint().equals(rs.getString("payload_fingerprint"))) {
+                    String stored = rs.getString("payload_fingerprint");
+                    // Old pool allocations never persisted an amount. Never infer one from a zero row.
+                    boolean legacy = !pooled && stored.equals(command.fingerprint())
+                            && stored.chars().filter(c -> c == '|').count() == 12
+                            && command.actor().equals(rs.getString("actor"))
+                            && command.reason().equals(rs.getString("reason"));
+                    if (!fingerprint.equals(stored) && !legacy) {
+                        if (pooled || command.principal().workspaceId() != null) {
+                            throw new com.example.platform.shared.web.PlatformException(
+                                    com.example.platform.shared.web.CommonErrorCode.CONFLICT,
+                                    "Workspace command key used with different inputs");
+                        }
                         throw new IllegalStateException(
                                 "Idempotency key reused with different entitlement command payload");
                     }
                     String snapshot = rs.getString("result_snapshot");
                     if (snapshot == null) throw new IllegalStateException("Entitlement command has no committed result");
-                    return new EntitlementCommandResult(rs.getString("id"),
+                    var result = new EntitlementCommandResult(rs.getString("id"),
                             EntitlementPersistenceJson.fromJson(snapshot, EntitlementGrantView.class));
+                    return new Receipt(result, rs.getTimestamp("created_at").toInstant(), true);
                 }, command.principal().tenantId(), command.idempotencyKey());
         if (rows.size() != 1) throw new IllegalStateException("Entitlement command claim not found");
         return rows.get(0);

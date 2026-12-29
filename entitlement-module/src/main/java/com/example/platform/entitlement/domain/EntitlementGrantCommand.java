@@ -29,8 +29,9 @@ public record EntitlementGrantCommand(
                 || commandType == EntitlementCommandType.WORKSPACE_GRANT) {
             bundleCode = required(bundleCode, "bundleCode");
         }
-        if (commandType.name().startsWith("WORKSPACE_") && principal.workspaceId() == null) {
-            throw new IllegalArgumentException("workspaceId is required for workspace grant commands");
+        boolean workspace = commandType.name().startsWith("WORKSPACE_");
+        if (workspace != (principal.workspaceId() != null) || principal.organizationId() != null) {
+            throw new IllegalArgumentException("Grant store cannot represent the requested scope");
         }
         sourceType = required(sourceType, "sourceType");
         sourceRef = required(sourceRef, "sourceRef");
@@ -38,7 +39,10 @@ public record EntitlementGrantCommand(
         actor = required(actor, "actor");
         reason = required(reason, "reason");
         traceId = required(traceId, "traceId");
-        Objects.requireNonNull(effectiveAt, "effectiveAt must not be null");
+        // The member route revokes immediately. It has no caller-supplied effective timestamp.
+        if (commandType != EntitlementCommandType.WORKSPACE_REVOKE) {
+            Objects.requireNonNull(effectiveAt, "effectiveAt must not be null");
+        }
         if (expectedVersion < 0) throw new IllegalArgumentException("expectedVersion must not be negative");
     }
 
@@ -46,7 +50,7 @@ public record EntitlementGrantCommand(
         return String.join("|", commandType.name(), principal.principalType().name(),
                 principal.principalId(), value(principal.workspaceId()), value(principal.organizationId()),
                 grantId, value(bundleCode), value(quotaProfileCode), sourceType, sourceRef,
-                effectiveAt.toString(), value(expiresAt), Long.toString(expectedVersion));
+                value(effectiveAt), value(expiresAt), Long.toString(expectedVersion));
     }
 
     private static String required(String value, String field) {

@@ -43,7 +43,22 @@ class WorkspaceEntitlementPoolServiceTest {
     @Test
     void reclaimFromMemberDoesNotThrowWithoutRepository() {
         assertDoesNotThrow(() ->
-                service.reclaimFromMember("ws-1", "member-1", "render", 50, "admin"));
+                service.reclaimFromMember("tenant", "ws-1", "member-1", "render", 50, "admin"));
+    }
+
+    @Test
+    void extensionCannotShrinkOrOverflowThePool() {
+        var repo = org.mockito.Mockito.mock(com.example.platform.entitlement.infrastructure.WorkspaceEntitlementPoolRepository.class);
+        service = new WorkspaceEntitlementPoolService(repo, null, null);
+        var now = java.time.Instant.EPOCH;
+        org.mockito.Mockito.when(repo.lockPool("ws", "render")).thenReturn(
+                new WorkspaceEntitlementPool("id", "ws", "render", Long.MAX_VALUE - 1, 8, "MONTHLY", now, now));
+        assertThrows(com.example.platform.shared.web.PlatformException.class, () -> service.extendPoolQuota("ws", "render", -1, "admin"));
+        assertThrows(ArithmeticException.class, () -> service.extendPoolQuota("ws", "render", 2, "admin"));
+        var updated = service.extendPoolQuota("ws", "render", 1, "admin");
+        assertEquals(Long.MAX_VALUE, updated.totalQuota());
+        assertEquals(8, updated.usedQuota());
+        org.mockito.Mockito.verify(repo).updateTotal("id", Long.MAX_VALUE);
     }
 
     @Test

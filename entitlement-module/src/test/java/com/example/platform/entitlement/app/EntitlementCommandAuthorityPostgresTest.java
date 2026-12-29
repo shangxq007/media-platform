@@ -84,6 +84,41 @@ class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSuppo
     }
 
     @Test
+    void ordinaryLegacyClaimStillReplaysButDifferentActorOrAmbiguousFieldsDoNot() {
+        var principal = principal("tenant-a", "user-a");
+        var original = grant(principal, "grant-a", "feature-a", "same-key", "actor");
+        var first = authority.execute(original);
+        assertEquals(1, jdbc.update("update entitlement.entitlement_command_audit set payload_fingerprint=? where id=?",
+                original.fingerprint(), first.commandId()));
+        assertEquals(first, authority.execute(original));
+        assertThrows(IllegalStateException.class, () -> authority.execute(
+                grant(principal, "grant-a", "feature-a", "same-key", "other")));
+        var left = grant(principal, "a|b", "c", "fields", "actor");
+        var right = grant(principal, "a", "b|c", "fields", "actor");
+        assertEquals(left.fingerprint(), right.fingerprint());
+        var result = authority.execute(left);
+        assertThrows(IllegalStateException.class, () -> authority.execute(right));
+        assertEquals(result, authority.execute(left));
+        assertEquals(2, count("entitlement.entitlement_grant"));
+    }
+
+    @Test
+    void grantsCannotSilentlyLoseWorkspaceOrOrganizationScope() {
+        var member = new PrincipalRef("tenant-a", PrincipalType.USER, "user-a", "workspace-a", null);
+        var organization = new PrincipalRef("tenant-a", PrincipalType.USER, "user-a", null, "scope");
+        for (var scoped : List.of(member, organization)) {
+            assertThrows(IllegalArgumentException.class, () -> authority.execute(
+                    grant(scoped, "grant-a", "feature-a", "key", "actor")));
+            assertThrows(IllegalArgumentException.class, () -> authority.execute(transition(scoped,
+                    EntitlementCommandType.REVOKE, "grant-a", 0, "bad-revoke", null, "actor")));
+        }
+        assertThrows(IllegalArgumentException.class, () -> authority.execute(transition(
+                principal("tenant-a", "user-a"), EntitlementCommandType.WORKSPACE_REVOKE,
+                "grant-a", 0, "bad-workspace", null, "actor")));
+        assertEquals(0, count("entitlement.entitlement_command_audit"));
+    }
+
+    @Test
     void grantExtendRevokeTransitionsAreExplicitAndIllegalTransitionsFailClosed() {
         PrincipalRef principal = principal("tenant-a", "user-a");
         EntitlementCommandResult granted = authority.execute(
