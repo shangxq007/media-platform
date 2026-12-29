@@ -16,5 +16,14 @@ public record RenderJobSubmissionHttpRequest(
         @NotBlank String revisionId,
         @NotNull @Valid RenderJobExtentHttpRequest extent,
         @NotNull OutputFormat outputFormat,
-        @NotBlank String profile) {
+        @NotBlank String profile) implements RenderRequestFields {
+}
+
+/** Only declared output intent is accepted. Identity and allocation come from server-side context. */
+sealed interface RenderRequestFields
+        permits RenderJobSubmissionHttpRequest, IncrementalRenderHttpRequest, RenderJobExtentHttpRequest {
+    @com.fasterxml.jackson.annotation.JsonAnySetter
+    default void rejectUnknown(String name, Object value) {
+        throw new IllegalArgumentException("Unsupported render request field");
+    }
 }

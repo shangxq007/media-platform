@@ -6,6 +6,6 @@ import jakarta.validation.constraints.*;
 public record IncrementalRenderHttpRequest(@NotBlank String targetRevisionId,
         @NotBlank String referenceRevisionId, @NotBlank String referenceRenderJobId,
         @NotNull @Valid RenderJobExtentHttpRequest extent,
-        @NotNull OutputFormat outputFormat, @NotBlank String profile) {
+        @NotNull OutputFormat outputFormat, @NotBlank String profile) implements RenderRequestFields {
     RenderJobSubmissionHttpRequest target() { return new RenderJobSubmissionHttpRequest(targetRevisionId, extent, outputFormat, profile); }
 }

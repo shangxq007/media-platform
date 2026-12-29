@@ -17,7 +17,7 @@ public record RenderJobExtentHttpRequest(
         @NotNull @Positive Integer frameRateNumerator,
         @NotNull @Positive Integer frameRateDenominator,
         @Positive Integer width,
-        @Positive Integer height) {
+        @Positive Integer height) implements RenderRequestFields {
 
     public RenderJobExtentHttpRequest(Long startMillis, Long endMillis,
             Integer frameRateNumerator, Integer frameRateDenominator) {
