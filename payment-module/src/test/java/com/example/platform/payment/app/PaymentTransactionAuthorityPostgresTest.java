@@ -355,11 +355,85 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
         assertThrows(RuntimeException.class, () -> authority.refund(command));
         assertEquals(0, authority.find(principal("tenant-a"), "txn-refund-rollback")
                 .orElseThrow().refundedAmount().amountMinor());
-        assertEquals("FAILED", jdbc.queryForObject(
+        assertEquals("PROVIDER_CALLING", jdbc.queryForObject(
                 "SELECT refund_state FROM payment.payment_refund WHERE idempotency_key='refund-rollback'", String.class));
-
+        assertEquals("refund-ref-refund-rollback", jdbc.queryForObject(
+                "SELECT provider_refund_reference FROM payment.payment_refund WHERE idempotency_key='refund-rollback'", String.class));
+        assertEquals(1, provider.refundCalls.get());
         jdbc.execute("DROP TRIGGER fail_payment_refund_projection ON payment.payment_transaction");
-        assertEquals(200, authority.refund(command).refundedAmount().amountMinor());
+        var recovered = new PaymentTransactionAuthority(java.util.List.of(), new PaymentTransactionJdbcRepository(jdbc),
+                context.getBean(PlatformTransactionManager.class));
+        assertThrows(IllegalStateException.class, () -> authority.refund(
+                refund(settled, "competing", 100, "USD", settled.version())));
+        var result = recovered.refund(command);
+        assertEquals(200, result.refundedAmount().amountMinor());
+        assertEquals(result, restart().refund(command));
+        assertEquals(1, provider.refundCalls.get());
+        assertEquals(1, count("payment.payment_refund WHERE refund_state='SUCCEEDED'"));
+        assertEquals(1, count("payment.payment_command WHERE command_type='REFUND'"));
+    }
+
+    @Test
+    void lostReplyAndLegacyFailureRequireReconciliationEvenUnderANewKey() {
+        var settled = settle("txn-unknown", "checkout-unknown", 500);
+        var command = refund(settled, "lost", 200, "USD", settled.version());
+        provider.failRefund = true;
+        assertThrows(IllegalStateException.class, () -> authority.refund(command));
+        provider.failRefund = false;
+        assertEquals(1, count("payment.payment_refund WHERE refund_state='PROVIDER_CALLING' AND provider_refund_reference IS NULL"));
+        assertThrows(IllegalStateException.class, () -> restart().refund(command));
+        assertThrows(IllegalStateException.class, () -> authority.refund(
+                refund(settled, "different", 100, "USD", settled.version())));
+        // Earlier writers used FAILED for both unknown replies and local projection failures.
+        jdbc.update("UPDATE payment.payment_refund SET refund_state='FAILED' WHERE idempotency_key='lost'");
+        assertThrows(IllegalStateException.class, () -> restart().refund(command));
+        assertThrows(IllegalStateException.class, () -> authority.refund(
+                refund(settled, "different", 100, "USD", settled.version())));
+        assertEquals(1, count("payment.payment_refund WHERE refund_state='FAILED'"));
+        assertEquals(1, provider.refundCalls.get());
+        assertEquals(settled, authority.find(settled.principal(), settled.transactionId()).orElseThrow());
+    }
+
+    @Test
+    void pendingProviderResponseAndAcknowledgementWriteFailureCannotReleaseOrRepeatAClaim() {
+        var first = settle("txn-pending", "checkout-pending", 500);
+        var command = refund(first, "not-complete", 200, "USD", first.version());
+        provider.pendingRefund = true;
+        assertThrows(IllegalStateException.class, () -> authority.refund(command));
+        provider.pendingRefund = false;
+        assertThrows(IllegalStateException.class, () -> restart().refund(command));
+        assertEquals(1, provider.refundCalls.get());
+        var other = settle("txn-write", "checkout-write", 500);
+        var second = refund(other, "lost-ack", 200, "USD", other.version());
+        installFailureTrigger("fail_refund_ack", "payment_refund", "BEFORE", "UPDATE");
+        try {
+            assertThrows(org.springframework.dao.DataAccessException.class, () -> authority.refund(second));
+        } finally {
+            jdbc.execute("DROP TRIGGER fail_refund_ack ON payment.payment_refund");
+        }
+        assertThrows(IllegalStateException.class, () -> restart().refund(second));
+        assertEquals(2, provider.refundCalls.get());
+        assertEquals(2, count("payment.payment_refund WHERE refund_state='PROVIDER_CALLING' AND provider_refund_reference IS NULL"));
+        assertEquals(0, count("payment.payment_transaction WHERE refunded_amount_minor <> 0"));
+    }
+
+    @Test
+    void refundReplaysTheOriginalReceiptAfterAnotherPartialRefundAndRejectsAmbientRollback() {
+        var payment = settle("txn-two", "checkout-two", 500);
+        var command = refund(payment, "partial-a", 200, "USD", payment.version());
+        var tx = new org.springframework.transaction.support.TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+        tx.executeWithoutResult(status -> {
+            assertThrows(IllegalStateException.class, () -> authority.refund(command));
+            status.setRollbackOnly();
+        });
+        assertEquals(0, provider.refundCalls.get());
+        assertEquals(0, count("payment.payment_refund"));
+        var first = authority.refund(command);
+        var second = authority.refund(refund(payment, "partial-b", 300, "USD", first.transactionVersion()));
+        assertEquals(PaymentState.REFUNDED, second.transactionState());
+        assertEquals(500, second.refundedAmount().amountMinor());
+        assertEquals(PaymentState.PARTIALLY_REFUNDED, first.transactionState());
+        assertEquals(first, restart().refund(command));
         assertEquals(2, provider.refundCalls.get());
     }
 
@@ -482,6 +556,7 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
         final AtomicInteger verifyCalls = new AtomicInteger();
         final AtomicInteger refundCalls = new AtomicInteger();
         volatile boolean failRefund;
+        volatile boolean pendingRefund;
 
         volatile boolean verified;
 
@@ -489,6 +564,7 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
             verifyCalls.set(0);
             refundCalls.set(0);
             failRefund = false;
+            pendingRefund = false;
             verified = true;
         }
         @Override public ProviderCode code() { return new ProviderCode("stripe"); }
@@ -499,6 +575,7 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
         @Override public ProviderRefundResult refund(ProviderRefundRequest command) {
             refundCalls.incrementAndGet();
             if (failRefund) throw new IllegalStateException("provider refund failed");
+            if (pendingRefund) return new ProviderRefundResult(false, "pending-ref", "pending");
             return new ProviderRefundResult(true, "refund-ref-" + command.idempotencyKey(), "succeeded");
         }
         @Override public WebhookParseResult parseWebhook(Map<String, String> headers, String body) {

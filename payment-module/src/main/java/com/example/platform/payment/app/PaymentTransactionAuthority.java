@@ -21,6 +21,7 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Sole Payment-owned command authority. Provider calls are fenced by durable intents. */
@@ -119,58 +120,36 @@ public class PaymentTransactionAuthority {
     }
 
     public RefundResult refund(RefundPaymentCommand command) {
+        // The claim and the provider acknowledgement must each commit before the next step.
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("Refund requires its own transaction boundaries");
+        }
         RefundReservation reservation = required(transactions.execute(status -> {
             repository.lockIdentity(command.principal().tenantId(), command.idempotencyKey());
-            PaymentTransactionJdbcRepository.StoredCommand prior = repository
-                    .findCommand(command.principal(), command.idempotencyKey()).orElse(null);
-            if (prior != null) {
-                requireFingerprint(prior.fingerprint(), command.fingerprint(), "refund");
-                PaymentTransactionJdbcRepository.RefundRecord refund = repository
-                        .findRefund(command.principal(), command.idempotencyKey())
-                        .orElseThrow(() -> new IllegalStateException("Refund replay record unavailable"));
-                if ("SUCCEEDED".equals(refund.state())) {
-                    RefundResult replay = repository.findRefundResult(command.principal(), command.idempotencyKey())
-                            .orElseThrow(() -> new IllegalStateException("Refund replay result unavailable"));
-                    return new RefundReservation(null, replay, null);
-                }
-                repository.resumeRefund(command.principal(), refund.refundId(), command.occurredAt());
-                PaymentTransaction transaction = repository.find(command.principal(), refund.transactionId())
-                        .orElseThrow(() -> new IllegalStateException("Refund transaction unavailable"));
-                return new RefundReservation(
-                        new PaymentTransactionJdbcRepository.RefundIntent(refund.refundId(), transaction),
-                        null, requireProvider(transaction.providerCode()));
+            var prior = repository.findCommand(command.principal(), command.idempotencyKey());
+            if (prior.isPresent()) {
+                requireFingerprint(prior.get().fingerprint(), command.fingerprint(), "refund");
+                return new RefundReservation(null, repository.recoverRefund(command, prior.get()), null);
             }
-            PaymentTransactionJdbcRepository.RefundIntent intent = repository.reserveRefund(command);
+            var intent = repository.reserveRefund(command);
             return new RefundReservation(intent, null, requireProvider(intent.transaction().providerCode()));
         }));
         if (reservation.replay() != null) return reservation.replay();
 
-        boolean claimed = required(transactions.execute(status ->
-                repository.claimRefundProviderCall(command.principal(),
-                        reservation.intent().refundId(), command.occurredAt())));
-        if (!claimed) throw new IllegalStateException("Refund provider call is already in progress");
-
-        ProviderRefundResult providerResult;
-        try {
-            providerResult = reservation.provider().refund(new ProviderRefundRequest(
-                    reservation.intent().transaction().providerReference(), command.originalCaptureReference(),
-                    command.amount(), command.idempotencyKey(), command.traceId()));
-        } catch (RuntimeException failure) {
-            transactions.executeWithoutResult(status -> repository.failRefund(command, reservation.intent().refundId()));
-            throw new IllegalStateException("Payment provider refund failed", failure);
+        var intent = reservation.intent();
+        ProviderRefundResult result = reservation.provider().refund(new ProviderRefundRequest(
+                intent.transaction().providerReference(), command.originalCaptureReference(),
+                command.amount(), command.idempotencyKey(), command.traceId()));
+        if (!result.succeeded()) {
+            throw new IllegalStateException("Refund outcome requires reconciliation");
         }
-        if (!providerResult.succeeded()) {
-            transactions.executeWithoutResult(status -> repository.failRefund(command, reservation.intent().refundId()));
-            throw new IllegalStateException("Payment provider rejected refund: " + providerResult.externalState());
-        }
-        try {
-            return required(transactions.execute(status -> repository.completeRefund(
-                    command, reservation.intent().refundId(), providerResult.providerRefundReference())));
-        } catch (RuntimeException projectionFailure) {
-            transactions.executeWithoutResult(status -> repository.failRefund(
-                    command, reservation.intent().refundId()));
-            throw projectionFailure;
-        }
+        transactions.executeWithoutResult(status -> repository.recordRefundAcknowledgement(
+                command, intent, result.providerRefundReference()));
+        return required(transactions.execute(status -> {
+            repository.lockIdentity(command.principal().tenantId(), command.idempotencyKey());
+            var receipt = repository.findCommand(command.principal(), command.idempotencyKey()).orElseThrow();
+            return repository.recoverRefund(command, receipt);
+        }));
     }
 
     public Optional<PaymentTransaction> find(PrincipalRef principal, String transactionId) {

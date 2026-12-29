@@ -233,12 +233,17 @@ public class PaymentTransactionJdbcRepository {
         if (!command.originalCaptureReference().equals(current.providerReference())) {
             throw new IllegalStateException("Original capture reference mismatch");
         }
-        Long reserved = jdbc.queryForObject("""
-                SELECT COALESCE(sum(amount_minor), 0) FROM payment.payment_refund
-                WHERE tenant_id = ? AND transaction_id = ?
-                  AND refund_state IN ('REQUESTED','PROVIDER_CALLING','SUCCEEDED')
+        // Legacy FAILED rows include lost replies and local projection failures.
+        // A different key must not spend the same unconfirmed capture.
+        Long accounted = jdbc.queryForObject("""
+                SELECT CASE WHEN count(*) FILTER (WHERE refund_state <> 'SUCCEEDED') = 0
+                            THEN COALESCE(sum(amount_minor), 0) END
+                FROM payment.payment_refund WHERE tenant_id = ? AND transaction_id = ?
                 """, Long.class, command.principal().tenantId(), command.transactionId());
-        if (reserved == null || command.amount().amountMinor() > current.capturedAmount().amountMinor() - reserved) {
+        if (accounted == null || accounted != current.refundedAmount().amountMinor()) {
+            throw new IllegalStateException("Earlier refund requires reconciliation");
+        }
+        if (command.amount().amountMinor() > current.capturedAmount().amountMinor() - accounted) {
             throw new IllegalStateException("Cumulative refund exceeds captured amount");
         }
         String refundId = "prf_" + shortHash(
@@ -247,8 +252,9 @@ public class PaymentTransactionJdbcRepository {
                 INSERT INTO payment.payment_refund
                 (id, tenant_id, transaction_id, provider_refund_reference,
                  original_capture_reference, amount_minor, currency_code, refund_state,
-                 idempotency_key, payload_fingerprint, source, reason, trace_id, created_at, updated_at)
-                VALUES (?, ?, ?, NULL, ?, ?, ?, 'REQUESTED', ?, ?, ?, ?, ?, ?, ?)
+                 idempotency_key, payload_fingerprint, source, reason, trace_id, created_at, updated_at,
+                 provider_call_claimed_at)
+                VALUES (?, ?, ?, NULL, ?, ?, ?, 'PROVIDER_CALLING', ?, ?, ?, ?, ?, ?, ?, now())
                 """, refundId, command.principal().tenantId(), command.transactionId(),
                 command.originalCaptureReference(), command.amount().amountMinor(), command.amount().currency(),
                 command.idempotencyKey(), command.fingerprint(), command.source(), command.reason(),
@@ -259,15 +265,43 @@ public class PaymentTransactionJdbcRepository {
         return new RefundIntent(refundId, current);
     }
 
-    public RefundResult completeRefund(RefundPaymentCommand command, String refundId,
-                                       String providerRefundReference) {
+    public void recordRefundAcknowledgement(RefundPaymentCommand command, RefundIntent intent, String reference) {
+        lockIdentity(command.principal().tenantId(), command.idempotencyKey());
+        int updated = jdbc.update("""
+                UPDATE payment.payment_refund SET provider_refund_reference = ?, updated_at = now()
+                WHERE tenant_id = ? AND id = ? AND transaction_id = ? AND idempotency_key = ?
+                  AND payload_fingerprint = ? AND refund_state = 'PROVIDER_CALLING'
+                  AND provider_refund_reference IS NULL
+                """, reference, command.principal().tenantId(), intent.refundId(), command.transactionId(),
+                command.idempotencyKey(), command.fingerprint());
+        if (updated != 1) throw new IllegalStateException("Refund acknowledgement could not be recorded");
+        updateCommandResult(command, reference, intent.transaction().state(), intent.transaction().version());
+    }
+
+    /** Called with the original command key locked. Recovery never repeats a provider call. */
+    public RefundResult recoverRefund(RefundPaymentCommand command, StoredCommand receipt) {
+        if (!command.transactionId().equals(receipt.transactionId()) || !command.fingerprint().equals(receipt.fingerprint())
+                || receipt.resultFingerprint() == null || receipt.resultFingerprint().isBlank()) {
+            throw new IllegalStateException("Refund outcome requires reconciliation");
+        }
         PaymentTransaction current = requireForUpdate(command.principal(), command.transactionId());
-        int refundUpdated = jdbc.update("""
-                UPDATE payment.payment_refund SET refund_state = 'SUCCEEDED', provider_refund_reference = ?,
-                    updated_at = ? WHERE tenant_id = ? AND id = ? AND refund_state = 'PROVIDER_CALLING'
-                """, providerRefundReference, Timestamp.from(command.occurredAt()),
-                command.principal().tenantId(), refundId);
-        if (refundUpdated != 1) throw new IllegalStateException("Refund result was already projected differently");
+        String providerRefundReference = receipt.resultFingerprint();
+        String refundId = jdbc.query("""
+                UPDATE payment.payment_refund SET refund_state = 'SUCCEEDED', updated_at = now()
+                WHERE tenant_id = ? AND transaction_id = ? AND idempotency_key = ? AND payload_fingerprint = ?
+                  AND refund_state = 'PROVIDER_CALLING' AND provider_refund_reference = ?
+                  AND amount_minor = ? AND currency_code = ? AND original_capture_reference = ?
+                RETURNING id
+                """, (rs, row) -> rs.getString("id"), command.principal().tenantId(), command.transactionId(),
+                command.idempotencyKey(), command.fingerprint(), providerRefundReference, command.amount().amountMinor(),
+                command.amount().currency(), command.originalCaptureReference()).stream().findFirst().orElse(null);
+        if (refundId == null) return priorRefund(command, receipt, current);
+        if (current.version() != command.expectedVersion() || current.version() != receipt.resultVersion()
+                || current.state() != receipt.resultState()
+                || !command.originalCaptureReference().equals(current.providerReference())
+                || !command.amount().currency().equals(current.capturedAmount().currency())) {
+            throw new IllegalStateException("Refund binding changed after acknowledgement");
+        }
         long refunded = Math.addExact(current.refundedAmount().amountMinor(), command.amount().amountMinor());
         if (refunded > current.capturedAmount().amountMinor()) throw new IllegalStateException("Refund exceeds capture");
         PaymentState target = refunded == current.capturedAmount().amountMinor()
@@ -280,66 +314,41 @@ public class PaymentTransactionJdbcRepository {
                 command.principal().tenantId(), command.transactionId(), current.version());
         if (transactionUpdated != 1) throw new IllegalStateException("Refund projection CAS rejected");
         PaymentTransaction result = find(command.principal(), command.transactionId()).orElseThrow();
-        updateCommandResult(command.principal(), command.idempotencyKey(),
-                providerRefundReference, result.state(), result.version());
+        updateCommandResult(command, providerRefundReference, result.state(), result.version());
         return new RefundResult(refundId, result.transactionId(), result.state(),
                 result.refundedAmount(), result.version(), providerRefundReference);
     }
 
-    public void failRefund(RefundPaymentCommand command, String refundId) {
-        jdbc.update("""
-                UPDATE payment.payment_refund SET refund_state = 'FAILED', updated_at = ?
-                WHERE tenant_id = ? AND id = ? AND refund_state = 'PROVIDER_CALLING'
-                """, Timestamp.from(command.occurredAt()), command.principal().tenantId(), refundId);
-    }
-
-    public Optional<RefundResult> findRefundResult(PrincipalRef principal, String idempotencyKey) {
+    private RefundResult priorRefund(RefundPaymentCommand command, StoredCommand receipt, PaymentTransaction current) {
+        if (receipt.resultState() != PaymentState.REFUNDED && receipt.resultState() != PaymentState.PARTIALLY_REFUNDED) {
+            throw new IllegalStateException("Refund receipt lacks a confirmed projection");
+        }
+        // The current transaction may include later refunds. Replay the original version.
         return jdbc.query("""
-                SELECT r.*, t.transaction_state, t.refunded_amount_minor, t.version
-                FROM payment.payment_refund r JOIN payment.payment_transaction t
-                  ON t.tenant_id = r.tenant_id AND t.id = r.transaction_id
-                WHERE r.tenant_id = ? AND r.idempotency_key = ?
-                  AND t.principal_type = ? AND t.principal_id = ?
-                  AND t.workspace_id = ? AND t.organization_id = ?
-                """, (rs, row) -> new RefundResult(rs.getString("id"), rs.getString("transaction_id"),
-                PaymentState.valueOf(rs.getString("transaction_state")),
-                new Money(rs.getLong("refunded_amount_minor"), rs.getString("currency_code")),
-                rs.getLong("version"), rs.getString("provider_refund_reference")),
-                principal.tenantId(), idempotencyKey, principal.principalType().name(),
-                principal.principalId(), normalize(principal.workspaceId()),
-                normalize(principal.organizationId())).stream().findFirst();
-    }
-
-    public Optional<RefundRecord> findRefund(PrincipalRef principal, String idempotencyKey) {
-        return jdbc.query("""
-                SELECT r.id, r.transaction_id, r.refund_state, r.payload_fingerprint
-                FROM payment.payment_refund r JOIN payment.payment_transaction t
-                  ON t.tenant_id = r.tenant_id AND t.id = r.transaction_id
-                WHERE r.tenant_id = ? AND r.idempotency_key = ?
-                  AND t.principal_type = ? AND t.principal_id = ?
-                  AND t.workspace_id = ? AND t.organization_id = ?
-                """, (rs, row) -> new RefundRecord(rs.getString("id"),
-                rs.getString("transaction_id"), rs.getString("refund_state"),
-                rs.getString("payload_fingerprint")), principal.tenantId(), idempotencyKey,
-                principal.principalType().name(), principal.principalId(),
-                normalize(principal.workspaceId()), normalize(principal.organizationId()))
-                .stream().findFirst();
-    }
-
-    public void resumeRefund(PrincipalRef principal, String refundId, Instant at) {
-        jdbc.update("""
-                UPDATE payment.payment_refund SET refund_state = 'REQUESTED', provider_call_claimed_at = NULL,
-                    updated_at = ?
-                WHERE tenant_id = ? AND id = ? AND refund_state = 'FAILED'
-                """, Timestamp.from(at), principal.tenantId(), refundId);
-    }
-
-    public boolean claimRefundProviderCall(PrincipalRef principal, String refundId, Instant at) {
-        return jdbc.update("""
-                UPDATE payment.payment_refund SET refund_state = 'PROVIDER_CALLING',
-                    provider_call_claimed_at = ?, updated_at = ?
-                WHERE tenant_id = ? AND id = ? AND refund_state = 'REQUESTED'
-                """, Timestamp.from(at), Timestamp.from(at), principal.tenantId(), refundId) == 1;
+                SELECT r.id, (
+                    SELECT sum(p.amount_minor) FILTER (WHERE c.result_version <= ?)
+                    FROM payment.payment_refund p
+                    LEFT JOIN payment.payment_command c ON c.tenant_id = p.tenant_id
+                        AND c.idempotency_key = p.idempotency_key AND c.transaction_id = p.transaction_id
+                        AND c.command_type = 'REFUND' AND c.result_fingerprint = p.provider_refund_reference
+                    WHERE p.tenant_id = r.tenant_id AND p.transaction_id = r.transaction_id
+                      AND p.refund_state = 'SUCCEEDED'
+                    HAVING count(*) = count(c.id) AND sum(p.amount_minor) = ?
+                ) AS cumulative
+                FROM payment.payment_refund r
+                WHERE r.tenant_id = ? AND r.transaction_id = ? AND r.idempotency_key = ?
+                  AND r.payload_fingerprint = ? AND r.refund_state = 'SUCCEEDED'
+                  AND r.provider_refund_reference = ? AND r.currency_code = ? AND r.amount_minor = ?
+                """, (rs, row) -> {
+                    var total = rs.getBigDecimal("cumulative");
+                    if (total == null) throw new IllegalStateException("Incomplete refund history");
+                    return new RefundResult(rs.getString("id"), command.transactionId(), receipt.resultState(),
+                            new Money(total.longValueExact(), command.amount().currency()), receipt.resultVersion(),
+                            receipt.resultFingerprint());
+                }, receipt.resultVersion(), current.refundedAmount().amountMinor(),
+                command.principal().tenantId(), command.transactionId(), command.idempotencyKey(),
+                command.fingerprint(), receipt.resultFingerprint(), command.amount().currency(), command.amount().amountMinor())
+                .stream().findFirst().orElseThrow(() -> new IllegalStateException("Refund replay result unavailable"));
     }
 
     public void saveCommand(PrincipalRef principal, String idempotencyKey, String type,
@@ -360,16 +369,17 @@ public class PaymentTransactionJdbcRepository {
                 resultState.name(), resultVersion, source, reason, traceId, Timestamp.from(at));
     }
 
-    public void updateCommandResult(PrincipalRef principal, String idempotencyKey, String resultFingerprint,
-                                    PaymentState state, long version) {
-        jdbc.update("""
+    private void updateCommandResult(RefundPaymentCommand command, String reference, PaymentState state, long version) {
+        PrincipalRef principal = command.principal();
+        int updated = jdbc.update("""
                 UPDATE payment.payment_command SET result_fingerprint = ?, result_state = ?, result_version = ?
-                WHERE tenant_id = ? AND idempotency_key = ?
-                  AND principal_type = ? AND principal_id = ?
-                  AND workspace_id = ? AND organization_id = ?
-                """, resultFingerprint, state.name(), version, principal.tenantId(), idempotencyKey,
-                principal.principalType().name(), principal.principalId(),
-                normalize(principal.workspaceId()), normalize(principal.organizationId()));
+                WHERE tenant_id = ? AND idempotency_key = ? AND command_type = 'REFUND'
+                  AND principal_type = ? AND principal_id = ? AND workspace_id = ? AND organization_id = ?
+                  AND transaction_id = ? AND payload_fingerprint = ?
+                """, reference, state.name(), version, principal.tenantId(), command.idempotencyKey(),
+                principal.principalType().name(), principal.principalId(), normalize(principal.workspaceId()),
+                normalize(principal.organizationId()), command.transactionId(), command.fingerprint());
+        if (updated != 1) throw new IllegalStateException("Refund receipt mismatch");
     }
 
     public Optional<PaymentTransaction> find(PrincipalRef principal, String transactionId) {
@@ -478,7 +488,6 @@ public class PaymentTransactionJdbcRepository {
                                  String eventType, long eventCursor, String providerReference,
                                  PaymentState state, String outcome, String transactionId) {}
     public record RefundIntent(String refundId, PaymentTransaction transaction) {}
-    public record RefundRecord(String refundId, String transactionId, String state, String fingerprint) {}
     public record PaymentOutboxEvent(String eventId, String transactionId, String tenantId,
                                      String providerCode, String providerReference,
                                      String checkoutSessionId, String traceId, Instant createdAt) {}
