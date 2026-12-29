@@ -9,8 +9,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 GUARD_REL = "scripts/governance/check-instruction-governance.py"
+INVENTORY = "docs/architecture/governance/instruction-authority-inventory.tsv"
 INSTRUCTION_FILES = ["AGENTS.md", "scripts/dev/storage_guard.py", "docs/dev/verify.md",
-                     "docs/governance/review-evidence-packaging.md", "docs/architecture/governance/instruction-authority-inventory.tsv"]
+                     "docs/governance/review-evidence-packaging.md", INVENTORY]
 
 
 def build(tree: Path) -> None:
@@ -98,7 +99,7 @@ def main() -> int:
         expect(line, lambda tree, entry=line: append(tree, entry), diagnostic, results)
 
     expect("inventory mismatch", lambda tree: mutate(
-        tree, INSTRUCTION_FILES[1], "AGENTS.md", "other.md"), "invalid instruction inventory", results)
+        tree, INVENTORY, "AGENTS.md", "other.md"), "invalid instruction inventory", results)
 
     failed = [name for name, ok, _ in results if not ok]
     for name, ok, last in results:
