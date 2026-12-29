@@ -24,7 +24,8 @@ public class ArtifactController {
 
     @GetMapping("/overview")
     public Map<String, Object> overview(@RequestParam String projectId) {
-        projectAuthorization.requireRead(TenantContext.get(), projectId);
-        return service.overview();
+        String tenantId = TenantContext.get();
+        projectAuthorization.requireRead(tenantId, projectId);
+        return service.overview(tenantId, projectId);
     }
 }

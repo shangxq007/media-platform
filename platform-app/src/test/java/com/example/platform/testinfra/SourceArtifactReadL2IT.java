@@ -139,6 +139,26 @@ class SourceArtifactReadL2IT extends PostgresTestContainerSupport {
     }
 
     @Test
+    void catalogOverviewCountsOnlyTheAuthorizedTenantAndProject() {
+        var jdbc = context.getBean(JdbcTemplate.class);
+        var service = context.getBean(com.example.platform.artifact.app.ArtifactCatalogService.class);
+        for (var scope : List.of(new ArtifactProjectScope(TENANT, "catalog-a"),
+                new ArtifactProjectScope(TENANT, "catalog-b"),
+                new ArtifactProjectScope("other-tenant", "catalog-a"))) {
+            assertEquals(1, jdbc.update("""
+                    insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,
+                        byte_length,media_type,artifact_kind,state,schema_version,created_at)
+                    values (?,?,?,?,?,1,'VIDEO','SOURCE_MEDIA','AVAILABLE',1,now())
+                    """, UUID.randomUUID().toString(), scope.tenantId(), scope.projectId(), WORKSPACE,
+                    digest(mp4()).canonicalValue()));
+        }
+        assertEquals(1, service.overview(TENANT, "catalog-a").get("artifactCount"));
+        assertEquals(0, service.overview(TENANT, "empty").get("artifactCount"));
+        assertThrows(IllegalArgumentException.class, () -> service.overview(TENANT, "*"));
+        assertThrows(IllegalArgumentException.class, () -> service.overview("*", "catalog-a"));
+    }
+
+    @Test
     void crossProjectSourceIsNotFound() {
         ArtifactId id = commitSource(mp4(), "video/mp4", ArtifactMediaType.VIDEO);
         var error = assertThrows(ArtifactApplicationService.ArtifactAccessException.class,

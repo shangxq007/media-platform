@@ -175,8 +175,13 @@ class ArtifactContentReadTest {
 
     @Test void verifiedBytesWithWrongContainerSignatureAreNotDisclosed() {
         ready();
-        when(storage.read(any(), any(), any(), anyLong(), anyLong())).thenReturn(new byte[24]);
-        assertThrows(ArtifactApplicationService.ArtifactAccessException.class, () -> service.read(scope, id));
+        byte[] wrong = new byte[24];
+        var recorded = new Artifact(id, "tenant-a", hash(wrong), wrong.length, ArtifactMediaType.VIDEO,
+                ArtifactKind.RENDER_MASTER, ArtifactState.AVAILABLE, 1, Instant.EPOCH);
+        when(scoped.findArtifact(scope, id)).thenReturn(Optional.of(recorded));
+        when(storage.read(any(), any(), any(), anyLong(), anyLong())).thenReturn(wrong);
+        assertUnavailable(() -> service.read(scope, id));
+        verify(storage).read(any(), any(), eq(hash(wrong)), eq((long) wrong.length), anyLong());
     }
 
     // ---- SOURCE_MEDIA receipt fallback ----
@@ -245,6 +250,46 @@ class ArtifactContentReadTest {
                         StorageObjectIssuance.ReceiptPurpose.ORIGINAL_ISSUANCE)));
         assertUnavailable(() -> service.readProjectSourceArtifact(projectScope, sourceId));
         verify(placements, never()).read(any(), any(), any());
+    }
+
+    @Test void differentReplicaForSameObjectIsRejectedBeforeRead() {
+        sourceReady();
+        when(placements.findPlacement(owner, objectId, replicaId))
+                .thenReturn(Optional.of(issuance(owner, objectId, new StorageReplicaId("other-replica"),
+                        sourceProvider, NamespaceClass.SOURCE, ReplicaState.AVAILABLE, digest, bytes.length,
+                        StorageObjectIssuance.ReceiptPurpose.ORIGINAL_ISSUANCE)));
+        assertUnavailable(() -> service.readProjectSourceArtifact(projectScope, sourceId));
+        verify(placements, never()).read(any(), any(), any());
+    }
+
+    @Test void ownerDoesNotOverrideAnotherProjectNamespace() {
+        sourceReady();
+        var foreign = issuance(new StorageOwnershipScope("tenant-a", "other-project"),
+                objectId, replicaId, sourceProvider, NamespaceClass.SOURCE, ReplicaState.AVAILABLE,
+                digest, bytes.length, StorageObjectIssuance.ReceiptPurpose.ORIGINAL_ISSUANCE);
+        when(placements.findPlacement(owner, objectId, replicaId)).thenReturn(Optional.of(
+                new StorageObjectIssuance.IssuanceResult(owner, objectId, foreign.placement(), foreign.receipt())));
+        assertUnavailable(() -> service.readProjectSourceArtifact(projectScope, sourceId));
+        verify(placements, never()).read(any(), any(), any());
+    }
+
+    @Test void unavailablePrimaryAllowsVerifiedAlternateReplica() {
+        sourceReady();
+        var alternate = new StorageReplicaId("second-replica");
+        var binding = new ArtifactReplicaBinding("binding-other", sourceId, objectId, alternate,
+                sourceProvider, ReplicaRole.SECONDARY, "local", Instant.EPOCH);
+        when(query.listReplicas("tenant-a", sourceId)).thenReturn(List.of(binding, sourceBinding()));
+        when(placements.findPlacement(owner, objectId, replicaId)).thenReturn(Optional.empty());
+        when(placements.findPlacement(owner, objectId, alternate)).thenReturn(Optional.of(
+                issuance(owner, objectId, alternate, sourceProvider, NamespaceClass.SOURCE,
+                        ReplicaState.AVAILABLE, digest, bytes.length, StorageObjectIssuance.ReceiptPurpose.ORIGINAL_ISSUANCE)));
+        when(placements.read(owner, objectId, alternate)).thenReturn(bytes);
+        assertArrayEquals(bytes, service.readProjectSourceArtifact(projectScope, sourceId).bytes());
+        var order = inOrder(placements);
+        order.verify(placements).findPlacement(owner, objectId, replicaId);
+        order.verify(placements).findPlacement(owner, objectId, alternate);
+        order.verify(placements).read(owner, objectId, alternate);
+        verify(placements, never()).read(owner, objectId, replicaId);
     }
 
     @Test void invalidPlacementOwnerFailsClosed() {

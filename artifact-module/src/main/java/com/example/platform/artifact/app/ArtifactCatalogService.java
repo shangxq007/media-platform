@@ -30,13 +30,13 @@ public class ArtifactCatalogService {
         log.info("ArtifactCatalogService initialized as a read-only lifecycle projection");
     }
 
-    public Map<String, Object> overview() {
+    public Map<String, Object> overview(String tenantId, String projectId) {
         return Map.of(
                 "authority", "artifact",
                 "capability", "catalog",
                 "status", "active",
                 "description", "ArtifactCatalogEntry projection over canonical Artifact persistence.",
-                "artifactCount", artifactRepository.countAll(),
+                "artifactCount", artifactRepository.countInProject(tenantId, projectId),
                 "persistent", true);
     }
 

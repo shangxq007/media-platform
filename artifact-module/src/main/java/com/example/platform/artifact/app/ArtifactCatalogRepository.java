@@ -73,9 +73,13 @@ public class ArtifactCatalogRepository {
     }
 
     private static Condition inProject(String tenantId, String projectId, String id) {
+        return inProject(tenantId, projectId).and(ARTIFACT.ID.eq(id));
+    }
+
+    private static Condition inProject(String tenantId, String projectId) {
         requireTenantId(tenantId);
         requireProjectId(projectId);
-        return ARTIFACT.ID.eq(id).and(ARTIFACT.TENANT_ID.eq(tenantId)).and(ARTIFACT.PROJECT_ID.eq(projectId));
+        return ARTIFACT.TENANT_ID.eq(tenantId).and(ARTIFACT.PROJECT_ID.eq(projectId));
     }
 
     // The generic catalog maps REGISTERING to ACTIVE. Observation requires raw AVAILABLE.
@@ -109,23 +113,18 @@ public class ArtifactCatalogRepository {
                 .forShare().fetchOptional().map(this::toEntry);
     }
 
-    public int countAll() {
-        return dsl.fetchCount(ARTIFACT);
+    int countInProject(String tenantId, String projectId) {
+        return dsl.fetchCount(ARTIFACT, inProject(tenantId, projectId));
     }
 
     private static ArtifactStatus statusFrom(String state) {
         if (state == null) {
             return ArtifactStatus.ACTIVE;
         }
-        try {
-            return switch (state) {
-                case "DELETING", "DELETED" -> ArtifactStatus.TOMBSTONED;
-                case "QUARANTINED", "FAILED" -> ArtifactStatus.TOMBSTONED;
-                default -> ArtifactStatus.ACTIVE;
-            };
-        } catch (Exception e) {
-            return ArtifactStatus.ACTIVE;
-        }
+        return switch (state) {
+            case "DELETING", "DELETED", "QUARANTINED", "FAILED" -> ArtifactStatus.TOMBSTONED;
+            default -> ArtifactStatus.ACTIVE;
+        };
     }
 
     private static java.time.Instant toInstant(LocalDateTime ts) {

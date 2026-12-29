@@ -13,9 +13,11 @@ import org.springframework.context.annotation.Bean;
 
 /** Explicitly imported by the source read integration test. */
 public class LocalArtifactBeans {
-    @Bean ArtifactSourcePinAuthority pins(DSLContext dsl, ArtifactRelationRepository relations) {
-        return new ArtifactSourcePinAuthorityService(
-                new ArtifactCatalogService(new ArtifactCatalogRepository(dsl), relations));
+    @Bean ArtifactCatalogService catalog(DSLContext dsl, ArtifactRelationRepository relations) {
+        return new ArtifactCatalogService(new ArtifactCatalogRepository(dsl), relations);
+    }
+    @Bean ArtifactSourcePinAuthority pins(ArtifactCatalogService catalog) {
+        return new ArtifactSourcePinAuthorityService(catalog);
     }
     @Bean com.example.platform.artifact.infrastructure.ArtifactSourceFactsStore sourceFacts(
             DSLContext dsl, ArtifactContentRead content,
