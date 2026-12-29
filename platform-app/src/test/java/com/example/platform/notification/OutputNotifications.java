@@ -15,7 +15,7 @@ public final class OutputNotifications {
     public OutputNotifications(AnnotationConfigApplicationContext context) {
         context.registerBean(NotificationRenderingService.class);
         context.registerBean(NotificationEventHandler.class, () -> new NotificationEventHandler(
-                context.getBean(DSLContext.class), List.of(provider), context.getBean(NotificationRenderingService.class), null));
+                context.getBean(DSLContext.class), List.of(provider), context.getBean(NotificationRenderingService.class)));
     }
 
     public void resetDelivery() {

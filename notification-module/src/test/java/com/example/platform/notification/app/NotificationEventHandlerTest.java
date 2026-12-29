@@ -1,7 +1,6 @@
 package com.example.platform.notification.app;
 
 import com.example.platform.shared.test.PostgresTestContainerSupport;
-import com.example.platform.notification.testsupport.NotificationTestSchemaFixture;
 
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.table;
@@ -39,9 +38,9 @@ class NotificationEventHandlerTest extends PostgresTestContainerSupport {
 
     @BeforeAll
     static void setUpDatabase() {
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
         dataSource = createDataSource();
         dsl = DSL.using(dataSource, org.jooq.SQLDialect.POSTGRES);
-        NotificationTestSchemaFixture.createSchema(dsl);
     }
 
     @AfterAll
@@ -51,7 +50,7 @@ class NotificationEventHandlerTest extends PostgresTestContainerSupport {
 
     @BeforeEach
     void setUp() {
-        NotificationTestSchemaFixture.truncate(dsl);
+        dsl.execute("truncate table notification.notification_delivery, notification.notification_event");
 
         renderingService = mock(NotificationRenderingService.class);
         when(renderingService.render(
@@ -78,7 +77,7 @@ class NotificationEventHandlerTest extends PostgresTestContainerSupport {
         };
 
         handler = new NotificationEventHandler(
-                dsl, List.of(emailProvider, webhookProvider), renderingService, null);
+                dsl, List.of(emailProvider, webhookProvider), renderingService);
     }
 
     @Test
@@ -90,14 +89,14 @@ class NotificationEventHandlerTest extends PostgresTestContainerSupport {
         durable(() -> handler.handle(event));
 
         List<Map<String, Object>> events = dsl.select()
-                .from(table("notification_event"))
+                .from(table("notification.notification_event"))
                 .fetchMaps();
         assertEquals(1, events.size());
         assertEquals("render.job.created", events.get(0).get("event_type"));
         assertEquals("rj-123", events.get(0).get("subject_id"));
 
         List<Map<String, Object>> deliveries = dsl.select()
-                .from(table("notification_delivery"))
+                .from(table("notification.notification_delivery"))
                 .fetchMaps();
         assertEquals(2, deliveries.size(), "Should create one delivery per provider");
     }
@@ -111,7 +110,7 @@ class NotificationEventHandlerTest extends PostgresTestContainerSupport {
         durable(() -> handler.handle(event));
 
         List<Map<String, Object>> deliveries = dsl.select()
-                .from(table("notification_delivery"))
+                .from(table("notification.notification_delivery"))
                 .orderBy(field("channel"))
                 .fetchMaps();
 
@@ -129,7 +128,7 @@ class NotificationEventHandlerTest extends PostgresTestContainerSupport {
         handler.onRenderJobCreated(event);
 
         List<Map<String, Object>> events = dsl.select()
-                .from(table("notification_event"))
+                .from(table("notification.notification_event"))
                 .fetchMaps();
         assertEquals(1, events.size());
         assertEquals("render.job.created", events.get(0).get("event_type"));
@@ -147,13 +146,13 @@ class NotificationEventHandlerTest extends PostgresTestContainerSupport {
                         return new DeliveryResult("SENT", "{\"channel\":\"SMS\"}");
                     }
                 }),
-                renderingService, null);
+                renderingService);
 
         durable(() -> singleHandler.handle(new NotificationInboundEvent(
                 "test.event", "sub-1", Map.of("key", "value"))));
 
         List<Map<String, Object>> deliveries = dsl.select()
-                .from(table("notification_delivery"))
+                .from(table("notification.notification_delivery"))
                 .fetchMaps();
         assertEquals(1, deliveries.size());
         assertEquals("SMS", deliveries.get(0).get("channel"));
@@ -162,18 +161,18 @@ class NotificationEventHandlerTest extends PostgresTestContainerSupport {
     @Test
     void handleWithNoProviders() {
         NotificationEventHandler emptyHandler = new NotificationEventHandler(
-                dsl, List.of(), renderingService, null);
+                dsl, List.of(), renderingService);
 
         durable(() -> emptyHandler.handle(new NotificationInboundEvent(
                 "test.event", "sub-1", Map.of("key", "value"))));
 
         List<Map<String, Object>> events = dsl.select()
-                .from(table("notification_event"))
+                .from(table("notification.notification_event"))
                 .fetchMaps();
         assertEquals(1, events.size(), "Event should still be persisted");
 
         List<Map<String, Object>> deliveries = dsl.select()
-                .from(table("notification_delivery"))
+                .from(table("notification.notification_delivery"))
                 .fetchMaps();
         assertEquals(0, deliveries.size(), "No deliveries without providers");
     }

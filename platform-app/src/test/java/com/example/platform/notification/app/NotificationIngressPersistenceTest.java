@@ -79,7 +79,7 @@ class NotificationIngressPersistenceTest extends PostgresTestContainerSupport {
             var renderer = mock(NotificationRenderingService.class);
             when(renderer.render(any(), anyString(), anyString(), anyMap()))
                     .thenReturn(new NotificationTemplatePayload("Subject", "Body"));
-            return new NotificationEventHandler(dsl, List.of(provider), renderer, null);
+            return new NotificationEventHandler(dsl, List.of(provider), renderer);
         }
     }
     private final NotificationEventPublisher ingress;

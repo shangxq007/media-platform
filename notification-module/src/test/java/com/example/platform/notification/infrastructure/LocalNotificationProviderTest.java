@@ -19,7 +19,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.example.platform.notification.app.NotificationQueryService.SentNotification;
 
 class LocalNotificationProviderTest extends PostgresTestContainerSupport {
 
@@ -31,22 +31,8 @@ class LocalNotificationProviderTest extends PostgresTestContainerSupport {
 
     @BeforeAll
     static void setUpDatabase() {
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
         dataSource = createDataSource();
-        var jdbc = new JdbcTemplate(dataSource);
-
-        jdbc.execute("CREATE TABLE IF NOT EXISTS notification.notification_record ("
-                + "id varchar(64) primary key,"
-                + "event_id varchar(64) not null,"
-                + "channel varchar(32) not null,"
-                + "provider_code varchar(64) not null,"
-                + "status varchar(32) not null,"
-                + "subject varchar(512),"
-                + "body text,"
-                + "metadata_json text,"
-                + "attempt_count int not null default 1,"
-                + "created_at timestamp not null"
-                + ")");
-
         dsl = DSL.using(dataSource, SQLDialect.POSTGRES);
     }
 
@@ -57,7 +43,7 @@ class LocalNotificationProviderTest extends PostgresTestContainerSupport {
 
     @BeforeEach
     void setUp() {
-        dsl.execute("TRUNCATE TABLE notification.notification_record CASCADE");
+        dsl.execute("delete from notification.notification_record where provider_code='mock-notification'");
         repository = new NotificationDeliveryRepository(dsl);
         mockProvider = new MockNotificationProvider(repository);
     }
@@ -91,7 +77,7 @@ class LocalNotificationProviderTest extends PostgresTestContainerSupport {
 
         mockProvider.send(command);
 
-        List<MockNotificationProvider.SentNotification> sent = mockProvider.getSentNotifications();
+        List<SentNotification> sent = mockProvider.getSentNotifications();
         assertTrue(sent.stream().anyMatch(n -> n.eventId().equals("evt-2")),
                 "Delivery record should be persisted for SMS channel");
     }
@@ -103,7 +89,7 @@ class LocalNotificationProviderTest extends PostgresTestContainerSupport {
 
         mockProvider.send(command);
 
-        List<MockNotificationProvider.SentNotification> sent = mockProvider.getSentNotifications();
+        List<SentNotification> sent = mockProvider.getSentNotifications();
         assertTrue(sent.stream().anyMatch(n -> n.eventId().equals("evt-email") && n.channel().equals("EMAIL")),
                 "Delivery record should be persisted for EMAIL channel");
     }
@@ -115,8 +101,8 @@ class LocalNotificationProviderTest extends PostgresTestContainerSupport {
 
         mockProvider.send(command);
 
-        List<MockNotificationProvider.SentNotification> sent = mockProvider.getSentNotifications();
-        MockNotificationProvider.SentNotification notification = sent.stream()
+        List<SentNotification> sent = mockProvider.getSentNotifications();
+        SentNotification notification = sent.stream()
                 .filter(n -> n.eventId().equals("evt-all"))
                 .findFirst()
                 .orElseThrow();
@@ -133,7 +119,7 @@ class LocalNotificationProviderTest extends PostgresTestContainerSupport {
 
         mockProvider.send(command);
 
-        List<MockNotificationProvider.SentNotification> sent = mockProvider.getSentNotifications();
+        List<SentNotification> sent = mockProvider.getSentNotifications();
         assertTrue(sent.stream().anyMatch(n -> n.eventId().equals("evt-sms") && n.channel().equals("SMS")));
     }
 

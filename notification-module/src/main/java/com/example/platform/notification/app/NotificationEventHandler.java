@@ -5,7 +5,6 @@ import static com.example.platform.typedschema.jooq.generated.notification.table
 
 import com.example.platform.notification.domain.*;
 import com.example.platform.notification.api.ingress.NotificationInboundEvent;
-import com.example.platform.notification.infrastructure.MockNotificationProvider;
 import com.example.platform.artifact.api.event.ArtifactCreatedEvent;
 import com.example.platform.render.api.event.RenderJobCreatedEvent;
 import com.example.platform.render.api.event.RenderJobStatusChangedEvent;
@@ -24,7 +23,6 @@ import java.util.Map;
 import org.jooq.DSLContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -36,15 +34,12 @@ public class NotificationEventHandler {
     private final DSLContext dsl;
     private final List<NotificationProvider> providers;
     private final NotificationRenderingService renderingService;
-    private final MockNotificationProvider mockProvider;
 
     public NotificationEventHandler(DSLContext dsl, List<NotificationProvider> providers,
-            NotificationRenderingService renderingService,
-            @Autowired(required = false) MockNotificationProvider mockProvider) {
+            NotificationRenderingService renderingService) {
         this.dsl = dsl;
         this.providers = providers;
         this.renderingService = renderingService;
-        this.mockProvider = mockProvider;
     }
 
     @EventListener

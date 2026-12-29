@@ -12,6 +12,22 @@ public class NotificationQueryService {
     private final DSLContext dsl;
     public NotificationQueryService(DSLContext dsl) { this.dsl = dsl; }
 
+    /** Historical simulations only. An unscoped legacy row cannot establish visibility. */
+    public record SentNotification(String eventId, String channel, String subject, String body, java.time.Instant sentAt) {}
+
+    public List<SentNotification> recentMockDeliveries() {
+        var tenant = com.example.platform.shared.web.TenantGuard.requireTenantId();
+        var record = com.example.platform.typedschema.jooq.generated.notification.tables.NotificationRecord.NOTIFICATION_RECORD;
+        var event = com.example.platform.typedschema.jooq.generated.notification.tables.NotificationEvent.NOTIFICATION_EVENT;
+        return dsl.select(record.EVENT_ID, record.CHANNEL, record.SUBJECT, record.BODY, record.CREATED_AT)
+                .from(record).join(event).on(record.EVENT_ID.eq(event.ID))
+                .where(event.EVENT_TENANT.eq(tenant).and(event.EVENT_SCOPE.eq("TENANT")))
+                .and(record.PROVIDER_CODE.eq("mock-notification")).and(record.STATUS.eq("SENT"))
+                .orderBy(record.CREATED_AT.desc(), record.ID).limit(100)
+                .fetch(r -> new SentNotification(r.value1(), r.value2(), r.value3(), r.value4(),
+                        r.value5().toInstant(java.time.ZoneOffset.UTC)));
+    }
+
     public List<Map<String, Object>> listDeliveries() {
         return deliveries(null);
     }

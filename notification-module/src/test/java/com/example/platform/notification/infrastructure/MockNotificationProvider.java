@@ -2,13 +2,12 @@ package com.example.platform.notification.infrastructure;
 
 import com.example.platform.notification.app.NotificationDeliveryRepository;
 import com.example.platform.notification.domain.*;
+import com.example.platform.notification.app.NotificationQueryService.SentNotification;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
 
 import java.util.List;
 
-@Component
 public class MockNotificationProvider implements NotificationProvider {
     private static final Logger log = LoggerFactory.getLogger(MockNotificationProvider.class);
 
@@ -41,17 +40,4 @@ public class MockNotificationProvider implements NotificationProvider {
     public List<SentNotification> getSentNotifications() {
         return deliveryRepository.recentDeliveries(100);
     }
-
-    public void clear() {
-        // No-op: delivery records are persisted and cannot be cleared without
-        // a dedicated repository method. This method exists for backward
-        // compatibility with tests that call clear() in @BeforeEach.
-    }
-
-    public record SentNotification(
-            String eventId,
-            String channel,
-            String subject,
-            String body,
-            java.time.Instant sentAt) {}
 }

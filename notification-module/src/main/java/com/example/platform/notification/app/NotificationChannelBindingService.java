@@ -36,6 +36,20 @@ public class NotificationChannelBindingService {
         this.webhookUrlValidator = webhookUrlValidator;
     }
 
+    /** A user-level event has no authority over bindings in a particular workspace. */
+    public Optional<String> verifiedProvider(String userId, String channel) {
+        var tenant = com.example.platform.shared.web.TenantGuard.requireTenantId();
+        var b = NOTIFICATION_CHANNEL_BINDING;
+        var matches = dsl.select(b.PROVIDER).from(b)
+                .where(b.TENANT_ID.eq(tenant).and(b.USER_ID.eq(userId)).and(b.WORKSPACE_ID.isNull()))
+                .and(b.CHANNEL_TYPE.eq(channel)).and(b.ENABLED.isTrue())
+                .and(b.VERIFIED.isTrue()).and(b.VERIFICATION_STATUS.eq("VERIFIED"))
+                .and(b.DISABLED_REASON.isNull())
+                .limit(2).fetch(b.PROVIDER);
+        return matches.size() == 1 ? Optional.ofNullable(matches.getFirst()).filter(code -> !code.isBlank())
+                : Optional.empty();
+    }
+
     public List<NotificationChannelBinding> listUserBindings(String userId) {
         return dsl.select()
                 .from(NOTIFICATION_CHANNEL_BINDING)

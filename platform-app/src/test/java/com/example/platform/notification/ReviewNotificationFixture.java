@@ -14,6 +14,6 @@ public final class ReviewNotificationFixture {
     public static void install(AnnotationConfigApplicationContext context) {
         context.registerBean(NotificationRenderingService.class);
         context.registerBean(NotificationEventHandler.class, () -> new NotificationEventHandler(
-                context.getBean(DSLContext.class), List.of(), context.getBean(NotificationRenderingService.class), null));
+                context.getBean(DSLContext.class), List.of(), context.getBean(NotificationRenderingService.class)));
     }
 }

@@ -46,8 +46,9 @@ public class SpringNotificationEventPublisher {
     }
 
     public void publishToUser(String userId, String eventKey, Map<String, Object> payload) {
+        String tenantId = com.example.platform.shared.web.TenantGuard.requireTenantId();
         NotificationEventDefinition eventDef = catalogService.findByKey(eventKey).orElse(null);
-        if (eventDef == null) {
+        if (eventDef == null || eventDef.archived()) {
             log.warn("SpringNotificationEventPublisher: event definition not found for key={}", eventKey);
             return;
         }
@@ -73,6 +74,8 @@ public class SpringNotificationEventPublisher {
         }
 
         List<String> effectiveChannels = targetChannels.stream()
+                .filter(eventDef.supportedChannels()::contains)
+                .distinct()
                 .filter(ch -> {
                     Boolean channelOn = preference.channelEnabled().get(ch);
                     return channelOn == null || channelOn;
@@ -90,19 +93,20 @@ public class SpringNotificationEventPublisher {
         }
 
         String eventId = ("nev_" + java.util.UUID.randomUUID().toString().replace("-", ""));
-        String tenantId = com.example.platform.shared.web.TenantContext.get();
         LocalDateTime now = LocalDateTime.now();
 
         dsl.insertInto(NOTIFICATION_EVENT)
                 .columns(NOTIFICATION_EVENT.ID, NOTIFICATION_EVENT.EVENT_TYPE, NOTIFICATION_EVENT.SUBJECT_ID, NOTIFICATION_EVENT.PAYLOAD, NOTIFICATION_EVENT.CREATED_AT, NOTIFICATION_EVENT.EVENT_TENANT, NOTIFICATION_EVENT.EVENT_SCOPE)
-                .values(eventId, eventKey, userId, NotificationPayloadJson.toJson(payload), now, tenantId, tenantId == null ? "SYSTEM" : "TENANT")
+                .values(eventId, eventKey, userId, NotificationPayloadJson.toJson(payload), now, tenantId, "TENANT")
                 .execute();
 
         var templateCode = NotificationTemplateCode.fromEventType(eventKey);
         var rendered = renderingService.render(templateCode, eventKey, userId, payload);
 
         for (String channel : effectiveChannels) {
-            deliver(eventId, eventKey, tenantId, userId, channel, rendered.subject(), rendered.body(), payload);
+            if (!"IN_APP".equals(channel)) {
+                deliver(eventId, eventDef, tenantId, userId, channel, rendered.subject(), rendered.body(), payload);
+            }
         }
 
         if (effectiveChannels.contains("IN_APP")) {
@@ -116,8 +120,9 @@ public class SpringNotificationEventPublisher {
         }
     }
 
-    private void deliver(String eventId, String eventKey, String tenantId, String userId,
+    private void deliver(String eventId, NotificationEventDefinition definition, String tenantId, String userId,
             String channel, String subject, String body, Map<String, Object> payload) {
+        String eventKey = definition.eventKey();
         String deliveryId = ("ndr_" + java.util.UUID.randomUUID().toString().replace("-", ""));
         LocalDateTime now = LocalDateTime.now();
 
@@ -136,8 +141,7 @@ public class SpringNotificationEventPublisher {
                 Map.of("eventKey", eventKey, "userId", userId, "channel", channel));
 
         try {
-            String novuWfId = catalogService.findByKey(eventKey)
-                    .map(NotificationEventDefinition::novuWorkflowId).orElse(null);
+            String novuWfId = definition.novuWorkflowId();
             java.util.Map<String, Object> meta = new java.util.HashMap<>();
             meta.put("subjectId", userId);
             meta.put("novuWorkflowId", novuWfId);
@@ -147,7 +151,7 @@ public class SpringNotificationEventPublisher {
                     body != null ? body : NotificationPayloadJson.toJson(payload),
                     meta);
 
-            DeliveryResult result = providerRouter.route(command, channel);
+            DeliveryResult result = providerRouter.route(command);
 
             if ("SENT".equals(result.status())) {
                 dsl.update(NOTIFICATION_DELIVERY_RECORD)

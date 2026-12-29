@@ -2,15 +2,13 @@ package com.example.platform.notification.app;
 
 import static com.example.platform.typedschema.jooq.generated.notification.tables.NotificationRecord.NOTIFICATION_RECORD;
 
-import com.example.platform.notification.infrastructure.MockNotificationProvider.SentNotification;
+import com.example.platform.notification.app.NotificationQueryService.SentNotification;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import org.jooq.DSLContext;
 import org.jooq.Record;
-import org.springframework.stereotype.Repository;
 
-@Repository
 public class NotificationDeliveryRepository {
 
     private final DSLContext dsl;

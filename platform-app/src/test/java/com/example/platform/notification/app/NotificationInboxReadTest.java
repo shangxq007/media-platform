@@ -28,7 +28,7 @@ class NotificationInboxReadTest extends PostgresTestContainerSupport {
             TenantContext.set("tenant");
             var db = DSL.using(source, SQLDialect.POSTGRES);
             var service = new NotificationInboxService(db);
-            var controller = new NotificationController(null, null, null, null, null, null, null, service, null);
+            var controller = new NotificationController(null, null, null, null, null, null, service, null);
             var request = new MockHttpServletRequest();
             request.setAttribute("jwt.subject", "owner");
             assertEquals(404, controller.markInboxRead(request, "absent").getStatusCode().value());
@@ -86,7 +86,7 @@ class NotificationInboxReadTest extends PostgresTestContainerSupport {
                     return new com.example.platform.notification.domain.DeliveryResult("SENT", "{}");
                 }
             };
-            var handler = new NotificationEventHandler(db, java.util.List.of(provider), render, null);
+            var handler = new NotificationEventHandler(db, java.util.List.of(provider), render);
             TenantContext.clear();
             audit.record("SYSTEM", "beta", "system", "sample", "one", null);
             for (String id : java.util.List.of("alpha-1", "alpha-2", "beta-1")) {

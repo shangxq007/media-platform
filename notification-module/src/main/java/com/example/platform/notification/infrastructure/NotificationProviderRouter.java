@@ -1,66 +1,41 @@
 package com.example.platform.notification.infrastructure;
 
+import com.example.platform.notification.app.NotificationChannelBindingService;
 import com.example.platform.notification.domain.DeliveryCommand;
 import com.example.platform.notification.domain.DeliveryResult;
 import com.example.platform.notification.domain.NotificationProvider;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
-
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.stereotype.Component;
 
 @Component
 public class NotificationProviderRouter {
-    private static final Logger log = LoggerFactory.getLogger(NotificationProviderRouter.class);
+    private final NotificationChannelBindingService bindings;
+    private final Map<String, NotificationProvider> providers;
 
-    private final Map<String, NotificationProvider> providerByCode;
-    private final NovuNotificationProvider novuProvider;
-    private final MockNotificationProvider localProvider;
-
-    public NotificationProviderRouter(List<NotificationProvider> providers,
-            @Autowired(required = false) NovuNotificationProvider novuProvider,
-            MockNotificationProvider localProvider) {
-        this.providerByCode = providers.stream()
-                .collect(Collectors.toMap(NotificationProvider::providerCode, Function.identity()));
-        this.novuProvider = novuProvider;
-        this.localProvider = localProvider;
+    public NotificationProviderRouter(NotificationChannelBindingService bindings, List<NotificationProvider> providers) {
+        this.bindings = bindings;
+        this.providers = providers.stream().collect(Collectors.toUnmodifiableMap(
+                NotificationProvider::providerCode, Function.identity()));
     }
 
-    public Optional<NotificationProvider> findByCode(String providerCode) {
-        return Optional.ofNullable(providerByCode.get(providerCode));
-    }
-
-    public DeliveryResult route(DeliveryCommand command, String channel) {
-        // Check if Novu provider is available and enabled
-        if (novuProvider != null && novuProvider.isEnabled()) {
-            log.debug("NotificationProviderRouter: routing to novu for channel={}", channel);
-            return novuProvider.send(command);
+    public DeliveryResult route(DeliveryCommand command) {
+        var metadata = command.metadata();
+        if (metadata == null || !(metadata.get("subscriberId") instanceof String user) || user.isBlank()
+                || command.channel() == null || command.channel().isBlank() || "IN_APP".equals(command.channel())) {
+            return new DeliveryResult("UNAVAILABLE", "No external recipient");
         }
-        
-        // Find provider by channel
-        NotificationProvider provider = findByChannel(channel);
-        if (provider != null) {
-            log.debug("NotificationProviderRouter: routing to provider={} for channel={}", provider.providerCode(), channel);
-            return provider.send(command);
-        }
-        
-        // Fallback to local provider
-        log.debug("NotificationProviderRouter: falling back to local provider for channel={}", channel);
-        return localProvider.send(command);
-    }
-
-    private NotificationProvider findByChannel(String channel) {
-        if (channel == null) return null;
-        for (NotificationProvider provider : providerByCode.values()) {
-            if (channel.equalsIgnoreCase(provider.channel())) {
-                return provider;
+        var provider = bindings.verifiedProvider(user, command.channel()).map(providers::get).orElse(null);
+        if (provider == null) return new DeliveryResult("UNAVAILABLE", "No verified route");
+        if (provider instanceof NovuNotificationProvider novu) {
+            if (!novu.isEnabled() || !(metadata.get("novuWorkflowId") instanceof String workflow) || workflow.isBlank()) {
+                return new DeliveryResult("UNAVAILABLE", "Workflow unavailable");
             }
+        } else if (!command.channel().equals(provider.channel())) {
+            return new DeliveryResult("UNAVAILABLE", "Incompatible channel");
         }
-        return providerByCode.get(channel);
+        return provider.send(command);
     }
 }
