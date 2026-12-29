@@ -112,17 +112,10 @@ public final class InternalTimelineCandidateAdapter {
      *  R4-A4: decode delegates to the Audio-domain authority; this adapter is a thin
      *  boundary (no AudioMasterBus/AudioRoute/gain/mute/balance/DSP field knowledge). */
     public static final class AudioMixJson {
-        private static final com.fasterxml.jackson.databind.ObjectMapper M =
-                com.example.platform.timeline.api.serialization.InternalTimelineJson.mapper();
-
         public static com.example.platform.audio.domain.mix.AudioMix audioMixOf(JsonNode composition) {
-            JsonNode node = composition.path("audioMix");
-            if (!node.isObject() || node.isNull() || node.isEmpty()) {
-                return com.example.platform.audio.domain.mix.AudioMix.empty();
-            }
             try {
                 return com.example.platform.audio.domain.mix.AudioMixCanonicalSemantics
-                        .fromCanonicalJson(node);
+                        .fromCanonicalJson(composition.path("audioMix"));
             } catch (Exception e) {
                 throw new TimelineCanonicalRejectionException(
                         new TimelineCanonicalRejectionException.AdapterDiagnostic(

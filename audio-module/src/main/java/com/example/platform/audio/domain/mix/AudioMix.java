@@ -1,5 +1,6 @@
 package com.example.platform.audio.domain.mix;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 
@@ -19,15 +20,13 @@ public record AudioMix(
 
     public AudioMix {
         Objects.requireNonNull(masterBus, "masterBus");
-        List<AudioRoute> normalized = routes == null ? List.of() : List.copyOf(routes);
-        // single contribution per input: duplicate inputs rejected (no orphan/duplicate route)
-        normalized.forEach(r -> {
-            long dupes = normalized.stream().filter(q -> q.input().equals(r.input())).count();
-            if (dupes > 1) {
-                throw new IllegalArgumentException("duplicate audio route input: " + r.input());
-            }
+        routes = routes == null ? List.of() : List.copyOf(routes);
+        // Preserve first-occurrence diagnostic order even for overlapping duplicates.
+        var counts = new LinkedHashMap<AudioMixInput, Integer>();
+        for (var route : routes) counts.merge(route.input(), 1, Integer::sum);
+        counts.forEach((key, count) -> {
+            if (count > 1) throw new IllegalArgumentException("duplicate audio route input: " + key);
         });
-        routes = normalized;
     }
 
     public static AudioMix of(AudioMasterBus masterBus, List<AudioRoute> routes) {

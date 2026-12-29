@@ -18,7 +18,7 @@ public record AudioDspParam(
         if (name.isBlank()) {
             throw new IllegalArgumentException("AudioDspParam name must not be blank");
         }
-        if (Double.isNaN(value) || Double.isInfinite(value)) {
+        if (!Double.isFinite(value)) {
             throw new IllegalArgumentException("AudioDspParam must be finite: " + name);
         }
     }

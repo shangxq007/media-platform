@@ -15,7 +15,7 @@ public record StereoBalance(double value) {
     public static final double NEUTRAL = 0.0;
 
     public StereoBalance {
-        if (Double.isNaN(value) || Double.isInfinite(value)) {
+        if (!Double.isFinite(value)) {
             throw new IllegalArgumentException("StereoBalance must be finite: " + value);
         }
         if (value < MIN || value > MAX) {

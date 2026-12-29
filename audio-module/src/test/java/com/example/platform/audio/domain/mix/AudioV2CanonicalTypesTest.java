@@ -8,6 +8,20 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class AudioV2CanonicalTypesTest {
 
+    @Test
+    void firstRepeatedInputAndParameterFollowAuthoredOrder() {
+        var a = AudioRoute.of(AudioMixInput.of("v", "a"));
+        var b = AudioRoute.of(AudioMixInput.of("v", "b"));
+        assertEquals("duplicate audio route input: " + a.input(),
+                assertThrows(IllegalArgumentException.class,
+                        () -> AudioMix.of(AudioMasterBus.master(), List.of(a, b, b, a))).getMessage());
+        var q = AudioDspParam.of("q", 1);
+        var hz = AudioDspParam.of("hz", 50);
+        assertEquals("duplicate DSP param name: q",
+                assertThrows(IllegalArgumentException.class, () -> AudioDspNode.of(
+                        AudioDspNode.DspNodeType.EQ, q, hz, hz, AudioDspParam.of("q", 2))).getMessage());
+    }
+
     // ---- A. Gain ----
     @Test
     void gainDefaultIsOne() {

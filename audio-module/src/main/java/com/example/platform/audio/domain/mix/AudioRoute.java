@@ -22,8 +22,7 @@ public record AudioRoute(
         if (gain == null) gain = AudioGain.defaultGain();
         if (mute == null) mute = AudioMute.defaultMute();
         if (balance == null) balance = StereoBalance.neutral();
-        if (dspChain == null) dspChain = List.of();
-        dspChain = List.copyOf(dspChain);
+        dspChain = dspChain == null ? List.of() : List.copyOf(dspChain);
     }
 
     public static AudioRoute of(AudioMixInput input) {

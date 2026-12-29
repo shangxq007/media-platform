@@ -1,5 +1,6 @@
 package com.example.platform.audio.domain.mix;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 
@@ -17,16 +18,13 @@ public record AudioDspNode(
 
     public AudioDspNode {
         Objects.requireNonNull(type, "type");
-        List<AudioDspParam> normalized = params == null ? List.of() : List.copyOf(params);
-        // deterministic order: preserve caller order (semantic chain order is
-        // meaningful), but duplicate parameter names are rejected
-        normalized.forEach(p -> {
-            long dupes = normalized.stream().filter(q -> q.name().equals(p.name())).count();
-            if (dupes > 1) {
-                throw new IllegalArgumentException("duplicate DSP param name: " + p.name());
-            }
+        params = params == null ? List.of() : List.copyOf(params);
+        // Preserve first-occurrence diagnostic order even for overlapping duplicates.
+        var counts = new LinkedHashMap<String, Integer>();
+        for (var param : params) counts.merge(param.name(), 1, Integer::sum);
+        counts.forEach((key, count) -> {
+            if (count > 1) throw new IllegalArgumentException("duplicate DSP param name: " + key);
         });
-        params = normalized;
     }
 
     public static AudioDspNode of(DspNodeType type, AudioDspParam... params) {

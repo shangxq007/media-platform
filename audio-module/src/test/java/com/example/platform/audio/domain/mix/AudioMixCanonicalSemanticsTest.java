@@ -59,6 +59,27 @@ class AudioMixCanonicalSemanticsTest {
     }
 
     @Test
+    void routeNodeAndParameterOrderRemainIndependentPartsOfTheFingerprint() {
+        var q = AudioDspParam.of("q", 0.75);
+        var hz = AudioDspParam.of("hz", 440);
+        var eq = AudioDspNode.of(AudioDspNode.DspNodeType.EQ, q, hz);
+        var reversed = AudioDspNode.of(AudioDspNode.DspNodeType.EQ, hz, q);
+        var limiter = AudioDspNode.of(AudioDspNode.DspNodeType.LIMITER);
+        var route = AudioRoute.of(AudioMixInput.of("v1", "a")).withDspChain(List.of(eq, limiter));
+        var second = AudioRoute.of(AudioMixInput.of("v2", "b"));
+        var original = AudioMix.of(AudioMasterBus.of("mix"), List.of(route, second));
+        for (var variant : List.of(
+                original.withRoutes(List.of(second, route)),
+                original.withRoutes(List.of(route.withDspChain(List.of(limiter, eq)), second)),
+                original.withRoutes(List.of(route.withDspChain(List.of(reversed, limiter)), second)))) {
+            assertNotEquals(AudioMixCanonicalSemantics.semanticFingerprint(original),
+                    AudioMixCanonicalSemantics.semanticFingerprint(variant));
+            assertEquals(variant, AudioMixCanonicalSemantics.fromCanonicalJson(
+                    AudioMixCanonicalSemantics.canonicalValue(variant)));
+        }
+    }
+
+    @Test
     void emptyMixCanonical() {
         assertEquals(AudioMix.empty(), AudioMixCanonicalSemantics.fromCanonicalJson(null));
         JsonNode empty = MAPPER.createObjectNode();

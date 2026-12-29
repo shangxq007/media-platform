@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Base64;
 
@@ -60,9 +59,9 @@ public final class AudioMixCanonicalSemantics {
 
     /** Lossless decode from canonical JSON. Malformed input fails closed. */
     public static AudioMix fromCanonicalJson(JsonNode node) {
-        if (node == null || node.isNull() || !node.isObject() || node.isEmpty()) {
-            return AudioMix.empty();
-        }
+        if (node == null || node.isMissingNode() || node.isNull()) return AudioMix.empty();
+        if (!node.isObject()) throw new IllegalStateException("AudioMix must be an object");
+        if (node.isEmpty()) return AudioMix.empty();
         try {
             return MAPPER.treeToValue(node, AudioMix.class);
         } catch (Exception e) {

@@ -17,7 +17,7 @@ public record AudioGain(double linear) {
     public static final double DEFAULT_LINEAR = 1.0;
 
     public AudioGain {
-        if (Double.isNaN(linear) || Double.isInfinite(linear)) {
+        if (!Double.isFinite(linear)) {
             throw new IllegalArgumentException("AudioGain must be finite: " + linear);
         }
         if (linear < 0.0) {

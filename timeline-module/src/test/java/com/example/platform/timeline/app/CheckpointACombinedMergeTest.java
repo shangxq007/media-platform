@@ -5,6 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.example.platform.audio.domain.mix.AudioMixCanonicalSemantics;
+import com.example.platform.timeline.api.composition.TimelineCanonicalRejectionException;
+import com.example.platform.timeline.diff.application.TimelinePatchApplicationIssueCode;
 
 import com.example.platform.audio.domain.mix.AudioGain;
 import com.example.platform.audio.domain.mix.AudioMasterBus;
@@ -87,6 +92,52 @@ class CheckpointACombinedMergeTest {
     private TimelinePatchApplicationResult apply(CanonicalTimelineSnapshot base, List<TimelineChangeOperation> ops) {
         return new TimelinePatchApplier().apply(base, new com.example.platform.timeline.diff.TimelinePatch(
                 new com.example.platform.timeline.diff.TimelinePatchId("p"), base.revisionId(), ops, null, Map.of()));
+    }
+
+    @Test
+    void historicalOrderedMixPreservesCanonicalBytesAndBothDigests() throws Exception {
+        String json;
+        try (var input = getClass().getResourceAsStream("/audio/ordered-mix-v2.json")) {
+            assertNotNull(input);
+            json = new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).stripTrailing();
+        }
+        var historical = TimelineDocumentJsonSerializer.deserialize(json);
+        var mix = historical.getAudioMix();
+        assertEquals(json, TimelineDocumentJsonSerializer.serialize(historical));
+        assertEquals("T2dv7QPMnGR3RWOdmyiNaKaJvK/khDRU9OPoPBjY1KY=", digester.digest(historical));
+        assertEquals("C0dxaSPYBWxcnjABpayyx7GVy3tw6CQnGKRULAgHl/c=",
+                AudioMixCanonicalSemantics.semanticFingerprint(mix));
+        var tree = TimelineDocumentJsonSerializer.mapper().readTree(json).get("audioMix");
+        assertEquals(tree.toString(), AudioMixCanonicalSemantics.canonicalJson(mix));
+        assertEquals(mix, AudioMixCanonicalSemantics.fromCanonicalJson(tree));
+        var before = snap(doc(AudioMix.empty(), List.of()), "before");
+        var restored = apply(before, diff(before, snap(historical, "after")));
+        assertEquals(TimelinePatchApplicationStatus.APPLIED, restored.status());
+        assertEquals(mix, restored.patchedSnapshot().audioMix());
+    }
+
+    @Test
+    void nonObjectAudioCannotSilentlyReplaceExistingRoutesOnImportOrPatch() {
+        var before = snap(doc(mix(0.5), List.of()), "before");
+        var after = snap(doc(mix(0.75), List.of()), "after");
+        var op = diff(before, after).stream().filter(x -> x.type().name().equals("AUDIO_MIX_CHANGED"))
+                .findFirst().orElseThrow();
+        for (String malformed : List.of("[]", "[1]", "42", "false", "\"mix\"")) {
+            assertThrows(TimelineCanonicalRejectionException.class, () -> InternalTimelineCandidateAdapter.map(
+                    "project", "{\"id\":\"t\",\"composition\":{\"audioMix\":" + malformed + "}}"));
+            var invalid = new TimelineChangeOperation(op.id(), op.type(), op.scope(), op.path(),
+                    op.beforeValue(), op.afterValue(), Map.of("audioMix", malformed));
+            var result = apply(before, List.of(invalid));
+            assertEquals(TimelinePatchApplicationStatus.VALIDATION_FAILED, result.status());
+            assertEquals(TimelinePatchApplicationIssueCode.INVALID_PAYLOAD, result.issues().getFirst().code());
+            assertNull(result.patchedSnapshot());
+            assertEquals(mix(0.5), before.audioMix());
+        }
+        for (String field : List.of("", "\"audioMix\":null", "\"audioMix\":{}")) {
+            var candidate = InternalTimelineCandidateAdapter.map(
+                    "project", "{\"id\":\"t\",\"composition\":{" + field + "}}");
+            assertEquals(AudioMix.empty(), candidate.audioMix());
+        }
     }
 
     // ── COMBINED E2E: all eight authored families in one real merge ──
