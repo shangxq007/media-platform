@@ -36,7 +36,9 @@ class RbacAuthorizationDecisionPortTest {
     private final com.example.platform.identity.infrastructure.WorkspaceMemberRepository members=mock(com.example.platform.identity.infrastructure.WorkspaceMemberRepository.class);
     private final ProjectRepository projects = mock(ProjectRepository.class);
     private final SharingRelationships relations = mock(SharingRelationships.class);
-    private final RbacAuthorizationDecisionPort port=new RbacAuthorizationDecisionPort(permissionService,projects,workspaces,members,users,relations);
+    private final RbacAuthorizationDecisionPort port=new RbacAuthorizationDecisionPort(
+            permissionService, projects, workspaces, members, users,
+            new SharingAuthorization(permissionService, projects, members, users, relations));
     @org.junit.jupiter.api.BeforeEach void validOwnerState() {
         when(users.isUsableMembership(anyString(),eq("tenant-a"))).thenReturn(true);
         when(workspaces.findById("ws-1")).thenReturn(java.util.Optional.of(new com.example.platform.identity.domain.Workspace("ws-1","tenant-a","Workspace",null,"FREE",com.example.platform.identity.domain.Workspace.WorkspaceStatus.ACTIVE,java.time.Instant.now(),java.time.Instant.now())));

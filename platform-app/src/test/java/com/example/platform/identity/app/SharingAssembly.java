@@ -18,12 +18,13 @@ public record SharingAssembly(PermissionService permissions, RbacAuthorizationDe
         var permissions = new PermissionService(new RoleRepository(dsl));
         var projectStore = new ProjectRepository(dsl);
         var store = GrantDatabase.open(db, java.time.Clock.systemUTC());
+        var members = new WorkspaceMemberRepository(dsl);
         var auth = new RbacAuthorizationDecisionPort(permissions, projectStore, new WorkspaceRepository(dsl),
-                new WorkspaceMemberRepository(dsl), users, store);
+                members, users, new SharingAuthorization(permissions, projectStore, members, users, store));
         var query = new TenantProjectService(new TenantRepository(dsl), projectStore, users, null, actors, auth, null);
         spring.registerBean(SharedResourceService.class,
                 () -> new SharedResourceService(Optional.of(store), actors, users, query, auth, audit));
-        var spaces = new WorkspaceService(new WorkspaceRepository(dsl), new WorkspaceMemberRepository(dsl),
+        var spaces = new WorkspaceService(new WorkspaceRepository(dsl), members,
                 new WorkspaceGroupRepository(dsl), new RoleRepository(dsl), audit, actors, users);
         return new SharingAssembly(permissions, auth, query, spaces);
     }

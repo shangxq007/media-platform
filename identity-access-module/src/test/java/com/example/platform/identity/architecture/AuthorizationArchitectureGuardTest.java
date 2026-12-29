@@ -114,6 +114,24 @@ class AuthorizationArchitectureGuardTest {
                 "AR-AUTH-01: RBAC port must not depend on entitlement");
     }
 
+    @Test
+    void sharingRulesReadOnlyOperationSelectorsAndRelationshipsBehindTheCanonicalPort() {
+        String code = read(IDENTITY_ACCESS.resolve("app/SharingAuthorization.java"));
+        String selectors = "import com.example.platform.entitlement.api.collaboration.ShareOperation;";
+        String relationships = "import com.example.platform.entitlement.api.collaboration.SharingRelationships;";
+        assertTrue(code.contains(selectors) && code.contains(relationships));
+        assertFalse(code.replace(selectors, "").replace(relationships, "").contains("com.example.platform.entitlement"));
+        for (String forbidden : List.of("GrantLedger", "EntitlementDecisionService", "QuotaDecisionService",
+                "FeatureFlag", "com.example.platform.policy", "implements AuthorizationDecisionPort")) {
+            assertFalse(code.contains(forbidden), forbidden);
+        }
+        var callers = javaFiles(IDENTITY_ACCESS).stream()
+                .filter(p -> read(p).contains("SharingAuthorization")).toList();
+        org.junit.jupiter.api.Assertions.assertEquals(List.of(
+                IDENTITY_ACCESS.resolve("app/RbacAuthorizationDecisionPort.java"),
+                IDENTITY_ACCESS.resolve("app/SharingAuthorization.java")), callers);
+    }
+
     // ── AR-AUTH-02: authz != flag ───────────────────────────────────────────
     // The authorization contract must not depend on the feature-flag module.
 
