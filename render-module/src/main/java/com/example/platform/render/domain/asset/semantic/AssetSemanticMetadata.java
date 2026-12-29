@@ -51,4 +51,26 @@ public record AssetSemanticMetadata(
                 null, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), now, now);
     }
+
+    /** Accumulate observations only for the same exact source. Keep existing provenance. */
+    public AssetSemanticMetadata merge(AssetSemanticMetadata next) {
+        if (!assetId.equals(next.assetId()) || !assetVersion.equals(next.assetVersion())
+                || next.status() != EnrichmentStatus.COMPLETE) {
+            throw new IllegalArgumentException("Observation identity or status mismatch");
+        }
+        return new AssetSemanticMetadata(assetId, assetVersion, next.status(),
+                next.language() == null ? language : next.language(),
+                union(transcripts, next.transcripts()), union(detectedTexts, next.detectedTexts()),
+                union(scenes, next.scenes()), union(objects, next.objects()), union(people, next.people()),
+                union(brands, next.brands()), union(embeddings, next.embeddings()), createdAt,
+                updatedAt.isAfter(next.updatedAt()) ? updatedAt : next.updatedAt());
+    }
+
+    private static <T> List<T> union(List<T> original, List<T> observations) {
+        var merged = new java.util.ArrayList<>(original);
+        for (T item : observations) {
+            if (!merged.contains(item)) merged.add(item);
+        }
+        return List.copyOf(merged);
+    }
 }

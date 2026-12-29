@@ -4,23 +4,21 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import com.example.platform.render.domain.asset.semantic.*;
-import com.example.platform.render.infrastructure.asset.AssetSemanticMetadataRepository;
 import com.example.platform.render.infrastructure.asset.provider.MockWhisperAsrProvider;
-import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class AssetEnrichmentServiceTest {
 
     private SemanticMetadataProviderRegistry registry;
-    private AssetSemanticMetadataRepository repository;
+    private final SemanticMetadataRequest request =
+            SemanticMetadataRequest.of("asset_1", "digest", "VIDEO", "fixture");
     private AssetEnrichmentService service;
 
     @BeforeEach
     void setUp() {
         registry = new SemanticMetadataProviderRegistry();
-        repository = mock(AssetSemanticMetadataRepository.class);
-        service = new AssetEnrichmentService(registry, repository);
+        service = new AssetEnrichmentService(registry);
     }
 
     @Test
@@ -37,32 +35,49 @@ class AssetEnrichmentServiceTest {
         var whisper = new MockWhisperAsrProvider();
         registry.register(whisper);
 
-        when(repository.findById("asset_1")).thenReturn(Optional.empty());
-
-        AssetSemanticMetadata meta = service.enrich("asset_1", "v1", "VIDEO", "s3://v.mp4");
-
-        assertNotNull(meta);
+        var result = service.analyze(SemanticCapability.ASR, request);
+        assertTrue(result.success());
+        var meta = result.semanticMetadata();
         assertEquals("asset_1", meta.assetId());
+        assertEquals("digest", meta.assetVersion());
         assertEquals(AssetSemanticMetadata.EnrichmentStatus.COMPLETE, meta.status());
+        assertFalse(meta.transcripts().isEmpty());
+        var initial = AssetSemanticMetadata.empty("asset_1", "digest");
+        assertEquals(AssetSemanticMetadata.EnrichmentStatus.PENDING, initial.status());
+        var combined = initial.merge(meta);
+        assertEquals(AssetSemanticMetadata.EnrichmentStatus.COMPLETE, combined.status());
+        assertEquals(meta.transcripts(), combined.merge(meta).transcripts());
+        assertThrows(IllegalArgumentException.class,
+                () -> AssetSemanticMetadata.empty("asset_1", "wrong").merge(meta));
     }
 
-    @Test
-    void shouldHandleEmptyPipelineGracefully() {
-        AssetSemanticMetadata meta = service.enrich("asset_1", "v1", "VIDEO", "s3://v.mp4");
-
-        assertNotNull(meta);
-        assertEquals(AssetSemanticMetadata.EnrichmentStatus.COMPLETE, meta.status());
-        assertTrue(meta.transcripts().isEmpty());
-    }
-
-    @Test
-    void shouldTrackStatusTransitions() {
+    @Test void missingOrUnsupportedDoesNotComplete() {
+        for (var capability : SemanticCapability.values()) {
+            var result = service.analyze(capability, request);
+            assertFalse(result.success());
+            assertEquals("CAPABILITY_UNAVAILABLE", result.errorMessage());
+            assertNull(result.semanticMetadata());
+        }
         registry.register(new MockWhisperAsrProvider());
+        assertFalse(service.analyze(SemanticCapability.ASR,
+                SemanticMetadataRequest.of("asset_1", "digest", "IMAGE", "fixture")).success());
+    }
 
-        when(repository.findById("asset_1")).thenReturn(Optional.empty());
-
-        AssetSemanticMetadata meta = service.enrich("asset_1", "v1", "VIDEO", "s3://v.mp4");
-
-        assertEquals(AssetSemanticMetadata.EnrichmentStatus.COMPLETE, meta.status());
+    @Test void failureAndWrongVersionNeverProduceOutput() {
+        var provider = mock(SemanticMetadataProvider.class);
+        when(provider.providerName()).thenReturn("mock-whisper-asr");
+        when(provider.capability()).thenReturn(SemanticCapability.ASR);
+        when(provider.supports(request)).thenReturn(true);
+        registry.register(provider);
+        var wrong = new MockWhisperAsrProvider().analyze(
+                SemanticMetadataRequest.of("asset_1", "other", "VIDEO", "fixture"));
+        when(provider.analyze(request)).thenReturn(SemanticMetadataResult.failure("mock-whisper-asr", "failed"))
+                .thenReturn(wrong);
+        for (String reason : java.util.List.of("ANALYSIS_FAILED", "UNVERIFIED_OBSERVATION")) {
+            var result = service.analyze(SemanticCapability.ASR, request);
+            assertFalse(result.success());
+            assertEquals(reason, result.errorMessage());
+            assertNull(result.semanticMetadata());
+        }
     }
 }

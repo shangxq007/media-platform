@@ -39,19 +39,19 @@ public class AssetEnrichmentController {
         var source = source(projectId, assetId);
         var status = reader.status(source);
         var response = new EnrichmentStatusResponse(
-                source.id(), source.checksum(), status.name(), registry.listProviders());
+                source.id(), source.checksum(), status.name());
         recheck(projectId, source);
         return ResponseEntity.ok(response);
     }
 
     @GetMapping("/providers")
-    @Operation(summary = "List registered enrichment providers")
+    @Operation(summary = "List registered analysis capabilities")
     public ResponseEntity<List<ProviderInfo>> listProviders(
             @PathVariable String projectId,
             @PathVariable String assetId) {
         var source = source(projectId, assetId);
         var response = registry.registrations().stream()
-                .map(provider -> new ProviderInfo(provider.providerName(), provider.capability().name()))
+                .map(provider -> new ProviderInfo(provider.capability().name())).distinct()
                 .toList();
         recheck(projectId, source);
         return ResponseEntity.ok(response);
@@ -69,8 +69,7 @@ public class AssetEnrichmentController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
-    public record EnrichmentStatusResponse(String assetId, String assetVersion, String status,
-                                              List<String> providers) {}
+    public record EnrichmentStatusResponse(String assetId, String assetVersion, String status) {}
 
-    public record ProviderInfo(String name, String capability) {}
+    public record ProviderInfo(String capability) {}
 }

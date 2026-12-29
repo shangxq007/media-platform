@@ -73,9 +73,14 @@ class RegistryExecutionAuthorityTest {
 
     /** Registry retains registration/metadata responsibilities. */
     @Test
-    void registryRetainsMetadataResponsibilities() {
-        String reg = read("extension-module/src/main/java/com/example/platform/extension/app/ExtensionRegistryService.java");
-        assertTrue(reg.contains("public void registerProviderExtension("), "registration must remain");
-        assertTrue(reg.contains("findProviderBinding"), "binding lookup must remain");
+    void registryRetainsMetadataResponsibilities() throws ReflectiveOperationException {
+        Class<?> registry = Class.forName("com.example.platform.extension.app.ExtensionRegistryService");
+        var port = com.example.platform.extension.api.port.ProviderContributions.class;
+        assertTrue(port.isAssignableFrom(registry));
+        var binding = com.example.platform.extension.runtime.PluginRuntimeProviderBinding.class;
+        assertTrue(registry.getMethod("registerProviderExtension", String.class, binding,
+                com.example.platform.extension.domain.ExtensionTrustLevel.class, String.class)
+                .getReturnType() == void.class);
+        assertTrue(registry.getMethod("findProviderBinding", String.class).getReturnType() == binding);
     }
 }

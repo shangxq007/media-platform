@@ -50,17 +50,28 @@ class AssetEnrichmentControllerTest {
     @Test void reverseAndReplacement() {
         check();
         register("voice", SemanticCapability.ASR);
-        check(new ProviderInfo("voice", "ASR"));
+        check(new ProviderInfo("ASR"));
         register("info", SemanticCapability.PROBE);
-        check(new ProviderInfo("voice", "ASR"), new ProviderInfo("info", "PROBE"));
+        check(new ProviderInfo("ASR"), new ProviderInfo("PROBE"));
         register("voice", SemanticCapability.PROBE);
-        check(new ProviderInfo("voice", "PROBE"), new ProviderInfo("info", "PROBE"));
+        check(new ProviderInfo("PROBE"));
     }
 
     @Test void differentCapabilities() {
         register("info", SemanticCapability.PROBE);
         register("voice", SemanticCapability.ASR);
-        check(new ProviderInfo("info", "PROBE"), new ProviderInfo("voice", "ASR"));
+        check(new ProviderInfo("PROBE"), new ProviderInfo("ASR"));
+    }
+
+    @Test void statusContainsOnlyThePinnedIdentityAndOutcome() {
+        var source = service.source("p", "clip").orElseThrow();
+        when(source.checksum()).thenReturn("digest");
+        when(service.status(source)).thenReturn(AssetSemanticMetadata.EnrichmentStatus.PENDING);
+        register("internal", SemanticCapability.ASR);
+        assertEquals(new AssetEnrichmentController.EnrichmentStatusResponse("clip", "digest", "PENDING"),
+                controller.status("p", "clip").getBody());
+        assertEquals(3, AssetEnrichmentController.EnrichmentStatusResponse.class.getRecordComponents().length);
+        assertEquals(1, ProviderInfo.class.getRecordComponents().length);
     }
 
     @Test void changedSourceCannotReleaseProviderList() {
