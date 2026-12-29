@@ -6,8 +6,8 @@ import com.fasterxml.jackson.annotation.JsonAnySetter;
 import jakarta.validation.constraints.Size;
 
 public record UpsertConfigRequest(
-        @NotBlank @Size(max = 128) String namespaceKey,
-        @NotBlank @Size(max = 128) String configKey,
+        @NotBlank @Size(min = 1, max = 128) String namespaceKey,
+        @NotBlank @Size(min = 1, max = 128) String configKey,
         @NotBlank String valueJson) {
 
     @JsonAnySetter

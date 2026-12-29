@@ -74,6 +74,14 @@ class HealthControllerTest extends PostgresTestContainerSupport {
   assertEquals(400,store(admin,json.replace("configKey","key")).statusCode());
   assertEquals(400,store(admin,json.replace("\"1\"","\"1 2\"")).statusCode());
   assertEquals(400,store(admin,json.replace("\"1\"","\"{\"")).statusCode());
+  for (String invalid : List.of("", " ", "k".repeat(129))) {
+   assertEquals(400, store(admin, json.replace("mode",invalid)).statusCode());
+   assertEquals(400, store(admin, json.replace(namespace,invalid)).statusCode());
+  }
+  String longest="n".repeat(128);
+  assertEquals(200, store(admin, json.replace(namespace,longest).replace("mode","k".repeat(128))).statusCode());
+  assertEquals(1, db.queryForObject("select count(*) from infrastructure.config_item where namespace_key=? and config_key=?",
+          Integer.class, longest, "k".repeat(128)));
   var before=get(path,admin);
   assertEquals(200,before.statusCode());
   assertEquals("[]",before.body());

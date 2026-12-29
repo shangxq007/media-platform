@@ -37,6 +37,11 @@ class OutboxOpenApiTest extends PostgresTestContainerSupport {
         if (scratch != null) {
             Files.write(Path.of(scratch).resolve("runtime-openapi.json"), response.body(), StandardOpenOption.CREATE_NEW);
         }
+        var config = schema.path("components").path("schemas").path("UpsertConfigRequest").path("properties");
+        for (String key : Set.of("namespaceKey","configKey")) {
+            assertEquals(1, config.path(key).path("minLength").asInt());
+            assertEquals(128, config.path(key).path("maxLength").asInt());
+        }
         var paths = schema.path("paths");
         var access = paths.path("/api/tenants/{tenantId}/projects/{projectId}/source-artifacts/{artifactId}/content");
         assertFalse(access.path("get").path("operationId").asText().isBlank());
