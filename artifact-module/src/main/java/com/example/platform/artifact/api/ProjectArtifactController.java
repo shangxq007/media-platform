@@ -5,7 +5,7 @@ import com.example.platform.shared.identity.ArtifactId;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 
-/** Project projectAuthorization and Artifact commit state protect every producing domain equally. */
+/** Project authorization and Artifact commit state protect every producing domain equally. */
 @RestController
 @RequestMapping("/api/tenants/{tenantId}/projects/{projectId}/artifacts")
 public class ProjectArtifactController {
@@ -29,7 +29,7 @@ public class ProjectArtifactController {
             return ResponseEntity.ok(new ArtifactApplicationController.ArtifactAccessResponse(
                     new ArtifactApplicationController.AccessDescriptor(access.artifactId().value(), access.accessUrl().toString(), access.expiresAt())));
         } catch (ArtifactApplicationService.ArtifactAccessException failure) {
-            return unavailable(failure);
+            return ArtifactContentResponse.unavailable(failure);
         }
     }
 
@@ -39,21 +39,10 @@ public class ProjectArtifactController {
         projectAuthorization.requireRead(tenantId, projectId);
         try {
             var content = contents.readProjectArtifact(new ArtifactProjectScope(tenantId, projectId), new ArtifactId(artifactId));
-            byte[] bytes = content.bytes();
-            return ResponseEntity.ok().contentType(MediaType.parseMediaType(content.contentType()))
-                    .contentLength(bytes.length)
-                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(content.fileName()).build().toString())
-                    .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
-                    .header("X-Content-Type-Options", "nosniff")
-                    .eTag('"' + content.digest().canonicalValue() + '"').body(bytes);
+            projectAuthorization.requireRead(tenantId, projectId);
+            return ArtifactContentResponse.attachment(content, true);
         } catch (ArtifactApplicationService.ArtifactAccessException failure) {
-            return unavailable(failure);
+            return ArtifactContentResponse.unavailable(failure);
         }
-    }
-
-    private static ResponseEntity<?> unavailable(ArtifactApplicationService.ArtifactAccessException failure) {
-        return ResponseEntity.status(failure.failure() == ArtifactApplicationService.ArtifactAccessFailure.NOT_FOUND ? 404 : 503)
-                .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .body(new ArtifactApplicationController.ArtifactAccessError(failure.failure().name(), failure.getMessage()));
     }
 }

@@ -27,7 +27,6 @@ import org.springframework.stereotype.Service;
 @Service
 public class ArtifactContentReadService implements ArtifactContentRead {
     private static final Logger LOG = LoggerFactory.getLogger(ArtifactContentReadService.class);
-    private static final long MAX_CONTENT_BYTES = 64L * 1024 * 1024;
     private static final long DIAGNOSTIC_INTERVAL_MILLIS = 5_000L;
 
     private final ArtifactApplicationQuery scoped;
@@ -76,14 +75,8 @@ public class ArtifactContentReadService implements ArtifactContentRead {
                 .orElseThrow(() -> failure(ArtifactApplicationService.ArtifactAccessFailure.NOT_FOUND));
     }
 
-    private static void requireReadable(Artifact artifact) {
-        if (artifact.state() != ArtifactState.AVAILABLE || artifact.byteLength() > MAX_CONTENT_BYTES) {
-            throw failure(ArtifactApplicationService.ArtifactAccessFailure.NOT_AVAILABLE);
-        }
-    }
-
     private Content readProjectSource(ArtifactProjectScope scope, ArtifactId id, Artifact artifact) {
-        requireReadable(artifact);
+        ArtifactContentRead.requireReadable(artifact);
 
         var owner = new StorageOwnershipScope(scope.tenantId(), scope.projectId());
         var reasons = EnumSet.noneOf(SourceFailure.class);
@@ -160,7 +153,7 @@ public class ArtifactContentReadService implements ArtifactContentRead {
     }
 
     private Content readVerified(String tenantId, ArtifactId id, Artifact artifact) {
-        requireReadable(artifact);
+        ArtifactContentRead.requireReadable(artifact);
         for (var replica : artifacts.listReplicas(tenantId, id)) {
             try {
                 byte[] bytes = storage.read(replica.providerId(), replica.storageObjectId(),

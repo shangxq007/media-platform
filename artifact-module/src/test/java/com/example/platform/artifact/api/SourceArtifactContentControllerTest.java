@@ -32,7 +32,22 @@ class SourceArtifactContentControllerTest {
         assertEquals(bytes.length, response.getHeaders().getContentLength());
         assertFalse(response.getHeaders().toString().contains("so-"));
         assertFalse(response.getHeaders().toString().contains("local-storage"));
-        verify(authorization).requireRead("tenant-a", "project-a");
+        assertNull(response.getHeaders().getETag());
+        var order = inOrder(authorization, contents);
+        order.verify(authorization).requireRead("tenant-a", "project-a");
+        order.verify(contents).readProjectSourceArtifact(scope, id);
+        order.verify(authorization).requireRead("tenant-a", "project-a");
+    }
+
+    @Test void sourceRevocationDuringReadPreventsResponse() {
+        when(contents.readProjectSourceArtifact(scope, id)).thenAnswer(invocation -> {
+            doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(authorization)
+                    .requireRead("tenant-a", "project-a");
+            return new ArtifactContentRead.Content(bytes, "video/mp4", "output.mp4", digest);
+        });
+        var failure = assertThrows(ResponseStatusException.class,
+                () -> controller.content("tenant-a", "project-a", "source-a"));
+        assertEquals(HttpStatus.FORBIDDEN, failure.getStatusCode());
     }
 
     @Test void missingArtifactIsNotFound() {

@@ -52,6 +52,7 @@ class ProjectArtifactControllerTest {
         assertArrayEquals(image, (byte[]) result.getBody());
         assertEquals(image.length, result.getHeaders().getContentLength());
         assertEquals("image/png", result.getHeaders().getContentType().toString());
+        assertEquals('"' + digest.canonicalValue() + '"', result.getHeaders().getETag());
         assertFalse(descriptor.toString().contains("opaque-object"));
         assertNull(descriptor.expiresAt());
         assertEquals(List.of("artifactId", "accessUrl", "expiresAt"), java.util.Arrays.stream(
@@ -92,6 +93,49 @@ class ProjectArtifactControllerTest {
         assertFalse(response.getBody().toString().contains("private/path"));
         assertFalse(response.getBody().toString().contains("secret"));
     }
+    @Test void accessAndReadRejectTextAndOversizeBeforeReplicaLookup() {
+        for (var artifact : List.of(
+                new Artifact(id, "tenant-a", digest, 24, ArtifactMediaType.TEXT, ArtifactKind.DELIVERY_RENDITION,
+                        ArtifactState.AVAILABLE, 1, Instant.EPOCH),
+                new Artifact(id, "tenant-a", digest, 64L * 1024 * 1024 + 1, ArtifactMediaType.VIDEO,
+                        ArtifactKind.RENDER_MASTER, ArtifactState.AVAILABLE, 1, Instant.EPOCH))) {
+            when(scoped.findProjectArtifact(scope, id)).thenReturn(Optional.of(artifact));
+            assertEquals(503, controller.access("tenant-a", "project-a", "image-a").getStatusCode().value());
+            assertEquals(503, controller.content("tenant-a", "project-a", "image-a").getStatusCode().value());
+        }
+        verifyNoInteractions(queries, storage, placements);
+    }
+
+    @Test void projectRevocationDuringStorageReadPreventsResponse() {
+        revokeWhileReading();
+        var failure = assertThrows(ResponseStatusException.class,
+                () -> controller.content("tenant-a", "project-a", "image-a"));
+        assertEquals(HttpStatus.FORBIDDEN, failure.getStatusCode());
+        verify(storage).read(any(), any(), eq(digest), eq((long) image.length), anyLong());
+    }
+
+    @Test void jobReadsKeepDigestAndRecheckReadAfterStorage() {
+        var job = new ArtifactContentController(contents, authorization);
+        var jobScope = new ArtifactScope("tenant-a", "project-a", "job");
+        when(scoped.findArtifact(jobScope, id)).thenReturn(Optional.of(artifact(ArtifactState.AVAILABLE)));
+        var result = job.content("tenant-a", "project-a", "job", "image-a");
+        assertEquals('"' + digest.canonicalValue() + '"', result.getHeaders().getETag());
+        assertArrayEquals(image, (byte[]) result.getBody());
+        revokeWhileReading();
+        var failure = assertThrows(ResponseStatusException.class,
+                () -> job.content("tenant-a", "project-a", "job", "image-a"));
+        assertEquals(HttpStatus.FORBIDDEN, failure.getStatusCode());
+        verify(storage, times(2)).read(any(), any(), eq(digest), eq((long) image.length), anyLong());
+    }
+
+    private void revokeWhileReading() {
+        when(storage.read(any(), any(), eq(digest), eq((long) image.length), anyLong())).thenAnswer(invocation -> {
+            doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(authorization)
+                    .requireRead("tenant-a", "project-a");
+            return image;
+        });
+    }
+
     private Artifact artifact(ArtifactState state) {
         return new Artifact(id, "tenant-a", digest, image.length, ArtifactMediaType.IMAGE,
                 ArtifactKind.DERIVED_MEDIA, state, 1, Instant.EPOCH);

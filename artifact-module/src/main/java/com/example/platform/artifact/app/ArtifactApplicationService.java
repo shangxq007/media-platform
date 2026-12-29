@@ -47,16 +47,7 @@ public class ArtifactApplicationService {
         Artifact artifact = applicationQuery.findArtifact(scope, artifactId)
                 .orElseThrow(() -> new ArtifactAccessException(
                         ArtifactAccessFailure.NOT_FOUND, "Artifact not found in the requested scope"));
-        if (artifact.state() != ArtifactState.AVAILABLE) {
-            throw new ArtifactAccessException(
-                    ArtifactAccessFailure.NOT_AVAILABLE, "Artifact is not available for access");
-        }
-
-        var replicas = artifactQueryService.listReplicas(scope.tenantId(), artifactId);
-        if (replicas.isEmpty()) {
-            throw new ArtifactAccessException(
-                    ArtifactAccessFailure.NOT_AVAILABLE, "Artifact has no usable replica");
-        }
+        requireAccessibleReplica(scope.tenantId(), artifactId, artifact);
         String path="/api/tenants/"+segment(scope.tenantId())+"/projects/"+segment(scope.projectId())+"/render-jobs/"+segment(scope.renderJobId())+"/artifacts/"+segment(artifactId.value())+"/content";
         return new ArtifactAccess(artifactId,java.net.URI.create(path),null);
     }
@@ -65,13 +56,20 @@ public class ArtifactApplicationService {
         TenantGuard.assertSameTenant(scope.tenantId());
         Artifact artifact = applicationQuery.findProjectArtifact(scope, artifactId)
                 .orElseThrow(() -> new ArtifactAccessException(ArtifactAccessFailure.NOT_FOUND, "Artifact not found"));
-        if (artifact.state() != ArtifactState.AVAILABLE
-                || artifactQueryService.listReplicas(scope.tenantId(), artifactId).isEmpty()) {
-            throw new ArtifactAccessException(ArtifactAccessFailure.NOT_AVAILABLE, "Artifact content unavailable");
-        }
+        requireAccessibleReplica(scope.tenantId(), artifactId, artifact);
         String path = "/api/tenants/" + segment(scope.tenantId()) + "/projects/" + segment(scope.projectId())
                 + "/artifacts/" + segment(artifactId.value()) + "/content";
         return new ArtifactAccess(artifactId, java.net.URI.create(path), null);
+    }
+
+    private void requireAccessibleReplica(String tenant, ArtifactId id, Artifact artifact) {
+        if (!tenant.equals(artifact.tenantId()) || !id.equals(artifact.artifactId())) {
+            throw new ArtifactAccessException(ArtifactAccessFailure.NOT_FOUND, "Artifact not found");
+        }
+        ArtifactContentRead.requireReadable(artifact);
+        if (artifactQueryService.listReplicas(tenant, id).isEmpty()) {
+            throw new ArtifactAccessException(ArtifactAccessFailure.NOT_AVAILABLE, "Artifact has no usable replica");
+        }
     }
 
     private static String segment(String id) {

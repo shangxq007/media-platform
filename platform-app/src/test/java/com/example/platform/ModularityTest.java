@@ -18,7 +18,6 @@ class ModularityTest {
     private static final List<String> ALLOWED_VIOLATIONS = List.of(
         // identity -> storage: required for project asset storage during import/export
         // render -> outbox: render module records delivery coordination intents for marketplace/search
-        // PMPR-ST1-CRR1: web StorageRuntimeController consumes storage contracts through storage authority
         // web -> render: web controllers delegate to render app/domain services
         // web -> outbox: ProjectDashboardController uses OutboxEventService
         // web -> ingest: DevIngestPreflightPolicyDiagnosticsController uses ingest diagnostics

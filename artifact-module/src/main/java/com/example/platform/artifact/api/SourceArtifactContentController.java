@@ -19,13 +19,10 @@ public class SourceArtifactContentController {
         projectAuthorization.requireRead(tenantId, projectId);
         try {
             var content = contents.readProjectSourceArtifact(new ArtifactProjectScope(tenantId, projectId), new ArtifactId(artifactId));
-            byte[] bytes = content.bytes();
-            return ResponseEntity.ok().contentType(MediaType.parseMediaType(content.contentType())).contentLength(bytes.length)
-                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(content.fileName()).build().toString())
-                    .header(HttpHeaders.CACHE_CONTROL, "private, no-store").header("X-Content-Type-Options", "nosniff").body(bytes);
-        } catch (ArtifactApplicationService.ArtifactAccessException e) {
-            return ResponseEntity.status(e.failure() == ArtifactApplicationService.ArtifactAccessFailure.NOT_FOUND ? 404 : 503)
-                    .header(HttpHeaders.CACHE_CONTROL, "no-store").body(new ArtifactApplicationController.ArtifactAccessError(e.failure().name(), e.getMessage()));
+            projectAuthorization.requireRead(tenantId, projectId);
+            return ArtifactContentResponse.attachment(content, false);
+        } catch (ArtifactApplicationService.ArtifactAccessException failure) {
+            return ArtifactContentResponse.unavailable(failure);
         }
     }
 }

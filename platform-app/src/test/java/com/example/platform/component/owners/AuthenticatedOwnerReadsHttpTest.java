@@ -77,7 +77,11 @@ class AuthenticatedOwnerReadsHttpTest extends PostgresTestContainerSupport {
   }
   assertFalse(patterns.stream().anyMatch(x->x.startsWith("/api/cloud-resources")
           ||x.startsWith("/api/internal/scheduler/")||x.equals("/api/scheduler/overview")));
-  for(String retired:List.of("com.example.platform.scheduler.app.ScheduleRegistryService",
+  assertFalse(patterns.stream().anyMatch(x -> x.equals("/api/storage") || x.startsWith("/api/storage/")));
+  assertTrue(patterns.contains("/api/tenants/{tenantId}/projects/{projectId}/artifacts/{artifactId}/content"));
+  for(String retired:List.of("com.example.platform.storage.api.StorageController",
+          "com.example.platform.web.assets.StorageRuntimeController",
+          "com.example.platform.scheduler.app.ScheduleRegistryService",
           "com.example.platform.cloudresource.CloudResourceConfiguration")){
    assertThrows(ClassNotFoundException.class,()->Class.forName(retired));
   }
@@ -85,6 +89,13 @@ class AuthenticatedOwnerReadsHttpTest extends PostgresTestContainerSupport {
   assertEquals(200, read(member,"/api/identity/session",false).statusCode());
   for(var user:new Actor[]{null,member}){
    var before = workCounts();
+   for (String path : List.of("/api/storage/providers", "/api/storage/private-ref")) {
+    var response = read(user, path, false);
+    assertTrue(Set.of(401,403,404,405).contains(response.statusCode()), path + " " + response.statusCode());
+    assertFalse(response.body().contains("providerType"));
+    assertFalse(response.body().contains("storageReferenceId"));
+    assertTrue(response.headers().firstValue("content-disposition").isEmpty());
+   }
    var trigger=read(user,"/api/internal/scheduler/run/test",true);
    assertTrue(Set.of(401,403,404,405).contains(trigger.statusCode()));
    assertFalse(trigger.body().contains("TRIGGERED"));
