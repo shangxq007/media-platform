@@ -284,6 +284,11 @@ allprojects {
     tasks.withType(Test).configureEach {
         reports.junitXml.required = true
         reports.junitXml.outputLocation = new File(System.getProperty('verify.xml'), project.name)
+        def events = new File(System.getProperty('verify.xml'), project.name + '.events')
+        afterTest { test, result ->
+            events.append(groovy.json.JsonOutput.toJson([test.className, test.name,
+                result.resultType.toString()]) + System.lineSeparator(), 'UTF-8')
+        }
         doFirst { task ->
             // Discover the compiled subject before Gradle's test filters can hide classes,
             // inherited tests, nested methods or excluded tags. Never execute the test plan.
@@ -353,9 +358,18 @@ allprojects {
             result['executed'][module] = cases
             if not cases:
                 raise ValueError('no fresh test cases for ' + module)
+            events = folder / (module + '.events')
+            if events.is_symlink() or events.resolve().parent != folder.resolve():
+                raise ValueError('untrusted event receipt')
+            observed = [json.loads(line) for line in events.read_text().splitlines()]
+            if (len(set(cases)) != len(cases)
+                    or sorted(observed) != sorted([cls, name, 'SUCCESS'] for cls, name in cases)):
+                raise ValueError('duplicate or unmatched test invocation in ' + module)
+            result['reports'][events.name] = hashlib.sha256(events.read_bytes()).hexdigest()
             discovery = folder / (module + '.json')
             if discovery.is_symlink() or discovery.resolve().parent != folder.resolve():
                 raise ValueError('untrusted discovery')
+            result['reports'][discovery.name] = hashlib.sha256(discovery.read_bytes()).hexdigest()
             inventory = json.loads(discovery.read_bytes())
             if not isinstance(inventory, list) or not inventory:
                 raise ValueError('missing JUnit discovery for ' + module)
@@ -381,7 +395,7 @@ allprojects {
                         cls, cls.split('$')[0], cls.rsplit('.', 1)[-1], cls + '.' + method,
                         cls + '.' + method.split('(')[0], cls.rsplit('.', 1)[-1] + '.' + method.split('(')[0])):
                     raise ValueError('missing required test ' + pattern)
-    except (OSError, KeyError, ValueError, ET.ParseError) as error:
+    except (OSError, KeyError, TypeError, ValueError, ET.ParseError) as error:
         result.update(exit_code=result['exit_code'] or 1, receipt_error=str(error))
     return result
 

@@ -750,12 +750,15 @@ def assert_authority_test_selection() -> None:
             if expected is not None:
                 import json
                 (output.parent/'sample.json').write_text(json.dumps(expected))
+                (output.parent/'sample.events').write_text('\n'.join(
+                    json.dumps(['example.Sample', label, 'SUCCESS']) for label in invocations))
         return dict(exit_code=0, stdout=str(log))
     check.__globals__['run_command'] = record
     good = '<testsuite tests="1" errors="0" skipped="0" failures="0"><testcase classname="example.Sample" name="ok()"/></testsuite>'
     one = [['example.Sample', 'ok', 'sample-ok']]
     sibling = one + [['example.Sample', 'omitted', 'sample-omitted']]
     other = one + [['example.Other', 'missing', 'other-missing']]
+    invocations = ['ok()']
     for xml, required, expected, success in ((good, ['*Sample'], one, True), (None, ['*Sample'], one, False),
             (good, ['*Sample'], None, False), (good, ['*Sample'], sibling, False),
             (good, ['*Sample.ok'], sibling, True), (good, None, other, False),
@@ -767,6 +770,16 @@ def assert_authority_test_selection() -> None:
             old.mkdir()
             (old/'TEST-Sample.xml').write_text(good)
             outcome = check(Path(tmp), {'sample': required}, 10)
+            assert (outcome['exit_code'] == 0) == success, outcome
+    for invocations, labels, success in ((['ok()[1]', 'ok()[2]'], ['ok()[1]'], False),
+                                         (['ok()', 'ok()'], ['ok()', 'ok()'], False),
+                                         (['ok()[1]', 'ok()[2]'], ['ok()[1]', 'ok()[2]'], True)):
+        xml = (f'<testsuite tests="{len(labels)}" errors="0" skipped="0" failures="0">' +
+               ''.join(f'<testcase classname="example.Sample" name="{label}"/>' for label in labels)
+               + '</testsuite>')
+        expected = one
+        with tempfile.TemporaryDirectory() as tmp:
+            outcome = check(Path(tmp), {'sample': None}, 10)
             assert (outcome['exit_code'] == 0) == success, outcome
     for bad in ([], ['not-a-known-impact']):
         try:
