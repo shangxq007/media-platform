@@ -132,6 +132,10 @@ def classify_path(raw_path: str) -> tuple[str, ...]:
     if _under(path, "frontend/"):
         categories.add("frontend")
 
+    if (path == "docs/api/openapi-preview-current.json"
+            or _under(path, "frontend/src/contracts/")):
+        categories.add("backend_verification")
+
     if path in EFFECTIVE_ACCESS_FACTOR_CONTRACT_PATHS:
         categories.add("backend_verification")
 

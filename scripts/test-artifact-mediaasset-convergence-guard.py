@@ -111,26 +111,26 @@ with tempfile.TemporaryDirectory() as tmp:
     if module.unfenced_consumer_failures(tree):
         raise SystemExit("consistently fenced consumer chain was rejected")
 
-# R3: the canonical identity exemption is fail-closed. A unit that quotes a
-# legacy authority contract cannot claim it, even on an exempted path.
-exempt_path = next(iter(module.CANONICAL_IDENTITY_ONLY_EXEMPTIONS))
-abuse = """
-import org.springframework.stereotype.Service;
-import org.springframework.context.annotation.Profile;
-@Service
-class TimelineMediaClipOperationService { Object legacy = com.example.platform.media.api.MediaAssets.class; }
-"""
-if not module.source_failures(Path(exempt_path), abuse):
-    raise SystemExit("canonical identity exemption covered a legacy authority contract")
-for rationale in module.CANONICAL_IDENTITY_ONLY_EXEMPTIONS.values():
-    if len(rationale) < 40:
-        raise SystemExit("canonical identity exemption lacks a rationale")
-
-for rel in module.CANONICAL_IDENTITY_ONLY_EXEMPTIONS:
-    if not (ROOT / rel).exists():
-        raise SystemExit(f"canonical identity exemption path is stale: {rel}")
-    if module.source_failures(Path(rel), (ROOT / rel).read_text()):
-        raise SystemExit(f"canonical identity exemption is not clean: {rel}")
+# A renamed or previously classified path cannot grant itself an exemption.
+for invalid in (
+    "record Input(String mediaAssetId, String artifactId) {}",
+    "record Renamed(String assetId, String artifactId, String contentDigest) {}",
+    "class Adapter { MediaAssets repo; }",
+    "class Reader { Object old = new FfprobeMediaProbeNormalizer(); }",
+    "@Service class Handler { MediaAuthorization auth; }",
+    "@Bean MediaAssetResolver resolver() { return new MediaAssetResolver(); }",
+    '@Profile("legacy-media-disabled") class AlternateWriter {}',
+    'class Storage { String sql = "select * from media_asset"; }',
+    'class Input { String url="https://example.invalid"; MediaAssetId id; }',
+):
+    if not module.source_failures(Path("TimelineMediaClipOperationService.java"), invalid):
+        raise SystemExit(f"unrejected retired source: {invalid}")
+for valid in (
+    "record Source(ArtifactId artifactId, ContentDigest contentDigest, MediaStreamId mediaStreamId) {}",
+    "@Component class Reader { MediaProbeObservation raw; MediaTime duration; }",
+):
+    if module.source_failures(Path("Current.java"), valid):
+        raise SystemExit(f"live media facts incorrectly rejected: {valid}")
 
 # V27: the published Timeline source-validation port must keep a default-profile
 # implementation, and that implementation must not be backed by a retired media authority.
@@ -149,7 +149,15 @@ ARTIFACT_NATIVE_IMPLEMENTATION = """
 package fixture.timeline;
 import org.springframework.stereotype.Component;
 @Component
-class ArtifactPinValidator implements TimelineSourceValidation { }
+class ArtifactPinValidator implements TimelineSourceValidation {
+    ArtifactSourcePinAuthority pins;
+    ArtifactSourceFactsQuery facts;
+    void validate(Binding binding, String tenant, String project) {
+        pins.resolvePin(tenant, project, binding.artifactId(), binding.contentDigest());
+        facts.find(tenant, project, binding.artifactId(), binding.contentDigest());
+        check(binding.mediaStreamId(), binding.sourceRange());
+    }
+}
 """
 MEDIA_BACKED_DEFAULT_IMPLEMENTATION = """
 package fixture.timeline;
@@ -184,6 +192,15 @@ with tempfile.TemporaryDirectory() as tmp:
     if not module.timeline_source_validation_failures(tree):
         raise SystemExit("media-backed default-profile source validation was not rejected")
 
+for changed in ("binding.contentDigest()", "binding.artifactId()", "binding.mediaStreamId()", "binding.sourceRange()"):
+    with tempfile.TemporaryDirectory() as tmp:
+        tree = Path(tmp)
+        write_fixture_tree(tree, ("fixture/Renamed.java", ARTIFACT_NATIVE_IMPLEMENTATION.replace(changed, "wrong")))
+        if not module.timeline_source_validation_failures(tree):
+            raise SystemExit(f"unvalidated Artifact pin: {changed}")
+with tempfile.TemporaryDirectory() as tmp:
+    if not module.timeline_source_validation_failures(Path(tmp)):
+        raise SystemExit("empty validator discovery")
 result = subprocess.run(["python3", str(guard)], cwd=ROOT, text=True, capture_output=True)
 if result.returncode != 0:
     raise SystemExit(result.stdout + result.stderr)

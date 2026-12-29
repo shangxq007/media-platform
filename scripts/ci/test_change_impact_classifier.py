@@ -101,6 +101,8 @@ CASES = (
     ("jooq-schema-regeneration", JOOQ_CI_INFRASTRUCTURE_PATHS[2], {"ci_infrastructure"}, FULL_VALIDATION_WITHOUT_IMAGE),
     ("jooq-codegen-build-graph", JOOQ_BUILD_GRAPH_PATH, {"build_graph"}, BUILD_GRAPH_POLICY),
     ("h7-v2-authorization-guard", H7_V2_GUARD_PATH, {"backend_verification"}, {"backend_ci", "architecture_drift"}),
+    ("generated-media", "frontend/src/contracts/semantic-batch.generated.ts", {"frontend", "backend_verification"}, {"frontend_ci", "backend_ci", "architecture_drift"}),
+    ("generated-api", "docs/api/openapi-preview-current.json", {"docs", "backend_verification"}, {"backend_ci", "architecture_drift"}),
     ("effective-access-factor-contract", EFFECTIVE_ACCESS_FACTOR_CONTRACT_PATH, {"frontend", "backend_verification"}, {"frontend_ci", "backend_ci", "architecture_drift"}),
     ("unknown", "unowned/new-surface.xyz", {"unknown"}, {"full_ci", "backend_ci", "frontend_ci", "architecture_drift", "gitops_validation", "semgrep_validation", "formal_verification"}),
 )

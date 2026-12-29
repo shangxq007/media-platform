@@ -1259,6 +1259,13 @@ else
     fail "H7 canonical transaction authority drift"
 fi
 
+# The convergence self-test also invokes the real production guard.
+if python3 -IB scripts/test-artifact-mediaasset-convergence-guard.py; then
+    pass "Artifact identity and source pin validation"
+else
+    fail "Artifact media identity or source validation drift"
+fi
+
 # H8-I6: the public Operation invocation boundary remains narrow while its
 # implementation delegates the ordered H7 pipeline and canonical authorities.
 if PYTHONDONTWRITEBYTECODE=1 python3 scripts/guards/h8-operation-invocation-boundary-guard.py; then

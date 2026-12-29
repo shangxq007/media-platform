@@ -9,43 +9,24 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 
 LEGACY_PROFILE = '@Profile("legacy-media-disabled")'
 SPRING_ROLES = ("@RestController", "@Controller", "@Service", "@Component", "@Repository", "@Bean")
-LEGACY_MARKERS = (
-    "MediaAsset", "mediaAsset", "media_asset", "MediaAssets", "MediaAssetQueries",
-    "MediaProbes", "MediaProbePort", "MediaProbeObservation", "MediaAssetId",
-    "media-asset", "MediaAuthorization",
-)
 DELETED_LEGACY_TYPES = (
     "MediaAuthorization", "MediaAssetService", "MediaProbeService",
     "MediaProbes", "MediaProbePort", "MediaProbePortAdapter",
 )
 
-# Legacy MediaAsset authority contracts. Referencing one of these means the unit
-# is (or consumes) a retired MediaAsset authority, so it must be fenced. A plain
-# mention of a media *identity field* (MediaAssetId / mediaAssetId) is NOT an
-# authority reference: those identifiers remain part of the live canonical
-# timeline document model and of persisted historical revision payloads.
+# A raw probe observation carries data. A repository or lifecycle authority does not.
 LEGACY_AUTHORITY_CONTRACTS = DELETED_LEGACY_TYPES + (
     "MediaAssets", "MediaAssetRepository", "MediaAssetResolver",
-    "MediaProbeObservation", "MediaAssetArtifactLinkRepository",
+    "MediaProbeObservationRepository", "MediaAssetArtifactLinkRepository",
+    "MediaAsset", "MediaAssetId", "MediaAssetRef", "MediaAssetArtifactLink",
+    "FfprobeMediaProbeNormalizer",
 )
 
-# Canonical units whose only "legacy" signal is the live media identity field.
-# Exemptions are fail-closed: they are rejected unless the unit references no
-# legacy authority contract, and the dependency law below still applies.
-CANONICAL_IDENTITY_ONLY_EXEMPTIONS = {
-    "operation-module/src/main/java/com/example/platform/operation/application/TimelineMediaClipOperationService.java":
-        "H8 byte-attested canonical ADD_MEDIA_CLIP coordinator; mediaAssetId is the live canonical timeline identity",
-    "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineRevisionDiffService.java":
-        "canonical TimelineDocument diff decoder; mediaAssetId is a persisted canonical document field name",
-}
 
-
-def exemption_for(path: Path) -> str | None:
-    posix = path.as_posix()
-    for rel, rationale in CANONICAL_IDENTITY_ONLY_EXEMPTIONS.items():
-        if posix == rel or posix.endswith("/" + rel):
-            return rationale
-    return None
+def executable(text: str) -> str:
+    """Keep quoted properties and URLs intact when stripping Java comments."""
+    token = r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|//[^\n]*|/\*[\s\S]*?\*/'
+    return re.sub(token, lambda match: " " if match[0].startswith("/") else match[0], text)
 
 
 def is_java_production_source(path: Path) -> bool:
@@ -54,44 +35,35 @@ def is_java_production_source(path: Path) -> bool:
 def has_spring_role(text: str) -> bool:
     return any(role in text for role in SPRING_ROLES)
 
-def has_legacy_marker(text: str) -> bool:
-    # Comments/documentation may describe historical assets without creating a
-    # production authority. Inspect executable/import/annotation text only.
-    code = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    code = re.sub(r"//.*", "", code)
-    return any(marker in code for marker in LEGACY_MARKERS)
-
-
-def fence_requirement_failures(path: Path, text: str, message: str) -> list[str]:
-    """Require a fence for a marker-bearing Spring role, with validated exemptions."""
-    if not has_spring_role(text) or not has_legacy_marker(text) or LEGACY_PROFILE in text:
-        return []
-    if exemption_for(path) is None:
-        return [f"{message}: {path}"]
-    code = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    code = re.sub(r"//.*", "", code)
-    return [
-        f"canonical identity exemption references legacy authority contract: {path}:{contract}"
-        for contract in LEGACY_AUTHORITY_CONTRACTS
-        if re.search(rf"\b{re.escape(contract)}\b", code)
-    ]
+def authority_violations(code: str) -> set[str]:
+    findings = set()
+    for contract in LEGACY_AUTHORITY_CONTRACTS:
+        if re.search(rf"\b{contract}\b", code):
+            findings.add(contract)
+    if re.search(r"\b(?:getMediaAssetId|setMediaAssetId|mediaAssetId|media_asset_id)\b", code):
+        findings.add("dual media identity")
+    if re.search(r"\b(?:[Mm]ediaAsset\w*|media_asset\w*|media-asset\w*)\b", code) and not findings:
+        findings.add("legacy media asset dependency")
+    if "legacy-media-disabled" in code:
+        findings.add("retired profile")
+    if re.search(r"\b(?:media_asset|media_assets|media_asset_versions|media_asset_artifact)\b", code, re.I):
+        findings.add("legacy persistence")
+    if re.search(r"\b(?:record|class)\s+\w+\s*\([^)]*\b(?:assetId|assetVersionId)\b[^)]*\)", code):
+        fields = re.findall(r"\b(?:record|class)\s+\w+\s*\(([^)]*)\)", code)
+        if any(re.search(r"\b(?:assetId|assetVersionId)\b", f) and
+               re.search(r"\bartifactId\b", f) and re.search(r"\b(?:contentDigest|mediaStreamId)\b", f)
+               for f in fields):
+            findings.add("alternate materialized source identity")
+    return findings
 
 
 def source_failures(path: Path, text: str) -> list[str]:
     """Return role-aware failures for one production source unit."""
     failures = []
-    code = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    code = re.sub(r"//.*", "", code)
-    for deleted_type in DELETED_LEGACY_TYPES:
-        if re.search(rf"\b{re.escape(deleted_type)}\b", code):
-            failures.append(f"deleted legacy production type remains reachable: {path}:{deleted_type}")
-    # A legacy marker on a Spring stereotype is reachable unless explicitly
-    # disabled. This covers classes, interfaces implemented by adapters, and
-    # provider/controller/repository/service roles rather than filenames only.
-    # Canonical identity-only decoders are exempt; the exemption itself is
-    # validated below so it can never cover a real authority reference.
-    failures.extend(
-        fence_requirement_failures(path, text, "default-profile legacy authority remains"))
+    code = executable(text)
+    for violation in sorted(authority_violations(code)):
+        kind = "deleted legacy production type remains reachable" if violation in DELETED_LEGACY_TYPES else "retired media dependency"
+        failures.append(f"{kind}: {path}:{violation}")
     # Fail closed on manual registrations, @Bean methods, component scans, and
     # interface/adaptor wiring that names a deleted authority.
     if re.search(r"@Bean[\s\S]{0,240}(?:" + "|".join(map(re.escape, DELETED_LEGACY_TYPES)) + r")", code):
@@ -167,16 +139,28 @@ def timeline_source_validation_failures(root: Path) -> list[str]:
         text = path.read_text()
         code = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
         code = re.sub(r"//.*", "", code)
-        if re.search(rf"\bimplements\s+{TIMELINE_SOURCE_VALIDATION_PORT}\b", code) is None:
+        if not re.search(rf"\bimplements\b[^{{;]*\b{TIMELINE_SOURCE_VALIDATION_PORT}\b", code):
             continue
         if LEGACY_PROFILE in text:
             continue
+        if not has_spring_role(code):
+            failures.append(f"unregistered Timeline source validator: {path}")
+            continue
         default_profile_implementations.append(str(path))
+        compact = re.sub(r"\s+", "", code)
+        for required in ("ArtifactSourcePinAuthority", "ArtifactSourceFactsQuery",
+                         ".resolvePin(tenant,project,binding.artifactId(),binding.contentDigest())",
+                         ".find(tenant,project,binding.artifactId(),binding.contentDigest())",
+                         "binding.mediaStreamId()", "binding.sourceRange()"):
+            if required not in compact:
+                failures.append(f"incomplete Timeline source validation: {path}:{required}")
         for contract in LEGACY_AUTHORITY_CONTRACTS:
             if re.search(rf"\b{re.escape(contract)}\b", code):
                 failures.append(
                     "default-profile Timeline source validation is backed by a retired media "
                     f"authority contract: {path}:{contract}")
+    if len(default_profile_implementations) > 1:
+        failures.append("competing Timeline source validators")
     if not default_profile_implementations:
         failures.append(
             f"{TIMELINE_SOURCE_VALIDATION_PORT} has no default-profile implementation")
@@ -220,18 +204,13 @@ def find_failures(root: Path) -> list[str]:
         root / "platform-app/src/main/java/com/example/platform/web/media/AssetIntegrityScanController.java",
         root / "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineSourceReferenceValidator.java",
     ]:
-        if retired.exists() and "TimelineSourceReferenceValidator.java" not in str(retired): failures.append(f"retired production MediaAsset authority remains: {retired}")
-    validator = root / "timeline-module/src/main/java/com/example/platform/timeline/app/TimelineSourceReferenceValidator.java"
-    if validator.exists() and '@Profile("legacy-media-disabled")' not in validator.read_text():
-        failures.append("timeline MediaAsset validator is not disabled in production")
-    for path in root.glob("**/src/main/java/**/*.java"):
-        if any(part in str(path) for part in ("/build/", ".gradle/")): continue
-        text = path.read_text()
-        failures.extend(
-            fence_requirement_failures(path, text, "reachable MediaAsset Spring authority remains"))
+        if retired.exists(): failures.append(f"retired production MediaAsset authority remains: {retired}")
     if (root / "platform-app/src/main/java/com/example/platform/web/media/MediaAssetLifecycleController.java").exists():
         failures.append("MediaAsset lifecycle controller remains present")
     runtime = json.loads((root / "docs/api/openapi-preview-current.json").read_text())
+    for name, schema in runtime.get("components", {}).get("schemas", {}).items():
+        if "mediaAssetId" in schema.get("properties", {}):
+            failures.append(f"dual identity in public schema: {name}")
     for route in ("/api/media/assets/{assetId}/delete-check", "/api/media/assets/{assetId}/tombstone", "/api/media/assets/gc/run"):
         if route in runtime.get("paths", {}): failures.append(f"retired runtime route remains: {route}")
     for name in ("openapi.base.yaml", "openapi.candidate.yaml", "openapi.breaking.yaml"):
@@ -248,7 +227,7 @@ def find_failures(root: Path) -> list[str]:
     for marker in ("V19_ARTIFACT_IDENTITY_IMMUTABLE", "reject_artifact_identity_mutation"):
         if marker not in consolidated:
             failures.append(f"canonical schema missing Artifact identity fail-closed marker: {marker}")
-    return failures
+    return sorted(set(failures))
 
 
 def main() -> int:

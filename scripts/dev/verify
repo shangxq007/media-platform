@@ -291,8 +291,10 @@ def main() -> int:
             command += ['--tests', pattern]
         command += ['--no-daemon', '--max-workers=2']
         results.append(run_command(command, run_dir, 'gradle', args.timeout))
+        results.append(run_command(['python3', '-IB', 'scripts/test-artifact-mediaasset-convergence-guard.py'],
+                                   run_dir, 'artifact-convergence', 180))
         write_manifest(run_dir, 'l1', results)
-        return 0 if results[0]['exit_code'] == 0 else 1
+        return 0 if all(result['exit_code'] == 0 for result in results) else 1
 
     if args.command == 'l2':
         report = preflight('l2')
