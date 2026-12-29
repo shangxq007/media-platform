@@ -26,7 +26,11 @@ describe('shot label reuse against saved canonical clips', () => {
       .toEqual(new Map([[target, 'INTERVIEW']]))
   })
 
-  it.each([{ artifactId: 'another-version' }, { contentDigest: 'b'.repeat(64) }, { artifactId: undefined }, { mediaStreamId: 'video-1' }])(
+  it('rejects an unpinned clip before proposing label matches', () => {
+    expect(() => match(video('main', shot('original', { artifactId: undefined })))).toThrow('Invalid clip artifact')
+  })
+
+  it.each([{ artifactId: 'another-version' }, { contentDigest: 'b'.repeat(64) }, { mediaStreamId: 'video-1' }])(
     'requires review if an original clip changes its canonical footage or stream (%j)', overrides => {
       const rows = match(video('main', shot('original', overrides)), video('other', shot('exact-elsewhere')))
       expect(rows).toMatchObject([{ reason: 'replaced', destinations: [{ clipId: 'original' }, { clipId: 'exact-elsewhere' }] }])

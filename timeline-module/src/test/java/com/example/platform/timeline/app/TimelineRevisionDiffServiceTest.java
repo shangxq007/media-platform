@@ -45,7 +45,7 @@ class TimelineRevisionDiffServiceTest {
 
     private static String payload(String clipId, String assetId) {
         TimelineClip clip = new TimelineClip(
-                clipId, null, null, null,
+                clipId, "stream-1", assetId, "a".repeat(64),
                 MediaTime.ZERO, MediaTime.ofMillis(1_000),
                 MediaTime.ZERO, MediaTime.ofMillis(1_000), "MEDIA_STREAM");
         TimelineDocument document = new TimelineDocument(

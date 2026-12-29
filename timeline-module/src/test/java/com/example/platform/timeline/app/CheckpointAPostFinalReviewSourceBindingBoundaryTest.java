@@ -230,11 +230,8 @@ class CheckpointAPostFinalReviewSourceBindingBoundaryTest {
     }
 
     @Test
-    void noBindingIntentAbsentRangeAllowed() {
-        // no binding-specific fields → no intent → null binding is allowed
-        com.example.platform.timeline.canonicalmodel.TimelineCandidate candidate =
-                TimelineDocumentCandidateMapper.map("proj-1", doc(clipWith(null, null, false)));
-        assertNull(candidate.tracks().get(0).clips().get(0).sourceBinding());
+    void unpinnedDocumentClipCannotBecomeACandidate() {
+        assertDocumentRejected(clipWith(null, null, false));
     }
 
     @Test

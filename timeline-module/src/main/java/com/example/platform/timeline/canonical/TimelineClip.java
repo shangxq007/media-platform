@@ -14,7 +14,7 @@ import java.util.List;
 /**
  * Canonical Timeline Clip — stable entity with clipId (TIMELINE_V2).
  *
- * <p>Source binding is TYPED via explicit identity fields (mediaAssetId /
+ * <p>Source binding is TYPED via explicit identity fields (
  * mediaStreamId / artifactId / contentDigest) — the legacy ambiguous
  * {@code assetId} String is retired. All time fields are EXACT rational
  * {@link MediaTime} ({@code num/den} canonical form), never double/Duration.

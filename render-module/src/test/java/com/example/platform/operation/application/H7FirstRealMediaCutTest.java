@@ -250,7 +250,7 @@ class H7FirstRealMediaCutTest {
     void commandRejectsBlankTransportIdentityBeforeCanonicalResolution() {
         assertThrows(IllegalArgumentException.class, () -> new AddMediaClipCommand(
                 BASE_REVISION, "base-hash", "video-1", "clip-S-10-20",
-                "stream-S-video", "artifact-S-v1", DIGEST,
+                " ", "artifact-S-v1", DIGEST,
                 "10/1", "20/1", "0", "10/1", 1, 1,
                 AddMediaClipCommand.Direction.FORWARD));
     }

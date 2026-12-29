@@ -39,14 +39,14 @@ class Gate4RelationshipOrderCompatibilityTest {
     @Test
     void sampleAGroupAndSyncDigestUnchanged() {
         TimelineDocument doc = sampleA();
-        assertEquals(SAMPLE_A_DIGEST, DIGESTER.digest(doc), "sample A content hash");
+        assertEquals(SAMPLE_A_DIGEST, historicalDigest(doc), "sample A content hash");
         assertEquals(List.of("group:g1", "sync:c1:c2"), keys(doc), "sample A ordering");
     }
 
     @Test
     void sampleBMultipleRelationshipsDigestUnchanged() {
         TimelineDocument doc = sampleB();
-        assertEquals(SAMPLE_B_DIGEST, DIGESTER.digest(doc), "sample B content hash");
+        assertEquals(SAMPLE_B_DIGEST, historicalDigest(doc), "sample B content hash");
         assertEquals(List.of("group:g1", "group:g2", "sync:c1:c2", "sync:c1:c3"), keys(doc),
                 "sample B ordering");
     }
@@ -54,7 +54,18 @@ class Gate4RelationshipOrderCompatibilityTest {
     @Test
     void sampleCReorderedInputDigestUnchanged() {
         TimelineDocument doc = sampleC();
-        assertEquals(SAMPLE_C_DIGEST, DIGESTER.digest(doc), "sample C content hash");
+        assertEquals(SAMPLE_C_DIGEST, historicalDigest(doc), "sample C content hash");
+    }
+
+    // Pin the exact previous wire format independently of the current writer.
+    // These fixtures never had stream or digest pins and cannot be rendered.
+    private static String historicalDigest(TimelineDocument doc) {
+        String old = com.example.platform.timeline.app.TimelineDocumentJsonSerializer.serialize(doc)
+                .replace("timeline-2.0", "timeline-1.0")
+                .replace("\"mediaStreamId\":null", "\"mediaAssetId\":\"asset-1\",\"mediaStreamId\":null");
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> com.example.platform.timeline.app.TimelineDocumentJsonSerializer.deserialize(old));
+        return DIGESTER.predecessorDigest(old);
     }
 
     private static List<String> keys(TimelineDocument doc) {

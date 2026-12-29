@@ -2424,7 +2424,8 @@ describe('runtime NLE operation workspace', () => {
       'Artifact ID', 'Source content digest', 'Source start', 'Source end', 'Timeline start', 'Timeline end',
       'Rate numerator', 'Rate denominator', 'Direction',
     ]) expect(within(frozenDraft).getByText(label)).toBeTruthy()
-    for (const value of ['revision-R0', HASH_A, 'video-1', 'clip-1', 'media-1', 'stream-1', 'artifact-1', SOURCE_DIGEST, '0/1', '10/1', 'FORWARD']) {
+    expect(within(frozenDraft).queryByText('Media Asset ID')).toBeNull()
+    for (const value of ['revision-R0', HASH_A, 'video-1', 'clip-1', 'stream-1', 'artifact-1', SOURCE_DIGEST, '0/1', '10/1', 'FORWARD']) {
       expect(within(frozenDraft).getAllByText(value).length).toBeGreaterThan(0)
     }
 

@@ -16,7 +16,11 @@ class SemanticWireContractTest {
 
     public static void main(String[] args) throws Exception {
         Path directory = Path.of(args[0]);
-        write(directory.resolve("resolved-shot-v1.schema.json"), ResolvedShotSchemaTest.schema());
+        // Swagger exposes a Jackson 3 tree. Serializing it with the batch
+        // protocol's Jackson 2 mapper writes bean flags instead of the schema.
+        Files.writeString(directory.resolve("resolved-shot-v1.schema.json"),
+                io.swagger.v3.core.util.Json31.mapper().writerWithDefaultPrettyPrinter()
+                        .writeValueAsString(ResolvedShotSchemaTest.schema()) + "\n");
         write(directory.resolve("timeline-batch-v2.schema.json"), TimelineBatchSchema.batch());
         write(directory.resolve("timeline-composition-aspect-v2.schema.json"), TimelineBatchSchema.step(OperationDefinition.V3.SET_COMPOSITION_ASPECT));
     }

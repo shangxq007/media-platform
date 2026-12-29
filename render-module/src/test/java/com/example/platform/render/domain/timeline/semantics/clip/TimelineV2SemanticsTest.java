@@ -60,7 +60,7 @@ class TimelineV2SemanticsTest {
     void sourceBindingRequiredFields() {
         TimeRange range = new TimeRange(MediaTime.ZERO, MediaTime.ofRational(10, 1));
         assertThrows(NullPointerException.class,
-                () -> new MediaStreamSourceBinding(MediaStreamId.of("s"), new ArtifactId("a"),
+                () -> new MediaStreamSourceBinding(null, new ArtifactId("a"),
                         new ContentDigest(DigestAlgorithm.SHA_256, DIGEST_HEX), range));
         assertThrows(NullPointerException.class,
                 () -> binding("asset", "stream", "artifact", null));

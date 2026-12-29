@@ -25,8 +25,35 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class TimelineDocumentJsonSerializerTest {
 
+    @Test
+    void preserveRecordedPredecessorAndRejectRetargeting() throws Exception {
+        var doc = sampleDocument(Map.of());
+        String encoded = TimelineDocumentJsonSerializer.serialize(doc);
+        assertFalse(encoded.contains("mediaAssetId"));
+        String old = encoded.replace("timeline-2.0", "timeline-1.0")
+                .replace("\"mediaStreamId\":", "\"mediaAssetId\":\"artifact-1\",\"mediaStreamId\":");
+        assertNotEquals(encoded, old);
+        String commitment = java.util.Base64.getEncoder().encodeToString(
+                java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(old.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var digester = new TimelineContentDigester();
+        assertEquals(commitment, digester.predecessorDigest(old));
+        var projected = TimelineDocumentJsonSerializer.deserialize(old);
+        assertEquals(encoded, TimelineDocumentJsonSerializer.serialize(projected));
+        assertNotEquals(commitment, digester.digest(projected));
+        for (String invalid : List.of(
+                old.replace("\"mediaAssetId\":\"artifact-1\"", "\"mediaAssetId\":\"other\""),
+                old.replace("\"artifactId\":\"artifact-1\",", ""),
+                old.replace("stream-main", ""),
+                old.replace("a".repeat(64), "invalid"),
+                old.replace("timeline-1.0", "timeline-2.0"))) {
+            assertNotEquals(old, invalid);
+            assertThrows(IllegalArgumentException.class, () -> TimelineDocumentJsonSerializer.deserialize(invalid));
+        }
+    }
+
     private TimelineDocument sampleDocument(Map<String, String> properties) {
-        var clip = new TimelineClip("clip-1", null, null, null,
+        var clip = new TimelineClip("clip-1", "stream-main", "artifact-1", "a".repeat(64),
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
         var track = new TimelineTrack("track-1", "Main", TrackType.VIDEO, List.of(clip));
         return new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,

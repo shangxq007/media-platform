@@ -23,7 +23,7 @@ import java.util.List;
  * Implements the frozen field-mapping TSV exactly:
  * timelineId := productId (frozen derivation); profile = CANONICAL_TIMELINE_FOUNDATION_V1;
  * zOrder default 0; audioGain default null; Duration -> MediaTime.ofRational(nanos, 1e9);
- * sourceRef from assetId. Structural failures raise
+ * sourceRef from the pinned Artifact. Structural failures raise
  * {@link TimelineCanonicalRejectionException} with the five frozen adapter codes.
  */
 public final class TimelineDocumentCandidateMapper {
@@ -132,21 +132,9 @@ public final class TimelineDocumentCandidateMapper {
     private static com.example.platform.timeline.semantics.clip.TimelineSourceBinding typedBindingOf(
             com.example.platform.timeline.canonical.TimelineClip clip, String clipId) {
         String kind = clip.getSourceKind();
-        String pinnedArtifact = clip.getArtifactId();
         String mediaStreamId = clip.getMediaStreamId();
         String artifactId = clip.getArtifactId();
         String contentDigest = clip.getContentDigest();
-        // R5-B: source-binding INTENT is the presence of binding-specific
-        // fields (mediaStreamId/artifactId/contentDigest). The document model's
-        // TimelineClip constructor FORCES sourceKind to "MEDIA_STREAM" when
-        // null (legacy default), and mediaAssetId is the clip's generic source
-        // reference (always present) — neither alone is binding intent. A clip
-        // WITH binding-specific fields but missing pieces fails closed below.
-        boolean anyIntent = mediaStreamId != null || artifactId != null
-                || contentDigest != null;
-        if (!anyIntent) {
-            return null; // no authored source-binding intent
-        }
         try {
             if (kind == null || kind.isBlank()
                     || !com.example.platform.timeline.semantics.clip.TimelineSourceBinding.SourceKind.MEDIA_STREAM
