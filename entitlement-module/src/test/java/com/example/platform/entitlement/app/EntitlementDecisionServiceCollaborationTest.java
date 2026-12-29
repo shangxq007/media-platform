@@ -148,4 +148,31 @@ class EntitlementDecisionServiceCollaborationTest {
                 "render.job.create", null, null, "api", null, Map.of());
         assertTrue(!decisionService.evaluate(request).allowed());
     }
+
+    @Test
+    void onlyOneExactTenantFeatureOverrideMayApply() {
+        var overrides = mock(com.example.platform.entitlement.infrastructure.EntitlementOverrideRepository.class);
+        var checks = new EntitlementDecisionService(policyService, entitlementService, java.util.Optional.of(overrides),
+                java.util.Optional.empty(), java.util.Optional.of(collaborationAccessPort),
+                java.util.Optional.of(new QuotaPolicyService()), java.util.Optional.of(quotaUsageAuthority));
+        var request = new AccessCheckRequest("t", null, "u", "TENANT", "t", "read", null, null,
+                "render.job.create", null, null, "internal", null, Map.of());
+        var valid = override("t", "FEATURE_ADD", "render.job.create");
+        for (var row : List.of(override("other", "FEATURE_ADD", "render.job.create"),
+                override("t", "FEATURE_ADD", "other"), override("t", "LIMIT", "render.job.create"))) {
+            when(overrides.findActiveBySubjectId("t")).thenReturn(List.of(row));
+            assertTrue(!checks.evaluate(request).allowed());
+        }
+        when(overrides.findActiveBySubjectId("t")).thenReturn(List.of(valid, valid));
+        assertTrue(!checks.evaluate(request).allowed());
+        when(overrides.findActiveBySubjectId("t")).thenReturn(List.of(valid));
+        assertEquals("override-id", checks.evaluate(request).matchedOverrideId());
+    }
+
+    private static com.example.platform.entitlement.domain.EntitlementOverride override(
+            String tenant, String kind, String feature) {
+        return new com.example.platform.entitlement.domain.EntitlementOverride(
+                "override-id", "TENANT", tenant, kind, "{\"features\":[\"" + feature + "\"]}",
+                java.time.Instant.EPOCH, null, "ACTIVE", null, null);
+    }
 }

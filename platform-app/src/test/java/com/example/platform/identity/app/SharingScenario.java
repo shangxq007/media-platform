@@ -117,6 +117,7 @@ public final class SharingScenario {
     public static void verifyExpiry() {
         final Instant now = Instant.parse("2026-01-01T00:00:00Z");
         final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.getDataSource()).thenReturn(mock(javax.sql.DataSource.class));
         final GrantLedger grants =
             GrantDatabase.open(jdbc, Clock.fixed(now, ZoneOffset.UTC));
 
