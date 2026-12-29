@@ -225,8 +225,40 @@ class CompositionCapabilityCatalogCoverImageTest {
         var fixture = composition();
         registerProvider(fixture.registry(), "media.alpha", "media.thumbnail", "Artifact", "ProviderExecutionOutput");
         registerProvider(fixture.registry(), "media.beta", "media.thumbnail", "Artifact", "Artifact");
+        assertOnlyCompatibleBinding(fixture, "media.beta");
+    }
+
+    @Test
+    void firstCompatibleBindingSurvivesReverseRegistrationAndAnotherHealthyCandidate() {
+        var fixture = composition();
+        registerProvider(fixture.registry(), "media.beta", "media.thumbnail", "Artifact", "ProviderExecutionOutput");
+        registerProvider(fixture.registry(), "media.alpha", "media.thumbnail", "Artifact", "Artifact");
+        assertOnlyCompatibleBinding(fixture, "media.alpha");
+    }
+
+    @Test
+    void registeringTheCompatibleContributionBeforeTheIncompatibleOneKeepsTheSamePin() {
+        var fixture = composition();
+        registerProvider(fixture.registry(), "media.beta", "media.thumbnail", "Artifact", "Artifact");
+        registerProvider(fixture.registry(), "media.alpha", "media.thumbnail", "Artifact", "ProviderExecutionOutput");
+        assertOnlyCompatibleBinding(fixture, "media.beta");
+    }
+
+    private static void assertOnlyCompatibleBinding(Composition fixture, String compatible) {
+        var registry = (CapabilityRegistryPort) fixture.registry();
+        var implementations = registry.findImplementationsForContractVersion(
+                com.example.platform.shared.identity.CapabilityId.of("media.thumbnail"),
+                com.example.platform.shared.identity.ContractVersion.parse("1.0"));
+        assertThat(implementations).extracting(i -> i.pluginId()).containsExactly("media.alpha", "media.beta");
+        for (var implementation : implementations) {
+            assertThat(fixture.registry().healthOf(implementation.pluginId()).eligible()).isTrue();
+        }
+        assertThat(availabilityOf(fixture.projection(), "media.thumbnail")).isEqualTo(Availability.AVAILABLE);
+        var publicEntry = fixture.projection().resolve("media.thumbnail", "1.0").orElseThrow();
+        assertThat(publicEntry.availability()).isEqualTo(Availability.AVAILABLE);
+        assertThat(publicEntry.summary()).doesNotContain("media.alpha", "media.beta");
         assertThat(fixture.projection().resolveProviderBound("media.thumbnail", "1.0").orElseThrow()
-                .providerRegistryReference()).isEqualTo("media.beta@1.0.0");
+                .providerRegistryReference()).isEqualTo(compatible + "@1.0.0");
         assertThat(fixture.projection().resolveProviderBound("media.thumbnail", "2.0")).isEmpty();
     }
 
