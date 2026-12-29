@@ -14,7 +14,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * Thin Hyperswitch Payments API client (no official SDK).
+ * Historical Hyperswitch payment verification, callbacks and refund reconciliation.
  * Active when {@code platform.payment.hyperswitch.enabled=true}.
  */
 @Component
@@ -34,60 +34,6 @@ public class HyperswitchHttpPaymentProvider implements PaymentProvider {
     @Override
     public ProviderCode code() {
         return new ProviderCode("hyperswitch");
-    }
-
-    @Override
-    public CheckoutResult createCheckout(InitiateCheckoutCommand command) {
-        long amount = command.amount().amountMinor();
-        String currency = command.amount().currency();
-        String success = command.successUrl() != null ? command.successUrl() : properties.getSuccessUrl();
-        String cancel = command.cancelUrl() != null ? command.cancelUrl() : properties.getCancelUrl();
-
-        try {
-            ObjectNode body = MAPPER.createObjectNode();
-            body.put("amount", Math.max(amount, 1L));
-            body.put("currency", currency);
-            body.put("payment_link", true);
-            if (properties.getProfileId() != null && !properties.getProfileId().isBlank()) {
-                body.put("profile_id", properties.getProfileId());
-            }
-            ObjectNode metadata = body.putObject("metadata");
-            metadata.put("checkout_session_id", command.checkoutSessionId());
-            metadata.put("tenant_id", command.principal().tenantId());
-            metadata.put("user_id", command.principal().principalId());
-            metadata.put("product_reference", command.productReference());
-            ObjectNode paymentLinkConfig = body.putObject("payment_link_config");
-            paymentLinkConfig.put("redirect_url", success);
-            paymentLinkConfig.put("cancel_url", cancel);
-
-            String endpoint = trimTrailingSlash(properties.getBaseUrl()) + "/payments";
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(endpoint))
-                    .header("Content-Type", "application/json")
-                    .header("api-key", properties.getApiKey())
-                    .header("x-idempotency-key", command.idempotencyKey())
-                    .POST(HttpRequest.BodyPublishers.ofString(MAPPER.writeValueAsString(body)))
-                    .build();
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() >= 400) {
-                throw new IllegalStateException("Hyperswitch HTTP " + response.statusCode() + ": " + response.body());
-            }
-            String respBody = response.body();
-            String paymentId = extractJsonField(respBody, "payment_id");
-            if (paymentId == null) {
-                paymentId = extractJsonField(respBody, "id");
-            }
-            String linkUrl = extractNestedField(respBody, "payment_link", "payment_link_url");
-            if (linkUrl == null) {
-                linkUrl = extractJsonField(respBody, "payment_link_url");
-            }
-            String reference = paymentId != null ? paymentId : "hs-unknown";
-            log.info("Hyperswitch payment created ref={} for {}", reference, command.checkoutSessionId());
-            return new CheckoutResult(reference, linkUrl != null ? linkUrl : success);
-        } catch (Exception e) {
-            log.error("Hyperswitch createCheckout failed for {}: {}", command.checkoutSessionId(), e.getMessage());
-            throw new IllegalStateException("Hyperswitch payment creation failed", e);
-        }
     }
 
     @Override
@@ -168,35 +114,5 @@ public class HyperswitchHttpPaymentProvider implements PaymentProvider {
         int start = idx + pattern.length();
         int end = json.indexOf('"', start);
         return end > start ? json.substring(start, end) : null;
-    }
-
-    private static String extractNestedField(String json, String objectField, String innerField) {
-        if (json == null) {
-            return null;
-        }
-        int objIdx = json.indexOf("\"" + objectField + "\"");
-        if (objIdx < 0) {
-            return null;
-        }
-        int sliceStart = objIdx;
-        int sliceEnd = Math.min(json.length(), sliceStart + 2000);
-        return extractJsonField(json.substring(sliceStart, sliceEnd), innerField);
-    }
-
-    private static String extractMetadata(String body, String key) {
-        if (body == null) {
-            return null;
-        }
-        for (String pattern : new String[] {"\"" + key + "\":\"", "\"" + key + "\": \""}) {
-            int idx = body.indexOf(pattern);
-            if (idx >= 0) {
-                int start = idx + pattern.length();
-                int end = body.indexOf('"', start);
-                if (end > start) {
-                    return body.substring(start, end);
-                }
-            }
-        }
-        return null;
     }
 }

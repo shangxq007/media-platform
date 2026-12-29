@@ -4,7 +4,6 @@ import com.example.platform.payment.domain.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
@@ -17,7 +16,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * Thin Stripe Checkout Session client (no official SDK). Active when {@code platform.payment.stripe.enabled=true}.
+ * Historical Stripe session verification, callbacks and refund reconciliation. Active when {@code platform.payment.stripe.enabled=true}.
  */
 @Component
 @ConditionalOnProperty(prefix = "platform.payment.stripe", name = "enabled", havingValue = "true")
@@ -41,52 +40,6 @@ public class StripeHttpPaymentProvider implements PaymentProvider {
     @Override
     public ProviderCode code() {
         return new ProviderCode("stripe");
-    }
-
-    @Override
-    public CheckoutResult createCheckout(InitiateCheckoutCommand command) {
-        long amount = command.amount().amountMinor();
-        String success = command.successUrl() != null ? command.successUrl() : properties.getSuccessUrl();
-        String cancel = command.cancelUrl() != null ? command.cancelUrl() : properties.getCancelUrl();
-
-        Map<String, String> form = new java.util.LinkedHashMap<>();
-        form.put("mode", "payment");
-        form.put("success_url", success);
-        form.put("cancel_url", cancel);
-        form.put("client_reference_id", command.checkoutSessionId());
-        form.put("metadata[checkout_session_id]", command.checkoutSessionId());
-        form.put("metadata[tenant_id]", command.principal().tenantId());
-        form.put("metadata[user_id]", command.principal().principalId());
-        form.put("line_items[0][price_data][currency]",
-                command.amount().currency().toLowerCase());
-        form.put("line_items[0][price_data][unit_amount]", String.valueOf(Math.max(amount, 1L)));
-        form.put("line_items[0][price_data][product_data][name]", command.productReference());
-        form.put("line_items[0][quantity]", "1");
-
-        try {
-            String encoded = form.entrySet().stream()
-                    .map(e -> encode(e.getKey()) + "=" + encode(e.getValue()))
-                    .collect(Collectors.joining("&"));
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create("https://api.stripe.com/v1/checkout/sessions"))
-                    .header("Authorization", "Bearer " + properties.getSecretKey())
-                    .header("Content-Type", "application/x-www-form-urlencoded")
-                    .header("Idempotency-Key", command.idempotencyKey())
-                    .POST(HttpRequest.BodyPublishers.ofString(encoded))
-                    .build();
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() >= 400) {
-                throw new IllegalStateException("Stripe HTTP " + response.statusCode() + ": " + response.body());
-            }
-            String body = response.body();
-            String sessionId = extractJsonField(body, "id");
-            String url = extractJsonField(body, "url");
-            log.info("Stripe checkout session created ref={} for {}", sessionId, command.checkoutSessionId());
-            return new CheckoutResult(sessionId != null ? sessionId : "stripe-unknown", url != null ? url : success);
-        } catch (Exception e) {
-            log.error("Stripe createCheckout failed for {}: {}", command.checkoutSessionId(), e.getMessage());
-            throw new IllegalStateException("Stripe checkout session creation failed", e);
-        }
     }
 
     @Override
@@ -168,24 +121,6 @@ public class StripeHttpPaymentProvider implements PaymentProvider {
         int start = idx + pattern.length();
         int end = json.indexOf('"', start);
         return end > start ? json.substring(start, end) : null;
-    }
-
-    private static String extractMetadata(String body, String key) {
-        if (body == null) {
-            return null;
-        }
-        String needle = "\"metadata\"";
-        if (!body.contains(needle) && !body.contains(key)) {
-            return null;
-        }
-        String pattern = "\"" + key + "\":\"";
-        int idx = body.indexOf(pattern);
-        if (idx < 0) {
-            return null;
-        }
-        int start = idx + pattern.length();
-        int end = body.indexOf('"', start);
-        return end > start ? body.substring(start, end) : null;
     }
 
     private static String encode(String value) {

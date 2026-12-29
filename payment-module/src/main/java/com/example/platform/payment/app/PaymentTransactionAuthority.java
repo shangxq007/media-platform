@@ -2,7 +2,6 @@ package com.example.platform.payment.app;
 
 import com.example.platform.payment.domain.ApplyWebhookCommand;
 import com.example.platform.payment.domain.BindProviderResultCommand;
-import com.example.platform.payment.domain.CheckoutResult;
 import com.example.platform.payment.domain.InitiateCheckoutCommand;
 import com.example.platform.payment.domain.PaymentProvider;
 import com.example.platform.payment.domain.PaymentState;
@@ -41,48 +40,15 @@ public class PaymentTransactionAuthority {
         this.transactions = new TransactionTemplate(transactionManager);
     }
 
-    public PaymentTransaction initiateCheckout(InitiateCheckoutCommand command) {
-        PaymentProvider provider = requireProvider(command.providerCode());
-        PaymentTransaction intent = required(transactions.execute(status -> {
-            repository.lockIdentity(command.principal().tenantId(), command.idempotencyKey());
-            PaymentTransactionJdbcRepository.StoredCommand prior = repository
-                    .findCommand(command.principal(), command.idempotencyKey()).orElse(null);
-            if (prior != null) {
-                requireFingerprint(prior.fingerprint(), command.fingerprint(), "checkout");
-                return repository.find(command.principal(), prior.transactionId()).orElseThrow();
-            }
-            return repository.insertIntent(command);
-        }));
-        if (intent.state() != PaymentState.INITIATED) return intent;
-
-        boolean claimed = required(transactions.execute(status -> repository.claimCheckoutProviderCall(
-                command.principal(), command.transactionId(), intent.version(), command.occurredAt())));
-        if (!claimed) {
-            PaymentTransaction concurrent = repository.find(command.principal(), command.transactionId())
-                    .orElseThrow(() -> new IllegalStateException("Checkout intent disappeared"));
-            if (concurrent.state() != PaymentState.INITIATED) return concurrent;
-            throw new IllegalStateException("Checkout provider call is already in progress");
+    /** Reconcile a retained receipt without creating or resubmitting a checkout. */
+    public PaymentTransaction readCheckoutReceipt(InitiateCheckoutCommand command) {
+        var prior = repository.findCommand(command.principal(), command.idempotencyKey())
+                .orElseThrow(() -> new IllegalStateException("No historical checkout receipt"));
+        requireFingerprint(prior.fingerprint(), command.fingerprint(), "checkout");
+        if (!prior.transactionId().equals(command.transactionId())) {
+            throw new IllegalStateException("Checkout receipt transaction mismatch");
         }
-
-        CheckoutResult result;
-        try {
-            result = provider.createCheckout(command);
-        } catch (RuntimeException providerFailure) {
-            transactions.executeWithoutResult(status -> repository.projectProviderFailure(
-                    command.principal(), command.transactionId(), intent.version(), command.occurredAt()));
-            throw new IllegalStateException("Payment provider checkout failed after durable intent", providerFailure);
-        }
-        try {
-            return bindProviderResult(new BindProviderResultCommand(
-                    command.principal(), command.transactionId(), command.providerCode(),
-                    result.providerReference(), result.redirectUrl(), PaymentState.PENDING,
-                    intent.version(), "provider-result:" + command.idempotencyKey(),
-                    "provider", "bind checkout provider result", command.traceId(), command.occurredAt()));
-        } catch (RuntimeException bindingFailure) {
-            transactions.executeWithoutResult(status -> repository.releaseCheckoutProviderCall(
-                    command.principal(), command.transactionId(), intent.version(), command.occurredAt()));
-            throw bindingFailure;
-        }
+        return repository.find(command.principal(), prior.transactionId()).orElseThrow();
     }
 
     public PaymentTransaction bindProviderResult(BindProviderResultCommand command) {

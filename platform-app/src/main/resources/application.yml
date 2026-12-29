@@ -307,8 +307,6 @@ platform:
       enabled: ${STRIPE_ENABLED:false}
       secret-key: ${STRIPE_SECRET_KEY:}
       webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
-      success-url: ${STRIPE_SUCCESS_URL:https://example.com/billing/success}
-      cancel-url: ${STRIPE_CANCEL_URL:https://example.com/billing/cancel}
     hyperswitch:
       enabled: ${HYPERSWITCH_ENABLED:false}
       webhook-secret: ${HYPERSWITCH_WEBHOOK_SECRET:}

@@ -2,7 +2,6 @@ package com.example.platform.payment.infrastructure;
 
 import com.example.platform.payment.domain.ApplyWebhookCommand;
 import com.example.platform.payment.domain.BindProviderResultCommand;
-import com.example.platform.payment.domain.InitiateCheckoutCommand;
 import com.example.platform.payment.domain.PaymentState;
 import com.example.platform.payment.domain.PaymentTransaction;
 import com.example.platform.payment.domain.RefundPaymentCommand;
@@ -49,32 +48,11 @@ public class PaymentTransactionJdbcRepository {
                 normalize(principal.organizationId())).stream().findFirst();
     }
 
-    public PaymentTransaction insertIntent(InitiateCheckoutCommand command) {
-        String workspace = normalize(command.principal().workspaceId());
-        String organization = normalize(command.principal().organizationId());
-        jdbc.update("""
-                INSERT INTO payment.payment_transaction
-                (id, tenant_id, principal_type, principal_id, workspace_id, organization_id,
-                 order_id, checkout_session_id, provider_code, provider_reference, redirect_url,
-                 amount_minor, currency_code, transaction_state, provider_event_cursor,
-                 captured_amount_minor, refunded_amount_minor, version, source, trace_id,
-                 created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, 'INITIATED', NULL,
-                        0, 0, 1, ?, ?, ?, ?)
-                """, command.transactionId(), command.principal().tenantId(),
-                command.principal().principalType().name(), command.principal().principalId(),
-                workspace, organization, command.orderId(), command.checkoutSessionId(),
-                command.providerCode(), command.amount().amountMinor(), command.amount().currency(),
-                command.source(), command.traceId(), Timestamp.from(command.occurredAt()),
-                Timestamp.from(command.occurredAt()));
-        saveCommand(command.principal(), command.idempotencyKey(), "INITIATE",
-                command.transactionId(), command.fingerprint(), null, PaymentState.INITIATED, 1,
-                command.source(), command.reason(), command.traceId(), command.occurredAt());
-        return find(command.principal(), command.transactionId()).orElseThrow();
-    }
-
     public PaymentTransaction bindProviderResult(BindProviderResultCommand command) {
         PaymentTransaction current = requireForUpdate(command.principal(), command.transactionId());
+        if (command.state() != PaymentState.PENDING) {
+            throw new IllegalStateException("Binding cannot capture or settle a payment");
+        }
         if (!current.providerCode().equals(command.providerCode())) {
             throw new IllegalStateException("Payment provider mismatch");
         }
@@ -98,45 +76,6 @@ public class PaymentTransactionJdbcRepository {
                 command.transactionId(), command.expectedVersion());
         if (updated != 1) throw new IllegalStateException("Provider result CAS rejected");
         return find(command.principal(), command.transactionId()).orElseThrow();
-    }
-
-    public PaymentTransaction projectProviderFailure(PrincipalRef principal, String transactionId,
-                                                     long expectedVersion, Instant at) {
-        requireForUpdate(principal, transactionId);
-        int updated = jdbc.update("""
-                UPDATE payment.payment_transaction SET transaction_state = 'FAILED', provider_call_claimed_at = NULL,
-                    version = version + 1, updated_at = ?
-                WHERE tenant_id = ? AND id = ? AND version = ? AND transaction_state = 'INITIATED'
-                """, Timestamp.from(at), principal.tenantId(), transactionId, expectedVersion);
-        if (updated != 1) throw new IllegalStateException("Provider failure projection CAS rejected");
-        return find(principal, transactionId).orElseThrow();
-    }
-
-    public boolean claimCheckoutProviderCall(PrincipalRef principal, String transactionId,
-                                             long expectedVersion, Instant at) {
-        return jdbc.update("""
-                UPDATE payment.payment_transaction SET provider_call_claimed_at = ?, updated_at = ?
-                WHERE tenant_id = ? AND id = ? AND principal_type = ? AND principal_id = ?
-                  AND workspace_id = ? AND organization_id = ?
-                  AND version = ? AND transaction_state = 'INITIATED'
-                  AND provider_call_claimed_at IS NULL
-                """, Timestamp.from(at), Timestamp.from(at), principal.tenantId(), transactionId,
-                principal.principalType().name(), principal.principalId(),
-                normalize(principal.workspaceId()), normalize(principal.organizationId()),
-                expectedVersion) == 1;
-    }
-
-    public void releaseCheckoutProviderCall(PrincipalRef principal, String transactionId,
-                                            long expectedVersion, Instant at) {
-        jdbc.update("""
-                UPDATE payment.payment_transaction SET provider_call_claimed_at = NULL, updated_at = ?
-                WHERE tenant_id = ? AND id = ? AND principal_type = ? AND principal_id = ?
-                  AND workspace_id = ? AND organization_id = ?
-                  AND version = ? AND transaction_state = 'INITIATED'
-                """, Timestamp.from(at), principal.tenantId(), transactionId,
-                principal.principalType().name(), principal.principalId(),
-                normalize(principal.workspaceId()), normalize(principal.organizationId()),
-                expectedVersion);
     }
 
     public PaymentTransaction requireVerificationTarget(VerifyPaymentCommand command) {

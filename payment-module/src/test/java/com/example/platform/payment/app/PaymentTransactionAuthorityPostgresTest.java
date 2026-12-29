@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.example.platform.payment.domain.ApplyWebhookCommand;
-import com.example.platform.payment.domain.CheckoutResult;
 import com.example.platform.payment.domain.InitiateCheckoutCommand;
 import com.example.platform.payment.domain.PaymentProvider;
 import com.example.platform.payment.domain.PaymentState;
@@ -81,53 +80,60 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
     @Test
     void checkoutIntentPrecedesProviderCallAndReplayRejectsPayloadMismatch() {
         InitiateCheckoutCommand command = checkout("tenant-a", "txn-1", "checkout-1", "checkout-key", 1000);
-        PaymentTransaction first = authority.initiateCheckout(command);
-        PaymentTransaction replay = authority.initiateCheckout(command);
-
-        assertEquals(first, replay);
-        assertEquals(1, provider.checkoutCalls.get());
+        assertThrows(IllegalStateException.class, () -> authority.readCheckoutReceipt(command));
+        assertEquals(0, count("payment.payment_transaction"));
+        PaymentTransaction first = pendingPayment(command);
+        assertEquals(first, restart().readCheckoutReceipt(command));
         assertEquals(PaymentState.PENDING, first.state());
-        assertThrows(IllegalStateException.class, () -> authority.initiateCheckout(
+        assertThrows(IllegalStateException.class, () -> authority.readCheckoutReceipt(
                 checkout("tenant-a", "txn-other", "checkout-2", "checkout-key", 999)));
+        assertThrows(IllegalStateException.class, () -> authority.readCheckoutReceipt(
+                checkout("tenant-b", "txn-1", "checkout-1", "checkout-key", 1000)));
 
         installFailureTrigger("fail_payment_intent", "payment_transaction", "BEFORE", "INSERT");
-        assertThrows(RuntimeException.class, () -> authority.initiateCheckout(
-                checkout("tenant-a", "txn-fail", "checkout-fail", "fail-key", 500)));
-        assertEquals(1, provider.checkoutCalls.get(), "provider must not run before durable intent");
+        var missing = checkout("tenant-a", "txn-fail", "checkout-fail", "fail-key", 500);
+        assertThrows(RuntimeException.class, () -> pendingPayment(missing));
+        assertThrows(IllegalStateException.class, () -> authority.readCheckoutReceipt(missing));
+        assertEquals(1, count("payment.payment_transaction"));
+        assertEquals(0, count("payment.payment_command WHERE transaction_id='txn-fail'"));
+        assertEquals(0, provider.verifyCalls.get() + provider.refundCalls.get());
     }
 
     @Test
     void concurrentCheckoutReplayClaimsOneProviderSideEffect() throws Exception {
-        InitiateCheckoutCommand command = checkout(
-                "tenant-a", "txn-checkout-duplicate", "checkout-duplicate", "checkout-duplicate-key", 1000);
-        var pool = Executors.newFixedThreadPool(2);
-        CountDownLatch start = new CountDownLatch(1);
-        var one = pool.submit(() -> executeCheckout(start, command));
-        var two = pool.submit(() -> executeCheckout(start, command));
-        start.countDown();
-        int successes = (one.get(10, TimeUnit.SECONDS) ? 1 : 0) + (two.get(10, TimeUnit.SECONDS) ? 1 : 0);
-        pool.shutdownNow();
-        org.junit.jupiter.api.Assertions.assertTrue(successes >= 1);
-        assertEquals(1, provider.checkoutCalls.get());
+        var request = checkout("tenant-a", "txn-checkout-duplicate", "checkout-duplicate",
+                "checkout-duplicate-key", 1000);
+        var historical = seedReceipt(request, PaymentState.INITIATED);
+        var result = commandForBind(historical, "stripe-ref-checkout-duplicate", "https://pay/checkout-duplicate");
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> { start.await(); return authority.bindProviderResult(result); });
+            var other = pool.submit(() -> { start.await(); return restart().bindProviderResult(result); });
+            start.countDown();
+            assertEquals(first.get(10, TimeUnit.SECONDS), other.get(10, TimeUnit.SECONDS));
+        }
         assertEquals(1, count("payment.payment_transaction"));
-        assertEquals(PaymentState.PENDING,
-                authority.find(principal("tenant-a"), "txn-checkout-duplicate").orElseThrow().state());
+        assertEquals(1, count("payment.payment_command WHERE command_type='BIND_PROVIDER'"));
+        assertEquals(PaymentState.PENDING, authority.readCheckoutReceipt(request).state());
+        assertEquals(0, provider.verifyCalls.get() + provider.refundCalls.get());
     }
 
     @Test
     void providerFailureIsDurablyProjectedAndCannotReportCheckoutSuccess() {
-        provider.failCheckout = true;
-        assertThrows(IllegalStateException.class, () -> authority.initiateCheckout(
-                checkout("tenant-a", "txn-provider-fail", "checkout-provider-fail", "provider-fail", 500)));
-        assertEquals(PaymentState.FAILED,
-                authority.find(principal("tenant-a"), "txn-provider-fail").orElseThrow().state());
-        assertEquals(1, provider.checkoutCalls.get());
+        var request = checkout("tenant-a", "txn-provider-fail", "checkout-provider-fail", "provider-fail", 500);
+        var failed = seedReceipt(request, PaymentState.FAILED);
+        assertEquals(PaymentState.FAILED, restart().readCheckoutReceipt(request).state());
+        assertThrows(IllegalStateException.class, () -> authority.bindProviderResult(
+                commandForBind(failed, "other", "https://pay/other")));
+        assertEquals(PaymentState.FAILED, authority.find(principal("tenant-a"), "txn-provider-fail").orElseThrow().state());
+        assertEquals(0, count("payment.payment_outbox"));
+        assertEquals(0, provider.verifyCalls.get() + provider.refundCalls.get());
     }
 
     @Test
     void providerResultExactReplayIsStableAndDifferentResultFailsClosed() {
-        PaymentTransaction transaction = authority.initiateCheckout(
-                checkout("tenant-a", "txn-bind", "checkout-bind", "bind-key", 300));
+        var transaction = seedReceipt(checkout("tenant-a", "txn-bind", "checkout-bind", "bind-key", 300),
+                PaymentState.INITIATED);
         authority.bindProviderResult(commandForBind(transaction, "stripe-ref-checkout-bind", "https://pay/checkout-bind"));
         authority.bindProviderResult(commandForBind(transaction, "stripe-ref-checkout-bind", "https://pay/checkout-bind"));
         assertThrows(IllegalStateException.class, () -> authority.bindProviderResult(
@@ -136,7 +142,7 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
 
     @Test
     void legalTransitionsUseOptimisticCasAndTerminalStateDoesNotRegress() {
-        PaymentTransaction pending = authority.initiateCheckout(
+        PaymentTransaction pending = pendingPayment(
                 checkout("tenant-a", "txn-state", "checkout-state", "state-key", 700));
         PaymentTransaction settled = authority.applyWebhook(webhook(
                 pending, "evt-new", 20, PaymentState.SETTLED, "digest-new", pending.version()));
@@ -163,7 +169,7 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
 
     @Test
     void verificationChecksScopeAndBindingBeforeLookupAndRejectsUnverifiedCapture() {
-        var pending = authority.initiateCheckout(checkout("tenant-a", "txn-scope", "cs-scope", "create", 750));
+        var pending = pendingPayment(checkout("tenant-a", "txn-scope", "cs-scope", "create", 750));
         for (PrincipalRef foreign : java.util.List.of(principal("tenant-b"),
                 new PrincipalRef("tenant-a", PrincipalType.USER, "user-1", "other", null))) {
             assertThrows(IllegalStateException.class, () ->
@@ -183,7 +189,7 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
 
     @Test
     void pollThenSignedConfirmationSurvivesRollbackAndRestartWithoutReissuingSettlement() {
-        var pending = authority.initiateCheckout(checkout("tenant-a", "txn-poll", "cs-poll", "create", 750));
+        var pending = pendingPayment(checkout("tenant-a", "txn-poll", "cs-poll", "create", 750));
         var authorized = authority.applyWebhook(webhook(pending, "auth", 10, PaymentState.AUTHORIZED, "a", pending.version()));
         var poll = verify(authorized, authorized.principal(), authorized.providerReference());
         var captured = authority.verifyPayment(poll);
@@ -218,7 +224,7 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
 
     @Test
     void concurrentDistinctConfirmationsAfterPollingEnqueueExactlyOnce() throws Exception {
-        var pending = authority.initiateCheckout(checkout("tenant-a", "txn-race", "cs-race", "create", 750));
+        var pending = pendingPayment(checkout("tenant-a", "txn-race", "cs-race", "create", 750));
         var capture = authority.verifyPayment(verify(pending, pending.principal(), pending.providerReference()));
         CountDownLatch start = new CountDownLatch(1);
         try (var pool = Executors.newFixedThreadPool(2)) {
@@ -240,7 +246,7 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
 
     @Test
     void webhookExactReplayMismatchAndConcurrentDuplicateProduceOneReceiptProjectionAndOutbox() throws Exception {
-        PaymentTransaction pending = authority.initiateCheckout(
+        PaymentTransaction pending = pendingPayment(
                 checkout("tenant-a", "txn-webhook", "checkout-webhook", "webhook-key", 800));
         ApplyWebhookCommand event = webhook(pending, "evt-concurrent", 1,
                 PaymentState.SETTLED, "same-digest", pending.version());
@@ -262,7 +268,7 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
 
     @Test
     void webhookReceiptProjectionAndOutboxRollBackTogether() {
-        PaymentTransaction pending = authority.initiateCheckout(
+        PaymentTransaction pending = pendingPayment(
                 checkout("tenant-a", "txn-rollback", "checkout-rollback", "rollback-key", 900));
         installFailureTrigger("fail_payment_outbox", "payment_outbox", "BEFORE", "INSERT");
         assertThrows(RuntimeException.class, () -> authority.applyWebhook(webhook(
@@ -274,7 +280,7 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
 
     @Test
     void durableCheckoutBindingSurvivesAuthorityRestartAndIsTenantScoped() {
-        PaymentTransaction created = authority.initiateCheckout(
+        PaymentTransaction created = pendingPayment(
                 checkout("tenant-a", "txn-restart", "checkout-restart", "restart-key", 100));
         PaymentTransactionAuthority restarted = restart();
         assertEquals(created.transactionId(), restarted.findByCheckout(
@@ -359,7 +365,7 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
 
     @Test
     void tenantAndFullPrincipalScopeAreMandatoryForReadsAndMutations() {
-        PaymentTransaction created = authority.initiateCheckout(
+        PaymentTransaction created = pendingPayment(
                 checkout("tenant-a", "txn-isolation", "checkout-isolation", "isolation-key", 100));
         assertEquals(0, authority.find(principal("tenant-b"), created.transactionId()).stream().count());
         PrincipalRef otherWorkspace = new PrincipalRef("tenant-a", PrincipalType.USER,
@@ -377,14 +383,31 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
         catch (IllegalStateException expected) { return false; }
     }
 
-    private static boolean executeCheckout(CountDownLatch start, InitiateCheckoutCommand command) throws Exception {
-        start.await();
-        try { authority.initiateCheckout(command); return true; }
-        catch (IllegalStateException expected) { return false; }
+    private static PaymentTransaction seedReceipt(InitiateCheckoutCommand request, PaymentState state) {
+        var owner = request.principal();
+        jdbc.update("""
+                INSERT INTO payment.payment_transaction
+                (id, tenant_id, principal_type, principal_id, workspace_id, order_id, checkout_session_id,
+                 provider_code, amount_minor, currency_code, transaction_state, version, source, trace_id,
+                 created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, now(), now())
+                """, request.transactionId(), owner.tenantId(), owner.principalType().name(), owner.principalId(),
+                owner.workspaceId(), request.orderId(), request.checkoutSessionId(), request.providerCode(),
+                request.amount().amountMinor(), request.amount().currency(), state.name(), request.source(), request.traceId());
+        context.getBean(PaymentTransactionJdbcRepository.class).saveCommand(owner, request.idempotencyKey(),
+                "INITIATE", request.transactionId(), request.fingerprint(), null, PaymentState.INITIATED, 1,
+                request.source(), request.reason(), request.traceId(), request.occurredAt());
+        return authority.readCheckoutReceipt(request);
+    }
+
+    private static PaymentTransaction pendingPayment(InitiateCheckoutCommand request) {
+        var initial = seedReceipt(request, PaymentState.INITIATED);
+        return authority.bindProviderResult(commandForBind(initial, "stripe-ref-" + request.checkoutSessionId(),
+                "https://pay/" + request.checkoutSessionId()));
     }
 
     private static PaymentTransaction settle(String transactionId, String checkoutId, long amount) {
-        PaymentTransaction pending = authority.initiateCheckout(
+        PaymentTransaction pending = pendingPayment(
                 checkout("tenant-a", transactionId, checkoutId, "key-" + transactionId, amount));
         return authority.applyWebhook(webhook(pending, "evt-" + transactionId, 1,
                 PaymentState.SETTLED, "digest-" + transactionId, pending.version()));
@@ -456,29 +479,19 @@ class PaymentTransactionAuthorityPostgresTest extends PostgresTestContainerSuppo
     }
 
     static final class RecordingProvider implements PaymentProvider {
-        final AtomicInteger checkoutCalls = new AtomicInteger();
         final AtomicInteger verifyCalls = new AtomicInteger();
         final AtomicInteger refundCalls = new AtomicInteger();
-        volatile boolean failCheckout;
         volatile boolean failRefund;
 
         volatile boolean verified;
 
         void reset() {
-            checkoutCalls.set(0);
             verifyCalls.set(0);
             refundCalls.set(0);
-            failCheckout = false;
             failRefund = false;
             verified = true;
         }
         @Override public ProviderCode code() { return new ProviderCode("stripe"); }
-        @Override public CheckoutResult createCheckout(InitiateCheckoutCommand command) {
-            checkoutCalls.incrementAndGet();
-            if (failCheckout) throw new IllegalStateException("provider checkout failed");
-            return new CheckoutResult("stripe-ref-" + command.checkoutSessionId(),
-                    "https://pay/" + command.checkoutSessionId());
-        }
         @Override public PaymentVerificationResult verifyPayment(ProviderVerificationRequest command) {
             verifyCalls.incrementAndGet();
             return new PaymentVerificationResult(verified, "succeeded", PaymentState.SETTLED);

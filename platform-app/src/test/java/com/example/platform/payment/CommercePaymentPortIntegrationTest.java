@@ -13,9 +13,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ApplicationContext;
-import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -41,17 +39,6 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
         this.context = context;
     }
 
-    @TestConfiguration static class ProviderConfig {
-        @Bean PaymentProvider ep11Provider() {
-            var provider=mock(PaymentProvider.class);
-            when(provider.code()).thenReturn(new ProviderCode("ep11-test"));
-            when(provider.createCheckout(any())).thenAnswer(call->{
-                InitiateCheckoutCommand c=call.getArgument(0);
-                return new CheckoutResult("ref-"+c.checkoutSessionId(),"https://test.invalid/checkout");
-            });
-            return provider;
-        }
-    }
     private final CheckoutOrderPort orders;
     private final CheckoutOrchestrator checkout;
     private final PaymentTransactionAuthority authority;
@@ -93,6 +80,22 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
                 null, id, "commerce", "initiate checkout", id, at);
     }
 
+    private void seedBoundPayment(InitiateCheckoutCommand request) {
+        var owner = request.principal();
+        jdbc.update("""
+                INSERT INTO payment.payment_transaction
+                (id, tenant_id, principal_type, principal_id, checkout_session_id, provider_code,
+                 provider_reference, amount_minor, currency_code, transaction_state, version, source,
+                 trace_id, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 2, ?, ?, now(), now())
+                """, request.transactionId(), owner.tenantId(), owner.principalType().name(), owner.principalId(),
+                request.checkoutSessionId(), request.providerCode(), "ref-" + request.checkoutSessionId(),
+                request.amount().amountMinor(), request.amount().currency(), request.source(), request.traceId());
+        context.getBean(com.example.platform.payment.infrastructure.PaymentTransactionJdbcRepository.class)
+                .saveCommand(owner, request.idempotencyKey(), "INITIATE", request.transactionId(), request.fingerprint(),
+                        null, PaymentState.INITIATED, 1, request.source(), request.reason(), request.traceId(), request.occurredAt());
+    }
+
     private String pending(String tenant, String actor) {
         String id = "ep11-" + UUID.randomUUID();
         jdbc.update("""
@@ -112,12 +115,19 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
         assertThrows(ClassNotFoundException.class, () -> Class.forName("com.example.platform.commerce.api.checkout.CheckoutPaymentPort"));
         assertThrows(ClassNotFoundException.class, () -> Class.forName("com.example.platform.payment.commerce.CheckoutPaymentPortAdapter"));
         assertEquals(1, context.getBeansOfType(CheckoutOrderPort.class).size());
-        var first = authority.initiateCheckout(request);
-        assertEquals(first.transactionId(), authority.initiateCheckout(request).transactionId());
+        assertThrows(NoSuchMethodException.class, () -> PaymentProvider.class.getMethod(
+                "createCheckout", InitiateCheckoutCommand.class));
+        assertThrows(NoSuchMethodException.class, () -> PaymentTransactionAuthority.class.getMethod(
+                "initiateCheckout", InitiateCheckoutCommand.class));
+        assertThrows(IllegalStateException.class, () -> authority.readCheckoutReceipt(request));
+        assertEquals(0, jdbc.queryForObject("select count(*) from payment.payment_transaction where checkout_session_id=?", Integer.class, id));
+        seedBoundPayment(request);
+        var first = authority.readCheckoutReceipt(request);
+        assertEquals(first.transactionId(), authority.readCheckoutReceipt(request).transactionId());
         assertEquals("ref-" + id, first.providerReference());
         assertEquals(1,jdbc.queryForObject("select count(*) from payment.payment_transaction where checkout_session_id=?",Integer.class,id));
         assertEquals("actor",jdbc.queryForObject("select principal_id from payment.payment_transaction where checkout_session_id=?",String.class,id));
-        assertThrows(IllegalStateException.class, () -> authority.initiateCheckout(historicalPayment(id, "ep11", "actor", 10000, at)));
+        assertThrows(IllegalStateException.class, () -> authority.readCheckoutReceipt(historicalPayment(id, "ep11", "actor", 10000, at)));
         assertEquals(9999,jdbc.queryForObject("select amount_minor from payment.payment_transaction where checkout_session_id=?",Long.class,id));
     }
 
@@ -140,7 +150,7 @@ class CommercePaymentPortIntegrationTest extends PostgresTestContainerSupport {
     @Test void durableSettlementRetriesThroughTheCommercePublicOrderPortWithoutPartialOrder() {
         String tenant="ep11-"+UUID.randomUUID();TenantContext.set(tenant);
         var sessionId = pending(tenant, "persisted-actor");
-        authority.initiateCheckout(historicalPayment(sessionId, tenant, "persisted-actor", 9999, Instant.now()));
+        seedBoundPayment(historicalPayment(sessionId, tenant, "persisted-actor", 9999, Instant.now()));
         var row=jdbc.queryForMap("select * from payment.payment_transaction where checkout_session_id=?",sessionId);
         Instant now=Instant.now();
         var command=new ApplyWebhookCommand(PrincipalRef.tenantScoped(tenant,PrincipalType.USER,"persisted-actor"),

@@ -8,10 +8,7 @@ public class HyperswitchPaymentProperties {
     private boolean enabled;
     private String apiKey = "";
     private String baseUrl = "https://sandbox.hyperswitch.io";
-    private String profileId = "";
     private String webhookSecret = "";
-    private String successUrl = "https://example.com/billing/success";
-    private String cancelUrl = "https://example.com/billing/cancel";
 
     public boolean isEnabled() {
         return enabled && apiKey != null && !apiKey.isBlank();
@@ -37,35 +34,11 @@ public class HyperswitchPaymentProperties {
         this.baseUrl = baseUrl;
     }
 
-    public String getProfileId() {
-        return profileId;
-    }
-
-    public void setProfileId(String profileId) {
-        this.profileId = profileId;
-    }
-
     public String getWebhookSecret() {
         return webhookSecret;
     }
 
     public void setWebhookSecret(String webhookSecret) {
         this.webhookSecret = webhookSecret;
-    }
-
-    public String getSuccessUrl() {
-        return successUrl;
-    }
-
-    public void setSuccessUrl(String successUrl) {
-        this.successUrl = successUrl;
-    }
-
-    public String getCancelUrl() {
-        return cancelUrl;
-    }
-
-    public void setCancelUrl(String cancelUrl) {
-        this.cancelUrl = cancelUrl;
     }
 }
