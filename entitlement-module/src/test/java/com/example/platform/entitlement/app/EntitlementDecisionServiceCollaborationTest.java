@@ -175,4 +175,12 @@ class EntitlementDecisionServiceCollaborationTest {
                 "override-id", "TENANT", tenant, kind, "{\"features\":[\"" + feature + "\"]}",
                 java.time.Instant.EPOCH, null, "ACTIVE", null, null);
     }
+
+    @Test
+    void aShareAndIndependentMembershipDoNotProveTheSameScope() {
+        when(collaborationAccessPort.hasSharedAccess("t", "u", "project", "p", "read")).thenReturn(true);
+        var request = new AccessCheckRequest("t", "ws", "u", "USER", "u", "read", "project", "p",
+                null, null, null, "api", null, Map.of());
+        assertTrue(!decisionService.evaluate(request).allowed());
+    }
 }

@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest {
     String tenantB,ownerB,membershipB,account,wsA,wsB,projectA,projectB;
     AccountMembershipService accounts;
+    private final String artifactB = "art_acct_probe_b_" + UUID.randomUUID();
     private final String artifactA = "art_acct_probe_a_" + UUID.randomUUID();
     private final Map<String, String> initialized = new HashMap<>();
 
@@ -46,8 +47,8 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         projectA=readId(callScope(tenant,creator,"POST","/api/identity/tenants/"+tenant+"/projects",Map.of("name","A Project","workspaceId",wsA)),"id");
         projectB=readId(callScope(tenantB,ownerB,"POST","/api/identity/tenants/"+tenantB+"/projects",Map.of("name","B Project","workspaceId",wsB)),"id");
         // V28: the canonical asset identity is the Artifact; the retired Media registration surface is gone.
-        asScope(tenant,creator,()->jdbc.update("insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,byte_length,media_type,artifact_kind,state,schema_version,created_at) values (?,?,?,?,?,1,'BINARY','SOURCE_MEDIA','AVAILABLE',1,now())",artifactA,tenant,projectA,wsA,"a".repeat(64)));
-        asScope(tenantB,ownerB,()->jdbc.update("insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,byte_length,media_type,artifact_kind,state,schema_version,created_at) values (?,?,?,?,?,1,'BINARY','SOURCE_MEDIA','AVAILABLE',1,now())","art_acct_probe_b_"+UUID.randomUUID(),tenantB,projectB,wsB,"b".repeat(64)));
+        asScope(tenant,creator,()->jdbc.update("insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,byte_length,media_type,artifact_kind,state,schema_version,created_at) values (?,?,?,?,?,1,'VIDEO','SOURCE_MEDIA','AVAILABLE',1,now())",artifactA,tenant,projectA,wsA,"a".repeat(64)));
+        asScope(tenantB,ownerB,()->jdbc.update("insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,byte_length,media_type,artifact_kind,state,schema_version,created_at) values (?,?,?,?,?,1,'VIDEO','SOURCE_MEDIA','AVAILABLE',1,now())",artifactB,tenantB,projectB,wsB,"b".repeat(64)));
     }
     CanonicalActor operator(){return CanonicalActor.system("system:identity-provisioning",null);}
     HttpResponse<String> callScope(String scope,String subject,String method,String path,Object body) throws Exception {
@@ -81,7 +82,37 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
             assertEquals(201, init.statusCode(), init.body());
             var revision = json.readTree(init.body()).path("newRevisionId").asText();
             assertFalse(revision.isBlank());
-            initialized.put(project, revision);
+            String artifact = project.equals(projectA) ? artifactA : artifactB;
+            String digest = (project.equals(projectA) ? "a" : "b").repeat(64);
+            String stream = "s-" + UUID.randomUUID();
+            asScope(scope, author, () -> jdbc.update("""
+                    insert into media.media_stream(id,artifact_id,stream_index,stream_kind,codec,
+                        timebase_num,timebase_den,rate_num,rate_den,is_vfr,width,height)
+                    values (?, ?, 0, 'VIDEO', 'h264', 1, 1000, 1, 1, false, 320, 240)
+                    """, stream, artifact));
+            String clip = "/api/tenants/" + scope + "/projects/" + project + "/timeline-operations/add-media-clip";
+            var draft = new HashMap<String,Object>();
+            draft.put("baseRevisionId", revision);
+            draft.put("baseContentHash", json.readTree(init.body()).required("resultContentHash").asText());
+            draft.put("trackId", "track-1");
+            draft.put("clipId", "clip-0");
+            draft.put("artifactId", artifact);
+            draft.put("contentDigest", digest);
+            draft.put("mediaStreamId", stream);
+            draft.put("sourceStart", "0");
+            draft.put("sourceEnd", "1");
+            draft.put("timelineStart", "0");
+            draft.put("timelineEnd", "1");
+            draft.put("rateNumerator", 1);
+            draft.put("rateDenominator", 1);
+            draft.put("direction", "FORWARD");
+            var preview = callScope(scope, author, "POST", clip + "/preview", draft);
+            assertEquals(200, preview.statusCode(), preview.body());
+            var applied = callScope(scope, author, "POST", clip + "/apply", Map.of(
+                    "request", draft, "expectedPlanDigest", json.readTree(preview.body()).required("planDigest").asText(),
+                    "applyCommandId", UUID.randomUUID().toString()));
+            assertEquals(201, applied.statusCode(), applied.body());
+            initialized.put(project, json.readTree(applied.body()).required("newRevisionId").asText());
         }
         return Map.of("revisionId", initialized.get(project), "profile", "default", "outputFormat", "MP4",
                 "extent", Map.of("startMillis", 0, "endMillis", 1000, "frameRateNumerator", 1, "frameRateDenominator", 1));

@@ -337,7 +337,8 @@ class JwtAuthFilterTest {
 
     @Test
     void authenticatedEntryPointsResolveMembershipBeforeDispatch() {
-        for (String path : List.of("/api/entitlements/access-check", "/api/render-jobs", "/api/incremental-render/plans",
+        for (String path : List.of("/api/entitlements/subjects/member", "/api/admin/entitlements/grants",
+                "/api/admin/entitlements/grants/grant/revoke", "/api/entitlements/access-check", "/api/render-jobs", "/api/incremental-render/plans",
                 "/api/render/export/validate", "/api/entitlements/me/capabilities")) {
             var request = mock(HttpServletRequest.class);
             when(request.getRequestURI()).thenReturn(path);

@@ -64,6 +64,9 @@ class EntitlementDecisionService implements EntitlementDecisionQuery {
         if ("USER".equalsIgnoreCase(request.subjectType()) && (request.userId() == null
                 || !request.userId().equals(request.subjectId())))
             return persistenceDenied(tier, matchedPolicies, "subject mismatch");
+        // A share proves access to the target itself. Its proof does not attest a caller-supplied workspace.
+        if (request.workspaceId() != null && isSharedResourceCheck(request))
+            return persistenceDenied(tier, matchedPolicies, "unverified workspace and resource combination");
         if (request.workspaceId() != null) {
             try {
                 if (!"USER".equalsIgnoreCase(request.subjectType()) || collaborationAccessPort == null
