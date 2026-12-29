@@ -43,6 +43,7 @@ import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
 import com.example.platform.timeline.semantics.temporal.TemporalMapping;
 import com.example.platform.shared.time.MediaTime;
 
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -1212,25 +1213,45 @@ public final class OperationPlanner {
                 || newSourceStart.isLessThan(MediaTime.ZERO)) {
             throw new PlanException(PlanErrorCode.INVALID_PLAN, "trim must leave a positive media range");
         }
+        MediaTime duration = newEnd.subtract(newStart);
         try {
-            ClipAudioFades.fromEffects(clip.getEffects()).requireFits(newEnd.subtract(newStart));
+            ClipAudioFades.fromEffects(clip.getEffects()).requireFits(duration);
         } catch (IllegalArgumentException | ArithmeticException invalid) {
             throw new PlanException(PlanErrorCode.INVALID_PLAN, invalid.getMessage());
         }
+        requireSyncAnchorsFit(base, scope.getFirst(), duration);
         TimelineClip trimmed = withRanges(clip, newStart, newEnd, newSourceStart, newSourceEnd);
-        // frozen policy: trim invalidating a Sync object-local anchor => REJECT
-        for (SemanticRelationship rel : base.getSemanticRelationships()) {
-            if (rel instanceof SyncRelationship s) {
-                if (s.endpointA().equals(scope.get(0)) && s.localAnchorA().isGreaterThan(trimmed.getEndTime())) {
-                    throw new PlanException(PlanErrorCode.SYNC_ANCHOR_INVALIDATED, "trim invalidates sync anchor");
-                }
-                if (s.endpointB().equals(scope.get(0)) && s.localAnchorB().isGreaterThan(trimmed.getEndTime())) {
-                    throw new PlanException(PlanErrorCode.SYNC_ANCHOR_INVALIDATED, "trim invalidates sync anchor");
-                }
-            }
-        }
         changes.add(new PlannedChange.ClipReplaced(scope.get(0), trimmed));
         return replaceClip(base, scope.get(0), trimmed);
+    }
+
+    private static void requireSyncAnchorsFit(TimelineDocument base, TimelineClipId id, MediaTime duration) {
+        for (var relation : base.getSemanticRelationships()) {
+            if (relation instanceof SyncRelationship sync) {
+                if (sync.endpointA().equals(id)) requireLocalAnchor(sync.localAnchorA(), duration);
+                if (sync.endpointB().equals(id)) requireLocalAnchor(sync.localAnchorB(), duration);
+            }
+        }
+    }
+
+    private static void requireLocalAnchor(MediaTime anchor, MediaTime duration) {
+        // The anchor is an offset in the clip, independent of its placement.
+        if (anchor.isGreaterThan(duration)) {
+            throw new PlanException(PlanErrorCode.SYNC_ANCHOR_INVALIDATED, "sync anchor exceeds clip duration");
+        }
+    }
+
+    private static MediaTime retimedDuration(MediaTime occupied,
+            ConstantRateTemporalMapping current, ConstantRateTemporalMapping requested) {
+        // Reduce before narrowing. An intermediate product of two valid rates can exceed long.
+        var numerator = BigInteger.valueOf(occupied.ticks())
+                .multiply(BigInteger.valueOf(current.rate().numerator()))
+                .multiply(BigInteger.valueOf(requested.rate().denominator()));
+        var denominator = BigInteger.valueOf(occupied.timeScale())
+                .multiply(BigInteger.valueOf(current.rate().denominator()))
+                .multiply(BigInteger.valueOf(requested.rate().numerator()));
+        var divisor = numerator.gcd(denominator);
+        return MediaTime.ofTicks(numerator.divide(divisor).longValueExact(), denominator.divide(divisor).longValueExact());
     }
 
     private TimelineDocument planSetRate(OperationInstance inst, TimelineDocument base, List<PlannedChange> changes) {
@@ -1241,15 +1262,17 @@ public final class OperationPlanner {
             if (!(clip.getTemporalMapping() instanceof ConstantRateTemporalMapping current)) {
                 throw new PlanException(PlanErrorCode.UNSUPPORTED_TEMPORAL_STATE, "set-rate requires ConstantRate mapping");
             }
-            long num = params.rate().numerator();
-            long den = params.rate().denominator();
-            // preserve sourceRange: newOccupied = oldOccupied x oldRate / newRate (exact rational)
-            MediaTime occupied = clip.getEndTime().subtract(clip.getStartTime());
-            MediaTime newOccupied = occupied.multiplyRational(
-                    current.rate().numerator() * den, current.rate().denominator() * num);
-            MediaTime newEnd = clip.getStartTime().add(newOccupied);
-            TimelineClip updated = withTemporal(withPlacement(clip, clip.getStartTime(), newEnd),
-                    ConstantRateTemporalMapping.of(num, den, current.direction()));
+            var requested = ConstantRateTemporalMapping.of(params.rate(), current.direction());
+            final MediaTime newEnd;
+            try {
+                MediaTime occupied = clip.getEndTime().subtract(clip.getStartTime());
+                MediaTime duration = retimedDuration(occupied, current, requested);
+                requireSyncAnchorsFit(base, id, duration);
+                newEnd = clip.getStartTime().add(duration);
+            } catch (ArithmeticException outOfRange) {
+                throw new PlanException(PlanErrorCode.INVALID_PLAN, "set-rate exceeds the exact timeline time range");
+            }
+            TimelineClip updated = withTemporal(withPlacement(clip, clip.getStartTime(), newEnd), requested);
             changes.add(new PlannedChange.ClipReplaced(id, updated));
             cur = replaceClip(cur, id, updated);
         }

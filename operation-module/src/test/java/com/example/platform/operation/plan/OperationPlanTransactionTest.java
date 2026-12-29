@@ -16,6 +16,7 @@ import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.timeline.canonical.TimelineMetadata;
 import com.example.platform.timeline.canonical.TimelineTrack;
 import com.example.platform.timeline.canonical.TrackType;
+import com.example.platform.timeline.semantics.clip.MediaClip;
 import com.example.platform.timeline.semantics.relationship.GroupId;
 import com.example.platform.timeline.semantics.relationship.GroupRelationship;
 import com.example.platform.timeline.semantics.relationship.SemanticRelationship;
@@ -28,7 +29,6 @@ import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
 import com.example.platform.shared.time.MediaTime;
 import org.junit.jupiter.api.Test;
 
-import java.time.OffsetDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -46,7 +46,7 @@ class OperationPlanTransactionTest {
     private static TimelineClip clip(String id, int startSec, int endSec) {
         return new TimelineClip(id, "stream-1", "artifact-1", "digest-1",
                 MediaTime.ofRational(startSec, 1), MediaTime.ofRational(endSec, 1),
-                MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
+                MediaTime.ZERO, MediaTime.ofRational(endSec - startSec, 1), "MEDIA_STREAM");
     }
 
     private static TimelineDocument doc(TimelineClip... clips) {
@@ -157,10 +157,68 @@ class OperationPlanTransactionTest {
                 TimelineClipId.of("clip-b"), MediaTime.ZERO);
         TimelineDocument base = docWith(List.of(sync), AudioMix.EMPTY);
         String baseHash = new TimelineContentDigester().digest(base);
-        assertThrows(PlanException.class, () -> PLANNER.plan(instance(OperationDefinition.V1.TRIM,
+        var rejected = assertThrows(PlanException.class, () -> PLANNER.plan(instance(OperationDefinition.V1.TRIM,
                 new OperationParameters.TrimParameters(OperationParameters.TrimParameters.TrimEdge.END,
                         MediaTime.ofRational(2, 1)),
                 clipTarget(TimelineClipId.of("clip-a")), baseHash), REV, base));
+        assertEquals(PlanErrorCode.SYNC_ANCHOR_INVALIDATED, rejected.code());
+    }
+
+    @Test
+    void trimRejectsEmptySourceIndependentlyOfSync() {
+        var base = doc(new TimelineClip("clip-a", "stream-1", "artifact-1", "digest-1",
+                MediaTime.ZERO, MediaTime.ofRational(4, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM"));
+        var request = instance(OperationDefinition.V1.TRIM, new OperationParameters.TrimParameters(
+                OperationParameters.TrimParameters.TrimEdge.END, MediaTime.ofRational(2, 1)),
+                clipTarget(TimelineClipId.of("clip-a")), new TimelineContentDigester().digest(base));
+        assertEquals(PlanErrorCode.INVALID_PLAN,
+                assertThrows(PlanException.class, () -> PLANNER.plan(request, REV, base)).code());
+    }
+
+    @Test
+    void bothTrimEdgesAndRateChangesCheckTheLocalOffsetOnTheLaterClip() {
+        var id = TimelineClipId.of("clip-b");
+        var sync = SyncRelationship.of(id, MediaTime.ofRational(3, 1), TimelineClipId.of("clip-a"), MediaTime.ZERO);
+        var base = docWith(List.of(sync), AudioMix.EMPTY);
+        var hash = new TimelineContentDigester().digest(base);
+        for (var edge : OperationParameters.TrimParameters.TrimEdge.values()) {
+            var invalid = instance(OperationDefinition.V1.TRIM,
+                    new OperationParameters.TrimParameters(edge, MediaTime.ofRational(2, 1)), clipTarget(id), hash);
+            assertEquals(PlanErrorCode.SYNC_ANCHOR_INVALIDATED,
+                    assertThrows(PlanException.class, () -> PLANNER.plan(invalid, REV, base)).code());
+            var valid = instance(OperationDefinition.V1.TRIM,
+                    new OperationParameters.TrimParameters(edge, MediaTime.ofRational(1, 1)), clipTarget(id), hash);
+            assertEquals(List.of(sync), PLANNER.plan(valid, REV, base).candidateTimeline().getSemanticRelationships());
+        }
+        var rate = instance(OperationDefinition.V1.SET_TEMPORAL_RATE,
+                new OperationParameters.SetTemporalRateParameters(new MediaClip.Rational(2, 1)),
+                clipTarget(TimelineClipId.of("clip-a"), id), hash);
+        assertEquals(PlanErrorCode.SYNC_ANCHOR_INVALIDATED,
+                assertThrows(PlanException.class, () -> PLANNER.plan(rate, REV, base)).code());
+        assertEquals(hash, new TimelineContentDigester().digest(base));
+    }
+
+    @Test
+    void retimingReducesEquivalentLargeRatesBeforeNarrowingAndRejectsUnrepresentableTime() {
+        var id = TimelineClipId.of("clip-a");
+        var base = doc(new TimelineClip(id.value(), "stream-1", "artifact-1", "digest-1",
+                MediaTime.ZERO, MediaTime.ofRational(1, 1), MediaTime.ZERO, MediaTime.ofRational(5, 1),
+                "MEDIA_STREAM", ConstantRateTemporalMapping.of(5, 1, PlaybackDirection.REVERSE)));
+        var hash = new TimelineContentDigester().digest(base);
+        for (long unit : List.of(1L, 1L << 62)) {
+            var request = instance(OperationDefinition.V1.SET_TEMPORAL_RATE,
+                    new OperationParameters.SetTemporalRateParameters(new MediaClip.Rational(unit, unit)),
+                    clipTarget(id), hash);
+            var clip = PLANNER.plan(request, REV, base).candidateTimeline().getTracks().getFirst().clips().getFirst();
+            assertEquals(MediaTime.ofRational(5, 1), clip.getEndTime());
+            assertEquals(clip.getTrimEnd(), clip.getEndTime());
+            assertEquals(ConstantRateTemporalMapping.of(1, 1, PlaybackDirection.REVERSE), clip.getTemporalMapping());
+        }
+        var huge = instance(OperationDefinition.V1.SET_TEMPORAL_RATE,
+                new OperationParameters.SetTemporalRateParameters(new MediaClip.Rational(1, Long.MAX_VALUE)),
+                clipTarget(id), hash);
+        assertEquals(PlanErrorCode.INVALID_PLAN,
+                assertThrows(PlanException.class, () -> PLANNER.plan(huge, REV, base)).code());
     }
 
     // ---- NO_OP ----

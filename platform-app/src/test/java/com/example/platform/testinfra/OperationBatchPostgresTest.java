@@ -1230,6 +1230,31 @@ class OperationBatchPostgresTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void trimAndRateCannotLeaveTheSecondClipWithAnOutOfRangeLocalAnchor() {
+        var doc = twoClipDocument();
+        var sync = SyncRelationship.of(TimelineClipId.of("clip-a"), MediaTime.ZERO,
+                TimelineClipId.of("clip-b"), time("3/1"));
+        var base = saveRevision(new TimelineDocument(doc.getSchemaVersion(), doc.getTracks(), doc.getMetadata(),
+                doc.getAudioMix(), List.of(sync)));
+        var rate = clipRequest(OperationDefinition.V1.SET_TEMPORAL_RATE, base, "clip-b",
+                new OperationParameters.SetTemporalRateParameters(
+                        new com.example.platform.timeline.semantics.clip.MediaClip.Rational(2, 1)));
+        for (var edit : List.of(rate, trim(base, "clip-b", "2/1"))) {
+            var failure = assertThrows(BatchException.class,
+                    () -> commit("sync-" + edit.definitionId().value(), base, edit, null));
+            assertEquals(BatchErrorCode.STEP_PLAN_FAILED, failure.code());
+            assertEquals(base.revisionId(), head());
+            assertEquals(1, count("timeline.timeline_revision"));
+            assertEquals(0, count("timeline.apply_command"));
+        }
+        var saved = commit("sync-valid", base, trim(base, "clip-b", "1/1"), null);
+        var reloaded = saveService.findPayloadDocument(TENANT, saved.newRevisionId()).orElseThrow();
+        assertEquals(time("9/1"), reloaded.getTracks().getFirst().clips().get(1).getEndTime());
+        assertEquals(List.of(sync), reloaded.getSemanticRelationships());
+        assertEquals(1, count("timeline.apply_command"));
+    }
+
+    @Test
     void syncCreateAndRemoveInOneBatchIsSemanticNoOp() {
         TimelineRevision base = saveRevision(twoClipDocument());
         TimelineClipId endpointA = TimelineClipId.of("clip-a");
