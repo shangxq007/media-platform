@@ -1,6 +1,5 @@
 package com.example.platform.render.infrastructure;
 
-import com.example.platform.render.app.dto.EffectPackDtos.EffectPackEffectDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -17,9 +16,10 @@ public class EffectMappingService {
     private static final Logger log = LoggerFactory.getLogger(EffectMappingService.class);
 
     private final Map<String, EffectDescriptor> descriptors = new LinkedHashMap<>();
-    private final Map<String, List<EffectProviderMapping>> mappings = new LinkedHashMap<>();
+    private final EffectTaxonomyMappingService taxonomy;
 
-    public EffectMappingService() {
+    public EffectMappingService(EffectTaxonomyMappingService taxonomy) {
+        this.taxonomy = taxonomy;
         registerStandardEffects();
     }
 
@@ -93,7 +93,7 @@ public class EffectMappingService {
         register("video.dash_drm", "DASH with DRM packaging", "video",
                 "Package output as encrypted MPEG-DASH via Bento4",
                 List.of(),
-                List.of("bento4", "gpac"), Map.of(),
+                List.of(), Map.of(),
                 List.of("TEAM", "ENTERPRISE"));
 
         register("video.shotstack_template", "Shotstack Cloud Render", "video",
@@ -102,19 +102,19 @@ public class EffectMappingService {
                         new EffectParameterSchema("templateId", "string", "", null, null, "Optional Shotstack template"),
                         new EffectParameterSchema("resolution", "string", "hd", null, null, "hd, sd, mobile")
                 ),
-                List.of("shotstack"), Map.of("resolution", "hd"),
+                List.of(), Map.of("resolution", "hd"),
                 List.of("TEAM", "ENTERPRISE"));
 
         register("video.remotion_template", "Remotion React Render", "video",
                 "Programmatic render via Remotion CLI worker",
                 List.of(new EffectParameterSchema("compositionId", "string", "Main", null, null, "Remotion composition id")),
-                List.of("remotion"), Map.of("compositionId", "Main"),
+                List.of(), Map.of("compositionId", "Main"),
                 List.of("PRO", "TEAM", "ENTERPRISE"));
 
         register("video.blender_scene", "Blender Scene Render", "video",
                 "3D scene batch render via Blender",
                 List.of(new EffectParameterSchema("blendFile", "string", "scene.blend", null, null, "Blend file path")),
-                List.of("blender"), Map.of("blendFile", "scene.blend"),
+                List.of(), Map.of("blendFile", "scene.blend"),
                 List.of("TEAM", "ENTERPRISE"));
 
         register("video.chromatic", "Chromatic Aberration", "video", "RGB channel offset",
@@ -187,11 +187,11 @@ public class EffectMappingService {
     private void register(String key, String displayName, String category, String description,
                            List<EffectParameterSchema> params, List<String> providers,
                            Map<String, Object> defaults, List<String> allowedTiers) {
-        descriptors.put(key, new EffectDescriptor(key, displayName, category, description, params, providers,
-                defaults, allowedTiers, "filter", true)); // Default taxonomy category and effect flag
-        for (String provider : providers) {
-            mappings.computeIfAbsent(key, k -> new ArrayList<>())
-                    .add(new EffectProviderMapping(key, provider, displayName, Map.of()));
+        boolean effect = !taxonomy.isNonEffectOperation(key);
+        var entry = new EffectDescriptor(key, displayName, category, description, params,
+                effect ? providers : List.of(), defaults, allowedTiers, taxonomy.getTaxonomyCategory(key), effect);
+        if (descriptors.putIfAbsent(key, entry) != null) {
+            throw new IllegalStateException("Duplicate standard effect: " + key);
         }
     }
 
@@ -201,65 +201,5 @@ public class EffectMappingService {
 
     public List<EffectDescriptor> getAllDescriptors() {
         return List.copyOf(descriptors.values());
-    }
-
-    public List<EffectDescriptor> getDescriptorsByCategory(String category) {
-        return descriptors.values().stream()
-                .filter(d -> d.category().equals(category))
-                .toList();
-    }
-
-    public List<EffectProviderMapping> getMappings(String effectKey) {
-        return mappings.getOrDefault(effectKey, List.of());
-    }
-
-    public String resolveNativeName(String effectKey, String providerKey) {
-        return mappings.getOrDefault(effectKey, List.of()).stream()
-                .filter(m -> m.providerKey().equals(providerKey))
-                .map(EffectProviderMapping::nativeName)
-                .findFirst()
-                .orElse(effectKey);
-    }
-
-    public List<String> getEffectKeysForProvider(String providerKey) {
-        return mappings.entrySet().stream()
-                .filter(e -> e.getValue().stream().anyMatch(m -> m.providerKey().equals(providerKey)))
-                .map(Map.Entry::getKey)
-                .toList();
-    }
-
-    /**
-     * Merges catalog rows from the database (single source for API) into the in-memory registry.
-     */
-    public synchronized void reloadFromCatalog(List<EffectPackEffectDto> catalogEffects) {
-        if (catalogEffects == null || catalogEffects.isEmpty()) {
-            return;
-        }
-        for (EffectPackEffectDto row : catalogEffects) {
-            List<EffectParameterSchema> params = new ArrayList<>();
-            if (row.parameterSchema() != null) {
-                row.parameterSchema().forEach((name, def) -> {
-                    if (def instanceof Map<?, ?> raw) {
-                        @SuppressWarnings("unchecked")
-                        Map<String, Object> map = (Map<String, Object>) raw;
-                        params.add(new EffectParameterSchema(
-                                name,
-                                map.get("type") != null ? map.get("type").toString() : "string",
-                                map.get("defaultValue"),
-                                map.get("min") instanceof Number n ? n.doubleValue() : null,
-                                map.get("max") instanceof Number n ? n.doubleValue() : null,
-                                map.get("description") != null ? map.get("description").toString() : ""));
-                    }
-                });
-            }
-            List<String> providers = row.providerMappings() != null ? row.providerMappings() : List.of();
-            Map<String, Object> defaults = row.defaultValues() != null
-                    ? new LinkedHashMap<>(row.defaultValues()) : Map.of();
-            List<String> tiers = row.allowedTiers() != null && !row.allowedTiers().isEmpty()
-                    ? row.allowedTiers() : List.of("FREE", "PRO", "TEAM", "ENTERPRISE");
-            register(row.effectKey(), row.displayName(), row.category(), row.description(),
-                    params, providers, defaults, tiers);
-        }
-        log.info("Effect catalog merged: {} descriptors in registry", descriptors.size());
     }
 }

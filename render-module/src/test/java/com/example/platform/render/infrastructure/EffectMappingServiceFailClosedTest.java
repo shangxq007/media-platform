@@ -1,10 +1,8 @@
 package com.example.platform.render.infrastructure;
 
-import com.example.platform.render.app.dto.EffectPackDtos.EffectPackEffectDto;
 import com.example.platform.render.infrastructure.effects.EffectProviderRouter;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -14,7 +12,7 @@ class EffectMappingServiceFailClosedTest {
 
     @Test
     void historicalConcreteMappingsDoNotClaimGenericProviderSupport() {
-        EffectMappingService mappings = new EffectMappingService();
+        EffectMappingService mappings = new EffectMappingService(new EffectTaxonomyMappingService());
 
         for (EffectDescriptor descriptor : mappings.getAllDescriptors()) {
             assertFalse(descriptor.providerKeys().contains("provider"), descriptor.effectKey());
@@ -27,19 +25,25 @@ class EffectMappingServiceFailClosedTest {
 
     @Test
     void missingCatalogProviderMappingsRemainEmpty() {
-        EffectMappingService mappings = new EffectMappingService();
-        mappings.reloadFromCatalog(List.of(new EffectPackEffectDto(
-                "video.unbound", "Unbound", "video", "No provider binding",
-                Map.of(), Map.of(), null, List.of("FREE"), "filter", true)));
-
-        assertTrue(mappings.getDescriptor("video.unbound").orElseThrow()
-                .providerKeys().isEmpty());
-        assertTrue(mappings.getMappings("video.unbound").isEmpty());
+        EffectMappingService mappings = new EffectMappingService(new EffectTaxonomyMappingService());
+        var router = new EffectProviderRouter(mappings);
+        assertTrue(mappings.getDescriptor("video.unbound").isEmpty());
+        assertTrue(router.resolveProviderForEffect("video.unbound", Set.of()).isEmpty());
+        assertTrue(new EffectTaxonomyMappingService().validateTaxonomyConsistency(
+                mappings.getAllDescriptors()).isEmpty());
+        for (String key : List.of("video.dash_drm", "video.shotstack_template",
+                "video.remotion_template", "video.blender_scene")) {
+            var descriptor = mappings.getDescriptor(key).orElseThrow();
+            assertFalse(descriptor.isEffect());
+            assertTrue(descriptor.providerKeys().isEmpty());
+            assertTrue(router.resolveProviderForEffect(key, Set.of()).isEmpty());
+            assertEquals(EffectProviderRouter.Status.UNAVAILABLE, router.status(key));
+        }
     }
 
     @Test
     void routerUsesIndependentOfxMappingWithoutGenericAlias() {
-        EffectMappingService mappings = new EffectMappingService();
+        EffectMappingService mappings = new EffectMappingService(new EffectTaxonomyMappingService());
         EffectProviderRouter router = new EffectProviderRouter(mappings);
 
         assertEquals("ofx", router.resolveProviderForEffect(

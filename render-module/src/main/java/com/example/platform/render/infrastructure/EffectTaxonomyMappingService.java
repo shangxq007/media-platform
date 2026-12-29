@@ -1,6 +1,5 @@
 package com.example.platform.render.infrastructure;
 
-import com.example.platform.render.infrastructure.EffectDescriptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -45,66 +44,42 @@ public class EffectTaxonomyMappingService {
     /**
      * Effect Key to Taxonomy Category Mapping
      */
-    private static final Map<String, String> EFFECT_KEY_TO_TAXONOMY = new HashMap<>();
-    
-    static {
-        // Video Transitions -> temporal
-        EFFECT_KEY_TO_TAXONOMY.put("video.fade_in", "temporal");
-        EFFECT_KEY_TO_TAXONOMY.put("video.fade_out", "temporal");
-        EFFECT_KEY_TO_TAXONOMY.put("video.cross_dissolve", "transition");
-        EFFECT_KEY_TO_TAXONOMY.put("video.dissolve", "transition");
-        EFFECT_KEY_TO_TAXONOMY.put("video.wipe", "transition");
-        EFFECT_KEY_TO_TAXONOMY.put("video.slide", "transition");
-        EFFECT_KEY_TO_TAXONOMY.put("video.zoom", "transition");
-        
-        // Video Filters -> filter/color
-        EFFECT_KEY_TO_TAXONOMY.put("video.blur", "filter");
-        EFFECT_KEY_TO_TAXONOMY.put("video.sharpen", "filter");
-        EFFECT_KEY_TO_TAXONOMY.put("video.vignette", "filter");
-        EFFECT_KEY_TO_TAXONOMY.put("video.natron_vignette", "filter");
-        EFFECT_KEY_TO_TAXONOMY.put("video.chromatic", "filter");
-        EFFECT_KEY_TO_TAXONOMY.put("video.natron_color_grade", "color");
-        EFFECT_KEY_TO_TAXONOMY.put("video.brightness", "color");
-        EFFECT_KEY_TO_TAXONOMY.put("video.contrast", "color");
-        EFFECT_KEY_TO_TAXONOMY.put("video.grayscale", "color");
-        EFFECT_KEY_TO_TAXONOMY.put("video.sepia", "color");
-        EFFECT_KEY_TO_TAXONOMY.put("video.particle_overlay", "vfx");
-        
-        // Compositing Effects -> composite
-        EFFECT_KEY_TO_TAXONOMY.put("video.overlay", "composite");
-        EFFECT_KEY_TO_TAXONOMY.put("video.pip", "composite");
-        EFFECT_KEY_TO_TAXONOMY.put("video.watermark", "composite");
-        
-        // Text Effects -> text
-        EFFECT_KEY_TO_TAXONOMY.put("text.subtitle_burn_in", "text");
-        EFFECT_KEY_TO_TAXONOMY.put("text.overlay", "text");
-        
-        // Audio Effects -> audio
-        EFFECT_KEY_TO_TAXONOMY.put("audio.volume", "audio");
-        
-        // Non-Effect Operations -> operation
-        EFFECT_KEY_TO_TAXONOMY.put("video.dash_drm", "packaging");
-        EFFECT_KEY_TO_TAXONOMY.put("video.shotstack_template", "cloud_rendering");
-        EFFECT_KEY_TO_TAXONOMY.put("video.remotion_template", "cloud_rendering");
-        EFFECT_KEY_TO_TAXONOMY.put("video.blender_scene", "cloud_rendering");
-    }
-    
-    /**
-     * Non-Effect Operations
-     */
-    private static final List<String> NON_EFFECT_OPERATIONS = List.of(
-        "video.dash_drm",
-        "video.shotstack_template",
-        "video.remotion_template",
-        "video.blender_scene"
-    );
-    
+    private static final Map<String, String> EFFECT_KEY_TO_TAXONOMY = Map.ofEntries(
+            Map.entry("video.fade_in", "temporal"),
+            Map.entry("video.fade_out", "temporal"),
+            Map.entry("video.cross_dissolve", "transition"),
+            Map.entry("video.dissolve", "transition"),
+            Map.entry("video.wipe", "transition"),
+            Map.entry("video.slide", "transition"),
+            Map.entry("video.zoom", "transition"),
+            Map.entry("video.blur", "filter"),
+            Map.entry("video.sharpen", "filter"),
+            Map.entry("video.vignette", "filter"),
+            Map.entry("video.natron_vignette", "filter"),
+            Map.entry("video.chromatic", "filter"),
+            Map.entry("video.natron_color_grade", "color"),
+            Map.entry("video.brightness", "color"),
+            Map.entry("video.contrast", "color"),
+            Map.entry("video.grayscale", "color"),
+            Map.entry("video.sepia", "color"),
+            Map.entry("video.particle_overlay", "vfx"),
+            Map.entry("video.overlay", "composite"),
+            Map.entry("video.pip", "composite"),
+            Map.entry("video.watermark", "composite"),
+            Map.entry("text.subtitle_burn_in", "text"),
+            Map.entry("text.overlay", "text"),
+            Map.entry("audio.volume", "audio"),
+            Map.entry("video.dash_drm", "packaging"),
+            Map.entry("video.shotstack_template", "cloud_rendering"),
+            Map.entry("video.remotion_template", "cloud_rendering"),
+            Map.entry("video.blender_scene", "cloud_rendering"));
+
     /**
      * Get taxonomy category for an effect key.
      * Returns "unsupported" for unknown keys (no silent fallback to "filter").
      */
     public String getTaxonomyCategory(String effectKey) {
-        String result = EFFECT_KEY_TO_TAXONOMY.get(effectKey);
+        String result = effectKey == null ? null : EFFECT_KEY_TO_TAXONOMY.get(effectKey);
         if (result == null) {
             log.warn("Unknown effect key '{}', returning 'unsupported' category", effectKey);
             return "unsupported";
@@ -116,14 +91,14 @@ public class EffectTaxonomyMappingService {
      * Check if effect key is known in the taxonomy registry.
      */
     public boolean isKnownEffectKey(String effectKey) {
-        return EFFECT_KEY_TO_TAXONOMY.containsKey(effectKey);
+        return effectKey != null && EFFECT_KEY_TO_TAXONOMY.containsKey(effectKey);
     }
 
     /**
      * Check if effect key is a non-effect operation
      */
     public boolean isNonEffectOperation(String effectKey) {
-        return NON_EFFECT_OPERATIONS.contains(effectKey);
+        return isKnownEffectKey(effectKey) && getNonEffectOperationCategories().contains(getTaxonomyCategory(effectKey));
     }
 
     /**
@@ -131,21 +106,9 @@ public class EffectTaxonomyMappingService {
      * Returns "unsupported" for unknown keys.
      */
     public String getDisplayCategory(String effectKey, String legacyCategory) {
-        String taxonomyCategory = getTaxonomyCategory(effectKey);
-
-        // If it's a non-effect operation, return the operation category
-        if (isNonEffectOperation(effectKey)) {
-            return taxonomyCategory;
-        }
-
-        // For known effects, use taxonomy category
-        // For unknown effects, return "unsupported" — no silent fallback
-        if (EFFECT_KEY_TO_TAXONOMY.containsKey(effectKey)) {
-            return taxonomyCategory;
-        }
-        return "unsupported";
+        return getTaxonomyCategory(effectKey);
     }
-    
+
     /**
      * Map legacy category to taxonomy category.
      * Returns "unsupported" for unknown legacy categories.
@@ -173,7 +136,7 @@ public class EffectTaxonomyMappingService {
             descriptor.category(), // Keep legacy category for compatibility
             descriptor.description(),
             descriptor.paramSchemas(),
-            descriptor.providerKeys(),
+            isEffect ? descriptor.providerKeys() : List.of(),
             descriptor.defaultParams(),
             descriptor.allowedTiers(),
             taxonomyCategory, // Add taxonomy category

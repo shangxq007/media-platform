@@ -10,8 +10,6 @@ import com.example.platform.render.infrastructure.EffectParameterSchema;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,18 +43,9 @@ public class EffectPackCatalogService {
 
     @Transactional
     public void seedBuiltinPackIfAbsent() {
-        Integer count = dsl.selectCount()
-                .from(EFFECT_PACK)
-                .where(EFFECT_PACK.PACK_ID.eq(BUILTIN_PACK_ID))
-                .and(EFFECT_PACK.BUILTIN.eq(true))
-                .fetchOne(0, int.class);
-        if (count != null && count > 0) {
-            syncMappingFromDatabase();
-            return;
-        }
         String rowId = ("epk_" + java.util.UUID.randomUUID().toString().replace("-", ""));
         List<String> tiers = List.of("FREE", "PRO", "TEAM", "ENTERPRISE");
-        dsl.insertInto(EFFECT_PACK)
+        int inserted = dsl.insertInto(EFFECT_PACK)
                 .columns(EFFECT_PACK.ID, EFFECT_PACK.PACK_ID, EFFECT_PACK.VERSION, EFFECT_PACK.NAME,
                         EFFECT_PACK.DESCRIPTION, EFFECT_PACK.AUTHOR, EFFECT_PACK.COMPATIBILITY,
                         EFFECT_PACK.ALLOWED_TIERS, EFFECT_PACK.TENANT_ID, EFFECT_PACK.BUILTIN,
@@ -64,28 +53,37 @@ public class EffectPackCatalogService {
                 .values(rowId, BUILTIN_PACK_ID, BUILTIN_VERSION, "Core Effects",
                         "Built-in core effects pack", "media-platform", "2.0",
                         writeJson(tiers), "", true, LocalDateTime.now(), LocalDateTime.now())
+                .onConflict(EFFECT_PACK.PACK_ID, EFFECT_PACK.VERSION, EFFECT_PACK.TENANT_ID)
+                .doNothing()
                 .execute();
+        if (inserted == 0) {
+            return;
+        }
 
         int order = 0;
         for (EffectDescriptor descriptor : effectMapping.getAllDescriptors()) {
-            insertEffectRow(rowId, descriptor, tiers, order++);
+            insertEffect(rowId, builtinEffect(descriptor), writeJson(descriptor.providerKeys()), order++);
         }
         log.info("Seeded builtin effect pack {} v{}", BUILTIN_PACK_ID, BUILTIN_VERSION);
-        syncMappingFromDatabase();
     }
 
     public List<EffectPackDto> listPacks(String tenantId) {
-        List<Record> rows = dsl.select()
-                .from(EFFECT_PACK)
-                .where(EFFECT_PACK.BUILTIN.eq(true)
-                        .or(EFFECT_PACK.TENANT_ID.eq(tenantId != null ? tenantId : "")))
+        return dsl.select().from(EFFECT_PACK)
+                .where(visibleTo(tenantId))
                 .orderBy(EFFECT_PACK.BUILTIN.desc(), EFFECT_PACK.PACK_ID, EFFECT_PACK.VERSION.desc())
-                .fetch();
-        List<EffectPackDto> packs = new ArrayList<>();
-        for (Record row : rows) {
-            packs.add(toPackDto(row));
+                .fetch(this::toPackDto);
+    }
+
+    private static org.jooq.Condition visibleTo(String tenantId) {
+        requireTenant(tenantId);
+        return EFFECT_PACK.BUILTIN.isTrue().and(EFFECT_PACK.TENANT_ID.eq(""))
+                .or(EFFECT_PACK.TENANT_ID.eq(tenantId).and(EFFECT_PACK.BUILTIN.isFalse()));
+    }
+
+    private static void requireTenant(String tenantId) {
+        if (tenantId == null || tenantId.isBlank()) {
+            throw new IllegalArgumentException("Tenant is required");
         }
-        return packs;
     }
 
     public Optional<EffectPackDto> getPack(String packId, String version, String tenantId) {
@@ -93,13 +91,14 @@ public class EffectPackCatalogService {
                 .from(EFFECT_PACK)
                 .where(EFFECT_PACK.PACK_ID.eq(packId))
                 .and(EFFECT_PACK.VERSION.eq(version))
-                .and(EFFECT_PACK.BUILTIN.eq(true).or(EFFECT_PACK.TENANT_ID.eq(tenantId)))
+                .and(visibleTo(tenantId))
                 .fetchOne();
         return row == null ? Optional.empty() : Optional.of(toPackDto(row));
     }
 
     @Transactional
     public EffectPackDto createCustomPack(String tenantId, CreateEffectPackRequest request) {
+        requireTenant(tenantId);
         if (request.packId() == null || request.packId().isBlank()) {
             throw new IllegalArgumentException("packId is required");
         }
@@ -119,8 +118,7 @@ public class EffectPackCatalogService {
                         writeJson(request.allowedTiers()), tenantId, false,
                         LocalDateTime.now(), LocalDateTime.now())
                 .execute();
-        replaceEffects(rowId, request.effects());
-        syncMappingFromDatabase();
+        insertCustomEffects(rowId, request.effects(), Map.of());
         return getPack(request.packId(), version, tenantId).orElseThrow();
     }
 
@@ -138,7 +136,6 @@ public class EffectPackCatalogService {
                 .where(EFFECT_PACK.ID.eq(row.get(EFFECT_PACK.ID, String.class)))
                 .execute();
         replaceEffects(row.get(EFFECT_PACK.ID, String.class), request.effects());
-        syncMappingFromDatabase();
         return getPack(packId, version, tenantId).orElseThrow();
     }
 
@@ -152,20 +149,17 @@ public class EffectPackCatalogService {
         dsl.deleteFrom(EFFECT_PACK)
                 .where(EFFECT_PACK.ID.eq(rowId))
                 .execute();
-        syncMappingFromDatabase();
-    }
-
-    public void syncMappingFromDatabase() {
-        effectMapping.reloadFromCatalog(loadAllEffectRows());
     }
 
     private Record findOwnedPackRow(String packId, String version, String tenantId) {
+        requireTenant(tenantId);
         Record row = dsl.select()
                 .from(EFFECT_PACK)
                 .where(EFFECT_PACK.PACK_ID.eq(packId))
                 .and(EFFECT_PACK.VERSION.eq(version))
                 .and(EFFECT_PACK.TENANT_ID.eq(tenantId))
                 .and(EFFECT_PACK.BUILTIN.eq(false))
+                .forUpdate()
                 .fetchOne();
         if (row == null) {
             throw new IllegalArgumentException("Custom effect pack not found: " + packId + "@" + version);
@@ -174,20 +168,25 @@ public class EffectPackCatalogService {
     }
 
     private void replaceEffects(String packRowId, List<EffectPackEffectDto> effects) {
-        dsl.deleteFrom(EFFECT_PACK_EFFECT)
+        // Legacy internal metadata stays with the same pack/key. It never selects an implementation.
+        var stored = dsl.select(EFFECT_PACK_EFFECT.EFFECT_KEY, EFFECT_PACK_EFFECT.PROVIDER_MAPPINGS)
+                .from(EFFECT_PACK_EFFECT)
                 .where(EFFECT_PACK_EFFECT.PACK_ROW_ID.eq(packRowId))
-                .execute();
-        if (effects == null) {
-            return;
-        }
-        int order = 0;
-        for (EffectPackEffectDto effect : effects) {
-            insertEffectFromDto(packRowId, effect, order++);
+                .fetchMap(EFFECT_PACK_EFFECT.EFFECT_KEY, EFFECT_PACK_EFFECT.PROVIDER_MAPPINGS);
+        dsl.deleteFrom(EFFECT_PACK_EFFECT).where(EFFECT_PACK_EFFECT.PACK_ROW_ID.eq(packRowId)).execute();
+        insertCustomEffects(packRowId, effects, stored);
+    }
+
+    private void insertCustomEffects(String packRowId, List<EffectPackEffectDto> effects, Map<String, String> stored) {
+        if (effects != null) {
+            int order = 0;
+            for (var effect : effects) {
+                insertEffect(packRowId, effect, stored.get(effect.effectKey()), order++);
+            }
         }
     }
 
-    private void insertEffectRow(String packRowId, EffectDescriptor descriptor,
-                                 List<String> defaultTiers, int sortOrder) {
+    private EffectPackEffectDto builtinEffect(EffectDescriptor descriptor) {
         Map<String, Object> schema = new LinkedHashMap<>();
         for (EffectParameterSchema param : descriptor.paramSchemas()) {
             Map<String, Object> def = new LinkedHashMap<>();
@@ -202,75 +201,52 @@ public class EffectPackCatalogService {
             def.put("description", param.description());
             schema.put(param.name(), def);
         }
-        dsl.insertInto(EFFECT_PACK_EFFECT)
-                .columns(EFFECT_PACK.ID, EFFECT_PACK_EFFECT.PACK_ROW_ID, EFFECT_PACK_EFFECT.EFFECT_KEY,
-                        EFFECT_PACK_EFFECT.DISPLAY_NAME, EFFECT_PACK_EFFECT.CATEGORY, EFFECT_PACK.DESCRIPTION,
-                        EFFECT_PACK_EFFECT.PARAMETER_SCHEMA, EFFECT_PACK_EFFECT.DEFAULT_VALUES,
-                        EFFECT_PACK_EFFECT.PROVIDER_MAPPINGS, EFFECT_PACK.ALLOWED_TIERS, EFFECT_PACK_EFFECT.SORT_ORDER)
-                .values(("efx_" + java.util.UUID.randomUUID().toString().replace("-", "")), packRowId, descriptor.effectKey(),
-                        descriptor.displayName(), descriptor.category(), descriptor.description(),
-                        writeJson(schema), writeJson(descriptor.defaultParams()),
-                        writeJson(descriptor.providerKeys()), writeJson(defaultTiers), sortOrder)
-                .execute();
+        return new EffectPackEffectDto(descriptor.effectKey(), descriptor.displayName(),
+                descriptor.category(), descriptor.description(), schema, descriptor.defaultParams(),
+                descriptor.allowedTiers(), descriptor.taxonomyCategory(), descriptor.isEffect());
     }
 
-    private void insertEffectFromDto(String packRowId, EffectPackEffectDto effect, int sortOrder) {
-        dsl.insertInto(EFFECT_PACK_EFFECT)
-                .columns(EFFECT_PACK.ID, EFFECT_PACK_EFFECT.PACK_ROW_ID, EFFECT_PACK_EFFECT.EFFECT_KEY,
-                        EFFECT_PACK_EFFECT.DISPLAY_NAME, EFFECT_PACK_EFFECT.CATEGORY, EFFECT_PACK.DESCRIPTION,
-                        EFFECT_PACK_EFFECT.PARAMETER_SCHEMA, EFFECT_PACK_EFFECT.DEFAULT_VALUES,
-                        EFFECT_PACK_EFFECT.PROVIDER_MAPPINGS, EFFECT_PACK.ALLOWED_TIERS, EFFECT_PACK_EFFECT.SORT_ORDER)
-                .values(("efx_" + java.util.UUID.randomUUID().toString().replace("-", "")), packRowId, effect.effectKey(),
-                        effect.displayName(), effect.category(), effect.description(),
+    private void insertEffect(String packRowId, EffectPackEffectDto effect, String internalMappings, int order) {
+        var e = EFFECT_PACK_EFFECT;
+        dsl.insertInto(e)
+                .columns(e.ID, e.PACK_ROW_ID, e.EFFECT_KEY, e.DISPLAY_NAME, e.CATEGORY, e.DESCRIPTION,
+                        e.PARAMETER_SCHEMA, e.DEFAULT_VALUES, e.PROVIDER_MAPPINGS, e.ALLOWED_TIERS,
+                        e.SORT_ORDER, e.TAXONOMY_CATEGORY, e.IS_EFFECT)
+                .values("efx_" + java.util.UUID.randomUUID().toString().replace("-", ""), packRowId,
+                        effect.effectKey(), effect.displayName(), effect.category(), effect.description(),
                         writeJson(effect.parameterSchema()), writeJson(effect.defaultValues()),
-                        writeJson(effect.providerMappings()), writeJson(effect.allowedTiers()),
-                        sortOrder)
+                        internalMappings, writeJson(effect.allowedTiers()), order, effect.taxonomyCategory(),
+                        effect.isEffect() == null || effect.isEffect())
                 .execute();
     }
 
-    private List<EffectPackEffectDto> loadAllEffectRows() {
-        List<Record> rows = dsl.select()
-                .from(EFFECT_PACK_EFFECT)
-                .orderBy(EFFECT_PACK_EFFECT.SORT_ORDER)
-                .fetch();
-        List<EffectPackEffectDto> effects = new ArrayList<>();
-        for (Record row : rows) {
-            effects.add(new EffectPackEffectDto(
-                    row.get(EFFECT_PACK_EFFECT.EFFECT_KEY, String.class),
-                    row.get(EFFECT_PACK_EFFECT.DISPLAY_NAME, String.class),
-                    row.get(EFFECT_PACK_EFFECT.CATEGORY, String.class),
-                    row.get(EFFECT_PACK.DESCRIPTION, String.class),
-                    readMap(row.get(EFFECT_PACK_EFFECT.PARAMETER_SCHEMA, String.class)),
-                    readMap(row.get(EFFECT_PACK_EFFECT.DEFAULT_VALUES, String.class)),
-                    readStringList(row.get(EFFECT_PACK_EFFECT.PROVIDER_MAPPINGS, String.class)),
-                    readStringList(row.get(EFFECT_PACK.ALLOWED_TIERS, String.class)),
-                    row.get(EFFECT_PACK_EFFECT.TAXONOMY_CATEGORY, String.class),
-                    row.get(EFFECT_PACK_EFFECT.IS_EFFECT, Boolean.class)));
+    private EffectPackEffectDto toEffectDto(Record row, boolean currentBuiltin) {
+        var e = EFFECT_PACK_EFFECT;
+        String key = row.get(e.EFFECT_KEY);
+        String taxonomy = row.get(e.TAXONOMY_CATEGORY);
+        Boolean isEffect = row.get(e.IS_EFFECT);
+        // Original built-ins stored no classification and inherited the column's true default.
+        // Project only known standard keys without modifying historical rows or tenant metadata.
+        if (currentBuiltin && taxonomy == null) {
+            var standard = effectMapping.getDescriptor(key);
+            if (standard.isPresent()) {
+                taxonomy = standard.get().taxonomyCategory();
+                isEffect = standard.get().isEffect();
+            }
         }
-        return effects;
+        return new EffectPackEffectDto(key, row.get(e.DISPLAY_NAME), row.get(e.CATEGORY),
+                row.get(e.DESCRIPTION), readMap(row.get(e.PARAMETER_SCHEMA)), readMap(row.get(e.DEFAULT_VALUES)),
+                readStringList(row.get(e.ALLOWED_TIERS)), taxonomy, isEffect);
     }
 
     private EffectPackDto toPackDto(Record row) {
-        String rowId = row.get(EFFECT_PACK.ID, String.class);
-        List<Record> effectRows = dsl.select()
-                .from(EFFECT_PACK_EFFECT)
-                .where(EFFECT_PACK_EFFECT.PACK_ROW_ID.eq(rowId))
+        boolean currentBuiltin = Boolean.TRUE.equals(row.get(EFFECT_PACK.BUILTIN))
+                && BUILTIN_PACK_ID.equals(row.get(EFFECT_PACK.PACK_ID))
+                && BUILTIN_VERSION.equals(row.get(EFFECT_PACK.VERSION));
+        var effects = dsl.select().from(EFFECT_PACK_EFFECT)
+                .where(EFFECT_PACK_EFFECT.PACK_ROW_ID.eq(row.get(EFFECT_PACK.ID)))
                 .orderBy(EFFECT_PACK_EFFECT.SORT_ORDER)
-                .fetch();
-        List<EffectPackEffectDto> effects = new ArrayList<>();
-        for (Record effectRow : effectRows) {
-            effects.add(new EffectPackEffectDto(
-                    effectRow.get(EFFECT_PACK_EFFECT.EFFECT_KEY, String.class),
-                    effectRow.get(EFFECT_PACK_EFFECT.DISPLAY_NAME, String.class),
-                    effectRow.get(EFFECT_PACK_EFFECT.CATEGORY, String.class),
-                    effectRow.get(EFFECT_PACK.DESCRIPTION, String.class),
-                    readMap(effectRow.get(EFFECT_PACK_EFFECT.PARAMETER_SCHEMA, String.class)),
-                    readMap(effectRow.get(EFFECT_PACK_EFFECT.DEFAULT_VALUES, String.class)),
-                    readStringList(effectRow.get(EFFECT_PACK_EFFECT.PROVIDER_MAPPINGS, String.class)),
-                    readStringList(effectRow.get(EFFECT_PACK.ALLOWED_TIERS, String.class)),
-                    effectRow.get(EFFECT_PACK_EFFECT.TAXONOMY_CATEGORY, String.class),
-                    effectRow.get(EFFECT_PACK_EFFECT.IS_EFFECT, Boolean.class)));
-        }
+                .fetch(effect -> toEffectDto(effect, currentBuiltin));
         return new EffectPackDto(
                 row.get(EFFECT_PACK.PACK_ID, String.class),
                 row.get(EFFECT_PACK.VERSION, String.class),

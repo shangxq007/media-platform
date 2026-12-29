@@ -14,7 +14,6 @@ public final class EffectPackDtos {
             String description,
             Map<String, Object> parameterSchema,
             Map<String, Object> defaultValues,
-            List<String> providerMappings,
             List<String> allowedTiers,
             String taxonomyCategory,
             Boolean isEffect) {}

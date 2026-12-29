@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.example.platform.render.app.EffectTimelineInspector;
 import com.example.platform.render.infrastructure.EffectMappingService;
+import com.example.platform.render.infrastructure.EffectTaxonomyMappingService;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -229,7 +230,7 @@ class TimelineEffectApiProductizationTest {
 
     @Test
     void effectRegistryContainsStandardEffects() {
-        EffectMappingService registry = new EffectMappingService();
+        EffectMappingService registry = new EffectMappingService(new EffectTaxonomyMappingService());
 
         assertTrue(registry.getDescriptor("video.blur").isPresent());
         assertTrue(registry.getDescriptor("video.sharpen").isPresent());
@@ -241,16 +242,16 @@ class TimelineEffectApiProductizationTest {
 
     @Test
     void effectRegistryReturnsEmptyForUnknownEffect() {
-        EffectMappingService registry = new EffectMappingService();
+        EffectMappingService registry = new EffectMappingService(new EffectTaxonomyMappingService());
 
         assertTrue(registry.getDescriptor("unknown.effect").isEmpty());
     }
 
     @Test
     void effectRegistryHasProviderMappings() {
-        EffectMappingService registry = new EffectMappingService();
+        EffectMappingService registry = new EffectMappingService(new EffectTaxonomyMappingService());
 
-        var mappings = registry.getMappings("video.blur");
+        var mappings = registry.getDescriptor("video.blur").orElseThrow().providerKeys();
         assertFalse(mappings.isEmpty());
     }
 
