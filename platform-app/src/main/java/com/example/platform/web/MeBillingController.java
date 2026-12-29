@@ -7,9 +7,6 @@ import com.example.platform.billing.domain.CreditTransaction;
 import com.example.platform.billing.domain.CreditWallet;
 import com.example.platform.billing.domain.SubscriptionContract;
 import com.example.platform.billing.domain.SubscriptionPlan;
-import com.example.platform.commerce.app.CommerceCatalogService;
-import com.example.platform.commerce.domain.CanonicalProduct;
-import com.example.platform.commerce.domain.ProductLineType;
 import com.example.platform.entitlement.app.EntitlementPolicyService;
 import com.example.platform.shared.commercial.PrincipalRef;
 import com.example.platform.shared.commercial.PrincipalType;
@@ -35,18 +32,15 @@ public class MeBillingController {
     private final CreditWalletService creditWalletService;
     private final BillingLedgerService billingLedgerService;
     private final EntitlementPolicyService entitlementPolicyService;
-    private final CommerceCatalogService commerceCatalogService;
 
     public MeBillingController(SubscriptionBillingService subscriptionBillingService,
                                  CreditWalletService creditWalletService,
                                  BillingLedgerService billingLedgerService,
-                                 EntitlementPolicyService entitlementPolicyService,
-                                 CommerceCatalogService commerceCatalogService) {
+                                 EntitlementPolicyService entitlementPolicyService) {
         this.subscriptionBillingService = subscriptionBillingService;
         this.creditWalletService = creditWalletService;
         this.billingLedgerService = billingLedgerService;
         this.entitlementPolicyService = entitlementPolicyService;
-        this.commerceCatalogService = commerceCatalogService;
     }
 
     @GetMapping("/plan")
@@ -197,72 +191,6 @@ public class MeBillingController {
                 "size", size));
     }
 
-    @GetMapping("/invoices")
-    public ResponseEntity<List<Map<String, Object>>> invoices() {
-        return ResponseEntity.ok(List.of());
-    }
-
-    @GetMapping("/invoices/{invoiceId}")
-    public ResponseEntity<Map<String, Object>> invoice(@PathVariable String invoiceId) {
-        return ResponseEntity.ok(Map.of("invoiceId", invoiceId, "status", "STUB"));
-    }
-
-    @GetMapping("/upgrades")
-    public ResponseEntity<List<Map<String, Object>>> upgrades(HttpServletRequest req) {
-        BillingSubject subject = resolveSubject(req);
-        String currentTier = entitlementPolicyService.getTier(subject.tenantId());
-        List<Map<String, Object>> options = commerceCatalogService.listProducts(
-                        com.example.platform.commerce.domain.CatalogReadScope.tenant(subject.tenantId()), "GLOBAL").stream()
-                .filter(p -> p.lineType() == ProductLineType.BASE_SUBSCRIPTION)
-                .filter(p -> p.tierKey() != null && tierRank(p.tierKey()) > tierRank(currentTier))
-                .map(p -> {
-                    Map<String, Object> option = new LinkedHashMap<>();
-                    option.put("targetTier", p.tierKey());
-                    option.put("targetPlanId", p.planKey());
-                    option.put("targetPlanName", p.displayName());
-                    option.put("productCode", p.productCode());
-                    option.put("monthlyPrice", p.priceMinor() / 100.0);
-                    option.put("annualPrice", p.priceMinor() * 12 / 100.0);
-                    option.put("currency", p.currencyCode());
-                    option.put("additionalFeatures", List.of());
-                    option.put("additionalQuota", Map.of());
-                    option.put("recommended", "PRO".equals(p.tierKey()));
-                    return option;
-                })
-                .toList();
-        return ResponseEntity.ok(options);
-    }
-
-    @PostMapping("/credits/topup")
-    public ResponseEntity<Map<String, Object>> topUpCredits(
-            HttpServletRequest req,
-            @RequestBody Map<String, Object> body) {
-        BillingSubject subject = resolveSubject(req);
-        long amountMinor = body.get("amount") instanceof Number n
-                ? Math.round(n.doubleValue() * 100)
-                : 0L;
-        if (amountMinor <= 0) {
-            return ResponseEntity.badRequest().body(Map.of("message", "amount must be positive"));
-        }
-        CreditWallet wallet = creditWalletService.getWalletByTenant(subject.tenantId(), subject.userId());
-        if (wallet == null) {
-            wallet = creditWalletService.createWallet(subject.tenantId(), null, subject.userId(), "USD");
-        }
-        String topupReference = "me-topup-" + Instant.now().toEpochMilli();
-        CreditWallet updated = creditWalletService.credit(
-                subject.tenantId(), wallet.walletId(), amountMinor,
-                "TOP_UP", topupReference, "Manual top-up");
-        billingLedgerService.writeEntry(subject.tenantId(), null, subject.userId(),
-                "CREDIT", amountMinor, updated.currencyCode(), "TOP_UP", topupReference, "Credit top-up");
-        return ResponseEntity.ok(Map.of(
-                "transactionId", "topup-" + Instant.now().toEpochMilli(),
-                "walletId", updated.walletId(),
-                "amount", amountMinor / 100.0,
-                "balanceAfter", updated.balanceMinor() / 100.0,
-                "type", "TOP_UP",
-                "createdAt", Instant.now().toString()));
-    }
-
     private Map<String, Object> subscriptionToMap(SubscriptionContract contract) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("contractId", contract.contractId());
@@ -297,15 +225,6 @@ public class MeBillingController {
         quota.put("storageGb", meters.getOrDefault("storage.gb", 0L));
         quota.put("exports", meters.getOrDefault("exports", 0L));
         return quota;
-    }
-
-    private static int tierRank(String tier) {
-        return switch (tier != null ? tier.toUpperCase() : "FREE") {
-            case "PRO" -> 2;
-            case "TEAM" -> 3;
-            case "ENTERPRISE" -> 4;
-            default -> 1;
-        };
     }
 
     private BillingSubject resolveSubject(HttpServletRequest req) {

@@ -6,7 +6,6 @@ import static org.mockito.Mockito.*;
 import com.example.platform.billing.app.BillingLedgerService;
 import com.example.platform.billing.app.CreditWalletService;
 import com.example.platform.billing.app.SubscriptionBillingService;
-import com.example.platform.commerce.app.CommerceCatalogService;
 import com.example.platform.entitlement.app.EntitlementPolicyService;
 import com.example.platform.shared.commercial.PrincipalRef;
 import com.example.platform.shared.commercial.PrincipalType;
@@ -42,15 +41,12 @@ class MeBillingControllerTenantTest {
     @Mock
     private EntitlementPolicyService entitlementPolicyService;
 
-    @Mock
-    private CommerceCatalogService commerceCatalogService;
-
     private MeBillingController controller;
 
     @BeforeEach
     void setUp() {
         controller = new MeBillingController(subscriptionBillingService, creditWalletService,
-                billingLedgerService, entitlementPolicyService, commerceCatalogService);
+                billingLedgerService, entitlementPolicyService);
         TenantContext.clear();
         SecurityContextHolder.clearContext();
     }
@@ -175,5 +171,17 @@ class MeBillingControllerTenantTest {
                 .thenReturn(List.of(mock(com.example.platform.billing.domain.CreditTransaction.class)));
         assertEquals(java.util.Map.of("transactions", List.of(), "total", 1,
                 "page", Integer.MAX_VALUE, "size", 20), controller.creditTransactions(req).getBody());
+    }
+
+    @Test void retiredTopUpUpgradeAndPlaceholderInvoicesHaveNoHandlerOrWalletEffect() throws Exception {
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).build();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/api/billing/me/credits/topup").contentType("application/json").content("{\"amountMinor\":500}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNotFound());
+        for (String path : List.of("/upgrades", "/invoices", "/invoices/unknown")) {
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/billing/me" + path))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNotFound());
+        }
+        verifyNoInteractions(creditWalletService, billingLedgerService, subscriptionBillingService, entitlementPolicyService);
     }
 }

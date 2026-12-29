@@ -1,9 +1,6 @@
 package com.example.platform.commerce.api;
 
 import com.example.platform.commerce.api.dto.CanonicalProductResponse;
-import com.example.platform.commerce.api.dto.ConfirmCheckoutRequest;
-import com.example.platform.commerce.api.dto.CreateCheckoutSessionRequest;
-import com.example.platform.commerce.api.dto.CheckoutSessionResponse;
 import com.example.platform.commerce.domain.CanonicalProduct;
 import com.example.platform.commerce.domain.PurchaseOrderCreatedEvent;
 import com.example.platform.commerce.app.CheckoutOrchestrator;
@@ -38,19 +35,6 @@ public class CommerceController {
                 .toList();
     }
 
-    @PostMapping("/checkout-sessions")
-    public CheckoutSessionResponse createCheckoutSession(@RequestBody CreateCheckoutSessionRequest request) {
-        return checkoutOrchestrator.createSession(request);
-    }
-
-    @PostMapping("/checkout-sessions/{sessionId}/confirm")
-    public PurchaseOrderCreatedEvent confirmCheckout(
-            @PathVariable String sessionId,
-            @RequestBody(required = false) ConfirmCheckoutRequest request) {
-        String userId = request != null ? request.userId() : null;
-        return checkoutOrchestrator.confirmCheckout(sessionId, userId);
-    }
-
     @GetMapping("/events/recent/{tenantId}")
     public List<PurchaseOrderCreatedEvent> getRecentEvents(
             @PathVariable String tenantId,
@@ -70,6 +54,7 @@ public class CommerceController {
 
     @PostMapping("/checkout-sessions/{sessionId}/cancel")
     public PurchaseOrderCreatedEvent cancelCheckout(@PathVariable String sessionId) {
+        com.example.platform.shared.web.TenantGuard.requireTenantId();
         return checkoutOrchestrator.cancelCheckout(sessionId);
     }
 

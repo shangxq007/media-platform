@@ -29,20 +29,6 @@ public class SubscriptionBillingController {
         this.auditPublisher = auditPublisher;
     }
 
-    @PostMapping("/admin/billing/plans")
-    public SubscriptionPlanResponse createPlan(@RequestBody CreatePlanRequest request,
-            HttpServletRequest httpRequest) {
-        requireAdminRole(httpRequest, "ADMIN_CREATE_BILLING_PLAN", "billing_plan", request.planKey(), null);
-        auditPublisher.publish(
-                extractActor(httpRequest), extractRoles(httpRequest),
-                "ADMIN_CREATE_BILLING_PLAN", "billing_plan", request.planKey(), null, "SUCCESS");
-        SubscriptionPlan plan = subscriptionBillingService.createPlan(
-                request.planKey(), request.name(), request.description(),
-                request.billingInterval(), request.basePriceMinor(),
-                request.currencyCode(), request.includedQuota());
-        return toPlanResponse(plan);
-    }
-
     @GetMapping("/admin/billing/plans")
     public List<SubscriptionPlanResponse> listPlans(HttpServletRequest httpRequest) {
         requireAdminRole(httpRequest, "ADMIN_LIST_BILLING_PLANS", "billing_plan", null, null);
@@ -52,19 +38,6 @@ public class SubscriptionBillingController {
         return subscriptionBillingService.listPlans().stream()
                 .map(this::toPlanResponse)
                 .toList();
-    }
-
-    @PostMapping("/billing/subscriptions")
-    public SubscriptionResponse createSubscription(@RequestBody CreateSubscriptionRequest request) {
-        String tenantId = resolveTenantId(request.tenantId());
-        String actor = requireSubscriptionManager();
-        PrincipalRef principal = PrincipalRef.tenantScoped(tenantId, PrincipalType.ORGANIZATION, tenantId);
-        SubscriptionContract contract = subscriptionBillingService.execute(new SubscriptionCommand(
-                SubscriptionCommandType.CREATE, principal, request.contractId(), request.planKey(),
-                request.planKey(), request.periodDays(), SubscriptionContractRole.BASE, 0,
-                request.idempotencyKey(), actor, request.reason(), request.traceId(),
-                request.effectiveAt())).contract();
-        return toSubscriptionResponse(contract);
     }
 
     @GetMapping("/billing/subscriptions/current")
@@ -98,19 +71,6 @@ public class SubscriptionBillingController {
         String effectiveTenant = resolveTenantId(tenantId);
         return subscriptionBillingService.getEffectiveIncludedQuota(
                 PrincipalRef.tenantScoped(effectiveTenant, PrincipalType.ORGANIZATION, effectiveTenant));
-    }
-
-    @PostMapping("/billing/subscriptions/change-plan")
-    public SubscriptionResponse changePlan(@RequestBody ChangePlanRequest request) {
-        String tenantId = resolveTenantId(request.tenantId());
-        String actor = requireSubscriptionManager();
-        PrincipalRef principal = PrincipalRef.tenantScoped(tenantId, PrincipalType.ORGANIZATION, tenantId);
-        SubscriptionContract contract = subscriptionBillingService.execute(new SubscriptionCommand(
-                SubscriptionCommandType.CHANGE, principal, request.contractId(), request.newPlanKey(),
-                request.newPlanKey(), request.periodDays(), SubscriptionContractRole.BASE,
-                request.expectedVersion(), request.idempotencyKey(), actor, request.reason(),
-                request.traceId(), request.effectiveAt())).contract();
-        return toSubscriptionResponse(contract);
     }
 
     @PostMapping("/billing/subscriptions/cancel")

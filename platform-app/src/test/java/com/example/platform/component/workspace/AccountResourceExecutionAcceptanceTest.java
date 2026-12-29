@@ -73,8 +73,8 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         assertEquals(account,a.get("accountId").asText());assertEquals(account,b.get("accountId").asText());
         assertEquals(member,a.get("actorId").asText());assertEquals(membershipB,b.get("actorId").asText());assertNotEquals(member,membershipB);
         assertEquals("MEMBER",a.get("roles").get(0).asText());assertEquals("VIEWER",b.get("roles").get(0).asText());
-        assertEquals(200,callScope(tenant,member,"GET","/api/projects/"+projectA+"/assets",null).statusCode());
-        assertEquals(200,callScope(tenantB,member,"GET","/api/projects/"+projectB+"/assets",null).statusCode());
+        assertEquals(200,callScope(tenant,member,"GET","/api/tenants/"+tenant+"/projects/"+projectA+"/articles/sources",null).statusCode());
+        assertEquals(200,callScope(tenantB,member,"GET","/api/tenants/"+tenantB+"/projects/"+projectB+"/articles/sources",null).statusCode());
         assertEquals(1,json.readTree(callScope(tenant,member,"GET","/api/identity/tenants/"+tenant+"/projects",null).body()).size());
         assertEquals(1,json.readTree(callScope(tenantB,member,"GET","/api/identity/tenants/"+tenantB+"/projects",null).body()).size());
         long jobs=count("select count(*) from render.render_job where tenant_id in (?,?)",tenant,tenantB);
@@ -115,7 +115,7 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         assertEquals(403,http.send(stale,HttpResponse.BodyHandlers.ofString()).statusCode());
         assertEquals(403,callScope(tenant,member,"POST",submitPath(tenant,projectA),submitBody(projectA,wsB)).statusCode());
         assertEquals(403,callScope(tenant,member,"POST",submitPath(tenant,projectB),submitBody(projectB,wsB)).statusCode());
-        assertEquals(403,callScope(tenant,member,"GET","/api/projects/"+projectB+"/assets",null).statusCode());
+        assertEquals(403,callScope(tenant,member,"GET","/api/tenants/"+tenant+"/projects/"+projectB+"/articles/sources",null).statusCode());
         var unsupported=new HashMap<>(submitBody(projectA,wsA));unsupported.put("allocationMode","WORKSPACE_POOL");
         assertEquals(400,callScope(tenant,member,"POST",submitPath(tenant,projectA),unsupported).statusCode());
         accounts.setMembershipActive(operator(),account,tenant,false);
@@ -219,18 +219,30 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         String plan="plan-"+UUID.randomUUID();billing.createPlan(plan,"Scoped",null,"MONTHLY",100,"USD",Map.of());
         var request=new HashMap<String,Object>();request.put("tenantId",tenant);request.put("userId",creator);request.put("contractId","sub-"+UUID.randomUUID());
         request.put("planKey",plan);request.put("periodDays",30);request.put("idempotencyKey",UUID.randomUUID().toString());request.put("actor",creator);request.put("reason","test");request.put("traceId","test");request.put("effectiveAt",Instant.now().toString());
-        // A Workspace OWNER is not thereby the tenant's billing manager.
-        assertEquals(403,callScope(tenant,creator,"POST","/api/billing/subscriptions",request).statusCode());
+        // The withdrawn purchase route cannot grant an entitlement to either role.
+        assertEquals(404,callScope(tenant,creator,"POST","/api/billing/subscriptions",request).statusCode());
         String subject="billing-subject-"+UUID.randomUUID();String a=accounts.provisionVerifiedAccount(operator(),"urn:media-platform:local-hmac",subject);
         var admin=accounts.createMembership(operator(),a,tenant,"billing-admin","billing@test.invalid","ADMIN");
         assertEquals(403,callScope(tenant,subject,"GET","/api/identity/admin/tenants",null).statusCode());
         accounts.setPlatformAdministrator(operator(),a,true);
         assertEquals(200,callScope(tenant,subject,"GET","/api/identity/admin/tenants",null).statusCode());
-        var response=callScope(tenant,subject,"POST","/api/billing/subscriptions",request);assertEquals(200,response.statusCode(),response.body());
+        assertEquals(404,callScope(tenant,subject,"POST","/api/billing/subscriptions",request).statusCode());
+        assertEquals(0,count("select count(*) from billing.subscription_contract where tenant_id=?", tenant));
+        assertEquals(0,count("select count(*) from billing.subscription_command where tenant_id=?", tenant));
+        // Simulate an existing historical obligation via the isolated fixture only.
+        asScope(tenant,subject,() -> billing.execute(new com.example.platform.billing.domain.SubscriptionCommand(
+                com.example.platform.billing.domain.SubscriptionCommandType.CREATE,
+                com.example.platform.shared.commercial.PrincipalRef.tenantScoped(tenant,
+                        com.example.platform.shared.commercial.PrincipalType.ORGANIZATION, tenant),
+                request.get("contractId").toString(), plan, plan, 30,
+                com.example.platform.billing.domain.SubscriptionContractRole.BASE, 0,
+                request.get("idempotencyKey").toString(), admin.membershipId(), "test", "test", Instant.now())));
+        var response=callScope(tenant,subject,"GET","/api/billing/subscriptions/current",null);
+        assertEquals(200,response.statusCode(),response.body());
         assertEquals(tenant,json.readTree(response.body()).get("beneficiaryTenantId").asText());
         assertEquals(1,count("select count(*) from billing.subscription_contract where tenant_id=? and subject_type='ORGANIZATION' and subject_id=?",tenant,tenant));
         assertEquals(1,count("select count(*) from billing.subscription_command where tenant_id=? and actor=?",tenant,admin.membershipId()));
-        assertEquals(403,callScope(tenant,subject,"GET","/api/projects/"+projectA+"/assets",null).statusCode());
+        assertEquals(403,callScope(tenant,subject,"GET","/api/tenants/"+tenant+"/projects/"+projectA+"/articles/sources",null).statusCode());
         assertEquals(200,callScope(tenant,member,"GET","/api/billing/subscriptions/current",null).statusCode());
     }
     @Test void projectRoleBindingsStayProjectScopedAndMembershipRevocationRemovesThem() throws Exception {
@@ -242,13 +254,13 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         jdbc.update("insert into identity.user_role_assignment(id,tenant_id,project_id,user_id,role_id,created_at) values (?,?,?,?,?,now())","pr-"+UUID.randomUUID(),tenant,projectA,outsider,role.id());
         // An independent tenant READ binding must not expand into content access.
         jdbc.update("insert into identity.user_role_assignment(id,tenant_id,user_id,role_id,created_at) values (?,?,?,?,now())","tr-"+UUID.randomUUID(),tenant,outsider,role.id());
-        assertEquals(200,callScope(tenant,outsider,"GET","/api/projects/"+projectA+"/assets",null).statusCode());
-        assertEquals(403,callScope(tenant,outsider,"GET","/api/projects/"+second+"/assets",null).statusCode());
+        assertEquals(200,callScope(tenant,outsider,"GET","/api/tenants/"+tenant+"/projects/"+projectA+"/articles/sources",null).statusCode());
+        assertEquals(403,callScope(tenant,outsider,"GET","/api/tenants/"+tenant+"/projects/"+second+"/articles/sources",null).statusCode());
         assertEquals(204,call("DELETE",path(wsA)+"/members/"+outsider,null,creator).statusCode());
         assertEquals(0,count("select count(*) from identity.user_role_assignment where user_id=? and project_id=?",outsider,projectA));
         assertEquals(1,count("select count(*) from identity.user_role_assignment where user_id=? and workspace_id is null and project_id is null",outsider));
         assertEquals(200,add(wsA,outsider,"VIEWER",creator).statusCode());
-        assertEquals(403,callScope(tenant,outsider,"GET","/api/projects/"+projectA+"/assets",null).statusCode());
+        assertEquals(403,callScope(tenant,outsider,"GET","/api/tenants/"+tenant+"/projects/"+projectA+"/articles/sources",null).statusCode());
         assertEquals(1,count("select count(*) from media_asset where project_id=?",projectA));
     }
 
