@@ -43,6 +43,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping;
+import com.example.platform.timeline.semantics.temporal.PlaybackDirection;
+
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -114,6 +117,41 @@ class CheckpointARound4SourceBindingClosureTest {
                 new MediaClip.TimeRange(MediaTime.ofTicks(2, 7), MediaTime.ofTicks(1, 1)));
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> TimelineSnapshotConverter.toSnapshot(candidateWithBinding(pin), "conflict"));
+    }
+
+    @Test
+    void patchMovesBothSourceEndpointsAndPreservesThemAcrossRetime() {
+        var range = new MediaClip.TimeRange(MediaTime.ofTicks(2, 7), MediaTime.ofTicks(30, 7));
+        var moved = new MediaStreamSourceBinding(OTHER_BINDING.mediaAssetId(), OTHER_BINDING.mediaStreamId(),
+                OTHER_BINDING.artifactId(), OTHER_BINDING.contentDigest(), range);
+        var base = TimelineSnapshotConverter.toSnapshot(candidateWithBinding(BINDING), "r0");
+        var after = TimelineSnapshotConverter.toSnapshot(
+                candidateWithBinding(moved, range.start(), 2, 2), "r1");
+        var slower = TimelineSnapshotConverter.toSnapshot(
+                candidateWithBinding(moved, range.start(), 4, 1), "r2");
+        assertPatchedPin(base, after, "r0", moved);
+        assertPatchedPin(after, slower, "r1", moved);
+        assertPatchedPin(slower, base, "r2", BINDING);
+    }
+
+    private void assertPatchedPin(CanonicalTimelineSnapshot base, CanonicalTimelineSnapshot after,
+                                  String revision, MediaStreamSourceBinding expected) {
+        var ops = new com.example.platform.timeline.diff.calculation.CanonicalTimelineDiffCalculator()
+                .calculate(base, after).diff().operations();
+        var result = new TimelinePatchApplier().apply(
+                base, new TimelinePatch(new TimelinePatchId("range"), revision, ops, null, Map.of()));
+        assertEquals(TimelinePatchApplicationStatus.APPLIED, result.status());
+        var actual = result.patchedSnapshot().tracks().getFirst().clips().getFirst();
+        var target = after.tracks().getFirst().clips().getFirst();
+        assertEquals(target.duration(), actual.duration());
+        assertEquals(target.temporalMapping(), actual.temporalMapping());
+        assertEquals(expected, actual.sourceBinding());
+        var clip = TimelineSnapshotConverter.toDocument(result.patchedSnapshot()).getTracks()
+                .getFirst().clips().getFirst();
+        assertEquals(expected.sourceRange().start(), clip.getTrimStart());
+        assertEquals(expected.sourceRange().end(), clip.getTrimEnd());
+        assertEquals(expected.artifactId().value(), clip.getArtifactId());
+        assertEquals(expected.contentDigest().value(), clip.getContentDigest());
     }
 
     @Test
@@ -243,11 +281,16 @@ class CheckpointARound4SourceBindingClosureTest {
     // ── fixtures ──────────────────────────────────────────────────────────
 
     private TimelineCandidate candidateWithBinding(TimelineSourceBinding binding) {
+        return candidateWithBinding(binding, MediaTime.ZERO, 2, 0);
+    }
+
+    private TimelineCandidate candidateWithBinding(TimelineSourceBinding binding, MediaTime start,
+                                                    int seconds, int rate) {
         TimelineCandidate.Clip clip = new TimelineCandidate.Clip(
                 "c1", new com.example.platform.timeline.canonicalmodel.TimelineSourceRef("ast-1"),
-                MediaTime.ofTicks(0, 30), MediaTime.ofTicks(0, 30), MediaTime.ofTicks(60, 30),
+                MediaTime.ZERO, start, MediaTime.ofTicks(seconds, 1),
                 FrameRate.of(30, 1), List.of(), List.of(),
-                null, binding);
+                rate == 0 ? null : ConstantRateTemporalMapping.of(rate, 1, PlaybackDirection.FORWARD), binding);
         return new TimelineCandidate("tl-1", PROJECT,
                 com.example.platform.timeline.canonicalmodel.TimelineCanonicalProfile.CANONICAL_TIMELINE_FOUNDATION_V1,
                 List.of(new TimelineCandidate.Track("v1", TimelineCandidate.TrackType.VIDEO, 0, null,
