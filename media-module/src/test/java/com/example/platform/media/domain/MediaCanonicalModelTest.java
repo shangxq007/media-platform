@@ -3,7 +3,7 @@ package com.example.platform.media.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.example.platform.media.domain.identity.MediaAssetId;
+import com.example.platform.media.domain.stream.MediaStreamId;
 import com.example.platform.media.domain.time.TimeBase;
 import com.example.platform.shared.identity.ArtifactId;
 import org.junit.jupiter.api.Test;
@@ -14,26 +14,26 @@ import org.junit.jupiter.api.Test;
 class MediaCanonicalModelTest {
 
     @Test
-    void mediaAssetIdIsStableTypedIdentity() {
-        MediaAssetId id = MediaAssetId.of("asset-1");
-        assertThat(id).isEqualTo(MediaAssetId.of("asset-1"));
+    void artifactIdIsStableTypedIdentity() {
+        ArtifactId id = new ArtifactId("asset-1");
+        assertThat(id).isEqualTo(new ArtifactId("asset-1"));
         assertThat(id.value()).isEqualTo("asset-1");
-        assertThatThrownBy(() -> MediaAssetId.of(" ")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> MediaAssetId.of(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new ArtifactId(" ")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ArtifactId(null)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    void mediaAssetIdIsNotStorageOrExternalLocator() {
+    void artifactIdIsNotStorageOrExternalLocator() {
         // identity is a plain typed value; storage/locator are separate concepts
-        MediaAssetId id = MediaAssetId.of("asset-1");
-        assertThat(id.asString()).isEqualTo("asset-1");
+        ArtifactId id = new ArtifactId("asset-1");
+        assertThat(id.value()).isEqualTo("asset-1");
         assertThat(id.toString()).doesNotContain("://");
     }
 
     @Test
-    void mediaAssetIdDiffersFromArtifactId() {
-        // MEDIA_ASSET_IDENTITY_AUTHORITY_V1: distinct identity spaces
-        assertThat(MediaAssetId.class).isNotEqualTo(ArtifactId.class);
+    void mediaStreamIdDiffersFromArtifactId() {
+        // A stream is selected within an immutable Artifact.
+        assertThat(MediaStreamId.class).isNotEqualTo(ArtifactId.class);
     }
 
     @Test

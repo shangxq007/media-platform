@@ -1035,7 +1035,7 @@ public final class OperationPlanner {
         if (previous.equals(p.picture()) && p.sourceStart().equals(clip.getTrimStart())) return base;
         var end = p.sourceStart().add(clip.getTrimEnd().subtract(clip.getTrimStart()));
         var pin = p.picture();
-        var updated = new TimelineClip(id.value(),pin.artifactId(),pin.mediaStreamId(),pin.artifactId(),pin.contentDigest(),
+        var updated = new TimelineClip(id.value(),pin.mediaStreamId(),pin.artifactId(),pin.contentDigest(),
                 clip.getStartTime(),clip.getEndTime(),p.sourceStart(),end,clip.getSourceKind(),clip.getTemporalMapping(),clip.getEffects(),clip.getTransform());
         changes.add(new PlannedChange.ClipReplaced(id,updated));
         return replaceClip(base,id,updated);
@@ -1066,7 +1066,7 @@ public final class OperationPlanner {
             sourceStart = sourceStart.subtract(origin);
             sourceEnd = sourceEnd.subtract(origin);
         }
-        var updated = new TimelineClip(id.value(), p.artifactId(), p.mediaStreamId(), p.artifactId(), p.contentDigest(),
+        var updated = new TimelineClip(id.value(), p.mediaStreamId(), p.artifactId(), p.contentDigest(),
                 clip.getStartTime(), clip.getEndTime(), sourceStart, sourceEnd, clip.getSourceKind(),
                 clip.getTemporalMapping(), clip.getEffects(), clip.getTransform());
         changes.add(new PlannedChange.ClipReplaced(id, updated));
@@ -1093,7 +1093,7 @@ public final class OperationPlanner {
                     && p.sourceStart().equals(clip.getTrimStart()) && end.equals(clip.getTrimEnd())) {
                 return base;
             }
-            var updated = new TimelineClip(id.value(), p.artifactId().value(), p.streamId().value(),
+            var updated = new TimelineClip(id.value(), p.streamId().value(),
                     p.artifactId().value(), p.contentDigest().canonicalValue(), clip.getStartTime(),
                     clip.getEndTime(), p.sourceStart(), end, clip.getSourceKind(), clip.getTemporalMapping(),
                     clip.getEffects(), clip.getTransform());

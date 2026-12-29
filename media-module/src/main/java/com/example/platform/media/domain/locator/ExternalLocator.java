@@ -9,7 +9,7 @@ import java.io.Serializable;
  * <p>EXTERNAL_LOCATOR_IS_NOT_CANONICAL_MEDIA_IDENTITY_V1: an external locator
  * (OpenAssetIO-style entity reference, OTIO external reference, logical URI)
  * identifies a location in an external system. It is never canonical media
- * identity and never substitutes for {@code MediaAssetId}.
+ * identity and never substitutes for {@code ArtifactId}.
  */
 public record ExternalLocator(String kind, String value) implements Serializable {
 
