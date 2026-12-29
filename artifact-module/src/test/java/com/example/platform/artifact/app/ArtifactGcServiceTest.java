@@ -95,8 +95,12 @@ class ArtifactGcServiceTest extends PostgresTestContainerSupport {
     @Test
     void skipsPinnedArtifacts() {
         insertTombstonedArtifact("art_pinned", PROJECT, Instant.now().minusSeconds(86400 * 10));
-        pinRepository.insert("pin_1", "trev_1", PROJECT, TENANT, "art_pinned",
-                ContentDigest.sha256("a".repeat(64)), Instant.now());
+        // Historical pre-existing reference, not a new pin against a tombstoned source.
+        dsl.execute("""
+                insert into artifacts.artifact_pin(pin_id, tenant_id, revision_id, project_id,
+                    artifact_id, content_digest, pinned_at) values ('pin_1',?,'trev_1',?,'art_pinned',?,now())
+                """, TENANT, PROJECT, "a".repeat(64));
+        assertFalse(artifactRepository.markPurged(TENANT, PROJECT, "art_pinned", Instant.now()));
 
         ArtifactGcService.GcResult result = gcService.runGc(TENANT, PROJECT, 1, false, 10);
         assertEquals(0, result.purged());
@@ -105,6 +109,22 @@ class ArtifactGcServiceTest extends PostgresTestContainerSupport {
         assertEquals(ArtifactState.DELETING,
                 artifactRepository.findById(TENANT, new ArtifactId("art_pinned")).orElseThrow().state());
         assertTrue(pinRepository.isPinned(TENANT, "art_pinned"));
+    }
+
+    @Test
+    void failureReportsDoNotReturnExceptionDetails() {
+        insertTombstonedArtifact("art_error", PROJECT, Instant.now().minusSeconds(86400 * 10));
+        var failing = mock(ArtifactLifecycleService.class);
+        org.mockito.Mockito.when(failing.deleteCheck(TENANT, PROJECT, "art_error"))
+                .thenThrow(new IllegalStateException("internal-error-marker"));
+        var result = new ArtifactGcService(artifactRepository, failing, new ArtifactGcProperties(), null)
+                .runGc(TENANT, PROJECT, 1, false, 10);
+        assertEquals(1, result.failed());
+        assertEquals(0, result.purged());
+        assertEquals(java.util.List.of("art_error: purge failed"), result.errors());
+        assertEquals(java.util.List.of("FAILED art_error"), result.actions());
+        assertEquals(ArtifactState.DELETING,
+                artifactRepository.findById(TENANT, new ArtifactId("art_error")).orElseThrow().state());
     }
 
     @Test

@@ -150,7 +150,7 @@ artifact_placement_authority_count() {
 }
 
 artifact_id_only_destructive_mutation_count() {
-  count_java_matches 'public[[:space:]]+(long|void|boolean|int)[[:space:]]+(countReplicas|deleteReplica|updateState|markPurged)[[:space:]]*\([[:space:]]*String[[:space:]]+artifactId' \
+  count_java_matches 'public[[:space:]]+(long|void|boolean|int)[[:space:]]+(countReplicas|deleteReplica|updateState|markDeleting|markPurged)[[:space:]]*\([[:space:]]*String[[:space:]]+artifactId' \
     "$1/artifact-module/src/main"
 }
 
@@ -166,7 +166,7 @@ ambient_tenant_fallback_count() {
 }
 
 invented_tenant_literal_count() {
-  count_java_matches '(findTombstonedBefore|countReplicas|deleteReplica|updateState|markPurged|deleteCheck|tombstone)[[:space:]]*\([[:space:]]*(null|"\*"|"system")' \
+  count_java_matches '(findTombstonedBefore|countReplicas|deleteReplica|updateState|markDeleting|markPurged|deleteCheck|tombstone)[[:space:]]*\([[:space:]]*(null|"\*"|"system")' \
     "$1/artifact-module/src/main"
 }
 

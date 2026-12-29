@@ -73,7 +73,7 @@ public class ArtifactGcService {
                 var check = lifecycleService.deleteCheck(tenantId, projectId, artifact.artifactId().value());
                 if (!check.deletable()) {
                     skipped++;
-                    actions.add("SKIP " + artifact.artifactId().value() + " (" + check.references() + ")");
+                    actions.add("SKIP " + artifact.artifactId().value() + " (referenced)");
                     continue;
                 }
                 if (dryRun) {
@@ -81,7 +81,7 @@ public class ArtifactGcService {
                     actions.add("WOULD_PURGE " + artifact.artifactId().value());
                     log.info("[dry-run] Would purge artifact id={}", artifact.artifactId().value());
                 } else {
-                    if (!artifactRepository.get().markPurged(tenantId, artifact.artifactId().value())) {
+                    if (!artifactRepository.get().markPurged(tenantId, projectId, artifact.artifactId().value(), cutoff)) {
                         throw new IllegalStateException("Artifact ownership changed before purge");
                     }
                     purged++;
@@ -91,9 +91,9 @@ public class ArtifactGcService {
             } catch (Exception e) {
                 failed++;
                 skipped++;
-                actions.add("FAILED " + artifact.artifactId().value() + ": " + e.getMessage());
-                errors.add(artifact.artifactId().value() + ": " + e.getMessage());
-                log.warn("Artifact GC failed for {}: {}", artifact.artifactId().value(), e.getMessage());
+                actions.add("FAILED " + artifact.artifactId().value());
+                errors.add(artifact.artifactId().value() + ": purge failed");
+                log.warn("Artifact GC failed for {} ({})", artifact.artifactId().value(), e.getClass().getSimpleName());
             }
         }
 
@@ -109,7 +109,7 @@ public class ArtifactGcService {
     }
 
     private static void requireProjectId(String projectId) {
-        if (projectId == null || projectId.isBlank()) {
+        if (projectId == null || projectId.isBlank() || "*".equals(projectId)) {
             throw new IllegalArgumentException("explicit projectId is required");
         }
     }
@@ -131,7 +131,7 @@ public class ArtifactGcService {
                         "artifact", "gc", payload);
             }
         } catch (Exception e) {
-            log.warn("Failed to record GC audit: {}", e.getMessage());
+            log.warn("Failed to record GC audit ({})", e.getClass().getSimpleName());
         }
     }
 
@@ -142,5 +142,10 @@ public class ArtifactGcService {
             int failed,
             List<String> actions,
             List<String> errors
-    ) {}
+    ) {
+        public GcResult {
+            actions = List.copyOf(actions);
+            errors = List.copyOf(errors);
+        }
+    }
 }

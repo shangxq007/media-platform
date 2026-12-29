@@ -73,17 +73,91 @@ class ArtifactPinProtectionTest extends PostgresTestContainerSupport {
                 catalog, artifactRepository, pinRepository);
     }
 
+    private void insertPin(String id, String revision, String project, String tenant,
+            String artifact, ContentDigest digest, Instant now) {
+        dsl.transaction(c -> pinRepository.insertTx(c.dsl(), id, revision, project, tenant, artifact, digest, now));
+    }
+
     private void seedPinnedArtifactWithReplica(String replicaId) {
-        artifactRepository.insertRaw(new ArtifactId(ARTIFACT_ID), TENANT, "proj-1", DIGEST, 1024L,
-                ArtifactMediaType.VIDEO, ArtifactKind.RENDER_MASTER, ArtifactState.AVAILABLE, null);
+        insertAvailable();
         artifactRepository.insertReplica(new com.example.platform.artifact.domain.ArtifactReplicaBinding(
                 ARTIFACT_ID + ":" + replicaId, new ArtifactId(ARTIFACT_ID),
                 new com.example.platform.storage.contract.StorageObjectId("s3://bucket/" + replicaId + ".mp4"),
                 new com.example.platform.storage.contract.StorageReplicaId(replicaId),
                 new com.example.platform.storage.contract.StorageProviderId("s3"),
                 com.example.platform.artifact.domain.ReplicaRole.PRIMARY, "default", Instant.now()));
-        pinRepository.insert("pin-" + replicaId, "trev-hist-1", "proj-1", TENANT,
+        insertPin("pin-" + replicaId, "trev-hist-1", "proj-1", TENANT,
                 ARTIFACT_ID, DIGEST, Instant.now());
+    }
+
+    @Test
+    void newPinBlocksDeletionUntilItsCommitIsVisible() throws Exception {
+        race(true);
+        assertTrue(pinRepository.isPinned(TENANT, ARTIFACT_ID));
+        assertEquals(ArtifactState.AVAILABLE,
+                artifactRepository.findById(TENANT, new ArtifactId(ARTIFACT_ID)).orElseThrow().state());
+    }
+
+    @Test
+    void deletionWinningFirstRollsBackTheWaitingPin() throws Exception {
+        race(false);
+        assertFalse(pinRepository.isPinned(TENANT, ARTIFACT_ID));
+        assertEquals(ArtifactState.DELETING,
+                artifactRepository.findById(TENANT, new ArtifactId(ARTIFACT_ID)).orElseThrow().state());
+    }
+
+    @Test
+    void mismatchedDigestCannotCreateANewHistoricalReference() {
+        insertAvailable();
+        assertThrows(IllegalStateException.class, () -> insertPin("stale", "trev-hist-1", "proj-1", TENANT,
+                ARTIFACT_ID, ContentDigest.sha256("b".repeat(64)), Instant.now()));
+        assertFalse(pinRepository.isPinned(TENANT, ARTIFACT_ID));
+    }
+
+    private void insertAvailable() {
+        artifactRepository.insertRaw(new ArtifactId(ARTIFACT_ID), TENANT, "proj-1", DIGEST, 1024L,
+                ArtifactMediaType.VIDEO, ArtifactKind.RENDER_MASTER, ArtifactState.AVAILABLE, null);
+    }
+
+    private boolean apply(DSLContext tx, boolean pin) {
+        if (!pin) return new ArtifactRepository(tx).markDeleting(TENANT, "proj-1", ARTIFACT_ID, Instant.now());
+        new ArtifactPinService(pinRepository).registerRevisionPinsTx(tx, "proj-1", "trev-hist-1", TENANT,
+                java.util.List.of(new ArtifactPinService.ArtifactPin(new ArtifactId(ARTIFACT_ID), DIGEST)));
+        return true;
+    }
+
+    private void race(boolean pinFirst) throws Exception {
+        insertAvailable();
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var pid = new java.util.concurrent.CompletableFuture<Integer>();
+            java.util.concurrent.Future<Boolean> waiting = dsl.transactionResult(first -> {
+                var tx = first.dsl();
+                assertTrue(apply(tx, pinFirst));
+                var other = executor.submit(() -> dsl.transactionResult(second -> {
+                    var contender = second.dsl();
+                    contender.execute("set local lock_timeout = '12s'");
+                    pid.complete(contender.fetchOne("select pg_backend_pid()").get(0, Integer.class));
+                    return apply(contender, !pinFirst);
+                }));
+                int backend = pid.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+                while (!tx.fetchOne("select pg_backend_pid() = any(pg_blocking_pids(?))", backend)
+                        .get(0, Boolean.class)) {
+                    assertFalse(other.isDone(), "second transaction did not wait for the first");
+                    assertTrue(System.nanoTime() < deadline, "expected a database lock wait");
+                    Thread.sleep(10);
+                }
+                return other;
+            });
+            if (pinFirst) {
+                assertFalse(waiting.get(10, java.util.concurrent.TimeUnit.SECONDS));
+            } else {
+                var failure = assertThrows(java.util.concurrent.ExecutionException.class,
+                        () -> waiting.get(10, java.util.concurrent.TimeUnit.SECONDS));
+                assertTrue(failure.getCause() instanceof IllegalStateException, failure::toString);
+                assertTrue(failure.getCause().getMessage().contains("Revision source"));
+            }
+        }
     }
 
     @Test
@@ -126,10 +200,11 @@ class ArtifactPinProtectionTest extends PostgresTestContainerSupport {
         // DB FK (fk_artifact_pin_artifact) rejects a pin for a nonexistent Artifact —
         // canonical existence is database-enforced, not just application-validated.
         var failure = assertThrows(org.jooq.exception.DataAccessException.class, () ->
-                pinRepository.insert("pin-x", "trev-hist-1", "proj-1", TENANT,
+                insertPin("pin-x", "trev-hist-1", "proj-1", TENANT,
                         "art-phantom", DIGEST, Instant.now()));
         assertArtifactConstraint(failure);
-        assertFalse(pinRepository.isPinned("art-phantom"));
+        assertFalse(pinRepository.isPinned(TENANT, "art-phantom"));
+        assertEquals(0, dsl.fetchCount(org.jooq.impl.DSL.table("artifacts.artifact_pin")));
     }
 
     @Test
@@ -138,11 +213,12 @@ class ArtifactPinProtectionTest extends PostgresTestContainerSupport {
                 ArtifactMediaType.VIDEO, ArtifactKind.RENDER_MASTER, ArtifactState.AVAILABLE, null);
 
         var failure = assertThrows(org.jooq.exception.DataAccessException.class, () ->
-                pinRepository.insert("pin-cross-owner", "trev-hist-1", "proj-1", TENANT,
+                insertPin("pin-cross-owner", "trev-hist-1", "proj-1", TENANT,
                         ARTIFACT_ID, DIGEST, Instant.now()));
 
         assertArtifactConstraint(failure);
-        assertFalse(pinRepository.isPinned(ARTIFACT_ID));
+        assertFalse(pinRepository.isPinned(TENANT, ARTIFACT_ID));
+        assertEquals(0, dsl.fetchCount(org.jooq.impl.DSL.table("artifacts.artifact_pin")));
     }
 
     private static void assertArtifactConstraint(org.jooq.exception.DataAccessException failure) {

@@ -24,25 +24,6 @@ public class ArtifactPinService {
     }
 
     /**
-     * Register historical-revision protection for the given artifact pins.
-     * Idempotent per (revisionId, artifactId): duplicate pins for the same
-     * revision are collapsed (UNIQUE(revision_id, artifact_id)).
-     */
-    public void registerRevisionPins(String projectId, String revisionId,
-            String tenantId, List<ArtifactPin> pins) {
-        if (pins == null) {
-            return;
-        }
-        Instant now = Instant.now();
-        for (ArtifactPin pin : pins) {
-            pinRepository.insert(ArtifactPinIdentity.forRevisionArtifact(
-                            tenantId, projectId, revisionId, pin.artifactId().value()),
-                    revisionId, projectId,
-                    tenantId, pin.artifactId().value(), pin.contentDigest(), now);
-        }
-    }
-
-    /**
      * R4-D1 (CHECKPOINT_A Round 4): transaction-aware registration. The caller
      * (Timeline revision writer) passes its OWN transaction DSL so the pin rows
      * join the SAME physical database transaction as the revision row — no
@@ -72,14 +53,6 @@ public class ArtifactPinService {
     public void copyRevisionPinsTx(org.jooq.DSLContext tx, String tenantId, String projectId,
             String fromRevisionId, String toRevisionId) {
         pinRepository.copyPinsTx(tx, tenantId, projectId, fromRevisionId, toRevisionId);
-    }
-
-    public boolean isPinned(ArtifactId artifactId) {
-        return pinRepository.isPinned(artifactId.value());
-    }
-
-    public List<String> listPinnedArtifactIds() {
-        return pinRepository.listPinnedArtifactIds();
     }
 
     public record ArtifactPin(ArtifactId artifactId, ContentDigest contentDigest) {}

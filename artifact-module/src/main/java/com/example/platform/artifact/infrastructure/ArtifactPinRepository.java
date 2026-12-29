@@ -1,13 +1,12 @@
 package com.example.platform.artifact.infrastructure;
 
+import static com.example.platform.typedschema.jooq.generated.artifacts.tables.Artifact.ARTIFACT;
 import static com.example.platform.typedschema.jooq.generated.artifacts.tables.ArtifactPin.ARTIFACT_PIN;
 
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.artifact.app.ArtifactPinIdentity;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.List;
-import java.util.Optional;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
 
@@ -26,17 +25,6 @@ public class ArtifactPinRepository {
         this.dsl = dsl;
     }
 
-    public void insert(String pinId, String revisionId, String projectId, String tenantId,
-            String artifactId, ContentDigest digest, java.time.Instant pinnedAt) {
-        dsl.insertInto(ARTIFACT_PIN)
-                .columns(ARTIFACT_PIN.PIN_ID, ARTIFACT_PIN.TENANT_ID,
-                        ARTIFACT_PIN.REVISION_ID, ARTIFACT_PIN.PROJECT_ID,
-                        ARTIFACT_PIN.ARTIFACT_ID, ARTIFACT_PIN.CONTENT_DIGEST, ARTIFACT_PIN.PINNED_AT)
-                .values(pinId, tenantId, revisionId, projectId, artifactId, digest.canonicalValue(),
-                        LocalDateTime.ofInstant(pinnedAt, ZoneOffset.UTC))
-                .execute();
-    }
-
     /**
      * R4-D1/D2 (CHECKPOINT_A Round 4): transaction-aware insert — executes on
      * the CALLER's DSLContext so the pin row joins the same physical database
@@ -46,6 +34,9 @@ public class ArtifactPinRepository {
     public void insertTx(org.jooq.DSLContext tx, String pinId, String revisionId,
             String projectId, String tenantId, String artifactId,
             ContentDigest digest, java.time.Instant pinnedAt) {
+        if (tx.connectionResult(java.sql.Connection::getAutoCommit)) {
+            throw new IllegalStateException("Revision pins require the revision transaction");
+        }
         tx.insertInto(ARTIFACT_PIN)
                 .columns(ARTIFACT_PIN.PIN_ID, ARTIFACT_PIN.TENANT_ID,
                         ARTIFACT_PIN.REVISION_ID, ARTIFACT_PIN.PROJECT_ID,
@@ -53,6 +44,15 @@ public class ArtifactPinRepository {
                 .values(pinId, tenantId, revisionId, projectId, artifactId, digest.canonicalValue(),
                         LocalDateTime.ofInstant(pinnedAt, ZoneOffset.UTC))
                 .execute();
+        // The FK keeps its key-share lock until the revision transaction ends. If a
+        // tombstone writer won the race, a new statement observes its committed state.
+        if (tx.selectOne().from(ARTIFACT)
+                .where(ARTIFACT.TENANT_ID.eq(tenantId)).and(ARTIFACT.ID.eq(artifactId))
+                .and(ARTIFACT.CONTENT_DIGEST.eq(digest.canonicalValue()))
+                .and(ARTIFACT.STATE.eq("AVAILABLE")).and(ARTIFACT.TOMBSTONED_AT.isNull())
+                .forShare().fetchOne() == null) {
+            throw new IllegalStateException("Revision source is no longer available with the recorded digest");
+        }
     }
 
     /**
@@ -88,34 +88,11 @@ public class ArtifactPinRepository {
         }
     }
 
-    public boolean isPinned(String artifactId) {
-        return dsl.fetchExists(ARTIFACT_PIN.where(ARTIFACT_PIN.ARTIFACT_ID.eq(artifactId)));
-    }
-
     public boolean isPinned(String tenantId, String artifactId) {
         if (tenantId == null || tenantId.isBlank() || "*".equals(tenantId)) {
             throw new IllegalArgumentException("explicit tenantId is required");
         }
         return dsl.fetchExists(ARTIFACT_PIN.where(ARTIFACT_PIN.ARTIFACT_ID.eq(artifactId)
                 .and(ARTIFACT_PIN.TENANT_ID.eq(tenantId))));
-    }
-
-    public Optional<String> findPinnedDigest(String artifactId) {
-        return dsl.select(ARTIFACT_PIN.CONTENT_DIGEST)
-                .from(ARTIFACT_PIN)
-                .where(ARTIFACT_PIN.ARTIFACT_ID.eq(artifactId))
-                .limit(1)
-                .fetchOptional()
-                .map(r -> r.get(ARTIFACT_PIN.CONTENT_DIGEST));
-    }
-
-    public List<String> listPinnedArtifactIds() {
-        return dsl.selectDistinct(ARTIFACT_PIN.ARTIFACT_ID)
-                .from(ARTIFACT_PIN)
-                .fetch(ARTIFACT_PIN.ARTIFACT_ID);
-    }
-
-    public long countPinsForRevision(String revisionId) {
-        return dsl.fetchCount(ARTIFACT_PIN.where(ARTIFACT_PIN.REVISION_ID.eq(revisionId)));
     }
 }

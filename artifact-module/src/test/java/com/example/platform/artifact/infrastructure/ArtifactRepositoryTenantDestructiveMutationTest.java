@@ -18,7 +18,6 @@ import com.example.platform.storage.contract.StorageObjectId;
 import com.example.platform.storage.contract.StorageProviderId;
 import com.example.platform.storage.contract.StorageReplicaId;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.AfterAll;
@@ -60,13 +59,13 @@ class ArtifactRepositoryTenantDestructiveMutationTest extends PostgresTestContai
         ArtifactId updateId = insertArtifact("art-update", ArtifactState.AVAILABLE);
         ArtifactId purgeId = insertArtifact("art-purge", ArtifactState.DELETING);
 
-        assertFalse(repository.updateState(
-                OTHER, PROJECT, updateId.value(), ArtifactState.DELETING, LocalDateTime.now()));
-        assertFalse(repository.markPurged(OTHER, purgeId.value()));
+        assertFalse(repository.markDeleting(
+                OTHER, PROJECT, updateId.value(), Instant.now()));
+        assertFalse(repository.markPurged(OTHER, PROJECT, purgeId.value(), Instant.now()));
         // Cross-PROJECT is also rejected: the addressed Artifact must be in the
         // authorized project (AUTH-ARTIFACT-BOUNDARY-FIX-002).
-        assertFalse(repository.updateState(
-                OWNER, "prj-other", updateId.value(), ArtifactState.DELETING, LocalDateTime.now()));
+        assertFalse(repository.markDeleting(
+                OWNER, "prj-other", updateId.value(), Instant.now()));
 
         assertEquals(ArtifactState.AVAILABLE,
                 repository.findById(OWNER, updateId).orElseThrow().state());
@@ -90,9 +89,14 @@ class ArtifactRepositoryTenantDestructiveMutationTest extends PostgresTestContai
         ArtifactId replicaId = insertArtifact("art-replica", ArtifactState.AVAILABLE);
         insertReplica(replicaId, "rep-1");
 
-        assertTrue(repository.updateState(
-                OWNER, PROJECT, updateId.value(), ArtifactState.DELETING, LocalDateTime.now()));
-        assertTrue(repository.markPurged(OWNER, purgeId.value()));
+        assertTrue(repository.markDeleting(
+                OWNER, PROJECT, updateId.value(), Instant.now()));
+        assertFalse(repository.markPurged(OWNER, "foreign", purgeId.value(), Instant.now()));
+        assertFalse(repository.markPurged(OWNER, PROJECT, purgeId.value(), Instant.EPOCH));
+        assertFalse(repository.markPurged(OWNER, PROJECT, replicaId.value(), Instant.now()));
+        assertTrue(repository.markPurged(OWNER, PROJECT, purgeId.value(), Instant.now()));
+        assertFalse(repository.markPurged(OWNER, PROJECT, purgeId.value(), Instant.now()));
+        assertFalse(repository.markDeleting(OWNER, PROJECT, purgeId.value(), Instant.now()));
         assertTrue(repository.deleteReplica(OWNER, replicaId.value(), "rep-1"));
 
         assertEquals(ArtifactState.DELETING,
@@ -109,11 +113,11 @@ class ArtifactRepositoryTenantDestructiveMutationTest extends PostgresTestContai
         assertThrows(IllegalArgumentException.class,
                 () -> repository.findTombstonedBefore(OWNER, " ", Instant.now()));
         assertThrows(IllegalArgumentException.class,
-                () -> repository.updateState(" ", PROJECT, "art-1", ArtifactState.DELETING, LocalDateTime.now()));
+                () -> repository.markDeleting(" ", PROJECT, "art-1", Instant.now()));
         assertThrows(IllegalArgumentException.class,
-                () -> repository.updateState(OWNER, " ", "art-1", ArtifactState.DELETING, LocalDateTime.now()));
+                () -> repository.markDeleting(OWNER, " ", "art-1", Instant.now()));
         assertThrows(IllegalArgumentException.class,
-                () -> repository.markPurged("*", "art-1"));
+                () -> repository.markPurged("*", PROJECT, "art-1", Instant.now()));
         assertThrows(IllegalArgumentException.class,
                 () -> repository.deleteReplica(null, "art-1", "rep-1"));
     }

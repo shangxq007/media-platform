@@ -2,19 +2,13 @@ package com.example.platform.artifact.app;
 
 import com.example.platform.artifact.domain.Artifact;
 import com.example.platform.artifact.domain.ArtifactCatalogEntry;
-import com.example.platform.artifact.domain.ArtifactState;
 import com.example.platform.artifact.domain.ArtifactStatus;
 import com.example.platform.artifact.infrastructure.ArtifactPinRepository;
 import com.example.platform.artifact.infrastructure.ArtifactRepository;
-import com.example.platform.shared.identity.ArtifactId;
-import com.example.platform.shared.web.PlatformException;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 
@@ -26,8 +20,6 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class ArtifactLifecycleService {
-
-    private static final Logger log = LoggerFactory.getLogger(ArtifactLifecycleService.class);
 
     private final ArtifactCatalogService catalogService;
     private final ArtifactRepository canonicalArtifactRepository;
@@ -99,26 +91,13 @@ public class ArtifactLifecycleService {
             throw ArtifactLifecycleErrors.stillReferenced(artifactId);
         }
         Instant now = Instant.now();
-        ArtifactCatalogEntry tombstoned;
-        if (!canonicalArtifactRepository.updateState(tenantId, projectId, artifactId, ArtifactState.DELETING,
-                java.time.LocalDateTime.ofInstant(now, java.time.ZoneOffset.UTC))) {
-            throw ArtifactLifecycleErrors.notFound(artifactId);
+        if (!canonicalArtifactRepository.markDeleting(tenantId, projectId, artifactId, now)) {
+            throw ArtifactLifecycleErrors.stillReferenced(artifactId);
         }
-        ArtifactCatalogEntry existing = catalogService.findArtifact(tenantId, projectId, artifactId).orElse(artifact);
-        tombstoned = new ArtifactCatalogEntry(
-                existing.id(), existing.renderJobId(), existing.projectId(),
-                existing.format(), existing.resolution(), existing.duration(), existing.sizeBytes(),
-                existing.checksum(), ArtifactStatus.TOMBSTONED, now, existing.createdAt());
-        return tombstoned;
-    }
-
-    public void assertUsable(ArtifactCatalogEntry artifact) {
-        if (artifact == null) {
-            throw ArtifactLifecycleErrors.notFound("unknown");
-        }
-        if (artifact.status() == ArtifactStatus.TOMBSTONED || artifact.status() == ArtifactStatus.PURGED) {
-            throw ArtifactLifecycleErrors.tombstoned(artifact.id());
-        }
+        return new ArtifactCatalogEntry(
+                artifact.id(), artifact.renderJobId(), artifact.projectId(),
+                artifact.format(), artifact.resolution(), artifact.duration(), artifact.sizeBytes(),
+                artifact.checksum(), ArtifactStatus.TOMBSTONED, now, artifact.createdAt());
     }
 
     private ArtifactCatalogEntry requireActiveCatalogEntry(String tenantId, String projectId, String artifactId) {

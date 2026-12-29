@@ -90,7 +90,7 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "workflow-module/src/main/java/com/example/platform/workflow/run/CreativeResults.java": "4f673e5ebc9589b558d2b39d20d1539995491630485fa00d576a2b18413db13e",
     "artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactSourceFactsQuery.java": "57b8e873c6aa3793812769cfc32007795923b3f9979352f49934cdc46e56f63a",
     "operation-module/src/main/java/com/example/platform/operation/application/SourcePlacementGeometry.java": "0066fa0fa8f779c838f41980318860a6b4a0843e84af6e7809d0f17cbbeeefc0",
-    "artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactPinService.java": "34f5b57c43c1c8710adaf01c1166d491ec5b7e31172cda555cf4fde438e1d348",
+    "artifact-module/src/main/java/com/example/platform/artifact/app/ArtifactPinService.java": "47d72af0d8ed215dcb54e1b0164b12ed665ef93a5256364ae77767a452ca4e58",
     "identity-access-module/src/main/java/com/example/platform/identity/api/authorization/AuthorizationDecisionPort.java": "410bab27d6eada22316af5e9bf60b357db2f4adebb56c74c8687c995d822cc48",
     "media-module/src/main/java/com/example/platform/media/domain/stream/MediaStreamId.java": "3b5ee2acae0e44de0a3e464ef89255bf39cc6e998efbae0cb1de06af9e846488",
     "operation-module/src/main/java/com/example/platform/operation/invocation/OperationInvocationContext.java": "a31da87ee2d1251acf4f22d4574f212f2dba00755ebea92913495d211d712445",
@@ -3208,6 +3208,11 @@ def run_self_test(
         "catalog-module/src/main/java/com/example/platform/catalog/UnchangedCatalogProjection.java",
         "package com.example.platform.catalog; "
         "final class UnchangedCatalogProjection { String displayLabel; }")))
+
+    cases.append(("revision_pin_must_use_caller_transaction", (
+        "H8_GOVERNED_RUNTIME_SOURCE_HASH_MISMATCH_COUNT",), replace_once(
+            sources, "artifact/app/ArtifactPinService.java",
+            "pinRepository.insertTx(tx,", "pinRepository.insertTx(null,")))
 
     cases.append(("source_preflight_stream_cannot_substitute_for_artifact", (
         "H8_GOVERNED_RUNTIME_SOURCE_HASH_MISMATCH_COUNT",), replace_once(

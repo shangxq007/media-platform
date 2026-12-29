@@ -1,6 +1,8 @@
 package com.example.platform.artifact.infrastructure;
 
 import static com.example.platform.typedschema.jooq.generated.artifacts.tables.Artifact.ARTIFACT;
+import static com.example.platform.typedschema.jooq.generated.artifacts.tables.ArtifactPin.ARTIFACT_PIN;
+import static com.example.platform.typedschema.jooq.generated.artifacts.tables.ArtifactRelation.ARTIFACT_RELATION;
 import static com.example.platform.typedschema.jooq.generated.artifacts.tables.ArtifactReplica.ARTIFACT_REPLICA;
 
 import com.example.platform.artifact.domain.Artifact;
@@ -8,6 +10,7 @@ import com.example.platform.artifact.domain.ArtifactKind;
 import com.example.platform.artifact.domain.ArtifactMediaType;
 import com.example.platform.artifact.domain.ArtifactReplicaBinding;
 import com.example.platform.artifact.domain.ArtifactState;
+import com.example.platform.artifact.domain.ArtifactStateMachine;
 import com.example.platform.artifact.domain.ReplicaRole;
 import com.example.platform.shared.digest.ContentDigest;
 import com.example.platform.shared.identity.ArtifactId;
@@ -211,48 +214,53 @@ public class ArtifactRepository {
                 .and(ARTIFACT.TENANT_ID.eq(tenantId))));
     }
 
-    /**
-     * PROJECT-SCOPED state transition (AUTH-ARTIFACT-BOUNDARY-FIX-002): the addressed
-     * Artifact must belong to {@code projectId}. A cross-project Artifact is not
-     * matched, so the mutation fails closed instead of acting on it.
-     */
-    public boolean updateState(String tenantId, String projectId, String artifactId, ArtifactState state,
-            LocalDateTime tombstonedAt) {
+    public boolean markDeleting(String tenantId, String projectId, String artifactId, Instant now) {
+        return transitionUnreferenced(tenantId, projectId, artifactId, ArtifactState.DELETING,
+                ARTIFACT.TOMBSTONED_AT.isNull(), now);
+    }
+
+    public List<Artifact> findTombstonedBefore(String tenantId, String projectId, Instant cutoff) {
+        return dsl.selectFrom(ARTIFACT).where(inProject(tenantId, projectId).and(expired(cutoff)))
+                .fetch(this::mapArtifact);
+    }
+
+    public boolean markPurged(String tenantId, String projectId, String artifactId, Instant cutoff) {
+        return transitionUnreferenced(tenantId, projectId, artifactId, ArtifactState.DELETED,
+                expired(cutoff), Instant.now());
+    }
+
+    private static org.jooq.Condition expired(Instant cutoff) {
+        return ARTIFACT.STATE.eq(ArtifactState.DELETING.name()).and(ARTIFACT.TOMBSTONED_AT.lt(toDb(cutoff)));
+    }
+
+    private static org.jooq.Condition inProject(String tenantId, String projectId) {
         requireTenantId(tenantId);
         if (projectId == null || projectId.isBlank() || "*".equals(projectId)) {
             throw new IllegalArgumentException("explicit projectId is required");
         }
-        var step = dsl.update(ARTIFACT)
-                .set(ARTIFACT.STATE, state.name())
-                .set(ARTIFACT.TOMBSTONED_AT, tombstonedAt)
-                .where(ARTIFACT.ID.eq(artifactId)
-                        .and(ARTIFACT.TENANT_ID.eq(tenantId))
-                        .and(ARTIFACT.PROJECT_ID.eq(projectId)));
-        return step.execute() == 1;
+        return ARTIFACT.TENANT_ID.eq(tenantId).and(ARTIFACT.PROJECT_ID.eq(projectId));
     }
 
-    public List<Artifact> findTombstonedBefore(String tenantId, String projectId, Instant cutoff) {
-        requireTenantId(tenantId);
-        if (projectId == null || projectId.isBlank()) {
-            throw new IllegalArgumentException("explicit projectId is required");
-        }
-        var condition = ARTIFACT.STATE.eq(ArtifactState.DELETING.name())
-                .and(ARTIFACT.TOMBSTONED_AT.isNotNull())
-                .and(ARTIFACT.TOMBSTONED_AT.lt(toDb(cutoff)))
-                .and(ARTIFACT.TENANT_ID.eq(tenantId))
-                .and(ARTIFACT.PROJECT_ID.eq(projectId));
-        return dsl.selectFrom(ARTIFACT)
-                .where(condition)
-                .fetch(this::mapArtifact);
-    }
-
-    public boolean markPurged(String tenantId, String artifactId) {
-        requireTenantId(tenantId);
-        return dsl.update(ARTIFACT)
-                .set(ARTIFACT.STATE, ArtifactState.DELETED.name())
-                .set(ARTIFACT.TOMBSTONED_AT, LocalDateTime.now(ZoneOffset.UTC))
-                .where(ARTIFACT.ID.eq(artifactId).and(ARTIFACT.TENANT_ID.eq(tenantId)))
-                .execute() == 1;
+    private boolean transitionUnreferenced(String tenantId, String projectId, String id,
+            ArtifactState target, org.jooq.Condition eligible, Instant now) {
+        var scope = inProject(tenantId, projectId).and(ARTIFACT.ID.eq(id)).and(eligible);
+        return dsl.transactionResult(configuration -> {
+            var tx = configuration.dsl();
+            // Wait for foreign key writers. The next statement takes a fresh READ COMMITTED snapshot.
+            var current = tx.select(ARTIFACT.STATE).from(ARTIFACT).where(scope).forUpdate().fetchOne(ARTIFACT.STATE);
+            if (current == null || !ArtifactStateMachine.canTransition(ArtifactState.valueOf(current), target)) {
+                return false;
+            }
+            return tx.update(ARTIFACT)
+                    .set(ARTIFACT.STATE, target.name())
+                    .set(ARTIFACT.TOMBSTONED_AT, toDb(now))
+                    .where(scope)
+                    .andNotExists(tx.selectOne().from(ARTIFACT_PIN).where(ARTIFACT_PIN.ARTIFACT_ID.eq(id)))
+                    .andNotExists(tx.selectOne().from(ARTIFACT_RELATION)
+                            .where(ARTIFACT_RELATION.SOURCE_ARTIFACT_ID.eq(id)
+                                    .or(ARTIFACT_RELATION.TARGET_ARTIFACT_ID.eq(id))))
+                    .execute() == 1;
+        });
     }
 
     private static void requireTenantId(String tenantId) {

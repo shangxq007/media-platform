@@ -209,6 +209,8 @@ class H8OperationInvocationBoundaryGuardTest {
         assertTrue(Integer.parseInt(total.group(1)) >= 206, result.output());
         assertTrue(result.output().contains(
                 "H8_MUTATION source_preflight_stream_cannot_substitute_for_artifact=PASS"), result.output());
+        assertTrue(result.output().contains(
+                "H8_MUTATION revision_pin_must_use_caller_transaction=PASS"), result.output());
         REQUIRED_RECOVERY_CONTROLS.forEach(control -> assertTrue(result.output().lines()
                 .anyMatch(line -> line.startsWith("H8_MUTATION " + control + "=PASS")),
                 "missing recovery negative control: " + control + "\n" + result.output()));
