@@ -140,4 +140,4 @@ Requires manual `workflow_dispatch`:
 | `scripts/update-gitops-manifests.sh` | Update GitOps manifests with image tags |
 | `scripts/local-test.sh` | Local test runner |
 | `scripts/smoke-local.sh` | Local smoke tests |
-| `scripts/smoke/e2e-render-flow.sh` | End-to-end render flow smoke test |
+| `python3 -IB scripts/dev/verify e2e` | Use the approved isolated environment and inputs in the [render runbook](../runbook-e2e-render-flow.md). |
