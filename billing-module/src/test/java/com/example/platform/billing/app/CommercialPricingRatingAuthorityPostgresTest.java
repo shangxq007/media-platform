@@ -50,6 +50,8 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainerSupport {
 
     private static final Instant EFFECTIVE = Instant.parse("2026-08-29T08:00:00Z");
+    // The V1 observation and metering tables are append-only, including in a migrated test database.
+    private final String tenant = "rating-" + java.util.UUID.randomUUID();
     private static DataSource dataSource;
     private static AnnotationConfigApplicationContext context;
     private static JdbcTemplate jdbc;
@@ -72,6 +74,8 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
         billableRepository = context.getBean(BillableUsageJdbcRepository.class);
         ratedRepository = context.getBean(RatedUsageJdbcRepository.class);
         audit = context.getBean(TestRatingAudit.class);
+        pricing.saveRule(rule("GLOBAL", "rule-api", "api", 1, 5, "USD",
+                EFFECTIVE.minusSeconds(60), null));
     }
 
     @AfterAll
@@ -84,19 +88,7 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
     void reset() {
         jdbc.execute("DROP TRIGGER IF EXISTS fail_rated_insert ON billing.rated_usage_record");
         jdbc.execute("DROP FUNCTION IF EXISTS billing.fail_rated_insert_for_test()");
-        jdbc.update("DELETE FROM billing.rated_usage_record WHERE tenant_id='tenant-a'");
-        jdbc.update("DELETE FROM billing.billable_usage WHERE tenant_id='tenant-a'");
-        jdbc.update("DELETE FROM billing.observed_runtime_usage WHERE tenant_id='tenant-a'");
-        jdbc.update("DELETE FROM billing.discount_policy WHERE tenant_id='tenant-a'");
-        jdbc.update("DELETE FROM billing.custom_pricing_rule WHERE tenant_id='tenant-a'");
-        jdbc.update("""
-                DELETE FROM billing.pricing_rule
-                WHERE (tenant_id='GLOBAL' AND rule_key IN ('rule-api','eur-rule','overflow-rule','tiered-api'))
-                OR tenant_id='tenant-a'
-                """);
         audit.reset();
-        pricing.saveRule(rule("GLOBAL", "rule-api", "api", 1, 5, "USD",
-                EFFECTIVE.minusSeconds(60), null));
     }
 
     @Test
@@ -104,33 +96,33 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
         var seed = pricing.getPricingRule("price-pro");
         assertEquals(List.of(), seed.tiers());
         assertEquals(new Money(9999, "USD"), seed.unitPrice());
-        assertEquals(seed, pricing.requireEffectiveRuleForMeter("tenant-a", "offering.pro", EFFECTIVE));
-        pricing.saveRule(rule("tenant-a", "broken", "other", 1, 2, "USD", EFFECTIVE, null));
+        assertEquals(seed, pricing.requireEffectiveRuleForMeter(tenant, "offering.pro", EFFECTIVE));
+        pricing.saveRule(rule(tenant, "broken", "other", 1, 2, "USD", EFFECTIVE, null));
         for (String malformed : List.of("[1]", "1,2", "3,2,1,0", "1,2,3;")) {
             assertEquals(1, jdbc.update("""
-                    UPDATE billing.pricing_rule SET tier_config=? WHERE tenant_id='tenant-a' AND id='broken'
-                    """, malformed));
+                    UPDATE billing.pricing_rule SET tier_config=? WHERE tenant_id=? AND id='broken'
+                    """, malformed, tenant));
             assertThrows(IllegalArgumentException.class,
-                    () -> pricing.requireEffectiveRuleForMeter("tenant-a", "other", EFFECTIVE));
-            assertEquals("rule-api", pricing.requireEffectiveRuleForMeter("tenant-a", "api", EFFECTIVE).ruleKey());
+                    () -> pricing.requireEffectiveRuleForMeter(tenant, "other", EFFECTIVE));
+            assertEquals("rule-api", pricing.requireEffectiveRuleForMeter(tenant, "api", EFFECTIVE).ruleKey());
         }
-        assertEquals(0L, ratedRepository.countByTenant("tenant-a"));
+        assertEquals(0L, ratedRepository.countByTenant(tenant));
     }
 
     @Test
     void activeTenantMeterWinsAndAmbiguityNeverFallsBackToGlobal() {
-        pricing.saveRule(rule("tenant-a", "local", "api", 1, 1, "USD", EFFECTIVE, null));
-        assertEquals("local", pricing.requireEffectiveRuleForMeter("tenant-a", "api", EFFECTIVE).ruleKey());
-        pricing.saveRule(rule("tenant-a", "other", "api", 1, 2, "USD", EFFECTIVE, null));
+        pricing.saveRule(rule(tenant, "local", "api", 1, 1, "USD", EFFECTIVE, null));
+        assertEquals("local", pricing.requireEffectiveRuleForMeter(tenant, "api", EFFECTIVE).ruleKey());
+        pricing.saveRule(rule(tenant, "other", "api", 1, 2, "USD", EFFECTIVE, null));
         assertThrows(IllegalStateException.class,
-                () -> pricing.requireEffectiveRuleForMeter("tenant-a", "api", EFFECTIVE));
+                () -> pricing.requireEffectiveRuleForMeter(tenant, "api", EFFECTIVE));
         assertEquals("rule-api", pricing.requireEffectiveRuleForMeter("tenant-b", "api", EFFECTIVE).ruleKey());
     }
 
     @Test
     void pricingPersistsExactVersionEffectivityAndTenantOverride() {
         pricing.saveOverride(new com.example.platform.billing.domain.CustomPricingRule(
-                "override-a", "tenant-a", "workspace-a", "api", 1,
+                "override-a", tenant, "workspace-a", "api", 1,
                 new Money(4, "USD"), 1, 4, EFFECTIVE.minusSeconds(30), null,
                 "ACTIVE", EFFECTIVE.minusSeconds(30)));
 
@@ -138,7 +130,7 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
                 new PricingQuoteCommand("tenant-b", null, "api", 3,
                         "rule-api", 1, EFFECTIVE, Map.of()));
         PricingRuleService.PricingPreviewResult overridden = pricing.previewPricing(
-                new PricingQuoteCommand("tenant-a", "workspace-a", "api", 3,
+                new PricingQuoteCommand(tenant, "workspace-a", "api", 3,
                         "rule-api", 1, EFFECTIVE, Map.of()));
 
         assertEquals(new Money(15, "USD"), global.amount());
@@ -153,31 +145,31 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
     @Test
     void unknownMeterRuleVersionAndInactiveIntervalFailClosed() {
         assertThrows(IllegalStateException.class, () -> pricing.previewPricing(
-                new PricingQuoteCommand("tenant-a", null, "unknown", 1,
+                new PricingQuoteCommand(tenant, null, "unknown", 1,
                         "rule-api", 1, EFFECTIVE, Map.of())));
         assertThrows(IllegalStateException.class, () -> pricing.previewPricing(
-                new PricingQuoteCommand("tenant-a", null, "api", 1,
+                new PricingQuoteCommand(tenant, null, "api", 1,
                         "missing", 1, EFFECTIVE, Map.of())));
         assertThrows(IllegalStateException.class, () -> pricing.previewPricing(
-                new PricingQuoteCommand("tenant-a", null, "api", 1,
+                new PricingQuoteCommand(tenant, null, "api", 1,
                         "rule-api", 2, EFFECTIVE, Map.of())));
         assertThrows(IllegalStateException.class, () -> pricing.previewPricing(
-                new PricingQuoteCommand("tenant-a", null, "api", 1,
+                new PricingQuoteCommand(tenant, null, "api", 1,
                         "rule-api", 1, EFFECTIVE.minusSeconds(120), Map.of())));
     }
 
     @Test
     void discountPersistsExactTenantMeterVersionCurrencyAndEffectivity() {
-        var discount = pricing.createDiscountPolicy("tenant-a", "discount-api", 3,
+        var discount = pricing.createDiscountPolicy(tenant, "discount-api", 3,
                 "api", "USD", "API discount", "", "PERCENTAGE",
                 1, 5, 0, Map.of(), EFFECTIVE.minusSeconds(1), null);
 
         var quote = pricing.previewPricing(new PricingQuoteCommand(
-                "tenant-a", null, "api", 3, "rule-api", 1, EFFECTIVE, Map.of()));
+                tenant, null, "api", 3, "rule-api", 1, EFFECTIVE, Map.of()));
 
         assertEquals(new Money(12, "USD"), quote.amount());
         assertEquals(discount,
-                pricingRepository.findDiscount("tenant-a", "discount-api", 3).orElseThrow());
+                pricingRepository.findDiscount(tenant, "discount-api", 3).orElseThrow());
     }
 
     @Test
@@ -193,12 +185,12 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
         assertEquals(tiered,
                 pricingRepository.findRule("GLOBAL", "tiered-api", 4).orElseThrow());
         assertEquals(new Money(1_250, "USD"), pricing.previewPricing(new PricingQuoteCommand(
-                "tenant-a", null, "tier-api", 150, "tiered-api", 4, EFFECTIVE, Map.of())).amount());
+                tenant, null, "tier-api", 150, "tiered-api", 4, EFFECTIVE, Map.of())).amount());
     }
 
     @Test
     void ratingExactReplayPersistsCompleteProvenance() {
-        BillableUsage usage = billableRepository.append(usage("tenant-a", "bill-1", 3));
+        BillableUsage usage = billableRepository.append(usage(tenant, "bill-1", 3));
         RateUsageCommand command = new RateUsageCommand(
                 usage, "rule-api", 1, "rate-command-1", EFFECTIVE, "trace-rate");
 
@@ -210,28 +202,28 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
         assertEquals(3L, first.quantityBaseUnits());
         assertEquals(1L, first.pricingRuleVersion());
         assertEquals("bill-1", first.billableUsageId());
-        assertEquals(1L, ratedRepository.countByTenant("tenant-a"));
+        assertEquals(1L, ratedRepository.countByTenant(tenant));
         assertEquals(1, audit.calls);
     }
 
     @Test
     void ratingMismatchTenantIsolationCurrencyAndOverflowFailClosed() {
-        BillableUsage usage = billableRepository.append(usage("tenant-a", "bill-2", 3));
+        BillableUsage usage = billableRepository.append(usage(tenant, "bill-2", 3));
         RateUsageCommand first = new RateUsageCommand(
                 usage, "rule-api", 1, "same-key", EFFECTIVE, "trace-rate");
         rating.rate(first);
         assertThrows(IllegalStateException.class, () -> rating.rate(new RateUsageCommand(
-                usage("tenant-a", "different", 3), "rule-api", 1,
+                usage(tenant, "different", 3), "rule-api", 1,
                 "same-key", EFFECTIVE, "trace-rate")));
         assertEquals(0L, ratedRepository.countByTenant("tenant-b"));
 
         pricing.saveRule(rule("GLOBAL", "eur-rule", "eur", 1, 2, "EUR",
                 EFFECTIVE.minusSeconds(1), null));
-        BillableUsage wrongMeter = billableRepository.append(usage("tenant-a", "bill-eur", 1));
+        BillableUsage wrongMeter = billableRepository.append(usage(tenant, "bill-eur", 1));
         assertThrows(IllegalStateException.class, () -> rating.rate(new RateUsageCommand(
                 wrongMeter, "eur-rule", 1, "currency-mismatch", EFFECTIVE, "trace")));
 
-        pricing.saveRule(rule("GLOBAL", "overflow-rule", "api", 1, Long.MAX_VALUE, "USD",
+        pricing.saveRule(rule(tenant, "overflow-rule", "api", 1, Long.MAX_VALUE, "USD",
                 EFFECTIVE.minusSeconds(1), null));
         assertThrows(ArithmeticException.class, () -> rating.rate(new RateUsageCommand(
                 usage, "overflow-rule", 1, "overflow", EFFECTIVE, "trace")));
@@ -239,20 +231,20 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
 
     @Test
     void concurrentDuplicateRatingCreatesOneRecord() throws Exception {
-        BillableUsage usage = billableRepository.append(usage("tenant-a", "bill-concurrent", 3));
+        BillableUsage usage = billableRepository.append(usage(tenant, "bill-concurrent", 3));
         RateUsageCommand command = new RateUsageCommand(
                 usage, "rule-api", 1, "concurrent-rate", EFFECTIVE, "trace-rate");
 
         List<RatedUsageRecord> results = concurrently(12, () -> rating.rate(command));
 
         assertEquals(1, results.stream().distinct().count());
-        assertEquals(1L, ratedRepository.countByTenant("tenant-a"));
+        assertEquals(1L, ratedRepository.countByTenant(tenant));
         assertEquals(1, audit.calls);
     }
 
     @Test
     void ratingPersistenceAndAuditFailuresRollBack() {
-        BillableUsage usage = billableRepository.append(usage("tenant-a", "bill-rollback", 3));
+        BillableUsage usage = billableRepository.append(usage(tenant, "bill-rollback", 3));
         jdbc.execute("""
                 CREATE FUNCTION billing.fail_rated_insert_for_test() RETURNS trigger AS $$
                 BEGIN RAISE EXCEPTION 'rated persistence failure'; END; $$ LANGUAGE plpgsql
@@ -270,7 +262,7 @@ class CommercialPricingRatingAuthorityPostgresTest extends PostgresTestContainer
         audit.fail = true;
         assertThrows(IllegalStateException.class, () -> rating.rate(new RateUsageCommand(
                 usage, "rule-api", 1, "audit-fail", EFFECTIVE, "trace")));
-        assertEquals(0L, ratedRepository.countByTenant("tenant-a"));
+        assertEquals(0L, ratedRepository.countByTenant(tenant));
     }
 
     private static PricingRule rule(String tenantId, String id, String meter, long version,
