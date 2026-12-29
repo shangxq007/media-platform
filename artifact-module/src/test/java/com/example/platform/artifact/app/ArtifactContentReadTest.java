@@ -181,6 +181,13 @@ class ArtifactContentReadTest {
 
     // ---- SOURCE_MEDIA receipt fallback ----
 
+    @Test void bothProjectReadsRejectForeignTenantBeforeLookup() {
+        var foreign = new ArtifactProjectScope("tenant-b", "project-a");
+        assertThrows(RuntimeException.class, () -> service.readProjectArtifact(foreign, sourceId));
+        assertThrows(RuntimeException.class, () -> service.readProjectSourceArtifact(foreign, sourceId));
+        verifyNoInteractions(scoped, query, storage, placements);
+    }
+
     @Test void sourceReplicaWithoutProviderUsesCommittedReceipt() {
         sourceReady();
         var result = service.readProjectSourceArtifact(projectScope, sourceId);

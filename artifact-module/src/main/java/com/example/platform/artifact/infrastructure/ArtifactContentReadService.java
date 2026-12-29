@@ -54,9 +54,7 @@ public class ArtifactContentReadService implements ArtifactContentRead {
 
     @Override
     public Content readProjectArtifact(ArtifactProjectScope scope, ArtifactId id) {
-        TenantGuard.assertSameTenant(scope.tenantId());
-        var artifact = scoped.findProjectArtifact(scope, id)
-                .orElseThrow(() -> failure(ArtifactApplicationService.ArtifactAccessFailure.NOT_FOUND));
+        var artifact = requireProjectArtifact(scope, id);
         if (artifact.artifactKind() == ArtifactKind.SOURCE_MEDIA) {
             return readProjectSource(scope, id, artifact);
         }
@@ -65,19 +63,20 @@ public class ArtifactContentReadService implements ArtifactContentRead {
 
     @Override
     public Content readProjectSourceArtifact(ArtifactProjectScope scope, ArtifactId id) {
-        TenantGuard.assertSameTenant(scope.tenantId());
-        var artifact = scoped.findProjectArtifact(scope, id)
-                .orElseThrow(() -> failure(ArtifactApplicationService.ArtifactAccessFailure.NOT_FOUND));
+        var artifact = requireProjectArtifact(scope, id);
         if (artifact.artifactKind() != ArtifactKind.SOURCE_MEDIA) {
             throw failure(ArtifactApplicationService.ArtifactAccessFailure.NOT_FOUND);
         }
         return readProjectSource(scope, id, artifact);
     }
 
+    private Artifact requireProjectArtifact(ArtifactProjectScope scope, ArtifactId id) {
+        TenantGuard.assertSameTenant(scope.tenantId());
+        return scoped.findProjectArtifact(scope, id)
+                .orElseThrow(() -> failure(ArtifactApplicationService.ArtifactAccessFailure.NOT_FOUND));
+    }
+
     private Content readProjectSource(ArtifactProjectScope scope, ArtifactId id, Artifact artifact) {
-        if (artifact.artifactKind() != ArtifactKind.SOURCE_MEDIA) {
-            throw failure(ArtifactApplicationService.ArtifactAccessFailure.NOT_FOUND);
-        }
         if (artifact.state() != ArtifactState.AVAILABLE) {
             throw failure(ArtifactApplicationService.ArtifactAccessFailure.NOT_AVAILABLE);
         }
