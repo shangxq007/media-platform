@@ -25,9 +25,7 @@ import java.util.Map;
  * <p>{@link #toSnapshot(TimelineCandidate, String)} remains the bounded import
  * projection for non-persisted editor/import candidates. Canonical revision
  * persistence and merge use {@link #toSnapshot(TimelineDocument, String)}.
- * The candidate carries exact rational {@link MediaTime}; the snapshot space
- * uses milliseconds, mirroring the existing {@code TimelineDocument} mapping
- * (start/duration/source bounds) with zero floating-point loss.</p>
+ * Both paths retain rational {@link MediaTime} for start, duration and source bounds.</p>
  */
 public final class TimelineSnapshotConverter {
 
@@ -288,20 +286,5 @@ public final class TimelineSnapshotConverter {
                         .map(k -> new com.example.platform.timeline.canonicalmodel.CanonicalAutomationKeyframe(
                                 k.keyframeId(), k.time(), k.value(), k.interpolation()))
                         .toList())).toList();
-    }
-
-    /**
-     * Exact rational MediaTime -&gt; integer milliseconds (half-up).
-     *
-     * <p>PROJECTION ONLY — used at the legacy timeline-1.0 document boundary
-     * ({@link TimelineDocument} expresses time in {@link java.time.Duration}).
-     * Never a merge semantic authority; canonical merge time is exact
-     * {@link MediaTime} end-to-end (C1-CNM1).</p>
-     */
-    private static long toMillis(MediaTime time) {
-        if (time == null) {
-            return 0L;
-        }
-        return (time.ticks() * 1000L + time.timeScale() / 2) / time.timeScale();
     }
 }

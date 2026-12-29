@@ -518,20 +518,29 @@ public class TimelinePatchApplier {
     }
 
     private TimelinePatchApplicationResult applyMetadata(CanonicalTimelineSnapshot s, TimelineChangeOperation op) {
-        Map<String, String> meta = new HashMap<>(s.safeMetadata() != null ? s.safeMetadata() : Map.of());
-        String afterVal = afterVal(op);
-        if (afterVal != null) {
-            // Handle {key=value, key2=value2} format from diff calculator
-            String cleaned = afterVal.startsWith("{") && afterVal.endsWith("}")
-                    ? afterVal.substring(1, afterVal.length() - 1) : afterVal;
-            for (String entry : cleaned.split(", ")) {
-                if (entry.contains("=")) {
-                    String[] parts = entry.split("=", 2);
-                    meta.put(parts[0].trim(), parts[1].trim());
-                }
+        String path = op.path().value();
+        Map<String, String> meta;
+        if (path.equals("timeline.metadata")) {
+            // Replace the entire non-aspect map, including deletion of omitted keys.
+            var values = op.afterValue() == null ? null : op.afterValue().objectValue();
+            if (values == null || values.containsKey(TimelineSnapshotConverter.ASPECT_KEY)) {
+                return fail(TimelinePatchApplicationIssueCode.INVALID_PAYLOAD, path, "Expected metadata map");
             }
+            meta = new HashMap<>(values);
+            String aspect = s.safeMetadata().get(TimelineSnapshotConverter.ASPECT_KEY);
+            if (aspect != null) meta.put(TimelineSnapshotConverter.ASPECT_KEY, aspect);
+        } else {
+            String prefix = "timeline.metadata.";
+            String key = path.startsWith(prefix) ? path.substring(prefix.length()) : "";
+            String entry = afterVal(op);
+            if (key.isBlank() || key.equals(TimelineSnapshotConverter.ASPECT_KEY)
+                    || entry == null || !entry.startsWith(key + "=")) {
+                return fail(TimelinePatchApplicationIssueCode.INVALID_PAYLOAD, path, "Expected matching metadata key");
+            }
+            meta = new HashMap<>(s.safeMetadata());
+            meta.put(key, entry.substring(key.length() + 1));
         }
-        return ok(s.withMetadata(meta));
+        return ok(s.withMetadata(Map.copyOf(meta)));
     }
 
     // --- EFFECT / TRANSITION / AUTOMATION apply

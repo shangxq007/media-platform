@@ -27,7 +27,11 @@ import com.example.platform.shared.web.TenantContext;
 import com.example.platform.timeline.adapter.TimelineRevisionRepository;
 import com.example.platform.timeline.adapter.TimelineSnapshotService;
 import com.example.platform.timeline.api.serialization.InternalTimelineJson;
+import com.example.platform.timeline.app.TimelineDocumentJsonSerializer;
 import com.example.platform.timeline.app.TimelineRevisionRefMutation;
+import com.example.platform.timeline.canonical.CompositionAspectRatio;
+import com.example.platform.timeline.canonical.TimelineDocument;
+import com.example.platform.timeline.canonical.TimelineMetadata;
 import com.example.platform.timeline.app.TimelineArtifactPinValidator;
 import com.example.platform.timeline.app.TimelineMergeEngine;
 import com.example.platform.timeline.diff.merge.preview.TimelineMergePreviewService;
@@ -210,7 +214,7 @@ class CheckpointARound5PersistentMergePinIT extends PostgresTestContainerSupport
                 .set(TIMELINE_REVISION.INTERNAL_REVISION, revNumber)
                 .set(TIMELINE_REVISION.CONTENT_HASH,
                         new com.example.platform.timeline.canonical.TimelineContentDigester().digest(
-                                com.example.platform.timeline.app.TimelineDocumentJsonSerializer.deserialize(
+                                TimelineDocumentJsonSerializer.deserialize(
                                         snapshotService.findOwnedById(projectId, TENANT, snapshotId)
                                                 .orElseThrow().payloadJson())))
                 .set(TIMELINE_REVISION.SCHEMA_VERSION, "timeline-1.0")
@@ -223,7 +227,11 @@ class CheckpointARound5PersistentMergePinIT extends PostgresTestContainerSupport
 
     private String persistRevision(String revId, String projectId, String parentRevId, int revNumber,
             String payload) {
-        String canonicalPayload = canonicalPayload(projectId, payload);
+        return persistDocument(revId, projectId, parentRevId, revNumber, canonicalPayload(projectId, payload));
+    }
+
+    private String persistDocument(String revId, String projectId, String parentRevId, int revNumber,
+            String canonicalPayload) {
         String snapshotId = snapshotService.saveTx(
                 dsl, projectId, TENANT, canonicalPayload, "timeline-1.0");
         insertRevision(revId, projectId, parentRevId, revNumber, snapshotId);
@@ -290,7 +298,7 @@ class CheckpointARound5PersistentMergePinIT extends PostgresTestContainerSupport
         var document = com.example.platform.timeline.diff.calculation.TimelineSnapshotConverter
                 .toDocument(com.example.platform.timeline.diff.calculation.TimelineSnapshotConverter
                         .toSnapshot(candidate, "fixture"));
-        return com.example.platform.timeline.app.TimelineDocumentJsonSerializer.serialize(document);
+        return TimelineDocumentJsonSerializer.serialize(document);
     }
 
     @Test
@@ -434,6 +442,42 @@ class CheckpointARound5PersistentMergePinIT extends PostgresTestContainerSupport
         assertEquals(0, dsl.fetchCount(DSL.selectFrom(ARTIFACT_PIN)
                 .where(ARTIFACT_PIN.PROJECT_ID.eq(productId))));
         assertEquals("target", currentRevisionService.currentHead(dsl, ref));
+    }
+
+    @Test
+    void reloadCombinesExactMetadataReplacementWithIndependentAspectChange() {
+        String project = "prod-meta-" + java.util.UUID.randomUUID();
+        insertProduct(project);
+        insertArtifact("art-1", DIGEST_HEX);
+        buildServices(queryReturning(artifactFor("art-1", DIGEST_HEX)));
+        var doc = TimelineDocumentJsonSerializer.deserialize(canonicalPayload(project,
+                internalPayload(InternalTimelineJson.mapper(), "tl-1", 1000L, "art-1", DIGEST_HEX)));
+        var original = java.util.Map.of("removed", "delete me");
+        var edited = java.util.Map.of(" x=a, b ", " 值, timelineDocument.title=wrong ");
+        var aspect = new CompositionAspectRatio(9, 16);
+        var requested = new TimelineMetadata(" title, a=b ", "{x=y, z}", edited);
+        java.util.function.Function<TimelineMetadata, String> payload = metadata ->
+                TimelineDocumentJsonSerializer.serialize(new TimelineDocument(
+                        doc.getSchemaVersion(), doc.getTracks(), metadata));
+        persistDocument("base", project, null, 1, payload.apply(new TimelineMetadata("", "", original)));
+        persistDocument("source", project, "base", 2, payload.apply(requested));
+        persistDocument("target", project, "base", 3,
+                payload.apply(new TimelineMetadata("", "", original, aspect)));
+        var ref = com.example.platform.timeline.revisioncommand.RevisionRef.main(TENANT, project);
+        assertTrue(currentRevisionService.bootstrap(dsl, ref, "target"));
+
+        var result = mergeEngine.merge(com.example.platform.render.testsupport.TimelineMutationTestSupport
+                .mergeRequest(project, TENANT, "base", "source", "target",
+                        RenderTestSchemaFixture.SERVER_ACTOR, "merge"));
+
+        assertEquals(TimelineMergeResult.MergeStatus.MERGED, result.status());
+        assertEquals(result.mergedRevisionId(), currentRevisionService.currentHead(dsl, ref));
+        var row = new TimelineRevisionRepository(dsl)
+                .findOwnedById(result.mergedRevisionId(), project, TENANT).orElseThrow();
+        var snapshot = snapshotService.findOwnedById(project, TENANT, row.snapshotId()).orElseThrow();
+        var reloaded = TimelineDocumentJsonSerializer.deserialize(snapshot.payloadJson());
+        assertEquals(new TimelineMetadata(requested.title(), requested.description(), edited, aspect),
+                reloaded.getMetadata());
     }
 
     private long countRevisions(String productId) {

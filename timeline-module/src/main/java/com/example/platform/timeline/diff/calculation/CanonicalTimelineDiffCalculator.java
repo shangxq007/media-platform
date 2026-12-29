@@ -758,9 +758,10 @@ public class CanonicalTimelineDiffCalculator {
                     Objects.requireNonNullElse(afterAspect, defaultAspect)));
         }
         if (!bm.equals(am)) {
-            ops.add(change(seq, TimelineChangeType.METADATA_CHANGED,
-                    TimelineChangeScope.METADATA, "timeline.metadata",
-                    String.valueOf(bm), String.valueOf(am)));
+            ops.add(new TimelineChangeOperation(new TimelineChangeOperationId("op-" + (++seq[0])),
+                    TimelineChangeType.METADATA_CHANGED, TimelineChangeScope.METADATA,
+                    new TimelineChangePath("timeline.metadata"),
+                    TimelineChangePayload.ofMap(bm), TimelineChangePayload.ofMap(am), Map.of()));
         }
     }
 

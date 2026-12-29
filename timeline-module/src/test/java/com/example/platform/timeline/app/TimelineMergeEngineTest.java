@@ -132,6 +132,16 @@ class TimelineMergeEngineTest {
                 doc.getMetadata(), doc.getAudioMix(), List.of(alignment));
     }
 
+    @Test
+    void propertiesWithIdenticalDisplayStringsButDifferentKeysConflict() {
+        var doc = document(0, 1_000);
+        var one = new TimelineMetadata("", "", Map.of("a", "x, timelineDocument.property.b=y"));
+        var two = new TimelineMetadata("", "", Map.of("a", "x", "b", "y"));
+        stubDocuments(doc, new TimelineDocument(doc.getSchemaVersion(), doc.getTracks(), one),
+                new TimelineDocument(doc.getSchemaVersion(), doc.getTracks(), two));
+        assertEquals(TimelineMergeResult.MergeStatus.CONFLICTS, engine.mergeSemantic(request()).status());
+    }
+
     private void stubDocuments(
             TimelineDocument base, TimelineDocument source, TimelineDocument target) {
         stubRevision(BASE, "snapshot-base", base);

@@ -67,6 +67,19 @@ class TimelinePatchApplierTest {
         assertEquals("New", r.patchedSnapshot().safeMetadata().get("title"));
     }
 
+    @Test
+    void singleMetadataEntryCannotReplaceOtherKeysOrOverrideAspect() {
+        var base = snap("rev-1");
+        var result = applier.apply(base, patchOf(TimelineChangeType.METADATA_CHANGED,
+                "timeline.metadata.title", "Old", "title= a, other=x=y "));
+        assertEquals(Map.of("title", " a, other=x=y "), result.patchedSnapshot().safeMetadata());
+        for (String key : List.of("other", TimelineSnapshotConverter.ASPECT_KEY)) {
+            var invalid = applier.apply(base, patchOf(TimelineChangeType.METADATA_CHANGED,
+                    "timeline.metadata." + key, "Old", "title=wrong"));
+            assertEquals(TimelinePatchApplicationStatus.VALIDATION_FAILED, invalid.status());
+        }
+    }
+
     @Test @DisplayName("Output profile changed")
     void outputProfileChanged() {
         CanonicalTimelineOutputProfileSnapshot p = new CanonicalTimelineOutputProfileSnapshot("p1", "mp4", "16:9", 1920, 1080, Map.of());

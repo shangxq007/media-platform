@@ -10,6 +10,10 @@ public record TimelineChangePayload(
         String stringValue,
         Map<String, String> objectValue) {
 
+    public TimelineChangePayload {
+        if (objectValue != null) objectValue = Map.copyOf(objectValue);
+    }
+
     public static TimelineChangePayload ofString(String v) {
         return new TimelineChangePayload(v, null);
     }
