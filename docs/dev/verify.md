@@ -31,6 +31,11 @@ and total limit in MiB. Route HOME, TMPDIR, VERIFY_EVIDENCE and GRADLE_USER_HOME
 roots. For Gradle builds include a private source copy or disposable linked worktree under a
 reserved root. Use --rootless for private container storage and set VERIFY_PODMAN_ROOT to
 a dedicated private directory under a reserved root for the supervised L3 namespace probe.
+For offline service runs, reuse an approved read-only VFS supply with `--image-store`
+and `--image-index-sha256` where available. The digest is SHA-256 over the concatenated
+binary SHA-256 values of the sealed image and layer indexes in that order. Verify the whole
+supply before sealing. Keep each run's writable graph, runtime and database isolated.
+Without a sealed supply, reserve the full unpacked image and build cost before starting.
 Check tmpfs budgets and mounts independently. Stop for readmission before exceeding a bound.
 Do not start a nested guard. Child commands inherit the supervisor session.
 

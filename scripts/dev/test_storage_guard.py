@@ -77,7 +77,7 @@ class GuardTest(unittest.TestCase):
                 "check=runpy.run_path(sys.argv[2])['check']; "
                 "check([p],growth_mib=1); (p/'first').write_bytes(bytes(1024*1024)); "
                 "check([p],growth_mib=8); (p/'second').touch()")
-        self.assertNotEqual(self.launch(code), 0)
+        self.assertNotEqual(self.launch(code, "--retain-mib", "1"), 0)
         self.assertEqual((self.root / 'first').stat().st_size, 1024*1024)
         self.assertFalse((self.root / 'second').exists())
         self.assertEqual(self.record()["state"], "settled")
@@ -190,6 +190,23 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.launch("pass"), 75)
         with self.assertRaises(FileNotFoundError):
             guard.load_record(self.state / "missing")
+
+    def test_writable_or_changed_image_supply_refused(self):
+        import hashlib
+        from unittest.mock import patch
+        with self.assertRaisesRegex(RuntimeError, "writable image supply"):
+            guard.immutable_images(self.root, "a"*64)
+        for kind in ("images", "layers"):
+            path = self.root / ("vfs-" + kind) / (kind + ".json")
+            path.parent.mkdir()
+            path.write_bytes(b"[]")
+        digest = hashlib.sha256(hashlib.sha256(b"[]").digest()*2).hexdigest()
+        with patch.object(guard.os, "statvfs") as stats:
+            stats.return_value.f_flag = os.ST_RDONLY
+            self.assertEqual(self.root, guard.immutable_images(self.root, digest))
+            path.write_bytes(b"[{}]")
+            with self.assertRaisesRegex(RuntimeError, "changed image supply"):
+                guard.immutable_images(self.root, digest)
 
     def test_unmetered_first_render_cannot_create_output(self):
         target = self.root / "never"
