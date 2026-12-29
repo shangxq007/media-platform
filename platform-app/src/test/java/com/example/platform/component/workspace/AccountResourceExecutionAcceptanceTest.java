@@ -41,8 +41,8 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         projectA=readId(callScope(tenant,creator,"POST","/api/identity/tenants/"+tenant+"/projects",Map.of("name","A Project","workspaceId",wsA)),"id");
         projectB=readId(callScope(tenantB,ownerB,"POST","/api/identity/tenants/"+tenantB+"/projects",Map.of("name","B Project","workspaceId",wsB)),"id");
         // V28: the canonical asset identity is the Artifact; the retired Media registration surface is gone.
-        asScope(tenant,creator,()->jdbc.update("insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,byte_length,media_type,artifact_kind,state,schema_version,created_at) values (?,?,?,?,?,1,'BINARY','SOURCE_MEDIA','AVAILABLE',1,now())","art_acct_probe_a",tenant,projectA,wsA,"a".repeat(64)));
-        asScope(tenantB,ownerB,()->jdbc.update("insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,byte_length,media_type,artifact_kind,state,schema_version,created_at) values (?,?,?,?,?,1,'BINARY','SOURCE_MEDIA','AVAILABLE',1,now())","art_acct_probe_b",tenantB,projectB,wsB,"b".repeat(64)));
+        asScope(tenant,creator,()->jdbc.update("insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,byte_length,media_type,artifact_kind,state,schema_version,created_at) values (?,?,?,?,?,1,'BINARY','SOURCE_MEDIA','AVAILABLE',1,now())","art_acct_probe_a_"+UUID.randomUUID(),tenant,projectA,wsA,"a".repeat(64)));
+        asScope(tenantB,ownerB,()->jdbc.update("insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,byte_length,media_type,artifact_kind,state,schema_version,created_at) values (?,?,?,?,?,1,'BINARY','SOURCE_MEDIA','AVAILABLE',1,now())","art_acct_probe_b_"+UUID.randomUUID(),tenantB,projectB,wsB,"b".repeat(64)));
     }
     CanonicalActor operator(){return CanonicalActor.system("system:identity-provisioning",null);}
     HttpResponse<String> callScope(String scope,String subject,String method,String path,Object body) throws Exception {
@@ -63,8 +63,8 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
                 .orElseGet(()->permissionService.createPermission(key,key,null,"PROJECT"));roles.saveRolePermission(new RolePermission("rp-"+UUID.randomUUID(),role.id(),permission.id(),Instant.now()));}
         asScope(scope,ownerId,()->ProjectMembers.assign(owner, ws, memberId(ws,target), role.roleKey(), ownerId));
     }
-    String entitlement(String scope){String id="grant-"+UUID.randomUUID();context.getBean(EntitlementService.class).execute(new EntitlementGrantCommand(
-            EntitlementCommandType.GRANT,PrincipalRef.tenantScoped(scope,PrincipalType.ORGANIZATION,scope),id,"render.job.create",null,"ADMIN","scope-test",UUID.randomUUID().toString(),"system:acceptance","test","scope-test",Instant.now(),null,0));return id;}
+    String entitlement(String scope){Instant issued = Instant.now();String id="grant-"+UUID.randomUUID();context.getBean(EntitlementService.class).execute(new EntitlementGrantCommand(
+            EntitlementCommandType.GRANT,PrincipalRef.tenantScoped(scope,PrincipalType.ORGANIZATION,scope),id,"render.job.create",null,"ADMIN","scope-test",UUID.randomUUID().toString(),"system:acceptance","test","scope-test",issued,issued.plusSeconds(600),0));return id;}
     String submitPath(String scope,String project){return "/api/tenants/"+scope+"/projects/"+project+"/render-jobs";}
     Map<String,Object> submitBody(String project,String ws){return Map.of("projectId",project,"workspaceId",ws,"timelineSnapshotId","snapshot-acceptance","profile","default_1080p","allocationMode","TENANT_ORGANIZATION");}
     @Test void oneAccountTwoMembershipsAndImmutableAcceptedTaskContext() throws Exception {
@@ -181,7 +181,7 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
             assertEquals(500,callScope(tenant,member,"POST",submitPath(tenant,projectA),submitBody(projectA,wsA)).statusCode());
             assertEquals(jobsBefore,count("select count(*) from render.render_job where tenant_id=?",tenant));
             assertEquals(0,count("select count(*) from render.render_execution_context where tenant_id=?",tenant));assertEquals(quotaBefore,count("select count(*) from entitlement.quota_usage"));
-        } finally {jdbc.execute("drop trigger if exists "+fault+" on render_execution_context");jdbc.execute("drop function "+fault+"()");}
+        } finally {jdbc.execute("drop trigger if exists "+fault+" on render.render_execution_context");jdbc.execute("drop function "+fault+"()");}
         String job=readId(callScope(tenant,member,"POST",submitPath(tenant,projectA),submitBody(projectA,wsA)),"id");
         assertEquals(tenant,context.getBean(ExecutionContextQueries.class).get(tenant,projectA,job).consumptionPrincipalId());
     }
