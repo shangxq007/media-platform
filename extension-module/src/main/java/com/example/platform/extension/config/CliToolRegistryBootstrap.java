@@ -8,6 +8,7 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -18,7 +19,8 @@ import org.springframework.context.annotation.Configuration;
  * providers can invoke {@code ffmpeg}, {@code melt}, {@code gst-launch-1.0}, and
  * {@code MP4Box} directly.</p>
  */
-@Configuration
+@Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(CliToolsProperties.class)
 public class CliToolRegistryBootstrap {
 
     private static final Logger log = LoggerFactory.getLogger(CliToolRegistryBootstrap.class);
@@ -42,13 +44,7 @@ public class CliToolRegistryBootstrap {
                             toolKey, recipe.getExecutableKey());
                     continue;
                 }
-                registry.registerTool(new ToolDefinition(
-                        toolKey,
-                        toolKey,
-                        "Configured CLI recipe",
-                        executablePath,
-                        List.of(),
-                        ToolExecutionSafetyPolicy.defaults()));
+                registry.registerTool(definition(toolKey, "Configured CLI recipe", executablePath));
             }
 
             for (String toolKey : RENDER_TOOL_KEYS) {
@@ -59,15 +55,13 @@ public class CliToolRegistryBootstrap {
                 if (executablePath == null) {
                     continue;
                 }
-                registry.registerTool(new ToolDefinition(
-                        toolKey,
-                        toolKey,
-                        "Render media CLI",
-                        executablePath,
-                        List.of(),
-                        ToolExecutionSafetyPolicy.defaults()));
+                registry.registerTool(definition(toolKey, "Render media CLI", executablePath));
                 log.info("Auto-registered pass-through render tool: {}", toolKey);
             }
         };
+    }
+
+    private static ToolDefinition definition(String key, String description, String executable) {
+        return new ToolDefinition(key, key, description, executable, List.of(), ToolExecutionSafetyPolicy.defaults());
     }
 }
