@@ -18,7 +18,7 @@ import org.springframework.jdbc.datasource.*;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.jooq.*;
 import org.jooq.impl.DSL;
-import org.flywaydb.core.Flyway;
+import com.example.platform.shared.test.TestDatabaseConnectionProvider;
 import javax.sql.DataSource;
 import java.util.*;
 import java.util.concurrent.*;
@@ -26,14 +26,25 @@ import static com.example.platform.timeline.api.review.ReviewRecords.FrameCommen
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 class TimelineReviewOwnerIntegrationTest extends PostgresTestContainerSupport {
- static final String SCHEMA=isolatedSchemaName();static DataSource admin;static AnnotationConfigApplicationContext context;
+ static DataSource ds;static AnnotationConfigApplicationContext context;
  static JdbcTemplate jdbc;static OutboxEventService outbox;static boolean denied;
  static final ThreadLocal<String> actor=ThreadLocal.withInitial(()->"server-actor");
  @EnableTransactionManagement(proxyTargetClass=true) static class Transactions {}
  @BeforeAll static void setup(){
-  admin=createDataSource();new JdbcTemplate(admin).execute("create schema "+SCHEMA);
-  Flyway.configure().dataSource(jdbcUrl(),username(),password()).locations("classpath:db/migration").schemas("public").defaultSchema("public").load().migrate();
-  var ds=new DriverManagerDataSource(jdbcUrl()+(jdbcUrl().contains("?")?"&":"?")+"currentSchema="+SCHEMA,username(),password());jdbc=new JdbcTemplate(ds);
+  var provider=TestDatabaseConnectionProvider.fromControlledLaunch();
+  if(!provider.isIsolatedLocalResource() || !"pgsuite".equals(provider.runId())){
+   throw new IllegalStateException("Review fixtures require a class-owned PG18 database");
+  }
+  ds=createDataSource();
+  jdbc=new JdbcTemplate(ds);
+  assertEquals(Boolean.TRUE,jdbc.queryForObject("""
+      select exists (select 1 from public.flyway_schema_history
+                   where version='1' and checksum=-1975529748 and success)
+          and exists (select 1 from public.flyway_schema_history
+                   where version='2' and script='V2__domain_schemas.sql' and success)
+          and not exists (select 1 from public.flyway_schema_history where not success)
+          and to_regclass('timeline.timeline_revision') is not null
+      """,Boolean.class));
   context=new AnnotationConfigApplicationContext();context.register(Transactions.class);
   context.registerBean(JdbcTemplate.class,()->jdbc);
   context.registerBean("transactionManager",DataSourceTransactionManager.class,()->new DataSourceTransactionManager(ds));
@@ -54,11 +65,24 @@ class TimelineReviewOwnerIntegrationTest extends PostgresTestContainerSupport {
   jdbc.update("insert into identity.tenant(id,name,created_at) values ('tenant','test',now())");
   for(String project:List.of("project","other")){
    jdbc.update("insert into identity.project(id,tenant_id,name,created_at) values (?,'tenant','test',now())",project);
-   jdbc.update("insert into timeline.timeline_snapshot(id,project_id,tenant_id,payload_json) values (?,?,'tenant','{}')",project+"-snapshot",project);
-   jdbc.update("insert into timeline.timeline_revision(id,project_id,tenant_id,revision_number,snapshot_id,content_hash,source,created_at) values (?,?,'tenant',1,?,'fixture','TEST',now())",project+"-revision",project,project+"-snapshot");
+   seedRevision(project,project,1,"frame-clip",8);
   }
  }
- @AfterAll static void close(){if(context!=null)context.close();if(admin!=null){new JdbcTemplate(admin).execute("drop schema "+SCHEMA+" cascade");closeDataSource(admin);}}
+ private static void seedRevision(String project,String key,int number,String clipId,long seconds){
+  var end=MediaTime.ofTicks(seconds,1);
+  var clip=new TimelineClip(clipId,"stream","artifact","a".repeat(64),MediaTime.ZERO,end,
+      MediaTime.ZERO,end,"MEDIA_STREAM");
+  var doc=new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
+      List.of(new TimelineTrack("video","Video",TrackType.VIDEO,List.of(clip))),TimelineMetadata.empty());
+  jdbc.update("insert into timeline.timeline_snapshot(id,project_id,tenant_id,payload_json,schema_version) values (?,?,'tenant',?,?)",
+      key+"-snapshot",project,TimelineDocumentJsonSerializer.serialize(doc),doc.getSchemaVersion());
+  jdbc.update("insert into timeline.timeline_revision(id,project_id,tenant_id,revision_number,snapshot_id,content_hash,schema_version,source,created_at)"
+      +" values (?,?,'tenant',?,?,?,?,'TEST',now())",key+"-revision",project,number,key+"-snapshot",
+      new TimelineContentDigester().digest(doc),doc.getSchemaVersion());
+ }
+ @AfterAll static void close(){
+  try{if(context!=null)context.close();}finally{if(ds!=null)closeDataSource(ds);}
+ }
  @BeforeEach void before(){actor.remove();TenantContext.set("tenant");denied=false;reset(outbox);}
  @AfterEach void after(){TenantContext.clear();actor.remove();}
  long count(String table){return jdbc.queryForObject("select count(*) from "+table,Long.class);}
@@ -111,13 +135,6 @@ class TimelineReviewOwnerIntegrationTest extends PostgresTestContainerSupport {
  }
 
  @Test void frameCommentsStoreExactPositionDeduplicateAndLeaveTimelineAlone() {
-  var end=MediaTime.ofTicks(8,1);
-  var clip=new TimelineClip("frame-clip","stream","artifact","a".repeat(64),MediaTime.ZERO,end,
-      MediaTime.ZERO,end,"MEDIA_STREAM");
-  var doc=new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
-      List.of(new TimelineTrack("video","Video",TrackType.VIDEO,List.of(clip))),TimelineMetadata.empty());
-  jdbc.update("update timeline.timeline_snapshot set payload_json=? where id='project-snapshot'",
-      TimelineDocumentJsonSerializer.serialize(doc));
   var comments=context.getBean(TimelineComments.class);
   var anchor=new ReviewFrameAnchor(ReviewFrameAnchor.Side.B,"alternate","73/24");
   var id=UUID.randomUUID();
@@ -157,16 +174,7 @@ class TimelineReviewOwnerIntegrationTest extends PostgresTestContainerSupport {
 
  @Test void frameCommentExtentOrdersLargeRationalsExactly() {
   String revision="long-review-revision";
-  String snapshot="long-review-snapshot";
-  var end=MediaTime.ofTicks(300,1);
-  var clip=new TimelineClip("long-review-clip","stream","artifact","a".repeat(64),MediaTime.ZERO,end,
-      MediaTime.ZERO,end,"MEDIA_STREAM");
-  var doc=new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
-      List.of(new TimelineTrack("video","Video",TrackType.VIDEO,List.of(clip))),TimelineMetadata.empty());
-  jdbc.update("insert into timeline.timeline_snapshot(id,project_id,tenant_id,payload_json) values (?,'project','tenant',?)",
-      snapshot,TimelineDocumentJsonSerializer.serialize(doc));
-  jdbc.update("insert into timeline.timeline_revision(id,project_id,tenant_id,revision_number,snapshot_id,content_hash,source,created_at)"
-      +" values (?,'project','tenant',2,?,'long-review-fixture','TEST',now())",revision,snapshot);
+  seedRevision("project","long-review",2,"long-review-clip",300);
   var comments=context.getBean(TimelineComments.class);
   String clock="3602879701896397/36028797018963968";
   String inside="5404319552844595199/18014398509481984"; // 300 − 1/2^54
