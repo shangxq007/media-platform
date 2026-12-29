@@ -6,6 +6,30 @@ import re
 import secrets
 import time
 
+def database_consumers(source):
+    """Concrete descendants require isolated PG even when the test lives in a parent."""
+    parents = {}
+    abstract = set()
+    for file in source.glob('*/src/test/java/**/*.java'):
+        text = file.read_text()
+        declaration = re.search(r'\b(?:(abstract)\s+)?class\s+' + re.escape(file.stem)
+                                + r'\s+extends\s+([\w.]+)', text)
+        if declaration:
+            name = '.'.join((*file.parts[len(source.parts)+4:-1], file.stem))
+            if name in parents:
+                raise ValueError('ambiguous test identity: ' + name)
+            parents[name] = declaration[2].split('.')[-1]
+            if declaration[1]:
+                abstract.add(name)
+    owners = {'PostgresTestContainerSupport'}
+    while True:
+        found = {name for name, parent in parents.items() if parent in owners}
+        new = {name.split('.')[-1] for name in found} - owners
+        if not new:
+            return found - abstract
+        owners.update(new)
+
+
 def inventory(source):
     path = source / 'shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt'
     lines = path.read_text().splitlines()
@@ -26,6 +50,9 @@ def inventory(source):
         methods.update(owner + '#' + name for name in found)
     if {name for name in targets if name.partition('#')[0] == owner} != methods:
         raise ValueError('incomplete PG18 method coverage')
+    missing = database_consumers(source) - set(targets)
+    if missing:
+        raise ValueError('missing mandatory PG18 class: ' + ', '.join(sorted(missing)))
     return targets
 
 

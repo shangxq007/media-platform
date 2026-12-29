@@ -368,6 +368,14 @@ def local_plan(root: Path, change: Classification, inventory):
         elif "/src/" in path and module != "frontend":
             if "/src/test/java/" in path and path.endswith(".java"):
                 name = path.split("/src/test/java/", 1)[1][:-5].replace("/", ".")
+                text = file.read_text()
+                if re.search(r"\babstract\s+class\s+" + re.escape(file.stem) + r"\b", text):
+                    # Abstract fixtures contribute inherited cases, never a test task of their own.
+                    if name == "com.example.platform.migration.CanonicalRevisionTransactions":
+                        exact.setdefault(module, set()).add("com.example.platform.H7V2CanonicalOwnershipInvariantTest")
+                    else:
+                        broad = True
+                    continue
                 if re.search(r"@(?:\w+\.)*(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b", file.read_text()):
                     exact.setdefault(module, set()).add(name)
                     continue

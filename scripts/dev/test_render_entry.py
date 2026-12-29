@@ -73,6 +73,16 @@ class PgDecisionTest(unittest.TestCase):
                 self.assertIn(b'cannot consume a product scenario', result.stderr)
                 self.assertFalse(dest.exists())
 
+    def test_explicit_scenario_cannot_be_replaced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)/'unallocated'
+            result = subprocess.run([sys.executable, '-IB', str(ENTRY), 'e2e', '--output', str(dest),
+                                     '--scenario', 'single-video-no-audio', '--operation-batch'],
+                                    capture_output=True, timeout=10)
+            self.assertEqual(2, result.returncode)
+            self.assertIn(b'explicit scenario conflicts', result.stderr)
+            self.assertFalse(dest.exists())
+
     def test_fenced_session_exit_requires_observed_zero(self):
         from unittest.mock import patch
         def probe(values):
@@ -99,6 +109,18 @@ class PgDecisionTest(unittest.TestCase):
             (root/'platform-app').symlink_to(ROOT/'platform-app', target_is_directory=True)
             with self.assertRaisesRegex(ValueError, 'method coverage'):
                 self.suite['inventory'](root)
+
+    def test_missing_cross_project_target_fails_full(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for module in ('platform-app', 'artifact-module'):
+                (root/module).symlink_to(ROOT/module, target_is_directory=True)
+            rel = Path('shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt')
+            (root/rel).parent.mkdir(parents=True)
+            (root/rel).write_text(''.join(line for line in (ROOT/rel).read_text().splitlines(True)
+                                         if 'CrossProjectIsolationTest' not in line))
+            with self.assertRaisesRegex(ValueError, 'missing mandatory PG18 class.*CrossProjectIsolationTest'):
+                self.suite['plan'](root)
 
     def test_invalid_selections_rejected(self):
         for selected, mode in (([], None), (None, 'targeted'), (['unknown'], 'targeted'),

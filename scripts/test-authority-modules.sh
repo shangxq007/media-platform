@@ -95,8 +95,18 @@ case "${1:-}" in
       :platform-app:test --tests '*AuthenticatedOwnerReadsHttpTest' --tests '*ExportPanelScopeHttpTest' --tests '*RenderReadHttpTest' --tests '*RenderJobMutationProjectIsolationTest' --tests '*ModularityTest'
     ;;
   affected)
-    [[ "$describe" == false && "$#" == 3 ]] || exit 2
-    exec python3 -IB scripts/dev/verify affected --base "$2" --head "$3"
+    [[ "$describe" == false && "$#" -ge 3 ]] || exit 2
+    base=$2; head=$3; shift 3
+    options=()
+    while (( $# )); do
+      [[ $# -ge 2 && -n "$2" ]] || exit 2
+      case "$1" in
+        --gradle|--cache|--postgres-archive|--timeout) options+=("$1" "$2") ;;
+        *) exit 2 ;;
+      esac
+      shift 2
+    done
+    exec python3 -IB scripts/dev/verify affected --base "$base" --head "$head" "${options[@]}"
     ;;
   compile)
     ./gradlew --no-daemon --console=plain compileJava compileTestJava pfirr1RemediationCheck :platform-app:bootJar

@@ -53,6 +53,10 @@ def validate(p, a):
                     a.replace_worker, a.partial_render_streams, a.nle_browser,
                     a.timeline_operation_editing, a.nle_multitrack, a.scenario,
                     any(value for name, value in vars(a).items() if name[0] == 'n' and name[1:3].isdigit())))
+    if a.scenario and any(value for name, value in vars(a).items() if name in (
+            'operation_batch', 'timeline_split', 'nle_workflow', 'nle_multitrack', 'timeline_operation_editing',
+            'nle_browser', 'combined_smoke') or (name.startswith('n') and name[1:3].isdigit())):
+        p.error('explicit scenario conflicts with the requested product flow')
     if sum(exclusive) > 1 or (any(exclusive) and scenario):
         p.error('build, services and database modes cannot consume a product scenario')
     sys.path.insert(0,str(HELP))
@@ -222,7 +226,7 @@ if __name__ == '__main__':
      if a.gradle:
       root=a.gradle.resolve().parents[1];args+=['--ro-bind',str(root),'/gradle'];gradle='/gradle/bin/gradle'
      init=R/'03-build/external-build.gradle';init.write_text('''gradle.projectsEvaluated { rootProject.tasks.register("exportValidationClasspath") { doLast {
-     def modules=[":platform-app",":render-module",":user-analytics-module",":artifact-module",":media-module",":worker-fabric-module",":billing-module",":entitlement-module",":workflow-module",":outbox-event-module"]
+     def modules=[":platform-app",":render-module",":user-analytics-module",":artifact-module",":media-module",":worker-fabric-module",":billing-module",":entitlement-module",":workflow-module",":outbox-event-module",":audit-compliance-module",":commerce-module",":composition-module",":identity-access-module",":notification-module",":payment-module",":prompt-module",":timeline-module"]
      def testFiles=modules.collectMany { name -> rootProject.project(name).extensions.getByType(org.gradle.api.tasks.SourceSetContainer).test.runtimeClasspath.files.toList() }
      // Export only the resolved test dependencies needed inside the restricted runtime.
      testFiles = testFiles.collect { jar ->

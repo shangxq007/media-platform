@@ -733,6 +733,10 @@ def assert_authority_test_selection() -> None:
     assert sum(test.endswith('.ModularityTest') for test in tasks['platform-app']) == 1
     assert 'com.example.platform.testinfra.OperationBatchPostgresTest' in plan(
         'platform-app/src/test/java/com/example/platform/testinfra/OperationBatchPostgresTest.java')[1]
+    inherited, shards = plan('platform-app/src/test/java/com/example/platform/migration/CanonicalRevisionTransactions.java')
+    assert not any(key.endswith('CanonicalRevisionTransactions') for key in inherited.get('platform-app') or ())
+    owned = [k for k in inventory if 'H7V2CanonicalOwnershipInvariantTest#' in k]
+    assert owned and set(owned) <= set(shards)
     # Exercise the actual reader with a successful exit but missing, skipped or incomplete XML.
     verify = runpy.run_path(str(ROOT/'scripts/dev/verify'))
     check = verify['gradle_checks']
