@@ -236,9 +236,39 @@ def main() -> None:
     deleted = classifications.get("DELETE_EXECUTION_COMMAND_PROCESS_AUTHORITY", [])
     if len(semantic) != 67:
         fail(f"HISTORICAL_RETAIN_SEMANTIC_TOTAL={len(semantic)} expected=67")
+    # Keep the frozen census intact. Later changes removed the direct
+    # transcode path and moved probe normalization to the media domain.
+    provider_pkg = "ffmpeg-provider-module/src/main/java/com/example/platform/ffmpeg"
+    worker_pkg = "platform-app/src/main/java/com/example/platform/runtime"
+    retired = {"FfmpegCpuRuntimeAdapter", "FfmpegCpuTranscodeLowerer",
+               "FfmpegCpuTranscodePlan", "FfprobeMediaProbeNormalizer"}
+    current = {
+        **{key: provider_pkg for key in ("FfmpegCpuRenderAdapter", "FfmpegCpuRenderLowerer",
+                                        "FfmpegCpuRenderPlan", "FfmpegRuntimeFiles")},
+        **{key: worker_pkg for key in ("FfmpegWorkerPluginConfiguration", "FfmpegWorkerReadinessProbe",
+                                      "FfmpegWorkerRuntimeConfiguration", "PlatformFfmpegWorkerApplication")},
+        "MediaProbeNormalizer": "media-module/src/main/java/com/example/platform/media/domain/probe",
+    }
+    for symbol, package in current.items():
+        path = ROOT / package / f"{symbol}.java"
+        if not path.is_file() or not declares_symbol(path.read_text(errors="replace"), symbol):
+            fail(f"current FFmpeg or media authority missing: {symbol}")
+    factory = executable_java((ROOT / provider_pkg / "FfmpegCpuRuntimeBindingFactory.java").read_text())
+    plugin = executable_java((ROOT / provider_pkg / "FfmpegProviderPluginContribution.java").read_text())
+    if not all(token in factory for token in ("new FfmpegCpuRenderLowerer(", "new FfmpegCpuRenderAdapter(",
+                                               "SandboxRuntimeCommandExecutor", "executor(")) or not all(
+            token in plugin for token in ("FfmpegCpuRuntimeBindingFactory.createRender(",
+                                          "FfmpegRuntimeFiles.matchesDistribution(")):
+        fail("compiled FFmpeg render binding or its distribution check missing")
+    if not retired.issubset(historical_members[s][1] for s in canonical + deferred):
+        fail("retired authority is not in the historical census")
     for surface in canonical + deferred:
         path_value, symbol = historical_members[surface]
         path = ROOT / path_value
+        if symbol in retired:
+            if path.exists():
+                fail(f"retired FFmpeg authority reintroduced: {symbol}")
+            continue
         if not path.is_file():
             fail(f"classified retained surface missing: {surface}")
         if not declares_symbol(path.read_text(errors="replace"), symbol):
@@ -503,7 +533,8 @@ def main() -> None:
     if app_direct_authority:
         fail(f"LEGACY_DIRECT_FFMPEG_APPLICATION_SERVICE_COUNT={app_direct_authority}")
 
-    known_symbols = {historical_members[surface][1] for surface in canonical + deferred}
+    known_symbols = {historical_members[surface][1] for surface in canonical + deferred} - retired
+    known_symbols.update(current)
     known_symbols.update(successor_paths.values())
     known_symbols.update(parse_surface(surface, "post-base new")[1] for surface in new_surfaces)
     all_main_source = "\n".join(

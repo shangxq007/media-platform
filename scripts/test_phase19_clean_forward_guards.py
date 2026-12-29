@@ -13,7 +13,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 GUARD = ROOT / "scripts/phase19-clean-forward-guards.py"
-MUTATION_CONTROL_TOTAL = 6
+MUTATION_CONTROL_TOTAL = 8
 FIXTURE_MODULES = (
     "ffmpeg-provider-module",
     "render-module",
@@ -120,6 +120,20 @@ class Phase19CleanForwardGuardMutationTest(unittest.TestCase):
 
             self.assert_guard_fails(
                 root, "historical census member missing at frozen base")
+
+    def test_reintroduction_of_direct_transcode_adapter_fails(self) -> None:
+        with self.fixture() as root:
+            old = root / ("ffmpeg-provider-module/src/main/java/com/example/platform/"
+                          "ffmpeg/FfmpegCpuRuntimeAdapter.java")
+            old.write_text("final class FfmpegCpuRuntimeAdapter {}")
+            self.assert_guard_fails(root, "retired FFmpeg authority reintroduced")
+
+    def test_missing_render_binding_fails(self) -> None:
+        with self.fixture() as root:
+            binding = root / ("ffmpeg-provider-module/src/main/java/com/example/platform/"
+                              "ffmpeg/FfmpegCpuRuntimeBindingFactory.java")
+            binding.write_text(binding.read_text().replace("new FfmpegCpuRenderAdapter(", "unbound("))
+            self.assert_guard_fails(root, "compiled FFmpeg render binding or its distribution check missing")
 
     def test_exact_provider_neutral_successor_missing_fails(self) -> None:
         with self.fixture() as root:
