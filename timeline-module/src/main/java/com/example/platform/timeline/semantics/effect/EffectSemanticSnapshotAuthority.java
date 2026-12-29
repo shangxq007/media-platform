@@ -1,13 +1,12 @@
 package com.example.platform.timeline.semantics.effect;
 
-import com.example.platform.shared.time.MediaTime;
 import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.timeline.canonical.TimelineTrack;
 import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.semantics.clip.MediaClip;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
+import java.util.HashMap;
 import java.util.Objects;
 
 /**
@@ -22,7 +21,7 @@ import java.util.Objects;
  *   <li>{@link #mintEmpty()} — authoritative EMPTY semantics for new
  *       no-effect canonical revisions (KNOWN EMPTY, never MISSING);</li>
  *   <li>{@link #mintFromAuthoredState(List, List, TimelineDocument)} — typed
- *       typed authored-state minting bound to the canonical document (target context
+ *       authored-state minting bound to the canonical document (target context
  *       derived from canonical TimelineTrack.type — blocker 5).</li>
  * </ul>
  *
@@ -89,19 +88,23 @@ public final class EffectSemanticSnapshotAuthority {
         if (instances.isEmpty()) {
             return mintEmpty();
         }
-        // D1 mint-internal integrity: the authoritative definition collection
-        // itself must not carry (id, version) -> conflicting content.
-        java.util.Map<String, String> seenDefinitions = new java.util.HashMap<>();
-        for (EffectInstance.EffectDefinition d : defs) {
-            String key = d.definitionId() + "@" + d.version();
-            String fingerprint = d.category() + "|" + d.parameterSchema()
-                    + "|" + d.temporalBehavior() + "|" + d.deterministicProperties()
-                    + "|" + d.requiredCapabilities() + "|" + d.supportedBackendCapabilities();
-            String previous = seenDefinitions.putIfAbsent(key, fingerprint);
-            if (previous != null && !previous.equals(fingerprint)) {
+        return EffectSemanticSnapshotAuthorityInternal.mintFromEntries(
+                authoredEntries(instances, defs, document), registry, EffectSemanticSnapshotId.generate());
+    }
+
+    private static List<EffectSemanticEntry> authoredEntries(
+            List<EffectInstance> instances,
+            List<EffectInstance.EffectDefinition> defs,
+            TimelineDocument document) {
+        record Key(String id, String version) {}
+        var resolved = new HashMap<Key, EffectInstance.EffectDefinition>();
+        for (var definition : defs) {
+            var key = new Key(definition.definitionId(), definition.version());
+            var previous = resolved.putIfAbsent(key, definition);
+            if (previous != null && !previous.equals(definition)) {
                 throw new IllegalArgumentException(
-                        "D1/I2: authoritative definition collection carries conflicting "
-                                + "content for '" + key + "' — FAIL CLOSED "
+                        "D1/I2: authoritative definition collection carries conflicting content for '"
+                                + key.id() + "@" + key.version() + "' — FAIL CLOSED "
                                 + "(EFFECT_DEFINITION_VERSION_CONTENT_IS_IMMUTABLE_V1)");
             }
         }
@@ -120,28 +123,18 @@ public final class EffectSemanticSnapshotAuthority {
             // target context from the CANONICAL document (TrackType + clip extent)
             EffectTargetContext target = resolveTargetContext(
                     document, clipTarget.trackId(), clipTarget.clipId(),
-                    effect.effectInstanceId(), effect.effectDefinitionId());
-            EffectInstance.EffectDefinition definition = null;
-            for (EffectInstance.EffectDefinition d : defs) {
-                if (d.definitionId().equals(effect.effectDefinitionId())
-                        && d.version().equals(effect.effectDefinitionVersion())) {
-                    definition = d;
-                    break;
-                }
-            }
+                    effect.effectInstanceId());
+            var definition = resolved.get(new Key(effect.effectDefinitionId(), effect.effectDefinitionVersion()));
             if (definition == null) {
                 throw new IllegalArgumentException(
                         "D6: definition " + effect.effectDefinitionId() + "@"
                                 + effect.effectDefinitionVersion() + " cannot be resolved exactly");
             }
             entries.add(EffectSemanticSnapshotAuthorityInternal.authoredEntry(
-                    effect.effectInstanceId(), effect.effectDefinitionId(),
-                    new java.util.LinkedHashMap<String, Object>(effect.parameters()),
-                    target.trackId(), target.clipId(), target.trackType(),
-                    target.clipExtent(), defs, effect.enabled()));
+                    effect.effectInstanceId(), new java.util.LinkedHashMap<>(effect.parameters()),
+                    target.trackId(), target.clipId(), target.trackType(), definition, effect.enabled()));
         }
-        return EffectSemanticSnapshotAuthorityInternal.mintFromEntries(
-                entries, registry, EffectSemanticSnapshotId.generate());
+        return entries;
     }
 
     /**
@@ -160,85 +153,15 @@ public final class EffectSemanticSnapshotAuthority {
         Objects.requireNonNull(projectId, "projectId");
         Objects.requireNonNull(tenantId, "tenantId");
         List<EffectInstance> instances = effects == null ? List.of() : effects;
-        if (instances.isEmpty()) {
-            EffectSemanticSnapshot empty = mintEmpty();
-            store().storeTx(tx, projectId, tenantId, empty);
-            return empty;
-        }
-        // mint (definition-version integrity joins THIS transaction via
-        // registry.registerTx — advisory lock + durable scan; NO separate
-        // connection is opened: entries are built and the snapshot is
-        // constructed WITHOUT the non-transactional register path)
-        EffectSemanticSnapshot snapshot = mintFromAuthoredStateTx(
-                instances, authoritativeDefinitions, document, tx);
-        store().storeTx(tx, projectId, tenantId, snapshot);
-        return snapshot;
-    }
-
-    /** Internal mint: builds entries + snapshot without registering, then registers tx-scoped. */
-    private EffectSemanticSnapshot mintFromAuthoredStateTx(
-            java.util.List<EffectInstance> instances,
-            java.util.List<EffectInstance.EffectDefinition> authoritativeDefinitions,
-            TimelineDocument document, org.jooq.DSLContext tx) {
-        List<EffectInstance.EffectDefinition> defs =
-                authoritativeDefinitions == null ? List.of() : List.copyOf(authoritativeDefinitions);
-        if (instances.isEmpty()) {
-            return mintEmpty();
-        }
-        // D1 mint-internal integrity (same as mintFromAuthoredState)
-        java.util.Map<String, String> seenDefinitions = new java.util.HashMap<>();
-        for (EffectInstance.EffectDefinition d : defs) {
-            String key = d.definitionId() + "@" + d.version();
-            String fingerprint = d.category() + "|" + d.parameterSchema()
-                    + "|" + d.temporalBehavior() + "|" + d.deterministicProperties()
-                    + "|" + d.requiredCapabilities() + "|" + d.supportedBackendCapabilities();
-            String previous = seenDefinitions.putIfAbsent(key, fingerprint);
-            if (previous != null && !previous.equals(fingerprint)) {
-                throw new IllegalArgumentException(
-                        "D1/I2: authoritative definition collection carries conflicting "
-                                + "content for '" + key + "' — FAIL CLOSED");
-            }
-        }
-        List<EffectSemanticEntry> entries = new ArrayList<>();
-        for (EffectInstance effect : instances) {
-            if (effect.automationBindings() != null && !effect.automationBindings().isEmpty()) {
-                throw new IllegalArgumentException(
-                        "UNVERIFIED_EFFECT_AUTOMATION_REFERENCES_FAIL_CLOSED_V1: effect "
-                                + effect.effectInstanceId() + " — unsupported in effect-semantics-v1");
-            }
-            if (!(effect.target() instanceof ClipEffectTarget clipTarget)) {
-                throw new IllegalArgumentException(
-                        "Effect " + effect.effectInstanceId() + " must carry a ClipEffectTarget");
-            }
-            EffectTargetContext target = resolveTargetContext(
-                    document, clipTarget.trackId(), clipTarget.clipId(),
-                    effect.effectInstanceId(), effect.effectDefinitionId());
-            EffectInstance.EffectDefinition definition = null;
-            for (EffectInstance.EffectDefinition d : defs) {
-                if (d.definitionId().equals(effect.effectDefinitionId())
-                        && d.version().equals(effect.effectDefinitionVersion())) {
-                    definition = d;
-                    break;
-                }
-            }
-            if (definition == null) {
-                throw new IllegalArgumentException(
-                        "D6: definition " + effect.effectDefinitionId() + "@"
-                                + effect.effectDefinitionVersion() + " cannot be resolved exactly");
-            }
-            entries.add(EffectSemanticSnapshotAuthorityInternal.authoredEntry(
-                    effect.effectInstanceId(), effect.effectDefinitionId(),
-                    new java.util.LinkedHashMap<String, Object>(effect.parameters()),
-                    target.trackId(), target.clipId(), target.trackType(),
-                    target.clipExtent(), defs, effect.enabled()));
-        }
-        EffectSemanticSnapshot snapshot = EffectSemanticSnapshotAuthorityInternal.mintFromEntriesNoRegister(
-                entries, EffectSemanticSnapshotId.generate());
-        // transaction-scoped definition-version identity (advisory lock +
-        // durable scan on the SAME connection/transaction)
+        // Registration and persistence share the revision writer's connection.
+        var definitions = authoritativeDefinitions == null || instances.isEmpty()
+                ? List.<EffectInstance.EffectDefinition>of() : List.copyOf(authoritativeDefinitions);
+        var snapshot = EffectSemanticSnapshotAuthorityInternal.mintFromEntriesNoRegister(
+                authoredEntries(instances, definitions, document), EffectSemanticSnapshotId.generate());
         for (var entry : snapshot.entries()) {
             registry.registerTx(tx, entry.definitionSnapshot());
         }
+        store.storeTx(tx, projectId, tenantId, snapshot);
         return snapshot;
     }
 
@@ -248,7 +171,7 @@ public final class EffectSemanticSnapshotAuthority {
             switch (entry.target()) {
                 case ClipEffectTarget binding -> {
                     var target = resolveTargetContext(document, binding.trackId(), binding.clipId(),
-                            entry.effectInstanceId(), entry.definitionSnapshot().definitionId());
+                            entry.effectInstanceId());
                     EffectSemanticSnapshotAuthorityInternal.deriveMediaType(
                             target.trackType(), entry.definitionSnapshot().supportedMediaTypes());
                 }
@@ -259,7 +182,7 @@ public final class EffectSemanticSnapshotAuthority {
     /** Resolves the typed target context from the canonical document (track type from TrackType). */
     private static EffectTargetContext resolveTargetContext(
             TimelineDocument document, String trackId, String clipId,
-            String effectId, String effectKey) {
+            String effectId) {
         // typed target from the canonical document — no wire encoding, no
         // trackId string heuristics
         if (trackId == null || clipId == null) {

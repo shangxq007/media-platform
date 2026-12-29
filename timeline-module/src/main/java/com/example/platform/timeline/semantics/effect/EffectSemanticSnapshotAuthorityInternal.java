@@ -3,7 +3,6 @@ package com.example.platform.timeline.semantics.effect;
 import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.semantics.clip.MediaClip;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -30,29 +29,12 @@ final class EffectSemanticSnapshotAuthorityInternal {
             List<EffectSemanticEntry> entries,
             EffectDefinitionVersionRegistry registry,
             EffectSemanticSnapshotId snapshotId) {
-        Objects.requireNonNull(entries, "entries");
         Objects.requireNonNull(registry, "registry");
-        Objects.requireNonNull(snapshotId, "snapshotId");
-        // I1: duplicate effectInstanceId -> fail closed.
-        java.util.Set<String> seenInstanceIds = new java.util.HashSet<>();
-        for (EffectSemanticEntry entry : entries) {
-            if (!seenInstanceIds.add(entry.effectInstanceId())) {
-                throw new IllegalArgumentException(
-                        "I1: duplicate effectInstanceId '" + entry.effectInstanceId() + "' in snapshot");
-            }
+        var snapshot = mintFromEntriesNoRegister(entries, snapshotId);
+        for (var entry : snapshot.entries()) {
+            registry.register(entry.definitionSnapshot());
         }
-        // Definition version immutability across snapshots (D1, §39):
-        for (EffectSemanticEntry entry : entries) {
-            EffectDefinitionSnapshot ds = entry.definitionSnapshot();
-            EffectDefinitionCanonicalSemantics.verifyDefinitionDigest(ds);
-            registry.register(ds);
-        }
-        // Value-bound digest: canonical semantic content only (id excluded).
-        EffectSemanticSnapshot provisional = new EffectSemanticSnapshot(
-                snapshotId, EffectSemanticContractVersion.current(), entries, "pending");
-        String digest = EffectSemanticSnapshotCanonicalSemantics.snapshotContentDigest(provisional);
-        return new EffectSemanticSnapshot(
-                snapshotId, EffectSemanticContractVersion.current(), entries, digest);
+        return snapshot;
     }
 
     /**
@@ -99,21 +81,6 @@ final class EffectSemanticSnapshotAuthorityInternal {
             TrackType trackType,
             MediaClip.TimeRange clipExtent,
             List<EffectInstance.EffectDefinition> authoritativeDefinitions) {
-        return buildEntry(wireEffectId, effectKey, wireParameters, trackId, clipId,
-                trackType, clipExtent, authoritativeDefinitions, true);
-    }
-
-    /** Internal legacy-entry factory with explicit enabled flag (default TRUE for wire). */
-    private static EffectSemanticEntry buildEntry(
-            String wireEffectId,
-            String effectKey,
-            Map<String, Object> wireParameters,
-            String trackId,
-            String clipId,
-            TrackType trackType,
-            MediaClip.TimeRange clipExtent,
-            List<EffectInstance.EffectDefinition> authoritativeDefinitions,
-            boolean enabled) {
         Objects.requireNonNull(wireEffectId, "wireEffectId");
         Objects.requireNonNull(effectKey, "effectKey");
         Map<String, Object> params = wireParameters == null ? Map.of() : wireParameters;
@@ -133,49 +100,18 @@ final class EffectSemanticSnapshotAuthorityInternal {
                             + effectKey + "' which cannot be resolved exactly — FAIL CLOSED");
         }
 
-        // parameter schema validation (§26): unknown parameter -> FAIL CLOSED
-        // (closed schema); type/shape where expressible.
-        validateParametersAgainstSchema(effectKey, params, definition.parameterSchema());
-
-        EffectDefinitionSnapshot ds = definitionSnapshot(definition);
-        ClipEffectTarget clipTarget = new ClipEffectTarget(trackId, clipId);
-
-        // mediaType DERIVED from canonical track type (blocker 5): trackId string
-        // is irrelevant — only TimelineTrack.type participates.
-        String derivedMediaType = deriveMediaType(trackType, ds.supportedMediaTypes());
-        if (!ds.supportedMediaTypes().contains(derivedMediaType)) {
-            throw new IllegalArgumentException(
-                    "SA4/I3: track type " + trackType + " (derived mediaType " + derivedMediaType
-                            + ") incompatible with definition '" + effectKey + "' supportedMediaTypes "
-                            + ds.supportedMediaTypes() + " — FAIL CLOSED");
-        }
-        // applicationRange = DERIVED clip extent (APPLICATION_RANGE_AUTHORITY_V1);
-        // automationBindings = EMPTY (V1; non-empty fail closed by construction).
-        return new EffectSemanticEntry(
-                wireEffectId, clipTarget, ds, enabled,
-                parametersToList(params), List.of());
+        return authoredEntry(wireEffectId, params, trackId, clipId, trackType, definition, true);
     }
 
-    /**
-     * Typed authored-state entry factory (used by mintFromAuthoredState): like
-     * buildEntry but preserves the authored {@code enabled} flag.
-     */
+    /** A typed effect uses its resolved version, even when several versions have the same ID. */
     static EffectSemanticEntry authoredEntry(
-            String wireEffectId,
-            String effectKey,
-            Map<String, Object> wireParameters,
-            String trackId,
-            String clipId,
-            TrackType trackType,
-            MediaClip.TimeRange clipExtent,
-            List<EffectInstance.EffectDefinition> authoritativeDefinitions,
-            boolean enabled) {
-        EffectSemanticEntry base = buildEntry(
-                wireEffectId, effectKey, wireParameters, trackId, clipId,
-                trackType, clipExtent, authoritativeDefinitions);
-        return new EffectSemanticEntry(
-                base.effectInstanceId(), base.target(), base.definitionSnapshot(), enabled,
-                base.parameters(), base.automationBindings());
+            String instanceId, Map<String, Object> params, String trackId, String clipId,
+            TrackType trackType, EffectInstance.EffectDefinition definition, boolean enabled) {
+        validateParametersAgainstSchema(definition.definitionId(), params, definition.parameterSchema());
+        var snapshot = definitionSnapshot(definition);
+        deriveMediaType(trackType, snapshot.supportedMediaTypes());
+        return new EffectSemanticEntry(instanceId, new ClipEffectTarget(trackId, clipId), snapshot,
+                enabled, parametersToList(params), List.of());
     }
 
     /** Derives mediaType from the CANONICAL TrackType — never from trackId strings. */
@@ -224,31 +160,26 @@ final class EffectSemanticSnapshotAuthorityInternal {
     }
 
     private static EffectDefinitionSnapshot definitionSnapshot(EffectInstance.EffectDefinition definition) {
-        List<String> supported = new ArrayList<>();
-        for (Object mt : definition.supportedMediaTypes()) {
-            supported.add(mt instanceof Enum<?> e ? e.name() : String.valueOf(mt));
-        }
+        var supported = definition.supportedMediaTypes().stream().map(Enum::name).toList();
         List<EffectDefinitionSnapshot.EffectParameterSchemaEntry> schemaEntries = new ArrayList<>();
         for (Map.Entry<String, EffectInstance.ParameterSchema> e
                 : new java.util.TreeMap<>(definition.parameterSchema()).entrySet()) {
             schemaEntries.add(new EffectDefinitionSnapshot.EffectParameterSchemaEntry(
                     e.getKey(), e.getValue().valueType(), e.getValue().defaultValue()));
         }
-        List<String> deterministic = new ArrayList<>(definition.deterministicProperties());
-        List<String> capabilities = new ArrayList<>(definition.requiredCapabilities());
         // digest computed from the canonical semantic fields (id/version content
         // immutability — D1); supportedBackendCapabilities is excluded.
         EffectDefinitionSnapshot provisional = new EffectDefinitionSnapshot(
                 definition.definitionId(), definition.version(), definition.category().name(),
                 supported, schemaEntries,
-                definition.temporalBehavior() == null ? null : definition.temporalBehavior().name(),
-                deterministic, capabilities, "");
+                definition.temporalBehavior().name(),
+                definition.deterministicProperties(), definition.requiredCapabilities(), "");
         String digest = EffectDefinitionCanonicalSemantics.definitionContentDigest(provisional);
         return new EffectDefinitionSnapshot(
                 definition.definitionId(), definition.version(), definition.category().name(),
                 supported, schemaEntries,
-                definition.temporalBehavior() == null ? null : definition.temporalBehavior().name(),
-                deterministic, capabilities, digest);
+                definition.temporalBehavior().name(),
+                definition.deterministicProperties(), definition.requiredCapabilities(), digest);
     }
 
     private static List<EffectSemanticEntry.EffectParameter> parametersToList(Map<String, Object> params) {

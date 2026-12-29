@@ -175,7 +175,7 @@ GOVERNED_RUNTIME_SOURCE_SHA256 = {
     "timeline-module/src/main/java/com/example/platform/timeline/semantics/clip/MediaStreamSourceBinding.java": "898180aa069c326d9f88b85cec4568091cc5b1d1df6108b91ae271d49472e391",
     "timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectInstance.java": "2cd3000310ae06efd56358c00c10584f77ff85f85ee2e478c60c453401d0e804",
     "timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshot.java": "559794ceb2764daf4161d7989897c7819883d90520a7c2b1564dd8834d6b5d62",
-    "timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshotAuthority.java": "a5e2dd0cd2ac1e522c8fe17844e07207cdf77e4e8363c3ec24f43d5030011267",
+    "timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshotAuthority.java": "a3ee4985ad498cc887529b51d327fbf7371bf9e2f5836ad89327de60ce12c6a4",
     "timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/EffectSemanticSnapshotReference.java": "dbdbb15835d1a2d23c4da8776f9c7a6b6b1df2155bc29d7e57c36b04f6b06b61",
     "timeline-module/src/main/java/com/example/platform/timeline/semantics/effect/TimelineRevisionEffectSemanticCommitment.java": "277661895f1a5473807dcbee8d5ad7a672ce21bac761b56ddfcc88cc4acded23",
     "timeline-module/src/main/java/com/example/platform/timeline/semantics/temporal/ConstantRateTemporalMapping.java": "a26da6bfe5cd5f43ff860dd02ba91b5acb99111f25540297736c5ec493efeb47",

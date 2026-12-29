@@ -7,7 +7,6 @@ import com.example.platform.timeline.adapter.JdbcEffectDefinitionVersionRegistry
 import com.example.platform.timeline.adapter.JdbcEffectSemanticSnapshotStore;
 import com.example.platform.timeline.semantics.clip.MediaClip;
 import com.example.platform.timeline.semantics.effect.ClipEffectTarget;
-import com.example.platform.timeline.semantics.effect.EffectDefinitionSnapshot;
 import com.example.platform.timeline.semantics.effect.EffectDefinitionVersionRegistry;
 import com.example.platform.timeline.semantics.effect.EffectInstance;
 import com.example.platform.timeline.semantics.effect.EffectSemanticContractVersion;
@@ -67,21 +66,6 @@ class EffectSnapshotPersistenceIntegrationTest extends PostgresTestContainerSupp
                 + "on conflict (id) do nothing", PROJECT_ID, TENANT_ID);
     }
 
-    private static MediaClip clip(String clipId) {
-        MediaClip.TimeRange range = new MediaClip.TimeRange(
-                com.example.platform.shared.time.MediaTime.ofRational(0, 1),
-                com.example.platform.shared.time.MediaTime.ofRational(2, 1));
-        return new MediaClip(clipId, "t1", range, range,
-                com.example.platform.timeline.semantics.temporal.ConstantRateTemporalMapping.of(
-                        1, 1, com.example.platform.timeline.semantics.temporal.PlaybackDirection.FORWARD),
-                new com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding(
-                        com.example.platform.media.domain.stream.MediaStreamId.of("stream-1"),
-                        new com.example.platform.shared.identity.ArtifactId("art-1"),
-                        com.example.platform.shared.digest.ContentDigest.sha256(
-                                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
-                        range));
-    }
-
     private static com.example.platform.timeline.canonical.TimelineDocument sampleDocument() {
         com.example.platform.timeline.canonical.TimelineClip tc = new com.example.platform.timeline.canonical.TimelineClip(
                 "c1", "stream-1",
@@ -120,12 +104,9 @@ class EffectSnapshotPersistenceIntegrationTest extends PostgresTestContainerSupp
                 List.of("radiusPixels"), List.of("video.effect.gaussian-blur"), List.of());
     }
 
-    private static EffectSemanticSnapshot mint(EffectDefinitionVersionRegistry registry, EffectSemanticSnapshotId id) {
-        // ROADMAP20 authority-integration: mint through the INSTANCE authority
-        // (snapshotId generated internally — the supplied id is NOT accepted
-        // by the authority; this helper only keeps call sites explicit).
-        EffectSemanticSnapshotAuthority authority =
-                new EffectSemanticSnapshotAuthority(registry, new EffectSemanticSnapshotStore.InMemory());
+    private static EffectSemanticSnapshot mint() {
+        var authority = new EffectSemanticSnapshotAuthority(
+                new EffectDefinitionVersionRegistry.InMemory(), new EffectSemanticSnapshotStore.InMemory());
         return authority.mintFromAuthoredState(
                 List.of(blurEffect()), List.of(blurDef()), sampleDocument());
     }
@@ -133,8 +114,7 @@ class EffectSnapshotPersistenceIntegrationTest extends PostgresTestContainerSupp
     @Test
     void durableSnapshotSurvivesStoreRecreation() {
         // 1. persist S1 via store instance A
-        EffectSemanticSnapshotId id = EffectSemanticSnapshotId.generate();
-        EffectSemanticSnapshot s1 = mint(new EffectDefinitionVersionRegistry.InMemory(), id);
+        EffectSemanticSnapshot s1 = mint();
         new JdbcEffectSemanticSnapshotStore(dsl).storeTx(dsl, PROJECT_ID, TENANT_ID, s1);
         // 2. "restart": NEW store instance (no in-memory state)
         JdbcEffectSemanticSnapshotStore fresh = new JdbcEffectSemanticSnapshotStore(dsl);
@@ -152,8 +132,7 @@ class EffectSnapshotPersistenceIntegrationTest extends PostgresTestContainerSupp
 
     @Test
     void snapshotImmutabilityEnforcedAcrossRestarts() {
-        EffectSemanticSnapshotId id = EffectSemanticSnapshotId.generate();
-        EffectSemanticSnapshot s1 = mint(new EffectDefinitionVersionRegistry.InMemory(), id);
+        EffectSemanticSnapshot s1 = mint();
         new JdbcEffectSemanticSnapshotStore(dsl).storeTx(dsl, PROJECT_ID, TENANT_ID, s1);
         // different content under the SAME id -> FAIL CLOSED (BI4), durable
         EffectInstance tampered = new EffectInstance(
@@ -181,8 +160,7 @@ class EffectSnapshotPersistenceIntegrationTest extends PostgresTestContainerSupp
         // S1 embeds def-blur@1 digest A (durable). A new snapshot with the SAME
         // (id, version) but DIFFERENT content must FAIL CLOSED via the durable
         // registry (D1 cross-snapshot, restart-safe).
-        EffectSemanticSnapshotId id1 = EffectSemanticSnapshotId.generate();
-        EffectSemanticSnapshot s1 = mint(new EffectDefinitionVersionRegistry.InMemory(), id1);
+        EffectSemanticSnapshot s1 = mint();
         new JdbcEffectSemanticSnapshotStore(dsl).storeTx(dsl, PROJECT_ID, TENANT_ID, s1);
         // def-blur@1 with DIFFERENT semantic content (different requiredCapabilities)
         EffectInstance.EffectDefinition defDiff = new EffectInstance.EffectDefinition(
@@ -192,7 +170,6 @@ class EffectSnapshotPersistenceIntegrationTest extends PostgresTestContainerSupp
                 EffectInstance.EffectTemporalBehavior.PRESERVE_DURATION,
                 blurDef().deterministicProperties(),
                 List.of("video.effect.gaussian-blur", "video.effect.changed"), List.of());
-        EffectSemanticSnapshotId id2 = EffectSemanticSnapshotId.generate();
         JdbcEffectDefinitionVersionRegistry durableRegistry = new JdbcEffectDefinitionVersionRegistry(dsl);
         assertThrows(IllegalArgumentException.class,
                 () -> new EffectSemanticSnapshotAuthority(durableRegistry, new EffectSemanticSnapshotStore.InMemory()).mintFromAuthoredState(List.of(blurEffect()), List.of(defDiff), sampleDocument()),
@@ -200,9 +177,57 @@ class EffectSnapshotPersistenceIntegrationTest extends PostgresTestContainerSupp
     }
 
     @Test
+    void exactVersionWinsRegardlessOfOrderAndSurvivesReload() {
+        var one = blurDef();
+        var two = new EffectInstance.EffectDefinition(one.definitionId(), "2", one.category(),
+                one.supportedMediaTypes(), one.parameterSchema(), one.temporalBehavior(),
+                one.deterministicProperties(), one.requiredCapabilities(), one.supportedBackendCapabilities());
+        var store = new JdbcEffectSemanticSnapshotStore(dsl);
+        var authority = new EffectSemanticSnapshotAuthority(new JdbcEffectDefinitionVersionRegistry(dsl), store);
+        var effects = List.of(blurEffect());
+        var definitions = List.of(two, one, one);
+        var reference = mint();
+        var inMemory = authority.mintFromAuthoredState(effects, definitions, sampleDocument());
+        assertEquals(reference.contentDigest(), inMemory.contentDigest());
+        var saved = dsl.transactionResult(tx -> authority.mintAndPersistTx(
+                tx.dsl(), PROJECT_ID, TENANT_ID, effects, definitions, sampleDocument()));
+        var reloaded = new JdbcEffectSemanticSnapshotStore(dsl)
+                .findById(PROJECT_ID, TENANT_ID, saved.id()).orElseThrow();
+        assertEquals("1", reloaded.entries().getFirst().definitionSnapshot().version());
+        assertEquals(reference.contentDigest(), reloaded.contentDigest());
+        assertThrows(IllegalArgumentException.class,
+                () -> authority.mintFromAuthoredState(effects, List.of(two), sampleDocument()));
+    }
+
+    @Test
+    void rejectConflictingMediaTypesAndRollBackScopedSnapshot() {
+        var definition = blurDef();
+        var conflict = new EffectInstance.EffectDefinition(definition.definitionId(), definition.version(),
+                definition.category(), List.of(EffectInstance.EffectMediaType.AUDIO), definition.parameterSchema(),
+                definition.temporalBehavior(), definition.deterministicProperties(),
+                definition.requiredCapabilities(), definition.supportedBackendCapabilities());
+        var store = new JdbcEffectSemanticSnapshotStore(dsl);
+        var authority = new EffectSemanticSnapshotAuthority(new JdbcEffectDefinitionVersionRegistry(dsl), store);
+        var effects = List.of(blurEffect());
+        var conflicting = List.of(definition, conflict);
+        assertThrows(IllegalArgumentException.class,
+                () -> authority.mintFromAuthoredState(effects, conflicting, sampleDocument()));
+        var id = new java.util.concurrent.atomic.AtomicReference<EffectSemanticSnapshotId>();
+        assertThrows(IllegalArgumentException.class, () -> dsl.transaction(tx -> {
+            var first = authority.mintAndPersistTx(tx.dsl(), PROJECT_ID, TENANT_ID, effects,
+                    List.of(definition), sampleDocument());
+            id.set(first.id());
+            assertTrue(new JdbcEffectSemanticSnapshotStore(tx.dsl())
+                    .findById(PROJECT_ID, TENANT_ID, first.id()).isPresent());
+            authority.mintAndPersistTx(tx.dsl(), PROJECT_ID, TENANT_ID, effects, conflicting, sampleDocument());
+        }));
+        assertNotNull(id.get());
+        assertTrue(store.findById(PROJECT_ID, TENANT_ID, id.get()).isEmpty());
+    }
+
+    @Test
     void codecRoundTripPreservesSemantics() {
-        EffectSemanticSnapshot s = mint(new EffectDefinitionVersionRegistry.InMemory(),
-                EffectSemanticSnapshotId.generate());
+        EffectSemanticSnapshot s = mint();
         String payload = EffectSemanticSnapshotJsonCodec.serialize(s);
         EffectSemanticSnapshot decoded = EffectSemanticSnapshotJsonCodec.deserialize(payload);
         assertEquals(s.contentDigest(), decoded.contentDigest(), "digest preserved through codec");
@@ -216,7 +241,6 @@ class EffectSnapshotPersistenceIntegrationTest extends PostgresTestContainerSupp
         // EMPTY3: persist a NEW authoritative EMPTY snapshot; "restart" (new
         // store instance); reload EXACT empty snapshot verified (digest +
         // version + id), distinct from legacy missing.
-        EffectSemanticSnapshotId id = EffectSemanticSnapshotId.generate();
         EffectSemanticSnapshot empty = new EffectSemanticSnapshotAuthority(new EffectDefinitionVersionRegistry.InMemory(), new EffectSemanticSnapshotStore.InMemory()).mintFromAuthoredState(List.of(), List.of(), sampleDocument());
         new JdbcEffectSemanticSnapshotStore(dsl).storeTx(dsl, PROJECT_ID, TENANT_ID, empty);
         JdbcEffectSemanticSnapshotStore fresh = new JdbcEffectSemanticSnapshotStore(dsl);
