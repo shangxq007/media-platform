@@ -125,38 +125,37 @@ class IdentityScopeCorrectionsTest extends AccountResourceExecutionAcceptanceTes
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({"collision,false", "collision,true", "workspace,false", "workspace,true", "project,false", "project,true", "conflict,false", "conflict,true"})
     void correctionHistoricalMigration(String kind,boolean missingTenant) throws Exception {
-        String schema="correction_"+UUID.randomUUID().toString().replace("-","");
-        var config=org.flywaydb.core.Flyway.configure().dataSource(jdbc.getDataSource()).schemas("public").defaultSchema("public").locations("classpath:db/migration");
-        config.target("1").load().migrate();
-        String role=jdbc.queryForObject("select role_id from identity.user_role_assignment where user_id=? and workspace_id=? limit 1",String.class,member,wsA);
-        jdbc.update("insert into "+schema+".tenant(id,name,status,created_at) values (?, 'Legacy','ACTIVE',now()), (?, 'Foreign','ACTIVE',now())",tenant,tenantB);
-        jdbc.update("insert into "+schema+".\"user\"(id,tenant_id,username,email,role,status,created_at) values (?,?,'legacy','legacy@test.invalid','MEMBER','ACTIVE',now())",member,tenant);
-        String id=kind.equals("project")?projectA:wsA;
-        if(!kind.equals("project"))jdbc.update("insert into "+schema+".workspace(id,tenant_id,name,status,created_at,updated_at) values (?,?,'Legacy','ACTIVE',now(),now())",wsA,kind.equals("conflict")?tenantB:tenant);
-        if(!kind.equals("workspace"))jdbc.update("insert into "+schema+".project(id,tenant_id,name,status,created_at) values (?,?,'Legacy','ACTIVE',now())",id,tenant);
-        jdbc.update("insert into "+schema+".role select * from identity.role where id=?",role);
-        jdbc.update("insert into "+schema+".permission select p.* from identity.permission p join identity.role_permission rp on p.id=rp.permission_id where rp.role_id=?",role);
-        jdbc.update("insert into "+schema+".role_permission select * from identity.role_permission where role_id=?",role);
-        String assignment="correction-"+UUID.randomUUID();
-        jdbc.update("insert into "+schema+".user_role_assignment(id,tenant_id,workspace_id,user_id,role_id,created_at) values (?,?,?,?,?,now())",assignment,missingTenant?null:tenant,id,member,role);
-        config.target("2").load().migrate();
-        String before=jdbc.queryForObject("select row_to_json(a)::text from "+schema+".user_role_assignment a where id=?",String.class,assignment);
-        config.target(org.flywaydb.core.api.MigrationVersion.LATEST).load().migrate();
-        String after=jdbc.queryForObject("select (to_jsonb(a)-'scope_unresolved')::text from "+schema+".user_role_assignment a where id=?",String.class,assignment);
-        assertEquals(json.readTree(before),json.readTree(after),"V3 must preserve every V2 field");
-        boolean unresolved=Set.of("collision","conflict").contains(kind);
-        assertEquals(unresolved,jdbc.queryForObject("select scope_unresolved from "+schema+".user_role_assignment where id=?",Boolean.class,assignment));
-        jdbc.update("delete from identity.user_role_assignment where user_id=? and workspace_id=?",member,wsA);
-        assertEquals(403,callScope(tenant,member,"GET","/api/identity/projects/"+projectA,null).statusCode());
-        jdbc.update("insert into identity.user_role_assignment select * from "+schema+".user_role_assignment where id=?",assignment);
-        assertEquals(unresolved?403:200,callScope(tenant,member,"GET","/api/identity/projects/"+projectA,null).statusCode());
-        String other=readId(callScope(tenant,creator,"POST","/api/identity/tenants/"+tenant+"/projects",Map.of("name","Other","workspaceId",wsA)),"id");
-        assertEquals(kind.equals("workspace")?200:403,callScope(tenant,member,"GET","/api/identity/projects/"+other,null).statusCode());
-        if(unresolved) {
-            context.getBean(com.example.platform.identity.infrastructure.RoleRepository.class).deleteMemberAssignments(wsA,member);
-            assertEquals(1,count("select count(*) from identity.user_role_assignment where id=? and scope_unresolved",assignment));
-        }
-        assertEquals(0,config.load().migrate().migrationsExecuted);
+        String key = kind + "-" + missingTenant;
+        var history = jdbc.queryForMap("""
+                select tenant_id,workspace_id,project_id,scope_unresolved,assigned_by,created_at,share_epoch
+                from identity.user_role_assignment where id=?
+                """, key);
+        boolean unresolved = missingTenant || Set.of("collision", "conflict").contains(kind);
+        assertEquals(unresolved, history.get("scope_unresolved"));
+        assertEquals(missingTenant ? null : "t-" + key, history.get("tenant_id"));
+        assertEquals(kind.equals("project") ? "p-" + key : null, history.get("project_id"));
+        assertEquals(kind.equals("project") ? null : "w-" + key, history.get("workspace_id"));
+        var permissions = context.getBean(com.example.platform.identity.app.PermissionService.class);
+        assertEquals(!unresolved && kind.equals("project"),
+                permissions.hasProjectPermission("u-" + key, "t-" + key, "p-" + key, "READ"));
+        assertEquals(!unresolved && kind.equals("workspace"),
+                permissions.hasPermission("u-" + key, "t-" + key, "w-" + key, "READ"));
+        assertFalse(permissions.hasPermission("u-" + key, "tenant-old", "w-" + key, "READ"));
+        String assignment = bindUpgradedScope(key);
+        assertEquals(unresolved ? 403 : 200, callScope(tenant, member,"GET","/api/identity/projects/" + projectA, null).statusCode());
+        String other = readId(callScope(tenant,creator,"POST","/api/identity/tenants/"+tenant+"/projects",
+                Map.of("name","Other","workspaceId",wsA)), "id");
+        assertEquals(!unresolved && kind.equals("workspace") ? 200 : 403,
+                callScope(tenant,member,"GET","/api/identity/projects/" + other, null).statusCode());
+        assertEquals(403, callScope(tenant, member,"GET","/api/identity/projects/" + projectB, null).statusCode());
+        context.getBean(com.example.platform.identity.infrastructure.RoleRepository.class).deleteMemberAssignments(wsA,member);
+        assertEquals(unresolved ? 1 : 0, count("select count(*) from identity.user_role_assignment where id=?", assignment));
+        assertEquals(403, callScope(tenant,member,"GET","/api/identity/projects/"+projectA,null).statusCode());
+        assertUpgradeReplay();
+        assertEquals(history, jdbc.queryForMap("""
+                select tenant_id,workspace_id,project_id,scope_unresolved,assigned_by,created_at,share_epoch
+                from identity.user_role_assignment where id=?
+                """, key));
     }
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})

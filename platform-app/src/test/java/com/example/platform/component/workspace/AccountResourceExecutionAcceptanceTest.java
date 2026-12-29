@@ -316,21 +316,44 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         assertEquals(0,count("select count(*) from entitlement.quota_usage where tenant_id=?",tenantB));
     }
     @Test void migrationPreservesAmbiguousHistoryAndOnlyConvertsKnownScopeEncodings() {
-        String schema="scope_migration_"+UUID.randomUUID().toString().replace("-","");
-        var flyway=org.flywaydb.core.Flyway.configure().dataSource(jdbc.getDataSource()).schemas("public").defaultSchema("public")
-                .locations("classpath:db/migration").target("1").load();flyway.migrate();
-        jdbc.update("insert into "+schema+".tenant(id,name,status,created_at) values ('tenant-old','Old','ACTIVE',now())");
-        jdbc.update("insert into "+schema+".\"user\"(id,tenant_id,username,email,role,status,created_at) values ('member-old','tenant-old','old','same@test.invalid','MEMBER','ACTIVE',now())");
-        jdbc.update("insert into "+schema+".project(id,tenant_id,name,status,created_at) values ('project-old','tenant-old','Old','ACTIVE',now())");
-        jdbc.update("insert into "+schema+".workspace(id,tenant_id,name,status,created_at,updated_at) values ('workspace-old','tenant-old','Old','ACTIVE',now(),now())");
-        jdbc.update("insert into "+schema+".user_role_assignment(id,tenant_id,workspace_id,user_id,role_id,created_at) values ('role-old','tenant-old','project-old','member-old','role',now()),('tenant-role','tenant-old','tenant-old','member-old','role',now())");
-        org.flywaydb.core.Flyway.configure().dataSource(jdbc.getDataSource()).schemas("public").defaultSchema("public").locations("classpath:db/migration").load().migrate();
-        assertEquals(0,count("select count(*) from "+schema+".account"));
-        assertEquals(1,count("select count(*) from "+schema+".\"user\" where id='member-old' and account_id is null"));
-        assertEquals(1,count("select count(*) from "+schema+".project where id='project-old' and workspace_id is null"));
-        assertEquals(1,count("select count(*) from "+schema+".user_role_assignment where id='role-old' and project_id='project-old' and workspace_id is null"));
-        assertEquals(1,count("select count(*) from "+schema+".user_role_assignment where id='tenant-role' and project_id is null and workspace_id is null"));
-        assertEquals(0,org.flywaydb.core.Flyway.configure().dataSource(jdbc.getDataSource()).schemas("public").defaultSchema("public").locations("classpath:db/migration").load().migrate().migrationsExecuted);
+        assertEquals(1,count("select count(*) from identity.\"user\" where id='member-old' and account_id is null"));
+        assertEquals(1,count("select count(*) from identity.project where id='project-old' and workspace_id is null"));
+        assertEquals(1,count("select count(*) from identity.user_role_assignment where id='role-old' "
+                + "and project_id='project-old' and workspace_id is null and not scope_unresolved"));
+        assertEquals(1,count("select count(*) from identity.user_role_assignment where id='tenant-role' "
+                + "and project_id is null and workspace_id is null and not scope_unresolved"));
+        assertEquals(2,count("select count(*) from identity.user_role_assignment where scope_unresolved and project_id is null "
+                + "and ((id='ambiguous-project' and workspace_id='project-old') "
+                + "or (id='ambiguous-tenant' and workspace_id='tenant-old'))"));
+        var roles = context.getBean(RoleRepository.class);
+        assertEquals(Set.of("role-old", "tenant-role"), roles.findUserRoleAssignmentsByUserId("member-old")
+                .stream().map(UserRoleAssignment::id).collect(java.util.stream.Collectors.toSet()));
+        assertTrue(roles.findUserRoleAssignmentsByWorkspaceId("project-old").isEmpty());
+        assertTrue(roles.findUserRoleAssignmentsByWorkspaceId("tenant-old").isEmpty());
+        assertUpgradeReplay();
+    }
+
+    final void assertUpgradeReplay() {
+        var before = jdbc.queryForList("select id, share_epoch from identity.user_role_assignment order by id");
+        var flyway = org.flywaydb.core.Flyway.configure().dataSource(jdbc.getDataSource())
+                .defaultSchema("public").locations("classpath:db/migration").load();
+        assertEquals(0, flyway.migrate().migrationsExecuted);
+        assertEquals(before, jdbc.queryForList("select id, share_epoch from identity.user_role_assignment order by id"));
+    }
+
+    // Use the actual upgraded scope and isolation flag with this HTTP case's independent authenticated member.
+    final String bindUpgradedScope(String key) {
+        String id = "scope-" + UUID.randomUUID();
+        jdbc.update("delete from identity.user_role_assignment where user_id=? and workspace_id=?", member, wsA);
+        assertEquals(1, jdbc.update("""
+                insert into identity.user_role_assignment
+                    (id,tenant_id,workspace_id,project_id,user_id,role_id,assigned_by,created_at,scope_unresolved)
+                select ?, case when tenant_id is not null then ? end,
+                       case when workspace_id is not null then ? end, case when project_id is not null then ? end,
+                       ?,role_id,assigned_by,created_at,scope_unresolved
+                from identity.user_role_assignment where id=?
+                """, id, tenant, wsA, projectA, member, key));
+        return id;
     }
 
     @Test void subscriptionBeneficiaryIsTenantAndBillingManagementDoesNotGrantContent() throws Exception {

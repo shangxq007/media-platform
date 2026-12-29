@@ -5,9 +5,12 @@ import org.flywaydb.core.Flyway;
 
 /** Real local-PG18 preflight. Consumes the same bound Provider as all business tests. */
 public final class LocalPg18Bootstrap {
-    public static void migrate() throws Exception {
+    public static void migrate(String selected) throws Exception {
         var provider=TestDatabaseConnectionProvider.fromControlledLaunch();
         provider.validateConnection();
+        if (com.example.platform.component.workspace.WorkspaceScopeUpgrade.appliesTo(selected)) {
+            com.example.platform.component.workspace.WorkspaceScopeUpgrade.upgrade(provider, selected);
+        }
         var result=Flyway.configure().dataSource(provider.jdbcUrl(),provider.username(),provider.secret())
             .locations("classpath:db/migration").defaultSchema("public").validateMigrationNaming(true).load().migrate();
         System.out.println("REAL_PG18_FLYWAY migrations="+result.migrationsExecuted+" success="+result.success);
@@ -19,7 +22,7 @@ public final class LocalPg18Bootstrap {
     }
 
     public static void prepare() throws Exception {
-        migrate();
+        migrate(null);
         var provider=TestDatabaseConnectionProvider.fromControlledLaunch();
         var root=java.nio.file.Path.of(System.getProperty("project.root.dir"));
         var scratch=java.nio.file.Path.of(System.getProperty("media.platform.pg18.scratch"));

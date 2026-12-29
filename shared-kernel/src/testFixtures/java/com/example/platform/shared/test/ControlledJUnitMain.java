@@ -67,7 +67,7 @@ public final class ControlledJUnitMain {
                 } else if (!selected.endsWith(".SchemaEquivalenceVerificationTest") &&
                            !selected.endsWith(".UserWorkflowDefinitionV1SchemaMigrationTest") &&
                            !selected.endsWith(".SourceVisualDescriptionSnapshotIT")) {
-                    bootstrap.getMethod("migrate").invoke(null);
+                    bootstrap.getMethod("migrate", String.class).invoke(null, selected);
                 }
             }
             launcher.registerTestExecutionListeners(listener, new org.junit.platform.launcher.TestExecutionListener() {
