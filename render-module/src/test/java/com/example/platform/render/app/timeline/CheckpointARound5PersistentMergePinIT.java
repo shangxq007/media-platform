@@ -43,6 +43,7 @@ import com.example.platform.timeline.diff.merge.TimelineResolutionIntent;
 import com.example.platform.timeline.diff.merge.TimelineConflictType;
 import com.example.platform.timeline.diff.merge.TimelineMergeResult;
 import com.example.platform.typedschema.jooq.generated.render.tables.Product;
+import java.util.List;
 import java.util.Optional;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
