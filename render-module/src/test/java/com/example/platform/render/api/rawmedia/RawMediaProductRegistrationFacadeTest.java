@@ -3,7 +3,6 @@ package com.example.platform.render.api.rawmedia;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.example.platform.render.app.product.ProductRuntimeService;
-import com.example.platform.storage.app.StorageRuntimeService;
 import com.example.platform.media.api.Asset;
 import com.example.platform.render.domain.product.Product;
 import com.example.platform.render.domain.product.ProductStatus;
@@ -20,7 +19,6 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.ObjectProvider;
 
 class RawMediaProductRegistrationFacadeTest {
 
@@ -39,8 +37,10 @@ class RawMediaProductRegistrationFacadeTest {
         assetRepository = new FakeAssetRepository();
         ProductRuntimeService productRuntime = new ProductRuntimeService(
                 productRepository, new FakeProductDependencyRepository());
-        StorageRuntimeService storageRuntime = new StorageRuntimeService(storageReferenceRepository, mockProvider(null));
-        facade = new RawMediaProductRegistrationFacade(productRuntime, new com.example.platform.storage.app.StorageFileService(new com.example.platform.storage.infrastructure.LocalFsStorageProvider(storageRoot.toString()),storageReferenceRepository,storageRoot.toString(),org.mockito.Mockito.mock(com.example.platform.storage.api.StorageWriteIntentRecovery.class),org.mockito.Mockito.mock(com.example.platform.storage.app.identity.StorageObjectAuthorityRepository.class),new com.example.platform.storage.infrastructure.StorageS3Properties()), assetRepository);
+        var backend = new com.example.platform.storage.infrastructure.LocalFsStorageProvider(storageRoot.toString());
+        var files = new com.example.platform.storage.app.StorageFileService(
+                backend, storageReferenceRepository, storageRoot.toString());
+        facade = new RawMediaProductRegistrationFacade(productRuntime, files, assetRepository);
         com.example.platform.shared.web.TenantContext.set("t1");
     }
 
@@ -135,13 +135,6 @@ class RawMediaProductRegistrationFacadeTest {
         return new Asset(assetId, tenantId, projectId, storageKey, "VIDEO", "video.mp4",
                 11L, null, "v1", null, null, null, null,
                 null, null, false, false, "DRAFT", now, now);
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <T> ObjectProvider<T> mockProvider(T instance) {
-        ObjectProvider<T> provider = org.mockito.Mockito.mock(ObjectProvider.class);
-        org.mockito.Mockito.when(provider.getIfAvailable()).thenReturn(instance);
-        return provider;
     }
 
     static class FakeAssetRepository implements MediaAssets {
