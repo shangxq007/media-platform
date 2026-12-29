@@ -14,7 +14,7 @@ import org.springframework.stereotype.Service;
  * integrity sweeps, GC sweeps, storage-URI index rebuilds) MUST go through this
  * explicit port — never through ambient global lookup on a normal application
  * service. This is the single allowlisted home of
- * {@link TimelineSnapshotService#listProjectIdsForSystemMaintenance()} for production.
+ * {@link TimelineSnapshotService#listProjectIdsForSystemMaintenance(String)} for production.
  *
  * <p>Contract: SYSTEM_CANONICAL_READ_REQUIRES_EXPLICIT_PRIVILEGED_PORT_V1.
  * The structural guard
@@ -30,9 +30,9 @@ public class SystemMaintenanceReader implements TimelineMaintenanceQueries {
         this.timelineSnapshotService = timelineSnapshotService;
     }
 
-    /** Global enumeration of projects that have timeline snapshots (system maintenance only). */
-    public List<String> listProjectIdsWithSnapshots() {
-        return timelineSnapshotService.listProjectIdsForSystemMaintenance();
+    /** Enumerate projects in the authenticated tenant for an integrity sweep. */
+    public List<String> listProjectIdsWithSnapshots(String tenantId) {
+        return timelineSnapshotService.listProjectIdsForSystemMaintenance(tenantId);
     }
 
     /**

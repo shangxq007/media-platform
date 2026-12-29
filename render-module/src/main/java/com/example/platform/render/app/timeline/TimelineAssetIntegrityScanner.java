@@ -21,11 +21,15 @@ public class TimelineAssetIntegrityScanner {
         this.dsl = dsl;
     }
 
-    public ScanResult scanProject(String projectId) {
+    public ScanResult scanProject(String tenantId, String projectId) {
+        if (tenantId == null || tenantId.isBlank() || projectId == null || projectId.isBlank()) {
+            throw new IllegalArgumentException("Tenant and project required");
+        }
         List<Finding> findings = new ArrayList<>();
         var rows = dsl.select(TIMELINE_SNAPSHOT.ID, TIMELINE_SNAPSHOT.PAYLOAD_JSON)
                 .from(TIMELINE_SNAPSHOT)
-                .where(TIMELINE_SNAPSHOT.PROJECT_ID.eq(projectId))
+                .where(TIMELINE_SNAPSHOT.TENANT_ID.eq(tenantId))
+                .and(TIMELINE_SNAPSHOT.PROJECT_ID.eq(projectId))
                 .orderBy(TIMELINE_SNAPSHOT.CREATED_AT.desc())
                 .limit(100)
                 .fetch();

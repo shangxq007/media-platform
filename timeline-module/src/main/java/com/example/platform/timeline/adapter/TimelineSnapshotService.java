@@ -44,9 +44,6 @@ public class TimelineSnapshotService implements com.example.platform.timeline.ap
         return snapshotId;
     }
 
-
-
-
     /**
      * ROADMAP20 FINAL (R1): ownership-scoped authoritative Timeline snapshot
      * read (TIMELINE_SNAPSHOT_LOOKUP_IS_PROJECT_AND_TENANT_SCOPED_V1) —
@@ -127,14 +124,16 @@ public class TimelineSnapshotService implements com.example.platform.timeline.ap
         return Optional.of(mapSnapshotInfo(record));
     }
 
-    public List<String> listProjectIdsForSystemMaintenance() {
+    public List<String> listProjectIdsForSystemMaintenance(String tenantId) {
+        if (tenantId == null || tenantId.isBlank()) {
+            throw new IllegalArgumentException("Tenant scope required");
+        }
         return dsl.selectDistinct(TIMELINE_SNAPSHOT.PROJECT_ID)
                 .from(TIMELINE_SNAPSHOT)
+                .where(TIMELINE_SNAPSHOT.TENANT_ID.eq(tenantId))
+                .orderBy(TIMELINE_SNAPSHOT.PROJECT_ID)
                 .fetch(TIMELINE_SNAPSHOT.PROJECT_ID);
     }
-
-
-
 
     private static TimelineSnapshotView mapSnapshotInfo(Record record) {
         return new TimelineSnapshotView(

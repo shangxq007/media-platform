@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Optional;
 /** Published Timeline owner contract; implemented by the existing single authority. */
 public interface TimelineMaintenanceQueries {
-List<String> listProjectIdsWithSnapshots();
+    List<String> listProjectIdsWithSnapshots(String tenantId);
 
-Optional<TimelineSnapshotView> findLatestSnapshot(String projectId);
+    Optional<TimelineSnapshotView> findLatestSnapshot(String projectId);
 }

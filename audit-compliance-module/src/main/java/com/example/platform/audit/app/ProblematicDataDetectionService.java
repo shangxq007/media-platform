@@ -51,7 +51,7 @@ public class ProblematicDataDetectionService {
     }
 
     /**
-     * Records asset/timeline integrity findings from {@code AssetIntegrityScanService}.
+     * Records project-scoped asset and timeline integrity findings.
      */
     public List<ProblematicDataRecord> detectAssetIntegrityFindings(
             String projectId, String tenantId, List<Map<String, Object>> findings) {
