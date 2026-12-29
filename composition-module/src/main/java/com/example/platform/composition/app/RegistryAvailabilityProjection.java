@@ -29,9 +29,17 @@ public final class RegistryAvailabilityProjection implements CompositionProvider
     }
     private void register(CapabilityAvailability c) { entries.put(c.capabilityId()+":"+c.version(), c); }
     public List<CapabilityAvailability> publicAvailability() { return entries.values().stream().map(this::project).sorted(Comparator.comparing(CapabilityAvailability::capabilityId).thenComparing(CapabilityAvailability::version)).toList(); }
-    public Optional<CapabilityAvailability> resolve(String id, String version) { return entries.values().stream().filter(c -> c.capabilityId().equals(id) && com.example.platform.composition.domain.CompositionVersionRange.check(version, c.version()).equals("OK")).sorted(Comparator.comparing(CapabilityAvailability::version)).findFirst().map(this::project); }
+    private Optional<CapabilityAvailability> contract(String id, String version) {
+        return entries.values().stream().filter(c -> c.capabilityId().equals(id)
+                && com.example.platform.composition.domain.CompositionVersionRange.check(version, c.version()).equals("OK"))
+                .min(Comparator.comparing(CapabilityAvailability::version));
+    }
+
+    public Optional<CapabilityAvailability> resolve(String id, String version) {
+        return contract(id, version).map(this::project);
+    }
     @Override public Optional<ProviderBoundCapability> resolveProviderBound(String id, String version) {
-        var capability = entries.values().stream().filter(c -> c.capabilityId().equals(id) && c.version().equals(version)).findFirst();
+        var capability = contract(id, version);
         if (capability.isEmpty()) return Optional.empty();
         var c = capability.get();
         var candidate = compatibleRegistration(c);

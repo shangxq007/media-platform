@@ -56,9 +56,11 @@ public final class CompositionProviderBoundExecutionPlanAdapter {
             throw new IllegalArgumentException("quota snapshot is below the published Composition estimate");
         List<ProviderBoundExecutionPlan.CapabilityProviderBinding> bindings = new ArrayList<>();
         for (WorkflowStep step : workflow.steps()) {
-            var resolved = authority.resolveProviderBound(step.capabilityId(), step.capabilityVersion())
+            var advertised = authority.resolve(step.capabilityId(), step.capabilityVersion())
+                    .filter(c -> c.availability() == Availability.AVAILABLE)
+                    .orElseThrow(() -> new IllegalArgumentException("capability registration is unavailable"));
+            var resolved = authority.resolveProviderBound(step.capabilityId(), advertised.version())
                     .orElseThrow(() -> new IllegalArgumentException("provider-bound capability is unavailable: " + step.capabilityId()));
-            var advertised = authority.resolve(step.capabilityId(), step.capabilityVersion()).orElseThrow();
             if (!resolved.capabilityId().equals(advertised.capabilityId())
                     || !resolved.capabilityVersion().equals(advertised.version())
                     || !resolved.inputContract().equals(advertised.input().name())
@@ -83,7 +85,7 @@ public final class CompositionProviderBoundExecutionPlanAdapter {
                 .toList();
         List<ProviderBoundExecutionPlan.TypedOutputContract> outputs = workflow.outputs().stream()
                 .map(o -> new ProviderBoundExecutionPlan.TypedOutputContract(o.name(), o.type(),
-                        outputVersion(workflow, o, authority), "typed-output"))
+                        outputVersion(bindings, o), "typed-output"))
                 .toList();
         if (workflow.executionModes().size() != 1) throw new IllegalArgumentException("exactly one execution mode is required");
         return new ProviderBoundExecutionPlan(
@@ -134,10 +136,11 @@ public final class CompositionProviderBoundExecutionPlanAdapter {
         field.accept(key, CompositionIntentEncoding.text(value));
     }
 
-    private static String outputVersion(TemplateWorkflow workflow, WorkflowOutput output,
-            CompositionProviderBoundCapabilityAuthority authority) {
-        WorkflowStep step = workflow.steps().stream().filter(s -> s.id().equals(output.stepId())).findFirst().orElseThrow();
-        return authority.resolveProviderBound(step.capabilityId(), step.capabilityVersion()).orElseThrow().outputContractVersion();
+    private static String outputVersion(List<ProviderBoundExecutionPlan.CapabilityProviderBinding> bindings,
+            WorkflowOutput output) {
+        return bindings.stream().filter(pin -> pin.nodeId().equals(output.stepId()))
+                .filter(pin -> pin.outputContract().equals(output.type()))
+                .map(ProviderBoundExecutionPlan.CapabilityProviderBinding::outputContractVersion)
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("output has no matching node binding"));
     }
-
 }

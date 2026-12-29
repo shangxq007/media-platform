@@ -137,7 +137,17 @@ class CompositionProviderBoundExecutionPlanAdapterTest {
         org.mockito.Mockito.when(resources.resolve("tenant", "workspace", "actor", w.id(), Set.of(),
                 Set.of(), BigDecimal.ONE)).thenReturn(new CompositionResourceAuthority.ResourceCheck(
                         Set.of(), Set.of(), List.of()));
+        var refusal = assertThrows(CompositionService.ValidationException.class,
+                () -> service.publishWorkflow("tenant", "workspace", w.id()));
+        assertTrue(refusal.result.issues().stream().anyMatch(issue -> issue.code().equals("MISSING_ENTITLEMENT")));
+        var scope = new CompositionAccess.Scope("tenant","workspace","actor");
+        org.mockito.Mockito.when(resources.workflowGrants(saved, scope)).thenReturn(Set.of("video.edit@1"));
         assertThrows(CompositionService.ValidationException.class,
                 () -> service.publishWorkflow("tenant", "workspace", w.id()));
+        org.mockito.Mockito.when(resources.workflowGrants(saved, scope)).thenReturn(Set.of("video.edit@2"));
+        var published = service.publishWorkflow("tenant", "workspace", w.id());
+        assertEquals(required, published.entitlements());
+        assertThrows(IllegalArgumentException.class, () -> lower(published));
+
     }
 }
