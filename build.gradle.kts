@@ -656,8 +656,15 @@ tasks.register("verifyC1CrrPayloadContract") {
         val regSrc = regression.readText()
         require(regSrc.contains("productionPayloadUsesTimelineDocumentReaderValidatorAndMergeBridge")) { "FAIL: TimelineDocument payload authority proof missing" }
         // C1-CRR-RED-09: real application-context proof must exist
-        val contextProof = file("platform-app/src/test/java/com/example/platform/C1CrrMergeAuthorityCompositionTest.java")
-        require(contextProof.exists()) { "FAIL: real application-context proof missing" }
+        val contextTest = "com.example.platform.component.timeline.C1CrrMergeAuthorityCompositionTest"
+        val contextProof = file("platform-app/src/test/java/" + contextTest.replace('.', '/') + ".java")
+        require(contextProof.isFile && contextProof.readText().contains("@SpringBootTest")) {
+            "FAIL: real application-context proof missing"
+        }
+        val pgTargets = file("shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt")
+        require(pgTargets.readLines().count { it.trim() == "local $contextTest" } == 1) {
+            "FAIL: merge composition proof must be registered once in the local PostgreSQL suite"
+        }
         // C1-CRR-RED-10: no schema/module change (jOOQ generated tables unchanged)
         require(!file("render-module/src/main/java/com/example/platform/render/app/timeline/TimelineRenderExecutionMode.java").exists()) { "note: baseline check" }
         println("OK: C1-CRR payload contract verified (single TimelineDocument reader/serializer, no fallback)")
