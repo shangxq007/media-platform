@@ -28,8 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  *   - TimelineRevisionService.restore   (legacy service authority; NOT
  *     TimelineRevisionSaveService.restoreRevision — the canonical authority)
  *
- * The canonical restore path (TimelineRevisionSaveService.restoreRevision) is
- * the single allowed restore authority and is asserted present.
+ * TimelineRevisionSaveService owns restore. Direct HTTP adapters refuse writes.
+ * The versioned command must reach the same authority with a verified source.
  *
  * KNOWN_FORBIDDEN_LEGACY_TIMELINE_WRITE_SYMBOL_COUNT is symbol-set bounded:
  * it detects the frozen forbidden symbols; it does not claim to detect
@@ -161,14 +161,29 @@ class Cfrhi1LegacyWriteAuthorityGuardTest {
                         + "expectedCurrentRevisionId\\s*,\\s*createdBy\\s*\\)\\s*;");
         assertEquals(0, adapterDelegations,
                 "owner-discovering restore delegation must remain absent");
-        long controllerRefs = countPattern(root, "TimelineRevisionController.java",
-                "\\brevisionSaveService\\s*\\.\\s*restoreRevision\\s*\\(");
-        assertEquals(1, controllerRefs,
-                "TimelineRevisionController must call the canonical restoreRevision exactly once (root=" + root + ")");
-        long gitControllerRefs = countPattern(root, "TimelineGitV1Controller.java",
-                "\\bsaveService\\s*\\.\\s*restoreRevision\\s*\\(");
-        assertEquals(1, gitControllerRefs,
-                "legacy public adapter must lower once to the same typed canonical restore boundary");
+        // The public adapters were retired at the operation cutover. Both must
+        // authorize before returning 410. Only the versioned batch can issue a restore.
+        for (String controller : List.of("TimelineRevisionController.java", "TimelineGitV1Controller.java")) {
+            assertEquals(0, countPattern(root, controller,
+                    "(?:\\.|::)\\s*(?:restoreRevision|saveRestoreForCommand)\\b"),
+                    controller + " must not issue a direct restore");
+            assertEquals(1, countPattern(root, controller,
+                    "\\bpublic\\s+ResponseEntity<\\w+>\\s+restore(?:Revision)?\\s*\\([^{}]*\\)\\s*\\{\\s*"
+                    + "String\\s+tenantId\\s*=\\s*TenantContext\\.get\\(\\);\\s*"
+                    + "projectAuthorization\\.requireWrite\\(tenantId,\\s*(?:projectId|productId)\\);\\s*"
+                    + "throw new (?:org\\.springframework\\.web\\.server\\.)?ResponseStatusException\\(HttpStatus\\.GONE,"),
+                    controller + " must require project write access before refusing direct restore");
+        }
+        assertEquals(1, countPattern(root, "TimelineBatchTargetDomain.java",
+                "instanceof\\s+OperationParameters\\.RestoreRevisionParameters\\s+restore\\s*"
+                + "\\?\\s*revisions\\.saveRestoreForCommand\\(mutationContext,\\s*targetRef,\\s*plan\\.baseRevisionId\\(\\),"
+                + "\\s*restore\\.sourceRevisionId\\(\\),\\s*plan\\.finalCandidateHash\\(\\),\\s*command,\\s*provenance\\)"),
+                "The confirmed batch must issue exactly one scoped restore with the selected source and digest");
+        assertEquals(1, countPattern(root, CANONICAL_SERVICE,
+                "public\\s+RevisionWriteResult\\s+saveRestoreForCommand\\s*\\([^{}]*\\)\\s*\\{\\s*"
+                + "requireContextMatchesRef\\(context, targetRef\\);\\s*authorizeMutation\\(context, \"operation-apply\"\\);"
+                + "\\s*var source = verifiedRestoreSource\\(targetRef.projectId\\(\\), targetRef.tenantId\\(\\), sourceRevisionId\\)"),
+                "Canonical command restore must authorize the target and verify its owned historical source");
     }
 
     @Test

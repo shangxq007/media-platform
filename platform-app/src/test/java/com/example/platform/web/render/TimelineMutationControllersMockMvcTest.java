@@ -182,6 +182,19 @@ class TimelineMutationControllersMockMvcTest {
     }
 
     @Test
+    void directRevisionRestoreDenialPrecedesHistoryLookupAndRetirementResponse() throws Exception {
+        var queries = mock(TimelineRevisionQueryService.class);
+        var diff = mock(TimelineRevisionDiffQuery.class);
+        var annotations = mock(com.example.platform.timeline.api.revision.TimelineAnnotations.class);
+        var controller = new TimelineRevisionController(annotations, queries, diff, authorization);
+        when(authorization.requireWrite("tenant-a", "project-a"))
+                .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "denied"));
+        mvc(controller).perform(post("/api/render/projects/project-a/timeline/revisions/history-1/restore"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(queries, diff, annotations, saveService);
+    }
+
+    @Test
     void mergeAuthorizationDenialPrecedesMergeHydrationAndMutation() throws Exception {
         var mergeEngine = mock(com.example.platform.timeline.app.TimelineMergeEngine.class);
         var controller = new TimelineRevisionController(org.mockito.Mockito.mock(com.example.platform.timeline.api.revision.TimelineAnnotations.class),
