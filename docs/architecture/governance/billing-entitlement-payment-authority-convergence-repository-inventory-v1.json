@@ -18,7 +18,7 @@
     "REUSE_MECHANICS_ONLY",
     "MIGRATE_REDESIGN",
     "DELETE_SHADOW",
-    "NON_AUTHORITATIVE_FRONTEND_PROJECTION_OUT_OF_SCOPE",
+    "RETIRED_PROJECTION",
     "DEFER",
     "UNCLASSIFIED"
   ],
@@ -45,7 +45,7 @@
       "REUSE_MECHANICS_ONLY": 3,
       "MIGRATE_REDESIGN": 20,
       "DELETE_SHADOW": 14,
-      "NON_AUTHORITATIVE_FRONTEND_PROJECTION_OUT_OF_SCOPE": 1,
+      "RETIRED_PROJECTION": 1,
       "DEFER": 0,
       "UNCLASSIFIED": 0
     },
@@ -53,7 +53,7 @@
     "multiple_canonical_writer_candidate_category_count": 0,
     "accepted_delete_shadow_count": 14,
     "accepted_delete_shadow_retired_count": 14,
-    "frontend_projection_explicit_exclusion_count": 1,
+    "frontend_projection_explicit_exclusion_count": 0,
     "canonical_writer_count_per_category": 1
   },
   "storage_tables": [
@@ -787,14 +787,15 @@
       "id": "INV-047",
       "path": "federation-query-module/src/main/java/com/example/platform/federation/graphql/dto/MoneyDto.java",
       "symbol": "MoneyDto",
-      "current_role": "GraphQL-facing frontend wire projection using a presentation amount.",
-      "current_authority": "None; non-authoritative frontend projection",
-      "target_authority": "NON_AUTHORITATIVE_FRONTEND_PROJECTION_OUT_OF_SCOPE",
-      "disposition": "NON_AUTHORITATIVE_FRONTEND_PROJECTION_OUT_OF_SCOPE",
-      "rationale": "Accepted I9 refinement keeps this frontend wire DTO outside canonical H5 monetary authority; frontend redesign is not authorized in this lane.",
-      "dependents": ["GraphQL billing/commerce DTO consumers"],
-      "migration_action": "Retain unchanged in I9 and classify it explicitly outside canonical-money scans.",
-      "guard_requirement": "Guard must report this explicit exclusion and must not claim the DTO was deleted.",
+      "current_role": "Retired with federation queries.",
+      "current_authority": "None",
+      "target_authority": "None",
+      "disposition": "RETIRED_PROJECTION",
+      "historical_disposition": "NON_AUTHORITATIVE_FRONTEND_PROJECTION_OUT_OF_SCOPE",
+      "rationale": "The former presentation DTO is historical. No live monetary exception survives.",
+      "dependents": [],
+      "migration_action": "Keep canonical Money at the shared commercial boundary.",
+      "guard_requirement": "Reject revival. Historical line evidence refers to the predecessor only.",
       "evidence_lines": [{"start": 3, "end": 6, "contains": "double amount"}]
     },
     {

@@ -22,7 +22,6 @@ graph TB
 
     subgraph API["API Gateway Layer"]
         REST["REST API (/api/v1/*)"]
-        GQL["GraphQL (/graphql)"]
         OAS["OpenAPI / Swagger UI"]
     end
 
@@ -30,9 +29,7 @@ graph TB
         subgraph Core["Core Modules"]
             SK["shared-kernel"]
             PA["platform-app"]
-            CFG["config-module"]
             SEC["secrets-config-module"]
-            DS["datasource-module"]
         end
 
         subgraph Media["Media Processing"]
@@ -57,15 +54,12 @@ graph TB
             PM["prompt-module"]
             EXT_MOD["extension-module"]
             SANDBOX["sandbox-runtime-module"]
-            FQ["federation-query-module"]
             IAM["identity-access-module"]
-            SCHED["scheduler-module"]
             NOTIF["notification-module"]
             OBS["observability-module"]
             AUDIT["audit-compliance-module"]
             OUTBOX["outbox-event-module"]
             UA["user-analytics-module"]
-            CLOUD["cloud-resource-module"]
         end
     end
 
@@ -78,7 +72,6 @@ graph TB
     end
 
     FE --> REST
-    FE --> GQL
     EXT --> REST
     EXT --> OAS
 
@@ -86,7 +79,6 @@ graph TB
     REST --> Media
     REST --> Business
     REST --> Platform
-    GQL --> FQ
 
     RM --> AI
     RM --> STO

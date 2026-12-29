@@ -33,7 +33,6 @@
 | 路由 | TanStack Router + **可配置导航**（`NavigationDecisionService`） |
 | HTTP | Axios → `/api/v1`（dev 代理到 `:8080`） |
 | 视频合成 | Remotion 4 |
-| 可选 | GraphQL（`federation-query-module`；默认 `spring.graphql.enabled=false`） |
 | 构建输出 | `platform-app/src/main/resources/static/` |
 
 ---

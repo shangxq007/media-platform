@@ -16,7 +16,6 @@
 | HashiCorp Vault | HTTP / AppRole | `vault` | [secrets-management.md](../secrets-management.md) |
 | Temporal | gRPC 7233 | `temporal` | vault-and-rustfs-setup §4 |
 | 远程 / GPU 渲染 | `remote-render-worker` | 预设 `gpu_*` | [architecture.md](../architecture.md) |
-| GraphQL 联邦 | `federation-query-module` | 默认 `graphql.enabled=false` | — |
 | Sentry / OpenReplay | SDK | 环境变量 | [monitoring-feedback.md](../monitoring-feedback.md) |
 | MCP 媒体工具 | `McpMediaToolsController` | — | platform-app |
 | **Authentik（OIDC）** | Resource Server + SPA PKCE | `APP_SECURITY_ENABLED` + issuer-uri | [authentik-oidc-resource-server.md](../authentik-oidc-resource-server.md) |

@@ -77,7 +77,7 @@ Webhook processing uses a durable provider-scoped event identity, signature resu
 
 ### C15 — Money precision and currency
 
-Canonical `Money` is `(amountMinor: integer or scale-0 decimal, currency: ISO-4217 code)` with checked arithmetic and explicit rounding at conversion boundaries. Currency is mandatory; mixed-currency arithmetic is rejected. Existing `double`/`Double` money in Render pricing/billing, reconciliation, and `PaymentLedgerEntry` is migration debt and must not cross a new canonical port. Federation-query `MoneyDto` is explicitly classified `NON_AUTHORITATIVE_FRONTEND_PROJECTION_OUT_OF_SCOPE`: it is retained as a frontend wire projection, excluded from bounded canonical-money scans, and grants no monetary authority.
+Canonical `Money` is `(amountMinor: integer or scale-0 decimal, currency: ISO-4217 code)` with checked arithmetic and explicit rounding at conversion boundaries. Currency is mandatory; mixed-currency arithmetic is rejected. Existing `double`/`Double` money in Render pricing/billing, reconciliation, and `PaymentLedgerEntry` is migration debt and must not cross a new canonical port. The former federation money projection was classified `NON_AUTHORITATIVE_FRONTEND_PROJECTION_OUT_OF_SCOPE` at I9. It is now retired and no longer excluded by the live guard.
 
 ### C16 — Refund, reversal, and adjustment
 
@@ -152,7 +152,7 @@ The companion inventory is authoritative for exact disposition rows. High-value 
 
 At the accepted decision baseline each category was `MULTIPLE_CANONICAL_WRITER_CANDIDATES`; the table preserves that reviewed migration input. Through ordered I1-I9 implementation, each category is now `CONVERGED_SINGLE_CANONICAL_WRITER`. The implementation guard proves one physical production SQL writer per named canonical table while preserving the distinction between one logical command authority and subordinate stores for distinct aggregates.
 
-I9 retirement state is explicit: all 14 remaining accepted `DELETE_SHADOW` inventory rows are mechanically retired, including the deprecated quota module, Render-local quota/commercial decision stacks, and Billing payment-ledger shadow. Federation-query `MoneyDto` is retained and reclassified as the one explicit non-authoritative frontend projection exclusion; it is not reported as deleted.
+I9 retirement state is explicit: all 14 remaining accepted `DELETE_SHADOW` inventory rows are mechanically retired, including the deprecated quota module, Render-local quota/commercial decision stacks, and Billing payment-ledger shadow. The subsequent retirement of the presentation DTO is distinct from the 14 shadow authorities.
 
 ## 5. Target decision flow
 

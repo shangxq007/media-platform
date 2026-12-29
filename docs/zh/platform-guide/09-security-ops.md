@@ -54,6 +54,6 @@
 | 现象 | 方向 |
 |------|------|
 | `/forbidden` + `NAV-404-HIDDEN` | [05-前端实现](05-frontend.md) §导航 |
-| 8080 起不来 | 查日志：Flyway、GraphQL、循环依赖、Provider 环境校验 |
+| 8080 起不来 | 查日志：Flyway、循环依赖、Provider 环境校验 |
 | AI 无响应 | Profile `litellm` / `OPENAI_API_KEY` / Stub |
 | 增量未复用缓存 | `RENDER_CACHE_*`、`STORAGE_S3_ENABLED` |

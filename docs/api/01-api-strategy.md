@@ -8,11 +8,9 @@
 ```mermaid
 graph TB
     CLIENT["Client"] -->|"REST"| REST["REST Controllers<br/>/api/v1/*"]
-    CLIENT -->|"GraphQL"| GQL["GraphQL Controller<br/>/graphql"]
     CLIENT -->|"OpenAPI"| DOCS["Swagger UI<br/>/swagger-ui.html"]
 
     REST --> MODULES["Business Modules"]
-    GQL --> FQ["federation-query-module"]
     DOCS --> SPRINGDOC["springdoc OpenAPI 3"]
 ```
 

@@ -91,26 +91,6 @@ sequenceDiagram
     ENT->>AUD: AuditEvent
 ```
 
-## GraphQL Query Flow
-
-```mermaid
-sequenceDiagram
-    participant FE as Frontend (Apollo)
-    participant GC as GraphQLController
-    participant GS as GraphQLService
-    participant DL as DataLoader
-    participant REPO as Repository
-
-    FE->>GC: POST /graphql { query }
-    GC->>GS: execute(query)
-    GS->>DL: batchLoad(keys)
-    DL->>REPO: findByIds(keys)
-    REPO-->>DL: entities
-    DL-->>GS: mapped results
-    GS-->>GC: query result
-    GC-->>FE: JSON response
-```
-
 ## NLQ Query Flow
 
 ```mermaid

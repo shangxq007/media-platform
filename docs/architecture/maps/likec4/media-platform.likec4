@@ -143,9 +143,6 @@ model {
       description 'artifact-catalog-module, quota-billing-module, product-layer-module — CURRENT elements with PMPR governance; NOT prematurely removed'
     }
 
-    scheduler = container 'Scheduler' {
-      description 'TRIGGER AUTHORITY ONLY — requests workflow execution; owns no execution/node/retry'
-    }
   }
 
   // ── External relationships ──────────────────────────────────────────
@@ -175,7 +172,6 @@ model {
   policyAuth -> entitlement 'authorizes'
   policyAuth -> featureFlags 'rollout policy'
   policyAuth -> quota 'enforces limits'
-  scheduler -> policyAuth 'system actor policy'
 
   // ── Runtime semantics ───────────────────────────────────────────────
   // Forbidden (never drawn as target): Workflow -> ProviderExtensionSPI; Workflow -> SandboxExecutionService.

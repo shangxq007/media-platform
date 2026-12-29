@@ -82,7 +82,7 @@
 - 多区域存储与 Render Worker autoscaling
 - 租户级 **AI routing** 数据库驱动
 - OTIO / FCPXML / AAF 交换深化
-- 联邦 GraphQL + NLQ 生产化
+- NLQ 生产化
 
 ---
 

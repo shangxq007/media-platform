@@ -761,7 +761,7 @@ async function updateMembersRoles(workspaceId: string, updates: MemberUpdate[]) 
 
 ## 参考链接
 
-- [GraphQL API文档](../api/03-graphql.md)
+- [REST 接口定义](../api/02-openapi.md)
 - [REST API策略](../api/01-api-strategy.md)
 - [错误代码和审计参考](../error-handling-design.md)
 - [安全策略](../security-and-tenancy.md)

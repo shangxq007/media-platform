@@ -31,7 +31,7 @@ The OpenAPI spec can be used with MCP-compatible tools for AI-assisted developme
 | Feature Flags | `feature-flags` | policy-governance-module |
 | Prompts | `prompts` | prompt-module |
 | Extensions | `extensions` | extension-module |
-| Analytics | `analytics` | federation-query-module |
+| Analytics | `analytics` | user-analytics-module |
 | Notifications | `notifications` | notification-module |
 | Billing | `billing` | billing-module |
 | Admin | `admin` | multiple modules |

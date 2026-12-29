@@ -35,7 +35,6 @@ platform/
 ├── billing-module/
 ├── artifact-catalog-module/
 ├── extension-module/      # PF4J
-├── federation-query-module/
 ├── notification-module/
 ├── identity-access-module/
 ├── remote-render-worker/
@@ -58,10 +57,10 @@ platform/
 | 渲染与媒体 | `render-module`、`workflow-module`、`remote-render-worker`、`artifact-catalog-module` |
 | AI 与提示词 | `ai-module`、`prompt-module` |
 | 商业与权限 | `entitlement-module`、`billing-module`、`quota-billing-module`、`commerce-module`、`payment-module` |
-| 平台能力 | `storage-module`、`delivery-module`、`secrets-config-module`、`notification-module`、`scheduler-module`、`outbox-event-module` |
+| 平台能力 | `storage-module`、`delivery-module`、`secrets-config-module`、`notification-module`、`outbox-event-module` |
 | 治理与扩展 | `policy-governance-module`、`extension-module`、`sandbox-runtime-module`、`audit-compliance-module` |
-| 数据与查询 | `datasource-module`、`federation-query-module`、`compatibility-migration-module`、`user-analytics-module` |
-| 其他 | `config-module`、`cloud-resource-module`、`observability-module`、`social-publish-module` |
+| 数据与查询 | `datasource-module`、`compatibility-migration-module`、`user-analytics-module` |
+| 其他 | `config-module`、`observability-module`、`social-publish-module` |
 
 ---
 

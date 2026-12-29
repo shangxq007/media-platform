@@ -125,7 +125,8 @@ class I9ShadowRetirementArchitectureTest {
                 "federation-query-module/src/main/java/com/example/platform/federation/graphql/dto/MoneyDto.java")));
         String inventory = read(root.resolve(
                 "docs/architecture/governance/billing-entitlement-payment-authority-convergence-repository-inventory-v1.json"));
-        assertTrue(inventory.contains("NON_AUTHORITATIVE_FRONTEND_PROJECTION_OUT_OF_SCOPE"));
+        assertTrue(inventory.contains("\"disposition\": \"RETIRED_PROJECTION\""));
+        assertTrue(inventory.contains("\"historical_disposition\": \"NON_AUTHORITATIVE_FRONTEND_PROJECTION_OUT_OF_SCOPE\""));
     }
 
     private static Path repositoryRoot() {

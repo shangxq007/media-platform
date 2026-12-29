@@ -42,7 +42,7 @@ to OpenAPI 3.0 for historical compatibility.
 | `contracts/http/media-api/openapi.breaking.yaml` | Negative test fixture | Must remain intentionally breaking |
 
 The base, candidate, and negative files are compatibility-test inputs, not a
-second manually maintained REST authority. GraphQL, MCP, domain events, and
+second manually maintained REST authority. MCP, domain events, and
 internal worker protocols remain separate contracts with their own owners.
 
 ## Generation rule

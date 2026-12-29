@@ -104,5 +104,4 @@ SPRING_PROFILES_ACTIVE=dev,litellm,r2,vault,temporal \
 
 - `spring.flyway.enabled=false`（H2 内存）
 - `app.security.enabled=false`
-- `spring.graphql.enabled=false`（避免 GraphQL schema 启动问题）
 - 部分 Provider（如 VapourSynth）在 `application-dev.yml` 中关闭

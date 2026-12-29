@@ -35,21 +35,29 @@ likec4_all = set(re.findall(r"= (?:container|component|system|external) '([^']+)
 
 failures = []
 
+# Standalone packaging is retired. These responsibilities remain in the app
+# or their existing owners, including analytics and social scheduling.
+for project in ("config-module", "datasource-module", "scheduler-module",
+                "cloud-resource-module", "federation-query-module"):
+    if re.search(r"""['"]:?(?:%s)['"]""" % re.escape(project), src):
+        failures.append(f"retired project is included: {project}")
+
+
 # Classification: every active module must appear in LikeC4 OR be explicitly
 # covered by an aggregate boundary OR be PMPR candidate / tooling-only.
 # The LikeC4 model uses semantic containers + explicit aggregates; modules not
 # individually named are covered by aggregate boundaries (PMPR CANDIDATES,
-# render-module, ai-module, etc.) or are tooling-only (config/datasource/
-# observability/secrets/audit/notification/prompt/federation/user-analytics/
-# social/commerce/payment/cloud-resource/media-execution-plan/typed-schema/
+# render-module, ai-module, etc.) or are tooling-only (observability/
+# secrets/audit/notification/prompt/user-analytics/
+# social/commerce/payment/media-execution-plan/typed-schema/
 # storage-provider-opendal/identity-access/policy-governance).
 aggregate_covered = {
-    "config-module", "datasource-module", "observability-module", "secrets-config-module",
-    "audit-compliance-module", "notification-module", "prompt-module", "federation-query-module",
+    "observability-module", "secrets-config-module",
+    "audit-compliance-module", "notification-module", "prompt-module",
     "user-analytics-module", "social-publish-module", "commerce-module", "payment-module",
-    "cloud-resource-module", "media-execution-plan-module", "typed-schema-module",
+    "media-execution-plan-module", "typed-schema-module",
     "storage-provider-opendal", "identity-access-module", "policy-governance-module",
-    "shared-kernel", "scheduler-module", "outbox-event-module", "delivery-module",
+    "shared-kernel", "outbox-event-module", "delivery-module",
     "billing-module", "entitlement-module", "quota-billing-module",
     "product-layer-module", "extension-module",
     "workflow-module", "artifact-module", "sandbox-runtime-module", "render-module",
@@ -68,7 +76,7 @@ aggregate_covered = {
 represented = {
     "platform-app", "sandbox-worker", "remote-render-worker", "workflow-module" if "Workflow" in likec4 else "workflow",
     "extension-module" if "PluginRuntime" in likec4 else "extension", "render-module",
-    "ai-module", "storage-module", "sandbox-runtime-module", "scheduler-module",
+    "ai-module", "storage-module", "sandbox-runtime-module",
     "outbox-event-module", "billing-module", "artifact-module", "entitlement-module",
     "quota-billing-module", "product-layer-module",
     "shared-kernel",

@@ -541,4 +541,4 @@ if (error.value) {
 - [用户门户文档](../frontend/05-user-portal.md)
 - [管理控制台文档](../frontend/06-admin-console.md)
 - [API策略文档](../api/01-api-strategy.md)
-- [GraphQL文档](../api/03-graphql.md)
+- [REST 接口定义](../api/02-openapi.md)

@@ -81,7 +81,6 @@
 |------|-------|--------|
 | `06-api/01-api-strategy.md` | API Strategy (REST/OpenAPI/GraphQL) | ✅ |
 | `06-api/02-openapi.md` | OpenAPI & MCP Integration | ✅ |
-| `06-api/03-graphql.md` | GraphQL Query Aggregation | ✅ |
 
 ## 07 — Prompt, AI & NLQ
 

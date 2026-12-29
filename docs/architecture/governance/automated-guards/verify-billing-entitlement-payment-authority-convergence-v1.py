@@ -23,7 +23,7 @@ CONTRACT = GOV / "billing-entitlement-payment-authority-convergence-bounded-arch
 INVENTORY = GOV / "billing-entitlement-payment-authority-convergence-repository-inventory-v1.json"
 ACCEPTED_CANDIDATE_SHA = "586be5a08e90482ddcda9530fb66bd7783637361"
 ACCEPTED_CANDIDATE_TREE = "18e093b75887d3e975550489c8e411b8dfdd6690"
-FRONTEND_MONEY_PATH = (
+RETIRED_MONEY_PATH = (
     "federation-query-module/src/main/java/com/example/platform/federation/graphql/dto/MoneyDto.java"
 )
 FRONTEND_CLASSIFICATION = "NON_AUTHORITATIVE_FRONTEND_PROJECTION_OUT_OF_SCOPE"
@@ -307,7 +307,7 @@ def validate_implementation(files: dict[str, str]) -> tuple[list[str], dict[str,
     for path, source in files.items():
         if not path.startswith(("shared-kernel/", "billing-module/", "payment-module/", "commerce-module/")):
             continue
-        if (path == FRONTEND_MONEY_PATH or path.endswith("ExecutionCostProjection.java")
+        if (path.endswith("ExecutionCostProjection.java")
                 or "Cost" in Path(path).name):
             continue
         money_hits += len(money_pattern.findall(source))
@@ -428,10 +428,10 @@ def validate_implementation(files: dict[str, str]) -> tuple[list[str], dict[str,
     if h1_h5_imports:
         errors.append(f"H1_TO_H5_COMMERCIAL_AUTHORITY_IMPORT_HITS={h1_h5_imports} expected=0")
 
-    frontend_present = int(FRONTEND_MONEY_PATH in files)
-    metrics["FRONTEND_MONEY_PROJECTION_EXPLICIT_EXCLUSION_COUNT"] = frontend_present
-    if not frontend_present:
-        errors.append("FRONTEND_MONEY_PROJECTION_EXPLICIT_EXCLUSION_COUNT=0 expected=1")
+    frontend_present = int(RETIRED_MONEY_PATH in files)
+    metrics["RETIRED_MONEY_PROJECTION_COUNT"] = frontend_present
+    if frontend_present:
+        errors.append("RETIRED_MONEY_PROJECTION_COUNT=1 expected=0")
 
     billing_reconciliation = files.get(
         "billing-module/src/main/java/com/example/platform/billing/app/ReconciliationService.java", ""
@@ -487,8 +487,9 @@ def validate_inventory(data: dict, files: dict[str, str]) -> tuple[list[str], di
     if metrics["INVENTORY_UNCLASSIFIED_COUNT"]:
         errors.append("INVENTORY_UNCLASSIFIED")
 
-    frontend = [entry for entry in entries if entry.get("path") == FRONTEND_MONEY_PATH]
-    frontend_ok = len(frontend) == 1 and frontend[0].get("disposition") == FRONTEND_CLASSIFICATION
+    frontend = [entry for entry in entries if entry.get("path") == RETIRED_MONEY_PATH]
+    frontend_ok = (len(frontend) == 1 and frontend[0].get("disposition") == "RETIRED_PROJECTION"
+                   and frontend[0].get("historical_disposition") == FRONTEND_CLASSIFICATION)
     metrics["FRONTEND_PROJECTION_RECLASSIFIED_COUNT"] = int(frontend_ok)
     if not frontend_ok:
         errors.append("FRONTEND_PROJECTION_RECLASSIFICATION_MISSING")
@@ -542,6 +543,8 @@ def mutation_self_test(files: dict[str, str]) -> list[str]:
         result[path] = source
         return result
 
+    controls.append(("revived_federated_money", mutated(
+        RETIRED_MONEY_PATH, "record MoneyDto(double amount) {}"), "RETIRED_MONEY_PROJECTION_COUNT"))
     controls.append(("added_quota_writer", mutated(
         "render-module/src/main/java/example/InjectedQuotaWriter.java",
         "class X { void x(){ dsl.insertInto(QUOTA_USAGE); } }"), "WRITER_quota_usage"))

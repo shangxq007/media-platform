@@ -520,7 +520,7 @@ Response: MyCapabilities
 
 ## 参考链接
 
-- [工作区管理API文档](../api/03-graphql.md)
+- [REST 接口定义](../api/02-openapi.md)
 - [Feature Flag治理](03-feature-flag-governance.md)
 - [访问决策服务](../rbac-abac-access-control.md)
 - [错误代码参考](../error-handling-design.md)
