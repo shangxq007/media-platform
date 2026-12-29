@@ -67,7 +67,8 @@ public class ExportPolicyService {
      */
     public boolean isPresetAvailable(String presetName, String tierName) {
         ExportTier tier = getTier(tierName);
-        return tier.allowedPresets().contains(presetName);
+        return presetName != null && DEFAULT_PRESETS.containsKey(presetName)
+                && tier.allowedPresets().contains(presetName);
     }
 
     /**

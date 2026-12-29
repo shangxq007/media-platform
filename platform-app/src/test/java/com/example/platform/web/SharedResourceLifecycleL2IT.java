@@ -253,6 +253,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
                 values ('same','t','p','snapshot','test','QUEUED',now(),'USER','a','t')
                 """);
         String first = grant("export", "same");
+        legacyConfirmationCannotTransfer(first);
         assertExportVisible(true);
         db.update("""
                 insert into render.client_export_session(id,tenant_id,workspace_id,project_id,user_id)
@@ -280,6 +281,38 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         assertExportVisible(true);
         perform("a", delete(MY + "/grants/" + second), 200);
         assertExportVisible(false);
+    }
+
+    private void legacyConfirmationCannotTransfer(String first) {
+        var transactions = new DataSourceTransactionManager(source);
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            tx.setRollbackOnly();
+            db.update("update render.render_job set id='other-job' where id='same'");
+            db.update("""
+                    insert into render.client_export_session(id,tenant_id,workspace_id,project_id,user_id)
+                    values ('same','t','w','p','a')
+                    """);
+            // Recreate an actual pre-retirement confirmation in a rollback-only fixture.
+            assertEquals(1, db.update("""
+                    update entitlement.share_confirmation set source_kind='CLIENT_SESSION',
+                        source_instance=(select share_instance from render.client_export_session where id='same')
+                    where grant_id=?
+                    """, first));
+            member("b");
+            try {
+                assertFalse(access.hasSharedAccess("t", "b", "export", "same", "read"));
+            } finally {
+                clear();
+            }
+            db.update("delete from render.client_export_session where id='same'");
+            db.update("update render.render_job set id='same' where id='other-job'");
+            member("b");
+            try {
+                assertFalse(access.hasSharedAccess("t", "b", "export", "same", "read"));
+            } finally {
+                clear();
+            }
+        });
     }
 
     private void assertExportVisible(boolean visible) throws Exception {

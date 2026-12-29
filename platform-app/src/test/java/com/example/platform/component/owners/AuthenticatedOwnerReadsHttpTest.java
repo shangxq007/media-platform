@@ -48,7 +48,8 @@ class AuthenticatedOwnerReadsHttpTest extends PostgresTestContainerSupport {
   var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path))
           .header("Content-Type","application/json").header("X-User-Id","forged").header("X-Roles","ADMIN");
   if(actor!=null)req.header("Authorization","Bearer "+actor.token());
-  if(post)req.POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("query","{ __typename }"))));
+  if(post)req.POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(
+          path.endsWith("/progress") ? Map.of("progress",100,"status","COMPLETED") : Map.of("query","{ __typename }"))));
   return client.send(req.build(),HttpResponse.BodyHandlers.ofString());
  }
  @Test void authenticatedSessionRejectsForgedRoleAndAnonymousAccess() throws Exception {
@@ -75,6 +76,12 @@ class AuthenticatedOwnerReadsHttpTest extends PostgresTestContainerSupport {
    assertThrows(ClassNotFoundException.class,()->Class.forName(type));
   }
   for(var user:new Actor[]{null,actor()}){
+   for(String suffix:List.of("/missing/progress","/missing/download","/missing")){
+    var retired=read(user,"/api/render/client-exports"+suffix,suffix.endsWith("/progress"));
+    assertTrue(Set.of(401,403,404,405).contains(retired.statusCode()),suffix+" "+retired.statusCode());
+    assertFalse(retired.body().contains("COMPLETED"));
+    assertTrue(retired.headers().firstValue("content-disposition").isEmpty());
+   }
    for(String path:List.of("/graphql","/graphiql","/api/federation/query/overview")){
     var response=read(user,path,path.equals("/graphql"));
     assertTrue(Set.of(401,403,404,405).contains(response.statusCode()),path+" "+response.statusCode());

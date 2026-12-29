@@ -763,7 +763,8 @@ public class TimelinePatchApplier {
             case "temporalMapping" -> new CanonicalTimelineClipSnapshot(c.clipId(), c.assetBindingId(),
                     c.start(), c.duration(), c.sourceStart(), c.sourceDuration(),
                     c.rate(), c.effects(), c.safeMetadata(), c.sourceBinding(),
-                    parseTemporalMapping(afterValue, c.temporalMapping()));
+                    // The canonical diff uses an explicit empty value to clear a rate.
+                    "".equals(afterValue) ? null : parseTemporalMapping(afterValue, c.temporalMapping()));
             case "transform" -> {
                 if (afterValue == null) throw new IllegalArgumentException("Missing transform patch payload");
                 var metadata = new HashMap<>(c.safeMetadata());

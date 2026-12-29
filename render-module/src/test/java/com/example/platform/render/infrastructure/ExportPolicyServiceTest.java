@@ -22,6 +22,15 @@ class ExportPolicyServiceTest {
     }
 
     @Test
+    void availabilityCannotAdvertiseMissingPresetDefinitions() {
+        for (String name : List.of("FREE", "PRO", "TEAM", "ENTERPRISE")) {
+            for (String preset : service.getTier(name).allowedPresets()) {
+                assertEquals(service.getPreset(preset) != null, service.isPresetAvailable(preset, name), preset);
+            }
+        }
+    }
+
+    @Test
     void explicitIndependentProviderPresetsRemainResolved() {
         assertNull(service.getPreset("client_720p_watermarked"));
         assertFalse(service.isPresetAvailable("client_720p_watermarked", "FREE"));
