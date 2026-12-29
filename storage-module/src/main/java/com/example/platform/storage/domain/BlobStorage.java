@@ -45,10 +45,6 @@ public interface BlobStorage {
         return false;
     }
 
-    default boolean deleteStorageUri(String storageUri) {
-        return parseUri(storageUri).map(ref -> delete(ref.bucket(), ref.objectKey())).orElse(false);
-    }
-
     /**
      * Lists objects under a bucket/prefix when supported by the provider implementation.
      */

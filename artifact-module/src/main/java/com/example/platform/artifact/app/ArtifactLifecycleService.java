@@ -22,9 +22,7 @@ import org.springframework.stereotype.Service;
  * GCR-2 (ARTIFACT_AUTHORITY_CONTRACT_V1 C13/C14): Artifact-owned lifecycle
  * service. Delete checks FAIL CLOSED on historical pin protection
  * (PINNED_ARTIFACT_LOGICAL_DELETE_FAILS_CLOSED_V1): a pinned Artifact cannot be
- * tombstoned/deleted, and its last usable replica cannot be deleted. Render
- * TimelineAssetGc* remain timeline-side (representation-level assetRegistry)
- * and are NOT Artifact lifecycle authority.
+ * tombstoned/deleted, and its last usable replica cannot be deleted. Historical Timeline registry entries cannot authorize physical deletion.
  */
 @Service
 public class ArtifactLifecycleService {

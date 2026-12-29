@@ -3,12 +3,12 @@ package com.example.platform.render.app.timeline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 
-import com.example.platform.timeline.app.SystemMaintenanceReader;
+import com.example.platform.storage.domain.BlobStorage;
 import com.example.platform.timeline.adapter.TimelineSnapshotService;
-import com.example.platform.render.infrastructure.TimelineAssetGcProperties;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import com.example.platform.render.testsupport.RenderTestSchemaFixture;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
-import java.util.List;
+import java.util.Map;
 import javax.sql.DataSource;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
@@ -24,7 +24,6 @@ class TimelineAssetGcServiceTest extends PostgresTestContainerSupport {
 
     private static DataSource dataSource;
     private static DSLContext dsl;
-    private TimelineAssetGcService gcService;
     private TimelineSnapshotService snapshotService;
     private String legacySnapshotId;
     private String legacyPayload;
@@ -45,13 +44,6 @@ class TimelineAssetGcServiceTest extends PostgresTestContainerSupport {
     void setUp() {
         RenderTestSchemaFixture.truncate(dsl);
         snapshotService = new TimelineSnapshotService(dsl);
-        TimelineAssetLifecycleService lifecycleService =
-                new TimelineAssetLifecycleService(dsl, snapshotService, List.of());
-        TimelineAssetGcProperties props = new TimelineAssetGcProperties();
-        props.setRetentionDays(0);
-        props.setDeleteBlobOnPurge(false);
-        gcService = new TimelineAssetGcService(
-                mock(SystemMaintenanceReader.class), snapshotService, lifecycleService, props, null);
         RenderTestSchemaFixture.insertCanonicalProject(dsl, TENANT, PROJECT);
 
         legacyPayload = """
@@ -76,19 +68,37 @@ class TimelineAssetGcServiceTest extends PostgresTestContainerSupport {
     }
 
     @Test
-    void defersLegacyShadowAssetRegistryPurge() {
+    void retiredPurgeSettingCannotDeleteThroughTimelineMaintenance() {
+        var storage = mock(BlobStorage.class);
+        for (String payload : java.util.List.of(
+                legacyPayload.replace("1.0", "external"),
+                legacyPayload.replace("bucket/old.mp4", "bucket/shared.mp4"),
+                "{\"assetRegistry\":{\"assets\":null}}")) {
+            snapshotService.saveTx(dsl, PROJECT, TENANT, payload, "external");
+        }
         int snapshotsBefore = snapshotCount();
         String payloadBefore = storedPayload(legacySnapshotId);
-
-        TimelineAssetGcService.GcProjectResult result = gcService.runProjectGc(PROJECT, TENANT);
-
-        assertEquals(PROJECT, result.projectId());
-        assertEquals(0, result.candidates());
-        assertEquals(0, result.purged());
-        assertEquals(0, result.skipped());
-        assertEquals(List.of(
-                "NEEDS_ARCHITECTURE_REVIEW: legacy internal asset-registry GC is retired"),
-                result.errors());
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.getEnvironment().getPropertySources().addFirst(
+                    new org.springframework.core.env.MapPropertySource("legacy", Map.of(
+                            "platform.timeline.asset.gc.enabled", "true",
+                            "platform.timeline.asset.gc.delete-blob-on-purge", "true",
+                            "platform.timeline.asset.gc.retention-days", "0")));
+            context.registerBean(DSLContext.class, () -> dsl);
+            context.registerBean(BlobStorage.class, () -> storage);
+            context.register(TimelineAssetIntegrityScanner.class);
+            context.refresh();
+            assertEquals(PROJECT, context.getBean(TimelineAssetIntegrityScanner.class).scanProject(PROJECT).projectId());
+            for (String retired : java.util.List.of("app.timeline.TimelineAssetGcService",
+                    "app.timeline.TimelineAssetGcScheduler", "app.timeline.TimelineAssetLifecycleService",
+                    "infrastructure.TimelineAssetGcProperties")) {
+                org.junit.jupiter.api.Assertions.assertThrows(ClassNotFoundException.class,
+                        () -> Class.forName("com.example.platform.render." + retired, false, getClass().getClassLoader()));
+            }
+            org.junit.jupiter.api.Assertions.assertThrows(NoSuchMethodException.class,
+                    () -> BlobStorage.class.getMethod("deleteStorageUri", String.class));
+            org.mockito.Mockito.verifyNoInteractions(storage);
+        }
         assertEquals(snapshotsBefore, snapshotCount(), "GC must not mint a shadow snapshot");
         assertEquals(payloadBefore, storedPayload(legacySnapshotId), "legacy snapshot stays immutable");
         assertEquals(legacyPayload, payloadBefore, "the exact owned fixture must be readable");

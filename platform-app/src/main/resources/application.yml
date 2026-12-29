@@ -301,15 +301,6 @@ platform:
       schedule-interval: PT6H
       batch-size: 50
 
-  timeline:
-    asset:
-      gc:
-        enabled: true
-        retention-days: 7
-        schedule-interval: PT6H
-        delete-blob-on-purge: true
-        max-projects-per-run: 100
-
   lifecycle:
     shutdown:
       outbox-drain-enabled: true

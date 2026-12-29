@@ -23,8 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   - No other production class may perform its own global TIMELINE_SNAPSHOT
  *     enumeration via direct jOOQ (pattern: selectDistinct + TIMELINE_SNAPSHOT
  *     .PROJECT_ID outside the snapshot service).
- *   - The approved system-maintenance consumers (GlobalAssetIntegrityService
- *     and TimelineAssetGcService) must
+ *   - The approved system-maintenance consumer (GlobalAssetIntegrityService) must
  *     reference SystemMaintenanceReader.
  *
  * Guard scope is symbol-set bounded (frozen I2 contract): it detects the
@@ -36,8 +35,7 @@ class Cfrhi2SystemAuthorityGuardTest {
     private static final String SNAPSHOT_SERVICE = "TimelineSnapshotService.java";
 
     private static final List<String> APPROVED_CONSUMERS = List.of(
-            "GlobalAssetIntegrityService.java",
-            "TimelineAssetGcService.java");
+            "GlobalAssetIntegrityService.java");
 
     private static Path repoRoot() {
         Path start = Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize();
@@ -64,6 +62,21 @@ class Cfrhi2SystemAuthorityGuardTest {
                     .forEach(out::add);
         }
         return out;
+    }
+
+    @Test
+    void timelineCannotDispatchPhysicalStorageDeletion() throws IOException {
+        var retired = List.of("TimelineAssetGcService", "TimelineAssetGcScheduler",
+                "TimelineAssetGcProperties", "TimelineAssetLifecycleService");
+        var files = productionJavaFiles();
+        assertTrue(!files.isEmpty());
+        for (Path file : files) {
+            String source = Files.readString(file);
+            for (String type : retired) {
+                assertTrue(!source.contains(type), () -> "Retired registry authority in " + file);
+            }
+            assertTrue(!source.contains("deleteStorageUri("), () -> "URI deletion revived in " + file);
+        }
     }
 
     @Test
@@ -134,7 +147,7 @@ class Cfrhi2SystemAuthorityGuardTest {
         }
         assertEquals(APPROVED_CONSUMERS.stream().sorted().toList(),
                 consumers.stream().sorted().toList(),
-                "UNAUTHORIZED_SYSTEM_READER_CONSUMER_COUNT must be 0 (approved set = exactly 2)");
+                "UNAUTHORIZED_SYSTEM_READER_CONSUMER_COUNT must be 0 (approved set = exactly 1)");
     }
 
     @Test
