@@ -742,7 +742,27 @@ tasks.register("verifyC1Cnm1RedGates") {
         require(!file("render-module/src/main/java/com/example/platform/render/app/timeline/R1TimelineMigration.java").exists()) { "note: R1 residue baseline check" }
 
         // ── RED-13: source-binding preservation wiring ──
-        require(c.contains("clip.assetBindingId()")) { "FAIL: merged clip asset binding re-emit missing" }
+        // R4-B: the persisted identity comes from the typed pin. An imported asset reference
+        // or the clip id cannot stand in for a pinned artifact.
+        val clipSnapshot = file("timeline-module/src/main/java/com/example/platform/timeline/diff/calculation/CanonicalTimelineClipSnapshot.java").readText()
+        fun preservesPin(converter: String, snapshot: String): Boolean {
+            val construction = converter.substringAfter("public static TimelineDocument toDocument(", "")
+                .replace(Regex("\\s+"), " ")
+            return construction.contains("new TimelineClip( clip.clipId(), clip.mediaStreamId(), clip.artifactId(), clip.contentDigest(),") &&
+                listOf("mediaStreamId", "artifactId", "contentDigest").all { field ->
+                    snapshot.replace(Regex("\\s+"), " ").contains(
+                        "public String $field() { return sourceBinding instanceof MediaStreamSourceBinding m ? m.$field().value() : null;")
+                }
+        }
+        require(preservesPin(c, clipSnapshot)) { "FAIL: merged clip asset binding re-emit missing" }
+        for (wrong in listOf("clip.assetBindingId()", "clip.clipId()", "null")) {
+            require(!preservesPin(c.replace("clip.artifactId()", wrong), clipSnapshot)) {
+                "FAIL: merge guard accepted an unpinned artifact"
+            }
+        }
+        require(!preservesPin(c, clipSnapshot.replace("m.artifactId().value()", "assetBindingId"))) {
+            "FAIL: merge guard accepted a flattened artifact projection"
+        }
         require(adapter.readText().contains("TimelineSourceRef.of(assetId)")) { "FAIL: adapter asset identity binding missing" }
 
         println("OK: C1-CNM1-RED-01..13 verified (exact rational rate, no truncation, no ms authority, preservation proofs, identity distinction)")
