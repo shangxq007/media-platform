@@ -115,6 +115,13 @@ class StorageSourceUploadStreamTest {
         byte[] bytes = "source-content".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         var written = storage.writeSource(owner, key, new ByteArrayInputStream(bytes), bytes.length, "video/mp4");
         assertEquals(bytes.length, written.issuance().placement().committedLength());
+        var replica = written.issuance().placement().replicaId();
+        assertThrows(IllegalStateException.class, () -> storage.withVerifiedSource(owner, key,
+                path -> fail("unavailable placement must not reach the reader")));
+        when(receipts.findPlacement(owner, objectId, replica)).thenReturn(Optional.of(written.issuance()))
+                .thenReturn(Optional.empty()).thenReturn(Optional.of(written.issuance()));
+        assertThrows(IllegalStateException.class, () -> storage.withVerifiedSource(owner, key,
+                path -> fail("withdrawn placement must not reach the reader")));
         assertArrayEquals(bytes, storage.withVerifiedSource(owner, key, path -> {
             try { return Files.readAllBytes(path); }
             catch (java.io.IOException failure) { throw new IllegalStateException(failure); }

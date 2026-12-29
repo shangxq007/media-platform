@@ -45,25 +45,7 @@ public class JdbcStorageObjectAuthorityRepository implements StorageObjectAuthor
         return owners.stream().map(row->findOriginalIssuance(new StorageOwnershipScope(row[0],row[1]),new IssuanceIdempotencyKey(row[2])).orElseThrow()).toList();
     }
 
-    @Override public Optional<IssuanceResult> findPlacement(StorageOwnershipScope owner, StorageObjectId objectId, StorageReplicaId replicaId) {
-        var keys=jdbc.query("""
-            select o.issuance_idempotency_key from storage.storage_logical_object o
-            join storage.storage_placement_receipt r on r.object_id=o.object_id
-            join storage.storage_object_placement p on p.object_id=r.object_id and p.replica_id=r.replica_id
-            where o.tenant_id=? and o.project_id is not distinct from ? and o.object_id=?
-              and r.replica_id=? and r.receipt_purpose='ORIGINAL_ISSUANCE'
-              and p.placement_state='AVAILABLE' and p.provider_id=r.provider_id
-              and p.opaque_locator=r.opaque_locator and p.committed_digest=r.committed_digest
-              and p.committed_length=r.committed_length
-            """,(rs,n)->rs.getString(1),owner.tenantId(),owner.projectId(),objectId.value(),replicaId.value());
-        if(keys.size()>1)throw new IllegalStateException("ambiguous original placement");
-        return keys.isEmpty()?Optional.empty():findOriginalIssuance(owner,new IssuanceIdempotencyKey(keys.getFirst()));
-    }
-
-    @Override
-    public Optional<IssuanceResult> findOriginalIssuance(
-            StorageOwnershipScope owner, IssuanceIdempotencyKey idempotencyKey) {
-        List<IssuanceResult> results = jdbc.query("""
+    private static final String ORIGINAL = """
                 select o.object_id, o.tenant_id, o.project_id,
                        o.issuance_idempotency_key, o.semantic_fingerprint,
                        r.replica_id, r.provider_id, r.namespace_tenant_id,
@@ -76,57 +58,96 @@ public class JdbcStorageObjectAuthorityRepository implements StorageObjectAuthor
                   join storage.storage_placement_receipt r
                     on r.object_id = o.object_id
                    and r.receipt_purpose = 'ORIGINAL_ISSUANCE'
+                   and r.idempotency_key = o.issuance_idempotency_key
+                   and r.semantic_fingerprint = o.semantic_fingerprint
+                """;
+
+    @Override
+    public Optional<IssuanceResult> findPlacement(
+            StorageOwnershipScope owner, StorageObjectId objectId, StorageReplicaId replicaId) {
+        // Match the live row and immutable receipt in the same snapshot.
+        return unique(jdbc.query(ORIGINAL + """
+                  join storage.storage_object_placement p
+                    on p.object_id = r.object_id and p.replica_id = r.replica_id
+                 where o.tenant_id = ? and o.project_id is not distinct from ?
+                   and o.object_id = ? and r.replica_id = ?
+                   and p.placement_state = 'AVAILABLE' and r.placement_state = 'AVAILABLE'
+                   and p.provider_id = r.provider_id
+                   and p.namespace_tenant_id = r.namespace_tenant_id
+                   and p.namespace_project_id is not distinct from r.namespace_project_id
+                   and p.namespace_class = r.namespace_class
+                   and p.region_policy = r.region_policy
+                   and p.data_classification = r.data_classification
+                   and p.opaque_locator = r.opaque_locator
+                   and p.provider_version_token is not distinct from r.provider_version_token
+                   and p.region is not distinct from r.region
+                   and p.committed_digest_algorithm = r.committed_digest_algorithm
+                   and p.committed_digest = r.committed_digest
+                   and p.committed_length = r.committed_length
+                   and p.provider_correlation_id = r.provider_correlation_id
+                """, this::mapIssuance, owner.tenantId(), owner.projectId(), objectId.value(), replicaId.value()));
+    }
+
+    @Override
+    public Optional<IssuanceResult> findOriginalIssuance(
+            StorageOwnershipScope owner, IssuanceIdempotencyKey idempotencyKey) {
+        return unique(jdbc.query(ORIGINAL + """
                  where o.tenant_id = ?
                    and o.project_id is not distinct from ?
                    and o.issuance_idempotency_key = ?
-                """, (rs, rowNumber) -> {
-            StorageOwnershipScope resolvedOwner = new StorageOwnershipScope(
-                    rs.getString("tenant_id"), rs.getString("project_id"));
-            StorageObjectId objectId = new StorageObjectId(rs.getString("object_id"));
-            StorageReplicaId replicaId = new StorageReplicaId(rs.getString("replica_id"));
-            StorageObjectLocation location = new StorageObjectLocation(
-                    new StorageProviderId(rs.getString("provider_id")),
-                    new StorageNamespace(
-                            rs.getString("namespace_tenant_id"),
-                            rs.getString("namespace_project_id"),
-                            NamespaceClass.valueOf(rs.getString("namespace_class")),
-                            RegionPolicy.valueOf(rs.getString("region_policy")),
-                            DataClassification.valueOf(rs.getString("data_classification"))),
-                    rs.getString("opaque_locator"),
-                    rs.getString("provider_version_token"),
-                    rs.getString("region"));
-            ContentDigest digest = new ContentDigest(
-                    ContentDigest.DigestAlgorithm.valueOf(rs.getString("committed_digest_algorithm")),
-                    rs.getString("committed_digest"));
-            long length = rs.getLong("committed_length");
-            String correlationId = rs.getString("provider_correlation_id");
-            String fingerprint = rs.getString("semantic_fingerprint");
-            BackendPlacementResult placement = new BackendPlacementResult(
-                    replicaId,
-                    location,
-                    ReplicaState.valueOf(rs.getString("placement_state")),
-                    digest,
-                    length,
-                    correlationId);
-            PlacementReceipt receipt = new PlacementReceipt(
-                    rs.getString("receipt_id"),
-                    new IssuanceIdempotencyKey(rs.getString("issuance_idempotency_key")),
-                    fingerprint,
-                    ReceiptPurpose.ORIGINAL_ISSUANCE,
-                    objectId,
-                    replicaId,
-                    location,
-                    ReplicaState.valueOf(rs.getString("placement_state")),
-                    digest,
-                    length,
-                    correlationId,
-                    rs.getObject("issued_at", OffsetDateTime.class).toInstant());
-            return new IssuanceResult(resolvedOwner, objectId, placement, receipt);
-        }, owner.tenantId(), owner.projectId(), idempotencyKey.value());
+                """, this::mapIssuance, owner.tenantId(), owner.projectId(), idempotencyKey.value()));
+    }
+
+    private Optional<IssuanceResult> unique(List<IssuanceResult> results) {
         if (results.size() > 1) {
             throw new IllegalStateException("one issuance key resolved to multiple placement receipts");
         }
         return results.stream().findFirst();
+    }
+
+    private IssuanceResult mapIssuance(java.sql.ResultSet rs, int rowNumber) throws java.sql.SQLException {
+        StorageOwnershipScope resolvedOwner = new StorageOwnershipScope(
+                rs.getString("tenant_id"), rs.getString("project_id"));
+        StorageObjectId objectId = new StorageObjectId(rs.getString("object_id"));
+        StorageReplicaId replicaId = new StorageReplicaId(rs.getString("replica_id"));
+        StorageObjectLocation location = new StorageObjectLocation(
+                new StorageProviderId(rs.getString("provider_id")),
+                new StorageNamespace(
+                        rs.getString("namespace_tenant_id"),
+                        rs.getString("namespace_project_id"),
+                        NamespaceClass.valueOf(rs.getString("namespace_class")),
+                        RegionPolicy.valueOf(rs.getString("region_policy")),
+                        DataClassification.valueOf(rs.getString("data_classification"))),
+                rs.getString("opaque_locator"),
+                rs.getString("provider_version_token"),
+                rs.getString("region"));
+        ContentDigest digest = new ContentDigest(
+                ContentDigest.DigestAlgorithm.valueOf(rs.getString("committed_digest_algorithm")),
+                rs.getString("committed_digest"));
+        long length = rs.getLong("committed_length");
+        String correlationId = rs.getString("provider_correlation_id");
+        String fingerprint = rs.getString("semantic_fingerprint");
+        BackendPlacementResult placement = new BackendPlacementResult(
+                replicaId,
+                location,
+                ReplicaState.valueOf(rs.getString("placement_state")),
+                digest,
+                length,
+                correlationId);
+        PlacementReceipt receipt = new PlacementReceipt(
+                rs.getString("receipt_id"),
+                new IssuanceIdempotencyKey(rs.getString("issuance_idempotency_key")),
+                fingerprint,
+                ReceiptPurpose.ORIGINAL_ISSUANCE,
+                objectId,
+                replicaId,
+                location,
+                ReplicaState.valueOf(rs.getString("placement_state")),
+                digest,
+                length,
+                correlationId,
+                rs.getObject("issued_at", OffsetDateTime.class).toInstant());
+        return new IssuanceResult(resolvedOwner, objectId, placement, receipt);
     }
 
     @Override

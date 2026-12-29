@@ -11,6 +11,13 @@ import com.example.platform.storage.domain.*;
 import com.example.platform.storage.domain.identity.*;
 import com.example.platform.artifact.app.*;
 import com.example.platform.artifact.domain.*;
+import com.example.platform.artifact.contract.*;
+import com.example.platform.artifact.contract.ArtifactScope;
+import com.example.platform.shared.commercial.PrincipalRef;
+import com.example.platform.shared.commercial.PrincipalType;
+import com.example.platform.entitlement.api.commercial.QuotaConsumptionRequest;
+import com.example.platform.entitlement.app.QuotaFixture;
+import com.example.platform.shared.time.MediaTime;
 import com.example.platform.artifact.infrastructure.*;
 import com.example.platform.render.infrastructure.RenderJobRepository;
 import com.example.platform.render.app.*;
@@ -355,6 +362,79 @@ class RenderOutputAcceptanceTest extends PostgresTestContainerSupport {
         jdbc.update("update storage.storage_object_placement set placement_state='QUARANTINED' where object_id=?",
                 result.issuance().objectId().value());
         assertThrows(IllegalStateException.class,()->placements.read(PROJECT,new IssuanceIdempotencyKey("source-integrity")));
+    }
+
+    @Test void changedPlacementCannotReachSourceCallbackOrCommitAndCharge() throws Exception {
+        var key = new IssuanceIdempotencyKey("source-live-check");
+        var original = source(key.value(), previewBytes()).issuance();
+        var location = original.placement();
+        var replica = location.replicaId().value();
+        var now = Instant.now();
+        var admission = new ArtifactUploadAdmission(ArtifactUploadAdmission.CURRENT_CONTRACT_VERSION,
+                new ArtifactScope(PROJECT.tenantId(), "workspace", PROJECT.projectId()),
+                new ArtifactStorageReference(original.objectId(), location.replicaId(),
+                        location.location().providerId(), original.receipt().receiptId(), key.value()),
+                location.committedDigest(), location.committedLength(),
+                new ArtifactTechnicalMetadata(ArtifactKind.SOURCE_MEDIA, ArtifactMediaType.VIDEO,
+                        Map.of("mimeType", "video/mp4")),
+                new ArtifactAuditFacts("actor", key.value(), now),
+                new ArtifactLifecycleFacts(ArtifactState.AVAILABLE, now),
+                new ArtifactLineageFacts(List.of(), "source-upload", 1), key.value(), "decision");
+        var factory = new org.springframework.beans.factory.support.StaticListableBeanFactory();
+        var duration = MediaTime.ofMillis(1000);
+        factory.addBean("probe", (ArtifactSourceProbePort) (id, path, mime) ->
+                new ArtifactSourceFacts(duration, List.of(
+                        new ArtifactSourceFacts.Stream("s0", ArtifactSourceFacts.Kind.VIDEO, duration))));
+        var commits = mock(ArtifactCommitService.class);
+        var facts = mock(ArtifactSourceFactsStore.class);
+        var service = new ArtifactUploadAdmissionService(placements, commits,
+                factory.getBeanProvider(ArtifactSourceProbePort.class), facts, tx.getTransactionManager());
+        var prepared = service.prepare(admission);
+        var quota = QuotaFixture.usage(jdbc);
+        var charge = new QuotaConsumptionRequest(
+                PrincipalRef.tenantScoped(PROJECT.tenantId(), PrincipalType.ORGANIZATION, PROJECT.tenantId()),
+                "artifact.source.upload", location.committedLength(), now, now.plusSeconds(3600),
+                key.value(), key.value(), "source media upload", now);
+        long operations = count("entitlement.quota_usage_operation");
+        long usage = count("entitlement.quota_usage");
+        long artifacts = count("artifacts.artifact");
+        assertEquals(1, jdbc.update("""
+                update storage.storage_object_placement set placement_state='QUARANTINED' where replica_id=?
+                """, replica));
+        clearInvocations(backend);
+        assertThrows(IllegalArgumentException.class, () -> service.prepare(admission));
+        assertThrows(IllegalStateException.class, () -> placements.withVerifiedSource(PROJECT, key,
+                path -> fail("quarantined source must not reach the reader")));
+        verifyNoInteractions(backend);
+        var denied = assertThrows(IllegalStateException.class, () -> tx.executeWithoutResult(status -> {
+            assertTrue(quota.consume(charge).allowed());
+            assertEquals(operations + 1, count("entitlement.quota_usage_operation"));
+            service.admitPrepared(prepared, admission);
+        }));
+        assertEquals("source receipt changed before commit", denied.getMessage());
+        verifyNoInteractions(commits, facts);
+        assertEquals(operations, count("entitlement.quota_usage_operation"));
+        assertEquals(usage, count("entitlement.quota_usage"));
+        assertEquals(artifacts, count("artifacts.artifact"));
+        assertEquals(original, placements.find(PROJECT, key).orElseThrow());
+    }
+
+    @Test void availableReplicaWithChangedNamespaceVersionOrRegionIsNotTheIssuedSource() throws Exception {
+        var issued = source("source-changed-placement", previewBytes()).issuance();
+        var id = issued.placement().replicaId();
+        for (String change : List.of("namespace_class='DELIVERY'", "namespace_tenant_id='other'",
+                "namespace_project_id=null", "region_policy='COUNTRY_BOUND'",
+                "data_classification='RESTRICTED'", "provider_version_token='changed'",
+                "region=null", "provider_correlation_id='other-placement'")) {
+            tx.executeWithoutResult(status -> {
+                assertEquals(1, jdbc.update("update storage.storage_object_placement set " + change
+                        + " where replica_id=?", id.value()));
+                assertTrue(placements.findPlacement(PROJECT, issued.objectId(), id).isEmpty(), change);
+                assertEquals(issued, placements.find(PROJECT, issued.receipt().idempotencyKey()).orElseThrow());
+                status.setRollbackOnly();
+            });
+            assertEquals(issued, placements.findPlacement(PROJECT, issued.objectId(), id).orElseThrow());
+        }
     }
 
     @Test void missingProjectEmptyBytesAndForeignTenantCannotStartSourceWrite() throws Exception {

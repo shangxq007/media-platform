@@ -252,6 +252,11 @@ class StorageIdentityPlacementV1PostgresTest extends PostgresTestContainerSuppor
                 new StorageOwnershipScope("tenant-multi", "project-multi"),
                 "multi-key", "replica-multi-a", "namespace-a");
         IssuanceResult original = issuance.issue(command);
+        var objects = context.getBean(StorageObjectAuthorityRepository.class);
+        var replica = original.placement().replicaId();
+        assertEquals(original, objects.findPlacement(original.owner(), original.objectId(), replica).orElseThrow());
+        assertTrue(objects.findPlacement(new StorageOwnershipScope("other", "project-multi"),
+                original.objectId(), replica).isEmpty());
         insertPlacement(original.objectId().value(), "replica-multi-b", "correlation-multi-b");
         insertAdditionalReceipt(
                 original.objectId().value(), "replica-multi-b", "receipt-multi-b",
@@ -269,6 +274,7 @@ class StorageIdentityPlacementV1PostgresTest extends PostgresTestContainerSuppor
                    set placement_state = 'QUARANTINED'
                  where replica_id = 'replica-multi-a'
                 """);
+        assertTrue(objects.findPlacement(original.owner(), original.objectId(), replica).isEmpty());
         assertEquals("QUARANTINED", jdbc.queryForObject("""
                 select placement_state from storage.storage_object_placement
                  where replica_id = 'replica-multi-a'

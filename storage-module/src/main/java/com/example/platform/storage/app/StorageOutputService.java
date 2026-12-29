@@ -146,10 +146,15 @@ public class StorageOutputService implements StorageOutputPort, StoragePlacement
         TenantGuard.assertSameTenant(owner.tenantId());
         Objects.requireNonNull(reader);
         var issued=find(owner,key).orElseThrow(()->new IllegalArgumentException("source receipt unavailable"));
-        if (issued.placement().location().namespace().namespaceClass() != NamespaceClass.SOURCE
+        var namespace = issued.placement().location().namespace();
+        if (!owner.equals(issued.owner()) || !key.equals(issued.receipt().idempotencyKey())
+                || !owner.tenantId().equals(namespace.tenantId())
+                || !Objects.equals(owner.projectId(), namespace.projectId())
+                || namespace.namespaceClass() != NamespaceClass.SOURCE
                 || issued.placement().state() != ReplicaState.AVAILABLE
                 || issued.placement().committedLength() > MAX_SOURCE_BYTES)
             throw new IllegalArgumentException("available bounded source required");
+        requireCurrent(issued);
         var location=BlobStorage.parseUri(issued.placement().location().opaqueLocator()).orElseThrow();
         if (!backend.code().equals(location.provider())) throw new IllegalStateException("source backend unavailable");
         Path staged=null;
@@ -163,6 +168,7 @@ public class StorageOutputService implements StorageOutputPort, StoragePlacement
                         || !digest(staged).matches(issued.placement().committedDigest()))
                     throw new IllegalStateException("source integrity mismatch");
             }
+            requireCurrent(issued);
             return reader.apply(staged);
         } catch (IOException failure) {
             throw new IllegalStateException("verified source read unavailable",failure);
@@ -245,10 +251,15 @@ public class StorageOutputService implements StorageOutputPort, StoragePlacement
         TenantGuard.assertSameTenant(owner.tenantId());
         return receipts.findPlacement(owner, objectId, replicaId);
     }
+    private void requireCurrent(IssuanceResult issued) {
+        receipts.findPlacement(issued.owner(), issued.objectId(), issued.placement().replicaId())
+                .filter(issued::equals)
+                .orElseThrow(() -> new IllegalStateException("current output placement unavailable or changed"));
+    }
+
     @Override public byte[] read(StorageOwnershipScope owner, IssuanceIdempotencyKey key) {
         var issued=find(owner,key).orElseThrow(()->new IllegalArgumentException("output receipt not found"));
-        receipts.findPlacement(owner,issued.objectId(),issued.placement().replicaId())
-            .orElseThrow(()->new IllegalStateException("current output placement unavailable or changed"));
+        requireCurrent(issued);
         var ref=BlobStorage.parseUri(issued.placement().location().opaqueLocator()).orElseThrow();
         if (!backend.code().equals(ref.provider())) throw new IllegalStateException("output backend unavailable");
         byte[] bytes=backend.get(ref.bucket(),ref.objectKey()).orElseThrow(()->new IllegalStateException("output bytes unavailable"));
@@ -283,7 +294,6 @@ public class StorageOutputService implements StorageOutputPort, StoragePlacement
         };
     }
     private static ContentDigest digest(byte[] bytes) {
-        try { return ContentDigest.sha256(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))); }
-        catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+        return ContentDigest.sha256(HexFormat.of().formatHex(sha256().digest(bytes)));
     }
 }

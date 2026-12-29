@@ -16,6 +16,9 @@ import com.example.platform.shared.identity.ArtifactId;
 import com.example.platform.shared.web.TenantGuard;
 import com.example.platform.storage.api.IssuanceIdempotencyKey;
 import com.example.platform.storage.api.StorageOwnershipScope;
+import com.example.platform.storage.api.StorageObjectIssuance.IssuanceResult;
+import com.example.platform.storage.api.StorageObjectIssuance.ReceiptPurpose;
+import java.util.Optional;
 import com.example.platform.storage.api.StoragePlacementQuery;
 import com.example.platform.storage.contract.namespace.NamespaceClass;
 import com.example.platform.storage.contract.replica.ReplicaState;
@@ -51,6 +54,33 @@ public class ArtifactUploadAdmissionService implements ArtifactUploadAdmissionPo
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
+    private static ArtifactId sourceId(StorageOwnershipScope owner, ArtifactUploadAdmission admission) {
+        return new ArtifactId("art-" + UUID.nameUUIDFromBytes((
+                owner.tenantId() + "\0" + owner.projectId() + "\0" + admission.idempotencyKey())
+                .getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private Optional<IssuanceResult> currentSource(StorageOwnershipScope owner, ArtifactUploadAdmission admission) {
+        var ref = admission.storage();
+        return storage.findPlacement(owner, ref.objectId(), ref.replicaId()).filter(issued -> {
+            var placement = issued.placement();
+            var namespace = placement.location().namespace();
+            return owner.equals(issued.owner())
+                    && issued.receipt().purpose() == ReceiptPurpose.ORIGINAL_ISSUANCE
+                    && ref.receiptKey().equals(issued.receipt().idempotencyKey().value())
+                    && ref.issuanceId().equals(issued.receipt().receiptId())
+                    && ref.objectId().equals(issued.objectId())
+                    && ref.replicaId().equals(placement.replicaId())
+                    && ref.providerId().equals(placement.location().providerId())
+                    && namespace.namespaceClass() == NamespaceClass.SOURCE
+                    && owner.tenantId().equals(namespace.tenantId())
+                    && owner.projectId().equals(namespace.projectId())
+                    && placement.state() == ReplicaState.AVAILABLE
+                    && placement.committedDigest().equals(admission.digest())
+                    && placement.committedLength() == admission.sizeBytes();
+        });
+    }
+
     @Override
     public PreparedSource prepare(ArtifactUploadAdmission admission) {
         TenantGuard.assertSameTenant(admission.scope().tenantId());
@@ -61,20 +91,8 @@ public class ArtifactUploadAdmissionService implements ArtifactUploadAdmissionPo
         }
         var owner = new StorageOwnershipScope(
                 admission.scope().tenantId(), admission.scope().projectId());
-        var issuance = storage.find(owner, new IssuanceIdempotencyKey(admission.storage().receiptKey()))
-                .orElseThrow(() -> new IllegalArgumentException("source storage receipt unavailable"));
-        var placement = issuance.placement();
-        if (!owner.equals(issuance.owner())
-                || !admission.storage().issuanceId().equals(issuance.receipt().receiptId())
-                || !admission.storage().objectId().equals(issuance.objectId())
-                || !admission.storage().replicaId().equals(placement.replicaId())
-                || !admission.storage().providerId().equals(placement.location().providerId())
-                || placement.location().namespace().namespaceClass() != NamespaceClass.SOURCE
-                || placement.state() != ReplicaState.AVAILABLE
-                || !placement.committedDigest().equals(admission.digest())
-                || placement.committedLength() != admission.sizeBytes()) {
-            throw new IllegalArgumentException("source storage receipt does not match admission");
-        }
+        currentSource(owner, admission).orElseThrow(() ->
+                new IllegalArgumentException("source storage receipt unavailable or changed"));
         Object mime = admission.technicalMetadata().fields().get("mimeType");
         if (!(mime instanceof String mimeType)) {
             throw new IllegalArgumentException("source MIME type required");
@@ -83,9 +101,7 @@ public class ArtifactUploadAdmissionService implements ArtifactUploadAdmissionPo
         if (format.mediaType() != admission.technicalMetadata().mediaType()) {
             throw new IllegalArgumentException("source media type does not match MIME");
         }
-        ArtifactId id = new ArtifactId("art-" + UUID.nameUUIDFromBytes((
-                owner.tenantId() + "\0" + owner.projectId() + "\0" + admission.idempotencyKey())
-                .getBytes(StandardCharsets.UTF_8)));
+        var id = sourceId(owner, admission);
         var receiptKey = new IssuanceIdempotencyKey(admission.storage().receiptKey());
         ArtifactSourceFacts structure = storage.withVerifiedSource(owner, receiptKey, source -> {
             try (var input = Files.newInputStream(source)) {
@@ -133,28 +149,14 @@ public class ArtifactUploadAdmissionService implements ArtifactUploadAdmissionPo
         }
         TenantGuard.assertSameTenant(admission.scope().tenantId());
         var owner = new StorageOwnershipScope(admission.scope().tenantId(), admission.scope().projectId());
-        var receiptKey = new IssuanceIdempotencyKey(admission.storage().receiptKey());
-        var id = new ArtifactId("art-" + UUID.nameUUIDFromBytes((
-                owner.tenantId() + "\0" + owner.projectId() + "\0" + admission.idempotencyKey())
-                .getBytes(StandardCharsets.UTF_8)));
+        var id = sourceId(owner, admission);
         if (!id.equals(proof.artifactId())) throw new IllegalArgumentException("prepared Artifact identity differs");
         var structure = proof.facts();
         var format = ArtifactOutputFormat.require((String) admission.technicalMetadata().fields().get("mimeType"));
         return transaction.execute(status -> {
-            var current = storage.find(owner, receiptKey)
+            var current = currentSource(owner, admission)
                     .orElseThrow(() -> new IllegalStateException("source receipt changed before commit"));
             var placement = current.placement();
-            if (!current.owner().equals(owner)
-                    || !current.receipt().receiptId().equals(admission.storage().issuanceId())
-                    || !current.objectId().equals(admission.storage().objectId())
-                    || !placement.replicaId().equals(admission.storage().replicaId())
-                    || !placement.location().providerId().equals(admission.storage().providerId())
-                    || placement.location().namespace().namespaceClass() != NamespaceClass.SOURCE
-                    || placement.state() != ReplicaState.AVAILABLE
-                    || !current.placement().committedDigest().equals(admission.digest())
-                    || current.placement().committedLength() != admission.sizeBytes()) {
-                throw new IllegalStateException("source receipt changed before commit");
-            }
             var accepted = commits.commit(new ArtifactCommitRequest(
                     id, owner.tenantId(), admission.digest(), admission.sizeBytes(),
                     format.mediaType(), ArtifactKind.SOURCE_MEDIA, Artifact.CURRENT_SCHEMA_VERSION,
