@@ -137,7 +137,7 @@ public abstract class CanonicalRevisionTransactions {
     @DisplayName("PRODUCTION_JSON_ROUNDTRIP=PASS")
     protected void canonicalTimelineDocumentProductionSerializerPersistedJsonRepositoryReadReloadHasExactDigest() {
         String project = createOwnedProject("p-json-roundtrip");
-        TimelineDocument document = documentWithClip("roundtrip", "clip-roundtrip", 0, 10);
+        TimelineDocument document = documentWithClip(persistClipSource(project), "roundtrip", "clip-roundtrip", 0, 10);
         String expectedPayload = TimelineDocumentJsonSerializer.serializeWithCaptions(document);
         String expectedDigest = digester.digest(document);
 
@@ -163,16 +163,7 @@ public abstract class CanonicalRevisionTransactions {
         String mediaStreamId = "stream-h7-video";
         String artifactId = java.util.UUID.randomUUID().toString();
         String contentDigest = "c".repeat(64);
-        jdbc.update("""
-                insert into artifacts.artifact(id,tenant_id,project_id,content_digest,byte_length,
-                    media_type,artifact_kind,state,schema_version,created_at)
-                values (?, 'ta', ?, ?, 1024, 'VIDEO', 'SOURCE_MEDIA', 'AVAILABLE', 1, now())
-                """, artifactId, project, contentDigest);
-        jdbc.update("""
-                insert into media.media_stream(id,artifact_id,stream_index,stream_kind,codec,
-                    timebase_num,timebase_den,rate_num,rate_den,is_vfr,width,height)
-                values (?, ?, 0, 'VIDEO', 'h264', 1, 1000, 24, 1, false, 1920, 1080)
-                """, mediaStreamId, artifactId);
+        persistSource(project, mediaStreamId, artifactId, contentDigest);
 
         TimelineDocument baseDocument = new TimelineDocument(
                 TimelineDocument.CURRENT_SCHEMA_VERSION,
@@ -411,17 +402,18 @@ public abstract class CanonicalRevisionTransactions {
     @DisplayName("PERSISTENT_MERGE_CONFLICT=NO_MUTATION")
     protected void persistentMergeConflictReturnsTypedConflictsWithoutMutation() {
         String project = createOwnedProject("p-merge-conflict");
-        TimelineDocument baseDoc = documentWithClip("base", "clip-shared", 0, 10);
+        String artifactId = persistClipSource(project);
+        TimelineDocument baseDoc = documentWithClip(artifactId, "base", "clip-shared", 0, 10);
         TimelineRevision base = saveRevision(
                 "ta", project, null, baseDoc, "server-author");
         TimelineRevision source = saveRevision(
                 "ta", project, base.revisionId(),
-                documentWithClip("source", "clip-shared", 1, 10), "server-author");
+                documentWithClip(artifactId, "source", "clip-shared", 1, 10), "server-author");
         assertTrue(revisionRefMutation.advance(
                 dsl, RevisionRef.main("ta", project), source.revisionId(), base.revisionId()));
         TimelineRevision target = saveRevision(
                 "ta", project, base.revisionId(),
-                documentWithClip("target", "clip-shared", 2, 10), "server-author");
+                documentWithClip(artifactId, "target", "clip-shared", 2, 10), "server-author");
         CanonicalState before = canonicalState(project);
 
         TimelineMergeResult conflict = mergeEngine.merge(new TimelineMergeRequest(
@@ -525,9 +517,12 @@ public abstract class CanonicalRevisionTransactions {
                 from pg_constraint c
                 join pg_class r on r.oid = c.conrelid
                 join pg_namespace n on n.oid = r.relnamespace
-                where conname in ('fk_timeline_revision_parent',
-                                   'fk_timeline_revision_parent_parent')
-                  and n.nspname = current_schema()
+                where n.nspname = 'timeline'
+                  and (r.relname, conname) in (
+                      ('timeline_revision', 'fk_timeline_revision_parent'),
+                      ('timeline_revision_parent', 'fk_timeline_revision_parent_parent'))
+                  and c.confrelid = 'timeline.timeline_revision'::regclass
+                  and c.convalidated
                   and contype = 'f'
                   and condeferrable
                   and condeferred
@@ -540,14 +535,14 @@ public abstract class CanonicalRevisionTransactions {
     protected void crossProjectSnapshotReferenceIsRejected() throws Exception {
         assertV2OwnerColumnsPresent();
         snapshot("s_pc", "ta", "pc");
-        assertThrows(Exception.class, () -> revision("r_bad", "ta", "pa", "s_pc", 1));
+        assertForeignKey("fk_timeline_revision_snapshot", () -> revision("r_bad", "ta", "pa", "s_pc", 1));
     }
 
     @Test
     protected void crossTenantSnapshotReferenceIsRejected() throws Exception {
         assertV2OwnerColumnsPresent();
         snapshot("s_tb", "tb", "pb");
-        assertThrows(Exception.class, () -> revision("r_bad", "ta", "pb", "s_tb", 1));
+        assertForeignKey("fk_timeline_revision_snapshot", () -> revision("r_bad", "ta", "pa", "s_tb", 1));
     }
 
     @Test
@@ -555,7 +550,7 @@ public abstract class CanonicalRevisionTransactions {
         assertV2OwnerColumnsPresent();
         snapshot("s_pc", "ta", "pc");
         revision("r_pc", "ta", "pc", "s_pc", 1);
-        assertThrows(Exception.class, () -> jdbc.update(
+        assertForeignKey("fk_timeline_revision_ref_head", () -> jdbc.update(
                 "insert into timeline.timeline_revision_ref(tenant_id,project_id,ref_id,head_revision_id) values ('ta','pa','main','r_pc')"));
     }
 
@@ -564,7 +559,7 @@ public abstract class CanonicalRevisionTransactions {
         assertV2OwnerColumnsPresent();
         snapshot("s_tb", "tb", "pb");
         revision("r_tb", "tb", "pb", "s_tb", 1);
-        assertThrows(Exception.class, () -> jdbc.update(
+        assertForeignKey("fk_timeline_revision_ref_head", () -> jdbc.update(
                 "insert into timeline.timeline_revision_ref(tenant_id,project_id,ref_id,head_revision_id) values ('ta','pb','main','r_tb')"));
     }
 
@@ -575,7 +570,7 @@ public abstract class CanonicalRevisionTransactions {
         snapshot("s_pc", "ta", "pc");
         revision("r_pa", "ta", "pa", "s_pa", 1);
         revision("r_pc", "ta", "pc", "s_pc", 1);
-        assertThrows(Exception.class, () -> jdbc.update(
+        assertForeignKey("fk_timeline_revision_parent_revision", () -> jdbc.update(
                 "insert into timeline.timeline_revision_parent(tenant_id,project_id,revision_id,parent_revision_id,parent_order) values ('ta','pc','r_pa','r_pc',0)"));
     }
 
@@ -586,7 +581,7 @@ public abstract class CanonicalRevisionTransactions {
         snapshot("s_pb", "tb", "pb");
         revision("r_pa", "ta", "pa", "s_pa", 1);
         revision("r_pb", "tb", "pb", "s_pb", 1);
-        assertThrows(Exception.class, () -> jdbc.update(
+        assertForeignKey("fk_timeline_revision_parent_revision", () -> jdbc.update(
                 "insert into timeline.timeline_revision_parent(tenant_id,project_id,revision_id,parent_revision_id,parent_order) values ('ta','pb','r_pa','r_pb',0)"));
     }
 
@@ -595,7 +590,7 @@ public abstract class CanonicalRevisionTransactions {
         snapshot("s_pa", "ta", "pa");
         revision("r_pa", "ta", "pa", "s_pa", 1);
         artifact("artifact-b", "tb");
-        assertThrows(Exception.class, () -> jdbc.update(
+        assertForeignKey("fk_artifact_pin_artifact", () -> jdbc.update(
                 "insert into artifacts.artifact_pin(pin_id,tenant_id,project_id,revision_id,artifact_id,content_digest,pinned_at) values ('pin-bad','ta','pa','r_pa','artifact-b',?,now())",
                 "b".repeat(64)));
     }
@@ -605,7 +600,7 @@ public abstract class CanonicalRevisionTransactions {
         snapshot("s_pc", "ta", "pc");
         revision("r_pc", "ta", "pc", "s_pc", 1);
         artifact("artifact-a", "ta");
-        assertThrows(Exception.class, () -> jdbc.update(
+        assertForeignKey("fk_artifact_pin_revision", () -> jdbc.update(
                 "insert into artifacts.artifact_pin(pin_id,tenant_id,project_id,revision_id,artifact_id,content_digest,pinned_at) values ('pin-bad','ta','pa','r_pc','artifact-a',?,now())",
                 "a".repeat(64)));
     }
@@ -658,13 +653,32 @@ public abstract class CanonicalRevisionTransactions {
                 new TimelineMetadata(title, "exact-v1", Map.of("matrix", "h7-v2")));
     }
 
+    private String persistClipSource(String project) {
+        String artifactId = java.util.UUID.randomUUID().toString();
+        persistSource(project, "stream-shared", artifactId, "d".repeat(64));
+        return artifactId;
+    }
+
+    private void persistSource(String project, String mediaStreamId, String artifactId, String contentDigest) {
+        jdbc.update("""
+                insert into artifacts.artifact(id,tenant_id,project_id,content_digest,byte_length,
+                    media_type,artifact_kind,state,schema_version,created_at)
+                values (?, 'ta', ?, ?, 1024, 'VIDEO', 'SOURCE_MEDIA', 'AVAILABLE', 1, now())
+                """, artifactId, project, contentDigest);
+        jdbc.update("""
+                insert into media.media_stream(id,artifact_id,stream_index,stream_kind,codec,
+                    timebase_num,timebase_den,rate_num,rate_den,is_vfr,width,height)
+                values (?, ?, 0, 'VIDEO', 'h264', 1, 1000, 24, 1, false, 1920, 1080)
+                """, mediaStreamId, artifactId);
+    }
+
     private static TimelineDocument documentWithClip(
-            String title, String clipId, long startSeconds, long endSeconds) {
+            String artifactId, String title, String clipId, long startSeconds, long endSeconds) {
         TimelineClip clip = new TimelineClip(
                 clipId,
-                null,
-                null,
-                null,
+                "stream-shared",
+                artifactId,
+                "d".repeat(64),
                 MediaTime.ofRational(startSeconds, 1),
                 MediaTime.ofRational(endSeconds, 1),
                 MediaTime.ZERO,
@@ -747,6 +761,14 @@ public abstract class CanonicalRevisionTransactions {
                 id, tenant, id + "-digest", 1L, "video/mp4", "RENDER_OUTPUT", "ACTIVE");
     }
 
+    private static void assertForeignKey(String constraint, org.junit.jupiter.api.function.Executable action) {
+        var failure = assertThrows(org.springframework.dao.DataIntegrityViolationException.class, action);
+        Throwable cause = failure.getMostSpecificCause();
+        assertTrue(cause instanceof java.sql.SQLException, "expected server-side constraint failure");
+        assertEquals("23503", ((java.sql.SQLException) cause).getSQLState());
+        assertTrue(cause.getMessage().contains("\"" + constraint + "\""), constraint);
+    }
+
     private static void assertV2OwnerColumnsPresent() throws Exception {
         try (Connection connection = dataSource.getConnection()) {
             assertTrue(hasColumn(connection, "timeline_revision_parent", "tenant_id"),
@@ -757,7 +779,7 @@ public abstract class CanonicalRevisionTransactions {
     }
 
     private static boolean hasColumn(Connection connection, String table, String column) throws Exception {
-        try (ResultSet columns = connection.getMetaData().getColumns(null, null, table, column)) {
+        try (ResultSet columns = connection.getMetaData().getColumns(null, "timeline", table, column)) {
             return columns.next();
         }
     }
@@ -766,19 +788,22 @@ public abstract class CanonicalRevisionTransactions {
         var base=saveRevision("ta","pa",null,document("old","track-old"),"actor");
         var head=saveRevision("ta","pa",base.revisionId(),document("head","track-new"),"actor");
         var before=canonicalState("pa");
+        var existingFacts = outboxFacts();
         org.mockito.Mockito.doAnswer(invocation->{
             Object id=invocation.callRealMethod();
             assertNotNull(id,"real typed append must have inserted before the injected failure");
             var transaction=invocation.getArgument(1,DSLContext.class);
-            assertEquals(1,transaction.fetchCount(com.example.platform.typedschema.jooq.generated.infrastructure.tables.OutboxEvents.OUTBOX_EVENTS));
+            var rows = com.example.platform.typedschema.jooq.generated.infrastructure.tables.OutboxEvents.OUTBOX_EVENTS;
+            assertEquals(existingFacts.size() + 1, transaction.fetchCount(rows));
+            assertEquals(1, transaction.fetchCount(rows, rows.EVENT_TYPE.eq("timeline.restored")));
             throw new IllegalStateException("failure after real typed append");
         }).when(outbox).appendInTransaction(
             org.mockito.ArgumentMatchers.argThat(a->a.type()==com.example.platform.timeline.api.event.TimelineOutboxEvents.RESTORED),org.mockito.ArgumentMatchers.any());
         assertThrows(IllegalStateException.class,()->restoreRevision("ta","pa",base.revisionId(),head.revisionId(),"actor"));
-        assertEquals(before,canonicalState("pa"));assertEquals(0,jdbc.queryForObject("select count(*) from infrastructure.outbox_events",Integer.class));
+        assertEquals(before,canonicalState("pa"));assertEquals(existingFacts, outboxFacts());
         org.mockito.Mockito.reset(outbox);
         var restored=restoreRevision("ta","pa",base.revisionId(),head.revisionId(),"actor");
-        var fact=org.junit.jupiter.api.Assertions.assertInstanceOf(com.example.platform.timeline.api.event.TimelineRestoredEvent.class,decodedEvent(restored.revisionId()));
+        var fact=org.junit.jupiter.api.Assertions.assertInstanceOf(com.example.platform.timeline.api.event.TimelineRestoredEvent.class,decodedEvent(restored.revisionId(), "timeline.restored"));
         assertEquals("ta",fact.tenantId());assertEquals("pa",fact.projectId());assertEquals(base.revisionId(),fact.restoredFromRevisionId());
         dispatchAndReplay(restored.revisionId(),fact,"TIMELINE_RESTORED");
     }
@@ -795,16 +820,20 @@ public abstract class CanonicalRevisionTransactions {
         assertThrows(IllegalArgumentException.class,()->saveService.saveMergeRevision(mutation("ta","pa","actor"),target.revisionId(),source.revisionId(),foreign.revisionId(),document("base","track-base","track-source","track-target")));
         assertEquals(scopeBefore,canonicalState("pa"));
         var before=canonicalState("pa");
+        var existingFacts = outboxFacts();
         org.mockito.Mockito.doThrow(new IllegalStateException("injected merge append failure")).when(outbox).appendInTransaction(
             org.mockito.ArgumentMatchers.argThat(a->a.type()==com.example.platform.timeline.api.event.TimelineOutboxEvents.MERGED),org.mockito.ArgumentMatchers.any());
         assertThrows(IllegalStateException.class,()->mergeEngine.merge(request));assertEquals(before,canonicalState("pa"));
-        assertEquals(0,jdbc.queryForObject("select count(*) from infrastructure.outbox_events",Integer.class));org.mockito.Mockito.reset(outbox);
+        assertEquals(existingFacts, outboxFacts());org.mockito.Mockito.reset(outbox);
         var merged=mergeEngine.merge(request);assertEquals(TimelineMergeResult.MergeStatus.MERGED,merged.status());
-        var fact=org.junit.jupiter.api.Assertions.assertInstanceOf(com.example.platform.timeline.api.event.TimelineMergedEvent.class,decodedEvent(merged.mergedRevisionId()));
+        var fact=org.junit.jupiter.api.Assertions.assertInstanceOf(com.example.platform.timeline.api.event.TimelineMergedEvent.class,decodedEvent(merged.mergedRevisionId(), "timeline.merged"));
         assertEquals(source.revisionId(),fact.sourceRevisionId());assertEquals(target.revisionId(),fact.targetRevisionId());
         assertEquals(base.revisionId(),fact.baseRevisionId());
+        var committedFacts = outboxFacts();
+        assertEquals(existingFacts.size() + 2, committedFacts.size());
+        assertEquals(1, jdbc.queryForObject("select count(*) from infrastructure.outbox_events where event_type='timeline.revision.created' and aggregate_id=?", Integer.class, merged.mergedRevisionId()));
         var duplicate=mergeEngine.merge(request);assertEquals(merged.mergedRevisionId(),duplicate.mergedRevisionId());
-        assertEquals(1,jdbc.queryForObject("select count(*) from infrastructure.outbox_events",Integer.class));
+        assertEquals(committedFacts, outboxFacts());
         dispatchAndReplay(merged.mergedRevisionId(),fact,"TIMELINE_MERGED");
     }
 
@@ -818,8 +847,12 @@ public abstract class CanonicalRevisionTransactions {
         assertEquals(0,jdbc.queryForObject("select count(*) from infrastructure.outbox_events",Integer.class));
     }
 
-    private Record decodedEvent(String revisionId) {
-        var row=jdbc.queryForMap("select * from infrastructure.outbox_events where aggregate_id=?",revisionId);
+    private List<Map<String, Object>> outboxFacts() {
+        return jdbc.queryForList("select id, aggregate_id, event_type, payload::text from infrastructure.outbox_events order by id");
+    }
+
+    private Record decodedEvent(String revisionId, String eventType) {
+        var row=jdbc.queryForMap("select * from infrastructure.outbox_events where aggregate_id=? and event_type=?",revisionId,eventType);
         return eventRouter.decode((String)row.get("event_type"),((Number)row.get("event_version")).intValue(),(String)row.get("aggregate_type"),revisionId,(String)row.get("payload")).payload();
     }
     private void dispatchAndReplay(String revisionId,Record fact,String action) {
@@ -830,7 +863,8 @@ public abstract class CanonicalRevisionTransactions {
             com.example.platform.notification.ReviewNotificationFixture.install(events);
             events.refresh();
             var dispatcher=new com.example.platform.outbox.app.OutboxEventDispatcher(outbox,events,eventRouter,3,new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
-            String id=jdbc.queryForObject("select id from infrastructure.outbox_events where aggregate_id=?",String.class,revisionId);
+            String id=jdbc.queryForObject("select id from infrastructure.outbox_events where aggregate_id=? and event_type=?",String.class,revisionId,
+                    fact instanceof com.example.platform.timeline.api.event.TimelineRestoredEvent ? "timeline.restored" : "timeline.merged");
             assertTrue(dispatcher.processOnce(id));assertFalse(dispatcher.processOnce(id));
             com.example.platform.shared.web.TenantContext.set("ta");
             try{events.publishEvent(fact);events.publishEvent(fact);}finally{com.example.platform.shared.web.TenantContext.clear();}
