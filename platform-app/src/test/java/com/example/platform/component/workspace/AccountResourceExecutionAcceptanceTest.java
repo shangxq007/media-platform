@@ -1,5 +1,18 @@
 package com.example.platform.component.workspace;
+import com.example.platform.artifact.contract.ArtifactScope;
+import com.example.platform.artifact.contract.ArtifactSourceFacts;
+import com.example.platform.artifact.domain.ArtifactCommitRequest;
+import com.example.platform.artifact.domain.ArtifactCommitService;
+import com.example.platform.artifact.domain.ArtifactKind;
+import com.example.platform.artifact.domain.ArtifactMediaType;
+import com.example.platform.artifact.domain.ReplicaRole;
+import com.example.platform.artifact.infrastructure.ArtifactSourceFactsStore;
 import com.example.platform.identity.api.authorization.ProjectMembers;
+import com.example.platform.shared.identity.ArtifactId;
+import com.example.platform.shared.time.MediaTime;
+import com.example.platform.storage.api.IssuanceIdempotencyKey;
+import com.example.platform.storage.api.StorageOwnershipScope;
+import com.example.platform.storage.api.StorageSourceUploadPort;
 
 import com.example.platform.identity.app.*;
 import com.example.platform.identity.api.dto.*;
@@ -27,6 +40,14 @@ import static org.junit.jupiter.api.Assertions.*;
 class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest {
     String tenantB,ownerB,membershipB,account,wsA,wsB,projectA,projectB;
     AccountMembershipService accounts;
+    @org.junit.jupiter.api.io.TempDir static java.nio.file.Path storageRoot;
+
+    @org.springframework.test.context.DynamicPropertySource
+    static void storage(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        registry.add("app.storage.local-root", () -> storageRoot.toString());
+    }
+
+    private static final String SOURCE_DIGEST = "8f122a981d2dc5f25a6dacfda3f4a8676009c640db122a407a243e316008362f";
     private final String artifactB = "art_acct_probe_b_" + UUID.randomUUID();
     private final String artifactA = "art_acct_probe_a_" + UUID.randomUUID();
     private final Map<String, String> initialized = new HashMap<>();
@@ -46,9 +67,38 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         permissions(tenantB,wsB,ownerB,ownerB,"READ","WRITE","CREATE");permissions(tenantB,wsB,ownerB,membershipB,"READ");
         projectA=readId(callScope(tenant,creator,"POST","/api/identity/tenants/"+tenant+"/projects",Map.of("name","A Project","workspaceId",wsA)),"id");
         projectB=readId(callScope(tenantB,ownerB,"POST","/api/identity/tenants/"+tenantB+"/projects",Map.of("name","B Project","workspaceId",wsB)),"id");
-        // V28: the canonical asset identity is the Artifact; the retired Media registration surface is gone.
-        asScope(tenant,creator,()->jdbc.update("insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,byte_length,media_type,artifact_kind,state,schema_version,created_at) values (?,?,?,?,?,1,'VIDEO','SOURCE_MEDIA','AVAILABLE',1,now())",artifactA,tenant,projectA,wsA,"a".repeat(64)));
-        asScope(tenantB,ownerB,()->jdbc.update("insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,byte_length,media_type,artifact_kind,state,schema_version,created_at) values (?,?,?,?,?,1,'VIDEO','SOURCE_MEDIA','AVAILABLE',1,now())",artifactB,tenantB,projectB,wsB,"b".repeat(64)));
+    }
+
+    // Use the one-second, 16x16 video fixture. The bytes and receipt are real. This test supplies
+    // its known stream metadata and exercises admission, not probing or worker execution.
+    private void commitSource(String scope, String author, String project, String workspace, String artifact) throws Exception {
+        byte[] bytes;
+        try (var input = getClass().getResourceAsStream("/render-output-fixture.mp4")) {
+            bytes = Objects.requireNonNull(input).readAllBytes();
+        }
+        asScope(scope, author, () -> {
+            var issued = context.getBean(StorageSourceUploadPort.class).writeSource(
+                    new StorageOwnershipScope(scope, project), new IssuanceIdempotencyKey(artifact),
+                    new java.io.ByteArrayInputStream(bytes), bytes.length, "video/mp4").issuance();
+            var placement = issued.placement();
+            var digest = placement.committedDigest();
+            assertEquals(SOURCE_DIGEST, digest.canonicalValue());
+            var id = new ArtifactId(artifact);
+            var now = issued.receipt().issuedAt();
+            var second = MediaTime.ofTicks(1, 1);
+            var span = new ArtifactSourceFacts.PlaybackInterval(MediaTime.ZERO, second);
+            var stream = new ArtifactSourceFacts.Stream(artifact + ":s0", ArtifactSourceFacts.Kind.VIDEO,
+                    second, "1:1", false, span, new ArtifactSourceFacts.DecodedCoverage(List.of(span)),
+                    null, new ArtifactSourceFacts.NativePictureRaster(16, 16, true));
+            new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                context.getBean(ArtifactCommitService.class).commit(new ArtifactCommitRequest(
+                        id, scope, digest, bytes.length, ArtifactMediaType.VIDEO, ArtifactKind.SOURCE_MEDIA, 1,
+                        issued.objectId(), placement.replicaId(), placement.location().providerId(), ReplicaRole.PRIMARY,
+                        placement.location().region(), artifact, List.of(), now, now, null, project, workspace));
+                context.getBean(ArtifactSourceFactsStore.class).record(new ArtifactScope(scope, workspace, project),
+                        id, digest, new ArtifactSourceFacts(second, List.of(stream), new ArtifactSourceFacts.StreamCounts(1, 0)));
+            });
+        });
     }
     CanonicalActor operator(){return CanonicalActor.system("system:identity-provisioning",null);}
     HttpResponse<String> callScope(String scope,String subject,String method,String path,Object body) throws Exception {
@@ -80,25 +130,20 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
             var init = callScope(scope, author, "POST", "/api/tenants/" + scope + "/projects/" + project
                     + "/timeline-operations/initialize", Map.of("trackId", "track-1", "commandId", UUID.randomUUID().toString()));
             assertEquals(201, init.statusCode(), init.body());
-            var revision = json.readTree(init.body()).path("newRevisionId").asText();
+            var created = json.readTree(init.body());
+            var revision = created.required("newRevisionId").asText();
             assertFalse(revision.isBlank());
             String artifact = project.equals(projectA) ? artifactA : artifactB;
-            String digest = (project.equals(projectA) ? "a" : "b").repeat(64);
-            String stream = "s-" + UUID.randomUUID();
-            asScope(scope, author, () -> jdbc.update("""
-                    insert into media.media_stream(id,artifact_id,stream_index,stream_kind,codec,
-                        timebase_num,timebase_den,rate_num,rate_den,is_vfr,width,height)
-                    values (?, ?, 0, 'VIDEO', 'h264', 1, 1000, 1, 1, false, 320, 240)
-                    """, stream, artifact));
+            commitSource(scope, author, project, project.equals(projectA) ? wsA : wsB, artifact);
             String clip = "/api/tenants/" + scope + "/projects/" + project + "/timeline-operations/add-media-clip";
             var draft = new HashMap<String,Object>();
             draft.put("baseRevisionId", revision);
-            draft.put("baseContentHash", json.readTree(init.body()).required("resultContentHash").asText());
+            draft.put("baseContentHash", created.required("resultContentHash").asText());
             draft.put("trackId", "track-1");
             draft.put("clipId", "clip-0");
             draft.put("artifactId", artifact);
-            draft.put("contentDigest", digest);
-            draft.put("mediaStreamId", stream);
+            draft.put("contentDigest", SOURCE_DIGEST);
+            draft.put("mediaStreamId", artifact + ":s0");
             draft.put("sourceStart", "0");
             draft.put("sourceEnd", "1");
             draft.put("timelineStart", "0");
@@ -194,7 +239,7 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         assertEquals(200,callScope(tenantB,member,"GET","/api/identity/session",null).statusCode());
         assertEquals(1,count("select count(*) from identity.account where id=? and status='ACTIVE'",account));
         assertEquals(1,count("select count(*) from artifacts.artifact where tenant_id=? and project_id=? and id=? "
-                + "and workspace_id=? and content_digest=? and state='AVAILABLE'",tenant,projectA,artifactA,wsA,"a".repeat(64)));
+                + "and workspace_id=? and content_digest=? and state='AVAILABLE'",tenant,projectA,artifactA,wsA,SOURCE_DIGEST));
         accounts.setMembershipActive(operator(),account,tenant,true);assertEquals(204,call("DELETE",path(wsA)+"/members/"+member,null,creator).statusCode());
         assertEquals(403,callScope(tenant,member,"POST",SUBMIT,submitBody(projectA)).statusCode());
         assertEquals(before,count("select count(*) from render.render_job"));assertEquals(quota,count("select count(*) from entitlement.quota_usage"));
@@ -318,6 +363,7 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         assertEquals(200,callScope(tenant,member,"GET","/api/billing/subscriptions/current",null).statusCode());
     }
     @Test void projectRoleBindingsStayProjectScopedAndMembershipRevocationRemovesThem() throws Exception {
+        commitSource(tenant, creator, projectA, wsA, artifactA);
         assertEquals(200,add(wsA,outsider,"VIEWER",creator).statusCode());
         String second=readId(callScope(tenant,creator,"POST","/api/identity/tenants/"+tenant+"/projects",Map.of("name","Second","workspaceId",wsA)),"id");
         var roles=context.getBean(RoleRepository.class);var role=context.getBean(RoleService.class).createRole("project-"+UUID.randomUUID(),"Project read",null,Role.RoleScope.WORKSPACE);
@@ -334,7 +380,7 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         assertEquals(200,add(wsA,outsider,"VIEWER",creator).statusCode());
         assertEquals(403,callScope(tenant,outsider,"GET","/api/tenants/"+tenant+"/projects/"+projectA+"/articles/sources",null).statusCode());
         assertEquals(1,count("select count(*) from artifacts.artifact where tenant_id=? and project_id=? and id=? "
-                + "and workspace_id=? and content_digest=? and state='AVAILABLE'",tenant,projectA,artifactA,wsA,"a".repeat(64)));
+                + "and workspace_id=? and content_digest=? and state='AVAILABLE'",tenant,projectA,artifactA,wsA,SOURCE_DIGEST));
     }
 
     @Test void unresolvedProjectRequiresExplicitIdempotentOwnerMapping() throws Exception {
