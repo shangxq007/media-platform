@@ -111,8 +111,8 @@ Font Upload → FontSecurityScanner → FontValidator → FontSubsetter → Font
 | `NoopFontSubsetter` | **NOOP (active)** | Returns failure, no subsetting | Font subsetting documented |
 | `NoopFontStackResolver` | **NOOP (deprecated)** | Returns empty stack, `sans-serif` fallback | Replaced by `BasicFontStackResolver` |
 | `NoopMissingGlyphDetector` | **NOOP (deprecated)** | Returns zero missing glyphs | Replaced by `BasicMissingGlyphDetector` |
-| `NoopSpeechToTextProvider` | **NOOP (active)** | Returns `"[Auto captions unavailable]"` | Auto captions documented |
-| `NoopSubtitleTranslationProvider` | **NOOP (active)** | Returns `"[translated] " + original` | Translation documented |
+| `NoopSpeechToTextProvider` | **NOOP (active)** | Throws `AiCapabilityUnavailable` | Auto captions documented |
+| `NoopSubtitleTranslationProvider` | **NOOP (active)** | Throws `AiCapabilityUnavailable` | Translation documented |
 | `FontBakeryValidator` | **STUB** | `enabled()=false`, returns `DISABLED` | Fontbakery validation documented |
 | `OTSFontSecurityScanner` | **SKELETON** | Disabled, no OTS CLI call when enabled | OTS sanitization documented |
 | `HarfBuzzShapingValidator` | **SKELETON** | `enabled()=false`, empty results | HarfBuzz shaping documented |

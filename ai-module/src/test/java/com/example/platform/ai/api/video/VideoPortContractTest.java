@@ -1,44 +1,25 @@
-package com.example.platform.ai.app.video;
+package com.example.platform.ai.api.video;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.example.platform.ai.api.video.HighlightDetectionPort;
-import com.example.platform.ai.api.video.SilenceDetectionPort;
-import com.example.platform.ai.api.video.SpeechToTextPort;
-import com.example.platform.ai.api.video.SubtitleTranslationPort;
-import com.example.platform.ai.api.video.VideoUnderstandingPort;
 import java.util.List;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-class AiVideoCapabilitiesServiceTest {
-
-    private AiVideoCapabilitiesService service;
-
-    @BeforeEach
-    void setUp() {
-        service = new AiVideoCapabilitiesService(
-                r -> new SpeechToTextPort.SpeechToTextResult(r.language(), 5,
-                        List.of(new SpeechToTextPort.SubtitleSegment(0,0,5000,"observed","en",1,List.of()))),
-                r -> new SubtitleTranslationPort.TranslationResult(r.targetLanguage(), r.segments().stream()
-                        .map(x -> new SubtitleTranslationPort.TranslatedSegment(x.index(), x.startTimeMs(),
-                                x.endTimeMs(), x.text(), "观察 " + x.index(), 1)).toList()),
-                r -> new SilenceDetectionPort.SilenceDetectionResult(10, 0, 0, List.of()),
-                r -> new HighlightDetectionPort.HighlightDetectionResult(List.of(), "No highlights"),
-                r -> new VideoUnderstandingPort.VideoUnderstandingResult("Observation", List.of(), List.of(), List.of()));
-    }
-
+class VideoPortContractTest {
     @Test
     void transcribeReturnsObservedResult() {
         var request = new SpeechToTextPort.TranscribeRequest(
                 "tenant/t1/project/p1/assets/a1/audio.wav", "en", true, 10000);
-        var result = service.transcribe(request);
+        SpeechToTextPort port = r -> new SpeechToTextPort.SpeechToTextResult(r.language(), 5,
+                List.of(new SpeechToTextPort.SubtitleSegment(0, 0, 5000, "observed", "en", 1, List.of())));
+        var result = port.transcribe(request);
 
         assertNotNull(result);
         assertEquals("en", result.language());
-        assertFalse(result.segments().isEmpty());
+        assertEquals(1, result.segments().size());
+        assertEquals("observed", result.segments().getFirst().text());
     }
 
     @Test
@@ -47,18 +28,24 @@ class AiVideoCapabilitiesServiceTest {
                 new SubtitleTranslationPort.SubtitleInput(0, 0, 5000, "Hello world"),
                 new SubtitleTranslationPort.SubtitleInput(1, 5000, 10000, "How are you?"));
         var request = new SubtitleTranslationPort.TranslationRequest(segments, "en", "zh");
-        var result = service.translateSubtitles(request);
+        SubtitleTranslationPort port = r -> new SubtitleTranslationPort.TranslationResult(r.targetLanguage(),
+                r.segments().stream().map(x -> new SubtitleTranslationPort.TranslatedSegment(
+                        x.index(), x.startTimeMs(), x.endTimeMs(), x.text(), "观察 " + x.index(), 1)).toList());
+        var result = port.translate(request);
 
         assertNotNull(result);
         assertEquals("zh", result.targetLanguage());
         assertEquals(2, result.segments().size());
+        assertEquals("观察 1", result.segments().get(1).translatedText());
+        assertEquals(5000, result.segments().get(1).startTimeMs());
     }
 
     @Test
     void detectSilenceReturnsEmptyObservation() {
         var request = new SilenceDetectionPort.SilenceDetectionRequest(
                 "tenant/t1/project/p1/assets/a1/audio.wav", -40.0, 500);
-        var result = service.detectSilence(request);
+        SilenceDetectionPort port = r -> new SilenceDetectionPort.SilenceDetectionResult(10, 0, 0, List.of());
+        var result = port.detectSilence(request);
 
         assertNotNull(result);
         assertTrue(result.regions().isEmpty());
@@ -68,7 +55,8 @@ class AiVideoCapabilitiesServiceTest {
     void detectHighlightsReturnsEmptyObservation() {
         var request = new HighlightDetectionPort.HighlightDetectionRequest(
                 "video-uri", "audio-uri", List.of(), 5, 3000, 30000);
-        var result = service.detectHighlights(request);
+        HighlightDetectionPort port = r -> new HighlightDetectionPort.HighlightDetectionResult(List.of(), "No highlights");
+        var result = port.detectHighlights(request);
 
         assertNotNull(result);
         assertTrue(result.highlights().isEmpty());
@@ -78,13 +66,10 @@ class AiVideoCapabilitiesServiceTest {
     void analyzeVideoReturnsObservedResult() {
         var request = new VideoUnderstandingPort.VideoUnderstandingRequest(
                 "video-uri", "audio-uri", List.of(), 10, "full");
-        var result = service.analyzeVideo(request);
+        VideoUnderstandingPort port = r -> new VideoUnderstandingPort.VideoUnderstandingResult("Observation", List.of(), List.of(), List.of());
+        var result = port.analyze(request);
 
         assertNotNull(result);
-        assertNotNull(result.summary());
-    }
-
-    private static void assertFalse(boolean condition) {
-        assertTrue(!condition);
+        assertEquals("Observation", result.summary());
     }
 }
