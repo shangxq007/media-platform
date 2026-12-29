@@ -176,6 +176,17 @@ class NotificationEventHandlerTest extends PostgresTestContainerSupport {
                 .fetchMaps();
         assertEquals(0, deliveries.size(), "No deliveries without providers");
     }
+    @Test
+    void priorIdentityCannotBeReusedForAnotherSubject() {
+        var event = new NotificationInboundEvent("render.job.created", "first", Map.of());
+        durable(() -> handler.handle(event));
+        int before = dsl.fetchCount(table("notification.notification_delivery"));
+        durable(() -> handler.handle(event));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> durable(() -> handler.handle(new NotificationInboundEvent("render.job.created", "second", Map.of()))));
+        assertEquals(before, dsl.fetchCount(table("notification.notification_delivery")));
+    }
+
     private void durable(Runnable listener) {
         com.example.platform.shared.web.TenantContext.set("notification-test");
         try {com.example.platform.outbox.api.event.OutboxDeliveryContext.run(

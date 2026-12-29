@@ -101,8 +101,17 @@ public class NotificationEventHandler {
         int inserted=dsl.insertInto(NOTIFICATION_EVENT)
                 .columns(NOTIFICATION_EVENT.ID, NOTIFICATION_EVENT.EVENT_TYPE, NOTIFICATION_EVENT.SUBJECT_ID, NOTIFICATION_EVENT.PAYLOAD, NOTIFICATION_EVENT.CREATED_AT, NOTIFICATION_EVENT.EVENT_TENANT, NOTIFICATION_EVENT.EVENT_SCOPE)
                 .values(eventId, event.eventType(), event.subjectId(), NotificationPayloadJson.toJson(event.payload()), LocalDateTime.now(ZoneOffset.UTC), tenantId, "TENANT")
-                .onConflict(NOTIFICATION_EVENT.ID).doNothing().execute();
-        if(inserted==0)return;
+                // V14 also enforces uniqueness on (id, event_tenant). Concurrent inserts can hit either index.
+                .onConflictDoNothing().execute();
+        if (inserted == 0) {
+            if (!dsl.fetchExists(NOTIFICATION_EVENT, NOTIFICATION_EVENT.ID.eq(eventId)
+                    .and(NOTIFICATION_EVENT.EVENT_TENANT.eq(tenantId)).and(NOTIFICATION_EVENT.EVENT_SCOPE.eq("TENANT"))
+                    .and(NOTIFICATION_EVENT.EVENT_TYPE.eq(event.eventType()))
+                    .and(NOTIFICATION_EVENT.SUBJECT_ID.eq(event.subjectId())))) {
+                throw new IllegalStateException("Notification identity conflict");
+            }
+            return;
+        }
 
         var templateCode = NotificationTemplateCode.fromEventType(event.eventType());
         var rendered = renderingService.render(templateCode, event.eventType(), event.subjectId(), event.payload());

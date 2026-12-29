@@ -96,6 +96,9 @@ class SpringNotificationEventPublisherTest extends PostgresTestContainerSupport 
 
     @Test
     void inboxHasAPersistedReceiptAndUnboundExternalChannelsNeverClaimASend() {
+        preferenceService.updatePreferences("recipient", true,
+                Map.of("IN_APP", true, "EMAIL", true, "SMS", true, "WEBHOOK", true),
+                Map.of(), null, null, null, "IMMEDIATE", true);
         publisher.publishToUser("recipient", "render.job.completed", Map.of("jobId", "job-1"));
         assertEquals(1, dsl.fetchCount(dsl.selectFrom(org.jooq.impl.DSL.table("notification.notification_delivery_record d"))
                 .where("d.status='DELIVERED' and d.channel_type='IN_APP' and d.tenant_id='test-tenant' "
