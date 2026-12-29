@@ -31,10 +31,10 @@ class AccessDecisionServiceTest {
         policyService.setTier("tenant-1", "FREE");
         policyService.setTier("tenant-pro", "PRO");
         EntitlementService entitlements = mock(EntitlementService.class);
-        when(entitlements.listGrants(any())).thenReturn(List.of(
-                grant("export.preset.default_1080p"),
-                grant("render.job.create"),
-                grant("ai.model.premium")));
+        when(entitlements.listGrants(any())).thenAnswer(call -> List.of(
+                grant(call.getArgument(0), "export.preset.default_1080p"),
+                grant(call.getArgument(0), "render.job.create"),
+                grant(call.getArgument(0), "ai.model.premium")));
         QuotaPolicyService quotaPolicyService = new QuotaPolicyService();
         QuotaUsageAuthority quotaUsageAuthority = mock(QuotaUsageAuthority.class);
         when(quotaUsageAuthority.decide(any(QuotaUsageQuery.class))).thenAnswer(invocation -> {
@@ -141,8 +141,8 @@ class AccessDecisionServiceTest {
         assertEquals("DEFAULT_DENY", decision.reasonCode());
     }
 
-    private static EntitlementGrantView grant(String key) {
-        return new EntitlementGrantView("grant-" + key, null, key, null,
-                "TEST", "test", "ACTIVE", null, null, 1, false);
+    private static EntitlementGrantView grant(com.example.platform.shared.commercial.PrincipalRef principal, String key) {
+        return new EntitlementGrantView("grant-" + key, principal, key, null,
+                "TEST", "test", "ACTIVE", java.time.Instant.EPOCH, null, 1, false);
     }
 }

@@ -34,14 +34,10 @@ public class CommercialAdmissionService implements CommercialAdmissionPort {
         var current = new CommercialAdmissionRequest(request.principal(), request.action(), request.entitlementKey(),
                 request.quotaKey(), request.requestedUnits(), request.periodStart(), request.periodEnd(),
                 request.traceId(), now);
-        var grant = locked.stream().filter(g -> "ACTIVE".equals(g.status())
-                && request.entitlementKey().equals(g.bundleCode()) && !g.effectiveAt().isAfter(now)
-                && (g.expiresAt() == null || g.expiresAt().isAfter(now)))
-                .sorted(java.util.Comparator.comparing(com.example.platform.entitlement.domain.EntitlementGrantView::effectiveAt).reversed()
-                        .thenComparing(com.example.platform.entitlement.domain.EntitlementGrantView::grantId))
-                .findFirst().orElse(null);
-        if (grant == null) return denied(current, CommercialDecisionReason.NOT_ENTITLED,
-                new CommercialEvidenceRef("Entitlement", "DENIAL", "no-grant"));
+        var matches = EntitlementService.eligible(locked, request.principal(), request.entitlementKey(), null, null, now);
+        if (matches.size() != 1) return denied(current, CommercialDecisionReason.NOT_ENTITLED,
+                new CommercialEvidenceRef("Entitlement", "DENIAL", matches.isEmpty() ? "no-grant" : "ambiguous-grant"));
+        var grant = matches.getFirst();
         var facts = new com.example.platform.entitlement.api.commercial.AdmissionGrantFacts(grant.grantId(),
                 grant.principal(), grant.bundleCode(), grant.version(), grant.effectiveAt(), grant.expiresAt());
         return evaluateQuota(current, grant.grantId(), facts);

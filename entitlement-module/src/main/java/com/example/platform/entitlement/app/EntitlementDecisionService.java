@@ -57,7 +57,14 @@ class EntitlementDecisionService implements EntitlementDecisionQuery {
         if (request.requirement() != null && !request.requirement().identity().equals(request.featureKey()))
             return persistenceDenied(tier, matchedPolicies, "ENTITLEMENT_IDENTITY_MISMATCH");
 
-        if (requiredVersion(request) == null && collaborationAccessPort != null && isSharedResourceCheck(request)) {
+        Object selection = request.context() == null ? null : request.context().get("requestedGrantId");
+        if (selection != null && (!(selection instanceof String id) || id.isBlank()))
+            return persistenceDenied(tier, matchedPolicies, "invalid grant selection");
+        boolean pinned = selection != null || requiredVersion(request) != null;
+        if ("USER".equalsIgnoreCase(request.subjectType()) && (request.userId() == null
+                || !request.userId().equals(request.subjectId())))
+            return persistenceDenied(tier, matchedPolicies, "subject mismatch");
+        if (!pinned && collaborationAccessPort != null && isSharedResourceCheck(request)) {
             String userId = request.userId() != null ? request.userId() : request.subjectId();
             if (userId != null && collaborationAccessPort.hasSharedAccess(
                     request.tenantId(), userId, request.resourceType(), request.resourceId(), request.action())) {
@@ -70,12 +77,12 @@ class EntitlementDecisionService implements EntitlementDecisionQuery {
             }
         }
 
-        if (overrideRepository != null && request.subjectId() != null) {
+        if (!pinned && overrideRepository != null && request.subjectId() != null) {
             try {
                 List<EntitlementOverride> overrides = overrideRepository.findActiveBySubjectId(request.subjectId());
                 for (EntitlementOverride o : overrides) {
                     if (isOverrideExpired(o, now)) continue;
-                    if (requiredVersion(request) != null) continue;
+                    if (!o.subjectType().equalsIgnoreCase(request.subjectType())) continue;
                     matchedPolicies.add("override:" + o.id());
                     return new EntitlementDecision(
                             true, "ALLOW", EntitlementDecisionReason.TENANT_OVERRIDE.name(),
@@ -92,11 +99,9 @@ class EntitlementDecisionService implements EntitlementDecisionQuery {
             try {
                 PrincipalRef principal = new PrincipalRef(request.tenantId(),
                         principalType(request.subjectType()), request.subjectId(), request.workspaceId(), null);
-                List<EntitlementGrantView> allMatches = entitlementService.listGrants(principal).stream()
-                        .filter(g -> g.bundleCode().equals(request.featureKey())).toList();
-                if (allMatches.size() > 1) return persistenceDenied(tier, matchedPolicies, "ambiguous active entitlement grants");
-                List<EntitlementGrantView> matches = allMatches.stream()
-                        .filter(g -> versionMatches(g, requiredVersion(request))).toList();
+                var matches = EntitlementService.eligible(entitlementService.listGrants(principal), principal,
+                        request.featureKey(), (String) selection, requiredVersion(request), now);
+                if (matches.size() > 1) return persistenceDenied(tier, matchedPolicies, "ambiguous active entitlement grants");
                 if (matches.size() == 1) {
                     EntitlementGrantView g = matches.getFirst();
                     if (request.requirement() != null && (!principal.equals(g.principal())
@@ -114,7 +119,7 @@ class EntitlementDecisionService implements EntitlementDecisionQuery {
             }
         }
 
-        if (poolRepository != null && request.workspaceId() != null && requiredVersion(request) == null) {
+        if (poolRepository != null && request.workspaceId() != null && !pinned) {
             try {
                 var pool = poolRepository.findByWorkspaceAndFeature(request.workspaceId(), request.featureKey()).orElse(null);
                 if (pool != null) {
@@ -176,12 +181,8 @@ class EntitlementDecisionService implements EntitlementDecisionQuery {
         return v == null || String.valueOf(v).isBlank() ? null : String.valueOf(v);
     }
 
-    private static boolean versionMatches(EntitlementGrantView grant, String required) {
-        return required == null || required.equals(Long.toString(grant.version()));
-    }
-
     private boolean isOverrideExpired(EntitlementOverride o, Instant now) {
-        return o.expiresAt() != null && o.expiresAt().isBefore(now);
+        return o.expiresAt() != null && !o.expiresAt().isAfter(now);
     }
 
     private static PrincipalType principalType(String subjectType) {

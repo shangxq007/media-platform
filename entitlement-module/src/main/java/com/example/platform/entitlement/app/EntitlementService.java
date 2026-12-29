@@ -97,8 +97,11 @@ public class EntitlementService implements com.example.platform.entitlement.api.
     public Optional<EntitlementGrantView> findGrant(PrincipalRef principal, String grantId) {
         try {
             Optional<EntitlementGrantView> generic = grants.find(principal, grantId);
-            if (generic.isPresent() || principal.workspaceId() == null) return generic;
-            return workspaceGrants.find(principal, grantId);
+            if (principal.workspaceId() == null) return generic;
+            var scoped = workspaceGrants.find(principal, grantId);
+            // The two tables have separate identifiers. A collision is not a selection.
+            if (scoped.isPresent() && generic.isPresent()) return Optional.empty();
+            return scoped.or(() -> generic);
         } catch (RuntimeException unavailable) {
             return Optional.empty();
         }
@@ -107,9 +110,10 @@ public class EntitlementService implements com.example.platform.entitlement.api.
     @Transactional(readOnly = true)
     public List<EntitlementGrantView> listGrants(PrincipalRef principal) {
         try {
+            Instant now = Instant.now();
             java.util.ArrayList<EntitlementGrantView> result = new java.util.ArrayList<>(
-                    grants.findActive(principal, Instant.now()));
-            result.addAll(workspaceGrants.findActive(principal, Instant.now()));
+                    grants.findActive(principal, now));
+            result.addAll(workspaceGrants.findActive(principal, now));
             return List.copyOf(result);
         } catch (RuntimeException unavailable) {
             cache.remove(cacheKey(principal));
@@ -131,16 +135,14 @@ public class EntitlementService implements com.example.platform.entitlement.api.
     public AccessDecision checkFeature(PrincipalRef principal, String featureCode) {
         try {
             List<EntitlementGrantView> active = listGrants(principal);
-            EntitlementGrantView matched = active.stream()
-                    .filter(grant -> featureCode.equals(grant.bundleCode())).findFirst().orElse(null);
-            if (matched == null) {
+            Instant now = Instant.now();
+            var matches = eligible(active, principal, featureCode, null, null, now);
+            if (matches.size() != 1) {
                 cache.remove(cacheKey(principal));
-                return decision(false, null, "no-grant");
+                return decision(false, null, matches.isEmpty() ? "no-grant" : "ambiguous-grant");
             }
-            cache.put(new EntitlementSnapshot(cacheKey(principal),
-                    active.stream().map(EntitlementGrantView::bundleCode).distinct().toList(),
-                    matched.quotaProfileCode(), matched.expiresAt()));
-            return decision(true, matched.grantId(), "explicit-grant");
+            cache.put(project(principal, active, now));
+            return decision(true, matches.getFirst().grantId(), "explicit-grant");
         } catch (RuntimeException unavailable) {
             cache.remove(cacheKey(principal));
             return decision(false, null, "persistence-unavailable");
@@ -150,15 +152,37 @@ public class EntitlementService implements com.example.platform.entitlement.api.
     @Transactional(readOnly = true)
     public EntitlementSnapshot getSnapshot(PrincipalRef principal) {
         List<EntitlementGrantView> active = listGrants(principal);
-        if (active.isEmpty()) return new EntitlementSnapshot(cacheKey(principal), List.of(), null, null);
-        Instant expiry = active.stream().map(EntitlementGrantView::expiresAt)
-                .filter(java.util.Objects::nonNull).min(Instant::compareTo).orElse(null);
-        EntitlementSnapshot projection = new EntitlementSnapshot(cacheKey(principal),
-                active.stream().map(EntitlementGrantView::bundleCode).distinct().toList(),
-                active.stream().map(EntitlementGrantView::quotaProfileCode)
-                        .filter(java.util.Objects::nonNull).findFirst().orElse(null), expiry);
+        var projection = project(principal, active, Instant.now());
         cache.put(projection);
         return projection;
+    }
+
+    // Candidate selection only. Callers still own membership, resource authorization and locking.
+    static List<EntitlementGrantView> eligible(List<EntitlementGrantView> rows, PrincipalRef principal,
+            String feature, String requestedId, String version, Instant now) {
+        var general = PrincipalRef.tenantScoped(principal.tenantId(), principal.principalType(), principal.principalId());
+        return rows.stream().filter(g -> g.principal() != null && g.grantId() != null && !g.grantId().isBlank()
+                && (principal.equals(g.principal()) || (!g.workspaceGrant() && principal.organizationId() == null
+                    && general.equals(g.principal())))
+                && (!g.workspaceGrant() || principal.workspaceId() != null)
+                && feature != null && feature.equals(g.bundleCode())
+                && (requestedId == null || requestedId.equals(g.grantId()))
+                && (version == null || version.equals(Long.toString(g.version())))
+                && "ACTIVE".equals(g.status()) && g.effectiveAt() != null && !g.effectiveAt().isAfter(now)
+                && (g.expiresAt() == null || g.expiresAt().isAfter(now))).toList();
+    }
+
+    private static EntitlementSnapshot project(PrincipalRef principal, List<EntitlementGrantView> rows, Instant now) {
+        var visible = rows.stream().map(EntitlementGrantView::bundleCode).distinct()
+                .map(feature -> eligible(rows, principal, feature, null, null, now))
+                .filter(matches -> matches.size() == 1).map(List::getFirst).toList();
+        var profiles = visible.stream().map(EntitlementGrantView::quotaProfileCode)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        var expiry = visible.stream().map(EntitlementGrantView::expiresAt)
+                .filter(java.util.Objects::nonNull).min(Instant::compareTo).orElse(null);
+        return new EntitlementSnapshot(cacheKey(principal),
+                visible.stream().map(EntitlementGrantView::bundleCode).sorted().toList(),
+                profiles.size() == 1 ? profiles.getFirst() : null, expiry);
     }
 
     /** Ambiguous legacy reads cannot grant access. */
