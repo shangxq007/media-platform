@@ -5,6 +5,7 @@ import com.example.platform.timeline.diff.*;
 import com.example.platform.timeline.diff.calculation.*;
 import com.example.platform.shared.time.FrameRate;
 import com.example.platform.shared.time.MediaTime;
+import com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -752,7 +753,8 @@ public class TimelinePatchApplier {
                     c.rate(), c.effects(), c.safeMetadata(), c.sourceBinding(), c.temporalMapping());
             case "duration" -> new CanonicalTimelineClipSnapshot(c.clipId(), c.assetBindingId(),
                     c.start(), parseMediaTime(afterValue, c.duration()), c.sourceStart(),
-                    parseMediaTime(afterValue, c.sourceDuration()),
+                    c.sourceBinding() instanceof MediaStreamSourceBinding
+                            ? c.sourceDuration() : parseMediaTime(afterValue, c.sourceDuration()),
                     c.rate(), c.effects(), c.safeMetadata(), c.sourceBinding(), c.temporalMapping());
             case "rate" -> new CanonicalTimelineClipSnapshot(c.clipId(), c.assetBindingId(),
                     c.start(), c.duration(), c.sourceStart(), c.sourceDuration(),
@@ -787,8 +789,12 @@ public class TimelinePatchApplier {
                 com.example.platform.timeline.semantics.clip.TimelineSourceBinding binding =
                         com.example.platform.timeline.semantics.clip
                                 .TimelineSourceBindingCanonicalSemantics.decode(sbEnc);
+                // Placement and rate may be patched separately. Only the decoded
+                // media pin defines the two endpoints of the source window.
+                var range = binding instanceof MediaStreamSourceBinding media ? media.sourceRange() : null;
                 yield new CanonicalTimelineClipSnapshot(c.clipId(), c.assetBindingId(),
-                        c.start(), c.duration(), c.sourceStart(), c.sourceDuration(),
+                        c.start(), c.duration(), range == null ? c.sourceStart() : range.start(),
+                        range == null ? c.sourceDuration() : range.end().subtract(range.start()),
                         c.rate(), c.effects(), c.safeMetadata(),
                         binding,
                         c.temporalMapping());
