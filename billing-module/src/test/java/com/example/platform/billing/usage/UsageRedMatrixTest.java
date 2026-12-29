@@ -1,5 +1,6 @@
 package com.example.platform.billing.usage;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -34,10 +35,12 @@ class UsageRedMatrixTest {
 
     @Test
     void meteringPublicApiAcceptsExistingObservationIdentityNotQuantity() {
-        assertTrue(Arrays.stream(UsageMeteringService.class.getMethods())
-                .filter(method -> method.getName().equals("meter"))
-                .allMatch(method -> method.getParameterTypes().length == 1
-                        && method.getParameterTypes()[0].equals(MeterUsageCommand.class)));
+        var meters = Arrays.stream(UsageMeteringService.class.getMethods())
+                .filter(method -> method.getName().equals("meter")).toList();
+        assertFalse(meters.isEmpty());
+        for (var method : meters) {
+            assertArrayEquals(new Class<?>[] {MeterUsageCommand.class}, method.getParameterTypes());
+        }
         assertFalse(Arrays.stream(UsageMeteringService.class.getMethods())
                 .anyMatch(method -> method.getName().equals("recordUsage")));
     }

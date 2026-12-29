@@ -1,6 +1,9 @@
 package com.example.platform.billing.architecture;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static com.example.platform.billing.architecture.BillingSchemaAssertions.ROOT;
+import static com.example.platform.billing.architecture.BillingSchemaAssertions.assertSoleWriter;
+import static com.example.platform.billing.architecture.BillingSchemaAssertions.baseline;
+import static com.example.platform.billing.architecture.BillingSchemaAssertions.table;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,26 +14,22 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 class I5CreditWalletRenderShadowArchitectureTest {
-    private static final Path ROOT = locateRoot();
     private static final Pattern FLOAT_TYPE = Pattern.compile("\\b(?:double|Double|float|Float)\\b");
 
     @Test
     void walletSchemaIsVersionedTenantScopedDurableAndExact() throws IOException {
-        String schema = Files.readString(ROOT.resolve(
-                "platform-app/src/main/resources/db/migration/V1__baseline.sql"));
+        String schema = baseline();
         String wallet = table(schema, "credit_wallet");
         String transaction = table(schema, "credit_transaction");
         assertTrue(wallet.contains("version bigint not null"));
         assertTrue(wallet.contains("check (balance_minor >= 0)"));
         assertTrue(schema.contains("create unique index uq_credit_wallet_principal"));
-        assertTrue(schema.contains("create table billing.credit_reservation"));
-        assertTrue(schema.contains("create table billing.credit_wallet_command"));
+        assertTrue(table(schema, "credit_reservation").contains("references credit_wallet(tenant_id, id)"));
+        assertTrue(table(schema, "credit_wallet_command").contains("unique (tenant_id, idempotency_key)"));
         assertTrue(transaction.contains("tenant_id varchar(64) not null"));
         assertTrue(transaction.contains("idempotency_key varchar(255) not null"));
-        assertEquals(1, writerFiles("credit_wallet"));
-        assertEquals(1, writerFiles("credit_reservation"));
-        assertEquals(1, writerFiles("credit_transaction"));
-        assertEquals(1, writerFiles("credit_wallet_command"));
+        assertSoleWriter("CreditWalletJdbcRepository", "credit_wallet", "credit_reservation",
+                "credit_transaction", "credit_wallet_command");
     }
 
     @Test
@@ -59,36 +58,5 @@ class I5CreditWalletRenderShadowArchitectureTest {
                 }
             }
         }
-    }
-
-    private static long writerFiles(String table) throws IOException {
-        try (var paths = Files.walk(ROOT.resolve("billing-module/src/main/java"))) {
-            return paths.filter(path -> path.toString().endsWith(".java"))
-                    .filter(path -> {
-                        try {
-                            String source = Files.readString(path).toLowerCase();
-                            return source.contains("insert into " + table)
-                                    || source.contains("update " + table)
-                                    || source.contains("delete from " + table);
-                        } catch (IOException exception) {
-                            throw new IllegalStateException(exception);
-                        }
-                    }).count();
-        }
-    }
-
-    private static String table(String schema, String name) {
-        int start = schema.indexOf("create table " + name);
-        int end = schema.indexOf("create table ", start + 1);
-        return schema.substring(start, end < 0 ? schema.length() : end);
-    }
-
-    private static Path locateRoot() {
-        Path current = Path.of("").toAbsolutePath();
-        while (current != null && !Files.exists(current.resolve("settings.gradle.kts"))) {
-            current = current.getParent();
-        }
-        if (current == null) throw new IllegalStateException("repository root not found");
-        return current;
     }
 }

@@ -23,8 +23,6 @@ class I4UsageLineageArchitectureTest {
     private static final Path RENDER_MAIN = Path.of(
             "../render-module/src/main/java/com/example/platform/render");
     private static final Path BILLING_MAIN = Path.of("src/main/java/com/example/platform/billing");
-    private static final Path SCHEMA = Path.of(
-            "../platform-app/src/main/resources/db/migration/V1__baseline.sql");
 
     @Test
     void neutralObservationOwnershipAndRuntimeImportDirection() throws IOException {
@@ -79,16 +77,17 @@ class I4UsageLineageArchitectureTest {
 
     @Test
     void schemaHasDistinctIntegralAppendOnlyTablesAndNoRenderShadow() throws IOException {
-        String schema = Files.readString(SCHEMA).toLowerCase();
-        assertTrue(schema.contains("create table billing.observed_runtime_usage"));
-        assertTrue(schema.contains("create table billing.billable_usage"));
+        String schema = BillingSchemaAssertions.baseline().toLowerCase(java.util.Locale.ROOT);
+        assertTrue(BillingSchemaAssertions.table(schema, "observed_runtime_usage")
+                .contains("quantity_base_units bigint not null"));
+        assertTrue(BillingSchemaAssertions.table(schema, "billable_usage")
+                .contains("billable_quantity_base_units bigint not null"));
         assertFalse(Pattern.compile("create\\s+table\\s+usage_record\\b")
                 .matcher(schema).find());
         assertFalse(Pattern.compile("create\\s+table\\s+render_usage_record\\b")
                 .matcher(schema).find());
-        assertTrue(schema.contains("quantity_base_units bigint"));
-        assertTrue(schema.contains("before update or delete on billing.observed_runtime_usage"));
-        assertTrue(schema.contains("before update or delete on billing.billable_usage"));
+        assertTrue(schema.contains("before update or delete on observed_runtime_usage"));
+        assertTrue(schema.contains("before update or delete on billable_usage"));
         assertFalse(Files.exists(RENDER_MAIN.resolve(
                 "infrastructure/queue/UsageRecordRepository.java")));
     }

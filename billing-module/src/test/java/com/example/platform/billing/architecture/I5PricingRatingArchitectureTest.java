@@ -1,6 +1,9 @@
 package com.example.platform.billing.architecture;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static com.example.platform.billing.architecture.BillingSchemaAssertions.ROOT;
+import static com.example.platform.billing.architecture.BillingSchemaAssertions.assertSoleWriter;
+import static com.example.platform.billing.architecture.BillingSchemaAssertions.baseline;
+import static com.example.platform.billing.architecture.BillingSchemaAssertions.table;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -13,7 +16,6 @@ import org.junit.jupiter.api.Test;
 
 class I5PricingRatingArchitectureTest {
 
-    private static final Path ROOT = locateRoot();
     private static final Pattern FLOAT_TYPE = Pattern.compile("\\b(?:double|Double|float|Float)\\b");
 
     @Test
@@ -39,15 +41,16 @@ class I5PricingRatingArchitectureTest {
 
     @Test
     void schemaUsesVersionedExactPricingAndDurableRatedUsage() throws IOException {
-        String schema = Files.readString(ROOT.resolve(
-                "platform-app/src/main/resources/db/migration/V1__baseline.sql"));
+        String schema = baseline();
         assertTrue(schema.contains("rule_version bigint not null"));
         assertTrue(schema.contains("discount_numerator bigint"));
         assertTrue(schema.contains("discount_denominator bigint"));
         assertTrue(schema.contains("payload_fingerprint varchar(64) not null"));
-        assertTrue(schema.contains("unique (tenant_id, billable_usage_id, pricing_rule_id, pricing_rule_version)"));
-        assertFalse(pricingTableBlock(schema, "custom_pricing_rule").contains("double precision"));
-        String discount = pricingTableBlock(schema, "discount_policy");
+        assertTrue(table(schema, "rated_usage_record")
+                .contains("unique (tenant_id, billable_usage_id, pricing_rule_id, pricing_rule_version)"));
+        assertTrue(table(schema, "pricing_rule").contains("rule_version bigint not null"));
+        assertFalse(table(schema, "custom_pricing_rule").contains("double precision"));
+        String discount = table(schema, "discount_policy");
         assertFalse(discount.contains("double precision"));
         assertTrue(discount.contains("tenant_id varchar(64) not null"));
         assertTrue(discount.contains("meter_key varchar(128) not null"));
@@ -57,10 +60,8 @@ class I5PricingRatingArchitectureTest {
 
     @Test
     void eachPricingAndRatingTableHasOneSqlWriter() throws IOException {
-        assertEquals(1, writerFiles("pricing_rule"));
-        assertEquals(1, writerFiles("custom_pricing_rule"));
-        assertEquals(1, writerFiles("discount_policy"));
-        assertEquals(1, writerFiles("rated_usage_record"));
+        assertSoleWriter("CommercialPricingJdbcRepository", "pricing_rule", "custom_pricing_rule", "discount_policy");
+        assertSoleWriter("RatedUsageJdbcRepository", "rated_usage_record");
     }
 
     @Test
@@ -74,37 +75,5 @@ class I5PricingRatingArchitectureTest {
         assertTrue(create.contains("long ruleVersion"));
         assertTrue(response.contains("long ruleVersion"));
         assertFalse(controller.contains("model = PricingModel.USAGE_BASED"));
-    }
-
-    private static long writerFiles(String table) throws IOException {
-        Pattern writer = Pattern.compile(
-                "(?i)\\b(?:insert\\s+into|update|delete\\s+from|merge\\s+into)\\s+"
-                        + "(?:\"?billing\"?\\s*\\.\\s*)?\"?" + Pattern.quote(table) + "\\b");
-        Path production = ROOT.resolve("billing-module/src/main/java");
-        try (var paths = Files.walk(production)) {
-            return paths.filter(path -> path.toString().endsWith(".java"))
-                    .filter(path -> {
-                        try {
-                            return writer.matcher(Files.readString(path)).find();
-                        } catch (IOException exception) {
-                            throw new IllegalStateException(exception);
-                        }
-                    }).count();
-        }
-    }
-
-    private static String pricingTableBlock(String schema, String table) {
-        int start = schema.indexOf("create table " + table);
-        int end = schema.indexOf("create table ", start + 1);
-        return schema.substring(start, end < 0 ? schema.length() : end);
-    }
-
-    private static Path locateRoot() {
-        Path current = Path.of("").toAbsolutePath();
-        while (current != null && !Files.exists(current.resolve("settings.gradle.kts"))) {
-            current = current.getParent();
-        }
-        if (current == null) throw new IllegalStateException("repository root not found");
-        return current;
     }
 }
