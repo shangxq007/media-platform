@@ -21,6 +21,11 @@ A disposable path must be task-private, inactive, reproducible or immaterial to 
 
 The current task may retire its verified private scratch within the task authorization. Historical runs, worktree retirement and protected-data handling require the applicable Owner mandate. Record a dry-run ledger and append-only action journal for historical cleanup, recheck live use and restore dependencies before each exact removal, and document holds. Honor the repository's branch, dirty-state, stash, worktree and recovery safeguards. No unattended destructive scheduler.
 
+At each handback and restart, compare the same filesystem's user-available bytes and the
+allocated blocks of the same private root before and after settlement. Account separately
+for shared extents, still-open files and concurrent changes. Retain the measured net change
+and each attributable recovery. An unexplained retained increment blocks the next repeat.
+
 ### End-of-task storage checklist
 
 - At sealing and after approved integration, record before/after available bytes and largest remaining consumers. Report observed physical recovery, estimated reclaimable allocation and transfer savings separately. Disclose shared extents, snapshots, open deleted files, access gaps and concurrent activity where known.

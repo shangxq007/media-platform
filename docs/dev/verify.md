@@ -7,6 +7,41 @@ This defines how much verification a change needs and how to run it without redi
 Agents must run the narrowest level that proves the change, and never start a heavy level while its
 preflight is blocked.
 
+## Storage admission
+
+Run diagnostics before allocation. An estimate does not reserve space. Ask the existing supervisor
+to use the same private state directory across worktrees and the machine's applicable floor and
+margin. Never initialize an alternate state to clear a refusal. The supervisor must account for
+other commitments and check that all writable paths are private, bounded and covered. Use separate,
+non-overlapping roots for each writable filesystem, including caches and build output. Count retained
+inputs once. Keep credentials and state outside the checkout.
+
+Use the [storage guard](../../scripts/dev/storage_guard.py) under the supervisor for the commands
+below, including direct [first-render](../../scripts/dev/first-render) invocations. For example,
+
+    python3 -IB scripts/dev/storage_guard.py --state "$STATE" --root "$JOB" "$PEAK_MIB" "$CAP_MIB" -- python3 -IB scripts/dev/verify preflight --level l1 --json
+
+Supply the real workload in the same reservation after a successful preflight. A separate
+invocation requires new admission. Use one --root per writable root, with the estimated growth
+and total limit in MiB. Route HOME, TMPDIR, VERIFY_EVIDENCE and GRADLE_USER_HOME into those
+roots. For Gradle builds include a private source copy or disposable linked worktree under a
+reserved root. Use --rootless for private container storage and set VERIFY_PODMAN_ROOT to
+a dedicated private directory under a reserved root for the supervised L3 namespace probe.
+Check tmpfs budgets and mounts independently. Stop for readmission before exceeding a bound.
+Do not start a nested guard. Child commands inherit the supervisor session.
+
+Read the final reservation and check processes, layers, mounts, exports, database state and
+retained outputs against the [lifecycle policy](../governance/review-evidence-packaging.md).
+On interruption preserve the record and reconcile actual use before restarting. No launcher
+authorizes deletion.
+
+Declare the owner, last consumer and retirement condition for each retained object before
+starting. Capture the reservation and component measurements after each operation.
+A settled record does not mean bytes were returned. If retained growth is unexplained,
+block a repeat, reconcile actual objects and verify the recovery set before requesting space.
+After failure or interruption, reconcile the existing record with the original supervisor.
+An estimate or exported variable alone cannot start a heavy command.
+
 ## Levels
 
 | Level | Proves | Runs | Typical use |

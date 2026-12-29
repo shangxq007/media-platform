@@ -151,16 +151,18 @@ surviving owner. Correct obsolete guards and acceptance assumptions at source. V
 negative controls and preserved history. Run `python3 scripts/dev/verify guards`, the
 [affected checks](docs/dev/verify.md) and the real user journey on the frozen version.
 
-Use the supervised launcher for automatic storage admission before significant writes. Reserve the
-incremental peak and margin above the protected floor, measure growth, stop on refusal and settle
-retained resources on exit. Reconcile interrupted reservations on restart before new allocations.
-Reject low space before allocation. Settlement never authorizes deletion. Protect uncertain,
-shared, occupied and evidence files. Require scoped cleanup authority and verified disuse.
-Use `python3 scripts/dev/verify preflight --level l1 --json` for L1 and `./gradlew regenerateJooqSchema`
-for authorized jOOQ regeneration with approved PostgreSQL inputs. Where supplied, the supervised
-storage entry is `python3 scripts/dev/storage_guard.py --state STATE --root DIRECTORY GROWTH_MIB TOTAL_MIB -- COMMAND`
-from the approved launcher checkout. Use its existing state, floor, margin and required isolation.
-If admission or the launcher is unavailable, stop the allocation.
+Before storage-intensive work, run the [supported preflight](docs/dev/verify.md#storage-admission)
+and use the [storage-aware launcher](scripts/dev/storage_guard.py). Declare evidence, recovery
+inputs and task-private scratch. Check live capacity, outstanding reservations, incremental peak
+and the protected reserve. Reserve before allocation. Reuse verified immutable inputs and preserve
+required isolation. On success, failure, interruption or restart, reconcile retained objects and
+reservations, verify actual space returned and stop unexplained repeated growth. Remove only
+verified disposable objects under applicable task-specific authority. Preserve protected and
+uncertain data. Follow the [storage lifecycle and recovery policy](docs/governance/review-evidence-packaging.md#storage-lifecycle).
+
+Run `python3 scripts/dev/verify preflight --level l1 --json` for L1 and
+`./gradlew regenerateJooqSchema` for authorized jOOQ regeneration with approved PostgreSQL inputs.
+Use the supervisor's existing state across worktrees. If admission is unavailable, stop allocation.
 
 Record commit, tree, command, exit code, tool versions and log locations. Never call cached or reused
 results fresh; label overlapping evidence. Governance-only changes must not claim product or runtime

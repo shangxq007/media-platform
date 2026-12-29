@@ -1,0 +1,294 @@
+"""Bound a supervised verification subprocess. Never remove data or recover a stale lease."""
+import argparse
+import ctypes
+import fcntl
+import json
+import os
+from pathlib import Path
+import signal
+import stat
+import subprocess
+import sys
+import time
+import uuid
+
+MIB = 1 << 20
+GIB = 1024 * MIB
+
+
+def require(ok, reason):
+    if not ok:
+        raise RuntimeError(reason)
+
+
+def directory(path):
+    p = Path(path)
+    require(p.is_absolute() and p.resolve(strict=True) == p and p.is_dir(), "noncanonical directory")
+    return p
+
+
+def identity(p):
+    s = p.lstat()
+    return [s.st_dev, s.st_ino]
+
+
+def birth(pid):
+    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    require(fields[0] not in ("Z", "X"), "dead supervisor")
+    return [pid, fields[19], Path("/proc/sys/kernel/random/boot_id").read_text().strip()]
+
+
+def private_state(path):
+    p = directory(path)
+    require(p.stat().st_uid == os.geteuid() and not p.stat().st_mode & 0o077,
+            "private storage state directory required")
+    return p
+
+
+def load_record(p):
+    with os.fdopen(os.open(p, os.O_RDONLY | os.O_NOFOLLOW)) as f:
+        s = os.fstat(f.fileno())
+        require(stat.S_ISREG(s.st_mode) and s.st_nlink == 1 and s.st_uid == os.geteuid()
+                and not s.st_mode & 0o077, "unsafe reservation")
+        return json.load(f)
+
+
+def save(state, record):
+    data = json.dumps(record, sort_keys=True)
+    # A pending file after interruption blocks reuse until the supervisor reconciles it.
+    with os.fdopen(os.open(state / "pending", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(state / "pending", state / "reservation.json")
+    fd = os.open(state, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def validate(item):
+    p = directory(item["path"])
+    require([identity(p.parent), identity(p)] == item["identity"], "changed storage identity")
+    return p
+
+
+def check(paths, *, growth_mib=0):
+    """A child cannot create a reservation by exporting a boolean flag."""
+    try:
+        state = private_state(os.environ["MP_STORAGE_STATE"])
+        r = load_record(state / "reservation.json")
+        require(r["state"] == "running" and r["state_id"] == identity(state)
+                and r["guard"] == birth(r["guard"][0])
+                and r["child"] == birth(os.getsid(0)), "unbound command")
+        roots = [validate(i) for i in r["roots"]]
+        require(bool(paths), "missing outputs")
+        require(type(growth_mib) is int and growth_mib >= 0, "invalid growth estimate")
+        if growth_mib:
+            # Synchronous checkpoint for the sole serialized writer. This never
+            # extends the reservation. A larger job must be admitted separately.
+            require(len(paths) == 1, "one growth estimate per operation")
+            sample(r)
+        for path in paths:
+            p = Path(path).absolute()
+            require(p == p.resolve(), "noncanonical destination")
+            index = next((i for i, root in enumerate(roots) if root == p or root in p.parents), None)
+            require(index is not None, "unreserved destination")
+            item = r["roots"][index]
+            parent = next(q for q in (p, *p.parents) if q.exists())
+            require(parent.stat().st_dev == roots[index].stat().st_dev and
+                    filesystem(parent)[0] == item["pool"], "unreserved mount")
+            if growth_mib:
+                require(item["end"] + growth_mib * MIB <= min(item["cap"], item["start"] + item["peak"]),
+                        "insufficient remaining growth budget")
+    except (KeyError, ValueError, RuntimeError, OSError) as exc:
+        raise SystemExit("Storage reservation required for this output. See docs/dev/verify.md.") from exc
+
+
+def filesystem(p):
+    s = os.statvfs(p)
+    free = s.f_bavail * s.f_frsize
+    if s.f_files:
+        require(s.f_favail >= 4096, "low inodes")
+        return str(s.f_fsid), free, s.f_favail
+    # Btrfs dynamically allocates inodes. Use the FSID shared by subvolumes.
+    buf = bytearray(1024)
+    fd = os.open(p, os.O_DIRECTORY)
+    try:
+        fcntl.ioctl(fd, 0x8400941f, buf)  # BTRFS_IOC_FS_INFO, Linux
+    finally:
+        os.close(fd)
+    key = str(uuid.UUID(bytes=bytes(buf[16:32])))
+    meta = Path("/sys/fs/btrfs") / key / "allocation/metadata"
+    headroom = int((meta / "total_bytes").read_text()) - int((meta / "bytes_used").read_text())
+    require(headroom >= 256 * MIB, "low metadata headroom")
+    return key, free, headroom
+
+
+def allocation(root, rootless=False):
+    # Fail closed if private mounts, subtrees or ownership prevent a complete measurement.
+    command = ["/usr/bin/du", "-sx", "-B1", "--", str(root)]
+    if rootless:
+        # The existing subordinate ID map can read task-owned rootless layers.
+        # Do not change ownership, skip unreadable files or enter a live container.
+        private_state(root)
+        command = ["/usr/bin/unshare", "--map-auto", "--map-root-user", "--", *command]
+    result = subprocess.run(command,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20)
+    require(result.returncode == 0, "incomplete allocation visibility")
+    return int(result.stdout.split()[0])
+
+
+def budget(free, floor, margin, remaining):
+    require(free >= floor + margin + remaining, "insufficient disk headroom")
+
+
+def sample(r, deep=True):
+    pools = {}
+    for item in r["roots"]:
+        p = validate(item)
+        key, free, available = filesystem(p)
+        require(key == item["pool"], "filesystem changed")
+        if deep:
+            used = allocation(p, r["rootless"])
+            validate(item)
+            item.setdefault("start", used)
+            require(item["start"] + item["peak"] <= item["cap"], "insufficient retained budget")
+            item["end"] = used
+            item["high"] = max(item.get("high", 0), used)
+            require(used <= item["cap"] and used - item["start"] <= item["peak"],
+                    "allocation limit reached")
+        pools[key] = pools.get(key, 0) + max(0, item["peak"] - max(0, item["end"] - item["start"]))
+        row = r["pools"].setdefault(key, dict(start=free, low=free))
+        row.update(low=min(free, row["low"]), end=free, available_inodes_or_metadata=available)
+    for key, remaining in pools.items():
+        row = r["pools"][key]
+        require(row["start"] - row["end"] <= r["peak_by_pool"][key], "filesystem peak exceeded")
+        budget(row["end"], r["floor"], r["margin"], remaining)
+
+
+def run(a):
+    state = private_state(a.state)
+    # One exclusive holder for ALL participating filesystems. This intentionally
+    # serializes reservations, so no unallocated competing commitment is hidden.
+    fd = os.open(state, os.O_DIRECTORY | os.O_NOFOLLOW)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    require(not os.path.lexists(state / "pending"), "interrupted settlement")
+    if a.initialize:
+        require(not any(state.iterdir()) and not a.command and not a.root, "initialization requires empty state")
+        save(state, dict(sequence=0, state="settled", state_id=identity(state)))
+        os.close(fd)
+        return 0
+    require(a.root and os.path.lexists(state / "reservation.json"), "reservation missing")
+    if not a.initialize:
+        prior = load_record(state / "reservation.json")
+        require(prior["state"] == "settled" and prior["state_id"] == identity(state),
+                "unreconciled reservation")
+        seq = prior["sequence"] + 1
+    r = dict(rootless=a.rootless, guard=birth(os.getpid()), sequence=seq, state_id=identity(state),
+             state="admitted", roots=[], pools={}, peak_by_pool={},
+             floor=max(122, a.floor_gib) * GIB, margin=max(1, a.margin_gib) * GIB)
+    roots = []
+    for raw, peak, cap in a.root:
+        p = directory(raw)
+        require(p != p.parent and p != state and p not in state.parents and state not in p.parents,
+                "state overlaps workload")
+        require(all(p != q and p not in q.parents and q not in p.parents for q in roots), "nested roots")
+        roots.append(p)
+        peak, cap = int(peak) * MIB, int(cap) * MIB
+        require(0 < peak <= cap, "invalid budget")
+        key = filesystem(p)[0]
+        r["peak_by_pool"][key] = r["peak_by_pool"].get(key, 0) + peak
+        r["roots"].append(dict(path=str(p), pool=key, identity=[identity(p.parent), identity(p)],
+                               peak=peak, cap=cap))
+    sample(r)
+    require(a.command[:1] == ["--"] and len(a.command) >= 2, "pass -- and a command")
+    # Adopt orphaned descendants, including children that detach into new sessions.
+    require(ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0, "subreaper unavailable")
+    save(state, r)
+    child = None
+    interrupted = []
+    for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda n, _: interrupted.append(n))
+    try:
+        # Start only after the child identity is durable. No command text enters the state.
+        readfd, gate = os.pipe()
+        child = subprocess.Popen([sys.executable, "-IB", "-c",
+            "import os,sys; fd=int(sys.argv[1]); ok=os.read(fd,1); os.close(fd); "
+            "os.execvp(sys.argv[2],sys.argv[2:]) if ok==b'1' else sys.exit(75)",
+            str(readfd), *a.command[1:]], start_new_session=True, pass_fds=(readfd,),
+            env={**os.environ, "MP_STORAGE_STATE": str(state)})
+        os.close(readfd)
+        r.update(child=birth(child.pid), state="running")
+        save(state, r)
+        os.write(gate, b"1")
+        os.close(gate)
+        last = time.monotonic()
+        while child.poll() is None:
+            require(not interrupted, "interrupted")
+            require(identity(state) == r["state_id"], "state changed")
+            try:
+                child.wait(timeout=0.1)
+            except subprocess.TimeoutExpired:
+                deep = time.monotonic() - last >= 1
+                sample(r, deep)
+                if deep:
+                    last = time.monotonic()
+                    save(state, r)
+        # A single-use build daemon may exit just after its client. Reap only
+        # terminated descendants. A live child in any session blocks settlement.
+        deadline = time.monotonic() + 0.3
+        while True:
+            require(not interrupted, "interrupted")
+            try:
+                pid, _ = os.waitpid(-1, os.WNOHANG)
+            except ChildProcessError:
+                break
+            require(time.monotonic() < deadline, "remaining descendants")
+            if not pid:
+                time.sleep(0.01)
+        sample(r)
+        require(not interrupted, "interrupted")
+        try:
+            os.killpg(child.pid, 0)
+        except ProcessLookupError:
+            pass
+        else:
+            raise RuntimeError("remaining child processes")
+        require(not Path(f"/proc/self/task/{os.getpid()}/children").read_text().strip(),
+                "remaining sessions or detached processes")
+        for item in r["roots"]:
+            item["retained_delta"] = item["end"] - item["start"]
+        for row in r["pools"].values():
+            row["available_delta"] = row["end"] - row["start"]
+        r.update(state="settled", result=child.returncode)
+        return child.returncode if child.returncode >= 0 else 128 - child.returncode
+    except BaseException:
+        r.update(state="hold")
+        if child is not None and child.poll() is None and os.getsid(child.pid) == child.pid:
+            os.killpg(child.pid, signal.SIGTERM)
+            child.wait(timeout=120)
+        raise
+    finally:
+        require(identity(state) == r["state_id"], "state identity changed")
+        save(state, r)
+        os.close(fd)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rootless", action="store_true", help="Measure private roots with the existing subordinate ID mapping")
+    parser.add_argument("--state", required=True)
+    parser.add_argument("--initialize", action="store_true", help="One-time setup in an empty private directory")
+    parser.add_argument("--root", action="append", nargs=3,
+                        metavar=("DIRECTORY", "GROWTH_MIB", "TOTAL_MIB"))
+    parser.add_argument("--floor-gib", type=int, default=122)
+    parser.add_argument("--margin-gib", type=int, default=2)
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    try:
+        sys.exit(run(parser.parse_args()))
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, KeyError) as error:
+        print("Storage hold:", str(error) if isinstance(error, RuntimeError) else type(error).__name__,
+              file=sys.stderr)
+        sys.exit(75)

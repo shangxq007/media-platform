@@ -62,6 +62,14 @@ else:
 print("AGENTS.md\tscope=.\taudience=Codex")
 
 root_text = flat(root_agents.read_text(encoding="utf-8")) if valid_root else ""
+for link in ("docs/dev/verify.md#storage-admission", "scripts/dev/storage_guard.py",
+             "docs/governance/review-evidence-packaging.md#storage-lifecycle"):
+    target, _, anchor = link.partition("#")
+    path = ROOT / target
+    if (root_text.count("](" + link + ")") != 1 or not path.is_file() or path.is_symlink()
+            or (anchor and "## " + anchor.replace("-", " ") not in path.read_text().lower().splitlines())):
+        errors.append(f"root AGENTS.md: missing or ambiguous storage instruction link {link}")
+
 
 # 1. Root authority declarations the rest of the instruction system relies on.
 for label, needle in {
