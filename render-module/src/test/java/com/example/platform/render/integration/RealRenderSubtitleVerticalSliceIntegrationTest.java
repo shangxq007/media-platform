@@ -12,7 +12,7 @@ import com.example.platform.timeline.adapter.TimelineSnapshotService;
 import com.example.platform.timeline.app.DefaultTimelineRevisionPersistence;
 import com.example.platform.timeline.app.TimelineRevisionRefHeadUpdateAdapter;
 import com.example.platform.timeline.app.TimelineRevisionRefMutation;
-import com.example.platform.timeline.app.TimelineArtifactPinValidator;
+import com.example.platform.render.testsupport.TimelinePinFixture;
 import com.example.platform.timeline.app.TimelineRevisionSaveService;
 import com.example.platform.timeline.canonical.TimelineClip;
 import com.example.platform.timeline.canonical.TimelineDocument;
@@ -65,12 +65,7 @@ class RealRenderSubtitleVerticalSliceIntegrationTest extends PostgresTestContain
                 currentRevisionService,
                 new com.example.platform.timeline.canonical.TimelineContentDigester(),
                 snapshotService,
-                new TimelineArtifactPinValidator(
-                        new com.example.platform.artifact.infrastructure.JooqArtifactQueryService(
-                                new com.example.platform.artifact.infrastructure.ArtifactRepository(dsl),
-                                new com.example.platform.artifact.infrastructure.ArtifactRelationRepository(dsl))),
-                new com.example.platform.artifact.app.ArtifactPinService(
-                        new com.example.platform.artifact.infrastructure.ArtifactPinRepository(dsl)),
+                TimelinePinFixture.validator(dsl), TimelinePinFixture.pins(dsl),
                 effectAuthority(),
                 new com.example.platform.timeline.adapter.JdbcTimelineRevisionSemanticContextStore(dsl),
                 new DefaultTimelineRevisionPersistence(),
@@ -98,7 +93,7 @@ class RealRenderSubtitleVerticalSliceIntegrationTest extends PostgresTestContain
 
         assertEquals(1, dsl.fetchCount(dsl.selectOne().from("artifacts.artifact_pin")
                 .where("tenant_id=? and project_id=? and revision_id=? and artifact_id=?",
-                        "ten-vslice", projectId, revision.revisionId(), ARTIFACT)));
+                        "ten-vslice", projectId, revision.revisionId(), TimelinePinFixture.ARTIFACT)));
         assertTrue(payload.isPresent(), "E1 save must persist the governed snapshot payload");
         assertTrue(payload.get().contains("\"textOverlays\""),
                 "payload must carry the caption expansion");
@@ -125,12 +120,7 @@ class RealRenderSubtitleVerticalSliceIntegrationTest extends PostgresTestContain
 
     private void insertProduct(String productId, String tenantId) {
         RenderTestSchemaFixture.insertCanonicalProject(dsl, tenantId, productId);
-        new com.example.platform.artifact.infrastructure.ArtifactRepository(dsl).insertRaw(
-                new com.example.platform.shared.identity.ArtifactId(ARTIFACT), tenantId, productId,
-                com.example.platform.shared.digest.ContentDigest.sha256(DIGEST), 1024L,
-                com.example.platform.artifact.domain.ArtifactMediaType.VIDEO,
-                com.example.platform.artifact.domain.ArtifactKind.SOURCE_MEDIA,
-                com.example.platform.artifact.domain.ArtifactState.AVAILABLE, null);
+        TimelinePinFixture.insertSource(dsl, tenantId, productId);
         dsl.insertInto(PRODUCT)
                 .set(PRODUCT.PRODUCT_ID, productId)
                 .set(PRODUCT.TENANT_ID, tenantId)
@@ -144,9 +134,6 @@ class RealRenderSubtitleVerticalSliceIntegrationTest extends PostgresTestContain
                 .execute();
     }
 
-    private static final String ARTIFACT = "artifact-vslice";
-    private static final String DIGEST = "b".repeat(64);
-
     private TimelineDocument createDocumentWithCaptions(String clipId) {
         String captions = """
                 [
@@ -154,7 +141,7 @@ class RealRenderSubtitleVerticalSliceIntegrationTest extends PostgresTestContain
                   {"id":"cue-2","text":"你好，字幕验证","startMs":2000,"durationMs":800}
                 ]""";
         TimelineClip clip = new TimelineClip(
-                clipId, "stream-vslice", ARTIFACT, DIGEST,
+                clipId, TimelinePinFixture.STREAM, TimelinePinFixture.ARTIFACT, TimelinePinFixture.DIGEST,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(3, 1),
                 MediaTime.ZERO, MediaTime.ofRational(3, 1), "MEDIA_STREAM");
         TimelineTrack track = new TimelineTrack(
@@ -171,7 +158,7 @@ class RealRenderSubtitleVerticalSliceIntegrationTest extends PostgresTestContain
 
     private TimelineDocument createDocumentWithDuplicateTrackIds() {
         TimelineClip clip = new TimelineClip(
-                "clip-1", "stream-vslice", ARTIFACT, DIGEST,
+                "clip-1", TimelinePinFixture.STREAM, TimelinePinFixture.ARTIFACT, TimelinePinFixture.DIGEST,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1),
                 MediaTime.ZERO, MediaTime.ofRational(10, 1), "MEDIA_STREAM");
         TimelineTrack trackA = new TimelineTrack(
