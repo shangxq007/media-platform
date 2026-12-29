@@ -34,7 +34,6 @@ dependencies {
     implementation(project(":font-text-module"))
     implementation(project(":notification-module"))
     implementation(project(":ai-module"))
-    implementation(project(":config-module"))
     implementation(project(":workflow-module"))
     implementation(project(":storage-module"))
     implementation(project(":delivery-module"))

@@ -12,7 +12,6 @@ include(
     "render-plan-contracts",
     "notification-module",
     "ai-module",
-    "config-module",
     "workflow-module",
     "storage-module",
     "delivery-module",

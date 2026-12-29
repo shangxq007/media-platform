@@ -13,7 +13,10 @@ public class ConfigService {
     private final DSLContext dsl;
     public ConfigService(DSLContext dsl) { this.dsl = dsl; }
 
+    @org.springframework.transaction.annotation.Transactional
     public void upsert(String namespaceKey, String configKey, String valueJson) {
+        // Serialize even the first version. Row locking alone cannot lock a missing key.
+        dsl.fetch("select pg_advisory_xact_lock(hashtext(?), hashtext(?))", namespaceKey, configKey);
         Integer current = dsl.select(org.jooq.impl.DSL.max(CONFIG_ITEM.VALUE_VERSION))
                 .from(CONFIG_ITEM)
                 .where(CONFIG_ITEM.NAMESPACE_KEY.eq(namespaceKey))
@@ -27,6 +30,7 @@ public class ConfigService {
     }
 
     public List<Map<String, Object>> list(String namespaceKey) {
-        return dsl.select().from(CONFIG_ITEM).where(CONFIG_ITEM.NAMESPACE_KEY.eq(namespaceKey)).fetchMaps();
+        return dsl.select().from(CONFIG_ITEM).where(CONFIG_ITEM.NAMESPACE_KEY.eq(namespaceKey))
+                .orderBy(CONFIG_ITEM.CONFIG_KEY, CONFIG_ITEM.VALUE_VERSION).fetchMaps();
     }
 }

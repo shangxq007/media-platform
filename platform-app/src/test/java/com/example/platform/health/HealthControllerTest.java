@@ -55,6 +55,45 @@ class HealthControllerTest extends PostgresTestContainerSupport {
   return io.jsonwebtoken.Jwts.builder().subject(id).claim("tenantId",tenant).claim("roles",List.of("ADMIN"))
    .expiration(new Date(System.currentTimeMillis()+600000)).signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor("ep13-health-http-key-at-least-256-bits".getBytes(StandardCharsets.UTF_8))).compact();
  }
+ HttpResponse<String> store(String bearer, String json) throws Exception {
+  var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/configs"))
+      .header("Authorization","Bearer "+bearer).header("Content-Type","application/json")
+      .POST(HttpRequest.BodyPublishers.ofString(json)).build();
+  return client.send(request,HttpResponse.BodyHandlers.ofString());
+ }
+
+ @Test void globalConfigRequiresAccountAuthorityAndSerializesConcurrentVersions() throws Exception {
+  String admin=token(true), tenantAdmin=token(false), namespace="config-"+UUID.randomUUID();
+  String path="/api/configs?namespace="+namespace;
+  String json="{\"namespaceKey\":\""+namespace+"\",\"configKey\":\"mode\",\"valueJson\":\"1\"}";
+  assertEquals(403,get(path,tenantAdmin).statusCode());
+  assertEquals(403,store(tenantAdmin,json).statusCode());
+  assertEquals(400,store(admin,json.replace("}",",\"key\":\"other\"}")).statusCode());
+  assertEquals(400,store(admin,json.replace("configKey","key")).statusCode());
+  var before=get(path,admin);
+  assertEquals(200,before.statusCode());
+  assertEquals("[]",before.body());
+  try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)){
+   var barrier=new java.util.concurrent.CyclicBarrier(2);
+   var results=pool.invokeAll(List.<java.util.concurrent.Callable<Integer>>of(
+      ()->{barrier.await(5,java.util.concurrent.TimeUnit.SECONDS);return store(admin,json).statusCode();},
+      ()->{barrier.await(5,java.util.concurrent.TimeUnit.SECONDS);return store(admin,json.replace("\"1\"","\"2\"")).statusCode();}));
+   for(var result:results)assertEquals(200,result.get());
+  }
+  var rows=new com.fasterxml.jackson.databind.ObjectMapper().readTree(get(path,admin).body());
+  assertEquals(2,rows.size());
+  assertEquals(1,rows.get(0).required("value_version").intValue());
+  assertEquals(2,rows.get(1).required("value_version").intValue());
+  assertEquals(Set.of("1","2"),Set.of(rows.get(0).required("value_json").asText(),rows.get(1).required("value_json").asText()));
+  assertThrows(IllegalStateException.class,()->new TransactionTemplate(tm).executeWithoutResult(tx->{
+   configs.upsert(namespace,"mode","3");
+   throw new IllegalStateException("rollback configuration");
+  }));
+  assertEquals(2,db.queryForObject("select count(*) from infrastructure.config_item where namespace_key=?",Integer.class,namespace));
+ }
+
+ @Autowired com.example.platform.config.app.ConfigService configs;
+
  @Test void actualHttpDistinguishesPlatformAdminFromTenantAdminAndPublicReadiness() throws Exception {
   assertEquals(401,get("/metrics/summary",null).statusCode());
   assertEquals(403,get("/metrics/summary",token(false)).statusCode());

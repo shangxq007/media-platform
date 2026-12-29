@@ -58,3 +58,4 @@ local com.example.platform.component.workspace.WorkspaceAuthorityHttpTest
 local com.example.platform.component.ComponentBatchAssemblyTest
 local com.example.platform.datasource.DataSourceConfigurationTest
 local com.example.platform.datasource.DslContextRegistryTest
+local com.example.platform.health.HealthControllerTest
