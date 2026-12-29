@@ -1,22 +1,78 @@
 """Run the fixed PostgreSQL test inventory with one restricted database receipt per class."""
+import hashlib
 import json
 from pathlib import Path
 import re
 import secrets
 
-def run_postgres_suite(root, source, binding, admin, podenv, command, selection=()):
-    manifest = source / 'shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt'
-    targets = [line.split()[1] for line in manifest.read_text().splitlines()]
-    if len(targets) != len(set(targets)) or not targets:
-        raise RuntimeError('PostgreSQL target inventory is empty or duplicated')
-    if len(set(selection)) != len(selection) or set(selection) - set(targets):
-        raise RuntimeError('PG18 targets must be unique exact entries from the fixed inventory')
+def inventory(source):
+    path = source / 'shared-kernel/src/testFixtures/resources/com/example/platform/shared/test/postgres-targets.txt'
+    lines = path.read_text().splitlines()
+    if not lines or any(not re.fullmatch(r'(?:core|local) (?:\w+\.)+\w+(?:#\w+)?', row) for row in lines):
+        raise ValueError('missing or malformed PG18 inventory')
+    targets = [line.split()[1] for line in lines]
+    if len(set(targets)) != len(targets):
+        raise ValueError('duplicate PG18 inventory')
+    return targets
+
+
+def plan(source, selection=None, mode=None, impact=None):
+    targets = inventory(source)
+    if mode is None:
+        mode = 'full' if selection is None else 'targeted'
+    if mode == 'full' and selection is None and impact is None:
+        return mode, list(enumerate(targets))
+    if mode == 'not_applicable' and selection is None and impact in ('services-readiness', 'ui-rehearsal'):
+        return mode, []
+    if (mode != 'targeted' or not selection or impact is not None
+            or len(set(selection)) != len(selection) or set(selection) - set(targets)):
+        raise ValueError('ambiguous PG18 scope or invalid exact target')
+    return mode, [(i, target) for i, target in enumerate(targets) if target in selection]
+
+
+def verified_cases(out, slot=None, target=None):
+    evidence = json.loads((out / 'result.json').read_text())
+    proof = evidence.get('proof', {})
+    if (evidence.get('state') != 'COMPLETE' or evidence.get('executor_closed') is not True
+            or proof.get('complete') is not True or proof.get('admission_closed') is not True
+            or not evidence.get('identity') or proof.get('job_identity') != evidence['identity']):
+        raise RuntimeError('PostgreSQL suite executor identity or completion uncertain')
+    before = (out / 'candidate-input-manifest.tsv').read_bytes()
+    if (not before or before != (out / 'candidate-after-manifest.tsv').read_bytes()
+            or hashlib.sha256(before).hexdigest() != evidence.get('candidate_sha256')
+            or json.loads((out / 'command.json').read_text()).get('candidate_sha256') != evidence.get('candidate_sha256')
+            or evidence.get('source_unchanged') is not True or evidence.get('real_database') is not True):
+        raise RuntimeError('PostgreSQL input or runtime proof missing')
+    stdout = (out / 'stdout.log').read_text()
+    rows = re.findall(r'^\[\s*(\d+) tests (found|skipped|started|aborted|successful|failed)\s*\]$', stdout, re.M)
+    counts = {key: int(value) for value, key in rows}
+    cases = [line[16:] for line in stdout.splitlines() if line.startswith('CONTROLLED_TEST ')]
+    if target is not None:
+        shards = [line for line in stdout.splitlines() if line.startswith('PG18_SUITE_SHARD ')]
+        owner, _, method = target.partition('#')
+        if shards != [f'PG18_SUITE_SHARD {slot} {target}'] or any(
+                f'[class:{owner}]' not in case or (method and f':{method}(' not in case) for case in cases):
+            return []
+    if (proof.get('exit_code') != 0 or len(rows) != 6 or len(counts) != 6
+            or not cases or len(cases) != len(set(cases))
+            or any(not case.endswith(' SUCCESSFUL') for case in cases)
+            or any(counts[key] != len(cases) for key in ('found', 'started', 'successful'))
+            or any(counts[key] for key in ('skipped', 'aborted', 'failed'))):
+        return []
+    return cases
+
+
+def run_postgres_suite(root, source, binding, admin, podenv, command, selection=None, mode=None, impact=None):
+    scope, selected = plan(source, selection, mode, impact)
     result_dir = root / '04-tests/pg18'
     result_dir.mkdir(mode=0o700)
+    if scope == 'not_applicable':
+        result = dict(executor_closed=True, scope=scope, impact=impact, verdict='NOT_APPLICABLE',
+                      targets=[], passed=None)
+        (result_dir / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
+        return None
     outcomes = []
-    for slot, target in enumerate(targets):
-        if selection and target not in selection:
-            continue
+    for slot, target in selected:
         attempt = 's' + str(slot)
         database = 'mp_f8_pgsuite_' + attempt
         role = 'mp_test_pgsuite_' + attempt
@@ -35,6 +91,7 @@ def run_postgres_suite(root, source, binding, admin, podenv, command, selection=
         receipt.touch(mode=0o600)
         receipt.write_text(json.dumps(dict(binding, run='pgsuite', attempt=attempt)))
         out = result_dir / attempt
+        command_ok = True
         try:
             command('pg18-' + attempt, ['python3', '-I', '-B', str(source / 'scripts/test-infra'), 'pg18-local',
                     '--binding', str(receipt), '--password-file', str(password_file),
@@ -42,23 +99,16 @@ def run_postgres_suite(root, source, binding, admin, podenv, command, selection=
                     '--output', str(out)], timeout=360)
         except RuntimeError:
             # Retain the failed result and complete independent classes only after proving job exit.
-            pass
-        evidence = json.loads((out / 'result.json').read_text())
-        if evidence['state'] != 'COMPLETE' or not evidence['executor_closed']:
-            raise RuntimeError('PostgreSQL suite executor identity or completion uncertain')
-        stdout = (out / 'stdout.log').read_text()
-        # A successful invocation alone cannot prove that all selected cases ran.
-        counts = {name: int(value) for value, name in re.findall(
-            r'\[\s*(\d+) tests (found|skipped|started|aborted|successful|failed)\s*\]', stdout)}
-        passed = (evidence['proof']['exit_code'] == 0 and
-                  'PG18_SUITE_SHARD ' + str(slot) + ' ' + target in stdout and
-                  counts.get('found', 0) > 0 and
-                  counts['found'] == counts.get('started') == counts.get('successful') and
-                  all(counts.get(key) == 0 for key in ('skipped', 'aborted', 'failed')))
-        outcomes.append(dict(target=target, passed=passed))
+            command_ok = False
+        cases = verified_cases(out, slot, target)
+        outcomes.append(dict(target=target, passed=command_ok and bool(cases), cases=cases))
         command('suite-fence-' + attempt, admin, environment=podenv, input=
                 "ALTER ROLE " + role + " NOLOGIN; ALTER DATABASE " + database + " ALLOW_CONNECTIONS false;")
+        active = command('suite-zero-' + attempt, admin + ['-A', '-t'], environment=podenv,
+                         input=f"SELECT count(*) FROM pg_stat_activity WHERE datname='{database}' OR usename='{role}';")
+        if active.strip() != '0':
+            raise RuntimeError('PostgreSQL attempt still in use')
         password_file.unlink()
-    result = dict(executor_closed=True, scope='targeted' if selection else 'full', targets=outcomes, passed=all(o['passed'] for o in outcomes))
+    result = dict(executor_closed=True, scope=scope, targets=outcomes, passed=len(outcomes) == len(selected) > 0 and all(o['passed'] for o in outcomes))
     (result_dir / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     return result['passed']

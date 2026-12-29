@@ -48,5 +48,43 @@ class BmfProviderGuardTest(unittest.TestCase):
         self.reject(['--provider','ffmpeg','--bmf-runtime-root','/tmp'])
     def test_bmf_rejects_the_operation_editing_flow(self):
         self.reject(['--provider','bmf','--timeline-operation-editing'])
+class PgDecisionTest(unittest.TestCase):
+    def setUp(self):
+        import runpy
+        self.suite = runpy.run_path(str(ROOT/'scripts/dev/_local_validation/postgres_suite.py'))
+        self.targets = self.suite['inventory'](ROOT)
+
+    def test_full_and_targeted_keep_original_positions(self):
+        plan = self.suite['plan']
+        self.assertEqual(('full', list(enumerate(self.targets))), plan(ROOT))
+        self.assertEqual(plan(ROOT), plan(ROOT, None, 'full'))
+        for slots in ([1], [0, 1, len(self.targets)-1]):
+            self.assertEqual(('targeted', [(i, self.targets[i]) for i in slots]),
+                             plan(ROOT, [self.targets[i] for i in reversed(slots)], 'targeted'))
+
+    def test_invalid_selections_rejected(self):
+        for selected, mode in (([], None), (None, 'targeted'), (['unknown'], 'targeted'),
+                               ([self.targets[0]]*2, 'targeted'), (self.targets, 'full'),
+                               (None, 'not_applicable'), ([], 'not_applicable')):
+            with self.assertRaises(ValueError):
+                self.suite['plan'](ROOT, selected, mode)
+
+    def test_readiness_decision_is_not_a_test_pass(self):
+        import json
+        for reason in ('services-readiness', 'ui-rehearsal'):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root/'04-tests').mkdir()
+                self.assertIsNone(self.suite['run_postgres_suite'](
+                    root, ROOT, None, None, None, self.fail, mode='not_applicable', impact=reason))
+                result = json.loads((root/'04-tests/pg18/result.json').read_text())
+                self.assertEqual(result['verdict'], 'NOT_APPLICABLE')
+                self.assertIsNone(result['passed'])
+                self.assertEqual(result['targets'], [])
+
+    def test_missing_receipt_blocks(self):
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(FileNotFoundError):
+            self.suite['verified_cases'](Path(tmp))
+
 if __name__=='__main__':
     unittest.main()

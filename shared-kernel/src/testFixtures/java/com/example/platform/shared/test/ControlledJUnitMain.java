@@ -81,7 +81,9 @@ public final class ControlledJUnitMain {
             listener.getSummary().printFailuresTo(new java.io.PrintWriter(System.out,true));
             var summary = listener.getSummary();
             boolean failed = summary.getTestsFoundCount() == 0 || summary.getTestsFailedCount() > 0
-                    || summary.getContainersFailedCount() > 0;
+                    || summary.getTestsFoundCount() != summary.getTestsSucceededCount()
+                    || summary.getContainersFailedCount() > 0 || summary.getContainersAbortedCount() > 0
+                    || summary.getContainersSkippedCount() > 0;
             // Spring-managed schedulers can outlive the last test. Run the JVM shutdown hooks
             // after recording the complete JUnit outcome, then let the supervisor reap the job.
             System.exit(failed ? 1 : 0);

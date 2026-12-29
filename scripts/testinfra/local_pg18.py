@@ -79,4 +79,4 @@ def execute(binding_file,password_file,classpath_file,output):
         result.update(candidate_sha256=hashlib.sha256(source_before).hexdigest(),source_unchanged=source_before==source_after)
         if source_before!=source_after:result.update(state='QUARANTINED',error_type='SourceChanged')
         (root/'result.json').write_text(json.dumps(result,indent=2)+'\n')
-    return 0 if result.get('proof',{}).get('exit_code')==0 and result['state']=='COMPLETE' else 1
+    return 0 if result.get('executor_closed') is True and result.get('proof',{}).get('exit_code')==0 and result['state']=='COMPLETE' else 1

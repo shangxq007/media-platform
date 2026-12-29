@@ -20,6 +20,7 @@ log paths, tool versions) under VERIFY_EVIDENCE, defaulting to a sibling
 wraps the existing Gradle/guard/E2E entries so later agents do not rediscover them.
 """
 from __future__ import annotations
+import hashlib, re
 import argparse, datetime, json, os, shutil, socket, subprocess, sys, time
 from pathlib import Path
 
@@ -43,7 +44,7 @@ def identity() -> dict:
 
 def tool_version(command: list[str]) -> str:
     try:
-        return subprocess.run(command, capture_output=True, text=True, timeout=20).stdout.splitlines()[0]
+        return subprocess.run(command, capture_output=True, text=True, timeout=20, check=True).stdout.splitlines()[0]
     except Exception as failure:  # noqa: BLE001 - best-effort evidence
         return f'unavailable: {type(failure).__name__}'
 
@@ -170,25 +171,23 @@ def preflight(level: str, provider: str = 'ffmpeg', bmf_root: Path | None = None
     checks = {
         'identity': identity(),
         'protocol': {'provider': provider, 'worker_font_required': provider == 'ffmpeg'},
-        'tools': {name: shutil.which(name) for name in
-                  ('git', 'java', 'python3', 'node', 'google-chrome', 'ffmpeg', 'podman', 'bwrap',
-                   'nsenter', 'openssl', 'javac', 'curl')},
-        'userns': userns(level == 'l3' and in_session),
         'storage': {'available_bytes': free, 'available_inodes_or_metadata': metadata,
                     'supervised': in_session, 'estimate_only': True},
-        'worker_ffmpeg': ffmpeg_features(worker_ffmpeg),
-        'worker_font': {'configured': bool(worker_font_value), 'path': worker_font_value,
-                        'readable': bool(worker_font and worker_font.is_file())},
-        'pg18_port': int(os.environ.get('VERIFY_PG_PORT', '43057')),
-        'temporal_port': int(os.environ.get('VERIFY_TEMPORAL_PORT', '43233')),
-        'oidc_port': int(os.environ.get('VERIFY_OIDC_PORT', '43181')),
-        'token_present': Path(os.environ.get('VERIFY_OIDC_TOKEN', '/dev/shm/media-platform-nle-r1-token')).exists(),
         'evidence_root': str(evidence),
         'evidence_writable': parent.is_dir() and os.access(parent, os.W_OK | os.X_OK),
     }
-    checks['pg18_reachable'] = tcp(checks['pg18_port'])
-    checks['temporal_reachable'] = tcp(checks['temporal_port'])
-    checks['oidc_reachable'] = tcp(checks['oidc_port'])
+    if level == 'l3':
+        checks['userns'] = userns(in_session)
+    if level == 'l3' and provider == 'ffmpeg':
+        checks['worker_ffmpeg'] = ffmpeg_features(worker_ffmpeg)
+        checks['worker_font'] = dict(configured=bool(worker_font_value), path=worker_font_value,
+                                     readable=bool(worker_font and worker_font.is_file()))
+        for service, default in [('pg18', '43057'), ('temporal', '43233'), ('oidc', '43181')]:
+            key = 'VERIFY_' + ('PG' if service == 'pg18' else service.upper()) + '_PORT'
+            port = int(os.environ.get(key, default))
+            checks[service + '_port'] = port
+            checks[service + '_reachable'] = tcp(port)
+        checks['token_present'] = Path(os.environ.get('VERIFY_OIDC_TOKEN', '/dev/shm/media-platform-nle-r1-token')).is_file()
     if level == 'l1':
         required = ['git', 'java', 'python3']
     elif level == 'l2':
@@ -198,6 +197,7 @@ def preflight(level: str, provider: str = 'ffmpeg', bmf_root: Path | None = None
                     'ffmpeg', 'curl']
     else:
         required = ['git', 'java', 'python3', 'node', 'google-chrome']
+    checks['tools'] = {name: shutil.which(name) for name in required}
     blockers = [f'tool missing: {name}' for name in required if not checks['tools'].get(name)]
     if level == 'l3' and provider == 'bmf':
         # Provider-aware L3 preflight: the BMF scenario is a silent single-clip render. It needs no
@@ -245,6 +245,10 @@ def run_command(command: list[str], log_dir: Path, name: str, timeout: int) -> d
 
 
 def write_manifest(run_dir: Path, kind: str, results: list[dict]) -> None:
+    wrapper = ROOT / 'gradle/wrapper/gradle-wrapper.properties'
+    properties = dict(line.split('=', 1) for line in wrapper.read_text().splitlines()
+                      if '=' in line and not line.startswith('#'))
+    url = properties['distributionUrl'].replace(r'\:', ':')
     manifest = {
         'kind': kind,
         'recorded_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -252,10 +256,13 @@ def write_manifest(run_dir: Path, kind: str, results: list[dict]) -> None:
         'results': results,
         'results_pass': all(result['exit_code'] == 0 for result in results),
         'environment': {
-            'java': tool_version(['java', '-version']),
+            'java': tool_version(['java', '--version']),
             'python': tool_version(['python3', '--version']),
             'node': tool_version(['node', '--version']),
-            'gradle_wrapper': (ROOT / 'gradle/wrapper/gradle-wrapper.properties').read_text().strip().splitlines()[-1],
+            'gradle_wrapper': url,
+            'gradle_distribution_sha256': properties.get('distributionSha256Sum'),
+            'gradle_wrapper_sha256': hashlib.sha256(wrapper.with_name('gradle-wrapper.jar').read_bytes()).hexdigest(),
+            'gradle_executed': next((r['gradle_version'] for r in results if r.get('gradle_version')), None),
         },
     }
     (run_dir / 'manifest.json').write_text(json.dumps(manifest, indent=2))
@@ -344,6 +351,16 @@ def main() -> int:
              '--output', str(run_dir / 'pg18-local'), '--binding', str(args.binding),
              '--password-file', str(args.password_file), '--classpath-file', str(args.classpath_file)],
             run_dir, 'pg18-local', args.timeout)]
+        if results[0]['exit_code'] == 0:
+            import runpy
+            validate = runpy.run_path(str(ROOT / 'scripts/dev/_local_validation/postgres_suite.py'))['verified_cases']
+            try:
+                cases = validate(run_dir / 'pg18-local')
+                results[0]['cases'] = cases
+                if not cases:
+                    results[0]['exit_code'] = 1
+            except (RuntimeError, ValueError, KeyError, OSError) as error:
+                results[0].update(exit_code=1, receipt_error=type(error).__name__)
         write_manifest(run_dir, 'l2', results)
         return 0 if results[0]['exit_code'] == 0 else 1
 

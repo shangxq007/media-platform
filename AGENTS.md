@@ -151,6 +151,17 @@ surviving owner. Correct obsolete guards and acceptance assumptions at source. V
 negative controls and preserved history. Run `python3 scripts/dev/verify guards`, the
 [affected checks](docs/dev/verify.md) and the real user journey on the frozen version.
 
+Choose the narrowest L1/L2/L3 checks that prove the change and its consumers. Expand uncertain
+impact conservatively. Verify selectors, guards and failure propagation. Empty selections and
+missing current evidence cannot pass. Record justified non-applicability. Run equivalent checks
+once per compatible context while preserving distinct assertions and mandatory fresh tests.
+Keep scenarios outside production ownership and use formal Render submission for E2E.
+
+Bind running packages to tested inputs. Reuse verified immutable images, dependencies and eligible
+outputs, isolate mutable state and invalidate affected outputs on change. Label cache hits separately.
+Record why clean or cold runs are needed. Preserve independent rebuilds, recovery and real product
+proofs. Measure shared storage, incremental peak, retained bytes, elapsed time and actual recovery.
+
 Before storage-intensive work, run the [supported preflight](docs/dev/verify.md#storage-admission)
 and use the [storage-aware launcher](scripts/dev/storage_guard.py). Declare evidence, recovery
 inputs and task-private scratch. Check live capacity, outstanding reservations, incremental peak

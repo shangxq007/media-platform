@@ -7,6 +7,19 @@ This defines how much verification a change needs and how to run it without redi
 Agents must run the narrowest level that proves the change, and never start a heavy level while its
 preflight is blocked.
 
+## Selection and evidence
+
+Select affected consumers as well as the changed test. Expand uncertain impact. A successful
+compile, an empty suite, a cached test or a missing execution receipt cannot satisfy a required
+test. Merge matching selectors only within one task, environment and repetition. Preserve distinct
+provider and isolation requirements. Check the actual case identities, failures and skips.
+
+For the controlled PG18 inventory, omission preserves the full suite. Use an explicit
+`--pg18-mode targeted` with one or more exact `--pg18-target` entries. A service readiness
+exercise may record `--services-only --pg18-mode not_applicable --pg18-impact services-readiness`.
+Use `ui-rehearsal` only for a browser rehearsal with that impact decision. Neither decision
+counts as database regression. Application migration, real health and cleanup remain required.
+
 ## Storage admission
 
 Run diagnostics before allocation. An estimate does not reserve space. Ask the existing supervisor
