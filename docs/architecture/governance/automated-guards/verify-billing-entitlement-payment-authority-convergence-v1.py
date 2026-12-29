@@ -64,6 +64,9 @@ REQUIRED_CONTRACT_TOKENS = {
     FRONTEND_CLASSIFICATION,
 }
 
+CATALOG_READER = "commerce-module/src/main/java/com/example/platform/commerce/infrastructure/ProductCatalogJdbcRepository.java"
+READ_ONLY_CATALOG = ("commerce_product", "commercial_offering", "provider_product_mapping", "product_catalog_command")
+
 REQUIRED_PRODUCTION_PATHS = {
     "shared-kernel/src/main/java/com/example/platform/shared/commercial/Money.java",
     "shared-kernel/src/main/java/com/example/platform/shared/commercial/PrincipalRef.java",
@@ -82,7 +85,7 @@ REQUIRED_PRODUCTION_PATHS = {
     "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillingInvoiceRepository.java",
     "billing-module/src/main/java/com/example/platform/billing/infrastructure/BillingLedgerJdbcRepository.java",
     "payment-module/src/main/java/com/example/platform/payment/infrastructure/PaymentTransactionJdbcRepository.java",
-    "commerce-module/src/main/java/com/example/platform/commerce/infrastructure/ProductCatalogJdbcRepository.java",
+    CATALOG_READER,
     "platform-app/src/main/java/com/example/platform/capability/effective/EffectiveCapabilityView.java",
     "platform-app/src/main/java/com/example/platform/capability/effective/EffectiveCapabilityInputs.java",
 }
@@ -140,10 +143,7 @@ TABLE_WRITERS = {
     "provider_webhook_receipt": "payment-module/src/main/java/com/example/platform/payment/infrastructure/PaymentTransactionJdbcRepository.java",
     "payment_refund": "payment-module/src/main/java/com/example/platform/payment/infrastructure/PaymentTransactionJdbcRepository.java",
     "payment_outbox": "payment-module/src/main/java/com/example/platform/payment/infrastructure/PaymentTransactionJdbcRepository.java",
-    "commerce_product": "commerce-module/src/main/java/com/example/platform/commerce/infrastructure/ProductCatalogJdbcRepository.java",
-    "commercial_offering": "commerce-module/src/main/java/com/example/platform/commerce/infrastructure/ProductCatalogJdbcRepository.java",
-    "provider_product_mapping": "commerce-module/src/main/java/com/example/platform/commerce/infrastructure/ProductCatalogJdbcRepository.java",
-    "product_catalog_command": "commerce-module/src/main/java/com/example/platform/commerce/infrastructure/ProductCatalogJdbcRepository.java",
+    **dict.fromkeys(READ_ONLY_CATALOG),
 }
 
 
@@ -194,8 +194,8 @@ def validate_accepted_ancestor(object_exists: bool, is_ancestor: bool) -> list[s
 def _writer_paths(files: dict[str, str], table: str) -> list[str]:
     token = re.escape(table)
     patterns = (
-        re.compile(rf"\b(?:insertInto|update|deleteFrom|mergeInto)\s*\(\s*{token}\b", re.I),
-        re.compile(rf"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO)\s+(?:(?:\w+|\"\w+\")\s*\.\s*)?\"?{token}\b", re.I),
+        re.compile(rf"\b(?:insertInto|update|deleteFrom|mergeInto|truncate)\s*\(\s*(?:\w+\s*\.\s*)*{token}\b", re.I),
+        re.compile(rf"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE(?:\s+TABLE)?)\s+(?:(?:\w+|\"\w+\")\s*\.\s*)?\"?{token}\b", re.I),
     )
     upper_token = table.upper()
     return sorted(path for path, source in files.items()
@@ -292,10 +292,11 @@ def validate_implementation(files: dict[str, str]) -> tuple[list[str], dict[str,
     for table, expected_path in sorted(TABLE_WRITERS.items()):
         actual = _writer_paths(files, table)
         metrics[f"WRITER_{table}"] = len(actual)
-        if actual != [expected_path]:
+        expected = [] if expected_path is None else [expected_path]
+        if actual != expected:
             writer_errors += 1
             errors.append(
-                f"WRITER_{table}=FAIL expected={[expected_path]} actual={actual}"
+                f"WRITER_{table}=FAIL expected={expected} actual={actual}"
             )
     metrics["CANONICAL_TABLE_WRITER_ERROR_COUNT"] = writer_errors
 
@@ -545,6 +546,10 @@ def mutation_self_test(files: dict[str, str]) -> list[str]:
 
     controls.append(("revived_federated_money", mutated(
         RETIRED_MONEY_PATH, "record MoneyDto(double amount) {}"), "RETIRED_MONEY_PROJECTION_COUNT"))
+    for table in READ_ONLY_CATALOG:
+        controls.append((f"retired_{table}_writer", mutated(
+            CATALOG_READER, files.get(CATALOG_READER, "") + f'\nclass X {{ String s = "INSERT INTO commerce.{table} VALUES (?)"; }}'),
+            f"WRITER_{table}"))
     controls.append(("qualified_quota_writer", mutated(
         "render-module/src/main/java/example/UnexpectedWriter.java",
         'class X { String s = "INSERT INTO entitlement.quota_usage VALUES (?)"; }'), "WRITER_quota_usage"))

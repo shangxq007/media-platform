@@ -32,6 +32,24 @@ class ImplementationGuardMutationTest(unittest.TestCase):
         errors, _ = guard.validate_implementation(mutated)
         self.assertTrue(any(code in error for error in errors), errors)
 
+    def test_historical_catalog_rejects_writes_even_at_the_old_owner(self) -> None:
+        tables = {"commerce_product", "commercial_offering", "provider_product_mapping", "product_catalog_command"}
+        self.assertEqual(tables, set(guard.READ_ONLY_CATALOG))
+        self.assertIn(guard.CATALOG_READER, guard.REQUIRED_PRODUCTION_PATHS)
+        for table in tables:
+            self.assertIsNone(guard.TABLE_WRITERS[table])
+            for mutation in (f'UPDATE "commerce"."{table}" SET version = 1',
+                             f"TRUNCATE TABLE commerce.{table}",
+                             f"dsl.deleteFrom(Tables.{table.upper()})"):
+                with self.subTest(table=table, mutation=mutation):
+                    self.assertEqual([guard.CATALOG_READER],
+                                     guard._writer_paths({guard.CATALOG_READER: mutation}, table))
+        self.assert_mutation_rejected(
+            "platform-app/src/main/java/example/UnexpectedCatalog.java",
+            'class X { void write() { dsl.insertInto(Tables.COMMERCIAL_OFFERING); } }',
+            "WRITER_commercial_offering",
+        )
+
     def test_added_quota_writer_is_rejected(self) -> None:
         self.assert_mutation_rejected(
             "render-module/src/main/java/example/InjectedQuotaWriter.java",
