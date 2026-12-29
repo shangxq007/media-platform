@@ -1,5 +1,4 @@
 package com.example.platform.timeline.app;
-import com.example.platform.timeline.api.revision.TimelineSnapshotView;
 import com.example.platform.timeline.api.composition.TimelineImportRequest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -10,8 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.platform.shared.time.FrameRate;
 import com.example.platform.shared.time.MediaTime;
-import com.example.platform.timeline.adapter.TimelineRevisionRepository;
-import com.example.platform.timeline.adapter.TimelineSnapshotService;
 import com.example.platform.timeline.api.composition.TimelineImportRequest.ImportAutomationCurve;
 import com.example.platform.timeline.api.composition.TimelineImportRequest.ImportAutomationKeyframe;
 import com.example.platform.timeline.api.composition.TimelineImportRequest.ImportClip;
@@ -25,21 +22,16 @@ import com.example.platform.timeline.api.composition.TimelineCanonicalRejectionE
 import com.example.platform.timeline.canonicalmodel.TimelineCanonicalValidator;
 import com.example.platform.timeline.canonicalmodel.TimelineValidationResult;
 import com.example.platform.timeline.diff.application.TimelinePatchApplier;
-import com.example.platform.timeline.diff.calculation.TimelineSnapshotConverter;
 import com.example.platform.timeline.diff.merge.TimelineMergeConflictDetector;
 import com.example.platform.timeline.diff.merge.plan.TimelineNonConflictingMergePlanner;
 import com.example.platform.timeline.diff.merge.preview.TimelineMergePreviewService;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /**
  * TIMELINE_EFFECT_TRANSITION_CANONICALIZATION_V1 — FOURTH CORRECTION:
@@ -193,40 +185,19 @@ class EffectTransitionEndToEndMergeTest {
 
     private MergeOutcome merge(TimelineImportRequest baseReq, TimelineImportRequest sourceReq,
             TimelineImportRequest targetReq) {
-        com.example.platform.shared.web.TenantContext.set("tenant-1");
-        String base = canonicalPayload(importService.importTimeline(baseReq));
-        String source = canonicalPayload(importService.importTimeline(sourceReq));
-        String target = canonicalPayload(importService.importTimeline(targetReq));
-        TimelineRevisionRepository revisionRepo = mock(TimelineRevisionRepository.class);
-        TimelineSnapshotService snapshotService = mock(TimelineSnapshotService.class);
-        com.example.platform.timeline.app.TimelineRevisionRefMutation currentService =
-                mock(com.example.platform.timeline.app.TimelineRevisionRefMutation.class);
-        TimelineRevisionRepository.RevisionRow baseRow = row("base-rev", "snap-base", base);
-        TimelineRevisionRepository.RevisionRow srcRow = row("src-rev", "snap-src", source);
-        TimelineRevisionRepository.RevisionRow tgtRow = row("tgt-rev", "snap-tgt", target);
-        when(revisionRepo.findOwnedById("base-rev", "proj-1", "tenant-1")).thenReturn(Optional.of(baseRow));
-        when(revisionRepo.findOwnedById("src-rev", "proj-1", "tenant-1")).thenReturn(Optional.of(srcRow));
-        when(revisionRepo.findOwnedById("tgt-rev", "proj-1", "tenant-1")).thenReturn(Optional.of(tgtRow));
-                when(snapshotService.findOwnedById("proj-1", "tenant-1", "snap-base"))
-                .thenReturn(Optional.of(new TimelineSnapshotView("snap-base", "proj-1", "tenant-1", base, "timeline-1.0")));
-                when(snapshotService.findOwnedById("proj-1", "tenant-1", "snap-src"))
-                .thenReturn(Optional.of(new TimelineSnapshotView("snap-src", "proj-1", "tenant-1", source, "timeline-1.0")));
-                when(snapshotService.findOwnedById("proj-1", "tenant-1", "snap-tgt"))
-                .thenReturn(Optional.of(new TimelineSnapshotView("snap-tgt", "proj-1", "tenant-1", target, "timeline-1.0")));
-        when(revisionRepo.listOwnedByProject("proj-1", "tenant-1", null, null, null, 500)).thenReturn(List.of());
-        when(currentService.currentHead(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn("tgt-rev");
+        var fixtures = new ImportedMergeRevisions(importService.importTimeline(baseReq),
+                importService.importTimeline(sourceReq), importService.importTimeline(targetReq));
         var previewService = new TimelineMergePreviewService(new TimelineMergeConflictDetector());
         var planner = new TimelineNonConflictingMergePlanner(previewService);
         TimelineMergeEngine engine = new TimelineMergeEngine(
-                revisionRepo,
-                snapshotService,
+                fixtures.revisions,
+                fixtures.snapshots,
                 org.mockito.Mockito.mock(TimelineRevisionSaveService.class),
                 planner,
                 new TimelinePatchApplier(),
                 org.mockito.Mockito.mock(com.example.platform.timeline.app.TimelineArtifactPinValidator.class),
                 org.mockito.Mockito.mock(com.example.platform.artifact.app.ArtifactPinService.class));
-        TimelineMergeResult result = engine.mergeSemantic(TestTimelineMutationContexts.mergeRequest(
-                "proj-1", "tenant-1", "base-rev", "src-rev", "tgt-rev", "user-1", "merge-1"));
+        TimelineMergeResult result = fixtures.merge(engine);
         if (result.status() == TimelineMergeResult.MergeStatus.MERGED) {
             TimelineCandidate reloaded = TimelineDocumentCandidateMapper.map(
                     "proj-1", TimelineDocumentJsonSerializer.deserialize(result.mergedPayloadJson()));
@@ -234,23 +205,6 @@ class EffectTransitionEndToEndMergeTest {
             return new MergeOutcome(result, result.mergedPayloadJson(), reloaded, validation);
         }
         return new MergeOutcome(result, null, null, null);
-    }
-
-    private static TimelineRevisionRepository.RevisionRow row(String rev, String snap, String payload) {
-        return new TimelineRevisionRepository.RevisionRow(
-                rev, "proj-1", "tenant-1", "base-rev", 1, snap, 0,
-                new com.example.platform.timeline.canonical.TimelineContentDigester().digest(
-                        TimelineDocumentJsonSerializer.deserialize(payload)),
-                "timeline-1.0", "merge", "user-1", null, "test", null, null, null,
-                true, "src-rev,tgt-rev", "base-rev", java.time.OffsetDateTime.now());
-    }
-
-    private static String canonicalPayload(String importPayload) {
-        TimelineCandidate candidate = InternalTimelineCandidateAdapter.map("proj-1", importPayload);
-        var document = com.example.platform.timeline.diff.calculation.TimelineSnapshotConverter
-                .toDocument(com.example.platform.timeline.diff.calculation.TimelineSnapshotConverter
-                        .toSnapshot(candidate, "fixture"));
-        return TimelineDocumentJsonSerializer.serialize(document);
     }
 
     // ── E2E-M1: effect source-only merge ──
