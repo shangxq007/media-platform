@@ -64,13 +64,16 @@ public class EntitlementController {
 
     @PostMapping("/render/export/validate")
     public Map<String, Object> validateExport(
-            @RequestHeader(value = "X-User-ID", required = false) String userId,
+            @RequestAttribute(name = "jwt.subject", required = false) String userId,
             @RequestBody ExportValidationRequest request) {
         String effectiveTenant = com.example.platform.shared.web.TenantContext.get();
         if (effectiveTenant == null || effectiveTenant.isBlank()) {
             throw new IllegalArgumentException("Tenant context is required");
         }
-        String effectiveUser = userId != null ? userId : "user-1";
+        if (userId == null || userId.isBlank())
+            throw new com.example.platform.shared.web.PlatformException(
+                    com.example.platform.shared.web.CommonErrorCode.AUTHENTICATION_REQUIRED);
+        String effectiveUser = userId;
         AccessCheckRequest accessRequest = new AccessCheckRequest(
                 effectiveTenant, null, effectiveUser,
                 "USER", effectiveUser,
@@ -116,7 +119,7 @@ public class EntitlementController {
 
     @PostMapping("/entitlements/access-check")
     public Map<String, Object> accessCheck(
-            @RequestHeader(value = "X-User-ID", required = false) String userId,
+            @RequestAttribute(name = "jwt.subject", required = false) String userId,
             @RequestBody AccessCheckBody body) {
         String effectiveTenant = com.example.platform.shared.web.TenantContext.get();
         if (effectiveTenant == null || effectiveTenant.isBlank()) {

@@ -40,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSupport {
 
     private static final Instant EFFECTIVE = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).minusSeconds(1);
-    private static final Instant EXPIRY = EFFECTIVE.plusSeconds(600);
+    private static final Instant EXPIRY = EFFECTIVE.plusSeconds(540);
     private static DataSource dataSource;
     private static AnnotationConfigApplicationContext context;
     private static JdbcTemplate jdbc;
@@ -92,7 +92,7 @@ class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSuppo
                 grant(principal, "grant-a", "feature-a", "grant-key", "actor"));
         EntitlementCommandResult extended = authority.execute(transition(principal,
                 EntitlementCommandType.EXTEND, "grant-a", granted.grant().version(),
-                "extend-key", Instant.parse("2026-10-29T00:00:00Z"), "actor"));
+                "extend-key", EXPIRY.plusSeconds(15), "actor"));
         EntitlementCommandResult revoked = authority.execute(transition(principal,
                 EntitlementCommandType.REVOKE, "grant-a", extended.grant().version(),
                 "revoke-key", null, "actor"));
@@ -100,7 +100,7 @@ class EntitlementCommandAuthorityPostgresTest extends PostgresTestContainerSuppo
         assertEquals("REVOKED", revoked.grant().status());
         assertThrows(IllegalStateException.class, () -> authority.execute(transition(principal,
                 EntitlementCommandType.EXTEND, "grant-a", revoked.grant().version(),
-                "illegal-extend", EXPIRY.plusSeconds(1), "actor")));
+                "illegal-extend", EXPIRY.plusSeconds(30), "actor")));
         assertThrows(IllegalStateException.class, () -> authority.execute(transition(principal,
                 EntitlementCommandType.REVOKE, "grant-a", 0, "stale-revoke", null, "actor")));
     }

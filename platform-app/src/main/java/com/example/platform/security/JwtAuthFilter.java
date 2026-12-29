@@ -85,6 +85,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
+        if (path.equals("/api/render-jobs") || path.equals("/api/incremental-render/plans")
+                || path.equals("/api/render/export/validate")
+                || path.equals("/api/entitlements/me/capabilities")) return false;
         if (path.equals("/metrics/summary") || path.equals("/api/configs")
                 || path.equals("/api/datasources")) return false;
         if (path.matches("/api/assets/[^/]+/workspace")) return false;

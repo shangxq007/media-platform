@@ -334,4 +334,14 @@ class JwtAuthFilterTest {
 
         assertNull(TenantContext.get());
     }
+
+    @Test
+    void authenticatedEntryPointsResolveMembershipBeforeDispatch() {
+        for (String path : List.of("/api/render-jobs", "/api/incremental-render/plans",
+                "/api/render/export/validate", "/api/entitlements/me/capabilities")) {
+            var request = mock(HttpServletRequest.class);
+            when(request.getRequestURI()).thenReturn(path);
+            assertFalse(filter.shouldNotFilter(request), path);
+        }
+    }
 }

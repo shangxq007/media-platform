@@ -141,7 +141,7 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(submitBody(projectA)))).build();
         assertEquals(403,http.send(stale,HttpResponse.BodyHandlers.ofString()).statusCode());
         // Workspace hints and allocation mode are internal acceptance arguments, never HTTP authorities.
-        asScope(tenant,member,() -> {
+        asScope(tenant,member,() -> new TransactionTemplate(transactions).executeWithoutResult(tx -> {
             var acceptance = context.getBean(com.example.platform.render.app.RenderAcceptanceContextService.class);
             var actor = context.getBean(com.example.platform.identity.api.authorization.CanonicalActorResolver.class)
                     .resolveCurrentActor().orElseThrow();
@@ -152,7 +152,8 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
             assertEquals(com.example.platform.shared.web.CommonErrorCode.INVALID_REQUEST,
                     assertThrows(com.example.platform.shared.web.PlatformException.class,
                             () -> acceptance.prepare(tenant,projectA,initiator,wsA,"WORKSPACE_POOL")).getErrorCode());
-        });
+            tx.setRollbackOnly();
+        }));
         assertEquals(403,callScope(tenant,member,"POST",SUBMIT,submitBody(projectB)).statusCode());
         assertEquals(403,callScope(tenant,member,"GET","/api/tenants/"+tenant+"/projects/"+projectB+"/articles/sources",null).statusCode());
         var unsupported=new HashMap<>(submitBody(projectA));unsupported.put("allocationMode","WORKSPACE_POOL");
