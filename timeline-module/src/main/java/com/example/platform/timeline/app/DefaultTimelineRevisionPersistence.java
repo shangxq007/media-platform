@@ -18,15 +18,6 @@ public final class DefaultTimelineRevisionPersistence implements TimelineRevisio
     public void insertRevisionTx(DSLContext tx, TimelineRevision revision,
                                  String productId, String snapshotId, String schemaVersion,
                                  String timelineContentDigest, int revisionNumber,
-                                 String tenantId, String source) {
-        insertRevisionTx(tx, revision, productId, snapshotId, schemaVersion,
-                timelineContentDigest, revisionNumber, tenantId, source, null);
-    }
-
-    @Override
-    public void insertRevisionTx(DSLContext tx, TimelineRevision revision,
-                                 String productId, String snapshotId, String schemaVersion,
-                                 String timelineContentDigest, int revisionNumber,
                                  String tenantId, String source, RevisionProvenance provenance) {
         var insert = tx.insertInto(TIMELINE_REVISION)
                 .set(TIMELINE_REVISION.ID, revision.revisionId())

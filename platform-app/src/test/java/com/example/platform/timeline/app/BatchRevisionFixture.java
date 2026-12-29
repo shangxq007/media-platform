@@ -38,8 +38,7 @@ public record BatchRevisionFixture(TimelineRevisionSaveService saves, TimelineRe
                 new TimelineRevisionRefHeadUpdateAdapter(refMutation),
                 authorization,
                 outbox);
-        var revisionQueries = new TimelineRevisionQueryService(new TimelineRevisionRepository(dsl), snapshotService,
-                new TimelineRevisionDiffService());
+        var revisionQueries = new TimelineRevisionQueryService(new TimelineRevisionRepository(dsl), snapshotService);
         var labels = new TimelineShotLabelService(revisionQueries, new ShotLabelVersions(dsl));
         return new BatchRevisionFixture(saveService, revisionQueries, labels);
     }

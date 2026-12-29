@@ -1,6 +1,11 @@
 package com.example.platform.timeline.app;
 
-import com.example.platform.timeline.app.TimelineDocumentJsonSerializer;
+import com.example.platform.timeline.adapter.TimelineRevisionRepository;
+import com.example.platform.timeline.adapter.TimelineSnapshotService;
+import com.example.platform.timeline.api.revision.TimelineSnapshotView;
+import java.util.Optional;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import com.example.platform.shared.time.MediaTime;
 
 import com.example.platform.timeline.canonical.TimelineClip;
@@ -12,7 +17,6 @@ import com.example.platform.timeline.canonical.TrackType;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -52,6 +56,38 @@ class TimelineDocumentJsonSerializerTest {
         }
     }
 
+    @Test
+    void predecessorReopensUnderItsOwnDigestAndWrongMetadataOrContentIsRejected() {
+        String old = TimelineDocumentJsonSerializer.serialize(sampleDocument(Map.of()))
+                .replace("timeline-2.0", "timeline-1.0")
+                .replace("\"mediaStreamId\":", "\"mediaAssetId\":\"artifact-1\",\"mediaStreamId\":");
+        String hash = new TimelineContentDigester().predecessorDigest(old);
+        var revisions = mock(TimelineRevisionRepository.class);
+        var snapshots = mock(TimelineSnapshotService.class);
+        var service = new TimelineRevisionQueryService(revisions, snapshots);
+        var owned = new TimelineRevisionRepository.RevisionRow("r", "p", "t", null, 1, "s", 1,
+                hash, "timeline-1.0", "edit", "u", null, null, null, null, null, false, null, null, null);
+        when(revisions.findOwnedById("r", "p", "t")).thenReturn(Optional.of(owned));
+        String expanded = old.substring(0, old.length() - 1) + ",\"textOverlays\":[]}";
+        when(snapshots.findOwnedById("p", "t", "s")).thenReturn(
+                Optional.of(new TimelineSnapshotView("s", "p", "t", expanded, "timeline-1.0")));
+        var result = service.getRevisionSnapshotPayload("p", "t", "r").orElseThrow();
+        assertEquals(old, result.canonicalTimelineJson());
+        assertEquals("timeline-1.0", result.schemaVersion());
+        for (var invalid : List.of(
+                new TimelineSnapshotView("s", "p", "t", old.replace("Test", "edited"), "timeline-1.0"),
+                new TimelineSnapshotView("s", "p", "t", old, null),
+                new TimelineSnapshotView("s", "p", "t", old, "timeline-2.0"),
+                new TimelineSnapshotView("s", "p", "t", old.replace("timeline-1.0", "timeline-2.0"), "timeline-1.0"),
+                new TimelineSnapshotView("s", "p", "t", "{}", "timeline-1.0"),
+                new TimelineSnapshotView("s", "other", "t", old, "timeline-1.0"),
+                new TimelineSnapshotView("s", "p", "other", old, "timeline-1.0"),
+                new TimelineSnapshotView("other", "p", "t", old, "timeline-1.0"))) {
+            when(snapshots.findOwnedById("p", "t", "s")).thenReturn(Optional.of(invalid));
+            assertTrue(service.getRevisionSnapshotPayload("p", "t", "r").isEmpty());
+        }
+    }
+
     private TimelineDocument sampleDocument(Map<String, String> properties) {
         var clip = new TimelineClip("clip-1", "stream-main", "artifact-1", "a".repeat(64),
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
@@ -61,12 +97,15 @@ class TimelineDocumentJsonSerializerTest {
     }
 
     @Test
-    void baseSerialization_isDigestEquivalentToOriginalDocument() {
+    void baseSerialization_isDigestEquivalentToOriginalDocument() throws Exception {
         TimelineDocument doc = sampleDocument(Map.of());
         String json = TimelineDocumentJsonSerializer.serialize(doc);
         TimelineContentDigester digester = new TimelineContentDigester();
         // The base serialization must produce the same digest as the document itself.
-        assertEquals(digester.digest(doc), digester.digest(doc));
+        assertEquals(java.util.Base64.getEncoder().encodeToString(
+                        java.security.MessageDigest.getInstance("SHA-256")
+                                .digest(json.getBytes(java.nio.charset.StandardCharsets.UTF_8))),
+                digester.digest(doc));
         JsonNode root = assertDoesNotThrow(() -> TimelineDocumentJsonSerializer.mapper().readTree(json));
         assertEquals(TimelineDocument.CURRENT_SCHEMA_VERSION, root.path("schemaVersion").asText());
         assertTrue(root.path("tracks").isArray());

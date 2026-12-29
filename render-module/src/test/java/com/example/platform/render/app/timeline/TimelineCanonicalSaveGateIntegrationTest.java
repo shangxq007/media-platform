@@ -94,6 +94,42 @@ class TimelineCanonicalSaveGateIntegrationTest extends PostgresTestContainerSupp
     }
 
     @Test
+    void reopenReturnsHashedCaptionDocumentAndLeavesRenderProjectionOnOwnedSnapshot() throws Exception {
+        String project = "caption-" + java.util.UUID.randomUUID();
+        insertProduct(project);
+        String captions = """
+                [{"id":"cue-1","text":"片头🎬","startMs":10,"durationMs":900}]
+                """;
+        var document = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
+                createSampleDocument().getTracks(), new TimelineMetadata("Test", "",
+                        Map.of("captions.v1", captions)));
+        var saved = com.example.platform.render.testsupport.TimelineMutationTestSupport.save(
+                saveService, TENANT, project, null, document, RenderTestSchemaFixture.SERVER_ACTOR);
+        var snapshots = new com.example.platform.timeline.adapter.TimelineSnapshotService(dsl);
+        var queries = new com.example.platform.timeline.app.TimelineRevisionQueryService(
+                new com.example.platform.timeline.adapter.TimelineRevisionRepository(dsl), snapshots);
+        String id = saved.revisionId();
+        var info = queries.findById(project, TENANT, id).orElseThrow();
+        var opened = queries.getRevisionSnapshotPayload(project, TENANT, id).orElseThrow();
+        assertEquals(info.snapshotId(), opened.snapshotId());
+        assertEquals(info.schemaVersion(), opened.schemaVersion());
+        assertEquals(com.example.platform.timeline.app.TimelineDocumentJsonSerializer.serialize(document),
+                opened.canonicalTimelineJson());
+        String digest = java.util.Base64.getEncoder().encodeToString(
+                java.security.MessageDigest.getInstance("SHA-256").digest(
+                        opened.canonicalTimelineJson().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        assertEquals(info.contentHash(), digest);
+        assertEquals(saved.semanticContext().timelineContentDigest(), digest);
+        String stored = snapshots.findOwnedById(project, TENANT, info.snapshotId()).orElseThrow().payloadJson();
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        assertEquals("片头🎬", json.readTree(stored).at("/textOverlays/0/text").asText());
+        assertEquals(captions, json.readTree(opened.canonicalTimelineJson())
+                .at("/metadata/properties/captions.v1").asText());
+        assertTrue(queries.getRevisionSnapshotPayload(project, "foreign", id).isEmpty());
+        assertTrue(queries.getRevisionSnapshotPayload("other-project", TENANT, id).isEmpty());
+    }
+
+    @Test
     void invalidPath_duplicateTrackAndClipIds_rejectedBeforePersistence() {
         String productId = "prod-gate-" + java.util.UUID.randomUUID();
         insertProduct(productId);

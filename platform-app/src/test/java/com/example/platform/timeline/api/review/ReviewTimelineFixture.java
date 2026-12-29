@@ -22,9 +22,7 @@ public final class ReviewTimelineFixture {
         context.registerBean(OutboxEventRouter.class,()->new OutboxEventRouter(List.of(new TimelineOutboxEvents())));
         context.registerBean(TimelineRevisionRepository.class);
         context.registerBean(TimelineSnapshotService.class);
-        context.registerBean(TimelineRevisionQueryService.class, () -> new TimelineRevisionQueryService(
-                context.getBean(TimelineRevisionRepository.class), context.getBean(TimelineSnapshotService.class),
-                mock(com.example.platform.timeline.app.TimelineRevisionDiffService.class)));
+        context.registerBean(TimelineRevisionQueryService.class);
         context.registerBean(TimelineReviewRepository.class);
         context.registerBean(ReviewAuthorization.class);
         context.registerBean(TimelineReviewQueries.class);

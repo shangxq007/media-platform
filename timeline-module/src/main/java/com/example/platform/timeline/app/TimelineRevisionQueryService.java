@@ -1,5 +1,8 @@
 package com.example.platform.timeline.app;
 import com.example.platform.timeline.api.revision.TimelineSnapshotView;
+import com.example.platform.timeline.canonical.TimelineContentDigester;
+import com.example.platform.timeline.canonical.TimelineDocument;
+import java.nio.charset.StandardCharsets;
 import com.example.platform.timeline.api.revision.TimelineRevisionDiff;
 import com.example.platform.timeline.api.revision.TimelineRevisionQueries;
 
@@ -29,15 +32,13 @@ public class TimelineRevisionQueryService implements TimelineRevisionQueries {
 
     private final TimelineRevisionRepository revisionRepository;
     private final TimelineSnapshotService snapshotService;
-    private final TimelineRevisionDiffService diffService;
+    private static final TimelineContentDigester DIGESTER = new TimelineContentDigester();
 
     public TimelineRevisionQueryService(
             TimelineRevisionRepository revisionRepository,
-            TimelineSnapshotService snapshotService,
-            TimelineRevisionDiffService diffService) {
+            TimelineSnapshotService snapshotService) {
         this.revisionRepository = revisionRepository;
         this.snapshotService = snapshotService;
-        this.diffService = diffService;
     }
 
     public Optional<RevisionInfo> findHead(String projectId, String tenantId) {
@@ -67,22 +68,37 @@ public class TimelineRevisionQueryService implements TimelineRevisionQueries {
     public Optional<RevisionSnapshotPayload> getRevisionSnapshotPayload(
             String projectId, String tenantId, String revisionId) {
         return revisionRepository.findOwnedById(revisionId, projectId, tenantId).flatMap(row ->
-                snapshotService
-                        .findOwnedById(row.projectId(), row.tenantId(), row.snapshotId())
-                        .map(TimelineSnapshotView::payloadJson)
-                        .flatMap(payload -> {
-                            try {
-                                TimelineDocumentJsonSerializer.deserialize(payload);
-                                return Optional.of(new RevisionSnapshotPayload(
-                                        row.snapshotId(), payload,
-                                        row.schemaVersion() != null
-                                                ? row.schemaVersion()
-                                                : com.example.platform.timeline.canonical.TimelineDocument.CURRENT_SCHEMA_VERSION));
-                            } catch (IllegalArgumentException malformed) {
-                                log.warn("Revision snapshot is not canonical TimelineDocument, id={}", revisionId);
-                                return Optional.empty();
-                            }
-                        }));
+                snapshotService.findOwnedById(projectId, tenantId, row.snapshotId()).flatMap(snapshot -> {
+                    try {
+                        TimelineDocument document = verifiedDocument(row, snapshot);
+                        // The render-only projection remains on the stored snapshot. Editing clients
+                        // verify the exact original document bytes, including for predecessor history.
+                        String json = "timeline-1.0".equals(row.schemaVersion())
+                                ? new String(TimelineDocumentJsonSerializer.predecessorContent(
+                                        snapshot.payloadJson()), StandardCharsets.UTF_8)
+                                : TimelineDocumentJsonSerializer.serialize(document);
+                        return Optional.of(new RevisionSnapshotPayload(row.snapshotId(), json, row.schemaVersion()));
+                    } catch (IllegalArgumentException malformed) {
+                        log.warn("Revision snapshot failed integrity checks, id={}", row.id());
+                        return Optional.empty();
+                    }
+                }));
+    }
+
+    static TimelineDocument verifiedDocument(
+            TimelineRevisionRepository.RevisionRow row, TimelineSnapshotView snapshot) {
+        if (row.schemaVersion() == null || !row.schemaVersion().equals(snapshot.schemaVersion())
+                || !row.snapshotId().equals(snapshot.id()) || !row.projectId().equals(snapshot.projectId())
+                || !row.tenantId().equals(snapshot.tenantId())) {
+            throw new IllegalArgumentException("Revision snapshot metadata mismatch");
+        }
+        var document = TimelineDocumentJsonSerializer.deserialize(snapshot.payloadJson(), row.schemaVersion());
+        String digest = "timeline-1.0".equals(row.schemaVersion())
+                ? DIGESTER.predecessorDigest(snapshot.payloadJson()) : DIGESTER.digest(document);
+        if (!digest.equals(row.contentHash())) {
+            throw new IllegalArgumentException("Revision snapshot content mismatch");
+        }
+        return document;
     }
 
     public List<RevisionInfo> listHistory(String projectId, String tenantId, int limit) {
@@ -165,16 +181,4 @@ public class TimelineRevisionQueryService implements TimelineRevisionQueries {
                 row.mergeBaseRevisionId(),
                 row.createdAt() != null ? row.createdAt().toString() : null);
     }
-
-
-
-
-
-
-
-
-
-
-
-
 }

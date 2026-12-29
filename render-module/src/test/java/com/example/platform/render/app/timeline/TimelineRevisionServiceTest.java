@@ -1,7 +1,6 @@
 package com.example.platform.render.app.timeline;
 
 import com.example.platform.timeline.adapter.TimelineRevisionRepository;
-import com.example.platform.timeline.app.TimelineRevisionDiffService;
 import com.example.platform.timeline.app.TimelineRevisionQueryService;
 import com.example.platform.timeline.app.DefaultTimelineRevisionPersistence;
 import com.example.platform.timeline.app.TimelineRevisionRefHeadUpdateAdapter;
@@ -67,7 +66,6 @@ class TimelineRevisionServiceTest extends PostgresTestContainerSupport {
         RenderTestSchemaFixture.truncate(dsl);
         snapshotService = new TimelineSnapshotService(dsl);
         var repo = new TimelineRevisionRepository(dsl);
-        var diffService = new TimelineRevisionDiffService();
         revisionRefMutation = new TimelineRevisionRefMutation(dsl);
         revisionSaveService = new TimelineRevisionSaveService(
                 dsl, revisionRefMutation, new TimelineContentDigester(), snapshotService,
@@ -80,7 +78,7 @@ class TimelineRevisionServiceTest extends PostgresTestContainerSupport {
                 new TimelineRevisionRefHeadUpdateAdapter(revisionRefMutation), com.example.platform.render.testsupport.TimelineMutationTestSupport.ALLOW_ALL, org.mockito.Mockito.mock(com.example.platform.outbox.app.OutboxEventService.class));
         annotations = new com.example.platform.timeline.app.TimelineAnnotationService(repo);
         revisionQueryService = new TimelineRevisionQueryService(
-                repo, snapshotService, diffService);
+                repo, snapshotService);
     }
 
     @org.junit.jupiter.api.AfterEach
