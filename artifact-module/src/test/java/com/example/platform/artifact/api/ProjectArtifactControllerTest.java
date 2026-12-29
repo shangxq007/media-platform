@@ -53,6 +53,11 @@ class ProjectArtifactControllerTest {
         assertEquals(image.length, result.getHeaders().getContentLength());
         assertEquals("image/png", result.getHeaders().getContentType().toString());
         assertFalse(descriptor.toString().contains("opaque-object"));
+        assertNull(descriptor.expiresAt());
+        assertEquals(List.of("artifactId", "accessUrl", "expiresAt"), java.util.Arrays.stream(
+                descriptor.getClass().getRecordComponents()).map(java.lang.reflect.RecordComponent::getName).toList());
+        assertEquals("private, no-store",result.getHeaders().getCacheControl());
+        assertEquals("nosniff",result.getHeaders().getFirst("X-Content-Type-Options"));
         verify(scoped, never()).findArtifact(any(), any());
     }
     @Test void deniedProjectCannotLookupArtifactOrReadBytes() {

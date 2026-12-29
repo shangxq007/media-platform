@@ -65,6 +65,16 @@ class ArtifactApplicationControllerTest {
     }
 
     @Test
+    void previewDescriptorRejectsStorageLocationsAndCredentialBearingRoutes() {
+        var id = new ArtifactId("artifact-a");
+        for (String unsafe : List.of("file:///var/objects/a", "https://example.invalid/api/objects/a",
+                "//example.invalid/api/objects/a", "/api/artifacts/a?signature=opaque",
+                "/api/artifacts/a#provider", "/api/../objects/a", "/api/%2e%2e/objects/a")) {
+            assertThrows(IllegalArgumentException.class, () -> new ArtifactAccess(id, URI.create(unsafe), null), unsafe);
+        }
+    }
+
+    @Test
     void accessResponseContainsOnlyEphemeralApplicationGrant() {
         ArtifactScope scope = new ArtifactScope("tenant-a", "project-a", "job-a");
         ArtifactId artifactId = new ArtifactId("artifact-a");

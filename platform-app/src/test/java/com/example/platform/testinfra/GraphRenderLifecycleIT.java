@@ -72,7 +72,18 @@ class GraphRenderLifecycleIT {
     @Test void exactFinalOutputCompletesOnceWithQuotaAndTypedFacts() throws Exception {
         try(var w=new World()) {
             var e=w.begin();assertEquals("EXECUTING",w.state());assertEquals(e,w.begin());w.ready(e);
+            var acceptedQuery=new GraphAcceptedOutputQuery(new GraphRenderExecutionRepository(w.db));
+            var selected=new com.example.platform.artifact.app.ArtifactScope("tenant-a","project-a","job-a");
+            assertTrue(acceptedQuery.find(selected).isEmpty());
             var accepted=w.tx(()->w.owner.complete(e,w.output()));
+            assertEquals("artifact-final",acceptedQuery.find(selected).orElseThrow().value());
+            assertEquals("snapshot",w.db.fetchOne("select timeline_snapshot_id from render.render_job where id='job-a'").get(0,String.class));
+            assertTrue(acceptedQuery.find(new com.example.platform.artifact.app.ArtifactScope(
+                    "tenant-a","project-b","job-a")).isEmpty());
+            assertTrue(acceptedQuery.find(new com.example.platform.artifact.app.ArtifactScope(
+                    "tenant-a","project-a","job-b")).isEmpty());
+            assertThrows(com.example.platform.shared.web.PlatformException.class,()->acceptedQuery.find(
+                    new com.example.platform.artifact.app.ArtifactScope("tenant-b","project-b","job-b")));
             assertEquals("artifact-final",accepted.artifactId().value());assertEquals("COMPLETED",w.state());
             assertEquals(1,w.count("entitlement.quota_usage_operation"));assertEquals(6,w.count("infrastructure.outbox_events"));
             assertEquals(1,w.db.fetchCount(org.jooq.impl.DSL.table("infrastructure.outbox_events"),org.jooq.impl.DSL.field("event_type").eq("render.job.completed")));
