@@ -43,7 +43,6 @@ import org.springframework.scheduling.annotation.EnableScheduling;
     "com.example.platform.extension",
     "com.example.platform.observability",
     "com.example.platform.outbox",
-    "com.example.platform.scheduler",
     "com.example.platform.prompt",
     "com.example.platform.social",
     "com.example.platform.analytics.nlq",
@@ -69,7 +68,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @Import({com.example.platform.runtime.WorkerAdministrationConfiguration.class,com.example.platform.runtime.mediatask.CapabilityExecutionDispatcher.class,com.example.platform.runtime.PlatformRuntimeRoleGuard.class,com.example.platform.persistence.binding.JooqBoundGraphInputStore.class,BuiltinDataBootstrapRunner.class,
     com.example.platform.lifecycle.PlatformGracefulShutdownCoordinator.class,
     com.example.platform.lifecycle.TemporalWorkerHealthIndicator.class,
-    com.example.platform.analytics.AnalyticsConfiguration.class, com.example.platform.cloudresource.CloudResourceConfiguration.class, DslContextConfiguration.class, DataSourceConfiguration.class, PlatformBeanConfiguration.class, FlywayConfiguration.class})
+    com.example.platform.analytics.AnalyticsConfiguration.class, DslContextConfiguration.class, DataSourceConfiguration.class, PlatformBeanConfiguration.class, FlywayConfiguration.class})
 public class PlatformApplication {
     public static void main(String[] args) {
         SpringApplication.run(PlatformApplication.class, args);

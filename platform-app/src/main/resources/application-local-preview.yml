@@ -41,8 +41,6 @@ platform:
     enabled: false
   workflow:
     enabled: false
-  scheduler:
-    enabled: false
   worker:
     enabled: false
   worker-queue:
@@ -54,8 +52,6 @@ platform:
   social-publish:
     enabled: false
   sandbox:
-    enabled: false
-  cloud-resource:
     enabled: false
   provider:
     fallback-enabled: false

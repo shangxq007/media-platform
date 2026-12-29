@@ -16,8 +16,6 @@ platform:
   workflow:
     enabled: false
 
-  scheduler:
-    enabled: false
 
   worker:
     enabled: false

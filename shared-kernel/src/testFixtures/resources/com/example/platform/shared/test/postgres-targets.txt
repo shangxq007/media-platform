@@ -55,3 +55,4 @@ local com.example.platform.analytics.nlq.infrastructure.NlqJdbcRepositoryTest
 local com.example.platform.component.owners.AuthenticatedOwnerReadsHttpTest
 local com.example.platform.component.owners.ExportPanelScopeHttpTest
 local com.example.platform.component.workspace.WorkspaceAuthorityHttpTest
+local com.example.platform.component.ComponentBatchAssemblyTest

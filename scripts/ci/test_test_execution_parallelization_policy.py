@@ -153,7 +153,7 @@ def test_candidate_enrollment_is_the_complete_sealed_pure_census() -> None:
     expected = {
         (":ai-module", "test"), (":artifact-module", "test"), (":audio-module", "test"),
         (":audit-compliance-module", "test"), (":bmf-provider-module", "test"),
-        (":cloud-resource-module", "test"), (":color-image-module", "test"),
+        (":color-image-module", "test"),
         (":composite-resource-module", "test"), (":entitlement-module", "test"),
         (":extension-module", "test"),
         (":identity-access-module", "test"), (":media-execution-plan-module", "test"),
@@ -165,7 +165,7 @@ def test_candidate_enrollment_is_the_complete_sealed_pure_census() -> None:
     rows = policy.read_tsv(ROOT / policy.CANDIDATE_ENROLLMENT, REQUIRED_CANDIDATE_ENROLLMENT_COLUMNS)
     actual = {(row["PROJECT"], row["TEST_TASK"]) for row in rows}
     require(actual == expected, f"candidate enrollment drift: missing={expected - actual}, extra={actual - expected}")
-    require(len(rows) == 20, f"expected 20 candidate rows, got {len(rows)}")
+    require(len(rows) == 19, f"expected 19 candidate rows, got {len(rows)}")
     for row in rows:
         require(row["PROPOSED_CLASSIFICATION"] == "PURE_PARALLEL_SAFE", "candidate is not proposed pure")
         require(row["BENCHMARK_EVIDENCE_REFERENCE"] == policy.PROMOTION_RECEIPT_PATH.as_posix(),

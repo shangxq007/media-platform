@@ -6,7 +6,6 @@ PROJECT	TEST_TASK	SOURCE_SET	DISCOVERED_TEST_COUNT	USES_SPRING_CONTEXT	USES_SPRI
 :audit-compliance-module	test	test	200	NO	NO	NO	NO	YES	NO	NO	NO	NO	NO	NO	NO	NO	DATABASE_CONTROLLED_PG18	1	2g	REVIEW_REQUIRED	Current whole-task PostgreSQL/Spring test scope is not certified by historical pure-suite evidence; one fork, exact source-bound validation required.
 :billing-module	test	test	166	YES	YES	NO	NO	YES	NO	NO	NO	NO	YES	YES	NO	YES	DATABASE_SCHEMA_AND_SPRING_CONTEXT	1	2g	SPRING_HEAVY_BOUNDED	Spring Boot/database context is bounded to one fork without an exclusive host resource
 :bmf-provider-module	test	test	17	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	2	2g	PURE_PARALLEL_SAFE	Hermes sealed promotion receipt V1 proves candidate profile correctness and collision-free two-fork execution
-:cloud-resource-module	test	test	16	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	2	2g	PURE_PARALLEL_SAFE	Hermes sealed promotion receipt V1 proves candidate profile correctness and collision-free two-fork execution
 :color-image-module	test	test	20	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	2	2g	PURE_PARALLEL_SAFE	Hermes sealed promotion receipt V1 proves candidate profile correctness and collision-free two-fork execution
 :commerce-module	test	test	27	NO	NO	NO	NO	YES	NO	NO	NO	NO	NO	NO	NO	NO	DATABASE_FIXTURE_REVIEW_PENDING	1	2g	REVIEW_REQUIRED	Database-oriented catalog tests have no affirmative isolated-fork evidence
 :composite-resource-module	test	test	34	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	2	2g	PURE_PARALLEL_SAFE	Hermes sealed promotion receipt V1 proves candidate profile correctness and collision-free two-fork execution
@@ -41,7 +40,6 @@ PROJECT	TEST_TASK	SOURCE_SET	DISCOVERED_TEST_COUNT	USES_SPRING_CONTEXT	USES_SPRI
 :sandbox-isolation-module	test	test	37	NO	NO	NO	NO	NO	NO	YES	NO	YES	YES	YES	YES	NO	BUBBLEWRAP_CONTAINER_SANDBOX	1	2g	SERIAL_ONLY	Sandbox integration tests invoke container and host isolation resources
 :sandbox-isolation-module	phase17SandboxConformanceTest	test	2	NO	NO	NO	NO	NO	NO	YES	NO	YES	YES	YES	YES	NO	BUBBLEWRAP_CONTAINER_SANDBOX	1	2g	SERIAL_ONLY	Authoritative sandbox conformance invokes container and host isolation resources
 :sandbox-worker	test	test	9	YES	YES	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	YES	SPRING_WORKER_CONTEXT	1	2g	SPRING_HEAVY_BOUNDED	Spring worker context is bounded to one fork without an exclusive host resource
-:scheduler-module	test	test	33	NO	NO	NO	NO	NO	NO	NO	NO	NO	YES	YES	NO	NO	SCHEDULER_STATIC_CLOCK	1	2g	REVIEW_REQUIRED	Scheduler static clock and property controls require review
 :secrets-config-module	test	test	9	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	YES	YES	NO	PROCESS_CONFIGURATION	1	2g	REVIEW_REQUIRED	Configuration tests mutate process-wide properties/environment
 :shared-kernel	test	test	52	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	2	2g	PURE_PARALLEL_SAFE	Hermes sealed promotion receipt V1 proves candidate profile correctness and collision-free two-fork execution
 :social-publish-module	test	test	12	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	NO	2	2g	PURE_PARALLEL_SAFE	Hermes sealed promotion receipt V1 proves candidate profile correctness and collision-free two-fork execution

@@ -3,7 +3,6 @@
         allowedDependencies = {
             "migration", "shared :: postgres", "timeline :: app",
             "analytics",
-            "cloudresource",
             "datasource",
             "identity :: app",
             "ingest :: config",

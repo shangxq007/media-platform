@@ -111,7 +111,7 @@ EXPECTED_PROMOTION_RECEIPT = _expected_promotion_receipt()
 ORIGINAL_CANDIDATE_PROFILE_KEYS = frozenset({
     (":ai-module", "test"), (":artifact-module", "test"), (":audio-module", "test"),
     (":audit-compliance-module", "test"), (":bmf-provider-module", "test"),
-    (":cloud-resource-module", "test"), (":color-image-module", "test"),
+    (":color-image-module", "test"),
     (":composite-resource-module", "test"), (":entitlement-module", "test"),
     (":extension-module", "test"),
     (":identity-access-module", "test"), (":media-execution-plan-module", "test"),

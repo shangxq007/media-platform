@@ -49,7 +49,5 @@ platform:
     enabled: false
   worker:
     enabled: false
-  scheduler:
-    enabled: false
   ai:
     enabled: false

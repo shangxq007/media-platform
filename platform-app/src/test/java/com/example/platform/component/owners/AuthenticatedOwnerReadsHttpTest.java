@@ -75,7 +75,16 @@ class AuthenticatedOwnerReadsHttpTest extends PostgresTestContainerSupport {
           "com.example.platform.render.app.clientexport.ClientExportService")){
    assertThrows(ClassNotFoundException.class,()->Class.forName(type));
   }
+  assertFalse(patterns.stream().anyMatch(x->x.startsWith("/api/cloud-resources")
+          ||x.startsWith("/api/internal/scheduler/")||x.equals("/api/scheduler/overview")));
+  for(String retired:List.of("com.example.platform.scheduler.app.ScheduleRegistryService",
+          "com.example.platform.cloudresource.CloudResourceConfiguration")){
+   assertThrows(ClassNotFoundException.class,()->Class.forName(retired));
+  }
   for(var user:new Actor[]{null,actor()}){
+   var trigger=read(user,"/api/internal/scheduler/run/test",true);
+   assertTrue(Set.of(401,403,404,405).contains(trigger.statusCode()));
+   assertFalse(trigger.body().contains("TRIGGERED"));
    for(String suffix:List.of("/missing/progress","/missing/download","/missing")){
     var retired=read(user,"/api/render/client-exports"+suffix,suffix.endsWith("/progress"));
     assertTrue(Set.of(401,403,404,405).contains(retired.statusCode()),suffix+" "+retired.statusCode());

@@ -4,7 +4,6 @@ import com.example.platform.PlatformApplication;
 import com.example.platform.BuiltinDataBootstrapRunner;
 import com.example.platform.analytics.AnalyticsBatch;
 import com.example.platform.billing.BillingCatalogBootstrap;
-import com.example.platform.cloudresource.CloudResourceProviderAssembly;
 import com.example.platform.lifecycle.PlatformGracefulShutdownCoordinator;
 import com.example.platform.observability.PlatformTraceCorrelationFilterAssembly;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
@@ -26,7 +25,7 @@ import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 
 @SpringBootTest(classes = PlatformApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "app.cloud-resource.enabled=true", "app.social-publish.enabled=true", "app.social-publish.scheduler.enabled=true",
+        "app.social-publish.enabled=true", "app.social-publish.scheduler.enabled=true",
         "app.analytics.enabled=true", "app.analytics.persistence=jdbc", "app.analytics.scheduler.enabled=true",
         "app.analytics.scheduler.tenants=batch-tenant", "render.providers.natron.enabled=false"})
 @ActiveProfiles({"dev", "test", "preview"})
@@ -36,8 +35,7 @@ class ComponentBatchAssemblyTest extends PostgresTestContainerSupport {
     @LocalServerPort int port;
     @MockitoBean(name = "taskScheduler") TaskScheduler scheduler;
 
-    @Test void allFourAssembleOnceWithoutBootstrapAndControlledJobsUseCanonicalOwners() throws Exception {
-        CloudResourceProviderAssembly.assertSingle(context);
+    @Test void retainedServicesAssembleOnceWithoutBootstrapAndControlledJobsUseCanonicalOwners() throws Exception {
         PlatformAdapterAssembly.assertSingle(context);
         assertThat(context.getBeansOfType(PostSchedulerService.class)).hasSize(1);
         assertThat(context.getBeansOfType(SocialPostReadService.class)).hasSize(1);
@@ -49,11 +47,22 @@ class ComponentBatchAssemblyTest extends PostgresTestContainerSupport {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM billing.usage_meter", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM identity.role", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM analytics.user_behavior_event", Long.class)).isZero();
+        var mappings = context.getBeansOfType(
+                org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class);
+        assertThat(mappings).isNotEmpty();
+        var urls = mappings.values().stream().flatMap(m -> m.getHandlerMethods().keySet().stream())
+                .flatMap(m -> m.getPatternValues().stream()).toList();
+        assertThat(urls).noneMatch(path -> path.startsWith("/api/cloud-resources")
+                || path.startsWith("/api/internal/scheduler/") || path.equals("/api/scheduler/overview"));
         var client = HttpClient.newHttpClient();
-        var response = client.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/cloud-resources/providers"))
-                .header("X-Request-Id", "batch-request").GET().build(), HttpResponse.BodyHandlers.ofString());
-        assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(response.body()).contains("stub");
+        for (String path : List.of("/api/cloud-resources/providers", "/api/internal/scheduler/run/test",
+                "/api/scheduler/overview")) {
+            var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path));
+            if (path.contains("/run/")) request.POST(HttpRequest.BodyPublishers.noBody());
+            var response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).isIn(401, 403, 404, 405);
+            assertThat(response.body()).doesNotContain("TRIGGERED");
+        }
         var profiles = AnalyticsBatch.seed(context);
         var tasks = context.getBean(ScheduledAnnotationBeanPostProcessor.class).getScheduledTasks();
         // Spring 7 exposes an outcome-tracking runnable around the method task.

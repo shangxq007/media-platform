@@ -76,7 +76,6 @@ val ffmpegLinuxRuntime by configurations.creating {
     isTransitive = false
 }
 dependencies {
-    implementation(project(":media-capability-contracts"))
     ffmpegLinuxRuntime("org.bytedeco:ffmpeg:7.1.1-1.5.12:linux-x86_64-gpl")
 }
 tasks.register<Copy>("stageFfmpegLinuxRuntime") {
