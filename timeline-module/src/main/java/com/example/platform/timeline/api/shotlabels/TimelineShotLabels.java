@@ -1,5 +1,6 @@
 package com.example.platform.timeline.api.shotlabels;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -8,15 +9,17 @@ import java.util.UUID;
 public interface TimelineShotLabels {
     String SCHEMA = "platform.shot-labels.v2";
 
-    @io.swagger.v3.oas.annotations.media.Schema(name = "TimelineLabelShot")
+    @Schema(name = "TimelineLabelShot", requiredProperties = {"trackId", "clipId", "label"})
     record Shot(String trackId, String clipId, String label) {}
+    @Schema(requiredProperties = {"schemaVersion", "projectId", "baseRevisionId", "baseContentHash", "vocabulary", "shots"})
     record Document(String schemaVersion, String projectId, String baseRevisionId, String baseContentHash,
                     EditorialVocabulary vocabulary, List<Shot> shots) {}
-    record Save(UUID saveId, Integer expectedVersion, Document document) {}
+    @Schema(requiredProperties = {"saveId", "expectedVersion", "document"})
+    record Save(UUID saveId, @Schema(minimum = "0") Integer expectedVersion, Document document) {}
     record Saved(int version, Document document) {}
     record Result(boolean conflict, Saved saved) {}
 
-    @io.swagger.v3.oas.annotations.media.Schema(name = "TimelineLabelSource")
+    @Schema(name = "TimelineLabelSource")
     record Source(String revisionId, String contentHash, int revisionNumber, int version) {}
     record Before(int revisionNumber, int version) {}
 

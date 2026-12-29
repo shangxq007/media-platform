@@ -15,6 +15,37 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ProposalTransportTest {
     final ObjectMapper json=new ObjectMapper();
+    @Test void workflowEdgesAndProposalPlacementsKeepDistinctWireTypes() {
+        var models = io.swagger.v3.core.converter.ModelConverters.getInstance(true);
+        var edge = models.readAll(com.example.platform.composition.domain.CompositionModels.TemplateWorkflow.class);
+        var draft = models.readAll(CreativeProposalDraft.class);
+        var wire = io.swagger.v3.core.util.Json31.mapper();
+        var links = wire.valueToTree(edge);
+        var pins = wire.valueToTree(draft);
+        assertEquals("#/components/schemas/WorkflowStepBinding",
+                links.at("/TemplateWorkflow/properties/bindings/items/$ref").stringValue());
+        assertEquals("#/components/schemas/Binding",
+                pins.at("/CreativeProposalDraft/properties/placements/items/$ref").stringValue());
+        assertEquals(java.util.Set.of("fromStep", "fromOutput", "toStep", "toInput", "type"),
+                edge.get("WorkflowStepBinding").getProperties().keySet());
+        assertEquals(java.util.Set.of("slot", "clipId", "artifactId", "contentDigest", "streamId"),
+                draft.get("Binding").getProperties().keySet());
+    }
+
+    @Test void shotLabelSaveDocumentsTheRequiredVersionAndRevisionPins() {
+        var schemas = io.swagger.v3.core.converter.ModelConverters.getInstance(true)
+                .readAll(com.example.platform.timeline.api.shotlabels.TimelineShotLabels.Save.class);
+        var save = schemas.get("Save");
+        assertEquals(java.util.Set.of("saveId", "expectedVersion", "document"),
+                java.util.Set.copyOf(save.getRequired()));
+        assertEquals(BigDecimal.ZERO, ((io.swagger.v3.oas.models.media.Schema<?>)
+                save.getProperties().get("expectedVersion")).getMinimum());
+        assertEquals(java.util.Set.of("schemaVersion", "projectId", "baseRevisionId", "baseContentHash", "vocabulary", "shots"),
+                java.util.Set.copyOf(schemas.get("Document").getRequired()));
+        assertEquals(java.util.Set.of("trackId", "clipId", "label"),
+                java.util.Set.copyOf(schemas.get("TimelineLabelShot").getRequired()));
+    }
+
     @Test void noOpReceiptAndUnboundStepHaveNullableFieldsInPublishedSchema() {
         io.swagger.v3.oas.models.media.Schema<?> commit = new io.swagger.v3.oas.models.media.ObjectSchema()
                 .addProperty("newRevisionId", new io.swagger.v3.oas.models.media.StringSchema());

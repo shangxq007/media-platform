@@ -35,6 +35,7 @@ public final class CompositionModels {
     public record Parameter(String name, String type, Object defaultValue, Double minimum, Double maximum, boolean required) {
         public Parameter { require(name, "parameter name"); require(type, "parameter type"); if (minimum != null && maximum != null && minimum > maximum) throw new IllegalArgumentException("parameter range is reversed"); }
     }
+    @io.swagger.v3.oas.annotations.media.Schema(name = "WorkflowStepBinding")
     public record Binding(String fromStep, String fromOutput, String toStep, String toInput, String type) {
         public Binding { require(fromStep, "fromStep"); require(fromOutput, "fromOutput"); require(toStep, "toStep"); require(toInput, "toInput"); require(type, "binding type"); }
     }
