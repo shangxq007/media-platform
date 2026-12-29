@@ -33,11 +33,11 @@ for statement in (
 if module.source_failures(Path("Pin.java"), "class Pin { String kind = SourceKind.MEDIA_STREAM.name(); }"):
     raise SystemExit("valid stream pin definition rejected")
 
-for source in (
+for preview_fixture in (
         '@RestController @RequestMapping("/api/preview") class Renamed { @PostMapping("/media") void write() {} }',
         '@PostMapping("/api/preview/" + "media") void accept() {}',
         'class Helper { String id = "prod_" + "preview_" + requestId; }'):
-    if not module.source_failures(Path("Renamed.java"), source):
+    if not module.source_failures(Path("Renamed.java"), preview_fixture):
         raise SystemExit("renamed preview registration accepted")
 if module.source_failures(Path("Read.java"), '@GetMapping("/{artifactId}/content") byte[] preview() {}'):
     raise SystemExit("valid source preview rejected")
