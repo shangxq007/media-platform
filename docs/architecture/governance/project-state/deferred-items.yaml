@@ -41,7 +41,7 @@ deferred_items:
   title: Semantic relationship / selection foundation implementation
   status: DEFERRED
   originating_context: Contract adopted (semantic-relationship-selection-foundation-v1.md); shared selection infrastructure future
-  earliest_revisit: Multi-surface selection need (operation/recipe/canvas/agent/MCP/workflow)
+  earliest_revisit: Multi-surface selection need (operation/canvas/agent/MCP/workflow)
   trigger: A second surface needs typed semantic relationship/selection
   blocking_now: false
   references:
@@ -57,40 +57,48 @@ deferred_items:
   - docs/architecture/governance/revision-command-model-v1.md
 - id: GRAPHQL_QUERY_ADAPTER
   title: GraphQL query adapter
-  status: DEFERRED
-  originating_context: GraphQL family adopted (9H); roadmap v2 section 10.4 DEFERRED; query-first ordering
-  earliest_revisit: Application adapter surface work starts
-  trigger: First real frontend application surface needing GraphQL transport
+  status: RESOLVED
+  originating_context: Historical adapter proposal
+  resolution_evidence:
+  - docs/governance/OWNER_DECISIONS.md
+  earliest_revisit: Explicit new Owner decision only
+  trigger: Cancelled under OD-041
   blocking_now: false
   references:
-  - docs/architecture/governance/media-platform-integrated-architecture-roadmap-v2.md
+  - docs/governance/OWNER_DECISIONS.md
 - id: GRAPHQL_SUBSCRIPTIONS
   title: GraphQL subscriptions
-  status: DEFERRED
-  originating_context: GRAPHQL_SUBSCRIPTIONS_PROJECT_TYPED_EVENTS_V1; ordering query-first -> subscriptions -> bounded mutations
-  earliest_revisit: After GRAPHQL_QUERY_ADAPTER
-  trigger: Query adapter accepted and realtime needs appear
+  status: RESOLVED
+  originating_context: Historical adapter proposal
+  resolution_evidence:
+  - docs/governance/OWNER_DECISIONS.md
+  earliest_revisit: Explicit new Owner decision only
+  trigger: Cancelled under OD-041
   blocking_now: false
   references:
-  - docs/architecture/governance/media-platform-integrated-architecture-roadmap-v2.md
+  - docs/governance/OWNER_DECISIONS.md
 - id: GRAPHQL_BOUNDED_MUTATIONS
   title: GraphQL bounded mutations
-  status: DEFERRED
-  originating_context: Mutations lower to application commands and operation plan; transaction boundary never bypassed
-  earliest_revisit: After subscriptions
-  trigger: Command surfaces justify mutation transport
+  status: RESOLVED
+  originating_context: Historical adapter proposal
+  resolution_evidence:
+  - docs/governance/OWNER_DECISIONS.md
+  earliest_revisit: Explicit new Owner decision only
+  trigger: Cancelled under OD-041
   blocking_now: false
   references:
-  - docs/architecture/governance/media-platform-integrated-architecture-roadmap-v2.md
+  - docs/governance/OWNER_DECISIONS.md
 - id: GRAPHQL_FEDERATION
   title: GraphQL Federation
-  status: DEFERRED
-  originating_context: No Federation requirement yet (9H)
-  earliest_revisit: Not scheduled
-  trigger: Concrete distributed-schema requirement
+  status: RESOLVED
+  originating_context: Historical adapter proposal
+  resolution_evidence:
+  - docs/governance/OWNER_DECISIONS.md
+  earliest_revisit: Explicit new Owner decision only
+  trigger: Cancelled under OD-041
   blocking_now: false
   references:
-  - docs/architecture/governance/media-platform-integrated-architecture-roadmap-v2.md
+  - docs/governance/OWNER_DECISIONS.md
 - id: PLUGIN_RUNTIME_V1
   title: Bounded Plugin Runtime V1
   status: DEFERRED

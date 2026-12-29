@@ -80,7 +80,7 @@ product_references:
   study: [node graph interaction grammar, visual workflow UX, iterative graph editing]
   do_not_copy: [ComfyUI product ontology as platform domain model (COMFYUI_PRODUCT_ONTOLOGY_IS_NOT_PLATFORM_DOMAIN_MODEL_V1)]
   relevant_surfaces: [Visual Workflow / FLOW]
-  relevant_foundations: [Workflow, Operation, Recipe]
+  relevant_foundations: [Workflow, Operation, Revision]
   architecture_dependency: false
   research_status: ADOPTED_INTENT
   last_updated: "2026-08-25"

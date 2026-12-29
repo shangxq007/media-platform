@@ -29,16 +29,15 @@ tracks:
   - No production code changes in governance persistence tasks
 - id: SEMANTIC_COMPOSITION_FOUNDATION
   status: ACTIVE
-  purpose: Operation model, operation plan transaction, Recipe/DSL/IR semantic composition (families 9C/9D).
+  purpose: Operation model, operation plan transaction, typed Workflow composition (families 9C/9D).
   current_dependencies: Operation model V1 + OperationPlan Transaction V1 IMPLEMENTED; revision command model implemented
   next_actions:
   - Widen operation transaction coverage to every frontend
-  - Recipe algebra / typed recipe IR / DSL lowering when composition surface work starts
+  - Check confirmed Operation plans against the pinned revision
   roadmap_relationship: "Roadmap #13-#20 closed foundations; #22 later phases; roadmap v2 sections 5-8"
-  validation_target: FLOW_PRODUCT_VALIDATION (P2 - Operation/Recipe validation)
+  validation_target: FLOW_PRODUCT_VALIDATION (P2 - typed Operation validation)
   explicit_exclusions:
-  - No DSL implementation now
-  - No recipe runtime now
+  - Retired authoring systems remain excluded under OD-038
 - id: COMMERCIAL_ACCESS_CONTROL_FOUNDATION
   status: ACTIVE_PLANNED
   purpose: Tenant/BillingAccount/Subscription/EntitlementGrant/EffectiveCapabilityView/Quota/Budget/CostLedger semantics; cost vs price vs charge vs revenue distinction; self-dogfooding as first tenant.
@@ -54,7 +53,7 @@ tracks:
   - No Hyperswitch/OpenMeter integration in this governance task
 - id: CREATIVE_GENERATIVE_PRODUCTION_FOUNDATION
   status: ACTIVE_PLANNED
-  purpose: CreativeBrief -> Script -> Storyboard -> ShotPlan -> GenerationRequest/Intent -> Operation/Recipe/Workflow -> Provider -> Execution Fabric -> Artifact -> MediaAsset/MediaStream -> TimelineSourceBinding (family 9T).
+  purpose: CreativeBrief -> Script -> Storyboard -> ShotPlan -> GenerationRequest/Intent -> Operation/Workflow -> Provider -> Execution Fabric -> Artifact -> pinned stream -> TimelineSourceBinding (family 9T).
   current_dependencies: Artifact authority, operation model, execution fabric
   next_actions:
   - Foundation work begins only when product tracks demand it
@@ -109,7 +108,7 @@ tracks:
   next_actions:
   - P0 - design system, workspace shell, information architecture, interactive prototypes
   - P1 - Traditional NLE -> FIRST_REAL_MEDIA_CUT
-  - P2 - FLOW -> Operation/Recipe validation
+  - P2 - FLOW -> typed Operation validation
   - P3 - Infinite Canvas
   - P4 - AI/Hybrid Film Studio -> GOLDEN_STORY_01
   roadmap_relationship: Cross-cutting product track (no milestone renumbering)
@@ -165,18 +164,7 @@ tracks:
   explicit_exclusions:
   - Not a generic graph-database domain authority
   - Presentation/canvas edges stay distinct from typed semantic relationships
-- id: GRAPHQL_APPLICATION_ADAPTER_TRACK
-  status: PLANNED_DEFERRED
-  purpose: GraphQL adapter family - query-first, then subscriptions, then bounded mutations; peer adapter to MCP (family 9H).
-  current_dependencies: Operation plan transaction model; typed domain events
-  next_actions:
-  - Deferred; revisit when application adapter surface work starts
-  - Ordering stays query-first -> subscriptions -> bounded mutations
-  roadmap_relationship: Cross-cutting; deferred-items GRAPHQL_QUERY_ADAPTER / GRAPHQL_SUBSCRIPTIONS / GRAPHQL_BOUNDED_MUTATIONS
-  validation_target: MULTI_SURFACE_SEMANTIC_EQUIVALENCE_V1
-  explicit_exclusions:
-  - No Federation requirement yet
-  - GraphQL is never canonical schema
+# Cancelled adapter track retained in deferred-items as RESOLVED under OD-041.
 - id: CONTENT_DISTRIBUTION_AND_PUBLICATION_TRACK
   status: PLANNED_DEFERRED
   purpose: PublicationPackage concept (MasterArtifact, Renditions[], Thumbnail, TitleCandidates[], Description, SubtitleTracks[], Chapters[], Tags[], Provenance, AI disclosure metadata); EXPORT_PACKAGE -> MANUAL_PUBLISH initial policy; future YouTube/Bilibili/Douyin adapters as Integration Adapters.
@@ -191,20 +179,20 @@ tracks:
   - PublicationPackage is NOT canonical media authority
 - id: AGENT_AND_INTELLIGENT_ORCHESTRATION_FOUNDATION
   status: PLANNED_DEFERRED
-  purpose: Agent reasoning/action orchestration over the same Capability / Operation / Recipe / Workflow / OperationPlan semantic core; Embabel is the preferred bounded replaceable Agent-framework POC candidate.
+  purpose: Agent reasoning/action orchestration over the same Capability / Operation / Workflow / OperationPlan semantic core; Embabel is the preferred bounded replaceable Agent-framework POC candidate.
   architecture:
   - Agent-first Studio
   - Embabel / replaceable Agent framework
   - EffectiveCapabilityView
-  - Operation / Recipe / Workflow / MCP
+  - Operation / Workflow / MCP
   - OperationPlan
   - canonical authorities
-  current_dependencies: Capability / Operation / Recipe / Workflow / OperationPlan semantic foundations; no Agent runtime implementation now.
+  current_dependencies: Capability / Operation / Workflow / OperationPlan semantic foundations; no Agent runtime implementation now.
   next_actions:
   - EMBABEL_AGENT_FRAMEWORK_POC
   - AGENT_OPERATION_PLAN_ADAPTER
   - AGENT_EFFECTIVE_CAPABILITY_DISCOVERY
-  roadmap_relationship: 'Operation/Capability/Recipe foundations -> later Agent/Embabel integration; not Roadmap #22 Phase 15.'
+  roadmap_relationship: 'Operation/Capability foundations -> later Agent/Embabel integration; not Roadmap #22 Phase 15.'
   validation_target: AGENT_OPERATION_PLAN_CONFORMANCE
   explicit_boundaries:
   - Agent != domain authority

@@ -414,7 +414,7 @@ foundations:
 - name: Kueue
   category: scheduler
   status: REFERENCE_ONLY
-  architecture_role: Kubernetes admission/quota reference/candidate
+  architecture_role: Historical Kubernetes reference only. Excluded from the operational model under OD-041.
   authority_boundary: reference only
   planned_window: not scheduled
   references:
@@ -459,7 +459,7 @@ foundations:
 - name: Argo Workflows
   category: workflow-orchestration
   status: REFERENCE_ONLY
-  architecture_role: Kubernetes workflow adapter/reference
+  architecture_role: Historical Kubernetes reference only. Excluded from the operational model under OD-041.
   authority_boundary: reference only
   planned_window: not scheduled
   references:

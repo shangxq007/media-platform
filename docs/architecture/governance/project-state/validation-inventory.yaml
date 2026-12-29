@@ -86,17 +86,17 @@ validation_projects:
   next_trigger: P1 frontend foundations
 - id: FLOW_PRODUCT_VALIDATION
   title: Visual Workflow / FLOW product validation
-  purpose: Validate Operation/Recipe composition through the visual workflow surface (P2).
+  purpose: Validate typed Operations through the visual Workflow surface with review and authorized adoption.
   status: PLANNED
   validation_level: V2
   required_foundations:
   - FLOW surface
   - Operation model
-  - Recipe model
+  - Revision CAS and scoped Artifact pins
   success_criteria:
-  - operation/recipe validated end-to-end through FLOW
+  - FLOW applies the confirmed edit once and refuses stale revisions and unauthorized requests without effects
   metrics:
-  - recipe composition success
+  - confirmed operation success and refusal counts
   - external tool escape rate
   artifacts: []
   next_trigger: P2 FLOW surface work
@@ -189,7 +189,7 @@ validation_projects:
   next_trigger: "Roadmap #22 Phase 19"
 - id: MULTI_SURFACE_SEMANTIC_EQUIVALENCE_V1
   title: Multi-surface semantic equivalence validation
-  purpose: Prove that UI/REST/GraphQL/MCP/agents/recipes/DSL/canvas/workflow surfaces reach the same canonical semantics (one semantic core).
+  purpose: Prove that Web/HTTP/MCP/Agent/Workflow surfaces reach the same canonical semantics (one semantic core).
   status: PLANNED
   validation_level: V1
   required_foundations:
@@ -198,6 +198,7 @@ validation_projects:
   - semantic equality
   success_criteria:
   - equivalent operations across surfaces produce identical canonical results
+  - scope denial, revision conflicts and replay preserve the same authorization and settlement semantics
   metrics:
   - equivalence test coverage
   - semantic divergence count (target 0)

@@ -14,6 +14,8 @@ Exit 0 = PASS, 1 = FAIL. Deterministic. No repo test execution.
 import os
 import re
 import sys
+from pathlib import Path
+import yaml
 
 # Repository root: env override (AMRA-V1 published the guard under the old
 # worktree path; resolve dynamically so the guard works from any worktree).
@@ -150,6 +152,28 @@ for c in pmpn_candidates:
 # ── 8. Storage authority debt/target ──
 if "CURRENT DEBT" not in likec4:
     failures.append("Storage authority debt/target not represented")
+
+# A superseded row may explain a former decision, but must stay out of active selection.
+state = Path(REPO) / "docs/architecture/governance/project-state"
+registry = yaml.safe_load((state / "architecture-registry.yaml").read_text())
+if not registry or len({r["id"] for r in registry}) != len(registry):
+    failures.append("empty or duplicate architecture decisions")
+for row in registry:
+    if re.search(r"(?:^|_)(?:RECIPE|RECIPES|DSL|GRAPHQL)(?:_|$)", row["id"]):
+        if row["status"] != "REJECTED" or "docs/governance/OWNER_DECISIONS.md" not in row["references"]:
+            failures.append(f"retired decision reactivated: {row['id']}")
+projects = yaml.safe_load((state / "validation-inventory.yaml").read_text())["validation_projects"]
+for key in ("FLOW_PRODUCT_VALIDATION", "MULTI_SURFACE_SEMANTIC_EQUIVALENCE_V1"):
+    selected = [r for r in projects if r["id"] == key]
+    if len(selected) != 1 or not selected[0].get("success_criteria"):
+        failures.append(f"missing or ambiguous validation: {key}")
+        continue
+    text = str(selected[0])
+    if re.search(r"\b(?:recipes?|graphql|dsl)\b", text, re.I):
+        failures.append(f"retired validation prerequisite: {key}")
+    if key.startswith("MULTI_SURFACE") and any(surface not in text for surface in
+            ("Web", "HTTP", "MCP", "Agent", "Workflow")):
+        failures.append(f"incomplete surface coverage: {key}")
 
 print(f"active modules: {len(active)}")
 print(f"likec4 containers: {len(likec4_containers)}")

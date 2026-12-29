@@ -11,7 +11,7 @@
   status: ADOPTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
-  summary: Capability existence != runtime availability != entitlement != permission != quota. Agents/MCP/Skills/Recipes receive principal-filtered effective Capability view. Subscription/business policy never redefines canonical domain semantics.
+  summary: Capability existence != runtime availability != entitlement != permission != quota. Agents/MCP/Skills receive principal-filtered effective Capability view. Subscription/business policy never redefines canonical domain semantics.
   implementation_status: "PARTIALLY_IMPLEMENTED (canonical core implemented #13-#19; principal-filtered effective capability view bounded)"
   references: [docs/architecture/governance/media-platform-integrated-architecture-roadmap-v2.md, docs/architecture/governance/roadmap-22-executable-task-worker-fabric-decision-recovery.md]
 
@@ -27,7 +27,7 @@
   status: ADOPTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
-  summary: Workflow owns the process (durable orchestration). Recipe does not own durable orchestration (see RECIPE_IS_FINITE_DECLARATIVE_COMPOSITION_NOT_DURABLE_WORKFLOW_V1).
+  summary: Workflow defines process intent. Temporal orchestrates durable work. Templates provide bounded defaults and never own execution.
   implementation_status: PARTIALLY_IMPLEMENTED (workflow-module with Temporal 1.33.0; full workflow surface evolution future)
   references: [docs/architecture/governance/media-platform-integrated-architecture-roadmap-v2.md, docs/architecture/governance/edge-serverless-integration-compute-amendment-1.md]
 
@@ -97,21 +97,21 @@
   implementation_status: PARTIALLY_IMPLEMENTED (revision backend + revision command model implemented; full evolution semantics deferred — deferred-items CANONICAL_SCHEMA_EVOLUTION_IMPLEMENTATION)
   references: [docs/architecture/governance/revision-command-model-v1.md, docs/architecture/governance/project-state/deferred-items.yaml]
 
-## 9C OPERATION / DSL / RECIPE
+## 9C OPERATION (REJECTED rows retain historical context only)
 
 - id: DSL_IS_A_TYPED_COMPOSITION_LANGUAGE_NOT_A_DOMAIN_AUTHORITY_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: DSL is a typed composition language over canonical operation semantics, never a parallel domain model.
-  implementation_status: NOT_STARTED (DSL future; roadmap v2 section 10.5)
-  references: [docs/architecture/governance/media-platform-integrated-architecture-roadmap-v2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/media-platform-integrated-architecture-roadmap-v2.md]
 
 - id: IR_BEFORE_SYNTAX_V1
   status: ADOPTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
-  summary: Typed IR precedes syntax; syntax lowers to IR (recipe IR / operation IR).
+  summary: Typed Operation contracts define the edit independently of presentation.
   implementation_status: NOT_STARTED
   references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
@@ -119,7 +119,7 @@
   status: ADOPTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
-  summary: One semantic operation model serves UI, REST, GraphQL, MCP, agents, recipes, DSL, canvas, workflow.
+  summary: One semantic operation model serves Web, HTTP, MCP, Agent and Workflow.
   implementation_status: PARTIALLY_IMPLEMENTED (Operation model V1 + transaction model implemented; full multi-frontend coverage future)
   references: [docs/architecture/governance/operation-plan-transaction-model-v1.md, docs/architecture/governance/media-platform-integrated-architecture-roadmap-v2.md]
 
@@ -127,153 +127,153 @@
   status: ADOPTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
-  summary: Operation is the public semantic primitive; capabilities are exposed as operations.
+  summary: Expose edits directly as typed Operations. Preserve versioned intent and exact effects. Reordering or parallel composition requires proven independence. Templates and adapters cannot change semantics.
   implementation_status: PARTIALLY_IMPLEMENTED (operation model V1 bounded)
   references: [docs/architecture/governance/media-platform-integrated-architecture-roadmap-v2.md]
 
 - id: RECIPE_IS_A_HIGHER_ORDER_PUBLIC_COMPOSITION_ASSET_OVER_OPERATIONS_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: Recipe is a higher-order public composition asset composed of operations.
-  implementation_status: NOT_STARTED (recipe surface future)
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: OPERATIONS_ARE_EXPOSED_INDEPENDENTLY_OF_RECIPES_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: Operations remain directly invocable; recipes do not gate operation exposure.
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: BOUND_RECIPE_LOWERS_TO_OPERATION_PLAN_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: A bound recipe lowers to an operation plan; no side-channel execution.
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: OPERATION_PLAN_IS_PER_REQUEST_TRANSACTIONAL_INTENT_NOT_REUSABLE_RECIPE_ASSET_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: Operation plan is per-request transactional intent, distinct from the reusable recipe asset.
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: RECIPE_IS_A_VERSIONED_TYPED_OPERATION_COMPOSITION_ASSET_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: Recipe is a versioned, typed composition asset with identity and semantic digest.
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: RECIPE_IS_FINITE_DECLARATIVE_COMPOSITION_NOT_DURABLE_WORKFLOW_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: Recipe is finite declarative composition; durable orchestration belongs to Workflow.
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: RECIPE_ALGEBRA_OPERATES_OVER_CANONICAL_OPERATION_SEMANTICS_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: Recipe algebra composes canonical operation semantics (laws over effects), not ad-hoc recipe syntax.
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: RECIPE_SEQUENCE_IS_ASSOCIATIVE_WHERE_TYPED_COMPOSITION_IS_DEFINED_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: Sequence composition is associative where typed composition is defined.
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: RECIPE_HAS_TYPED_IDENTITY_COMPOSITION_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: Recipe identity is typed composition identity (structural), distinct from semantic digest.
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: RECIPE_COMMUTATIVITY_REQUIRES_PROVEN_SEMANTIC_INDEPENDENCE_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: Commutativity rewrites require proven semantic independence of operations.
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: RECIPE_PARALLELISM_EXPRESSES_SEMANTIC_INDEPENDENCE_NOT_RUNTIME_SCHEDULING_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: Recipe parallelism expresses semantic independence; runtime scheduling stays with the execution fabric.
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: RECIPE_REWRITES_FAIL_CLOSED_WHEN_LAW_PRECONDITIONS_ARE_UNKNOWN_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: Rewrites fail closed unless law preconditions are proven (see UNPROVEN_SEMANTIC_REWRITE_FAILS_CLOSED_V1).
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: OPERATION_EFFECTS_DRIVE_RECIPE_INDEPENDENCE_AND_CONFLICT_ANALYSIS_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: Operation effects are the basis for recipe independence and conflict analysis.
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: RECIPE_CANONICALIZATION_PRECEDES_SEMANTIC_DIGEST_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: Canonicalization precedes semantic digest computation (deterministic digests).
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: RECIPE_ID_IS_DISTINCT_FROM_RECIPE_SEMANTIC_DIGEST_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: Recipe identity and semantic digest are distinct, both typed.
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: TEMPLATE_IS_PARTIAL_BINDING_AND_DEFAULT_POLICY_OVER_RECIPE_NOT_SEMANTIC_AUTHORITY_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: Template supplies partial bindings/default policy over a recipe; it is not a semantic authority.
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: WORKFLOW_MAY_INVOKE_RECIPES_BUT_RECIPE_DOES_NOT_OWN_DURABLE_ORCHESTRATION_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: Workflow may invoke recipes; recipes never own durable orchestration.
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 - id: DSL_LOWERS_TO_TYPED_RECIPE_IR_AND_OPERATION_IR_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
   summary: DSL lowers to typed recipe IR and operation IR (IR_BEFORE_SYNTAX_V1).
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
 ## 9D OPERATION PLAN TRANSACTION
 
@@ -281,7 +281,7 @@
   status: IMPLEMENTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: CANONICAL_SEMANTICS
-  summary: Canonical transaction flow request -> resolve -> plan -> validate -> preview -> authorize -> atomic apply -> new revision. UI/REST/GraphQL/MCP/agents/recipes/DSL/canvas/workflow must not bypass this boundary.
+  summary: Canonical transaction flow request -> resolve -> plan -> validate -> preview -> authorize -> atomic apply -> new revision. Web/HTTP/MCP/Agent/Workflow must not bypass this boundary.
   implementation_status: "IMPLEMENTED (OperationPlan Transaction V1, Roadmap #19 completion; operation-plan-transaction-model-v1.md)"
   references: [docs/architecture/governance/operation-plan-transaction-model-v1.md, docs/architecture/governance/media-platform-integrated-architecture-roadmap-v2.md]
 
@@ -299,7 +299,7 @@
   status: ADOPTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: CANONICAL_SEMANTICS
-  summary: Typed semantic relationships and presentation/canvas edges remain distinct; selection/scope resolution is shared infrastructure for Operation/Recipe/Canvas/Agent/MCP/Workflow — not a generic graph-database domain authority.
+  summary: Typed semantic relationships and presentation/canvas edges remain distinct; selection/scope resolution is shared infrastructure for Operation/Canvas/Agent/MCP/Workflow — not a generic graph-database domain authority.
   implementation_status: DEFERRED (deferred-items SEMANTIC_RELATIONSHIP_SELECTION_FOUNDATION_IMPLEMENTATION)
   references: [docs/architecture/governance/semantic-relationship-selection-foundation-v1.md, docs/architecture/governance/project-state/deferred-items.yaml]
 
@@ -347,55 +347,55 @@
   implementation_status: NOT_STARTED
   references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
-## 9H GRAPHQL
+## 9H GRAPHQL (historical decisions only)
 
 - id: GRAPHQL_IS_APPLICATION_QUERY_PROJECTION_AND_COMMAND_TRANSPORT_NOT_DOMAIN_AUTHORITY_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: APPLICATION_ADAPTER
   summary: GraphQL is application query projection and command transport, never domain authority.
-  implementation_status: DEFERRED (deferred-items GRAPHQL_QUERY_ADAPTER)
-  references: [docs/architecture/governance/media-platform-integrated-architecture-roadmap-v2.md, docs/architecture/governance/project-state/deferred-items.yaml]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/media-platform-integrated-architecture-roadmap-v2.md, docs/architecture/governance/project-state/deferred-items.yaml]
 
 - id: GRAPHQL_SCHEMA_IS_A_PROJECTION_NOT_THE_CANONICAL_SCHEMA_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: APPLICATION_ADAPTER
   summary: GraphQL schema is a projection; the canonical schema stays platform-owned.
-  implementation_status: DEFERRED
-  references: [docs/architecture/governance/project-state/deferred-items.yaml]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-state/deferred-items.yaml]
 
 - id: GRAPHQL_MUTATIONS_LOWER_TO_APPLICATION_COMMANDS_AND_OPERATION_PLAN_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: APPLICATION_ADAPTER
   summary: Mutations lower to application commands and operation plan (transaction boundary never bypassed).
-  implementation_status: DEFERRED
-  references: [docs/architecture/governance/project-state/deferred-items.yaml]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-state/deferred-items.yaml]
 
 - id: GRAPHQL_SUBSCRIPTIONS_PROJECT_TYPED_EVENTS_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: APPLICATION_ADAPTER
   summary: Subscriptions project typed domain events.
-  implementation_status: DEFERRED
-  references: [docs/architecture/governance/project-state/deferred-items.yaml]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-state/deferred-items.yaml]
 
 - id: GRAPHQL_AND_MCP_ARE_PEER_ADAPTERS_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: APPLICATION_ADAPTER
   summary: GraphQL and MCP are peer adapters over the same semantic core.
-  implementation_status: PARTIALLY_IMPLEMENTED (MCP surface exists; GraphQL deferred)
-  references: [docs/architecture/governance/project-state/deferred-items.yaml]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-state/deferred-items.yaml]
 
 - id: GRAPHQL_IS_CONTROL_METADATA_PLANE_NOT_MEDIA_DATA_PLANE_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: APPLICATION_ADAPTER
   summary: GraphQL transports control/metadata; media data flows through the artifact/data plane.
-  implementation_status: DEFERRED
-  references: [docs/architecture/governance/project-state/deferred-items.yaml]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-state/deferred-items.yaml]
 ## 9I EXECUTION FABRIC
 
 - id: EXECUTION_FABRIC_IS_CROSS_DOMAIN_RUNTIME_AUTHORITY_V1
@@ -1721,7 +1721,7 @@
   status: ADOPTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PLATFORM
-  summary: Target conceptual chain - CreativeBrief -> Script -> Storyboard -> ShotPlan -> GenerationRequest/GenerationIntent -> Operation/Recipe/Workflow -> Provider -> Execution Fabric -> Artifact -> MediaAsset/MediaStream -> TimelineSourceBinding. CreativeBrief is typed/versioned intent; Script is its own revisioned domain object; Storyboard != Timeline; StoryboardPanel != Timeline clip; ShotPlan bridges creative to production intent; ShotPlan != RenderPlan; GenerationRequest/Intent != ExecutableTask; generated output enters Artifact authority first; no new universal MediaArtifact god object.
+  summary: Target conceptual chain - CreativeBrief -> Script -> Storyboard -> ShotPlan -> GenerationRequest/GenerationIntent -> Operation/Workflow -> Provider -> Execution Fabric -> Artifact -> pinned stream -> TimelineSourceBinding. CreativeBrief is typed/versioned intent; Script is its own revisioned domain object; Storyboard != Timeline; StoryboardPanel != Timeline clip; ShotPlan bridges creative to production intent; ShotPlan != RenderPlan; GenerationRequest/Intent != ExecutableTask; generated output enters Artifact authority first; no new universal MediaArtifact god object.
   implementation_status: NOT_STARTED
   references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
@@ -1731,7 +1731,7 @@
   status: ADOPTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: PRODUCT_SURFACE
-  summary: Planned application surfaces - Traditional NLE, Infinite Canvas, Visual Workflow/FLOW, AI/Hybrid Film Studio, Agent-first Studio, Automation Studio, Template Studio. Conceptual product surfaces - CREATE, PLAN, CANVAS, FLOW, EDIT, PRODUCE (not separate canonical domain models). Landing sequence - P0 design system/workspace shell/information architecture/interactive prototypes; P1 Traditional NLE -> FIRST_REAL_MEDIA_CUT; P2 FLOW -> Operation/Recipe validation; P3 Infinite Canvas; P4 AI/Hybrid Film Studio -> GOLDEN_STORY_01.
+  summary: Planned application surfaces - Traditional NLE, Infinite Canvas, Visual Workflow/FLOW, AI/Hybrid Film Studio, Agent-first Studio, Automation Studio, Template Studio. Conceptual product surfaces - CREATE, PLAN, CANVAS, FLOW, EDIT, PRODUCE (not separate canonical domain models). Landing sequence - P0 design system/workspace shell/information architecture/interactive prototypes; P1 Traditional NLE -> FIRST_REAL_MEDIA_CUT; P2 FLOW -> typed Operation validation; P3 Infinite Canvas; P4 AI/Hybrid Film Studio -> GOLDEN_STORY_01.
   implementation_status: NOT_STARTED (frontend track planned)
   references: [docs/architecture/governance/project-architecture-state-v1-consolidated-governance-bootstrap-revision-2.md]
 
@@ -2363,12 +2363,12 @@
   references: [docs/architecture/governance/project-architecture-state-v1-governance-expansion-1.md]
 
 - id: AGENT_MAY_COMPOSE_OPERATIONS_RECIPES_WORKFLOWS_AND_TOOLS_V1
-  status: ADOPTED
+  status: REJECTED
   persistence: REPOSITORY_PERSISTED
   authority_scope: AGENT_ORCHESTRATION
   summary: 'Agent may compose operations, recipes, workflows and tools while preserving canonical authority boundaries.'
-  implementation_status: NOT_STARTED
-  references: [docs/architecture/governance/project-architecture-state-v1-governance-expansion-1.md]
+  implementation_status: "Cancelled under OD-038 and OD-041. Historical statement only."
+  references: [docs/governance/OWNER_DECISIONS.md, docs/architecture/governance/project-architecture-state-v1-governance-expansion-1.md]
 
 - id: AGENT_REASONING_STATE_IS_NOT_CANONICAL_MEDIA_STATE_V1
   status: ADOPTED
