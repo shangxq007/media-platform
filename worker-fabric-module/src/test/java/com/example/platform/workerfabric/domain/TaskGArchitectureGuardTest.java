@@ -530,12 +530,31 @@ class TaskGArchitectureGuardTest {
     }
 
     @Test
-    void retiredRenderLeaseMechanicsDefinitionCountRemainsFive() {
-        assertThat(retiredRenderLeaseMechanics())
-                .as("RETIRED_RENDER_LEASE_MECHANICS_DEFINITION_COUNT=5; structural scan uses "
-                        + "lease identity/time/status field types and repository/service dependencies; "
-                        + "all five definitions are unregistered mechanics, not active authorities")
-                .hasSize(5);
+    void retiredRenderLeaseMechanicsCannotReturnInAnotherPackage() {
+        var renderMain = REPO_ROOT.resolve("render-module/src/main/java");
+        assertThat(WORKER_DOMAIN.resolve("TaskLease.java")).isRegularFile();
+        assertThat(WORKER_INFRASTRUCTURE.resolve("JooqExecutionLifecycleBoundary.java")).isRegularFile();
+        assertThat(productionJavaFiles(renderMain)).isNotEmpty();
+        assertThat(retiredRenderLeaseMechanics(renderMain))
+                .as("The Render module cannot recreate an independent lease or compensation authority")
+                .isEmpty();
+    }
+
+    @Test
+    void renderLeaseGuardDetectsAllFormerMechanics(@TempDir Path sourceRoot) throws IOException {
+        var moved = Files.createDirectories(sourceRoot.resolve("other/packageName"));
+        Files.writeString(moved.resolve("Record.java"), "record Record(long leaseVersion, String heartbeatTokenHash) {}");
+        Files.writeString(moved.resolve("Repository.java"),
+                "class Repository { DSLContext db; RenderJobLeaseRecord current; }");
+        Files.writeString(moved.resolve("Service.java"),
+                "class Service { private final RenderJobLeaseRepository repo; RenderJobLeaseRecord current; }");
+        Files.writeString(moved.resolve("Compensation.java"),
+                "class Compensation { private final RenderJobLeaseService service; void expireStaleLeases() {} }");
+        Files.writeString(moved.resolve("Status.java"), "enum Status { CLAIMED, RENEWED, RELEASED, EXPIRED, FAILED }");
+        Files.writeString(moved.resolve("Unrelated.java"), "record Unrelated(long leaseVersion) {}");
+        assertThat(retiredRenderLeaseMechanics(sourceRoot)).containsExactlyInAnyOrder(
+                "other/packageName/Record.java", "other/packageName/Repository.java",
+                "other/packageName/Service.java", "other/packageName/Compensation.java", "other/packageName/Status.java");
     }
 
     @Test
@@ -705,11 +724,9 @@ class TaskGArchitectureGuardTest {
                 .collect(Collectors.toCollection(TreeSet::new));
     }
 
-    private static Set<String> retiredRenderLeaseMechanics() {
-        Path farm = REPO_ROOT.resolve(
-                "render-module/src/main/java/com/example/platform/render/infrastructure/farm");
+    private static Set<String> retiredRenderLeaseMechanics(Path sourceRoot) {
         Set<String> mechanics = new TreeSet<>();
-        productionJavaFiles(farm).forEach(path -> {
+        productionJavaFiles(sourceRoot).forEach(path -> {
             String executableSource = stripComments(source(path));
             boolean persistedLeaseRecord = executableSource.contains("long leaseVersion")
                     && executableSource.contains("String heartbeatTokenHash");
@@ -727,7 +744,7 @@ class TaskGArchitectureGuardTest {
                     || leaseRepositoryOrServiceDependency
                     || compensationDependency
                     || leaseStateAlgebra) {
-                mechanics.add(relative(path));
+                mechanics.add(relative(sourceRoot, path));
             }
         });
         return mechanics;
