@@ -73,6 +73,22 @@ class SourceMediaUploadControllerTest {
     }
 
     @Test void successfulAdmissionReturnsOnlyLogicalPin() throws Exception {
+        exerciseUpload(null);
+    }
+
+    @Test void retryAfterStorageInterruptionDoesNotProbeOrChargeFirstAttempt() throws Exception {
+        exerciseUpload("interruption");
+    }
+
+    @Test void retryAfterProbeFailureDoesNotChargeOrPublishFirstAttempt() throws Exception {
+        exerciseUpload("probe");
+    }
+
+    @Test void retryAfterAdmissionFailureRollsBackQuotaAndDoesNotPublishFirstAttempt() throws Exception {
+        exerciseUpload("admission");
+    }
+
+    private void exerciseUpload(String failure) throws Exception {
         TenantContext.set("tenant-a");
         var authorization = mock(TimelineProjectAuthorizationService.class);
         var projects = mock(ProjectReadQuery.class);
@@ -119,11 +135,46 @@ class SourceMediaUploadControllerTest {
                 com.example.platform.shared.time.MediaTime.ofMillis(1000),
                 java.util.List.of(new ArtifactSourceFacts.Stream("artifact-1:s0", ArtifactSourceFacts.Kind.VIDEO,
                         com.example.platform.shared.time.MediaTime.ofMillis(1000))))));
+        var manager = transactions();
         var controller = new SourceMediaUploadController(authorization, projects, actors,
-                commercial, quota, new QuotaPolicyService(), storage, artifacts, sourceFacts, sourceCatalog, transactions(), mock(com.example.platform.creative.CameraLibrary.class));
+                commercial, quota, new QuotaPolicyService(), storage, artifacts, sourceFacts, sourceCatalog, manager,
+                mock(com.example.platform.creative.CameraLibrary.class));
         byte[] media = new byte[]{0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0};
-        var result = controller.upload("tenant-a", "project-a", "upload-1",
-                new MockMultipartFile("file", "source.mp4", "video/mp4", media), null, null);
+        var file = new MockMultipartFile("file", "source.mp4", "video/mp4", media);
+        if (failure != null) {
+            org.junit.jupiter.api.function.Executable first =
+                    () -> controller.upload("tenant-a", "project-a", "upload-1", file, null, null);
+            switch (failure) {
+                case "interruption" -> {
+                    when(storage.writeSource(any(), any(), any(), eq(16L), eq("video/mp4")))
+                            .thenThrow(new java.io.UncheckedIOException(new java.io.InterruptedIOException("incomplete upload")))
+                            .thenReturn(new StorageOutputPort.WrittenOutput(issuance, mock(StorageReference.class)));
+                    assertThrows(java.io.UncheckedIOException.class, first);
+                    verifyNoInteractions(artifacts, quota);
+                }
+                case "probe" -> {
+                    when(artifacts.prepare(any())).thenThrow(new IllegalArgumentException("probe rejected"))
+                            .thenReturn(mock(ArtifactUploadAdmissionPort.PreparedSource.class));
+                    assertThrows(IllegalArgumentException.class, first);
+                    verify(artifacts, never()).admitPrepared(any(), any());
+                    verifyNoInteractions(quota);
+                }
+                case "admission" -> {
+                    when(artifacts.admitPrepared(any(), any())).thenThrow(new IllegalStateException("admission failed"))
+                            .thenReturn(new ArtifactUploadAdmissionPort.AdmissionResult(
+                                    new ArtifactId("artifact-1"), "fingerprint-1"));
+                    assertThrows(IllegalStateException.class, first);
+                    verify(manager).rollback(any());
+                    verify(quota).execute(any());
+                }
+                default -> throw new AssertionError(failure);
+            }
+            verifyNoInteractions(sourceCatalog, sourceFacts);
+        }
+        var result = controller.upload("tenant-a", "project-a", "upload-1", file, null, null);
+        var keys = ArgumentCaptor.forClass(IssuanceIdempotencyKey.class);
+        verify(storage, times(failure == null ? 1 : 2)).writeSource(any(),keys.capture(),any(),eq(16L),eq("video/mp4"));
+        assertEquals(1, keys.getAllValues().stream().map(IssuanceIdempotencyKey::value).distinct().count());
         assertEquals("artifact-1", result.artifactId());
         assertEquals("artifact-1", result.mediaAssetId());
         assertEquals("source.mp4", result.name());
@@ -131,7 +182,7 @@ class SourceMediaUploadControllerTest {
         verify(sourceCatalog).recordUpload(eq("tenant-a"), eq("project-a"), eq(new ArtifactId("artifact-1")),
                 eq(ContentDigest.sha256("a".repeat(64))), eq("source.mp4"), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull());
         var captured = ArgumentCaptor.forClass(ArtifactUploadAdmission.class);
-        verify(artifacts).admitPrepared(any(), captured.capture());
+        verify(artifacts, times("admission".equals(failure) ? 2 : 1)).admitPrepared(any(), captured.capture());
         assertEquals("project-a", captured.getValue().scope().projectId());
         assertEquals("workspace-a", captured.getValue().scope().workspaceId());
         assertEquals("quota-operation-1", captured.getValue().quotaDecisionId());
