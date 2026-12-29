@@ -113,7 +113,11 @@ class WorkspacePoolAuthorizationTest extends WorkspaceAuthorityHttpTest {
         for (long amount : List.of(0L, -1L, Long.MIN_VALUE, Long.MAX_VALUE)) {
             body.put("quotaAmount", amount);
             for (var route : List.of("/allocate", "/reclaim")) {
-                assertEquals(400, call("POST", endpoint + route, body, creator).statusCode());
+                int expected = amount == Long.MAX_VALUE ? 409 : 400;
+                var response = call("POST", endpoint + route, body, creator);
+                assertEquals(expected, response.statusCode(), route + " amount=" + amount);
+                assertEquals(expected == 409 ? "COMMON-409-001" : "COMMON-400-001",
+                        json.readTree(response.body()).get("errorCode").asText());
                 assertEquals(before, state(ws));
             }
         }
