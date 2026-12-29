@@ -92,7 +92,7 @@ class NotificationIngressPersistenceTest extends PostgresTestContainerSupport {
     private final NotificationInboundEvent event = new NotificationInboundEvent("render.job.created", "job-ep20", Map.of("renderJobId", "job-ep20"));
 
     @BeforeEach void prepare() {
-        dsl.execute("TRUNCATE infrastructure.outbox_events, notification.notification_event, notification.notification_delivery");
+        dsl.execute("TRUNCATE infrastructure.outbox_events, notification.notification_event, notification.notification_delivery, notification.notification_delivery_record");
         reset(provider); reset(rawOutbox);
         when(provider.channel()).thenReturn("TEST");
         when(provider.providerCode()).thenReturn("TEST");

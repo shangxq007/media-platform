@@ -73,7 +73,7 @@ class NovuNotificationProviderFallbackTest {
 
         DeliveryCommand command = new DeliveryCommand(
                 "evt-1", "NOVU", "Subject", "Body",
-                Map.of("novuWorkflowId", "workflow-123"));
+                Map.of("novuWorkflowId", "workflow-123", "subscriberId", "sub-456"));
 
         PlatformException ex = assertThrows(PlatformException.class, () -> provider.send(command));
         assertEquals("NOTIFICATION-NOVU-503-001", ex.getErrorCode().code());
@@ -101,19 +101,20 @@ class NovuNotificationProviderFallbackTest {
         when(requestBodySpec.header(anyString(), anyString())).thenReturn(requestBodySpec);
         when(requestBodySpec.body(any(Map.class))).thenReturn(requestBodySpec);
         when(requestBodySpec.retrieve()).thenReturn(responseSpec);
-        when(responseSpec.body(String.class)).thenReturn("{\"data\":{\"triggered\":true}}");
+        when(responseSpec.body(Map.class)).thenReturn(Map.of("data", Map.of("triggered", true, "transactionId", "trans-1")));
 
         DeliveryCommand command = new DeliveryCommand(
                 "evt-1", "NOVU", "Subject", "Body",
                 Map.of("novuWorkflowId", "workflow-123", "subscriberId", "sub-456"));
 
         DeliveryResult result = provider.send(command);
-        assertEquals("SENT", result.status());
+        assertEquals("ACCEPTED", result.status());
+        assertEquals("trans-1", result.providerMessageId());
         assertTrue(result.responsePayload().contains("triggered"));
     }
 
     @Test
-    void sendReturnsFailedOnRestClientException() {
+    void lostReplyIsUncertainAndDoesNotDiscloseTransportDetails() {
         NovuNotificationProvider provider = new NovuNotificationProvider(
                 "key", "https://api.novu.co/v1", restClientBuilder);
 
@@ -122,15 +123,16 @@ class NovuNotificationProviderFallbackTest {
         when(requestBodySpec.header(anyString(), anyString())).thenReturn(requestBodySpec);
         when(requestBodySpec.body(any(Map.class))).thenReturn(requestBodySpec);
         when(requestBodySpec.retrieve()).thenReturn(responseSpec);
-        when(responseSpec.body(String.class)).thenThrow(new RestClientException("Connection refused"));
+        when(responseSpec.body(Map.class)).thenThrow(new RestClientException("Connection refused"));
 
         DeliveryCommand command = new DeliveryCommand(
                 "evt-1", "NOVU", "Subject", "Body",
-                Map.of("novuWorkflowId", "workflow-123"));
+                Map.of("novuWorkflowId", "workflow-123", "subscriberId", "sub-456"));
 
         DeliveryResult result = provider.send(command);
-        assertEquals("FAILED", result.status());
-        assertTrue(result.responsePayload().contains("Connection refused"));
+        assertEquals("UNCERTAIN", result.status());
+        assertFalse(result.responsePayload().contains("Connection refused"));
+        verify(restClient).post();
     }
 
     @Test
@@ -143,38 +145,45 @@ class NovuNotificationProviderFallbackTest {
         when(requestBodySpec.header(anyString(), anyString())).thenReturn(requestBodySpec);
         when(requestBodySpec.body(any(Map.class))).thenReturn(requestBodySpec);
         when(requestBodySpec.retrieve()).thenReturn(responseSpec);
-        when(responseSpec.body(String.class)).thenThrow(new RestClientException("Timeout"));
+        when(responseSpec.body(Map.class)).thenThrow(new RestClientException("Timeout"));
 
         DeliveryCommand command = new DeliveryCommand(
                 "evt-1", "NOVU", "Subject", "Body",
-                Map.of("novuWorkflowId", "workflow-123"));
+                Map.of("novuWorkflowId", "workflow-123", "subscriberId", "sub-456"));
 
         assertDoesNotThrow(() -> provider.send(command),
                 "Novu failure should return result, not throw");
     }
 
     @Test
-    void sendUsesSubjectAsSubscriberIdWhenMissing() {
-        NovuNotificationProvider provider = new NovuNotificationProvider(
-                "key", "https://api.novu.co/v1", restClientBuilder);
-
-        when(restClient.post()).thenReturn(requestBodyUriSpec);
-        when(requestBodyUriSpec.uri("/events/trigger")).thenReturn(requestBodySpec);
-        when(requestBodySpec.header(anyString(), anyString())).thenReturn(requestBodySpec);
-        when(requestBodySpec.body(any(Map.class))).thenReturn(requestBodySpec);
-        when(requestBodySpec.retrieve()).thenReturn(responseSpec);
-        when(responseSpec.body(String.class)).thenReturn("{\"ok\":true}");
-
-        DeliveryCommand command = new DeliveryCommand(
-                "evt-1", "NOVU", "user-789", "Body",
+    void subjectCannotSubstituteForAnAbsentSubscriber() {
+        var provider = new NovuNotificationProvider("key", "https://api.novu.co/v1", restClientBuilder);
+        var command = new DeliveryCommand("evt-1", "NOVU", "user-789", "Body",
                 Map.of("novuWorkflowId", "workflow-123"));
-
-        DeliveryResult result = provider.send(command);
-        assertEquals("SENT", result.status());
+        assertEquals("UNAVAILABLE", provider.send(command).status());
+        verifyNoInteractions(restClient);
     }
 
     @Test
-    void failureResultContainsErrorMessage() {
+    void explicitRejectionAndMissingEvidenceRemainDistinct() {
+        var provider = new NovuNotificationProvider("key", "https://api.novu.co/v1", restClientBuilder);
+        when(restClient.post()).thenReturn(requestBodyUriSpec);
+        when(requestBodyUriSpec.uri("/events/trigger")).thenReturn(requestBodySpec);
+        when(requestBodySpec.header(anyString(), anyString())).thenReturn(requestBodySpec);
+        when(requestBodySpec.body(any(Map.class))).thenReturn(requestBodySpec);
+        when(requestBodySpec.retrieve()).thenReturn(responseSpec);
+        when(responseSpec.body(Map.class)).thenReturn(Map.of("data", Map.of("triggered", false)))
+                .thenReturn(Map.of("ok", true)).thenReturn(null);
+        for (String status : java.util.List.of("FAILED", "UNCERTAIN", "UNCERTAIN")) {
+            var command = new DeliveryCommand(java.util.UUID.randomUUID().toString(), "NOVU", "subject", "body",
+                    Map.of("novuWorkflowId", "workflow-123", "subscriberId", "user"));
+            assertEquals(status, provider.send(command).status());
+        }
+        verify(restClient, times(3)).post();
+    }
+
+    @Test
+    void gatewayFailureDoesNotExposeTheRawReply() {
         NovuNotificationProvider provider = new NovuNotificationProvider(
                 "key", "https://api.novu.co/v1", restClientBuilder);
 
@@ -183,14 +192,15 @@ class NovuNotificationProviderFallbackTest {
         when(requestBodySpec.header(anyString(), anyString())).thenReturn(requestBodySpec);
         when(requestBodySpec.body(any(Map.class))).thenReturn(requestBodySpec);
         when(requestBodySpec.retrieve()).thenReturn(responseSpec);
-        when(responseSpec.body(String.class)).thenThrow(new RestClientException("502 Bad Gateway"));
+        when(responseSpec.body(Map.class)).thenThrow(new RestClientException("502 Bad Gateway"));
 
         DeliveryCommand command = new DeliveryCommand(
                 "evt-1", "NOVU", "Subject", "Body",
-                Map.of("novuWorkflowId", "workflow-123"));
+                Map.of("novuWorkflowId", "workflow-123", "subscriberId", "sub-456"));
 
         DeliveryResult result = provider.send(command);
-        assertTrue(result.responsePayload().contains("502 Bad Gateway"),
-                "Failure payload should contain the original error message");
+        assertEquals("UNCERTAIN", result.status());
+        assertFalse(result.responsePayload().contains("502 Bad Gateway"));
+        verify(restClient).post();
     }
 }

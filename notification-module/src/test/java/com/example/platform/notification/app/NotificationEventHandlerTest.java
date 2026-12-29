@@ -50,7 +50,7 @@ class NotificationEventHandlerTest extends PostgresTestContainerSupport {
 
     @BeforeEach
     void setUp() {
-        dsl.execute("truncate table notification.notification_delivery, notification.notification_event");
+        dsl.execute("truncate table notification.notification_delivery, notification.notification_delivery_record, notification.notification_event");
 
         renderingService = mock(NotificationRenderingService.class);
         when(renderingService.render(

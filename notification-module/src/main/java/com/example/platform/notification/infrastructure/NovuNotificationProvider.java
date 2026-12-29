@@ -23,7 +23,6 @@ public class NovuNotificationProvider implements NotificationProvider {
     private static final Logger log = LoggerFactory.getLogger(NovuNotificationProvider.class);
 
     private final String apiKey;
-    private final String baseUrl;
     private final boolean enabled;
     private final RestClient restClient;
 
@@ -32,7 +31,6 @@ public class NovuNotificationProvider implements NotificationProvider {
             @Value("${app.notification.novu.base-url:https://api.novu.co/v1}") String baseUrl,
             RestClient.Builder restClientBuilder) {
         this.apiKey = apiKey;
-        this.baseUrl = baseUrl;
         this.enabled = apiKey != null && !apiKey.isBlank();
         this.restClient = restClientBuilder.baseUrl(baseUrl).build();
     }
@@ -74,7 +72,7 @@ public class NovuNotificationProvider implements NotificationProvider {
 
         String subscriberId = command.metadata() != null ? (String) command.metadata().get("subscriberId") : null;
         if (subscriberId == null || subscriberId.isBlank()) {
-            subscriberId = command.subject();
+            return new DeliveryResult("UNAVAILABLE", "Missing subscriber");
         }
 
         Map<String, Object> payload = Map.of(
@@ -84,20 +82,25 @@ public class NovuNotificationProvider implements NotificationProvider {
         );
 
         try {
-            String response = restClient.post()
+            Map<?, ?> response = restClient.post()
                     .uri("/events/trigger")
                     .header(HttpHeaders.AUTHORIZATION, "ApiKey " + apiKey)
                     .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
                     .body(payload)
                     .retrieve()
-                    .body(String.class);
-
-            log.info("NovuNotificationProvider: triggered workflow={}, eventId={}", workflowId, command.eventId());
-            return new DeliveryResult("SENT", response);
-        } catch (RestClientException e) {
-            log.error("NovuNotificationProvider: failed to trigger workflow={}, eventId={}, error={}",
-                    workflowId, command.eventId(), e.getMessage());
-            return new DeliveryResult("FAILED", "{\"error\":\"" + e.getMessage() + "\"}");
+                    .body(Map.class);
+            if (response == null || !(response.get("data") instanceof Map<?, ?> data)
+                    || !(data.get("triggered") instanceof Boolean triggered)) {
+                return new DeliveryResult("UNCERTAIN", "Unconfirmed trigger");
+            }
+            if (!triggered) return new DeliveryResult("FAILED", "Trigger rejected");
+            Object id = data.get("transactionId");
+            if (id == null) id = response.get("id");
+            return new DeliveryResult("ACCEPTED", "{\"triggered\":true}",
+                    id instanceof String value && !value.isBlank() && value.length() <= 128 ? value : null);
+        } catch (RestClientException uncertain) {
+            log.warn("Novu trigger unconfirmed for eventId={}", command.eventId());
+            return new DeliveryResult("UNCERTAIN", "Unconfirmed trigger");
         }
     }
 }

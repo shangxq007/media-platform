@@ -104,19 +104,7 @@ public class SpringNotificationEventPublisher {
         var rendered = renderingService.render(templateCode, eventKey, userId, payload);
 
         for (String channel : effectiveChannels) {
-            if (!"IN_APP".equals(channel)) {
-                deliver(eventId, eventDef, tenantId, userId, channel, rendered.subject(), rendered.body(), payload);
-            }
-        }
-
-        if (effectiveChannels.contains("IN_APP")) {
-            String type = mapSeverityToType(eventDef.severity());
-            inboxService.createInboxItem(userId, eventKey, type,
-                    rendered.subject(), rendered.body(),
-                    payload != null ? (String) payload.get("link") : null,
-                    payload != null ? (String) payload.get("actorId") : null,
-                    payload != null ? (String) payload.get("resourceType") : null,
-                    payload != null ? (String) payload.get("resourceId") : null);
+            deliver(eventId, eventDef, tenantId, userId, channel, rendered.subject(), rendered.body(), payload);
         }
     }
 
@@ -140,60 +128,48 @@ public class SpringNotificationEventPublisher {
                 "DELIVERY_RECORD", deliveryId,
                 Map.of("eventKey", eventKey, "userId", userId, "channel", channel));
 
-        try {
-            String novuWfId = definition.novuWorkflowId();
-            java.util.Map<String, Object> meta = new java.util.HashMap<>();
-            meta.put("subjectId", userId);
-            meta.put("novuWorkflowId", novuWfId);
+        DeliveryResult result;
+        if ("IN_APP".equals(channel)) {
+            var item = inboxService.createInboxItem(userId, eventKey, mapSeverityToType(definition.severity()),
+                    subject, body, payload != null ? (String) payload.get("link") : null,
+                    payload != null ? (String) payload.get("actorId") : null,
+                    payload != null ? (String) payload.get("resourceType") : null,
+                    payload != null ? (String) payload.get("resourceId") : null);
+            result = new DeliveryResult("DELIVERED", "Inbox item persisted", item.id());
+        } else {
+            var meta = new java.util.HashMap<String, Object>();
+            meta.put("novuWorkflowId", definition.novuWorkflowId());
             meta.put("subscriberId", userId);
-            DeliveryCommand command = new DeliveryCommand(eventId, channel,
-                    subject != null ? subject : eventKey,
-                    body != null ? body : NotificationPayloadJson.toJson(payload),
-                    meta);
-
-            DeliveryResult result = providerRouter.route(command);
-
-            if ("SENT".equals(result.status())) {
-                dsl.update(NOTIFICATION_DELIVERY_RECORD)
-                        .set(NOTIFICATION_DELIVERY_RECORD.STATUS, "SENT")
-                        .set(NOTIFICATION_DELIVERY_RECORD.ATTEMPTS, 1)
-                        .set(NOTIFICATION_DELIVERY_RECORD.SENT_AT, LocalDateTime.now())
-                        .set(NOTIFICATION_DELIVERY_RECORD.PROVIDER_MESSAGE_ID, extractMessageId(result.responsePayload()))
-                        .where(NOTIFICATION_DELIVERY_RECORD.ID.eq(deliveryId))
-                        .execute();
-
-                audit.record("SYSTEM", "NOTIFICATION_DELIVERY_SENT", "NOTIFICATION",
-                        "DELIVERY_RECORD", deliveryId,
-                        Map.of("eventKey", eventKey, "userId", userId, "channel", channel));
-            } else {
-                dsl.update(NOTIFICATION_DELIVERY_RECORD)
-                        .set(NOTIFICATION_DELIVERY_RECORD.STATUS, "FAILED")
-                        .set(NOTIFICATION_DELIVERY_RECORD.ATTEMPTS, 1)
-                        .set(NOTIFICATION_DELIVERY_RECORD.FAILED_AT, LocalDateTime.now())
-                        .set(NOTIFICATION_DELIVERY_RECORD.ERROR_CODE, "NOTIFICATION_DELIVERY_FAILED")
-                        .where(NOTIFICATION_DELIVERY_RECORD.ID.eq(deliveryId))
-                        .execute();
-
-                audit.record("SYSTEM", "NOTIFICATION_DELIVERY_FAILED", "NOTIFICATION",
-                        "DELIVERY_RECORD", deliveryId,
-                        Map.of("eventKey", eventKey, "userId", userId, "channel", channel,
-                                "error", result.responsePayload()));
+            var command = new DeliveryCommand(eventId, channel, subject != null ? subject : eventKey,
+                    body != null ? body : NotificationPayloadJson.toJson(payload), meta);
+            try {
+                result = providerRouter.route(command);
+            } catch (RuntimeException uncertain) {
+                log.warn("Notification reply unconfirmed for deliveryId={}", deliveryId);
+                result = new DeliveryResult("UNCERTAIN", "Unconfirmed reply");
             }
-        } catch (Exception e) {
-            log.error("SpringNotificationEventPublisher: delivery failed for deliveryId={}, error={}", deliveryId, e.getMessage());
-            dsl.update(NOTIFICATION_DELIVERY_RECORD)
-                    .set(NOTIFICATION_DELIVERY_RECORD.STATUS, "FAILED")
-                    .set(NOTIFICATION_DELIVERY_RECORD.ATTEMPTS, 1)
-                    .set(NOTIFICATION_DELIVERY_RECORD.FAILED_AT, LocalDateTime.now())
-                    .set(NOTIFICATION_DELIVERY_RECORD.ERROR_CODE, "NOTIFICATION_DELIVERY_FAILED")
-                    .where(NOTIFICATION_DELIVERY_RECORD.ID.eq(deliveryId))
-                    .execute();
-
-            audit.record("SYSTEM", "NOTIFICATION_DELIVERY_FAILED", "NOTIFICATION",
-                    "DELIVERY_RECORD", deliveryId,
-                    Map.of("eventKey", eventKey, "userId", userId, "channel", channel,
-                            "error", e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
         }
+
+        var record = NOTIFICATION_DELIVERY_RECORD;
+        String status = result.status();
+        boolean failed = "FAILED".equals(status);
+        boolean unavailable = "UNAVAILABLE".equals(status);
+        boolean accepted = "ACCEPTED".equals(status) || "DELIVERED".equals(status);
+        var recorded = LocalDateTime.now();
+        // Receipt or audit errors must never turn an accepted send into a retryable transport failure.
+        int updated = dsl.update(record)
+                .set(record.STATUS, status)
+                .set(record.ATTEMPTS, unavailable ? 0 : 1)
+                .set(record.SENT_AT, accepted ? recorded : (LocalDateTime) null)
+                .set(record.FAILED_AT, failed ? recorded : (LocalDateTime) null)
+                .set(record.PROVIDER_MESSAGE_ID, result.providerMessageId())
+                .set(record.ERROR_CODE, accepted ? null : "NOTIFICATION_DELIVERY_" + status)
+                .where(record.ID.eq(deliveryId).and(record.TENANT_ID.eq(tenantId))
+                        .and(record.EVENT_ID.eq(eventId)).and(record.STATUS.eq("PENDING")))
+                .execute();
+        if (updated != 1) throw new IllegalStateException("Notification receipt not recorded");
+        audit.record("SYSTEM", "NOTIFICATION_DELIVERY_" + status, "NOTIFICATION",
+                "DELIVERY_RECORD", deliveryId, Map.of("eventKey", eventKey, "userId", userId, "channel", channel));
     }
 
     private String mapSeverityToType(String severity) {
@@ -204,16 +180,5 @@ public class SpringNotificationEventPublisher {
             case "CRITICAL" -> "ERROR";
             default -> "INFO";
         };
-    }
-
-    private String extractMessageId(String responsePayload) {
-        if (responsePayload == null || responsePayload.isBlank()) return null;
-        try {
-            Map<?, ?> map = NotificationPayloadJson.fromJson(responsePayload, Map.class);
-            Object id = map.get("id");
-            return id != null ? id.toString() : null;
-        } catch (Exception e) {
-            return null;
-        }
     }
 }

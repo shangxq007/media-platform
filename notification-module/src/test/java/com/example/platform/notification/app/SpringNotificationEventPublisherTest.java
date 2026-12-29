@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.example.platform.notification.domain.*;
-import com.example.platform.notification.testsupport.NotificationTestSchemaFixture;
 import com.example.platform.auditcontract.api.AuditPort;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.TenantContext;
@@ -91,9 +90,9 @@ class SpringNotificationEventPublisherTest extends PostgresTestContainerSupport 
 
     @BeforeAll
     static void setUpSchema() {
+        com.example.platform.shared.test.TestDatabaseSchema.migrateApplication();
         schemaDataSource = createDataSource();
         schemaDsl = DSL.using(schemaDataSource, org.jooq.SQLDialect.POSTGRES);
-        NotificationTestSchemaFixture.createSchema(schemaDsl);
     }
 
     @AfterAll
@@ -104,13 +103,27 @@ class SpringNotificationEventPublisherTest extends PostgresTestContainerSupport 
     @BeforeEach
     void setUp() {
         TenantContext.set("test-tenant");
-        NotificationTestSchemaFixture.truncate(schemaDsl);
+        schemaDsl.execute("truncate table notification.notification_user_inbox, notification.notification_delivery_record, "
+                + "notification.notification_preference, notification.notification_delivery, notification.notification_record, "
+                + "notification.notification_channel_binding, notification.notification_subscription, "
+                + "notification.notification_template, notification.notification_event_definition, notification.notification_event");
         seedEventDefinitions();
     }
 
     @AfterEach
     void tearDown() {
         TenantContext.clear();
+    }
+
+    @Test
+    void inboxHasAPersistedReceiptAndUnboundExternalChannelsNeverClaimASend() {
+        publisher.publishToUser("recipient", "render.job.completed", Map.of("jobId", "job-1"));
+        assertEquals(1, dsl.fetchCount(dsl.selectFrom(org.jooq.impl.DSL.table("notification.notification_delivery_record d"))
+                .where("d.status='DELIVERED' and d.channel_type='IN_APP' and d.tenant_id='test-tenant' "
+                        + "and exists (select 1 from notification.notification_user_inbox i where i.id=d.provider_message_id "
+                        + "and i.tenant_id=d.tenant_id and i.user_id=d.user_id)")));
+        assertEquals(3, dsl.fetchCount(dsl.selectFrom(org.jooq.impl.DSL.table("notification.notification_delivery_record"))
+                .where("status='UNAVAILABLE' and attempts=0 and sent_at is null and provider_message_id is null")));
     }
 
     private void seedEventDefinitions() {
