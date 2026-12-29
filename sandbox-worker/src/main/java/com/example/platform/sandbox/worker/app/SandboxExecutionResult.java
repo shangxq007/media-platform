@@ -1,5 +1,7 @@
 package com.example.platform.sandbox.worker.app;
 
+import com.example.platform.sandbox.SandboxFailureCode;
+
 /**
  * Result of a sandbox code execution.
  */
@@ -21,17 +23,28 @@ public record SandboxExecutionResult(
         ERROR
     }
 
-    public static SandboxExecutionResult success(String stdout, boolean truncated) {
-        return new SandboxExecutionResult(Status.SUCCESS, stdout, "", 0, 0, truncated, "", "");
-    }
-
-    public static SandboxExecutionResult failed(String stderr, int exitCode) {
-        return new SandboxExecutionResult(Status.FAILED, "", stderr, exitCode, 0, false, "", "");
-    }
-
-    public static SandboxExecutionResult timeout(long timeoutMs) {
-        return new SandboxExecutionResult(Status.TIMEOUT, "", "", -1, timeoutMs, false,
-                "TIMEOUT", "Execution timed out after " + timeoutMs + "ms");
+    static SandboxExecutionResult from(com.example.platform.sandbox.SandboxExecutionResult process, long timeoutMs) {
+        var elapsed = process.observation().elapsed();
+        if (elapsed == null || elapsed.isNegative()) return error("Missing execution duration");
+        long duration = elapsed.toMillis();
+        int exit = process.exitCode().orElse(-1);
+        boolean truncated = process.stdout().truncated() || process.stderr().truncated();
+        var failure = process.failure().orElse(null);
+        if (failure != null && failure.code() == SandboxFailureCode.PROCESS_TIMEOUT) {
+            return new SandboxExecutionResult(Status.TIMEOUT, "", "", -1, duration, truncated,
+                    "TIMEOUT", "Execution timed out after " + timeoutMs + "ms");
+        }
+        if (failure != null && failure.code() != SandboxFailureCode.PROCESS_CRASHED) {
+            return new SandboxExecutionResult(Status.ERROR, "", "", -1, duration, truncated,
+                    "ERROR", failure.code().name());
+        }
+        if (failure == null && process.exitCode().isEmpty()) return error("Missing process exit status");
+        if (failure != null || exit != 0) {
+            return new SandboxExecutionResult(Status.FAILED, "", process.stderr().utf8(), exit,
+                    duration, truncated, "", "");
+        }
+        return new SandboxExecutionResult(Status.SUCCESS, process.stdout().utf8(), "", 0,
+                duration, truncated, "", "");
     }
 
     public static SandboxExecutionResult denied(String message) {

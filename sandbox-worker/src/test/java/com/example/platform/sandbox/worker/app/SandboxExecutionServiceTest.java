@@ -101,8 +101,72 @@ class SandboxExecutionServiceTest {
         SandboxExecutionResult result = executionService.execute(
                 "python", "print('x' * 2000000)", 10000);
 
-        assertTrue(result.truncated() || result.stdout().length() <= 1024 * 1024 + 100,
-                "Output should be truncated to maxOutputBytes");
+        assertEquals(SandboxExecutionResult.Status.SUCCESS, result.status());
+        assertTrue(result.truncated());
+        assertEquals(1024 * 1024, result.stdout().getBytes(StandardCharsets.UTF_8).length);
+    }
+
+    @Test
+    void allowListCannotInventAnInterpreterOrChangeAfterBinding() {
+        var input = new java.util.ArrayList<>(List.of("python", "other"));
+        var props = new SandboxWorkerProperties(3, 64, 4, 500, input);
+        input.add("py");
+        var service = new SandboxExecutionService(props, (cmd, ws, dir, ro, env, timeout, cap, cancel) ->
+                fail("Denied input must never reach a process"));
+        assertEquals(SandboxExecutionResult.Status.DENIED, service.execute("other", "pass", 500).status());
+        assertEquals(SandboxExecutionResult.Status.DENIED, service.execute("py", "pass", 500).status());
+        assertEquals(SandboxExecutionResult.Status.DENIED, service.execute("python", "中文", 500).status());
+    }
+
+    @Test
+    void failedProcessReportsStderrTruncationAndActualElapsedTime() {
+        var props = new SandboxWorkerProperties(3, 4, 64, 500, List.of("python"));
+        var workspace = new java.util.concurrent.atomic.AtomicReference<Path>();
+        var service = new SandboxExecutionService(props, (cmd, ws, dir, ro, env, timeout, cap, cancel) -> {
+            workspace.set(ws);
+            assertEquals(Duration.ofSeconds(3), timeout);
+            assertEquals(4, cap);
+            assertEquals("python3", cmd.getFirst());
+            assertEquals(Set.of(ws.resolve("main.py")), ro);
+            return new com.example.platform.sandbox.SandboxExecutionResult(OptionalInt.of(2),
+                    new BoundedCapture(new byte[0], false),
+                    new BoundedCapture("fail".getBytes(StandardCharsets.UTF_8), true),
+                    Optional.of(SandboxFailure.of(SandboxFailureCode.PROCESS_CRASHED, "crashed", Set.of())),
+                    new SandboxExecutionObservation(new SandboxExecutionHandle(42, Instant.now()),
+                            dir, Duration.ofMillis(213), SandboxCleanupObservation.succeeded(0, List.of())));
+        });
+        var result = service.execute("PYTHON", "pass", 10_000);
+        assertEquals(SandboxExecutionResult.Status.FAILED, result.status());
+        assertEquals(2, result.exitCode());
+        assertEquals(213, result.durationMs());
+        assertEquals("fail", result.stderr());
+        assertTrue(result.truncated());
+        assertFalse(Files.exists(workspace.get()));
+    }
+
+    @Test
+    void unconfirmedCleanupRejectsSuccessAndPreservesTheInput() throws Exception {
+        var props = new SandboxWorkerProperties(3, 64, 64, 500, List.of("python"));
+        var staged = new java.util.concurrent.atomic.AtomicReference<Path>();
+        var service = new SandboxExecutionService(props, (cmd, ws, dir, ro, env, timeout, cap, cancel) -> {
+            staged.set(Path.of(cmd.get(1)));
+            return new com.example.platform.sandbox.SandboxExecutionResult(OptionalInt.of(0),
+                    new BoundedCapture(new byte[]{1}, false), new BoundedCapture(new byte[0], false),
+                    Optional.empty(), new SandboxExecutionObservation(new SandboxExecutionHandle(42, Instant.now()),
+                            dir, Duration.ZERO, SandboxCleanupObservation.failed(1, List.of(42L), "unconfirmed")));
+        });
+        try {
+            var result = service.execute("python", "pass", 500);
+            assertEquals(SandboxExecutionResult.Status.ERROR, result.status());
+            assertEquals("", result.stdout());
+            assertEquals("pass", Files.readString(staged.get()));
+        } finally {
+            // This test port did not launch a process.
+            if (staged.get() != null) {
+                Files.deleteIfExists(staged.get());
+                Files.deleteIfExists(staged.get().getParent());
+            }
+        }
     }
 
     @Test

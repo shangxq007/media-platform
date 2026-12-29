@@ -23,6 +23,8 @@ public record SandboxWorkerProperties(
         if (timeoutBufferMs <= 0) timeoutBufferMs = 500;
         if (allowedLanguages == null || allowedLanguages.isEmpty()) {
             allowedLanguages = List.of("python", "py");
+        } else {
+            allowedLanguages = List.copyOf(allowedLanguages);
         }
     }
 }

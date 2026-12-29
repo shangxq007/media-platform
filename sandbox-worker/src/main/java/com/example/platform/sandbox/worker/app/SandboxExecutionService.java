@@ -7,37 +7,20 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-import java.io.*;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.util.Comparator;
-import java.util.concurrent.*;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
-/**
- * Executes user-submitted code in an isolated subprocess.
- *
- * <p>Security model:
- * <ul>
- *   <li>Code is written to a temporary directory and executed via `python3` subprocess</li>
- *   <li>Subprocess has a strict timeout (wall clock)</li>
- *   <li>stdout/stderr are truncated to maxOutputBytes</li>
- *   <li>Temporary directory is cleaned up after execution</li>
- *   <li>Environment variables are minimized (no PATH leaks, no secrets)</li>
- *   <li>Code size is limited to maxCodeBytes</li>
- *   <li>Only whitelisted languages are allowed</li>
- * </ul>
- *
- * <p>This is process-level isolation, not container-level. For stronger isolation,
- * run this service in a container with:
- * <ul>
- *   <li>runAsNonRoot</li>
- *   <li>readOnlyRootFilesystem</li>
- *   <li>capabilities.drop: ALL</li>
- *   <li>seccomp RuntimeDefault</li>
- *   <li>resource limits (CPU, memory, PIDs)</li>
- *   <li>networkPolicy denying egress (if code doesn't need network)</li>
- * </ul>
- */
+/** Stages bounded Python input for the isolated process port and checks cleanup before returning. */
 @Service
 public class SandboxExecutionService {
 
@@ -68,123 +51,54 @@ public class SandboxExecutionService {
         if (code == null || code.isBlank()) {
             return SandboxExecutionResult.denied("Code must not be blank");
         }
-        if (code.getBytes(StandardCharsets.UTF_8).length > properties.maxCodeBytes()) {
+        byte[] source = code.getBytes(StandardCharsets.UTF_8);
+        if (source.length > properties.maxCodeBytes()) {
             return SandboxExecutionResult.denied(
                     "Code exceeds maximum size of " + properties.maxCodeBytes() + " bytes");
         }
-
-        String normalizedLang = language.toLowerCase().trim();
-        if (!isLanguageAllowed(normalizedLang)) {
-            return SandboxExecutionResult.denied(
-                    "Language '" + language + "' is not supported. Allowed: " + properties.allowedLanguages());
+        String normalized = language.trim().toLowerCase(Locale.ROOT);
+        if (!(normalized.equals("python") || normalized.equals("py"))
+                || properties.allowedLanguages().stream().noneMatch(normalized::equalsIgnoreCase)) {
+            return SandboxExecutionResult.denied("Language is not supported");
         }
 
         long effectiveTimeoutMs = Math.min(
                 Math.max(timeoutMs, 100),
                 properties.maxExecutionSeconds() * 1000L);
 
-        log.info("SandboxExecutionService: executing {} code ({} bytes, timeout={}ms)",
-                normalizedLang, code.length(), effectiveTimeoutMs);
-
-        return executeInSubprocess(normalizedLang, code, effectiveTimeoutMs);
-    }
-
-    private boolean isLanguageAllowed(String language) {
-        return properties.allowedLanguages().stream()
-                .anyMatch(lang -> lang.equalsIgnoreCase(language));
-    }
-
-    private SandboxExecutionResult executeInSubprocess(String language, String code, long timeoutMs) {
-        Path tempDir = null;
         try {
-            // Create isolated temporary directory
-            tempDir = Files.createTempDirectory("sandbox-");
-
-            // Determine script extension and interpreter
-            String extension = getExtension(language);
-            String interpreter = getInterpreter(language);
-
-            // Write code to file (not passed via stdin to avoid injection)
-            Path scriptFile = tempDir.resolve("main." + extension);
-            Files.writeString(scriptFile, code, StandardCharsets.UTF_8,
-                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-
-            var process = processExecution.execute(
-                    java.util.List.of(interpreter, scriptFile.toString()), tempDir, tempDir,
-                    java.util.Set.of(scriptFile),
-                    java.util.Map.of(
-                            "PATH", "/usr/bin:/bin", "HOME", tempDir.toString(), "LANG", "C.UTF-8",
-                            "PYTHONUNBUFFERED", "1", "PYTHONDONTWRITEBYTECODE", "1"),
-                    java.time.Duration.ofMillis(timeoutMs), properties.maxOutputBytes(),
-                    SandboxCancellation.never());
-            int exitCode = process.exitCode().orElse(-1);
-            String output = process.stdout().utf8();
-            String errors = process.stderr().utf8();
-            if (process.failure().isPresent()) {
-                var failure = process.failure().orElseThrow();
-                if (failure.code() == com.example.platform.sandbox.SandboxFailureCode.PROCESS_TIMEOUT) {
-                log.warn("SandboxExecutionService: execution timed out (timeout={}ms)", timeoutMs);
-                return SandboxExecutionResult.timeout(timeoutMs);
-                }
-                if (failure.code() == com.example.platform.sandbox.SandboxFailureCode.PROCESS_CRASHED) {
-                    return SandboxExecutionResult.failed(process.stderr().utf8(), exitCode);
-                }
-                return SandboxExecutionResult.error(failure.code() + ": " + failure.message());
-            }
-            boolean wasTruncated = process.stdout().truncated() || process.stderr().truncated();
-            if (exitCode == 0) {
-                log.info("SandboxExecutionService: execution succeeded (exitCode=0, outputSize={})",
-                        output.length());
-                return SandboxExecutionResult.success(output, wasTruncated);
-            } else {
-                return SandboxExecutionResult.failed(errors, exitCode);
-            }
-
-        } catch (IOException e) {
-            log.error("SandboxExecutionService: I/O error during execution", e);
-            return SandboxExecutionResult.error("I/O error: " + e.getMessage());
-
-        } finally {
-            // Clean up temporary directory
-            cleanupTempDir(tempDir);
+            return executeInSubprocess(source, effectiveTimeoutMs);
+        } catch (IOException | UncheckedIOException failure) {
+            return SandboxExecutionResult.error("Sandbox I/O or cleanup failed");
         }
     }
 
-    private static String getExtension(String language) {
-        return switch (language) {
-            case "python", "py" -> "py";
-            default -> "txt";
-        };
-    }
-
-    private static String getInterpreter(String language) {
-        return switch (language) {
-            case "python", "py" -> "python3";
-            default -> "echo";
-        };
-    }
-
-    private static String truncateOutput(String output, int maxBytes) {
-        if (output == null) return "";
-        byte[] bytes = output.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length <= maxBytes) return output;
-        return new String(bytes, 0, maxBytes, StandardCharsets.UTF_8) + "\n[TRUNCATED]";
-    }
-
-    private static void cleanupTempDir(Path tempDir) {
-        if (tempDir == null || !Files.exists(tempDir)) return;
+    private SandboxExecutionResult executeInSubprocess(byte[] source, long timeoutMs) throws IOException {
+        Path workspace = Files.createTempDirectory("sandbox-");
+        boolean safeToRemove = true;
         try {
-            Files.walk(tempDir)
-                    .sorted(Comparator.reverseOrder())
-                    .forEach(path -> {
-                        try {
-                            Files.deleteIfExists(path);
-                        } catch (IOException ignored) {
-                            // Best effort cleanup
-                        }
-                    });
-        } catch (IOException e) {
-            log.warn("SandboxExecutionService: failed to cleanup temp dir: {}", tempDir);
+            Path script = Files.write(workspace.resolve("main.py"), source, StandardOpenOption.CREATE_NEW);
+            safeToRemove = false;
+            var process = processExecution.execute(
+                    List.of("python3", script.toString()), workspace, workspace, Set.of(script),
+                    Map.of("PATH", "/usr/bin:/bin", "HOME", workspace.toString(), "LANG", "C.UTF-8",
+                            "PYTHONUNBUFFERED", "1", "PYTHONDONTWRITEBYTECODE", "1"),
+                    Duration.ofMillis(timeoutMs), properties.maxOutputBytes(), SandboxCancellation.never());
+            var observation = process.observation();
+            safeToRemove = observation != null && observation.cleanup() != null
+                    && observation.cleanup().completed();
+            if (!safeToRemove) {
+                return SandboxExecutionResult.error("Sandbox cleanup unconfirmed");
+            }
+            return SandboxExecutionResult.from(process, timeoutMs);
+        } finally {
+            if (safeToRemove) {
+                try (var paths = Files.walk(workspace)) {
+                    for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
+                }
+            } else {
+                log.warn("Sandbox process cleanup unconfirmed, preserving its workspace");
+            }
         }
     }
 }
