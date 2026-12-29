@@ -81,8 +81,15 @@ class OpenDalS3MandatoryLiveTest {
     }
 
     @AfterAll
-    static void tearDown() {
-        if (s3Server != null) try { s3Server.stop(); } catch (Exception ignored) {}
+    static void tearDown() throws Exception {
+        try {
+            if (provider != null) ((AutoCloseable) provider).close();
+        } finally {
+            if (s3Server != null) {
+                s3Server.stop();
+                assertFalse(s3Server.isRunning());
+            }
+        }
     }
 
     private static ContentDigest sha256(String content) {
@@ -334,6 +341,41 @@ class OpenDalS3MandatoryLiveTest {
     @DisplayName("Cleanup works")
     void cleanup_works() {
         assertNotNull(provider);
-        assertTrue(true);
+        var id = new StorageObjectId("obj-cleanup");
+        var session = provider.beginWrite("cleanup", testNamespace, sha256("abc"), 3);
+        provider.write(session, "abc".getBytes(), 0, 3);
+        provider.abortWrite(session);
+        assertThrows(OpenDalStorageException.class, () -> provider.completeWrite(session, sha256("abc")));
+        assertTrue(provider.stat(id).isEmpty());
+        assertEquals(0, s3Server.writes("objects/obj-cleanup"));
+    }
+
+    @Test
+    void unconfirmedWriteIsResolvedByReadWithoutAnotherPut() {
+        var digest = sha256("abc");
+        var session = provider.beginWrite("lost-reply", testNamespace, digest, 3);
+        provider.write(session, "abc".getBytes(), 0, 3);
+        String path = "objects/obj-lost-reply";
+        s3Server.rejectFirstReplyAfterWrite(path);
+        assertThrows(OpenDalStorageException.class, () -> provider.completeWrite(session, digest));
+        assertEquals(1, s3Server.writes(path));
+        var result = provider.completeWrite(session, digest);
+        assertTrue(result.alreadyCommitted());
+        assertEquals(digest, provider.stat(result.objectId()).orElseThrow().digest());
+        assertEquals(1, s3Server.writes(path));
+    }
+
+    @Test
+    void copyCannotReplaceADifferentObjectOrDeleteItOnError() {
+        for (var key : java.util.List.of("abc", "def")) {
+            var session = provider.beginWrite(key, testNamespace, sha256(key), 3);
+            provider.write(session, key.getBytes(), 0, 3);
+            provider.completeWrite(session, sha256(key));
+        }
+        var target = new StorageObjectId("obj-def");
+        assertThrows(OpenDalStorageException.class,
+                () -> provider.copy(new StorageObjectId("obj-abc"), target, testNamespace));
+        assertEquals(sha256("def"), provider.stat(target).orElseThrow().digest());
+        assertEquals(1, s3Server.writes("objects/obj-def"));
     }
 }

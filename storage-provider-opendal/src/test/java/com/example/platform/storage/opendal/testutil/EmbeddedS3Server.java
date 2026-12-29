@@ -16,6 +16,12 @@ public class EmbeddedS3Server {
 
     private final int requestedPort;
     private HttpServer server;
+    private ExecutorService workers;
+    private final ConcurrentMap<String, Integer> writes = new ConcurrentHashMap<>();
+    private final Set<String> rejectReply = ConcurrentHashMap.newKeySet();
+
+    public int writes(String key) { return writes.getOrDefault(key, 0); }
+    public void rejectFirstReplyAfterWrite(String key) { rejectReply.add(key); }
     private final ConcurrentMap<String, ConcurrentMap<String, byte[]>> buckets = new ConcurrentHashMap<>();
     private volatile boolean running;
     private int actualPort;
@@ -28,11 +34,12 @@ public class EmbeddedS3Server {
         if (running) return;
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", requestedPort), 100);
         server.createContext("/", this::handle);
-        server.setExecutor(Executors.newFixedThreadPool(16, r -> {
+        workers = Executors.newFixedThreadPool(16, r -> {
             Thread t = new Thread(r, "s3w");
             t.setDaemon(true);
             return t;
-        }));
+        });
+        server.setExecutor(workers);
         server.start();
         actualPort = server.getAddress().getPort();
         running = true;
@@ -50,7 +57,10 @@ public class EmbeddedS3Server {
     public void stop() {
         running = false;
         if (server != null) server.stop(0);
+        if (workers != null) workers.close();
         buckets.clear();
+        writes.clear();
+        rejectReply.clear();
     }
 
     public boolean isRunning() { return running && server != null; }
@@ -77,6 +87,11 @@ public class EmbeddedS3Server {
                         buckets.computeIfAbsent(bucket, k -> new ConcurrentHashMap<>());
                         byte[] data = read(ex.getRequestBody());
                         buckets.get(bucket).put(key, data);
+                        writes.merge(key, 1, Integer::sum);
+                        if (rejectReply.remove(key)) {
+                            sendErr(ex, 403, "Unconfirmed response");
+                            return;
+                        }
                         Map<String, String> rh = new HashMap<>();
                         rh.put("ETag", "\"" + md5(data) + "\"");
                         sendResp(ex, 200, null, null, rh);

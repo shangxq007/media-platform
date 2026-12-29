@@ -39,6 +39,11 @@ class OpenDalConformanceTest {
     private static StorageProvider provider;
     private static StorageNamespace testNamespace;
 
+    @AfterAll
+    static void releaseOperator() throws Exception {
+        if (provider != null) ((AutoCloseable) provider).close();
+    }
+
     @BeforeAll
     static void setup(@TempDir Path tempDir) {
         StorageProviderId providerId = new StorageProviderId("opendal-fs-test");
@@ -75,9 +80,10 @@ class OpenDalConformanceTest {
     @DisplayName("completeWrite is idempotent - second call returns alreadyCommitted=true")
     void completeWrite_isIdempotent() {
         ContentDigest digest = computeSha256("IdempotentTest");
-        StorageWriteSession session = provider.beginWrite("ws-idempotent", testNamespace, digest, 13);
+        byte[] bytes = "IdempotentTest".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        StorageWriteSession session = provider.beginWrite("ws-idempotent", testNamespace, digest, bytes.length);
 
-        provider.write(session, "IdempotentTest".getBytes(), 0, 13);
+        provider.write(session, bytes, 0, bytes.length);
         WriteSessionResult r1 = provider.completeWrite(session, digest);
         WriteSessionResult r2 = provider.completeWrite(session, digest);
 
@@ -236,6 +242,72 @@ class OpenDalConformanceTest {
     @DisplayName("providerId matches configuration")
     void providerId_matchesConfig() {
         assertEquals("opendal-fs-test", provider.providerId().value());
+    }
+
+    @Test
+    void aMatchingDeclarationCannotCertifyDifferentBytesOrReuseAnAbortedSession() {
+        var expected = computeSha256("abc");
+        var a = provider.beginWrite("same", testNamespace, expected, 3);
+        var b = provider.beginWrite("same", testNamespace, expected, 3);
+        provider.write(a, "xyz".getBytes(), 0, 3);
+        provider.write(b, "abc".getBytes(), 0, 3);
+        assertThrows(com.example.platform.storage.opendal.OpenDalStorageException.class,
+                () -> provider.completeWrite(a, expected));
+        var id = new StorageObjectId("obj-same");
+        assertTrue(provider.stat(id).isEmpty());
+        provider.abortWrite(a);
+        assertThrows(com.example.platform.storage.opendal.OpenDalStorageException.class,
+                () -> provider.completeWrite(a, expected));
+        assertFalse(provider.completeWrite(b, expected).alreadyCommitted());
+        assertEquals(expected, provider.stat(id).orElseThrow().digest());
+    }
+
+    @Test
+    void existingBytesAreRecoveredInANewOperatorWithoutReplacingThem(@TempDir Path root) throws Exception {
+        var id = new StorageProviderId("restart");
+        var expected = computeSha256("abc");
+        var first = com.example.platform.storage.opendal.OpenDalStorageProvider.createFilesystem(id, root.toString());
+        StorageWriteSession pending;
+        WriteSessionResult result;
+        try (var close = (AutoCloseable) first) {
+            pending = first.beginWrite("durable", testNamespace, expected, 3);
+            first.write(pending, "abc".getBytes(), 0, 3);
+            result = first.completeWrite(pending, expected);
+        }
+        var next = com.example.platform.storage.opendal.OpenDalStorageProvider.createFilesystem(id, root.toString());
+        try (var close = (AutoCloseable) next) {
+            var replay = next.completeWrite(pending, expected);
+            assertTrue(replay.alreadyCommitted());
+            assertEquals(result.objectId(), replay.objectId());
+            assertEquals(result.replicaId(), replay.replicaId());
+            var other = computeSha256("xyz");
+            var conflict = next.beginWrite("durable", testNamespace, other, 3);
+            next.write(conflict, "xyz".getBytes(), 0, 3);
+            assertThrows(com.example.platform.storage.opendal.OpenDalStorageException.class,
+                    () -> next.completeWrite(conflict, other));
+            assertEquals(expected, next.stat(result.objectId()).orElseThrow().digest());
+            var request = new StorageReadRequest(result.objectId(), Optional.of(new ByteRange(1, Long.MAX_VALUE)),
+                    IntegrityRequirement.VERIFY_DIGEST);
+            try (var stream = next.openRead(request).orElseThrow()) {
+                assertArrayEquals("bc".getBytes(), stream.readAllBytes());
+            }
+        }
+    }
+
+    @Test void emptyObjectsAreDistinctFromMissingAndUnsafeIdentitiesAreRejected() throws Exception {
+        var expected = computeSha256("");
+        var session = provider.beginWrite("empty", testNamespace, expected, 0);
+        var result = provider.completeWrite(session, expected);
+        assertEquals(expected, provider.stat(result.objectId()).orElseThrow().digest());
+        try (var stream = provider.openRead(new StorageReadRequest(result.objectId(), Optional.empty(),
+                IntegrityRequirement.NONE)).orElseThrow()) {
+            assertEquals(-1, stream.read());
+        }
+        for (var unsafe : List.of("../foreign", "nested/name", "/absolute", "query?key")) {
+            assertThrows(IllegalArgumentException.class, () -> provider.beginWrite(unsafe, testNamespace, expected, 0));
+            assertThrows(IllegalArgumentException.class, () -> provider.delete(
+                    new StorageDeletionRequest(new StorageObjectId(unsafe), false)));
+        }
     }
 
     // ── InMemory reference provider conformance ──

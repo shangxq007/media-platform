@@ -52,12 +52,19 @@ class OpenDalTimeoutRetryTest {
     }
 
     @AfterAll
-    static void tearDown() {
-        if (s3Server != null) try { s3Server.stop(); } catch (Exception ignored) {}
+    static void tearDown() throws Exception {
+        try {
+            if (provider != null) ((AutoCloseable) provider).close();
+        } finally {
+            if (s3Server != null) {
+                s3Server.stop();
+                assertFalse(s3Server.isRunning());
+            }
+        }
     }
 
     @Test
-    @DisplayName("Operation timeout configuration is applied")
+    @DisplayName("Operation timeout and maximum retries round-trip through configuration")
     void operationTimeout_configured() {
         var config = new OpenDalProviderConfiguration(
                 new StorageProviderId("test"), "fs", "/tmp/test",
@@ -107,14 +114,15 @@ class OpenDalTimeoutRetryTest {
 
         assertNotNull(result);
         assertFalse(result.alreadyCommitted());
+        assertEquals(1, s3Server.writes("objects/obj-timeout-test-ws"));
     }
 
     @Test
-    @DisplayName("Health timeout triggers bounded failure")
+    @DisplayName("Embedded storage health completes within the configured bound")
     void healthTimeout_boundedFailure() {
         // Health check should complete within timeout
         // With 5s timeout, this should succeed (S3 is local)
-        var health = provider.health();
+        var health = assertTimeout(java.time.Duration.ofSeconds(5), provider::health);
         assertTrue(health.healthy());
     }
 

@@ -90,6 +90,8 @@ public final class OpenDalLocationCodec {
      */
     public static String pathForObjectId(StorageObjectId objectId) {
         Objects.requireNonNull(objectId, "objectId required");
+        if (!objectId.value().matches("[A-Za-z0-9][A-Za-z0-9._-]*"))
+            throw new IllegalArgumentException("Invalid storage identity");
         return "objects/" + objectId.value();
     }
 
@@ -104,8 +106,7 @@ public final class OpenDalLocationCodec {
      * Generates a commit path from a staging path.
      */
     public static String commitPath(String stagingPath, StorageObjectId objectId) {
-        Objects.requireNonNull(objectId, "objectId required");
-        return "objects/" + objectId.value();
+        return pathForObjectId(objectId);
     }
 
     /**

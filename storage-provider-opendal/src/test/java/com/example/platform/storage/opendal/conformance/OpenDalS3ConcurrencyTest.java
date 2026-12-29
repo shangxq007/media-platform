@@ -74,8 +74,15 @@ class OpenDalS3ConcurrencyTest {
     }
 
     @AfterAll
-    static void tearDown() {
-        if (s3Server != null) try { s3Server.stop(); } catch (Exception ignored) {}
+    static void tearDown() throws Exception {
+        try {
+            if (provider != null) ((AutoCloseable) provider).close();
+        } finally {
+            if (s3Server != null) {
+                s3Server.stop();
+                assertFalse(s3Server.isRunning());
+            }
+        }
     }
 
     @Test
@@ -114,12 +121,14 @@ class OpenDalS3ConcurrencyTest {
         }
 
         startLatch.countDown();
-        doneLatch.await(30, TimeUnit.SECONDS);
+        boolean done = doneLatch.await(30, TimeUnit.SECONDS);
         executor.shutdown();
+        assertTrue(done);
 
         assertEquals(1, commitsSucceeded.get(), "Exactly one commit should succeed");
         assertEquals(threadCount - 1, alreadyCommittedCount.get(), "Rest should be already-committed");
         assertEquals(0, errors.get(), "No errors expected");
+        assertEquals(1, s3Server.writes("objects/obj-s3-concurrent-key-1"));
     }
 
     @Test
@@ -136,7 +145,12 @@ class OpenDalS3ConcurrencyTest {
         StorageWriteSession session2 = provider.beginWrite("s3-imm-loc-1", testNamespace, digest2, content2.length());
         provider.write(session2, content2.getBytes(), 0, content2.length());
 
-        assertDoesNotThrow(() -> provider.completeWrite(session2, digest2));
+        var failure = assertThrows(OpenDalStorageException.class, () -> provider.completeWrite(session2, digest2));
+        assertEquals(com.example.platform.storage.contract.error.StorageError.ErrorCode.STORAGE_IMMUTABILITY_VIOLATION,
+                failure.platformErrorCode());
+        var exact = assertDoesNotThrow(() -> provider.completeWrite(session1, digest1));
+        assertTrue(exact.alreadyCommitted());
+        assertEquals(digest1, provider.stat(exact.objectId()).orElseThrow().digest());
     }
 
     @Test
@@ -168,7 +182,7 @@ class OpenDalS3ConcurrencyTest {
                         commitsSucceeded.incrementAndGet();
                     }
                 } catch (Exception e) {
-                    // Expected for some threads
+                    throw new AssertionError(e);
                 } finally {
                     doneLatch.countDown();
                 }
@@ -176,11 +190,37 @@ class OpenDalS3ConcurrencyTest {
         }
 
         startLatch.countDown();
-        doneLatch.await(30, TimeUnit.SECONDS);
+        boolean done = doneLatch.await(30, TimeUnit.SECONDS);
         executor.shutdown();
+        assertTrue(done);
 
-        assertTrue(commitsSucceeded.get() >= 0, "Commits may succeed for unique sessions");
-        assertTrue(abortsSucceeded.get() >= 0, "Aborts may succeed for unique sessions");
+        assertEquals(2, commitsSucceeded.get());
+        assertEquals(2, abortsSucceeded.get());
+        for (int i = 0; i < threadCount; i++)
+            assertEquals(i % 2 != 0, provider.stat(new StorageObjectId("obj-s3-race-key-" + i)).isPresent());
+
+        var digest = computeSha256("RaceContent");
+        var same = provider.beginWrite("same-race", testNamespace, digest, 11);
+        provider.write(same, "RaceContent".getBytes(), 0, 11);
+        var start = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var abort = pool.submit(() -> { start.await(5, TimeUnit.SECONDS); provider.abortWrite(same); return true; });
+            var complete = pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                try {
+                    return !provider.completeWrite(same, digest).alreadyCommitted();
+                } catch (OpenDalStorageException failure) {
+                    assertEquals(com.example.platform.storage.contract.error.StorageError.ErrorCode.STORAGE_WRITE_SESSION_NOT_FOUND,
+                            failure.platformErrorCode());
+                    return false;
+                }
+            });
+            assertTrue(abort.get(10, TimeUnit.SECONDS));
+            boolean committed = complete.get(10, TimeUnit.SECONDS);
+            var observed = provider.stat(new StorageObjectId("obj-same-race"));
+            assertEquals(committed, observed.isPresent());
+            if (committed) assertEquals(digest, observed.orElseThrow().digest());
+        }
     }
 
     @Test
@@ -220,8 +260,9 @@ class OpenDalS3ConcurrencyTest {
             });
         }
 
-        doneLatch.await(30, TimeUnit.SECONDS);
+        boolean done = doneLatch.await(30, TimeUnit.SECONDS);
         executor.shutdown();
+        assertTrue(done);
 
         assertEquals(threadCount, readsSucceeded.get(), "All parallel reads should succeed");
     }
@@ -249,7 +290,7 @@ class OpenDalS3ConcurrencyTest {
                 try {
                     int start = idx;
                     int end = idx + 3;
-                    if (end > content.length()) end = content.length() - 1;
+                    if (end >= content.length()) end = content.length() - 1;
                     ByteRange range = new ByteRange(start, end);
                     Optional<InputStream> stream = provider.openRead(
                             new StorageReadRequest(objId, Optional.of(range), IntegrityRequirement.NONE)
@@ -269,8 +310,9 @@ class OpenDalS3ConcurrencyTest {
             });
         }
 
-        doneLatch.await(30, TimeUnit.SECONDS);
+        boolean done = doneLatch.await(30, TimeUnit.SECONDS);
         executor.shutdown();
+        assertTrue(done);
 
         assertEquals(threadCount, readsSucceeded.get(), "All parallel range reads should succeed");
     }
@@ -334,8 +376,9 @@ class OpenDalS3ConcurrencyTest {
             });
         }
 
-        doneLatch.await(30, TimeUnit.SECONDS);
+        boolean done = doneLatch.await(30, TimeUnit.SECONDS);
         executor.shutdown();
+        assertTrue(done);
 
         assertEquals(threadCount, successes.get(), "All parallel stat/read should be consistent");
     }
@@ -345,7 +388,8 @@ class OpenDalS3ConcurrencyTest {
     void guaranteeLevel_isInProcess() {
         StorageProviderCapabilities caps = provider.capabilities();
         assertNotNull(caps);
-        assertTrue(true, "Guarantee level: IN_PROCESS (per-instance thread safety)");
+        assertFalse(caps.supports(ProviderCapability.CONDITIONAL_CREATE));
+        assertFalse(caps.supports(ProviderCapability.CONDITIONAL_WRITE));
     }
 
     private static ContentDigest computeSha256(String content) {
