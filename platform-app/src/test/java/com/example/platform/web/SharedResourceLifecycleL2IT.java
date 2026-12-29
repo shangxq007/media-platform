@@ -10,9 +10,7 @@ import com.example.platform.audit.app.AuditService;
 import com.example.platform.identity.api.authorization.AuthorizationDeniedException;
 import com.example.platform.identity.app.*;
 import com.example.platform.observability.context.ObservationContext;
-import com.example.platform.render.api.ClientExportController;
 import com.example.platform.render.app.RenderSurfaceAuthorization;
-import com.example.platform.render.api.ClientExportReadFixture;
 import com.example.platform.security.AdminAuditHelper;
 import com.example.platform.security.RequestAttributesCanonicalActorResolver;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
@@ -64,7 +62,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
     private JdbcTemplate db;
     private MockMvc http;
     private CollaborationController ordinary;
-    private ClientExportController sessions;
+    private RenderSurfaceAuthorization renderReads;
     private SharedResourceAdminController management;
     private SharedResourceCollaborationAccessAdapter access;
 
@@ -95,7 +93,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         access = new SharedResourceCollaborationAccessAdapter(actors, auth);
         management = new SharedResourceAdminController(service, new AdminAuditHelper(publisher));
         var reads = new TimelineProjectAuthorizationService(auth, actors);
-        sessions = ClientExportReadFixture.create(db, new RenderSurfaceAuthorization(auth, actors));
+        renderReads = new RenderSurfaceAuthorization(auth, actors);
         // Only project and recipient projections are asserted. Commercial data and
         // feature flags remain unavailable in this isolated MVC slice.
         var spaces = identity.spaces();
@@ -103,7 +101,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         ordinary = new CollaborationController(service);
         var controllers = new java.util.ArrayList<>(spring.getBeansWithAnnotation(
                 org.springframework.web.bind.annotation.RestController.class).values());
-        controllers.addAll(List.of(ordinary, management, me, sessions));
+        controllers.addAll(List.of(ordinary, management, me));
         http = MockMvcBuilders.standaloneSetup(controllers.toArray()).build();
         return spring;
     }
@@ -112,7 +110,11 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         db.update("insert into identity.tenant(id,name,created_at) values ('t','Tenant',now()),('other','Other',now())");
         db.update("insert into identity.workspace(id,tenant_id,name,created_at,updated_at) values ('w','t','Workspace',now(),now())");
         db.update("insert into identity.project(id,tenant_id,workspace_id,name,created_at) values ('p','t','w','Project',now())");
-        db.update("insert into render.client_export_session(id,tenant_id,workspace_id,project_id,user_id) values ('e','t','w','p','a')");
+        db.update("""
+                insert into render.render_job(id,tenant_id,project_id,timeline_snapshot_id,profile,
+                    status,created_at,initiator_type,initiator_id,initiator_tenant_id)
+                values ('e','t','p','snapshot','test','QUEUED',now(),'USER','a','t')
+                """);
         db.update("insert into identity.role(id,role_key,name,scope,created_at) values ('reader','VIEWER','Viewer','WORKSPACE',now())");
         db.update("insert into identity.permission(id,permission_key,name,created_at) values ('read','READ','Read',now())");
         db.update("insert into identity.role_permission(id,role_id,permission_id,created_at) values ('rp','reader','read',now())");
@@ -218,7 +220,12 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         assertEquals(visible, perform("b", get("/api/identity/tenants/t/projects"), 200).size());
         if (independentRead) {
             assertEquals("p", perform("b", get(PROJECT), 200).required("id").asText());
-            assertEquals("CREATED", perform("b", get("/api/render/client-exports/e"), 200).required("status").asText());
+            member("b");
+            try {
+                assertEquals("b", renderReads.requireProjectRead("t","p").actorId());
+            } finally {
+                clear();
+            }
         } else {
             member("b");
             try {
@@ -226,8 +233,8 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
                         () -> perform("b", get(PROJECT), 200));
                 assertInstanceOf(AuthorizationDeniedException.class, denied.getCause());
                 member("b");
-                assertThrows(AuthorizationDeniedException.class, () -> sessions.getSession("e"));
-                System.out.println("F2A b directDecisions=project,session:denied");
+                assertThrows(AuthorizationDeniedException.class, () -> renderReads.requireProjectRead("t","p"));
+                System.out.println("F2A b directDecisions=project,render:denied");
             } finally {
                 clear();
             }
@@ -237,18 +244,19 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
                 count(TABLE + " where status='REVOKED'"), count("policy.audit_records"), count("infrastructure.outbox_events"));
     }
 
-    // Integrity controls only. Normal session and job creation use disjoint ID formats.
+    // Preserve the exact old grant identity. An ambiguous historical session
+    // cannot authorize a same-named job or be used as a current share target.
     private void exportIdentity() throws Exception {
         db.update("""
-                insert into render.client_export_session(id,tenant_id,workspace_id,project_id,user_id)
-                values ('same','t','w','p','a')
+                insert into render.render_job(id,tenant_id,project_id,timeline_snapshot_id,profile,
+                    status,created_at,initiator_type,initiator_id,initiator_tenant_id)
+                values ('same','t','p','snapshot','test','QUEUED',now(),'USER','a','t')
                 """);
         String first = grant("export", "same");
         assertExportVisible(true);
         db.update("""
-                insert into render.render_job(id,tenant_id,project_id,timeline_snapshot_id,profile,
-                    status,created_at,initiator_type,initiator_id,initiator_tenant_id)
-                values ('same','t','p','snapshot','test','COMPLETED',now(),'USER','a','t')
+                insert into render.client_export_session(id,tenant_id,workspace_id,project_id,user_id)
+                values ('same','t','w','p','a')
                 """);
         assertExportVisible(false);
         member("a");
@@ -258,8 +266,10 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
             clear();
         }
 
-        // The job was created after this grant. Removing the original cannot
-        // turn it into a job grant, even if the job belongs to the same project.
+        // Replace the job instance while the collision is present. Clearing
+        // this fixture collision must never retarget the earlier grant.
+        db.update("update render.render_job set id='old-same' where id='same'");
+        db.update("update render.render_job set id='same' where id='old-same'");
         db.update("delete from render.client_export_session where id='same'");
         assertExportVisible(false);
         perform("a", delete(MY + "/grants/" + first), 404);

@@ -69,7 +69,11 @@ class AuthenticatedOwnerReadsHttpTest extends PostgresTestContainerSupport {
   var patterns=routes.values().stream().flatMap(m->m.getHandlerMethods().keySet().stream())
           .flatMap(m->m.getPatternValues().stream()).toList();
   assertTrue(patterns.contains("/api/identity/session"));
-  assertFalse(patterns.stream().anyMatch(x->x.contains("graphql")||x.contains("graphiql")||x.contains("/federation/")));
+  assertFalse(patterns.stream().anyMatch(x->x.contains("graphql")||x.contains("graphiql")||x.contains("/federation/")||x.contains("/render/client-exports")));
+  for(String type:List.of("com.example.platform.render.api.ClientExportController",
+          "com.example.platform.render.app.clientexport.ClientExportService")){
+   assertThrows(ClassNotFoundException.class,()->Class.forName(type));
+  }
   for(var user:new Actor[]{null,actor()}){
    for(String path:List.of("/graphql","/graphiql","/api/federation/query/overview")){
     var response=read(user,path,path.equals("/graphql"));
@@ -79,9 +83,9 @@ class AuthenticatedOwnerReadsHttpTest extends PostgresTestContainerSupport {
   }
  }
  @Test void sameTemplateAcrossTenantsFiltersExecutionIdentityAndRecoversAfterMissing() throws Exception {
-  var a=actor();var b=actor();String id="review-template-"+UUID.randomUUID();var now=java.time.OffsetDateTime.now();
-  prompts.hydrateTemplate(new PromptTemplate(id,"Shared catalog","description","general",List.of(),a.id(),PromptTemplateStatus.ACTIVE,"v1",null,now,now));
-  for(var actor:List.of(a,b))prompts.hydrateExecution(new PromptExecutionRun("execution-"+actor.id(),id,"v1",actor.tenant(),actor.id(),"test","test","hash","redacted","{}",null,PromptExecutionStatus.SUCCEEDED,PromptRiskLevel.LOW,0,0,now,now,null,null,null,null));
+  var a=actor();var b=actor();var now=java.time.OffsetDateTime.now();
+  String id=prompts.createTemplate("Shared catalog "+UUID.randomUUID(),"description","general",List.of(),a.id(),"1.0.0").templateId();
+  for(var actor:List.of(a,b))prompts.saveExecution(new PromptExecutionRun("execution-"+actor.id(),id,"v1",actor.tenant(),actor.id(),"test","test","hash","redacted","{}",null,PromptExecutionStatus.SUCCEEDED,PromptRiskLevel.LOW,0,0,now,now,null,null,null,null));
   for(var user:List.of(a,b)){
    var principal=CanonicalActor.user(user.id(),user.tenant(),Set.of("MEMBER"),"verified-test");
    com.example.platform.shared.web.TenantContext.set(user.tenant());

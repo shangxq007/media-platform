@@ -10,12 +10,16 @@ final class SharingFacts {
 
     // PostgreSQL proof CTEs must share one modifying-statement snapshot.
     // NOT MATERIALIZED keeps scope predicates pushable into each proof path.
+    // Historical client sessions can only veto an ambiguous identifier.
+    // They never establish a share target or authorize file retrieval.
     static final String EXPORTS = """
-            SELECT tenant_id,id,project_id,workspace_id,created_at,share_instance,'CLIENT_SESSION' AS kind
-            FROM render.client_export_session
-            UNION ALL
-            SELECT tenant_id,id,project_id,NULL,created_at,share_instance,'RENDER_JOB'
-            FROM render.render_job
+            SELECT j.tenant_id,j.id,j.project_id,NULL::varchar AS workspace_id,
+                   j.created_at,j.share_instance,'RENDER_JOB' AS kind
+            FROM render.render_job j
+            WHERE NOT EXISTS (
+                SELECT 1 FROM render.client_export_session historical
+                WHERE historical.tenant_id=j.tenant_id AND historical.id=j.id
+            )
             """;
 
     static final String TARGETS = """
@@ -41,7 +45,7 @@ final class SharingFacts {
                 UNION ALL
                 SELECT p.*,s.kind,s.id,s.share_instance
                 FROM sources s JOIN projects p ON p.id=s.project_id AND p.tenant_id=s.tenant_id
-                WHERE s.source_count=1 AND (s.kind='RENDER_JOB' OR p.workspace_id=s.workspace_id)
+                WHERE s.source_count=1 AND s.kind='RENDER_JOB'
             ), roles AS NOT MATERIALIZED (
                 SELECT a.tenant_id,a.user_id,a.workspace_id,a.project_id,k.permission_key,
                        concat_ws('/',a.share_epoch,r.share_epoch,k.share_epoch) AS proof

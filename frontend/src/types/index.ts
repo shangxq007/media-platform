@@ -283,8 +283,6 @@ export interface ExportValidationResult {
   violations: string[]
   recommendations: string[]
   recommendedRenderLocation?: RenderLocation
-  clientExportSupported?: boolean
-  clientExportUnsupportedReasons?: string[]
   legacyValidation?: ExportValidationResult
 }
 

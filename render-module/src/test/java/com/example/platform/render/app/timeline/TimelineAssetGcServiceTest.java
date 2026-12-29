@@ -42,6 +42,7 @@ class TimelineAssetGcServiceTest extends PostgresTestContainerSupport {
     @BeforeEach
     void setUp() {
         snapshotService = new TimelineSnapshotService(dsl);
+        dsl.execute("insert into identity.tenant(id,name,created_at) values (?, ?, now())", TENANT, "GC test");
         RenderTestSchemaFixture.insertCanonicalProject(dsl, TENANT, PROJECT);
 
         legacyPayload = """

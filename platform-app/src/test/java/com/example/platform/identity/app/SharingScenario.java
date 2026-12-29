@@ -29,7 +29,7 @@ import static org.mockito.ArgumentMatchers.*;
 public final class SharingScenario {
     private final GrantLedger store = mock(GrantLedger.class);
     private final GrantLedger.ExportParent parent = new GrantLedger.ExportParent("project-one", "ws",
-            ShareTarget.Kind.CLIENT_SESSION, java.util.UUID.randomUUID());
+            ShareTarget.Kind.RENDER_JOB, java.util.UUID.randomUUID());
 
     public SharedResourceService service(CanonicalActorResolver actors, UserRepository users,
                                          ProjectReadQuery projects, AuthorizationDecisionPort authority) {

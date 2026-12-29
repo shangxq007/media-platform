@@ -59,20 +59,19 @@ class HealthControllerTest extends PostgresTestContainerSupport {
   assertEquals(401,get("/metrics/summary",null).statusCode());
   assertEquals(403,get("/metrics/summary",token(false)).statusCode());
   var allowed=get("/metrics/summary",token(true));assertEquals(200,allowed.statusCode(),allowed.body());
-  assertTrue(allowed.body().contains("renderJobs"));assertTrue(allowed.body().contains("exportSessions"));
+  assertTrue(allowed.body().contains("renderJobs"));assertFalse(allowed.body().contains("exportSessions"));
   assertEquals(200,get("/healthz",null).statusCode());
   var ready=get("/readyz",null);assertEquals(200,ready.statusCode());assertFalse(ready.body().contains("pendingCount"));
  }
  @Test void actualOwnerQueriesAreAccurateEmptyPopulatedAndReadOnly(){
   new TransactionTemplate(tm).executeWithoutResult(s->{
-   db.update("delete from infrastructure.outbox_events");db.update("delete from render.client_export_session");db.update("delete from render.render_job");
-   assertEquals(Map.of(),outbox.snapshot().counts());assertEquals(Map.of(),render.renderJobCounts());assertEquals(Map.of(),render.exportSessionCounts());
+   db.update("delete from infrastructure.outbox_events");db.update("delete from render.render_job");
+   assertEquals(Map.of(),outbox.snapshot().counts());assertEquals(Map.of(),render.renderJobCounts());
    db.update("insert into infrastructure.outbox_events(id,aggregate_type,aggregate_id,event_type,event_version,payload,status,created_at,retry_count) values ('ep13-o','t','a','t',1,'{}','PENDING',now(),0)");
-   db.update("insert into render.client_export_session(id,tenant_id,project_id,status) values ('ep13-e','t','p','CREATED')");
    db.update("insert into identity.tenant(id,name,status,created_at) values ('t','t','ACTIVE',now())");
    db.update("insert into identity.project(id,tenant_id,name,status,created_at) values ('p','t','p','ACTIVE',now())");
    db.update("insert into render.render_job(id,project_id,timeline_snapshot_id,profile,status,created_at,tenant_id,initiator_type,initiator_id,initiator_tenant_id) values ('ep13-r','p','s','x','QUEUED',now(),'t','USER','u','t')");
-   assertEquals(Map.of("PENDING",1L),outbox.snapshot().counts());assertEquals(Map.of("CREATED",1L),render.exportSessionCounts());assertEquals(Map.of("QUEUED",1L),render.renderJobCounts());
+   assertEquals(Map.of("PENDING",1L),outbox.snapshot().counts());assertEquals(Map.of("QUEUED",1L),render.renderJobCounts());
    assertEquals(1,db.queryForObject("select count(*) from render.render_job where id='ep13-r'",Integer.class));s.setRollbackOnly();
   });
  }

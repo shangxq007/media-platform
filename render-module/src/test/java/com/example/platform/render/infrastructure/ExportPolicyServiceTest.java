@@ -23,11 +23,12 @@ class ExportPolicyServiceTest {
 
     @Test
     void explicitIndependentProviderPresetsRemainResolved() {
-        assertEquals("client", service.getPreset("client_720p_watermarked").providerKey());
+        assertNull(service.getPreset("client_720p_watermarked"));
+        assertFalse(service.isPresetAvailable("client_720p_watermarked", "FREE"));
         assertEquals("ofx", service.getPreset("enterprise_4k_ofx").providerKey());
         assertEquals("ofx", service.getPreset("experimental_all_providers").providerKey());
 
-        assertEquals("client", service.resolveProvider("client_720p_watermarked", "FREE"));
+        assertNull(service.resolveProvider("client_720p_watermarked", "FREE"));
         assertEquals("ofx", service.resolveProvider("enterprise_4k_ofx", "ENTERPRISE"));
     }
 

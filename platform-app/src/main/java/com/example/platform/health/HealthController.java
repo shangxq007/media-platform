@@ -68,12 +68,6 @@ public class HealthController {
         Map<String, Object> metrics = new LinkedHashMap<>();
 
         try {
-            metrics.put("exportSessions", render.exportSessionCounts());
-        } catch (Exception e) {
-            metrics.put("exportSessions", Map.of("error", "dependency unavailable"));
-        }
-
-        try {
             metrics.put("outbox", outbox.snapshot().counts());
         } catch (Exception e) {
             metrics.put("outbox", Map.of("error", "dependency unavailable"));

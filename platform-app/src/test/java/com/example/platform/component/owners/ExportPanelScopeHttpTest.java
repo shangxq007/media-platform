@@ -62,7 +62,7 @@ class ExportPanelScopeHttpTest extends AuthenticatedOwnerReadsHttpTest {
  }
  Map<String,List<Map<String,Object>>> durableState() {
   var snapshot=new LinkedHashMap<String,List<Map<String,Object>>>();
-  for(var table:List.of("render_job","project","workspace_member","outbox_events"))
+  for(var table:List.of("render.render_job","identity.project","identity.workspace_member","infrastructure.outbox_events"))
    snapshot.put(table,db.queryForList("select * from "+table+" order by id"));
   return snapshot;
  }
