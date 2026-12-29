@@ -1,6 +1,5 @@
 package com.example.platform.payment.api;
 
-import com.example.platform.payment.domain.PaymentTransaction;
 import com.example.platform.payment.infrastructure.PaymentWebhookAdapter;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,7 +20,7 @@ public class PaymentWebhookController {
     }
 
     @PostMapping("/{providerCode}")
-    public PaymentTransaction parse(@PathVariable String providerCode, @RequestHeader Map<String, String> headers, @RequestBody String body) {
-        return webhookAdapter.handle(providerCode, headers, body);
+    public void parse(@PathVariable String providerCode, @RequestHeader Map<String, String> headers, @RequestBody String body) {
+        webhookAdapter.handle(providerCode, headers, body);
     }
 }

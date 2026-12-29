@@ -38,11 +38,9 @@ class PaymentWebhookAdapterTest {
         authority = mock(PaymentTransactionAuthority.class);
         provider = mock(PaymentProvider.class);
         when(provider.code()).thenReturn(new ProviderCode("stripe"));
-        PaymentWebhookProperties webhook = new PaymentWebhookProperties();
-        webhook.setAllowUnsigned(false);
         stripe = new StripePaymentProperties();
         stripe.setWebhookSecret("whsec_test");
-        adapter = new PaymentWebhookAdapter(List.of(provider), authority, webhook, stripe,
+        adapter = new PaymentWebhookAdapter(List.of(provider), authority, stripe,
                 new HyperswitchPaymentProperties());
     }
 
@@ -75,6 +73,60 @@ class PaymentWebhookAdapterTest {
     void unknownProviderFailsClosed() {
         assertThrows(IllegalArgumentException.class,
                 () -> adapter.handle("unknown", Map.of(), "{}"));
+    }
+
+    @Test
+    void disabledChannelsHaveNoOutboundProviderAndUnsignedOptInCannotBypassVerification() {
+        new org.springframework.boot.test.context.runner.ApplicationContextRunner()
+                .withPropertyValues("platform.payment.stripe.enabled=false",
+                        "platform.payment.hyperswitch.enabled=false",
+                        "platform.payment.webhook.allow-unsigned=true")
+                .withBean(PaymentTransactionAuthority.class, () -> authority)
+                .withUserConfiguration(PaymentConfiguration.class, PaymentWebhookAdapter.class,
+                        StripeHttpPaymentProvider.class, HyperswitchHttpPaymentProvider.class)
+                .run(context -> {
+                    assertEquals(null, context.getStartupFailure());
+                    assertEquals(0, context.getBeansOfType(PaymentProvider.class).size());
+                    var receiver = context.getBean(PaymentWebhookAdapter.class);
+                    for (String channel : List.of("stripe", "hyperswitch")) {
+                        assertThrows(IllegalArgumentException.class,
+                                () -> receiver.handle(channel, Map.of(), "{}"));
+                    }
+                    org.mockito.Mockito.verifyNoInteractions(authority);
+                });
+    }
+
+    @Test
+    void historicalCallbackRequiresAValidSignatureAndAnExistingBindingWithoutEchoingIt() throws Exception {
+        var historical = new PaymentWebhookAdapter(List.of(), authority, stripe, new HyperswitchPaymentProperties());
+        String body = """
+                {"id":"evt_1","type":"payment.succeeded","version":7,"providerReference":"pi_1","status":"paid"}
+                """;
+        long timestamp = Instant.now().getEpochSecond();
+        var headers = Map.of("Stripe-Signature", "t=" + timestamp + ",v1=" +
+                hmac("whsec_test", timestamp + "." + body));
+        assertThrows(IllegalArgumentException.class, () -> historical.handle("stripe", headers, body + " "));
+        org.mockito.Mockito.verifyNoInteractions(authority);
+        assertThrows(IllegalStateException.class, () -> historical.handle("stripe", headers, body));
+        verify(authority, never()).applyWebhook(any());
+        when(authority.findByProviderReference("stripe", "pi_1")).thenReturn(Optional.of(transaction()));
+        when(authority.applyWebhook(any())).thenReturn(transaction());
+        var controller = new com.example.platform.payment.api.PaymentWebhookController(historical);
+        var response = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).build()
+                .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/webhooks/payments/stripe")
+                        .header("Stripe-Signature", headers.get("Stripe-Signature"))
+                        .contentType("application/json").content(body)).andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        assertEquals("", response.getContentAsString());
+        var captor = org.mockito.ArgumentCaptor.forClass(ApplyWebhookCommand.class);
+        verify(authority).applyWebhook(captor.capture());
+        var applied = captor.getValue();
+        assertEquals(transaction().principal(), applied.principal());
+        assertEquals(transaction().transactionId(), applied.transactionId());
+        assertEquals(PaymentState.SETTLED, applied.state());
+        assertEquals("evt_1", applied.eventId());
+        assertEquals(7, applied.eventCursor());
     }
 
     private static PaymentTransaction transaction() {

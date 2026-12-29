@@ -20,29 +20,28 @@ import org.springframework.stereotype.Component;
 public class PaymentWebhookAdapter {
     private final Map<String, PaymentProvider> providers;
     private final PaymentTransactionAuthority authority;
-    private final PaymentWebhookProperties webhookProperties;
     private final StripePaymentProperties stripeProperties;
     private final HyperswitchPaymentProperties hyperswitchProperties;
 
     public PaymentWebhookAdapter(List<PaymentProvider> providers, PaymentTransactionAuthority authority,
-                                 PaymentWebhookProperties webhookProperties,
                                  StripePaymentProperties stripeProperties,
                                  HyperswitchPaymentProperties hyperswitchProperties) {
         this.providers = providers.stream().collect(Collectors.toUnmodifiableMap(
                 provider -> provider.code().value(), provider -> provider));
         this.authority = authority;
-        this.webhookProperties = webhookProperties;
         this.stripeProperties = stripeProperties;
         this.hyperswitchProperties = hyperswitchProperties;
     }
 
     public PaymentTransaction handle(String providerCode, Map<String, String> headers, String body) {
-        PaymentProvider provider = providers.get(providerCode);
-        if (provider == null) throw new IllegalArgumentException("Unknown payment provider: " + providerCode);
-        if (!webhookProperties.isAllowUnsigned() && !verifySignature(providerCode, headers, body)) {
-            throw new IllegalArgumentException("Webhook signature validation failed for provider " + providerCode);
+        if (!verifySignature(providerCode, headers, body)) {
+            throw new IllegalArgumentException("Webhook signature validation failed");
         }
-        WebhookParseResult parsed = provider.parseWebhook(headers, body);
+        // Both channels use the same parser for signed callbacks on historical bindings.
+        // Disabling outbound payments does not discard those callbacks.
+        PaymentProvider provider = providers.get(providerCode);
+        WebhookParseResult parsed = provider == null
+                ? WebhookPayloadSupport.parseCommerceWebhook(body) : provider.parseWebhook(headers, body);
         PaymentTransaction transaction = authority.findByProviderReference(
                         providerCode, parsed.providerReference())
                 .orElseThrow(() -> new IllegalStateException("Webhook payment transaction binding not found"));

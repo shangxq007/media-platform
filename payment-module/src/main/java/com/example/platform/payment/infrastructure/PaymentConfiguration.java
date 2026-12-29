@@ -6,8 +6,7 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 @EnableConfigurationProperties({
     StripePaymentProperties.class,
-    HyperswitchPaymentProperties.class,
-    PaymentWebhookProperties.class
+    HyperswitchPaymentProperties.class
 })
 public class PaymentConfiguration {
 }
