@@ -657,14 +657,18 @@ def assert_summary_outcomes():
                display_title=f'Foundation push {sha} from {base}')
     job = dict(name='foundation-policy-summary', status='completed', conclusion='success', run_id=42, head_sha=sha)
     def eligible(runs, jobs):
-        data = [dict(total_count=len(runs), workflow_runs=runs), dict(total_count=len(jobs), jobs=jobs)]
+        requests = []
         def get(args, **kwargs):
             assert args[:2] == ['gh', 'api'] and args[2].startswith('repos/example/sample/actions/')
-            return json.dumps(data.pop(0))
+            requests.append(args[2])
+            if args[2].endswith(f'workflows/architecture-drift.yml/runs?head_sha={sha}&event=push'):
+                return json.dumps(dict(total_count=len(runs), workflow_runs=runs))
+            assert args[2].endswith('runs/42/attempts/1/jobs?per_page=100')
+            return json.dumps(dict(total_count=len(jobs), jobs=jobs))
         with patch.dict(os.environ, env, clear=True), patch('subprocess.check_output', get), patch('time.sleep'):
             try:
                 exec(script, {})
-                return not data
+                return len(requests) == 2
             except (SystemExit, ValueError, IndexError):
                 return False
     assert eligible([run], [job])
