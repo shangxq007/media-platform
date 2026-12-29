@@ -89,20 +89,6 @@ class TimelineAssetGcServiceTest extends PostgresTestContainerSupport {
             context.refresh();
             var scanner = context.getBean(TimelineAssetIntegrityScanner.class);
             assertEquals(PROJECT, scanner.scanProject(TENANT, PROJECT).projectId());
-            String other = "ten_other";
-            String foreignProject = "prj_other";
-            RenderTestSchemaFixture.insertCanonicalProject(dsl, other, foreignProject);
-            snapshotService.saveTx(dsl, foreignProject, other,
-                    legacyPayload.replace("\"tracks\": []",
-                            "\"tracks\": [{\"id\":\"v\",\"clips\":[{\"id\":\"c\",\"assetId\":\"missing\"}]}]"),
-                    "internal-1.0");
-            var reader = new com.example.platform.timeline.app.SystemMaintenanceReader(snapshotService);
-            assertEquals(java.util.List.of(PROJECT), reader.listProjectIdsWithSnapshots(TENANT));
-            assertEquals(java.util.List.of(foreignProject), reader.listProjectIdsWithSnapshots(other));
-            assertEquals(1, scanner.scanProject(other, foreignProject).findings().size());
-            assertEquals(0, scanner.scanProject(TENANT, foreignProject).findings().size());
-            org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
-                    () -> reader.listProjectIdsWithSnapshots(" "));
             for (String retired : java.util.List.of("app.timeline.TimelineAssetGcService",
                     "app.timeline.TimelineAssetGcScheduler", "app.timeline.TimelineAssetLifecycleService",
                     "infrastructure.TimelineAssetGcProperties")) {
@@ -119,6 +105,27 @@ class TimelineAssetGcServiceTest extends PostgresTestContainerSupport {
         assertEquals(0, dsl.fetchOne(
                         "select count(*) from timeline.timeline_snapshot where schema_version = 'timeline-1.0'")
                 .get(0, Integer.class), "GC must not claim a canonical TimelineDocument write");
+        verifyTenantIsolation();
+        assertEquals(snapshotsBefore + 1, snapshotCount(), "Only the explicit foreign fixture was written");
+        assertEquals(payloadBefore, storedPayload(legacySnapshotId));
+    }
+
+    private void verifyTenantIsolation() {
+        var scanner = new TimelineAssetIntegrityScanner(dsl);
+        String other = "ten_other";
+        String foreignProject = "prj_other";
+        RenderTestSchemaFixture.insertCanonicalProject(dsl, other, foreignProject);
+        snapshotService.saveTx(dsl, foreignProject, other,
+                legacyPayload.replace("\"tracks\": []",
+                        "\"tracks\": [{\"id\":\"v\",\"clips\":[{\"id\":\"c\",\"assetId\":\"missing\"}]}]"),
+                "internal-1.0");
+        var reader = new com.example.platform.timeline.app.SystemMaintenanceReader(snapshotService);
+        assertEquals(java.util.List.of(PROJECT), reader.listProjectIdsWithSnapshots(TENANT));
+        assertEquals(java.util.List.of(foreignProject), reader.listProjectIdsWithSnapshots(other));
+        assertEquals(1, scanner.scanProject(other, foreignProject).findings().size());
+        assertEquals(0, scanner.scanProject(TENANT, foreignProject).findings().size());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> reader.listProjectIdsWithSnapshots(" "));
     }
 
     private static int snapshotCount() {
