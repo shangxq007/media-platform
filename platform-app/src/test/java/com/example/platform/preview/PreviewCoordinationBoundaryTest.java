@@ -14,6 +14,8 @@ class PreviewCoordinationBoundaryTest {
         assertFalse(source.contains("@PostMapping"));
         assertThrows(ClassNotFoundException.class,()->Class.forName("com.example.platform.render.api.PreviewMediaUploadController"));
         assertThrows(ClassNotFoundException.class,()->Class.forName("com.example.platform.render.app.preview.PreviewMediaUploadService"));
+        for (String type : java.util.List.of("PreviewArtifactQueryService","PreviewArtifactResponse"))
+            assertThrows(ClassNotFoundException.class,()->Class.forName("com.example.platform.render.app.product." + type));
         assertTrue(foreignMutation("private ProductRuntimeService products;"));
         assertTrue(foreignMutation("private StorageReferenceRepository references;"));
         assertTrue(foreignMutation("private StorageFilePort files;"));

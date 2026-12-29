@@ -10,6 +10,7 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 LEGACY_PROFILE = '@Profile("legacy-media-disabled")'
 SPRING_ROLES = ("@RestController", "@Controller", "@Service", "@Component", "@Repository", "@Bean")
 DELETED_LEGACY_TYPES = (
+    "PreviewArtifactQueryService", "PreviewArtifactResponse",
     "MediaStreamQueries", "MediaStreamRepository", "JooqMediaStreamRepository",
     "MediaAuthorization", "MediaAssetService", "MediaProbeService",
     "MediaProbes", "MediaProbePort", "MediaProbePortAdapter",
