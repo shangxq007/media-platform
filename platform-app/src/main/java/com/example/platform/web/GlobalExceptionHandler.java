@@ -99,9 +99,18 @@ public class GlobalExceptionHandler {
         return timelineProblem(HttpStatus.FORBIDDEN, "SECURITY-403-001", ex.getMessage(), request);
     }
 
-    @ExceptionHandler({MethodArgumentNotValidException.class, BindException.class, org.springframework.web.bind.ServletRequestBindingException.class})
+    @ExceptionHandler({MethodArgumentNotValidException.class, BindException.class,
+            org.springframework.web.bind.ServletRequestBindingException.class,
+            org.springframework.http.converter.HttpMessageNotReadableException.class})
     public ProblemDetail handleValidation(Exception ex, HttpServletRequest request) {
-        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+        // The parser message may include raw values, implementation types or request fragments.
+        String detail = ex instanceof org.springframework.http.converter.HttpMessageNotReadableException
+                ? "Invalid request body" : ex.getMessage();
+        return invalidRequest(detail, request);
+    }
+
+    private ProblemDetail invalidRequest(String detail, HttpServletRequest request) {
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, detail);
         problem.setTitle(CommonErrorCode.INVALID_REQUEST.title());
         problem.setType(URI.create("https://example.com/problems/" + CommonErrorCode.INVALID_REQUEST.code()));
         problem.setInstance(URI.create(request.getRequestURI()));
@@ -116,20 +125,13 @@ public class GlobalExceptionHandler {
             org.springframework.web.method.annotation.MethodArgumentTypeMismatchException ex,
             HttpServletRequest request) {
         // Request conversion errors are caller input. Keep converter internals out of the response.
-        return handleValidation(new IllegalArgumentException("Invalid parameter: " + ex.getName()), request);
+        return invalidRequest("Invalid parameter: " + ex.getName(), request);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ProblemDetail handleIllegalArgument(IllegalArgumentException ex, HttpServletRequest request) {
         captureSentry(ex, "IllegalArgumentException");
-        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
-        problem.setTitle(CommonErrorCode.INVALID_REQUEST.title());
-        problem.setType(URI.create("https://example.com/problems/" + CommonErrorCode.INVALID_REQUEST.code()));
-        problem.setInstance(URI.create(request.getRequestURI()));
-        problem.setProperty("errorCode", CommonErrorCode.INVALID_REQUEST.code());
-        problem.setProperty("traceId", MDC.get("traceId"));
-        problem.setProperty("timestamp", OffsetDateTime.now().toString());
-        return problem;
+        return invalidRequest(ex.getMessage(), request);
     }
 
     @ExceptionHandler(IllegalStateException.class)

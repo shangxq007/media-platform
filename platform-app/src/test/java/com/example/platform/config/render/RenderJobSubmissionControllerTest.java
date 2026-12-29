@@ -19,7 +19,8 @@ class RenderJobSubmissionControllerTest {
         var submissions = mock(RevisionRenderSubmissionService.class);
         var actors = mock(CanonicalActorResolver.class);
         var mvc = MockMvcBuilders.standaloneSetup(new RenderJobSubmissionController(submissions, actors),
-                new IncrementalRenderController(submissions, actors)).build();
+                new IncrementalRenderController(submissions, actors))
+                .setControllerAdvice(new com.example.platform.web.GlobalExceptionHandler(Optional.empty())).build();
         var json = new com.example.platform.PlatformSerializationConfiguration().objectMapper();
         var extent = java.util.Map.of("startMillis", 0, "endMillis", 1000,
                 "frameRateNumerator", 24, "frameRateDenominator", 1);
@@ -37,7 +38,9 @@ class RenderJobSubmissionControllerTest {
             for (String field : java.util.List.of("allocationMode", "workspaceId", "tenantId", "initiator")) {
                 body.put(field, "untrusted");
                 mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(body)))
-                        .andExpect(status().isBadRequest());
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.detail").value("Invalid request body"))
+                        .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("untrusted"))));
                 body.remove(field);
             }
             var untrusted = new java.util.HashMap<String, Object>(extent);
@@ -46,6 +49,8 @@ class RenderJobSubmissionControllerTest {
             mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(body)))
                     .andExpect(status().isBadRequest());
         }
+        mvc.perform(post("/api/render-jobs").contentType(MediaType.APPLICATION_JSON).content("{"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail").value("Invalid request body"));
         verifyNoInteractions(actors, submissions);
     }
 
