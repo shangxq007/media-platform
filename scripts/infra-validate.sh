@@ -602,8 +602,17 @@ def check_entry_inputs():
         'exec java ${JAVA_OPTS:-} -jar /app/app.jar',
         'fi',
         'test "$#" -eq 0',
-        'printf \'X-Worker-Api-Key: %s\\n\' "$APP_REMOTE_WORKER_API_KEY" |',
-        'curl -fsS --max-time 2 --header @- http://127.0.0.1:8090/actuator/health >/dev/null',
+        'case "${SERVER_SSL_ENABLED:-false}" in',
+        'true)',
+        'test -f "${APP_REMOTE_WORKER_HEALTH_CA:?missing health trust anchor}"',
+        'test -r "$APP_REMOTE_WORKER_HEALTH_CA"',
+        'set -- --cacert "$APP_REMOTE_WORKER_HEALTH_CA" https://127.0.0.1:8090/actuator/health ;;',
+        'false) set -- http://127.0.0.1:8090/actuator/health ;;',
+        '*) exit 1 ;;',
+        'esac',
+        'status=$(printf \'X-Worker-Api-Key: %s\\n\' "$APP_REMOTE_WORKER_API_KEY" |',
+        'curl -q -fsS --noproxy \'*\' --max-time 2 --header @- --output /dev/null --write-out \'%{http_code}\' "$@")',
+        'test "$status" = 200',
     ], "wrong authenticated health script")
     package = json.loads(source("frontend/package.json").read_text(), object_pairs_hook=unique_fields)
     scripts = package.get("scripts") if isinstance(package, dict) else None
