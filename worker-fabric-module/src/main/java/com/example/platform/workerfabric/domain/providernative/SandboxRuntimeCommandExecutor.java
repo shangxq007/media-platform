@@ -11,6 +11,7 @@ import java.io.ByteArrayInputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -64,6 +65,8 @@ public final class SandboxRuntimeCommandExecutor implements RuntimeCommandExecut
         try {
             byte[] candidateOutput = null;
             Path candidateOutputFile = null;
+            boolean fileRequired = false;
+            boolean truncated = false;
             for (ExecutionCommand command : bundle.commands()) {
                 if (!(command.invocationSpec() instanceof ProcessInvocationSpec)) {
                     throw mapped(SandboxFailure.of(
@@ -82,6 +85,7 @@ public final class SandboxRuntimeCommandExecutor implements RuntimeCommandExecut
                         if (!working.startsWith(providerOutputDirectory)) {
                             throw new IllegalArgumentException("provider output directory escapes its configured root");
                         }
+                        fileRequired = resolved.process().arguments().contains(ProviderNativeOutputFiles.RENDER_OUTPUT);
                         candidateOutputFile = ProviderNativeOutputFiles.renderOutput(working);
                         Files.deleteIfExists(candidateOutputFile);
                     }
@@ -92,19 +96,21 @@ public final class SandboxRuntimeCommandExecutor implements RuntimeCommandExecut
                             resolved.process().arguments(),
                             resolved.filesystem().workingDirectory());
                     SandboxExecutionResult result = launcher.launch(resolved, cancellation);
+                    candidateOutput = result.stdout().bytes();
+                    truncated = result.stdout().truncated();
                     LOG.info("PROCESS_OUTPUT task={} attempt={} exit={} stdoutBytes={} stdoutSha256={} stdoutTruncated={} stderrBytes={}",
                             bundle.executableTaskId().sha256Hex(),
                             bundle.platformExecutionAttemptId().value(),
                             result.exitCode().isPresent() ? Integer.toString(result.exitCode().getAsInt()) : "NOT_AVAILABLE",
-                            result.stdout().bytes().length, sha256(result.stdout().bytes()),
-                            result.stdout().truncated(), result.stderr().bytes().length);
+                            candidateOutput.length, sha256(candidateOutput),
+                            truncated, result.stderr().bytes().length);
                     if (result.observation()==null || result.observation().cleanup()==null
                             || !result.observation().cleanup().completed()) {
                         throw new ProviderNativeExecutionFailure(ProviderNativeFailureCode.PROCESS_CLEANUP_FAILED,
                                 "sandbox process cleanup is not proven complete");
                     }
-                    if (result.failure().isPresent()) {
-                        var failure = mapped(result);
+                    if (result.failure().isPresent() || result.exitCode().orElse(-1) != 0) {
+                        var failure = mapped(result, candidateOutput.length);
                         if (candidateOutputFile != null) {
                             // The launcher has proved termination. A cancelled encoder can still
                             // leave an incomplete file that will never reach stream-close cleanup.
@@ -116,22 +122,27 @@ public final class SandboxRuntimeCommandExecutor implements RuntimeCommandExecut
                         }
                         throw failure;
                     }
-                    if (result.stdout().truncated() && providerOutputDirectory == null) {
-                        throw new ProviderNativeExecutionFailure(
-                                ProviderNativeFailureCode.PROCESS_OUTPUT_TRUNCATED,
-                                "process stdout exceeded bounded capture limit");
-                    }
-                    candidateOutput = result.stdout().bytes();
+                    if (truncated && candidateOutputFile == null) throw truncatedOutput();
                 }
             }
-            if (providerOutputDirectory != null) {
+            if (candidateOutputFile != null) {
                 Path outputFile = candidateOutputFile;
-                if (Files.exists(outputFile)) {
+                if (Files.exists(outputFile, LinkOption.NOFOLLOW_LINKS)) {
+                    if (!Files.isRegularFile(outputFile, LinkOption.NOFOLLOW_LINKS)) {
+                        throw new ProviderNativeExecutionFailure(ProviderNativeFailureCode.EMPTY_PROVIDER_OUTPUT,
+                                "process output is not a regular file");
+                    }
+                    long length = Files.size(outputFile);
+                    if (length == 0) {
+                        discardOutput(outputFile);
+                        throw new ProviderNativeExecutionFailure(ProviderNativeFailureCode.EMPTY_PROVIDER_OUTPUT,
+                                "process produced an empty file");
+                    }
                     LOG.info("PROCESS_OUTPUT_FILE task={} attempt={} bytes={}",
                             bundle.executableTaskId().sha256Hex(),
                             bundle.platformExecutionAttemptId().value(),
-                            Files.size(outputFile));
-                    var stream = Files.newInputStream(outputFile);
+                            length);
+                    var stream = Files.newInputStream(outputFile, LinkOption.NOFOLLOW_LINKS);
                     return new ProviderExecutionOutput(new FilterInputStream(stream) {
                         @Override public void close() throws IOException {
                             try { super.close(); }
@@ -142,7 +153,8 @@ public final class SandboxRuntimeCommandExecutor implements RuntimeCommandExecut
                     });
                 }
             }
-            if (candidateOutput == null || candidateOutput.length == 0) {
+            if (truncated) throw truncatedOutput();
+            if (fileRequired || candidateOutput == null || candidateOutput.length == 0) {
                 throw mapped(SandboxFailure.of(
                         SandboxFailureCode.OUTPUT_STAGING_FAILED,
                         "process success produced no candidate output bytes", java.util.Set.of()));
@@ -158,6 +170,11 @@ public final class SandboxRuntimeCommandExecutor implements RuntimeCommandExecut
         }
     }
 
+
+    private static ProviderNativeExecutionFailure truncatedOutput() {
+        return new ProviderNativeExecutionFailure(ProviderNativeFailureCode.PROCESS_OUTPUT_TRUNCATED,
+                "process stdout exceeded bounded capture limit");
+    }
 
     private static String sha256(byte[] bytes) {
         try {
@@ -183,8 +200,11 @@ public final class SandboxRuntimeCommandExecutor implements RuntimeCommandExecut
                 "sandboxFailureCode", failure.code().name()));
     }
 
-    private static ProviderNativeExecutionFailure mapped(SandboxExecutionResult result) {
-        SandboxFailure failure = result.failure().orElseThrow();
+    private static ProviderNativeExecutionFailure mapped(SandboxExecutionResult result, int stdoutSize) {
+        SandboxFailure failure = result.failure().orElseGet(() -> SandboxFailure.of(
+                result.exitCode().isPresent() ? SandboxFailureCode.PROCESS_CRASHED
+                        : SandboxFailureCode.SANDBOX_RUNTIME_LOST,
+                "sandbox process did not confirm exit zero", java.util.Set.of()));
         return mapped(failure, java.util.Map.of(
                 "sandboxFailureCode", failure.code().name(),
                 "processExitCode", result.exitCode().isPresent()
@@ -192,7 +212,7 @@ public final class SandboxRuntimeCommandExecutor implements RuntimeCommandExecut
                         : "NOT_AVAILABLE",
                 "boundedStderr", result.stderr().utf8(),
                 "stderrTruncated", Boolean.toString(result.stderr().truncated()),
-                "boundedStdoutSize", Integer.toString(result.stdout().bytes().length),
+                "boundedStdoutSize", Integer.toString(stdoutSize),
                 "stdoutTruncated", Boolean.toString(result.stdout().truncated())));
     }
 

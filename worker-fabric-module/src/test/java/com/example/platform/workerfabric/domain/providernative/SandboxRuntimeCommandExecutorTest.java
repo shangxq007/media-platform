@@ -25,9 +25,6 @@ import com.example.platform.workerfabric.domain.ExecutionAttemptId;
 import com.example.platform.workerfabric.domain.ExecutionOwnershipGeneration;
 import com.example.platform.workerfabric.domain.SandboxRuntimeAvailability;
 import com.example.platform.workerfabric.domain.SandboxRuntimeRequirement;
-import com.example.platform.workerfabric.domain.providernative.ExecutionCommand;
-import com.example.platform.workerfabric.domain.providernative.ProcessInvocationSpec;
-import com.example.platform.workerfabric.domain.providernative.RuntimeExecutionBundle;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -36,7 +33,6 @@ import java.util.List;
 import java.util.Map;
 import java.nio.file.Path;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.OptionalInt;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -88,7 +84,7 @@ class SandboxRuntimeCommandExecutorTest {
                                 .isEqualTo(ProviderNativeFailureCode.PROCESS_CLEANUP_FAILED));
     }
 
-    @org.junit.jupiter.api.io.TempDir java.nio.file.Path root;
+    @org.junit.jupiter.api.io.TempDir Path root;
 
     @Test
     void cancellationCannotHideAnActuallySurvivingChildOrRemoveItsInput() throws Exception {
@@ -134,6 +130,59 @@ class SandboxRuntimeCommandExecutorTest {
                 .isInstanceOfSatisfying(ProviderNativeExecutionFailure.class,
                         failure -> assertThat(failure.code()).isEqualTo(
                                 ProviderNativeFailureCode.PROCESS_OUTPUT_TRUNCATED));
+    }
+
+    @Test
+    void frameOutputMustBeCompleteEvenWithAConfiguredDirectory() throws Exception {
+        var file = ProviderNativeOutputFiles.renderOutput(root);
+        java.nio.file.Files.writeString(file, "previous");
+        var partial = new SandboxRuntimeCommandExecutor(
+                (spec, cancel) -> result(OptionalInt.of(0), new BoundedCapture(new byte[]{1}, true), Optional.empty()),
+                (command, inputs) -> resolved(), SandboxCancellation.never(), root);
+        assertThatThrownBy(() -> partial.execute(bundle(), List.of()))
+                .isInstanceOfSatisfying(ProviderNativeExecutionFailure.class, error ->
+                        assertThat(error.code()).isEqualTo(ProviderNativeFailureCode.PROCESS_OUTPUT_TRUNCATED));
+        assertThat(file).doesNotExist();
+        var complete = new SandboxRuntimeCommandExecutor(
+                (spec, cancel) -> result(OptionalInt.of(0), new byte[]{1, 2}, Optional.empty()),
+                (command, inputs) -> resolved(), SandboxCancellation.never(), root);
+        try (var output = complete.execute(bundle(), List.of()).content()) {
+            assertThat(output.readAllBytes()).containsExactly(1, 2);
+        }
+    }
+
+    @Test
+    void missingAndEmptyDeclaredOutputsCannotBeReplacedByDiagnostics() {
+        var resolution = resolved();
+        when(resolution.specification().process().arguments()).thenReturn(List.of(ProviderNativeOutputFiles.RENDER_OUTPUT));
+        var file = ProviderNativeOutputFiles.renderOutput(root);
+        for (boolean createEmpty : List.of(false, true)) {
+            var executor = new SandboxRuntimeCommandExecutor((spec, cancel) -> {
+                if (createEmpty) java.nio.file.Files.createFile(file);
+                return result(OptionalInt.of(0), "diagnostic".getBytes(StandardCharsets.UTF_8), Optional.empty());
+            }, (command, inputs) -> resolution, SandboxCancellation.never(), root);
+            assertThatThrownBy(() -> executor.execute(bundle(), List.of()))
+                    .isInstanceOfSatisfying(ProviderNativeExecutionFailure.class, error ->
+                            assertThat(error.code()).isEqualTo(ProviderNativeFailureCode.EMPTY_PROVIDER_OUTPUT));
+            assertThat(file).doesNotExist();
+        }
+    }
+
+    @Test
+    void missingOrNonzeroExitCannotPublishAFileEvenWithoutLauncherFailure() {
+        var file = ProviderNativeOutputFiles.renderOutput(root);
+        for (var exit : List.of(OptionalInt.empty(), OptionalInt.of(2))) {
+            var executor = new SandboxRuntimeCommandExecutor((spec, cancel) -> {
+                java.nio.file.Files.writeString(file, "unfinished");
+                return result(exit, new byte[]{1}, Optional.empty());
+            }, (command, inputs) -> resolved(), SandboxCancellation.never(), root);
+            assertThatThrownBy(() -> executor.execute(bundle(), List.of()))
+                    .isInstanceOfSatisfying(ProviderNativeExecutionFailure.class, error ->
+                            assertThat(error.code()).isEqualTo(exit.isPresent()
+                                    ? ProviderNativeFailureCode.PROCESS_NONZERO_EXIT
+                                    : ProviderNativeFailureCode.RUNTIME_EXECUTION_UNKNOWN));
+            assertThat(file).doesNotExist();
+        }
     }
 
     @Test
@@ -199,9 +248,8 @@ class SandboxRuntimeCommandExecutorTest {
                         failure -> assertThat(failure.code()).isEqualTo(expected));
     }
 
-    @org.junit.jupiter.api.Test
+    @Test
     void file_backed_provider_output_is_streamed_without_stdout_capture_bound() throws Exception {
-        Path root = java.nio.file.Files.createTempDirectory("provider-output-test-");
         Path outputFile = root.resolve(ProviderNativeOutputFiles.RENDER_OUTPUT);
         java.nio.file.Files.write(outputFile, new byte[]{99});
         var executions = new java.util.concurrent.atomic.AtomicInteger();
@@ -209,7 +257,7 @@ class SandboxRuntimeCommandExecutorTest {
             int sequence = executions.incrementAndGet();
             java.nio.file.Files.write(outputFile, new byte[]{(byte) sequence, 2, 3},
                     java.nio.file.StandardOpenOption.CREATE_NEW);
-            return result(OptionalInt.of(0), new byte[0], Optional.empty());
+            return result(OptionalInt.of(0), new BoundedCapture(new byte[]{42}, sequence == 2), Optional.empty());
         };
         SandboxRuntimeCommandExecutor executor = new SandboxRuntimeCommandExecutor(
                 launcher, (command, inputs) -> resolved(),
