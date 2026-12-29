@@ -19,12 +19,10 @@ import com.example.platform.web.GlobalExceptionHandler;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -82,18 +80,15 @@ class TimelineMediaClipOperationControllerMockMvcTest {
         TenantContext.clear();
     }
 
-    static Stream<Arguments> typedFailures() {
-        return Stream.of(
-                Arguments.of(TimelineOperationException.Code.STALE_TARGET_REF, 409),
-                Arguments.of(TimelineOperationException.Code.IDEMPOTENCY_KEY_CONFLICT, 409),
-                Arguments.of(TimelineOperationException.Code.AUTHORIZATION_DENIED, 403),
-                Arguments.of(TimelineOperationException.Code.CANDIDATE_INVALID, 422),
-                Arguments.of(TimelineOperationException.Code.SOURCE_REFERENCE_INVALID, 422),
-                Arguments.of(TimelineOperationException.Code.PERSISTENCE_FAILURE, 500));
-    }
-
     @ParameterizedTest
-    @MethodSource("typedFailures")
+    @CsvSource({
+            "STALE_TARGET_REF,409",
+            "IDEMPOTENCY_KEY_CONFLICT,409",
+            "AUTHORIZATION_DENIED,403",
+            "CANDIDATE_INVALID,422",
+            "SOURCE_REFERENCE_INVALID,422",
+            "PERSISTENCE_FAILURE,500"
+    })
     void applyMapsTypedFailureCategory(
             TimelineOperationException.Code code, int expectedStatus) throws Exception {
         when(service.preview(

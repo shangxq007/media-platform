@@ -308,22 +308,42 @@ allprojects {
                         plan.getDescendants(root).each { node ->
                             def src = node.source.orElse(null)
                             if (src && src.class.name == 'org.junit.platform.engine.support.descriptor.MethodSource') {
-                                def rows = []
+                                int rowCount = 0
                                 if (node.uniqueId.contains('[test-template:')) {
-                                    def csv = src.javaMethod.annotations.find {
-                                        it.annotationType().name == 'org.junit.jupiter.params.provider.CsvFileSource'
+                                    def sources = src.javaMethod.annotations.findAll {
+                                        it.annotationType().name.startsWith('org.junit.jupiter.params.provider.') ||
+                                        it.annotationType().name == 'org.junit.jupiter.api.RepeatedTest'
                                     }
-                                    if (csv) {
-                                        csv.resources().each { resource ->
-                                            def url = src.javaClass.getResource(resource)
-                                            if (!url) throw new GradleException('missing case source')
-                                            rows.addAll(url.readLines(csv.encoding()).drop(csv.numLinesToSkip())
-                                                .findAll { it.trim() && !it.startsWith('#') })
+                                    sources.each { args ->
+                                        switch (args.annotationType().simpleName) {
+                                            case 'CsvFileSource':
+                                                args.resources().each { resource ->
+                                                    def url = src.javaClass.getResource(resource)
+                                                    if (!url) throw new GradleException('missing case source')
+                                                    rowCount += url.readLines(args.encoding()).drop(args.numLinesToSkip())
+                                                        .count { it.trim() && !it.startsWith('#') }
+                                                }
+                                                break
+                                            case 'CsvSource':
+                                                rowCount += args.value().length
+                                                break
+                                            case 'ValueSource':
+                                                args.annotationType().declaredMethods.each { field ->
+                                                    if (field.returnType.array) {
+                                                        rowCount += java.lang.reflect.Array.getLength(field.invoke(args))
+                                                    }
+                                                }
+                                                break
+                                            case 'RepeatedTest':
+                                                rowCount += args.value()
+                                                break
+                                            case 'EnumSource':
+                                                if (args.mode().name() == 'INCLUDE') rowCount += args.names().length
+                                                break
                                         }
-                                        if (!rows) throw new GradleException('empty case source')
                                     }
                                 }
-                                methods << [src.className, src.methodName, node.uniqueId, rows.size()]
+                                methods << [src.className, src.methodName, node.uniqueId, rowCount]
                             }
                         }
                     }
@@ -403,6 +423,8 @@ allprojects {
                     continue
                 if (cls, method) in wanted:
                     raise ValueError('ambiguous method identity ' + cls + '.' + method)
+                if '[test-template:' in identity and not row_count:
+                    raise ValueError('unresolved parameter source for ' + cls + '.' + method)
                 if row_count:
                     labels = [name for owner, name in invocations
                               if owner == cls and name.partition('(')[0] == method]

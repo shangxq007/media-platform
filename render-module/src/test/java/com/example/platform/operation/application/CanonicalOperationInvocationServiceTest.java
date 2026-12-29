@@ -45,11 +45,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -421,7 +419,21 @@ class CanonicalOperationInvocationServiceTest {
     }
 
     @ParameterizedTest
-    @MethodSource("failureMappings")
+    @CsvSource({
+            "BASE_REVISION_NOT_FOUND,BASE_REVISION_NOT_FOUND,base-revision-not-found",
+            "STALE_BASE_REVISION,STALE_BASE_REVISION,stale-base-revision",
+            "SOURCE_REFERENCE_INVALID,SOURCE_REFERENCE_INVALID,source-reference-invalid",
+            "CANDIDATE_INVALID,CANDIDATE_INVALID,candidate-invalid",
+            "PLAN_CHANGED,PLAN_CHANGED,plan-changed",
+            "AUTHORIZATION_DENIED,AUTHORIZATION_DENIED,authorization-denied",
+            "AUTHORIZATION_CONTEXT_MISMATCH,AUTHORIZATION_CONTEXT_MISMATCH,authorization-context-mismatch",
+            "IDEMPOTENCY_KEY_CONFLICT,IDEMPOTENCY_CONFLICT,idempotency-conflict",
+            "TARGET_MISSING,TARGET_MISSING,target-missing",
+            "PLACEMENT_CONFLICT,PLACEMENT_CONFLICT,placement-conflict",
+            "CANONICAL_INVARIANT_VIOLATION,CANONICAL_INVARIANT_VIOLATION,canonical-invariant-violation",
+            "PERSISTENCE_FAILURE,PERSISTENCE_FAILURE,persistence-failure",
+            "APPLY_UNKNOWN_FAILURE,APPLY_FAILURE,apply-failure"
+    })
     void mapsH7FailuresToOneSafeInvocationException(
             TimelineOperationException.Code internalCode,
             OperationInvocationFailureCode publicCode,
@@ -443,46 +455,6 @@ class CanonicalOperationInvocationServiceTest {
         assertEquals(java.util.Map.of("failure", stableLabel), failure.diagnostics());
         assertEquals(publicCode.name(), failure.getMessage());
         assertEquals(0, failure.getStackTrace().length);
-    }
-
-    private static Stream<Arguments> failureMappings() {
-        return Stream.of(
-                Arguments.of(TimelineOperationException.Code.BASE_REVISION_NOT_FOUND,
-                        OperationInvocationFailureCode.BASE_REVISION_NOT_FOUND,
-                        "base-revision-not-found"),
-                Arguments.of(TimelineOperationException.Code.STALE_BASE_REVISION,
-                        OperationInvocationFailureCode.STALE_BASE_REVISION,
-                        "stale-base-revision"),
-                Arguments.of(TimelineOperationException.Code.SOURCE_REFERENCE_INVALID,
-                        OperationInvocationFailureCode.SOURCE_REFERENCE_INVALID,
-                        "source-reference-invalid"),
-                Arguments.of(TimelineOperationException.Code.CANDIDATE_INVALID,
-                        OperationInvocationFailureCode.CANDIDATE_INVALID,
-                        "candidate-invalid"),
-                Arguments.of(TimelineOperationException.Code.PLAN_CHANGED,
-                        OperationInvocationFailureCode.PLAN_CHANGED, "plan-changed"),
-                Arguments.of(TimelineOperationException.Code.AUTHORIZATION_DENIED,
-                        OperationInvocationFailureCode.AUTHORIZATION_DENIED,
-                        "authorization-denied"),
-                Arguments.of(TimelineOperationException.Code.AUTHORIZATION_CONTEXT_MISMATCH,
-                        OperationInvocationFailureCode.AUTHORIZATION_CONTEXT_MISMATCH,
-                        "authorization-context-mismatch"),
-                Arguments.of(TimelineOperationException.Code.IDEMPOTENCY_KEY_CONFLICT,
-                        OperationInvocationFailureCode.IDEMPOTENCY_CONFLICT,
-                        "idempotency-conflict"),
-                Arguments.of(TimelineOperationException.Code.TARGET_MISSING,
-                        OperationInvocationFailureCode.TARGET_MISSING, "target-missing"),
-                Arguments.of(TimelineOperationException.Code.PLACEMENT_CONFLICT,
-                        OperationInvocationFailureCode.PLACEMENT_CONFLICT,
-                        "placement-conflict"),
-                Arguments.of(TimelineOperationException.Code.CANONICAL_INVARIANT_VIOLATION,
-                        OperationInvocationFailureCode.CANONICAL_INVARIANT_VIOLATION,
-                        "canonical-invariant-violation"),
-                Arguments.of(TimelineOperationException.Code.PERSISTENCE_FAILURE,
-                        OperationInvocationFailureCode.PERSISTENCE_FAILURE,
-                        "persistence-failure"),
-                Arguments.of(TimelineOperationException.Code.APPLY_UNKNOWN_FAILURE,
-                        OperationInvocationFailureCode.APPLY_FAILURE, "apply-failure"));
     }
 
     private static OperationInvocationContext context(String tenantId) {
