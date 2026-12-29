@@ -29,6 +29,36 @@ class BubblewrapSandboxedExecutableStartProbeTest {
     @TempDir Path temp;
 
     @Test
+    void nestedMountCannotReplaceAReadOnlyRuntimeComponent() {
+        Path root = Path.of("/opt/runtime");
+        String parent = "1 0 0:1 / / rw - tmpfs tmpfs rw";
+        String runtime = "2 1 0:1 /ff /opt/runtime ro,nosuid - tmpfs tmpfs rw";
+        String overlay = "3 2 0:1 /bin /opt/runtime/lib/ffmpeg.bin rw - tmpfs tmpfs rw";
+        assertThat(BubblewrapSandboxedExecutableStartProbe.readOnlyTree(root,
+                List.of(parent, runtime).iterator())).isTrue();
+        assertThat(BubblewrapSandboxedExecutableStartProbe.readOnlyTree(root,
+                List.of(parent, runtime, overlay).iterator())).isFalse();
+        assertThat(BubblewrapSandboxedExecutableStartProbe.readOnlyTree(root,
+                List.of(parent).iterator())).isFalse();
+    }
+
+    @Test
+    void writableLookalikeCannotAcquireAParentDirectoryMount() throws IOException {
+        var plugin = org.mockito.Mockito.mock(com.example.platform.providerplugin.ProviderPluginContribution.class);
+        org.mockito.Mockito.when(plugin.pluginId()).thenReturn("media.transcode.ffmpeg");
+        org.mockito.Mockito.when(plugin.pluginVersion()).thenReturn("1.4.0");
+        var pin = org.mockito.Mockito.mock(com.example.platform.execution.domain.provider.ProviderBindingPin.class);
+        org.mockito.Mockito.when(plugin.providerBindingPin()).thenReturn(pin);
+        org.mockito.Mockito.when(pin.providerImplementationId()).thenReturn(
+                com.example.platform.execution.domain.provider.ProviderImplementationId.of("ffmpeg.cpu.native-pull.v1"));
+        var file = Files.writeString(temp.resolve("ffmpeg"), "#!/bin/sh\nexit 0\n");
+        var result = probe().probeDistribution(file, plugin, new ProviderExecutableDependencyProbe());
+        assertThat(result.status()).isEqualTo(SandboxedExecutableStartProbe.Status.UNKNOWN);
+        assertThat(result.detail()).isEqualTo("unsupported or writable distribution");
+        org.mockito.Mockito.verify(plugin, org.mockito.Mockito.never()).createRuntimeBinding(org.mockito.Mockito.any());
+    }
+
+    @Test
     void staticFfmpegStartsInTheProductionSandbox() {
         Path ffmpeg = Path.of("/tmp/ffmpeg-x264/bin/ffmpeg");
         requireSandbox();

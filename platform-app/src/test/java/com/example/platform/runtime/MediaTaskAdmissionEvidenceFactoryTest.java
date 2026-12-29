@@ -61,6 +61,15 @@ class MediaTaskAdmissionEvidenceFactoryTest {
     @TempDir Path temp;
 
     @Test
+    void aClassifiedAlternateElfCannotReplaceTheRegisteredDistribution() throws IOException {
+        var plugin = contribution("media.transcode.ffmpeg", "1.4.0", RuntimeLifecycleKind.EPHEMERAL_TASK);
+        var factory = factory(catalog(plugin), writeElf("other-ffmpeg", 1), new CpuArchitectureProbe(),
+                new FakeStartProbe(SandboxedExecutableStartProbe.Status.STARTED, HEALTHY_STDOUT));
+        assertThat(factory.produce(RUNTIME, HOST, plugin.providerBindingPin().providerImplementationId())
+                .runtimeDependencyObservation()).isEmpty();
+    }
+
+    @Test
     void verifiedBmfBundleProducesItsOwnAdmissionEvidence() throws IOException {
         String root = System.getenv("BMF_TEST_RUNTIME_ROOT");
         Assumptions.assumeTrue(root != null, "controlled BMF runtime is not configured");

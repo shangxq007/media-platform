@@ -62,6 +62,75 @@ public final class BubblewrapSandboxedExecutableStartProbe
         Objects.requireNonNull(executable, "executable");
         Objects.requireNonNull(arguments, "arguments");
         Path normalized = executable.toAbsolutePath().normalize();
+        return launch(normalized, arguments, normalized);
+    }
+
+    /** Only the installed FFmpeg contribution may attest the launcher, loader,
+     * payload, libraries and font. Never infer a distribution from a filename. */
+    public Result probeDistribution(Path executable,
+            com.example.platform.providerplugin.ProviderPluginContribution plugin,
+            ProviderExecutableDependencyProbe classifier) {
+        Path normalized = executable.toAbsolutePath().normalize();
+        Path root = normalized.getParent();
+        try {
+            if (!"media.transcode.ffmpeg".equals(plugin.pluginId()) || !"1.4.0".equals(plugin.pluginVersion())
+                    || !"ffmpeg.cpu.native-pull.v1".equals(plugin.providerBindingPin().providerImplementationId().value())
+                    || root == null || !root.toRealPath().equals(root)
+                    || !readOnlyTree(root)) {
+                return new Result(Status.UNKNOWN, "", "unsupported or writable distribution");
+            }
+            var context = new com.example.platform.providerplugin.ProviderPluginRuntimeContext(
+                    normalized, workspaceRoot, timeout, captureBytes, SandboxCancellation.never(), root.resolve("font.otf"));
+            // Reuse the contribution's full, digest-pinned verification rather than
+            // introducing a second manifest or inspecting shell script contents.
+            Objects.requireNonNull(plugin.createRuntimeBinding(context));
+            for (String file : List.of("lib/ld-linux-x86-64.so.2", "lib/ffmpeg.bin")) {
+                if (classifier.probe(root.resolve(file)).status() == ProviderExecutableDependencyProbe.Status.UNKNOWN) {
+                    return new Result(Status.UNKNOWN, "", "unclassified runtime component");
+                }
+            }
+            var observed = launch(normalized, List.of("-version"), root);
+            if (observed.status() != Status.STARTED) return observed;
+            Objects.requireNonNull(plugin.createRuntimeBinding(context));
+            if (!readOnlyTree(root)) {
+                return new Result(Status.UNKNOWN, "", "runtime mount changed");
+            }
+            return observed;
+        } catch (IOException | RuntimeException unavailable) {
+            return new Result(Status.UNKNOWN, "", unavailable.getClass().getSimpleName());
+        }
+    }
+
+    private static boolean readOnlyTree(Path root) throws IOException {
+        try (var lines = java.nio.file.Files.lines(Path.of("/proc/self/mountinfo"))) {
+            return readOnlyTree(root, lines.iterator());
+        }
+    }
+
+    // Files on a bind mount can have the same device number as a writable
+    // parent. Check the actual namespace and reject overlays inside the tree.
+    static boolean readOnlyTree(Path root, java.util.Iterator<String> mounts) {
+        String path = root.toString();
+        if (!path.matches("/[a-zA-Z0-9_./-]+")) return false;
+        int depth = 0;
+        boolean readOnly = false;
+        while (mounts.hasNext()) {
+            var fields = mounts.next().split(" ", 7);
+            if (fields.length < 7 || !fields[4].startsWith("/")) return false;
+            String mount = fields[4];
+            if (mount.startsWith(path + "/")) return false;
+            if (!(mount.equals("/") || mount.equals(path) || path.startsWith(mount + "/"))) continue;
+            if (mount.length() == depth) return false;
+            if (mount.length() > depth) {
+                depth = mount.length();
+                var options = List.of(fields[5].split(","));
+                readOnly = options.contains("ro") && !options.contains("rw");
+            }
+        }
+        return readOnly;
+    }
+
+    private Result launch(Path normalized, List<String> arguments, Path input) {
         BubblewrapSandboxDetection detection = BubblewrapSandboxCapabilityDetector.detect();
         if (detection.launcher().isEmpty()) {
             return new Result(Status.UNKNOWN, "", detection.diagnostic());
@@ -74,7 +143,7 @@ public final class BubblewrapSandboxedExecutableStartProbe
                             List.copyOf(arguments),
                             timeout),
                     FilesystemPolicy.exact(
-                            Set.of(normalized),
+                            Set.of(input),
                             workspaceRoot,
                             workspaceRoot.resolve(TEMPORARY_DIRECTORY),
                             workspaceRoot.resolve(OUTPUT_DIRECTORY),
@@ -98,6 +167,11 @@ public final class BubblewrapSandboxedExecutableStartProbe
                     SandboxCancellation.never());
             if (result.failure().isPresent()) {
                 return new Result(Status.FAILED, "", result.failure().orElseThrow().code().name());
+            }
+            if (result.observation() == null || result.observation().cleanup() == null
+                    || !result.observation().cleanup().completed() || result.stdout().truncated()
+                    || result.stderr().truncated()) {
+                return new Result(Status.UNKNOWN, "", "incomplete sandbox observation");
             }
             if (result.exitCode().orElse(-1) != 0) {
                 return new Result(Status.FAILED, "", "exit code " + result.exitCode().orElse(-1));

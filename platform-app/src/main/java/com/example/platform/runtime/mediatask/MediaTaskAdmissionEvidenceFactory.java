@@ -44,10 +44,9 @@ import java.util.Optional;
  *       architecture ({@link CpuArchitectureProbe}). Only the architecture carries evidence; the
  *       FFmpeg requirement declares no build/codec/sandbox-feature constraints, so those sets are
  *       left empty (no claims) rather than fabricated.</li>
- *   <li><b>Runtime dependency observation</b> — the executable is classified as statically
- *       self-contained by {@link ProviderExecutableDependencyProbe}; only then is a verified empty
- *       dependency set published. An executable with dynamic dependencies (or one that cannot be
- *       classified) yields no observation.</li>
+ *   <li><b>Runtime dependency observation</b> — require a classified ELF and
+ *       actual sandboxed start. The pinned distribution uses a manifest-bound
+ *       launcher, ELF loader and ELF payload, verified as one read-only input.</li>
  * </ul>
  *
  * <p>Every input is bound to the requesting worker runtime and physical host and carries a bounded
@@ -189,14 +188,10 @@ public final class MediaTaskAdmissionEvidenceFactory implements AdmissionEvidenc
         // evidence only. It never asserts that a required encoder, decoder, filter, hardware path or
         // complete media chain is usable, and the observation below deliberately carries no such
         // field. Media-capability verification is a separate design and authorization item.
-        // (1) The artifact must be a well-formed ELF we can classify. Both "statically self-contained"
-        // and "declares dynamic dependencies" are valid classifications; only an unreadable/unknown
-        // artifact fails closed here.
-        ProviderExecutableDependencyProbe.Result classification =
-                dependencyProbe.probe(providerExecutable);
-        if (classification.status() == ProviderExecutableDependencyProbe.Status.UNKNOWN) {
-            return Optional.empty();
-        }
+        var ffmpeg = catalog.contributions().stream()
+                .filter(plugin -> "media.transcode.ffmpeg".equals(plugin.pluginId())).toList();
+        if (ffmpeg.size() != 1) return Optional.empty();
+        var registered = ffmpeg.getFirst();
         // (2) Record the exact artifact identity observed before the probe.
         Optional<ExecutableIdentity> probedIdentity = ExecutableIdentity.of(providerExecutable);
         if (probedIdentity.isEmpty()) {
@@ -204,8 +199,19 @@ public final class MediaTaskAdmissionEvidenceFactory implements AdmissionEvidenc
         }
         // (3) The authoritative completion check: the exact executable must start inside the
         // production sandbox and report its version. "Not declared" is not "checked empty".
-        SandboxedExecutableStartProbe.Result start =
-                startProbe.probe(providerExecutable, DEPENDENCY_PROBE_ARGUMENTS);
+        SandboxedExecutableStartProbe.Result start;
+        if ("1.4.0".equals(registered.pluginVersion())) {
+            if (!registered.providerBindingPin().providerImplementationId().equals(providerImplementationId)
+                    || !(startProbe instanceof com.example.platform.runtime.BubblewrapSandboxedExecutableStartProbe sandbox)) {
+                return Optional.empty();
+            }
+            start = sandbox.probeDistribution(providerExecutable, registered, dependencyProbe);
+        } else {
+            if (dependencyProbe.probe(providerExecutable).status() == ProviderExecutableDependencyProbe.Status.UNKNOWN) {
+                return Optional.empty();
+            }
+            start = startProbe.probe(providerExecutable, DEPENDENCY_PROBE_ARGUMENTS);
+        }
         if (start.status() != SandboxedExecutableStartProbe.Status.STARTED) {
             return Optional.empty();
         }
