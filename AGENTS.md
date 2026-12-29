@@ -123,6 +123,8 @@ paths, credentials or private environment dumps in public responses or evidence.
 4. Reuse domain IDs and typed states and actions for closed sets. Keep open extension identifiers versioned and stable wire values at the boundary. Separate business decisions from translated labels, deployment values and prompts. Prefer existing generated jOOQ fields for ordinary access. Avoid universal constant holders and forwarding layers without a distinct responsibility.
 5. Isolate retired paths. Move affected callers only within scope, preserve compatibility and test refusals. Escalate unresolved ownership before touching that path. At handoff link evidence, distinguish local, reviewed, integrated, published and deployed results and refresh only authorized indexes.
 
+6. For materialized media use Artifact as the sole identity and lifecycle owner. Pin the exact Artifact, digest, stream and source range in edits. Keep creative intent and clip IDs independent and preserve historical pins. Do not add a parallel registry, writer, resolver, authorization path or dual-ID contract. Reuse typed media facts, sandbox probing and authorized Operation, Render and Delivery paths. See [OD-040](docs/governance/OWNER_DECISIONS.md#od-040-materialized-media) and the [capability map](ARCHITECTURE_AND_CAPABILITIES.md).
+
 ## Change-scope discipline
 
 Keep each task inside its authorized scope. Do not expand a documentation, governance, test or
@@ -140,6 +142,15 @@ or integration work and do not start full E2E when a required environment precon
 - L1: affected compile, targeted unit tests and affected guards.
 - L2: PostgreSQL/provider/Artifact/application integration tests through the controlled launcher.
 - L3: real API, Temporal, Worker, FFmpeg, browser and media-result end-to-end.
+
+When retiring behavior, trace callers and generated outputs, remove exclusive code and tests, and
+preserve shared assertions and verified history. Run `python3 scripts/dev/verify guards`, the
+[affected checks](docs/dev/verify.md) and the real user journey on the frozen version.
+
+Use the supervised launcher for automatic storage admission before significant writes. Reserve the
+incremental peak and margin above the protected floor, measure growth, stop on refusal and settle
+retained resources on exit. Reconcile interrupted reservations on restart before new allocations.
+Keep uncertain or shared files protected.
 
 Record commit, tree, command, exit code, tool versions and log locations. Never call cached or reused
 results fresh; label overlapping evidence. Governance-only changes must not claim product or runtime

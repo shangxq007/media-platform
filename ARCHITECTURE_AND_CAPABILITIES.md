@@ -12,6 +12,8 @@
 
 新检出可按需参考 [VS Code 配置示例](.vscode/settings.example.json)。升级前先保护自己的 settings.json，保留个人文件，不能用示例覆盖。
 
+物化媒体的身份和生命周期归 Artifact 管理，存储负责字节和位置。[OD-040](docs/governance/OWNER_DECISIONS.md#od-040-materialized-media) 规定，剪辑须锁定 Artifact、内容摘要、流和源区间。查找素材用 ArtifactSourceCatalog，技术事实查 ArtifactSourceFacts。换源须通过授权的 Operation 预览和确认，交付下载由 Delivery 鉴权。历史记录按原版本验证，未核实的引用保持隔离。
+
 使用真实素材前，按[真实素材验证指南](docs/dev/verify.md#real-media-fixtures)核对使用权限、时间映射和验证范围。
 
 ## 怎样选取或上传素材

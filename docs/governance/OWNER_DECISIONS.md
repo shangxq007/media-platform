@@ -45,6 +45,17 @@
 | OD-037 | Fence and alert on unresolved jobs. Only the restricted reconciliation service verifies original ledger evidence, exact holder-bound proof of non-send or authoritative job-specific provider evidence. Preserve matching-job, idempotent settlement. Timeout, empty replies or process exit alone cannot prove physical termination. | ACTIVE · Owner approved | Unknown execution outcomes. On-call staff may inspect scoped redacted state, receipt references, occupancy and last-check time, initiate verification, isolate and escalate. | No staff access to raw keys or proofs. No forced success, manual capacity release, resubmission, refund or publication. |
 | OD-038 | Creators can author and resume workflows on the Web, independently or with help. A person can take over a proposed change and edit its reviewable difference. Keep manual editing independent. | ACTIVE · Owner approved | Web, page AI, personal Agent, MCP and HTTP use the same versioned definitions and permissions. Separate view layout, workflow control and rendering. | Use typed edits and optional templates with roles and parameters. Retire independent Recipes and programmable authoring languages. Keep creative choices in versioned content. |
 | OD-039 | Retire the independent Marketplace and cross-content Production Sets. Preserve private collections, team sharing and independent delivery by revision. | ACTIVE · Owner supersession | Preserve project-owned shots, camera setups, motion, storyboard occurrences, renditions and their exact dependencies under OD-033. Only confirmed operations change the edit. | A shared reference grants no additional rights to inspect, adapt, redistribute, pay, execute or publish. Rebind local permissions, credentials and budgets. |
+| OD-040 | [Materialized media](#od-040-materialized-media) use Artifact identity. | ACTIVE · Owner supersession | Supersedes separate MediaAsset and AssetVersion identity for materialized content. |
+
+### OD-040 Materialized media
+
+Artifact owns admission, immutable content identity, provenance and lifecycle. Storage owns bytes
+and placement. A new content version has its own Artifact linked to its predecessor. Edits identify
+the exact Artifact and digest, stream and source range. Only authorized, reviewed Operation changes
+can retarget a clip. As with OpenTimelineIO clips and media references, occurrence identity and
+source ranges are distinct from media identity. A locator alone cannot reconstruct a scoped pin.
+Verify historical bytes in their original format and isolate any unresolved link. See the
+[capability map](../../ARCHITECTURE_AND_CAPABILITIES.md) and [verification entry](../dev/verify.md).
 
 ### OD-033 dependencies and updates
 
