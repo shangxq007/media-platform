@@ -5,17 +5,10 @@ import com.example.platform.operation.invocation.OperationInvocationContext;
 import com.example.platform.operation.invocation.OperationInvocationException;
 import com.example.platform.operation.invocation.OperationInvocationPort;
 import com.example.platform.operation.invocation.OperationInvocationResult;
-import com.example.platform.operation.operation.OperationDefinition;
-import com.example.platform.operation.operation.OperationParameters;
 import com.example.platform.operation.operation.OperationRequest;
-import com.example.platform.operation.operation.OperationTargetRequest;
 import com.example.platform.shared.authorization.CanonicalActor;
-import com.example.platform.shared.time.MediaTime;
 import com.example.platform.shared.web.TenantContext;
-import com.example.platform.timeline.canonical.TimelineClipId;
-import com.example.platform.timeline.semantics.selection.SelectionSpec;
 import java.net.URI;
-import java.util.List;
 import java.util.Objects;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -45,14 +38,7 @@ public class TimelineClipEditOperationController {
     public ResponseEntity<OperationInvocationResult> apply(
             @PathVariable String tenantId, @PathVariable String projectId,
             @RequestBody com.example.platform.operation.application.TimelineClipEditCommand body) {
-        requireId(tenantId, "tenantId");
-        requireId(projectId, "projectId");
-        CanonicalActor actor = actors.resolveCurrentActor()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED,
-                        "authenticated actor required"));
-        if (!tenantId.equals(TenantContext.get()) || !tenantId.equals(actor.tenantId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "tenant scope mismatch");
-        }
+        CanonicalActor actor = requireProjectActor(tenantId, projectId);
         OperationRequest request = body.toOperationRequest(projectId);
         var result = invocations.invoke(request,
                 new OperationInvocationContext(actor, body.commandId(), null, "timeline-http"));
@@ -71,14 +57,7 @@ public class TimelineClipEditOperationController {
     public ResponseEntity<ClipEditPreview> preview(
             @PathVariable String tenantId, @PathVariable String projectId,
             @RequestBody com.example.platform.operation.application.TimelineClipEditCommand body) {
-        requireId(tenantId, "tenantId");
-        requireId(projectId, "projectId");
-        CanonicalActor actor = actors.resolveCurrentActor()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED,
-                        "authenticated actor required"));
-        if (!tenantId.equals(TenantContext.get()) || !tenantId.equals(actor.tenantId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "tenant scope mismatch");
-        }
+        CanonicalActor actor = requireProjectActor(tenantId, projectId);
         OperationRequest request = body.toOperationRequest(projectId);
         invocations.validate(request,
                 new OperationInvocationContext(actor, body.commandId(), null, "timeline-http"), projectId);
@@ -125,13 +104,15 @@ public class TimelineClipEditOperationController {
         }
     }
 
-    private static void requireHash(String value, String field) {
-        if (value == null || !value.matches("(?:[A-Za-z0-9+/]{43}=|[0-9a-fA-F]{64})")) {
-            throw new IllegalArgumentException(field + " must be a canonical SHA-256 Timeline hash");
+    private CanonicalActor requireProjectActor(String tenantId, String projectId) {
+        requireId(tenantId, "tenantId");
+        requireId(projectId, "projectId");
+        CanonicalActor actor = actors.resolveCurrentActor()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED,
+                        "authenticated actor required"));
+        if (!tenantId.equals(TenantContext.get()) || !tenantId.equals(actor.tenantId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "tenant scope mismatch");
         }
-    }
-
-    private static MediaTime parseTime(String value) {
-        return MediaTime.parse(value.contains("/") || "0".equals(value) ? value : value + "/1");
+        return actor;
     }
 }

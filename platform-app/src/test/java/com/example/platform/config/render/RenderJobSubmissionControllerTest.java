@@ -15,6 +15,26 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
 class RenderJobSubmissionControllerTest {
+    @Test void replayNormalizesFrameRateAndDistinguishesRaster() {
+        var raster = com.example.platform.render.domain.renderplan.RenderRaster.DEFAULT;
+        var full = new com.example.platform.render.domain.renderplan.RenderRaster(1920, 1080);
+        String key = RenderSubmissionIdempotencyService.requestHash("rev-1", 0, 1000, 24, 1, "default", "MP4", raster);
+        org.junit.jupiter.api.Assertions.assertEquals(key, RenderSubmissionIdempotencyService.requestHash(
+                "rev-1", 0, 1000, 48, 2, "default", "MP4", raster));
+        org.junit.jupiter.api.Assertions.assertNotEquals(key, RenderSubmissionIdempotencyService.requestHash(
+                "rev-1", 0, 1000, 24, 1, "default", "MP4", full));
+    }
+
+    @Test void reservationAndCompletionRequireTheSubmissionTransaction() {
+        var db = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        var service = new RenderSubmissionIdempotencyService(db);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> service.reserve("tenant", "project", "key", "hash"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> service.complete("tenant", "project", "key", "job", "request", "plan", "workflow", false));
+        verifyNoInteractions(db);
+    }
+
     @Test void undeclaredFieldsCannotReachEitherSubmissionPath() throws Exception {
         var submissions = mock(RevisionRenderSubmissionService.class);
         var actors = mock(CanonicalActorResolver.class);

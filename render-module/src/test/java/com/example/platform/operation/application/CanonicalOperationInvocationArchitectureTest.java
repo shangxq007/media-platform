@@ -20,9 +20,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CanonicalOperationInvocationArchitectureTest {
 
-    // The authorized normal-profile ADD transport now delegates Apply through Invocation.
+    // The scoped ADD transport delegates Apply through Invocation and rejects retired source fields.
     private static final String ACCEPTED_IDENTITY_SCOPE_CONTROLLER_SHA256 =
-            "d3c45ca828647aac86f6d2405266f496f1308f02369e5a91f154f2cbc1bb6199";
+            "6cb0454d0d5223301cb497075c1ac5d8bba263fb92fabd0a98714a5493dab16b";
     private static final Path ROOT = repositoryRoot(Path.of(System.getProperty("user.dir")));
     private static final Path RENDER_MAIN = ROOT.resolve("render-module/src/main/java");
     private static final Path OPERATION_MAIN = ROOT.resolve("operation-module/src/main/java");

@@ -103,6 +103,16 @@ class TimelineMediaClipOperationControllerMockMvcTest {
     }
 
     @Test
+    void retiredSourceFieldRefusedBeforePreviewOrApply() throws Exception {
+        String legacy = APPLY_JSON.replace("\"mediaStreamId\":", "\"mediaAssetId\":\"old-id\",\"mediaStreamId\":");
+        org.junit.jupiter.api.Assertions.assertNotEquals(APPLY_JSON, legacy);
+        mvc.perform(post("/api/tenants/tenant-a/projects/project-a/timeline-operations/add-media-clip/apply")
+                        .contentType(MediaType.APPLICATION_JSON).content(legacy))
+                .andExpect(status().isBadRequest());
+        org.mockito.Mockito.verifyNoInteractions(service, invocations);
+    }
+
+    @Test
     void malformedTransportIs400() throws Exception {
         mvc.perform(post("/api/tenants/tenant-a/projects/project-a/timeline-operations/add-media-clip/apply")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -15,12 +15,6 @@ public class RenderSubmissionIdempotencyService {
     public RenderSubmissionIdempotencyService(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     public static String requestHash(String revisionId, long startMillis, long endMillis,
-            int rateNumerator, int rateDenominator, String profile, String outputFormat) {
-        return requestHash(revisionId, startMillis, endMillis, rateNumerator, rateDenominator,
-                profile, outputFormat, com.example.platform.render.domain.renderplan.RenderRaster.DEFAULT);
-    }
-
-    public static String requestHash(String revisionId, long startMillis, long endMillis,
             int rateNumerator, int rateDenominator, String profile, String outputFormat,
             com.example.platform.render.domain.renderplan.RenderRaster raster) {
         var rate = com.example.platform.shared.time.FrameRate.of(rateNumerator, rateDenominator);
@@ -33,9 +27,13 @@ public class RenderSubmissionIdempotencyService {
         } catch (Exception e) { throw new IllegalStateException("SHA-256 unavailable", e); }
     }
 
-    public Reservation reserve(String tenant, String project, String key, String hash) {
+    private static void requireTransaction() {
         if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
             throw new IllegalStateException("Submission transaction required");
+    }
+
+    public Reservation reserve(String tenant, String project, String key, String hash) {
+        requireTransaction();
         int inserted = jdbc.update("insert into render.render_submission_idempotency(tenant_id,project_id,idempotency_key,request_hash) "
                 + "values (?,?,?,?) on conflict (tenant_id,project_id,idempotency_key) do nothing",
                 tenant, project, key, hash);
@@ -53,6 +51,7 @@ public class RenderSubmissionIdempotencyService {
 
     public void complete(String tenant, String project, String key, String jobId, String requestId,
             String executionPlanId, String workflowId, boolean workflowStarted) {
+        requireTransaction();
         int changed = jdbc.update("update render.render_submission_idempotency set render_job_id=?,request_id=?,execution_plan_id=?,"
                 + "workflow_id=?,workflow_started=?,lifecycle_status='PLANNED',updated_at=now() "
                 + "where tenant_id=? and project_id=? and idempotency_key=? and render_job_id is null",
