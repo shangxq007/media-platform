@@ -15,8 +15,8 @@ import java.util.Optional;
 public interface SourceVisualDescriptionSnapshotRepository {
 
     /**
-     * Append exact content-version snapshot (CIP2F F2: one logical stream may
-     * be interpreted from multiple immutable artifact content versions).
+     * Append a snapshot for the artifact that owns this persisted stream.
+     * Independent content versions coexist under distinct owned stream rows.
      * Conflicting duplicate for the same (stream, artifact) key fails closed;
      * identical payload for the same key is accepted idempotently.
      */

@@ -1,8 +1,5 @@
 package com.example.platform.media.infrastructure.persistence;
 
-import com.example.platform.shared.test.TestDatabaseConnectionProvider;
-import com.example.platform.shared.test.TestDatabaseSchema;
-
 import com.example.platform.colorimage.AlphaDescription;
 import com.example.platform.colorimage.ChromaSubsampling;
 import com.example.platform.colorimage.Chromaticity;
@@ -44,65 +41,26 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class SourceVisualDescriptionSnapshotIT {
 
-    private static TestDatabaseSchema database;
+    private static java.sql.Connection database;
 
     private static DSLContext dsl;
     private static JooqSourceVisualDescriptionSnapshotRepository repo;
-    private static final MediaStreamId STREAM = new MediaStreamId("stream-1");
-    private static final ArtifactId ARTIFACT_V1 = new ArtifactId("artifact-v1");
+    private static final MediaStreamId STREAM = new MediaStreamId("stream-A");
+    private static final MediaStreamId OTHER_STREAM = new MediaStreamId("stream-B");
+    private static final ArtifactId ARTIFACT_V1 = new ArtifactId("artifact-X");
+    private static final ArtifactId ARTIFACT_V2 = new ArtifactId("artifact-Z");
 
     @BeforeAll
     static void setup() throws Exception {
-        database=TestDatabaseSchema.open(TestDatabaseConnectionProvider.fromControlledLaunch());
-        dsl = database.dsl();
-        // This existing repository test exercises the composite lookup key independently of the
-        // stream ownership FK. SourceVisualOwnershipIntegrityIT exercises the actual migrated FK.
-        dsl.execute("create schema media");
-        dsl.execute("create schema artifacts");
-        dsl.execute("""
-                create table media.media_stream (
-                    id varchar(64) primary key,
-                    artifact_id varchar(64) not null,
-                    stream_index int not null,
-                    stream_kind varchar(16) not null
-                )""");
-        dsl.execute("""
-                create table media.source_visual_description_snapshot (
-                    media_stream_id varchar(64) not null,
-                    artifact_id      varchar(64) not null,
-                    canonical_payload text not null,
-                    created_at       timestamp not null default current_timestamp,
-                    constraint fk_source_visual_snapshot_stream
-                        foreign key (media_stream_id) references media.media_stream(id)
-                )""");
-        dsl.execute("alter table media.source_visual_description_snapshot "
-                + "add constraint pk_svd_stream_artifact primary key (media_stream_id, artifact_id)");
-        dsl.execute("""
-                create or replace function trg_fn_svd_snapshot_immutable() returns trigger as $$
-                begin
-                    if new.media_stream_id is distinct from old.media_stream_id
-                       or new.artifact_id is distinct from old.artifact_id
-                       or new.canonical_payload is distinct from old.canonical_payload then
-                        raise exception 'SOURCE_VISUAL_SNAPSHOT_IMMUTABLE';
-                    end if;
-                    return new;
-                end;
-                $$ language plpgsql""");
-        dsl.execute("create trigger trg_svd_snapshot_immutable before update on "
-                + "media.source_visual_description_snapshot for each row "
-                + "execute function trg_fn_svd_snapshot_immutable()");
-        dsl.execute("create table artifacts.artifact (id varchar(64) primary key)");
-        dsl.execute("insert into artifacts.artifact (id) values ('artifact-v1'), ('artifact-v2')");
-        dsl.execute("insert into media.media_stream (id, artifact_id, stream_index, stream_kind) "
-                + "values ('stream-1', 'artifact-v1', 0, 'VIDEO')");
-        dsl.execute("insert into media.media_stream (id, artifact_id, stream_index, stream_kind) "
-                + "values ('stream-audio', 'artifact-v1', 1, 'AUDIO')");
+        database = SourceVisualSnapshotFixture.open();
+        dsl = DSL.using(database, org.jooq.SQLDialect.POSTGRES);
+        SourceVisualSnapshotFixture.seed(dsl);
         repo = new JooqSourceVisualDescriptionSnapshotRepository(dsl);
     }
 
     @AfterAll
     static void teardown() throws Exception {
-        if (database!=null) database.close();
+        if (database != null) database.close();
     }
 
     @BeforeEach
@@ -151,7 +109,6 @@ class SourceVisualDescriptionSnapshotIT {
     @Test
     void immutableContentBinding() {
         repo.save(STREAM, ARTIFACT_V1, sample());
-        ArtifactId artifactV2 = new ArtifactId("artifact-v2");
         SourceVisualDescription s2 = new SourceVisualDescription(
                 new EncodedRasterExtent(1280, 720), PixelAspectRatio.square(),
                 RasterSampleDescription.rgb(8, false),
@@ -159,9 +116,16 @@ class SourceVisualDescriptionSnapshotIT {
                         TransferCharacteristic.BT709, MatrixCoefficients.BT709, SignalRange.LIMITED),
                 AlphaDescription.NO_ALPHA, SourceOrientation.NORMAL,
                 new ScanDescription.Progressive(), Optional.empty());
-        repo.save(STREAM, artifactV2, s2);
-        assertEquals(s2, repo.findByStreamAndArtifact(STREAM, artifactV2).orElseThrow());
-        // old snapshot for X must survive the Y insert (F2 coexistence)
+        var mismatch = assertThrows(org.jooq.exception.DataAccessException.class,
+                () -> repo.save(STREAM, ARTIFACT_V2, s2));
+        assertEquals("23503", mismatch.sqlState());
+        assertTrue(mismatch.getMessage().contains("fk_svd_stream_artifact"));
+        repo.save(OTHER_STREAM, ARTIFACT_V2, s2);
+        repo.save(OTHER_STREAM, ARTIFACT_V2, s2);
+        assertTrue(repo.findByStreamAndArtifact(STREAM, ARTIFACT_V2).isEmpty());
+        assertTrue(repo.findByStreamAndArtifact(OTHER_STREAM, ARTIFACT_V1).isEmpty());
+        assertEquals(s2, repo.findByStreamAndArtifact(OTHER_STREAM, ARTIFACT_V2).orElseThrow());
+        assertEquals(2L, dsl.fetchValue("select count(*) from media.source_visual_description_snapshot"));
         assertEquals(sample(), repo.findByStreamAndArtifact(STREAM, ARTIFACT_V1).orElseThrow());
     }
 
@@ -244,10 +208,8 @@ class SourceVisualDescriptionSnapshotIT {
                 AlphaDescription.NO_ALPHA, SourceOrientation.NORMAL,
                 new ScanDescription.Progressive(),
                 Optional.of(StaticHdrMetadata.of(new ContentLightMetadata(Rational.of(1000, 1), Rational.of(400, 1)))));
-        com.example.platform.shared.identity.ArtifactId artifactV2 =
-                new com.example.platform.shared.identity.ArtifactId("artifact-v2");
-        repo.save(STREAM, artifactV2, clOnly);
-        SourceVisualDescription loaded = repo.findByStreamAndArtifact(STREAM, artifactV2).orElseThrow();
+        repo.save(OTHER_STREAM, ARTIFACT_V2, clOnly);
+        SourceVisualDescription loaded = repo.findByStreamAndArtifact(OTHER_STREAM, ARTIFACT_V2).orElseThrow();
         assertTrue(loaded.staticHdrMetadata().isPresent());
         assertTrue(loaded.staticHdrMetadata().get().contentLight().isPresent());
         assertTrue(loaded.staticHdrMetadata().get().masteringDisplay().isEmpty());
@@ -259,7 +221,7 @@ class SourceVisualDescriptionSnapshotIT {
         var failure=assertThrows(org.jooq.exception.DataAccessException.class, () -> dsl.transaction(tx -> {
             tx.dsl().execute("insert into media.source_visual_description_snapshot "
                     + "(media_stream_id, artifact_id, canonical_payload) "
-                    + "values (?, ?, ?)", ghost.value(), "artifact-v1", "x");
+                    + "values (?, ?, ?)", ghost.value(), ARTIFACT_V1.value(), "x");
         }));
         assertEquals("23503",failure.sqlState(),"rollback must exercise the actual stream FK, not an obsolete-column error");
         Long count = dsl.fetchOne("select count(*) from media.source_visual_description_snapshot "
@@ -269,7 +231,7 @@ class SourceVisualDescriptionSnapshotIT {
 
     @Test
     void nonVisualStreamNoFakeDescription() {
-        assertTrue(repo.findByStreamAndArtifact(new MediaStreamId("stream-audio"), new com.example.platform.shared.identity.ArtifactId("artifact-audio")).isEmpty());
+        assertTrue(repo.findByStreamAndArtifact(new MediaStreamId("stream-audio"), ARTIFACT_V1).isEmpty());
     }
 
     private static String loadRepoSource() {

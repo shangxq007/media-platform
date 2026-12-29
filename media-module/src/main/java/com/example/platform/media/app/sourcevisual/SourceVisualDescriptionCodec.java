@@ -113,9 +113,7 @@ public final class SourceVisualDescriptionCodec {
     }
 
     public static SourceVisualDescription decode(String payload) {
-        java.util.Map<String, String> kv = new java.util.LinkedHashMap<>();
-        java.util.Map<String, String> hdrMastering = new java.util.LinkedHashMap<>();
-        java.util.Map<String, String> hdrContentLight = new java.util.LinkedHashMap<>();
+        var kv = new java.util.HashMap<String, String>();
         for (String line : payload.split("\n")) {
             if (line.isBlank()) {
                 continue;
@@ -126,12 +124,8 @@ public final class SourceVisualDescriptionCodec {
             }
             String key = line.substring(0, eq);
             String value = line.substring(eq + 1);
-            if (key.equals("hdr-mastering")) {
-                hdrMastering.put("v", value);
-            } else if (key.equals("hdr-contentlight")) {
-                hdrContentLight.put("v", value);
-            } else {
-                kv.put(key, value);
+            if (kv.putIfAbsent(key, value) != null) {
+                throw new IllegalArgumentException("duplicate canonical field");
             }
         }
         if (!FORMAT.equals(kv.get("format"))) {
@@ -150,7 +144,7 @@ public final class SourceVisualDescriptionCodec {
         AlphaDescription alpha = AlphaDescription.valueOf(kv.get("alpha"));
         SourceOrientation orient = SourceOrientation.valueOf(kv.get("orient"));
         ScanDescription scan = decodeScan(kv.get("scan"));
-        Optional<StaticHdrMetadata> hdr = decodeHdr(kv.get("hdr"), hdrMastering, hdrContentLight);
+        Optional<StaticHdrMetadata> hdr = decodeHdr(kv);
         return new SourceVisualDescription(rasterExtent, par, rs, color, alpha, orient, scan, hdr);
     }
 
@@ -197,21 +191,21 @@ public final class SourceVisualDescriptionCodec {
             return new ScanDescription.Progressive();
         }
         String[] parts = value.split("\\|");
+        if (parts.length != 2 || !"interlaced".equals(parts[0])) {
+            throw new IllegalArgumentException("invalid scan encoding");
+        }
         return new ScanDescription.Interlaced(ScanDescription.FieldOrder.valueOf(parts[1]));
     }
 
-    private static Optional<StaticHdrMetadata> decodeHdr(String state,
-                                                         java.util.Map<String, String> mastering,
-                                                         java.util.Map<String, String> contentLight) {
-        if (state.equals("absent")) {
-            return Optional.empty();
-        }
-        Optional<MasteringDisplayMetadata> m = mastering.containsKey("v")
-                ? Optional.of(decodeMastering(mastering.get("v"))) : Optional.empty();
-        Optional<ContentLightMetadata> cl = contentLight.containsKey("v")
-                ? Optional.of(decodeContentLight(contentLight.get("v"))) : Optional.empty();
-        // StaticHdrMetadata constructor enforces the non-empty invariant (CIC2)
-        return Optional.of(new StaticHdrMetadata(m, cl));
+    private static Optional<StaticHdrMetadata> decodeHdr(java.util.Map<String, String> fields) {
+        String state = fields.get("hdr");
+        String mastering = fields.get("hdr-mastering");
+        String light = fields.get("hdr-contentlight");
+        if ("absent".equals(state) && mastering == null && light == null) return Optional.empty();
+        if (!"present".equals(state)) throw new IllegalArgumentException("invalid HDR encoding");
+        return Optional.of(new StaticHdrMetadata(
+                Optional.ofNullable(mastering).map(SourceVisualDescriptionCodec::decodeMastering),
+                Optional.ofNullable(light).map(SourceVisualDescriptionCodec::decodeContentLight)));
     }
 
     private static MasteringDisplayMetadata decodeMastering(String value) {

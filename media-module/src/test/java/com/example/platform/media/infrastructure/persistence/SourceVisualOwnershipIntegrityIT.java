@@ -1,8 +1,5 @@
 package com.example.platform.media.infrastructure.persistence;
 
-import com.example.platform.shared.test.TestDatabaseConnectionProvider;
-import com.example.platform.shared.test.TestDatabaseSchema;
-
 import com.example.platform.colorimage.AlphaDescription;
 import com.example.platform.colorimage.ChromaSubsampling;
 import com.example.platform.colorimage.ColorDescription;
@@ -37,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class SourceVisualOwnershipIntegrityIT {
 
-    private static TestDatabaseSchema database;
+    private static java.sql.Connection database;
 
     private static DSLContext dsl;
     private static final ArtifactId ARTIFACT_X = new ArtifactId("artifact-X");
@@ -47,24 +44,14 @@ class SourceVisualOwnershipIntegrityIT {
 
     @BeforeAll
     static void setup() throws Exception {
-        database=TestDatabaseSchema.open(TestDatabaseConnectionProvider.fromControlledLaunch());
-        dsl = database.dsl();
-        database.migrateApplication();
-        dsl.execute("insert into identity.tenant(id,name,created_at) values ('media-test','Media test',now())");
-        for (String artifact : java.util.List.of("artifact-X", "artifact-Z")) {
-            dsl.execute("""
-                    insert into artifacts.artifact(id, tenant_id, content_digest, byte_length, media_type,
-                        artifact_kind, state, created_at)
-                    values (?, 'media-test', repeat('a', 64), 1, 'VIDEO', 'SOURCE_MEDIA', 'AVAILABLE', now())
-                    """, artifact);
-        }
-        dsl.execute("insert into media.media_stream (id, artifact_id, stream_index, stream_kind, timebase_num, timebase_den) "
-                + "values ('stream-A', 'artifact-X', 0, 'VIDEO', 1, 1000), ('stream-B', 'artifact-Z', 0, 'VIDEO', 1, 1000)");
+        database = SourceVisualSnapshotFixture.open();
+        dsl = DSL.using(database, org.jooq.SQLDialect.POSTGRES);
+        SourceVisualSnapshotFixture.seed(dsl);
     }
 
     @AfterAll
     static void teardown() throws Exception {
-        if (database!=null) database.close();
+        if (database != null) database.close();
     }
 
     @BeforeEach
@@ -135,7 +122,14 @@ class SourceVisualOwnershipIntegrityIT {
         org.jooq.exception.DataAccessException ex =
                 assertThrows(org.jooq.exception.DataAccessException.class, insert::run,
                         caseName + " must be rejected by PostgreSQL");
-        assertNotNull(ex);
+        assertEquals("23503", ex.sqlState(), caseName);
+        String constraint = switch (caseName) {
+            case "D1" -> "fk_svd_stream_artifact";
+            case "D2" -> "fk_svd_artifact";
+            case "D3" -> "fk_source_visual_snapshot_stream";
+            default -> throw new IllegalArgumentException(caseName);
+        };
+        assertTrue(ex.getMessage().contains(constraint), caseName + " expected " + constraint);
     }
 
     @Test
