@@ -27,7 +27,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest {
     String tenantB,ownerB,membershipB,account,wsA,wsB,projectA,projectB;
     AccountMembershipService accounts;
-    @BeforeEach void provisionScope() throws Exception {
+    private final String artifactA = "art_acct_probe_a_" + UUID.randomUUID();
+    private final Map<String, String> initialized = new HashMap<>();
+
+    @BeforeEach void provisionScope(org.junit.jupiter.api.TestInfo info) throws Exception {
+        // Inherited HTTP cases own their own workspace counts and fixtures.
+        if (info.getTestMethod().orElseThrow().getDeclaringClass() == WorkspaceAuthorityHttpTest.class) return;
         accounts=context.getBean(AccountMembershipService.class);
         account=accounts.resolve("urn:media-platform:local-hmac",member,tenant).accountId();
         tenantB=ProjectMembers.tenant(context, "Tenant B");
@@ -41,7 +46,7 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         projectA=readId(callScope(tenant,creator,"POST","/api/identity/tenants/"+tenant+"/projects",Map.of("name","A Project","workspaceId",wsA)),"id");
         projectB=readId(callScope(tenantB,ownerB,"POST","/api/identity/tenants/"+tenantB+"/projects",Map.of("name","B Project","workspaceId",wsB)),"id");
         // V28: the canonical asset identity is the Artifact; the retired Media registration surface is gone.
-        asScope(tenant,creator,()->jdbc.update("insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,byte_length,media_type,artifact_kind,state,schema_version,created_at) values (?,?,?,?,?,1,'BINARY','SOURCE_MEDIA','AVAILABLE',1,now())","art_acct_probe_a_"+UUID.randomUUID(),tenant,projectA,wsA,"a".repeat(64)));
+        asScope(tenant,creator,()->jdbc.update("insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,byte_length,media_type,artifact_kind,state,schema_version,created_at) values (?,?,?,?,?,1,'BINARY','SOURCE_MEDIA','AVAILABLE',1,now())",artifactA,tenant,projectA,wsA,"a".repeat(64)));
         asScope(tenantB,ownerB,()->jdbc.update("insert into artifacts.artifact(id,tenant_id,project_id,workspace_id,content_digest,byte_length,media_type,artifact_kind,state,schema_version,created_at) values (?,?,?,?,?,1,'BINARY','SOURCE_MEDIA','AVAILABLE',1,now())","art_acct_probe_b_"+UUID.randomUUID(),tenantB,projectB,wsB,"b".repeat(64)));
     }
     CanonicalActor operator(){return CanonicalActor.system("system:identity-provisioning",null);}
@@ -65,8 +70,30 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
     }
     String entitlement(String scope){Instant issued = Instant.now();String id="grant-"+UUID.randomUUID();context.getBean(EntitlementService.class).execute(new EntitlementGrantCommand(
             EntitlementCommandType.GRANT,PrincipalRef.tenantScoped(scope,PrincipalType.ORGANIZATION,scope),id,"render.job.create",null,"ADMIN","scope-test",UUID.randomUUID().toString(),"system:acceptance","test","scope-test",issued,issued.plusSeconds(600),0));return id;}
-    String submitPath(String scope,String project){return "/api/tenants/"+scope+"/projects/"+project+"/render-jobs";}
-    Map<String,Object> submitBody(String project,String ws){return Map.of("projectId",project,"workspaceId",ws,"timelineSnapshotId","snapshot-acceptance","profile","default_1080p","allocationMode","TENANT_ORGANIZATION");}
+    private static final String SUBMIT = "/api/render-jobs";
+
+    private Map<String,Object> submitBody(String project) throws Exception {
+        String scope = project.equals(projectA) ? tenant : tenantB;
+        String author = project.equals(projectA) ? creator : ownerB;
+        if (!initialized.containsKey(project)) {
+            var init = callScope(scope, author, "POST", "/api/tenants/" + scope + "/projects/" + project
+                    + "/timeline-operations/initialize", Map.of("trackId", "track-1", "commandId", UUID.randomUUID().toString()));
+            assertEquals(201, init.statusCode(), init.body());
+            var revision = json.readTree(init.body()).path("newRevisionId").asText();
+            assertFalse(revision.isBlank());
+            initialized.put(project, revision);
+        }
+        return Map.of("revisionId", initialized.get(project), "profile", "default", "outputFormat", "MP4",
+                "extent", Map.of("startMillis", 0, "endMillis", 1000, "frameRateNumerator", 1, "frameRateDenominator", 1));
+    }
+
+    private String createdRender(HttpResponse<String> response) throws Exception {
+        assertEquals(201, response.statusCode(), response.body());
+        String id = json.readTree(response.body()).path("renderJobId").asText();
+        assertFalse(id.isBlank());
+        return id;
+    }
+
     @Test void oneAccountTwoMembershipsAndImmutableAcceptedTaskContext() throws Exception {
         var a=json.readTree(callScope(tenant,member,"GET","/api/identity/session",null).body());
         var b=json.readTree(callScope(tenantB,member,"GET","/api/identity/session",null).body());
@@ -79,12 +106,12 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         assertEquals(1,json.readTree(callScope(tenantB,member,"GET","/api/identity/tenants/"+tenantB+"/projects",null).body()).size());
         long jobs=count("select count(*) from render.render_job where tenant_id in (?,?)",tenant,tenantB);
         // Resource rights without feature entitlement cannot create a task.
-        assertEquals(403,callScope(tenant,member,"POST",submitPath(tenant,projectA),submitBody(projectA,wsA)).statusCode());
+        assertEquals(403,callScope(tenant,member,"POST",SUBMIT,submitBody(projectA)).statusCode());
         assertEquals(jobs,count("select count(*) from render.render_job where tenant_id in (?,?)",tenant,tenantB));
         String grant=entitlement(tenant);entitlement(tenantB);
         // Tenant B entitlement cannot turn VIEWER's READ into WRITE or charge tenant A.
-        assertEquals(403,callScope(tenantB,member,"POST",submitPath(tenantB,projectB),submitBody(projectB,wsB)).statusCode());
-        var response=callScope(tenant,member,"POST",submitPath(tenant,projectA),submitBody(projectA,wsA));String job=readId(response,"id");
+        assertEquals(403,callScope(tenantB,member,"POST",SUBMIT,submitBody(projectB)).statusCode());
+        var response=callScope(tenant,member,"POST",SUBMIT,submitBody(projectA));String job=createdRender(response);
         var contexts=context.getBean(ExecutionContextQueries.class);var fixed=contexts.get(tenant,projectA,job);
         assertEquals(account,fixed.accountId());assertEquals(member,fixed.tenantMembershipId());assertEquals(wsA,fixed.workspaceId());assertEquals(projectA,fixed.projectId());
         assertEquals(tenant,fixed.tenantId());assertEquals(tenant,fixed.consumptionPrincipalId());assertEquals("ORGANIZATION",fixed.consumptionPrincipalType());assertNull(fixed.allocationSourceId());
@@ -92,7 +119,7 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         assertEquals(grant,fixed.entitlementGrantId());assertEquals(0,fixed.entitlementGrantVersion());
         // The next authenticated request selects B; accepted A facts are unchanged.
         assertEquals(200,callScope(tenantB,member,"GET","/api/identity/session",null).statusCode());assertEquals(fixed,contexts.get(tenant,projectA,job));
-        assertEquals(403,callScope(tenantB,member,"GET",submitPath(tenant,projectA)+"/"+job+"/execution-context",null).statusCode());
+        assertEquals(403,callScope(tenantB,member,"GET","/api/tenants/"+tenant+"/projects/"+projectA+"/render-jobs/"+job+"/execution-context",null).statusCode());
         var reconstructed=new RenderAcceptanceContextService(context.getBean(com.example.platform.identity.api.project.ProjectScopeQueries.class),
                 context.getBean(com.example.platform.identity.api.authorization.CanonicalActorResolver.class),context.getBean(com.example.platform.identity.api.authorization.AuthorizationDecisionPort.class),
                 context.getBean(com.example.platform.entitlement.api.commercial.CommercialAdmissionPort.class),jdbc,context.getBean(com.fasterxml.jackson.databind.ObjectMapper.class));
@@ -105,26 +132,39 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         context.getBean(EntitlementService.class).execute(new EntitlementGrantCommand(EntitlementCommandType.REVOKE,
                 PrincipalRef.tenantScoped(tenant,PrincipalType.ORGANIZATION,tenant),grant,null,null,"ADMIN","scope-test",UUID.randomUUID().toString(),"system:acceptance","revocation","scope-test",Instant.now(),null,0));
         assertEquals(fixed,contexts.get(tenant,projectA,job));
-        assertEquals(403,callScope(tenant,member,"POST",submitPath(tenant,projectA),submitBody(projectA,wsA)).statusCode());
+        assertEquals(403,callScope(tenant,member,"POST",SUBMIT,submitBody(projectA)).statusCode());
     }
     @Test void forgedScopesRevocationAndIndependentMembershipDisableFailClosed() throws Exception {
         entitlement(tenant);entitlement(tenantB);long before=count("select count(*) from render.render_job");long quota=count("select count(*) from entitlement.quota_usage");
-        var stale=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+submitPath(tenant,projectA)))
+        var stale=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+SUBMIT))
                 .header("Authorization","Bearer "+token(member,tenant)).header("X-Tenant-ID",tenantB).header("Content-Type","application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(submitBody(projectA,wsA)))).build();
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(submitBody(projectA)))).build();
         assertEquals(403,http.send(stale,HttpResponse.BodyHandlers.ofString()).statusCode());
-        assertEquals(403,callScope(tenant,member,"POST",submitPath(tenant,projectA),submitBody(projectA,wsB)).statusCode());
-        assertEquals(403,callScope(tenant,member,"POST",submitPath(tenant,projectB),submitBody(projectB,wsB)).statusCode());
+        // Workspace hints and allocation mode are internal acceptance arguments, never HTTP authorities.
+        asScope(tenant,member,() -> {
+            var acceptance = context.getBean(com.example.platform.render.app.RenderAcceptanceContextService.class);
+            var actor = context.getBean(com.example.platform.identity.api.authorization.CanonicalActorResolver.class)
+                    .resolveCurrentActor().orElseThrow();
+            var initiator = com.example.platform.render.api.request.RenderInitiator.from(actor);
+            assertEquals(com.example.platform.shared.web.CommonErrorCode.INSUFFICIENT_PERMISSION,
+                    assertThrows(com.example.platform.shared.web.PlatformException.class,
+                            () -> acceptance.prepare(tenant,projectA,initiator,wsB,"TENANT_ORGANIZATION")).getErrorCode());
+            assertEquals(com.example.platform.shared.web.CommonErrorCode.INVALID_REQUEST,
+                    assertThrows(com.example.platform.shared.web.PlatformException.class,
+                            () -> acceptance.prepare(tenant,projectA,initiator,wsA,"WORKSPACE_POOL")).getErrorCode());
+        });
+        assertEquals(403,callScope(tenant,member,"POST",SUBMIT,submitBody(projectB)).statusCode());
         assertEquals(403,callScope(tenant,member,"GET","/api/tenants/"+tenant+"/projects/"+projectB+"/articles/sources",null).statusCode());
-        var unsupported=new HashMap<>(submitBody(projectA,wsA));unsupported.put("allocationMode","WORKSPACE_POOL");
-        assertEquals(400,callScope(tenant,member,"POST",submitPath(tenant,projectA),unsupported).statusCode());
+        var unsupported=new HashMap<>(submitBody(projectA));unsupported.put("allocationMode","WORKSPACE_POOL");
+        assertEquals(400,callScope(tenant,member,"POST",SUBMIT,unsupported).statusCode());
         accounts.setMembershipActive(operator(),account,tenant,false);
         assertEquals(403,callScope(tenant,member,"GET","/api/identity/session",null).statusCode());
         assertEquals(200,callScope(tenantB,member,"GET","/api/identity/session",null).statusCode());
         assertEquals(1,count("select count(*) from identity.account where id=? and status='ACTIVE'",account));
-        assertEquals(1,count("select count(*) from media_asset where project_id=?",projectA));
+        assertEquals(1,count("select count(*) from artifacts.artifact where tenant_id=? and project_id=? and id=? "
+                + "and workspace_id=? and content_digest=? and state='AVAILABLE'",tenant,projectA,artifactA,wsA,"a".repeat(64)));
         accounts.setMembershipActive(operator(),account,tenant,true);assertEquals(204,call("DELETE",path(wsA)+"/members/"+member,null,creator).statusCode());
-        assertEquals(403,callScope(tenant,member,"POST",submitPath(tenant,projectA),submitBody(projectA,wsA)).statusCode());
+        assertEquals(403,callScope(tenant,member,"POST",SUBMIT,submitBody(projectA)).statusCode());
         assertEquals(before,count("select count(*) from render.render_job"));assertEquals(quota,count("select count(*) from entitlement.quota_usage"));
     }
     @Test void accountLinkConcurrencyAndTransactionRollbackPreserveIdentity() throws Exception {
@@ -178,11 +218,11 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         jdbc.execute("create function "+fault+"() returns trigger language plpgsql as $$ begin raise exception 'controlled context persistence failure'; return new; end $$");
         try {
             jdbc.execute("create trigger "+fault+" before insert on render.render_execution_context for each row when (new.tenant_id='"+tenant+"') execute function "+fault+"()");
-            assertEquals(500,callScope(tenant,member,"POST",submitPath(tenant,projectA),submitBody(projectA,wsA)).statusCode());
+            assertEquals(500,callScope(tenant,member,"POST",SUBMIT,submitBody(projectA)).statusCode());
             assertEquals(jobsBefore,count("select count(*) from render.render_job where tenant_id=?",tenant));
             assertEquals(0,count("select count(*) from render.render_execution_context where tenant_id=?",tenant));assertEquals(quotaBefore,count("select count(*) from entitlement.quota_usage"));
         } finally {jdbc.execute("drop trigger if exists "+fault+" on render.render_execution_context");jdbc.execute("drop function "+fault+"()");}
-        String job=readId(callScope(tenant,member,"POST",submitPath(tenant,projectA),submitBody(projectA,wsA)),"id");
+        String job=createdRender(callScope(tenant,member,"POST",SUBMIT,submitBody(projectA)));
         assertEquals(tenant,context.getBean(ExecutionContextQueries.class).get(tenant,projectA,job).consumptionPrincipalId());
     }
     @Test void exhaustedQuotaDoesNotFallbackToAnotherTenant() throws Exception {
@@ -192,7 +232,7 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
                 PrincipalRef.tenantScoped(tenant,PrincipalType.ORGANIZATION,tenant),"render.job.create",start,end,10000,10000,
                 "fill-"+UUID.randomUUID(),QuotaOperationKind.CONSUMPTION,"scope-test","acceptance capacity control",now));
         long jobsBefore=count("select count(*) from render.render_job"),operations=count("select count(*) from entitlement.quota_usage_operation");
-        assertEquals(403,callScope(tenant,member,"POST",submitPath(tenant,projectA),submitBody(projectA,wsA)).statusCode());
+        assertEquals(403,callScope(tenant,member,"POST",SUBMIT,submitBody(projectA)).statusCode());
         assertEquals(jobsBefore,count("select count(*) from render.render_job"));assertEquals(operations,count("select count(*) from entitlement.quota_usage_operation"));
         assertEquals(0,count("select count(*) from entitlement.quota_usage where tenant_id=?",tenantB));
     }
@@ -261,14 +301,18 @@ class AccountResourceExecutionAcceptanceTest extends WorkspaceAuthorityHttpTest 
         assertEquals(1,count("select count(*) from identity.user_role_assignment where user_id=? and workspace_id is null and project_id is null",outsider));
         assertEquals(200,add(wsA,outsider,"VIEWER",creator).statusCode());
         assertEquals(403,callScope(tenant,outsider,"GET","/api/tenants/"+tenant+"/projects/"+projectA+"/articles/sources",null).statusCode());
-        assertEquals(1,count("select count(*) from media_asset where project_id=?",projectA));
+        assertEquals(1,count("select count(*) from artifacts.artifact where tenant_id=? and project_id=? and id=? "
+                + "and workspace_id=? and content_digest=? and state='AVAILABLE'",tenant,projectA,artifactA,wsA,"a".repeat(64)));
     }
 
     @Test void unresolvedProjectRequiresExplicitIdempotentOwnerMapping() throws Exception {
         String old="old-project-"+UUID.randomUUID();
         jdbc.update("insert into identity.project(id,tenant_id,name,status,created_at) values (?,?,?,'ACTIVE',now())",old,tenant,"Unresolved history");
         long jobs=count("select count(*) from render.render_job");entitlement(tenant);
-        assertEquals(409,callScope(tenant,member,"POST",submitPath(tenant,old),submitBody(old,wsA)).statusCode());
+        // An unresolved project cannot own an initialized revision. Exercise the scope owner before planning.
+        assertEquals(com.example.platform.shared.web.CommonErrorCode.CONFLICT,
+                assertThrows(com.example.platform.shared.web.PlatformException.class,
+                        () -> context.getBean(ProjectScopeService.class).resolveForAcceptance(tenant,old)).getErrorCode());
         assertEquals(jobs,count("select count(*) from render.render_job"));assertEquals(1,count("select count(*) from identity.project where id=? and workspace_id is null",old));
         var scopes=context.getBean(ProjectScopeService.class);
         assertThrows(RuntimeException.class,()->scopes.bindUnmappedProject(operator(),tenant,old,wsB));
