@@ -54,7 +54,6 @@ dependencies {
     implementation(project(":entitlement-module"))
     implementation(project(":policy-governance-module"))
     implementation(project(":artifact-module"))
-    implementation(project(":federation-query-module"))
     implementation(project(":user-analytics-module"))
     implementation(project(":social-publish-module"))
     implementation(project(":worker-fabric-module"))
@@ -63,7 +62,6 @@ dependencies {
     implementation(project(":composition-module"))
     implementation(project(":media-capability-contracts"))
 
-    implementation("org.springframework.boot:spring-boot-starter-graphql")
 
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-actuator")

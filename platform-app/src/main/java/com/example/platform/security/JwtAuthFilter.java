@@ -55,7 +55,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Order(3)
     FilterRegistrationBean<JwtAuthFilter> jwtAuthFilterRegistration() {
         FilterRegistrationBean<JwtAuthFilter> registration = new FilterRegistrationBean<>(this);
-        registration.addUrlPatterns("/api/*", "/metrics/summary", "/graphql");
+        registration.addUrlPatterns("/api/*", "/metrics/summary");
         registration.setOrder(3);
         registration.setEnabled(true);
         return registration;
@@ -85,7 +85,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        if (path.equals("/metrics/summary") || path.equals("/graphql")) return false;
+        if (path.equals("/metrics/summary")) return false;
         if (path.matches("/api/assets/[^/]+/workspace")) return false;
         // Existing Media HTTP contracts use owner authorization after authentication.
         if (path.equals("/api/preview/media") || path.matches("/api/projects/[^/]+/assets(?:/.*)?")

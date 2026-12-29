@@ -119,9 +119,9 @@ class I9ShadowRetirementArchitectureTest {
     }
 
     @Test
-    void frontendMoneyProjectionIsRetainedAndExplicitlyReclassified() {
+    void retiredFrontendMoneyProjectionRemainsHistoricalOnly() {
         Path root = repositoryRoot();
-        assertTrue(Files.isRegularFile(root.resolve(
+        assertFalse(Files.isRegularFile(root.resolve(
                 "federation-query-module/src/main/java/com/example/platform/federation/graphql/dto/MoneyDto.java")));
         String inventory = read(root.resolve(
                 "docs/architecture/governance/billing-entitlement-payment-authority-convergence-repository-inventory-v1.json"));

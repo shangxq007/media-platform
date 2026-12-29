@@ -1,0 +1,103 @@
+package com.example.platform.component.owners;
+import com.example.platform.shared.test.PostgresTestContainerSupport;
+import com.example.platform.identity.app.AccountMembershipService;
+import com.example.platform.shared.authorization.CanonicalActor;
+import com.example.platform.prompt.app.PromptTemplateService;
+import com.example.platform.prompt.domain.*;
+import java.util.*;
+import java.net.*;
+import java.net.http.*;
+import java.nio.charset.StandardCharsets;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import static org.junit.jupiter.api.Assertions.*;
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
+ "spring.autoconfigure.exclude=io.temporal.spring.boot.autoconfigure.RootNamespaceAutoConfiguration,io.temporal.spring.boot.autoconfigure.NonRootNamespaceAutoConfiguration",
+ "app.security.enabled=true","app.security.oauth2.enabled=false","app.identity.api-key-auth-enabled=false",
+ "app.outbox.dispatcher-enabled=false","storage.s3.enabled=false","app.security.jwt.secret-key=owner-scope-http-key-at-least-256-bits"})
+@ActiveProfiles({"test","preview"})
+class AuthenticatedOwnerReadsHttpTest extends PostgresTestContainerSupport {
+    @Autowired
+    AuthenticatedOwnerReadsHttpTest(
+            JdbcTemplate db,
+            AccountMembershipService accounts,
+            PromptTemplateService prompts) {
+        this.db = db;
+        this.accounts = accounts;
+        this.prompts = prompts;
+    }
+
+ @LocalServerPort int port; protected final JdbcTemplate db; protected final AccountMembershipService accounts;
+ private final PromptTemplateService prompts;
+ final HttpClient client=HttpClient.newHttpClient();final com.fasterxml.jackson.databind.ObjectMapper json=new com.fasterxml.jackson.databind.ObjectMapper();
+ record Actor(String id,String tenant,String token){}
+ Actor actor(){String id=UUID.randomUUID().toString(),tenant="t-"+id;
+  db.update("insert into identity.tenant(id,name,status,created_at) values (?,?,'ACTIVE',now())",tenant,tenant);
+  db.update("insert into identity.\"user\"(id,tenant_id,username,email,role,status,created_at) values (?,?,?,?,'MEMBER','ACTIVE',now())",id,tenant,id,id+"@test.invalid");
+  var op=CanonicalActor.system("system:identity-provisioning",tenant);String account=accounts.provisionVerifiedAccount(op,"urn:media-platform:local-hmac",id);accounts.linkMembership(op,account,tenant,id);
+  String token=io.jsonwebtoken.Jwts.builder().subject(id).claim("tenantId",tenant).claim("roles",List.of("ADMIN")).expiration(new Date(System.currentTimeMillis()+600000)).signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor("owner-scope-http-key-at-least-256-bits".getBytes(StandardCharsets.UTF_8))).compact();return new Actor(id,tenant,token);
+ }
+ @Autowired org.springframework.context.ApplicationContext context;
+ @Autowired com.example.platform.prompt.api.reads.PromptReadQuery reads;
+
+ HttpResponse<String> read(Actor actor, String path, boolean post) throws Exception {
+  var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path))
+          .header("Content-Type","application/json").header("X-User-Id","forged").header("X-Roles","ADMIN");
+  if(actor!=null)req.header("Authorization","Bearer "+actor.token());
+  if(post)req.POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("query","{ __typename }"))));
+  return client.send(req.build(),HttpResponse.BodyHandlers.ofString());
+ }
+ @Test void authenticatedSessionRejectsForgedRoleAndAnonymousAccess() throws Exception {
+  var a=actor();
+  var response=read(a,"/api/identity/session",false);
+  assertEquals(200,response.statusCode());
+  var body=json.readTree(response.body());
+  assertEquals(a.id(),body.path("actorId").asText());
+  assertEquals(a.tenant(),body.path("tenantId").asText());
+  assertFalse(body.path("roles").toString().contains("ADMIN"));
+  assertEquals(401,read(null,"/api/identity/session",false).statusCode());
+ }
+ @Test void retiredTransportHasNoLibraryOrHandlerEvenForAuthenticatedRequests() throws Exception {
+  assertThrows(ClassNotFoundException.class,()->Class.forName("graphql.GraphQL"));
+  assertThrows(ClassNotFoundException.class,()->Class.forName("org.springframework.graphql.ExecutionGraphQlService"));
+  var routes=context.getBeansOfType(org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class);
+  assertFalse(routes.isEmpty());
+  var patterns=routes.values().stream().flatMap(m->m.getHandlerMethods().keySet().stream())
+          .flatMap(m->m.getPatternValues().stream()).toList();
+  assertTrue(patterns.contains("/api/identity/session"));
+  assertFalse(patterns.stream().anyMatch(x->x.contains("graphql")||x.contains("graphiql")||x.contains("/federation/")));
+  for(var user:new Actor[]{null,actor()}){
+   for(String path:List.of("/graphql","/graphiql","/api/federation/query/overview")){
+    var response=read(user,path,path.equals("/graphql"));
+    assertTrue(Set.of(401,403,404,405).contains(response.statusCode()),path+" "+response.statusCode());
+    assertFalse(response.body().contains("__typename"));
+   }
+  }
+ }
+ @Test void sameTemplateAcrossTenantsFiltersExecutionIdentityAndRecoversAfterMissing() throws Exception {
+  var a=actor();var b=actor();String id="review-template-"+UUID.randomUUID();var now=java.time.OffsetDateTime.now();
+  prompts.hydrateTemplate(new PromptTemplate(id,"Shared catalog","description","general",List.of(),a.id(),PromptTemplateStatus.ACTIVE,"v1",null,now,now));
+  for(var actor:List.of(a,b))prompts.hydrateExecution(new PromptExecutionRun("execution-"+actor.id(),id,"v1",actor.tenant(),actor.id(),"test","test","hash","redacted","{}",null,PromptExecutionStatus.SUCCEEDED,PromptRiskLevel.LOW,0,0,now,now,null,null,null,null));
+  for(var user:List.of(a,b)){
+   var principal=CanonicalActor.user(user.id(),user.tenant(),Set.of("MEMBER"),"verified-test");
+   com.example.platform.shared.web.TenantContext.set(user.tenant());
+   try {
+    assertEquals(List.of("execution-"+user.id()),reads.executions(principal,id).stream()
+           .map(x->x.executionId()).toList());
+    assertThrows(RuntimeException.class,()->reads.template(principal,"missing"));
+    assertEquals(id,reads.template(principal,id).templateId());
+   } finally { com.example.platform.shared.web.TenantContext.clear(); }
+   assertNull(com.example.platform.shared.web.TenantContext.get());
+  }
+ }
+ @Test void sourceBoundaryHasNoPrivateOwnerImports() throws Exception {
+  var root=java.nio.file.Path.of("").toAbsolutePath();while(!java.nio.file.Files.exists(root.resolve("AGENTS.md")))root=root.getParent();
+  String health=java.nio.file.Files.readString(root.resolve("platform-app/src/main/java/com/example/platform/health/HealthController.java"));
+  for(String table:List.of("outbox_events","client_export_session","render_job"))assertFalse(health.contains(table),"Displaced health table access: "+table);
+  assertFalse(java.nio.file.Files.exists(root.resolve("federation-query-module/src/main/java/com/example/platform/federation/graphql/GraphQLModuleConfiguration.java")));
+ }
+}

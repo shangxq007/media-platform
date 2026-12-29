@@ -83,8 +83,7 @@ case "${1:-}" in
     ./gradlew --no-daemon --console=plain \
       :identity-access-module:test --tests '*ProjectReadAuthorizationTest' --tests '*MultiTenancyIsolationTest' --tests '*ProjectImportServiceTest' --tests '*ProjectExportServiceTest' \
       :render-module:test --tests '*RenderJobServiceTest' --tests '*RenderJobReadAuthorizationTest' --tests '*RenderControllerContractTest' \
-      :federation-query-module:test --tests '*AdminDashboardGraphQLResolverTest' --tests '*MonitoringFeedbackGraphQLResolverTest' --tests '*ExportPanelGraphQLResolverTest' --tests '*ExportPanelStateQueryTest' \
-      :platform-app:test --tests '*RenderReadHttpTest' --tests '*RenderControllerTest' --tests '*ModularityTest'
+      :platform-app:test --tests '*AuthenticatedOwnerReadsHttpTest' --tests '*ExportPanelScopeHttpTest' --tests '*RenderReadHttpTest' --tests '*RenderControllerTest' --tests '*ModularityTest'
     ;;
   affected)
     authority_selection=$(python3 scripts/ci/change_impact_classifier.py --base "${2:?base required}" --head "${3:?head required}" --json)

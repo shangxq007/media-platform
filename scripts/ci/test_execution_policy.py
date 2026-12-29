@@ -113,7 +113,7 @@ ORIGINAL_CANDIDATE_PROFILE_KEYS = frozenset({
     (":audit-compliance-module", "test"), (":bmf-provider-module", "test"),
     (":cloud-resource-module", "test"), (":color-image-module", "test"),
     (":composite-resource-module", "test"), (":entitlement-module", "test"),
-    (":extension-module", "test"), (":federation-query-module", "test"),
+    (":extension-module", "test"),
     (":identity-access-module", "test"), (":media-execution-plan-module", "test"),
     (":operation-module", "test"), (":outbox-event-module", "test"),
     (":payment-module", "test"), (":shared-kernel", "test"), (":social-publish-module", "test"),
@@ -195,7 +195,7 @@ def validate_candidate_enrollment(
         raise ValueError("candidate enrollment contains duplicate task rows")
     if set(candidate_keys) != ORIGINAL_CANDIDATE_PROFILE_KEYS:
         raise ValueError(
-            "candidate enrollment must exactly match the original 21-task pure census: "
+            "candidate enrollment must exactly match the surviving 20-task census: "
             f"missing={sorted(ORIGINAL_CANDIDATE_PROFILE_KEYS - set(candidate_keys))}, "
             f"extra={sorted(set(candidate_keys) - ORIGINAL_CANDIDATE_PROFILE_KEYS)}"
         )

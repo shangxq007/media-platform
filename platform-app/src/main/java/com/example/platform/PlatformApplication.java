@@ -47,7 +47,6 @@ import org.springframework.scheduling.annotation.EnableScheduling;
     "com.example.platform.prompt",
     "com.example.platform.social",
     "com.example.platform.analytics.nlq",
-    "com.example.platform.federation",
     "com.example.platform.secrets",
     "com.example.platform.web",
     "com.example.platform.creative",

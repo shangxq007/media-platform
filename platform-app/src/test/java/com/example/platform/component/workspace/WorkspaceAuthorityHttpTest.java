@@ -81,12 +81,13 @@ class WorkspaceAuthorityHttpTest extends PostgresTestContainerSupport {
             assertEquals(ws,rebuilt.getWorkspace(ws).id());assertEquals(creator,rebuilt.listMembers(ws).getFirst().userId());
         });
     }
-    @Test void federationReadUsesActualOwnerContextAndRejectsAfterRemoval() throws Exception {
+    @Test void workspaceReadUsesActualOwnerContextAndRejectsAfterRemoval() throws Exception {
         String ws=create();assertEquals(200,add(ws,member,"VIEWER",creator).statusCode());
-        var loader=com.example.platform.federation.WorkspaceBatch.lookup(context);
-        asActor(member,()->assertEquals(ws,loader.load(Set.of(ws)).toCompletableFuture().join().get(ws).get("id")));
+        var reads=context.getBean(com.example.platform.identity.api.workspace.WorkspaceQueries.class);
+        asActor(member,()->assertEquals(ws,reads.getWorkspace(ws).id()));
         assertEquals(204,call("DELETE",path(ws)+"/members/"+member,null,creator).statusCode());
-        asActor(member,()->assertThrows(CompletionException.class,()->loader.load(Set.of(ws)).toCompletableFuture().join()));
+        assertEquals(403,call("GET",path(ws),null,member).statusCode());
+        asActor(member,()->assertThrows(RuntimeException.class,()->reads.getWorkspace(ws)));
         assertEquals(1,members(ws));
     }
     @Test void noIdentityOrForgedOwnerCannotCreate() throws Exception {

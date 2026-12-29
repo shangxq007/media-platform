@@ -155,7 +155,7 @@ def test_candidate_enrollment_is_the_complete_sealed_pure_census() -> None:
         (":audit-compliance-module", "test"), (":bmf-provider-module", "test"),
         (":cloud-resource-module", "test"), (":color-image-module", "test"),
         (":composite-resource-module", "test"), (":entitlement-module", "test"),
-        (":extension-module", "test"), (":federation-query-module", "test"),
+        (":extension-module", "test"),
         (":identity-access-module", "test"), (":media-execution-plan-module", "test"),
         (":operation-module", "test"), (":outbox-event-module", "test"),
         (":payment-module", "test"), (":shared-kernel", "test"), (":social-publish-module", "test"),
@@ -165,14 +165,14 @@ def test_candidate_enrollment_is_the_complete_sealed_pure_census() -> None:
     rows = policy.read_tsv(ROOT / policy.CANDIDATE_ENROLLMENT, REQUIRED_CANDIDATE_ENROLLMENT_COLUMNS)
     actual = {(row["PROJECT"], row["TEST_TASK"]) for row in rows}
     require(actual == expected, f"candidate enrollment drift: missing={expected - actual}, extra={actual - expected}")
-    require(len(rows) == 21, f"expected 21 candidate rows, got {len(rows)}")
+    require(len(rows) == 20, f"expected 20 candidate rows, got {len(rows)}")
     for row in rows:
         require(row["PROPOSED_CLASSIFICATION"] == "PURE_PARALLEL_SAFE", "candidate is not proposed pure")
         require(row["BENCHMARK_EVIDENCE_REFERENCE"] == policy.PROMOTION_RECEIPT_PATH.as_posix(),
                 "candidate benchmark receipt reference drifted")
         require(row["WINNER_REPLAY_EVIDENCE_REFERENCE"] == policy.PROMOTION_RECEIPT_PATH.as_posix(),
                 "candidate replay receipt reference drifted")
-        if row["PROJECT"] in {':payment-module', ':timeline-module', ':worker-fabric-module', ':user-analytics-module', ':federation-query-module', ':artifact-module', ':identity-access-module', ':outbox-event-module', ':audit-compliance-module', ':entitlement-module'}:
+        if row["PROJECT"] in {':payment-module', ':timeline-module', ':worker-fabric-module', ':user-analytics-module', ':artifact-module', ':identity-access-module', ':outbox-event-module', ':audit-compliance-module', ':entitlement-module'}:
             require(row["PROMOTION_STATUS"] == "SUSPENDED_SOURCE_CHANGED", "changed database scope must remain suspended")
         else:
             require(row["PROMOTION_STATUS"] == "SEALED_PROMOTION", "unchanged candidate lost its sealed evidence")

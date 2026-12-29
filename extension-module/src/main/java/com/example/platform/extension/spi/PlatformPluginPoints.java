@@ -5,7 +5,7 @@ package com.example.platform.extension.spi;
  * vendor-specific or frequently changing. Core platform modules register built-in
  * defaults; optional JARs under {@code app.extensions.plugins-dir} override or extend.
  *
- * <p>Keep in core (not plugins): domain aggregates, REST/GraphQL APIs, Flyway schema,
+ * <p>Keep in core (not plugins): domain aggregates, REST APIs, Flyway schema,
  * entitlement/billing policy engine, outbox, audit, identity.</p>
  *
  * <h2>Recommended plugin candidates</h2>
@@ -24,7 +24,7 @@ package com.example.platform.extension.spi;
  * <ul>
  *   <li>Identity, tenant/workspace RBAC, quota metering schema</li>
  *   <li>Commerce checkout orchestration, entitlement decision graph</li>
- *   <li>GraphQL federation resolvers, NLQ catalog (metadata in DB)</li>
+ *   <li>NLQ catalog (metadata in DB)</li>
  *   <li>Feature flag evaluation engine (storage in DB; Unleash as remote provider)</li>
  * </ul>
  */

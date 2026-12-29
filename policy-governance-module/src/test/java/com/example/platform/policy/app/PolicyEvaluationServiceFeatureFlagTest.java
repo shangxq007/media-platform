@@ -115,13 +115,13 @@ class PolicyEvaluationServiceFeatureFlagTest {
         PolicyRule rule = new PolicyRule(
                 "rule-ff", "Feature Flag Rule",
                 PolicyEffect.ALLOW,
-                "{\"featureFlag\":{\"flagKey\":\"graphql.queryAggregation.enabled\",\"operator\":\"eq\",\"expectedValue\":\"true\"}}",
+                "{\"featureFlag\":{\"flagKey\":\"scope.test.enabled\",\"operator\":\"eq\",\"expectedValue\":\"true\"}}",
                 5, "ACTIVE");
         service.addRule(rule);
 
         when(featureFlagService.evaluate(any(FeatureFlagEvaluationRequest.class)))
                 .thenReturn(new FeatureFlagEvaluationResult(
-                        new FeatureFlagDecision("graphql.queryAggregation.enabled", true, "enabled",
+                        new FeatureFlagDecision("scope.test.enabled", true, "enabled",
                                 "EVALUATED", FeatureFlagProviderType.LOCAL, null,
                                 "tenant-1", null, "user-1", Instant.now(), Map.of())));
 

@@ -35,7 +35,7 @@ public final class SecurityHttpRules {
                 .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-ui.html").permitAll()
                 .requestMatchers("/actuator/**").permitAll()
                 .requestMatchers("/api/webhooks/**").permitAll()
-                .requestMatchers("/metrics/summary", "/graphql").authenticated()
+                .requestMatchers("/metrics/summary").authenticated()
                 .requestMatchers("/api/mcp/**").authenticated();
 
         if (devAuthSecretGuard == null) {

@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
  *   ErrorCode enums: ArtifactErrorCode, ExecutionPlanErrorCode, TimelineError,
  *   OperationErrorCode, ...)
  * - provider adapters map provider-native errors (OpenDalErrorMapper, ...)
- * - API layer owns transport mapping (GlobalExceptionHandler, GraphQLExceptionMapper)
+ * - API layer owns transport mapping (GlobalExceptionHandler)
  *
  * Guards: no global mega ErrorCode type; no semantic switch inside the
  * provider-native code types stay in provider modules.
@@ -82,14 +82,14 @@ class Pre21ErrorAlgebraGuardTest {
     @Test
     void providerNativeErrorMappersExistInProviderAdapters() throws IOException {
         boolean openDalMapper = false;
-        boolean graphqlMapper = false;
+        boolean restMapper = false;
         for (Path f : productionJavaFiles()) {
             String name = f.getFileName().toString();
             if (name.equals("OpenDalErrorMapper.java")) openDalMapper = true;
-            if (name.equals("GraphQLExceptionMapper.java")) graphqlMapper = true;
+            if (name.equals("GlobalExceptionHandler.java")) restMapper = true;
         }
         assertTrue(openDalMapper, "provider-native mapping must exist (OpenDalErrorMapper)");
-        assertTrue(graphqlMapper, "API transport mapping must exist (GraphQLExceptionMapper)");
+        assertTrue(restMapper, "API transport mapping must exist (GlobalExceptionHandler)");
     }
 
     @Test

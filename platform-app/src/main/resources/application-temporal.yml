@@ -3,9 +3,8 @@
 
 spring:
   autoconfigure:
-    exclude:
-      # Enabling Temporal must preserve the base profile's unrelated GraphQL exclusion.
-      - org.springframework.boot.graphql.autoconfigure.GraphQlAutoConfiguration
+    # A list replaces both namespace exclusions inherited from the base profile.
+    exclude: []
 
 app:
   temporal:

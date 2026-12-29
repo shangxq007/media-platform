@@ -41,7 +41,5 @@ spring:
       mode: never
   autoconfigure:
     exclude:
-      - org.springframework.boot.graphql.autoconfigure.GraphQlAutoConfiguration
-      - org.springframework.boot.graphql.autoconfigure.servlet.GraphQlWebMvcAutoConfiguration
       - io.temporal.spring.boot.autoconfigure.RootNamespaceAutoConfiguration
       - io.temporal.spring.boot.autoconfigure.NonRootNamespaceAutoConfiguration

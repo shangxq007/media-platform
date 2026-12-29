@@ -156,26 +156,19 @@ class EntitlementDecisionQueryPublicationTest {
     void crossModuleEntitlementDecisionAccessUsesOnlyThePublishedQuery() {
         Path root = repositoryRoot();
         Path entitlementProduction = root.resolve("entitlement-module/src/main/java");
-        Path federationProduction = root.resolve("federation-query-module/src/main/java");
         List<Path> productionSources = productionJavaSources(root);
-
-        assertTrue(productionSources.stream().anyMatch(path -> path.startsWith(federationProduction)),
-                "EP-19: federation-query production must be included in the working-tree source scan");
+        assertFalse(productionSources.isEmpty(), "the owner boundary requires actual source discovery");
+        assertTrue(productionSources.stream().anyMatch(path -> !path.startsWith(entitlementProduction)
+                && containsSymbol(read(path), "EntitlementDecisionQuery")),
+                "supported external consumers must use the published decision query");
 
         List<Path> externalServiceReferences = productionSources.stream()
                 .filter(path -> !path.startsWith(entitlementProduction))
                 .filter(path -> containsSymbol(read(path), "EntitlementDecisionService"))
                 .toList();
-        String federationPackageInfo = read(federationProduction.resolve(
-                "com/example/platform/federation/package-info.java"));
-        assertAll(
-                () -> assertTrue(externalServiceReferences.isEmpty(),
-                        () -> "EP-19: only entitlement may reference its internal EntitlementDecisionService: "
-                                + relativePaths(root, externalServiceReferences)),
-                () -> assertTrue(federationPackageInfo.contains("entitlement :: API"),
-                        "EP-19: federation-query must depend on the published entitlement API"),
-                () -> assertFalse(federationPackageInfo.contains("entitlement :: app"),
-                        "EP-19: federation-query must not depend on entitlement's internal app package"));
+        assertTrue(externalServiceReferences.isEmpty(),
+                () -> "EP-19: only entitlement may reference its internal EntitlementDecisionService: "
+                        + relativePaths(root, externalServiceReferences));
 
         assertTrue(productionSources.stream()
                         .noneMatch(path -> containsSymbol(read(path), "EntitlementPort")),

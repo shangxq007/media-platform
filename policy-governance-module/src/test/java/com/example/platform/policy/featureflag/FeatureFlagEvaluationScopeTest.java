@@ -12,7 +12,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class GraphQLFeatureFlagTest {
+class FeatureFlagEvaluationScopeTest {
 
     private FeatureFlagService service;
     private LocalFeatureFlagProvider localProvider;
@@ -26,28 +26,28 @@ class GraphQLFeatureFlagTest {
     }
 
     @Test
-    void graphQLAggregationFlagCreated() {
+    void scopeAggregationFlagCreated() {
         FeatureFlagDefinition def = new FeatureFlagDefinition(
-                "graphql.queryAggregation.enabled", "GraphQL Aggregation",
-                "Controls GraphQL query aggregation feature",
+                "scope.queryAggregation.enabled", "Scoped Aggregation",
+                "Controls Scoped query aggregation feature",
                 FeatureFlagType.BOOLEAN, true,
-                List.of(), List.of(), true, "platform", List.of("graphql", "query"),
+                List.of(), List.of(), true, "platform", List.of("scope", "query"),
                 null, null, false
         );
         FeatureFlagDefinition created = service.createFlag(def);
-        assertEquals("graphql.queryAggregation.enabled", created.flagKey());
+        assertEquals("scope.queryAggregation.enabled", created.flagKey());
     }
 
     @Test
-    void graphQLAggregationFlagEvaluatesForAdmin() {
+    void scopeAggregationFlagEvaluatesForAdmin() {
         service.createFlag(new FeatureFlagDefinition(
-                "graphql.aggregation.admin", "GraphQL Admin", null,
+                "scope.aggregation.admin", "Scoped Admin", null,
                 FeatureFlagType.BOOLEAN, true,
-                List.of(), List.of(), true, "platform", List.of("graphql"),
+                List.of(), List.of(), true, "platform", List.of("scope"),
                 null, null, false
         ));
-        localProvider.saveRule("graphql.aggregation.admin", new FeatureFlagTargetingRule(
-                "r-gql-admin", "graphql.aggregation.admin", 10, true,
+        localProvider.saveRule("scope.aggregation.admin", new FeatureFlagTargetingRule(
+                "r-test-admin", "scope.aggregation.admin", 10, true,
                 null, null, null, "ADMIN", null, null,
                 null, null, null, null, null, null
         ));
@@ -56,22 +56,22 @@ class GraphQLFeatureFlagTest {
                 "tenant-1", "ws-1", "user-1", List.of("ADMIN"), List.of(),
                 null, "api", null, null, null, Map.of());
         FeatureFlagEvaluationResult result = service.evaluate(
-                new FeatureFlagEvaluationRequest("graphql.aggregation.admin", ctx, false));
+                new FeatureFlagEvaluationRequest("scope.aggregation.admin", ctx, false));
 
         assertTrue(result.decision().enabled());
         assertEquals("RULE_MATCHED", result.decision().reasonCode());
     }
 
     @Test
-    void graphQLAggregationFlagDeniedForNonAdmin() {
+    void scopeAggregationFlagDeniedForNonAdmin() {
         service.createFlag(new FeatureFlagDefinition(
-                "graphql.aggregation.role", "GraphQL Role", null,
+                "scope.aggregation.role", "Scoped Role", null,
                 FeatureFlagType.BOOLEAN, true,
-                List.of(), List.of(), true, "platform", List.of("graphql"),
+                List.of(), List.of(), true, "platform", List.of("scope"),
                 null, null, false
         ));
-        localProvider.saveRule("graphql.aggregation.role", new FeatureFlagTargetingRule(
-                "r-gql-role", "graphql.aggregation.role", 10, true,
+        localProvider.saveRule("scope.aggregation.role", new FeatureFlagTargetingRule(
+                "r-test-role", "scope.aggregation.role", 10, true,
                 null, null, null, "ADMIN", null, null,
                 null, null, null, null, null, null
         ));
@@ -80,18 +80,18 @@ class GraphQLFeatureFlagTest {
                 "tenant-1", "ws-1", "user-1", List.of("USER"), List.of(),
                 null, "api", null, null, null, Map.of());
         FeatureFlagEvaluationResult result = service.evaluate(
-                new FeatureFlagEvaluationRequest("graphql.aggregation.role", ctx, false));
+                new FeatureFlagEvaluationRequest("scope.aggregation.role", ctx, false));
 
         assertFalse(result.decision().enabled());
         assertEquals("NO_MATCHING_RULE", result.decision().reasonCode());
     }
 
     @Test
-    void graphQLPlaygroundFlag() {
+    void scopePlaygroundFlag() {
         service.createFlag(new FeatureFlagDefinition(
-                "graphql.playground.enabled", "GraphQL Playground", null,
+                "scope.playground.enabled", "Scoped Playground", null,
                 FeatureFlagType.BOOLEAN, false,
-                List.of(), List.of(), true, "platform", List.of("graphql"),
+                List.of(), List.of(), true, "platform", List.of("scope"),
                 null, null, false
         ));
 
@@ -99,52 +99,52 @@ class GraphQLFeatureFlagTest {
                 "tenant-1", null, null, List.of(), List.of(),
                 null, null, null, null, null, Map.of());
         FeatureFlagEvaluationResult result = service.evaluate(
-                new FeatureFlagEvaluationRequest("graphql.playground.enabled", ctx, false));
+                new FeatureFlagEvaluationRequest("scope.playground.enabled", ctx, false));
 
         assertFalse(result.decision().enabled());
     }
 
     @Test
-    void graphQLDepthLimitFlag() {
+    void scopeDepthLimitFlag() {
         FeatureFlagDefinition def = new FeatureFlagDefinition(
-                "graphql.depth.limit.enabled", "GraphQL Depth Limit", null,
+                "scope.depth.limit.enabled", "Scoped Depth Limit", null,
                 FeatureFlagType.BOOLEAN, true,
-                List.of(), List.of(), true, "platform", List.of("graphql", "security"),
+                List.of(), List.of(), true, "platform", List.of("scope", "security"),
                 null, null, false
         );
         service.createFlag(def);
 
         List<FeatureFlagDefinition> flags = service.listFlags();
         assertTrue(flags.stream()
-                .anyMatch(f -> "graphql.depth.limit.enabled".equals(f.flagKey())));
+                .anyMatch(f -> "scope.depth.limit.enabled".equals(f.flagKey())));
     }
 
     @Test
-    void graphQLComplexityCheckFlag() {
+    void scopeComplexityCheckFlag() {
         service.createFlag(new FeatureFlagDefinition(
-                "graphql.complexity.check.enabled", "GraphQL Complexity", null,
+                "scope.complexity.check.enabled", "Scoped Complexity", null,
                 FeatureFlagType.BOOLEAN, true,
-                List.of(), List.of(), true, "platform", List.of("graphql", "security"),
+                List.of(), List.of(), true, "platform", List.of("scope", "security"),
                 null, null, false
         ));
 
         FeatureFlagEvaluationResult result = service.evaluate(
-                new FeatureFlagEvaluationRequest("graphql.complexity.check.enabled", null, true));
+                new FeatureFlagEvaluationRequest("scope.complexity.check.enabled", null, true));
 
         assertNotNull(result);
         assertNotNull(result.decision());
     }
 
     @Test
-    void graphQLFlagWithTierRestriction() {
+    void scopeFlagWithTierRestriction() {
         service.createFlag(new FeatureFlagDefinition(
-                "graphql.tier.flag", "GraphQL Tier", null,
+                "scope.tier.flag", "Scoped Tier", null,
                 FeatureFlagType.BOOLEAN, true,
-                List.of(), List.of(), true, "platform", List.of("graphql"),
+                List.of(), List.of(), true, "platform", List.of("scope"),
                 null, null, false
         ));
-        localProvider.saveRule("graphql.tier.flag", new FeatureFlagTargetingRule(
-                "r-gql-tier", "graphql.tier.flag", 10, true,
+        localProvider.saveRule("scope.tier.flag", new FeatureFlagTargetingRule(
+                "r-test-tier", "scope.tier.flag", 10, true,
                 null, null, null, null, null, "enterprise",
                 null, null, null, null, null, null
         ));
@@ -153,27 +153,27 @@ class GraphQLFeatureFlagTest {
                 "tenant-1", null, null, List.of(), List.of(),
                 "enterprise", null, null, null, null, Map.of());
         FeatureFlagEvaluationResult enterpriseResult = service.evaluate(
-                new FeatureFlagEvaluationRequest("graphql.tier.flag", enterpriseCtx, false));
+                new FeatureFlagEvaluationRequest("scope.tier.flag", enterpriseCtx, false));
         assertTrue(enterpriseResult.decision().enabled());
 
         FeatureFlagContext freeCtx = new FeatureFlagContext(
                 "tenant-1", null, null, List.of(), List.of(),
                 "free", null, null, null, null, Map.of());
         FeatureFlagEvaluationResult freeResult = service.evaluate(
-                new FeatureFlagEvaluationRequest("graphql.tier.flag", freeCtx, false));
+                new FeatureFlagEvaluationRequest("scope.tier.flag", freeCtx, false));
         assertFalse(freeResult.decision().enabled());
     }
 
     @Test
-    void graphQLFlagWithPercentageRollout() {
+    void scopeFlagWithPercentageRollout() {
         service.createFlag(new FeatureFlagDefinition(
-                "graphql.rollout.flag", "GraphQL Rollout", null,
+                "scope.rollout.flag", "Scoped Rollout", null,
                 FeatureFlagType.BOOLEAN, true,
-                List.of(), List.of(), true, "platform", List.of("graphql"),
+                List.of(), List.of(), true, "platform", List.of("scope"),
                 null, null, false
         ));
-        localProvider.saveRule("graphql.rollout.flag", new FeatureFlagTargetingRule(
-                "r-gql-rollout", "graphql.rollout.flag", 10, true,
+        localProvider.saveRule("scope.rollout.flag", new FeatureFlagTargetingRule(
+                "r-test-rollout", "scope.rollout.flag", 10, true,
                 null, null, null, null, null, null,
                 100.0, null, null, null, null, null
         ));
@@ -182,29 +182,29 @@ class GraphQLFeatureFlagTest {
                 null, null, "user-1", List.of(), List.of(),
                 null, null, null, null, null, Map.of());
         FeatureFlagEvaluationResult result = service.evaluate(
-                new FeatureFlagEvaluationRequest("graphql.rollout.flag", ctx, false));
+                new FeatureFlagEvaluationRequest("scope.rollout.flag", ctx, false));
 
         assertTrue(result.decision().enabled());
     }
 
     @Test
-    void graphQLBatchEvaluation() {
+    void scopeBatchEvaluation() {
         service.createFlag(new FeatureFlagDefinition(
-                "graphql.batch.1", "GQL Batch 1", null,
+                "scope.batch.1", "GQL Batch 1", null,
                 FeatureFlagType.BOOLEAN, true,
                 List.of(), List.of(), true, "platform", List.of(),
                 null, null, false
         ));
         service.createFlag(new FeatureFlagDefinition(
-                "graphql.batch.2", "GQL Batch 2", null,
+                "scope.batch.2", "GQL Batch 2", null,
                 FeatureFlagType.BOOLEAN, true,
                 List.of(), List.of(), true, "platform", List.of(),
                 null, null, false
         ));
 
         List<FeatureFlagEvaluationRequest> requests = List.of(
-                new FeatureFlagEvaluationRequest("graphql.batch.1", null, true),
-                new FeatureFlagEvaluationRequest("graphql.batch.2", null, false)
+                new FeatureFlagEvaluationRequest("scope.batch.1", null, true),
+                new FeatureFlagEvaluationRequest("scope.batch.2", null, false)
         );
         List<FeatureFlagEvaluationResult> results = service.evaluateBatch(requests);
 
@@ -212,15 +212,15 @@ class GraphQLFeatureFlagTest {
     }
 
     @Test
-    void graphQLFlagWithTimeBasedRule() {
+    void scopeFlagWithTimeBasedRule() {
         service.createFlag(new FeatureFlagDefinition(
-                "graphql.time.flag", "GraphQL Time", null,
+                "scope.time.flag", "Scoped Time", null,
                 FeatureFlagType.BOOLEAN, true,
-                List.of(), List.of(), true, "platform", List.of("graphql"),
+                List.of(), List.of(), true, "platform", List.of("scope"),
                 null, null, false
         ));
-        localProvider.saveRule("graphql.time.flag", new FeatureFlagTargetingRule(
-                "r-gql-time", "graphql.time.flag", 10, true,
+        localProvider.saveRule("scope.time.flag", new FeatureFlagTargetingRule(
+                "r-test-time", "scope.time.flag", 10, true,
                 "tenant-1", null, null, null, null, null,
                 null, null, null, null,
                 Instant.now().minusSeconds(100),
@@ -231,7 +231,7 @@ class GraphQLFeatureFlagTest {
                 "tenant-1", null, null, List.of(), List.of(),
                 null, null, null, null, null, Map.of());
         FeatureFlagEvaluationResult result = service.evaluate(
-                new FeatureFlagEvaluationRequest("graphql.time.flag", ctx, false));
+                new FeatureFlagEvaluationRequest("scope.time.flag", ctx, false));
 
         assertTrue(result.decision().enabled());
     }

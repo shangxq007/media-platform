@@ -35,7 +35,6 @@ include(
     "policy-governance-module",
     "sandbox-isolation-module",
     "sandbox-worker",
-    "federation-query-module",
     "user-analytics-module",
     "remote-render-worker",
     "social-publish-module",
