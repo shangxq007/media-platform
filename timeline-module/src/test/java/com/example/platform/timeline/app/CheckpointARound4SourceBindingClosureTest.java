@@ -93,6 +93,30 @@ class CheckpointARound4SourceBindingClosureTest {
     }
 
     @Test
+    void placementDurationDoesNotRewriteThePinnedSourceWindow() {
+        var end = MediaTime.ofTicks(2, 7);
+        var pin = new MediaStreamSourceBinding(BINDING.mediaAssetId(), BINDING.mediaStreamId(),
+                BINDING.artifactId(), BINDING.contentDigest(), new MediaClip.TimeRange(MediaTime.ZERO, end));
+        var snapshot = TimelineSnapshotConverter.toSnapshot(candidateWithBinding(pin), "bounded");
+        var clip = snapshot.tracks().getFirst().clips().getFirst();
+        assertEquals(MediaTime.ofTicks(60, 30), clip.duration());
+        assertEquals(end, clip.sourceDuration());
+        var rebuilt = TimelineSnapshotConverter.toDocument(snapshot).getTracks().getFirst().clips().getFirst();
+        assertEquals(end, rebuilt.getTrimEnd());
+        assertEquals(pin.artifactId().value(), rebuilt.getArtifactId());
+        assertEquals(pin.contentDigest().value(), rebuilt.getContentDigest());
+    }
+
+    @Test
+    void contradictorySourceStartCannotChangeThePin() {
+        var pin = new MediaStreamSourceBinding(BINDING.mediaAssetId(), BINDING.mediaStreamId(),
+                BINDING.artifactId(), BINDING.contentDigest(),
+                new MediaClip.TimeRange(MediaTime.ofTicks(2, 7), MediaTime.ofTicks(1, 1)));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> TimelineSnapshotConverter.toSnapshot(candidateWithBinding(pin), "conflict"));
+    }
+
+    @Test
     void typedBindingSurvivesDiffPatchReload() {
         CanonicalTimelineSnapshot base = TimelineSnapshotConverter.toSnapshot(
                 candidateWithBinding(null), "r0");

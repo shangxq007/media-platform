@@ -5,6 +5,7 @@ import com.example.platform.timeline.canonical.TimelineDocument;
 import com.example.platform.timeline.canonical.TimelineTrack;
 import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.canonicalmodel.TimelineCandidate;
+import com.example.platform.timeline.semantics.clip.MediaStreamSourceBinding;
 import com.example.platform.shared.time.FrameRate;
 import com.example.platform.shared.time.MediaTime;
 
@@ -80,13 +81,20 @@ public final class TimelineSnapshotConverter {
                 if (end.isGreaterThan(duration)) {
                     duration = end;
                 }
+                // A hold or speed change can consume a different duration of the
+                // original. Only unbound structural clips use placement duration.
+                var range = clip.sourceBinding() instanceof MediaStreamSourceBinding media
+                        ? media.sourceRange() : null;
+                if (range != null && !range.start().equals(clip.sourceStart())) {
+                    throw new IllegalArgumentException("candidate source start conflicts with pinned range");
+                }
                 clips.add(new CanonicalTimelineClipSnapshot(
                         clip.clipId(),
                         clip.sourceRef() != null ? clip.sourceRef().value() : "",
                         clip.timelineStart(),
                         clip.duration(),
                         clip.sourceStart(),
-                        clip.duration(),
+                        range == null ? clip.duration() : range.end().subtract(range.start()),
                         clip.rate() != null ? clip.rate() : FrameRate.of(30, 1),
                         clip.effects() != null ? List.copyOf(clip.effects()) : List.of(),
                         Map.of(),
