@@ -17,6 +17,7 @@ import com.example.platform.timeline.version.TimelineRevision;
 import com.example.platform.timeline.version.TimelineConflictException;
 import com.example.platform.timeline.revisioncommand.RevisionRef;
 import com.example.platform.render.testsupport.RenderTestSchemaFixture;
+import com.example.platform.render.testsupport.TimelinePinFixture;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import java.time.Duration;
 import java.util.List;
@@ -60,8 +61,7 @@ class TimelineRevisionSaveServiceIntegrationTest extends PostgresTestContainerSu
         currentRevisionService = new TimelineRevisionRefMutation(dsl);
         saveService = new TimelineRevisionSaveService(dsl, currentRevisionService, new TimelineContentDigester(),
                 new com.example.platform.timeline.adapter.TimelineSnapshotService(dsl),
-                org.mockito.Mockito.mock(com.example.platform.timeline.app.TimelineArtifactPinValidator.class),
-                org.mockito.Mockito.mock(com.example.platform.artifact.app.ArtifactPinService.class), effectAuthority(), revisionSemanticContextStore(), new DefaultTimelineRevisionPersistence(), new TimelineRevisionRefHeadUpdateAdapter(currentRevisionService), com.example.platform.render.testsupport.TimelineMutationTestSupport.ALLOW_ALL, org.mockito.Mockito.mock(com.example.platform.outbox.app.OutboxEventService.class));
+                TimelinePinFixture.validator(dsl), TimelinePinFixture.pins(dsl), effectAuthority(), revisionSemanticContextStore(), new DefaultTimelineRevisionPersistence(), new TimelineRevisionRefHeadUpdateAdapter(currentRevisionService), com.example.platform.render.testsupport.TimelineMutationTestSupport.ALLOW_ALL, org.mockito.Mockito.mock(com.example.platform.outbox.app.OutboxEventService.class));
     }
 
     @AfterEach
@@ -195,34 +195,22 @@ class TimelineRevisionSaveServiceIntegrationTest extends PostgresTestContainerSu
                 List.of(new TimelineTrack("video-1", "Main", TrackType.VIDEO, List.of(added))),
                 TimelineMetadata.empty());
 
-        var pinValidator = org.mockito.Mockito.mock(
-                com.example.platform.timeline.app.TimelineArtifactPinValidator.class);
-        org.mockito.Mockito.when(pinValidator.validate(
-                        org.mockito.ArgumentMatchers.eq(TENANT),
-                        org.mockito.ArgumentMatchers.anyList()))
-                .thenReturn(new com.example.platform.timeline.app.TimelineArtifactPinValidator
-                        .ValidationResult(true, List.of()));
-        var commandSave = new TimelineRevisionSaveService(
-                dsl, currentRevisionService, new TimelineContentDigester(),
-                new com.example.platform.timeline.adapter.TimelineSnapshotService(dsl),
-                pinValidator,
-                org.mockito.Mockito.mock(com.example.platform.artifact.app.ArtifactPinService.class),
-                effectAuthority(), revisionSemanticContextStore(),
-                new DefaultTimelineRevisionPersistence(),
-                new TimelineRevisionRefHeadUpdateAdapter(currentRevisionService), com.example.platform.render.testsupport.TimelineMutationTestSupport.ALLOW_ALL, org.mockito.Mockito.mock(com.example.platform.outbox.app.OutboxEventService.class));
         var command = new TimelineRevisionCommands.RevisionWriteCommand(
                 "apply-H7-durable", "plan-digest-H7", "fingerprint-H7", "OPERATION_PLAN", TENANT);
 
-        var first = com.example.platform.render.testsupport.TimelineMutationTestSupport.saveForCommand(commandSave,
+        var first = com.example.platform.render.testsupport.TimelineMutationTestSupport.saveForCommand(saveService,
                 RevisionRef.main(TENANT, productId), root.revisionId(), candidate,
                 RenderTestSchemaFixture.SERVER_ACTOR, command);
-        var replay = com.example.platform.render.testsupport.TimelineMutationTestSupport.saveForCommand(commandSave,
+        var replay = com.example.platform.render.testsupport.TimelineMutationTestSupport.saveForCommand(saveService,
                 RevisionRef.main(TENANT, productId), root.revisionId(), candidate,
                 RenderTestSchemaFixture.SERVER_ACTOR, command);
 
         assertFalse(first.replayed());
         assertTrue(replay.replayed());
         assertEquals(first.revisionId(), replay.revisionId());
+        assertEquals(1, dsl.fetchCount(dsl.selectOne().from("artifacts.artifact_pin")
+                .where("tenant_id=? and project_id=? and revision_id=? and artifact_id=?",
+                        TENANT, productId, first.revisionId(), TimelinePinFixture.ARTIFACT)));
         assertEquals(new TimelineContentDigester().digest(candidate), first.timelineContentHash());
         assertEquals(2L, dsl.selectCount().from(TIMELINE_REVISION)
                 .where(TIMELINE_REVISION.PROJECT_ID.eq(productId)).fetchOne(0, Long.class));
@@ -233,7 +221,7 @@ class TimelineRevisionSaveServiceIntegrationTest extends PostgresTestContainerSu
         var conflict = new TimelineRevisionCommands.RevisionWriteCommand(
                 "apply-H7-durable", "different-plan", "different-fingerprint", "OPERATION_PLAN", TENANT);
         assertThrows(com.example.platform.timeline.api.revision.TimelineRevisionCommandConflictException.class,
-                () -> com.example.platform.render.testsupport.TimelineMutationTestSupport.saveForCommand(commandSave,
+                () -> com.example.platform.render.testsupport.TimelineMutationTestSupport.saveForCommand(saveService,
                         RevisionRef.main(TENANT, productId), root.revisionId(), candidate, "editor", conflict));
         assertEquals(2L, dsl.selectCount().from(TIMELINE_REVISION)
                 .where(TIMELINE_REVISION.PROJECT_ID.eq(productId)).fetchOne(0, Long.class));
@@ -256,10 +244,12 @@ class TimelineRevisionSaveServiceIntegrationTest extends PostgresTestContainerSu
     void invalidDocument_duplicateTrackIds_rejectedBeforePersistence() {
         String productId = "prod-gateext-" + java.util.UUID.randomUUID();
         insertProduct(productId);
-        var clipA = new TimelineClip("clip-1", null, null, null,
-                MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
-        var clipB = new TimelineClip("clip-2", null, null, null,
-                MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
+        var clipA = new TimelineClip("clip-1",
+                TimelinePinFixture.STREAM, TimelinePinFixture.ARTIFACT, TimelinePinFixture.DIGEST,
+                MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ofRational(10, 1), "MEDIA_STREAM");
+        var clipB = new TimelineClip("clip-2",
+                TimelinePinFixture.STREAM, TimelinePinFixture.ARTIFACT, TimelinePinFixture.DIGEST,
+                MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ofRational(10, 1), "MEDIA_STREAM");
         var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(new TimelineTrack("track-1", "A", TrackType.VIDEO, List.of(clipA)),
                         new TimelineTrack("track-1", "B", TrackType.VIDEO, List.of(clipB))),
@@ -276,8 +266,9 @@ class TimelineRevisionSaveServiceIntegrationTest extends PostgresTestContainerSu
     void invalidTiming_rejectedBeforePersistence_withOrderedDiagnostics() {
         String productId = "prod-gateext-" + java.util.UUID.randomUUID();
         insertProduct(productId);
-        var clip = new TimelineClip("clip-1", null, null, null,
-                MediaTime.ofRational(10, 1), MediaTime.ofRational(5, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
+        var clip = new TimelineClip("clip-1",
+                TimelinePinFixture.STREAM, TimelinePinFixture.ARTIFACT, TimelinePinFixture.DIGEST,
+                MediaTime.ofRational(10, 1), MediaTime.ofRational(5, 1), MediaTime.ZERO, MediaTime.ofRational(10, 1), "MEDIA_STREAM");
         var track = new TimelineTrack("track-1", "Main", TrackType.VIDEO, List.of(clip));
         var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(track), new TimelineMetadata("invalid", "", Map.of()));
@@ -296,8 +287,9 @@ class TimelineRevisionSaveServiceIntegrationTest extends PostgresTestContainerSu
     void canonicalRejection_diagnosticsAvailableInDeterministicOrder() {
         String productId = "prod-gateext-" + java.util.UUID.randomUUID();
         insertProduct(productId);
-        var clip = new TimelineClip("clip-x", null, null, null,
-                MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
+        var clip = new TimelineClip("clip-x",
+                TimelinePinFixture.STREAM, TimelinePinFixture.ARTIFACT, TimelinePinFixture.DIGEST,
+                MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ofRational(10, 1), "MEDIA_STREAM");
         var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(new TimelineTrack("track-1", "A", TrackType.VIDEO, List.of(clip)),
                         new TimelineTrack("track-1", "B", TrackType.VIDEO, List.of(clip))),
@@ -341,6 +333,7 @@ class TimelineRevisionSaveServiceIntegrationTest extends PostgresTestContainerSu
 
     private void insertProduct(String productId) {
         RenderTestSchemaFixture.insertCanonicalProject(dsl, TENANT, productId);
+        TimelinePinFixture.insertSource(dsl, TENANT, productId);
         dsl.insertInto(PRODUCT)
                 .set(PRODUCT.PRODUCT_ID, productId)
                 .set(PRODUCT.PRODUCT_TYPE, "video")
@@ -360,18 +353,20 @@ class TimelineRevisionSaveServiceIntegrationTest extends PostgresTestContainerSu
     }
 
     private TimelineDocument createSampleDocument() {
-        var clip = new TimelineClip("clip-1", null, null, null,
+        var clip = new TimelineClip("clip-1",
+                TimelinePinFixture.STREAM, TimelinePinFixture.ARTIFACT, TimelinePinFixture.DIGEST,
                 MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1),
-                MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
+                MediaTime.ZERO, MediaTime.ofRational(10, 1), "MEDIA_STREAM");
         var track = new TimelineTrack("track-1", "Main", TrackType.VIDEO, List.of(clip));
         return new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(track), new TimelineMetadata("Test", "", Map.of()));
     }
 
     private TimelineDocument createSampleDocumentWithDifferentClip() {
-        var clip = new TimelineClip("clip-2", null, null, null,
+        var clip = new TimelineClip("clip-2",
+                TimelinePinFixture.STREAM, TimelinePinFixture.ARTIFACT, TimelinePinFixture.DIGEST,
                 MediaTime.ofRational(5, 1), MediaTime.ofRational(15, 1),
-                MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
+                MediaTime.ZERO, MediaTime.ofRational(10, 1), "MEDIA_STREAM");
         var track = new TimelineTrack("track-1", "Main", TrackType.VIDEO, List.of(clip));
         return new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(track), new TimelineMetadata("Test", "", Map.of()));

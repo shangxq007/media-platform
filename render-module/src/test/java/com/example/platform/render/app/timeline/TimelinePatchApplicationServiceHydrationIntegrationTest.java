@@ -19,6 +19,7 @@ import com.example.platform.timeline.patch.TimelinePatchEngine;
 import com.example.platform.timeline.patch.TimelinePatchOperation;
 import com.example.platform.timeline.version.TimelineRevision;
 import com.example.platform.render.testsupport.RenderTestSchemaFixture;
+import com.example.platform.render.testsupport.TimelinePinFixture;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.web.TenantContext;
 import org.jooq.DSLContext;
@@ -93,10 +94,8 @@ class TimelinePatchApplicationServiceHydrationIntegrationTest extends PostgresTe
         digester = new TimelineContentDigester();
         currentRevisionService = new TimelineRevisionRefMutation(dsl);
         snapshotService = new TimelineSnapshotService(dsl);
-        // PRODUCTION wiring: 4-arg constructor enables the Contract P snapshot payload write.
         saveService = new TimelineRevisionSaveService(dsl, currentRevisionService, digester, snapshotService,
-                org.mockito.Mockito.mock(com.example.platform.timeline.app.TimelineArtifactPinValidator.class),
-                org.mockito.Mockito.mock(com.example.platform.artifact.app.ArtifactPinService.class), effectAuthority(), revisionSemanticContextStore(), new DefaultTimelineRevisionPersistence(), new TimelineRevisionRefHeadUpdateAdapter(currentRevisionService), com.example.platform.render.testsupport.TimelineMutationTestSupport.ALLOW_ALL, org.mockito.Mockito.mock(com.example.platform.outbox.app.OutboxEventService.class));
+                TimelinePinFixture.validator(dsl), TimelinePinFixture.pins(dsl), effectAuthority(), revisionSemanticContextStore(), new DefaultTimelineRevisionPersistence(), new TimelineRevisionRefHeadUpdateAdapter(currentRevisionService), com.example.platform.render.testsupport.TimelineMutationTestSupport.ALLOW_ALL, org.mockito.Mockito.mock(com.example.platform.outbox.app.OutboxEventService.class));
         patchService = new TimelinePatchApplicationService(
                 saveService, currentRevisionService, digester);
     }
@@ -117,7 +116,6 @@ class TimelinePatchApplicationServiceHydrationIntegrationTest extends PostgresTe
                 "governed payload exists (precondition)");
 
         TimelinePatch patch = validPatch(productId, base, docBase, "2/1");
-        var patchService = new TimelinePatchApplicationService(saveService, currentRevisionService, digester);
         PatchPreviewResult result = patchService.preview("ten-pphr", patch);
 
         assertTrue(result instanceof PatchPreviewResult.Success,
@@ -150,7 +148,6 @@ class TimelinePatchApplicationServiceHydrationIntegrationTest extends PostgresTe
         assertTrue(payloadOf(baseSnapshotId).isPresent(), "base payload readable");
 
         TimelinePatch patch = validPatch(productId, base, docBase, "2/1");
-        var patchService = new TimelinePatchApplicationService(saveService, currentRevisionService, digester);
         PatchApplyResult result = apply(patch);
 
         assertTrue(result instanceof PatchApplyResult.Success,
@@ -198,7 +195,6 @@ class TimelinePatchApplicationServiceHydrationIntegrationTest extends PostgresTe
                 TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(new TimelinePatchOperation.UpdateClipProperty("op1", "clip-1", "startTime", "0", "2/1")),
                 null, null);
-        var patchService = new TimelinePatchApplicationService(saveService, currentRevisionService, digester);
         PatchApplyResult result = apply(patch);
         assertTrue(result instanceof PatchApplyResult.Failure f
                 && f.error().code() == PatchErrorCode.TIMELINE_PATCH_REVISION_NOT_FOUND);
@@ -238,7 +234,6 @@ class TimelinePatchApplicationServiceHydrationIntegrationTest extends PostgresTe
                 .execute();
 
         TimelinePatch patch = validPatch(productId, base, docBase, "2/1");
-        var patchService = new TimelinePatchApplicationService(saveService, currentRevisionService, digester);
         PatchApplyResult result = apply(patch);
         assertTrue(result instanceof PatchApplyResult.Failure f
                 && f.error().code() == PatchErrorCode.TIMELINE_PATCH_PAYLOAD_INVALID,
@@ -257,7 +252,6 @@ class TimelinePatchApplicationServiceHydrationIntegrationTest extends PostgresTe
                 TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(new TimelinePatchOperation.UpdateClipProperty("op1", "clip-1", "startTime", "0", "2/1")),
                 null, null);
-        var patchService = new TimelinePatchApplicationService(saveService, currentRevisionService, digester);
         PatchApplyResult result = apply(patch);
         assertTrue(result instanceof PatchApplyResult.Failure f
                 && f.error().code() == PatchErrorCode.TIMELINE_PATCH_BASE_DIGEST_MISMATCH);
@@ -269,7 +263,7 @@ class TimelinePatchApplicationServiceHydrationIntegrationTest extends PostgresTe
         String productA = "prod-a-" + UUID.randomUUID();
         String productB = "prod-b-" + UUID.randomUUID();
         insertProduct(productA);
-        insertProduct(productB);
+        insertProduct(productB, false);
         TimelineRevision base = save(
                 productA, null, sampleDocument("clip-1", "0/1", "10/1"));
         TimelinePatch patch = new TimelinePatch("1.0", "patch-" + UUID.randomUUID(), productB,
@@ -277,7 +271,6 @@ class TimelinePatchApplicationServiceHydrationIntegrationTest extends PostgresTe
                 TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(new TimelinePatchOperation.UpdateClipProperty("op1", "clip-1", "startTime", "0", "2/1")),
                 null, null);
-        var patchService = new TimelinePatchApplicationService(saveService, currentRevisionService, digester);
         PatchApplyResult result = apply(patch);
         assertTrue(result instanceof PatchApplyResult.Failure f
                 && f.error().code() == PatchErrorCode.TIMELINE_PATCH_CROSS_PRODUCT_NOT_ALLOWED);
@@ -295,7 +288,6 @@ class TimelinePatchApplicationServiceHydrationIntegrationTest extends PostgresTe
                 productId, r1.revisionId(), sampleDocument("clip-1", "0/1", "5/1"));
         assertEquals(r2.revisionId(), currentRevisionService.currentHead(dsl, com.example.platform.timeline.revisioncommand.RevisionRef.main(com.example.platform.shared.web.TenantContext.get(), productId)));
 
-        var patchService = new TimelinePatchApplicationService(saveService, currentRevisionService, digester);
 
         TimelinePatch stalePatch = new TimelinePatch("1.0", "patch-" + UUID.randomUUID(), productId,
                 r1.revisionId(), digester.digest(docBase), r1.revisionId(),
@@ -359,7 +351,6 @@ class TimelinePatchApplicationServiceHydrationIntegrationTest extends PostgresTe
                 TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(new TimelinePatchOperation.UpdateClipProperty("op1", "clip-NOPE", "startTime", "0", "2/1")),
                 null, null);
-        var patchService = new TimelinePatchApplicationService(saveService, currentRevisionService, digester);
         PatchApplyResult result = apply(patch);
         assertTrue(result.isFailure(), "malformed op (unknown clip) must be a failure");
         assertZeroWrites(productId, base.revisionId());
@@ -372,7 +363,6 @@ class TimelinePatchApplicationServiceHydrationIntegrationTest extends PostgresTe
         TimelineDocument docBase = sampleDocument("clip-1", "0/1", "10/1");
         TimelineRevision base = save(productId, null, docBase);
 
-        var patchService = new TimelinePatchApplicationService(saveService, currentRevisionService, digester);
         TimelinePatch badPatch = new TimelinePatch("1.0", "patch-" + UUID.randomUUID(), productId,
                 base.revisionId(), "wrong-digest", base.revisionId(),
                 TimelineDocument.CURRENT_SCHEMA_VERSION,
@@ -413,7 +403,14 @@ class TimelinePatchApplicationServiceHydrationIntegrationTest extends PostgresTe
     }
 
     private void insertProduct(String productId) {
+        insertProduct(productId, true);
+    }
+
+    private void insertProduct(String productId, boolean ownsSource) {
         RenderTestSchemaFixture.insertCanonicalProject(dsl, "ten-pphr", productId);
+        if (ownsSource) {
+            TimelinePinFixture.insertSource(dsl, "ten-pphr", productId);
+        }
         dsl.insertInto(PRODUCT)
                 .set(PRODUCT.PRODUCT_ID, productId)
                 .set(PRODUCT.PRODUCT_TYPE, "video")
@@ -441,8 +438,9 @@ class TimelinePatchApplicationServiceHydrationIntegrationTest extends PostgresTe
     }
 
     private TimelineDocument sampleDocument(String clipId, String start, String end) {
-        TimelineClip clip = new TimelineClip(clipId, null, null, null,
-                parseMediaTime(start), parseMediaTime(end), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
+        TimelineClip clip = new TimelineClip(clipId,
+                TimelinePinFixture.STREAM, TimelinePinFixture.ARTIFACT, TimelinePinFixture.DIGEST,
+                parseMediaTime(start), parseMediaTime(end), MediaTime.ZERO, parseMediaTime(end), "MEDIA_STREAM");
         TimelineTrack track = new TimelineTrack("track-1", "Main", TrackType.VIDEO, List.of(clip));
         return new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(track), new TimelineMetadata("Test", "", Map.of()));

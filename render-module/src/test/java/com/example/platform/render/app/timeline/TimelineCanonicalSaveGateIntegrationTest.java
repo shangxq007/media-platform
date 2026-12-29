@@ -14,6 +14,7 @@ import com.example.platform.timeline.canonical.TrackType;
 import com.example.platform.timeline.canonicalmodel.TimelineDiagnosticCode;
 import com.example.platform.timeline.canonicalmodel.TimelineDiagnosticSeverity;
 import com.example.platform.render.testsupport.RenderTestSchemaFixture;
+import com.example.platform.render.testsupport.TimelinePinFixture;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import java.time.Duration;
 import java.util.List;
@@ -63,8 +64,7 @@ class TimelineCanonicalSaveGateIntegrationTest extends PostgresTestContainerSupp
         currentRevisionService = new TimelineRevisionRefMutation(dsl);
         saveService = new TimelineRevisionSaveService(dsl, currentRevisionService, digester,
                 new com.example.platform.timeline.adapter.TimelineSnapshotService(dsl),
-                org.mockito.Mockito.mock(com.example.platform.timeline.app.TimelineArtifactPinValidator.class),
-                org.mockito.Mockito.mock(com.example.platform.artifact.app.ArtifactPinService.class), effectAuthority(), revisionSemanticContextStore(), new DefaultTimelineRevisionPersistence(), new TimelineRevisionRefHeadUpdateAdapter(currentRevisionService), com.example.platform.render.testsupport.TimelineMutationTestSupport.ALLOW_ALL, org.mockito.Mockito.mock(com.example.platform.outbox.app.OutboxEventService.class));
+                TimelinePinFixture.validator(dsl), TimelinePinFixture.pins(dsl), effectAuthority(), revisionSemanticContextStore(), new DefaultTimelineRevisionPersistence(), new TimelineRevisionRefHeadUpdateAdapter(currentRevisionService), com.example.platform.render.testsupport.TimelineMutationTestSupport.ALLOW_ALL, org.mockito.Mockito.mock(com.example.platform.outbox.app.OutboxEventService.class));
     }
 
     @Test
@@ -98,10 +98,12 @@ class TimelineCanonicalSaveGateIntegrationTest extends PostgresTestContainerSupp
         String productId = "prod-gate-" + java.util.UUID.randomUUID();
         insertProduct(productId);
         // Multiple deterministic canonical violations: duplicate track ids AND duplicate clip ids.
-        var clipA = new TimelineClip("clip-x", null, null, null,
-                MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
-        var clipB = new TimelineClip("clip-x", null, null, null,
-                MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
+        var clipA = new TimelineClip("clip-x",
+                TimelinePinFixture.STREAM, TimelinePinFixture.ARTIFACT, TimelinePinFixture.DIGEST,
+                MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ofRational(10, 1), "MEDIA_STREAM");
+        var clipB = new TimelineClip("clip-x",
+                TimelinePinFixture.STREAM, TimelinePinFixture.ARTIFACT, TimelinePinFixture.DIGEST,
+                MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ofRational(10, 1), "MEDIA_STREAM");
         var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(
                         new TimelineTrack("track-1", "A", TrackType.VIDEO, List.of(clipA)),
@@ -143,8 +145,9 @@ class TimelineCanonicalSaveGateIntegrationTest extends PostgresTestContainerSupp
     void invalidPath_negativeTiming_rejectedByAdapterWithFrozenCode() {
         String productId = "prod-gate-" + java.util.UUID.randomUUID();
         insertProduct(productId);
-        var clip = new TimelineClip("clip-1", null, null, null,
-                MediaTime.ofRational(10, 1), MediaTime.ofRational(5, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
+        var clip = new TimelineClip("clip-1",
+                TimelinePinFixture.STREAM, TimelinePinFixture.ARTIFACT, TimelinePinFixture.DIGEST,
+                MediaTime.ofRational(10, 1), MediaTime.ofRational(5, 1), MediaTime.ZERO, MediaTime.ofRational(10, 1), "MEDIA_STREAM");
         var track = new TimelineTrack("track-1", "Main", TrackType.VIDEO, List.of(clip));
         var doc = new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(track), new TimelineMetadata("invalid", "", Map.of()));
@@ -170,6 +173,7 @@ class TimelineCanonicalSaveGateIntegrationTest extends PostgresTestContainerSupp
 
     private void insertProduct(String productId) {
         RenderTestSchemaFixture.insertCanonicalProject(dsl, TENANT, productId);
+        TimelinePinFixture.insertSource(dsl, TENANT, productId);
         dsl.insertInto(PRODUCT)
                 .set(PRODUCT.PRODUCT_ID, productId)
                 .set(PRODUCT.PRODUCT_TYPE, "video")
@@ -183,8 +187,9 @@ class TimelineCanonicalSaveGateIntegrationTest extends PostgresTestContainerSupp
     }
 
     private TimelineDocument createSampleDocument() {
-        var clip = new TimelineClip("clip-1", null, null, null,
-                MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM");
+        var clip = new TimelineClip("clip-1",
+                TimelinePinFixture.STREAM, TimelinePinFixture.ARTIFACT, TimelinePinFixture.DIGEST,
+                MediaTime.ofRational(0, 1), MediaTime.ofRational(10, 1), MediaTime.ZERO, MediaTime.ofRational(10, 1), "MEDIA_STREAM");
         var track = new TimelineTrack("track-1", "Main", TrackType.VIDEO, List.of(clip));
         return new TimelineDocument(TimelineDocument.CURRENT_SCHEMA_VERSION,
                 List.of(track), new TimelineMetadata("Test", "", Map.of()));

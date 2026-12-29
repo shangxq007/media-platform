@@ -9,6 +9,7 @@ import com.example.platform.timeline.app.TimelineRevisionRefMutation;
 import com.example.platform.timeline.app.TimelineRevisionSaveService;
 import com.example.platform.timeline.adapter.TimelineSnapshotService;
 import com.example.platform.render.testsupport.RenderTestSchemaFixture;
+import com.example.platform.render.testsupport.TimelinePinFixture;
 import com.example.platform.shared.test.PostgresTestContainerSupport;
 import com.example.platform.shared.time.MediaTime;
 import com.example.platform.shared.web.TenantContext;
@@ -70,18 +71,21 @@ class TimelineRevisionServiceTest extends PostgresTestContainerSupport {
         revisionRefMutation = new TimelineRevisionRefMutation(dsl);
         revisionSaveService = new TimelineRevisionSaveService(
                 dsl, revisionRefMutation, new TimelineContentDigester(), snapshotService,
-                org.mockito.Mockito.mock(com.example.platform.timeline.app.TimelineArtifactPinValidator.class),
-                org.mockito.Mockito.mock(com.example.platform.artifact.app.ArtifactPinService.class),
+                TimelinePinFixture.validator(dsl), TimelinePinFixture.pins(dsl),
                 new com.example.platform.timeline.semantics.effect.EffectSemanticSnapshotAuthority(
                         new com.example.platform.timeline.semantics.effect.EffectDefinitionVersionRegistry.InMemory(),
                         new com.example.platform.timeline.semantics.effect.EffectSemanticSnapshotStore.InMemory()),
-                org.mockito.Mockito.mock(
-                        com.example.platform.timeline.version.TimelineRevisionSemanticContextStore.class),
+                new com.example.platform.timeline.adapter.JdbcTimelineRevisionSemanticContextStore(dsl),
                 new DefaultTimelineRevisionPersistence(),
                 new TimelineRevisionRefHeadUpdateAdapter(revisionRefMutation), com.example.platform.render.testsupport.TimelineMutationTestSupport.ALLOW_ALL, org.mockito.Mockito.mock(com.example.platform.outbox.app.OutboxEventService.class));
         annotations = new com.example.platform.timeline.app.TimelineAnnotationService(repo);
         revisionQueryService = new TimelineRevisionQueryService(
                 repo, snapshotService, diffService);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearTenant() {
+        TenantContext.clear();
     }
 
     @Test
@@ -174,9 +178,12 @@ class TimelineRevisionServiceTest extends PostgresTestContainerSupport {
             String authorUserId, String editSessionId, String message) {
         dsl.execute("insert into identity.tenant (id, name, created_at) values (?, ?, now()) "
                 + "on conflict (id) do nothing", tenantId, tenantId);
-        dsl.execute("insert into identity.project (id, tenant_id, name, status, created_at) "
+        int created = dsl.execute("insert into identity.project (id, tenant_id, name, status, created_at) "
                         + "values (?, ?, ?, 'ACTIVE', now()) on conflict (id) do nothing",
                 projectId, tenantId, projectId);
+        if (created == 1) {
+            TimelinePinFixture.insertSource(dsl, tenantId, projectId);
+        }
         dsl.execute("insert into render.product (product_id, tenant_id, project_id, product_type, "
                         + "representation_kind, status, created_at, updated_at) "
                         + "values (?, ?, ?, 'video', 'master', 'REGISTERED', now(), now()) "
@@ -188,14 +195,15 @@ class TimelineRevisionServiceTest extends PostgresTestContainerSupport {
                 List.of(new TimelineTrack(
                         "track-" + projectId, "Main", TrackType.VIDEO,
                         List.of(new TimelineClip(
-                                "clip-" + java.util.UUID.randomUUID(), null, null, null,
+                                "clip-" + java.util.UUID.randomUUID(),
+                                TimelinePinFixture.STREAM, TimelinePinFixture.ARTIFACT, TimelinePinFixture.DIGEST,
                                 MediaTime.ZERO, MediaTime.ofRational(1, 1),
-                                MediaTime.ZERO, MediaTime.ZERO, "MEDIA_STREAM")))),
+                                MediaTime.ZERO, MediaTime.ofRational(1, 1), "MEDIA_STREAM")))),
                 new TimelineMetadata(projectId, "", Map.of()));
         RevisionRef mainRef = RevisionRef.main(tenantId, projectId);
         String expectedHead = revisionRefMutation.currentHead(mainRef);
         var revision = com.example.platform.render.testsupport.TimelineMutationTestSupport.save(revisionSaveService,
-                projectId, expectedHead, document,
+                tenantId, projectId, expectedHead, document,
                 authorUserId != null ? authorUserId : "query-fixture");
 
         dsl.update(TIMELINE_REVISION)
