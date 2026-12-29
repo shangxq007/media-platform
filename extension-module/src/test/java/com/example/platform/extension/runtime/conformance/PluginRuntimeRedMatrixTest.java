@@ -95,10 +95,7 @@ class PluginRuntimeRedMatrixTest {
     @Test
     void selfReportedTrustCannotOverrideActualRegistration() throws Exception {
         var audit = org.mockito.Mockito.mock(com.example.platform.auditcontract.api.AuditPort.class);
-        var registry = new ExtensionRegistryService(audit,
-                new com.example.platform.extension.app.ExtensionAuditService(audit),
-                new com.example.platform.extension.app.ExtensionResourceLimiter(audit),
-                new com.example.platform.extension.app.ExtensionRouter(audit));
+        var registry = new ExtensionRegistryService(new com.example.platform.extension.app.ExtensionAuditService(audit));
         var spi = org.mockito.Mockito.mock(com.example.platform.extension.runtime.PluginRuntimeProviderBinding.class);
         org.mockito.Mockito.when(spi.providerKey()).thenReturn("p-1");
         org.mockito.Mockito.when(spi.providerType()).thenReturn("analysis");

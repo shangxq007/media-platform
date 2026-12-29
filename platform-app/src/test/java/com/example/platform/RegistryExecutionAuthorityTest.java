@@ -65,10 +65,27 @@ class RegistryExecutionAuthorityTest {
             }
         }
         String ctrl = read("extension-module/src/main/java/com/example/platform/extension/api/ExtensionController.java");
-        assertTrue(ctrl.contains("pluginRuntime.executeProvider"),
-                "ExtensionController must execute through PluginRuntime");
-        assertFalse(ctrl.contains("registryService.executeProvider"),
-                "ExtensionController must not call registry executeProvider");
+        assertFalse(ctrl.contains("executeProvider("));
+        assertFalse(ctrl.contains("PluginRuntime"));
+        var endpoints = java.util.Arrays.stream(com.example.platform.extension.api.ExtensionController.class.getDeclaredMethods())
+                .map(method -> org.springframework.core.annotation.AnnotatedElementUtils.findMergedAnnotation(
+                        method, org.springframework.web.bind.annotation.RequestMapping.class))
+                .filter(java.util.Objects::nonNull)
+                .flatMap(route -> java.util.Arrays.stream(route.path()).map(path -> route.method()[0].name() + " " + path))
+                .collect(java.util.stream.Collectors.toSet());
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.Set.of("GET /catalog", "GET /{key}", "GET /{key}/history",
+                "POST /tool-run", "GET /cli-tools", "POST /cli-tools/{toolKey}/run",
+                "GET /{key}/audit-events", "GET /audit-events/recent"), endpoints);
+    }
+
+    @Test
+    void obsoleteManagementCannotDiscardAnActiveBinding() {
+        var registry = com.example.platform.extension.app.ExtensionRegistryService.class;
+        var removed = java.util.Set.of("createRollbackPoint", "rollbackExtension", "registerPromptExtension",
+                "registerWorkflowStepExtension", "getRouter");
+        assertTrue(java.util.Arrays.stream(registry.getMethods()).noneMatch(m -> removed.contains(m.getName())));
+        assertTrue(java.util.Arrays.stream(com.example.platform.extension.runtime.PluginRuntime.class.getMethods())
+                .noneMatch(m -> m.getName().equals("executeProvider")));
     }
 
     /** Registry retains registration/metadata responsibilities. */

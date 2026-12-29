@@ -21,33 +21,4 @@ public interface PluginRuntime {
      *         (VALIDATION, CAPABILITY_UNSUPPORTED, SECURITY_DENIED, RESOURCE_UNAVAILABLE)
      */
     PluginExecutionResult execute(PluginExecutionRequest request) throws PluginRuntimeExecutionException;
-
-    /**
-     * PMPR-S1-CRR1: canonical convenience execution for provider effects.
-     * Single authority remains {@link #execute(PluginExecutionRequest)}; this default
-     * builds the canonical request (TRUSTED_IN_PROCESS) and delegates.
-     *
-     * @param providerId  registered provider binding key
-     * @param tenantId    tenant context
-     * @param actorId     acting user/system id
-     * @param operationId correlation operation id
-     * @param input       provider input payload
-     * @return canonical result (never a raw provider exception)
-     * @throws PluginRuntimeExecutionException on pre-execution rejection
-     */
-    default PluginExecutionResult executeProvider(String providerId, String tenantId, String actorId,
-                                                  String operationId, Object input)
-            throws PluginRuntimeExecutionException {
-        return execute(new PluginExecutionRequest(
-                tenantId,
-                new com.example.platform.usage.api.CanonicalActorRef(actorId, "SYSTEM"),
-                com.example.platform.usage.api.OperationRef.of(operationId, "attempt-1"),
-                "provider-effect",
-                new com.example.platform.usage.api.ProviderRef(providerId),
-                input,
-                ExecutionMode.TRUSTED_IN_PROCESS,
-                java.time.Duration.ofSeconds(30),
-                ResourceRequirements.defaults(),
-                java.util.Set.of()));
-    }
 }

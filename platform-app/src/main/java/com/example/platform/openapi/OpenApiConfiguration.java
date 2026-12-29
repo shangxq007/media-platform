@@ -170,7 +170,6 @@ public class OpenApiConfiguration {
             pin(api, "/api/artifacts/{artifactId}", HttpMethod.GET, "get_7");
             pin(api, "/api/configs", HttpMethod.GET, "list_10");
             pin(api, "/api/datasources", HttpMethod.GET, "list_17");
-            pin(api, "/api/extensions", HttpMethod.GET, "list_16");
             pin(api, "/api/projects/{projectId}/deliveries", HttpMethod.GET, "list_9");
             pin(api, "/api/render/projects/{projectId}/timeline/branches", HttpMethod.GET, "list_8");
             pin(api, "/api/render/projects/{projectId}/timeline/revisions", HttpMethod.GET, "list_14");

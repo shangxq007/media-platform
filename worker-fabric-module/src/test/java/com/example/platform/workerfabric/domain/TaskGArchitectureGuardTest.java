@@ -551,19 +551,20 @@ class TaskGArchitectureGuardTest {
     }
 
     @Test
-    void nonOverlappingKeepDispositionSurfacesRemainPresent() {
-        assertThat(Files.isRegularFile(REPO_ROOT.resolve(
-                        "render-module/src/main/java/com/example/platform/render/app/"
-                                + "MultiProviderPipelineService.java")))
-                .isTrue();
-        assertThat(Files.isRegularFile(REPO_ROOT.resolve(
-                        "extension-module/src/main/java/com/example/platform/extension/spi/"
-                                + "PlatformPluginPoints.java")))
-                .isTrue();
-        assertThat(Files.isRegularFile(REPO_ROOT.resolve(
-                        "extension-module/src/main/java/com/example/platform/extension/examples/"
-                                + "ThirdPartyRenderProviderExtension.java")))
-                .isTrue();
+    void realProviderHostAndRevisionSubmissionReplaceLegacyExamples() {
+        assertThat(REPO_ROOT.resolve("platform-app/src/main/java/com/example/platform/config/render/"
+                + "RevisionRenderSubmissionService.java")).isRegularFile();
+        assertThat(REPO_ROOT.resolve("provider-plugin-runtime-module/src/main/java/com/example/platform/"
+                + "providerplugin/ProviderPluginHost.java")).isRegularFile();
+        assertThat(REPO_ROOT.resolve("render-module/src/main/java/com/example/platform/render/app/"
+                + "MultiProviderPipelineService.java")).doesNotExist();
+        var extension = REPO_ROOT.resolve("extension-module/src/main/java/com/example/platform/extension");
+        for (var removed : List.of("spi/PlatformPluginPoints", "examples/ThirdPartyRenderProviderExtension",
+                "examples/DynamicSchedulerTriggerExtension", "examples/CustomPromptRenderExtension",
+                "examples/QualityCheckWorkflowStepExtension", "infrastructure/PluginManagerConfiguration",
+                "app/ExtensionCatalogService", "app/ExtensionRouter", "app/ExtensionResourceLimiter")) {
+            assertThat(extension.resolve(removed + ".java")).doesNotExist();
+        }
     }
 
     @Test

@@ -25,8 +25,8 @@ class ExtensionPublishedContractsTest {
         assertEquals(1,catalog.listTools().size());assertTrue(catalog.findTool("denied").isEmpty());
     }
     @Test void providerCallbackAndAuditFailureDoNotPublishOrReplaceABinding() {
-        var audit=mock(AuditPort.class);var limiter=new ExtensionResourceLimiter(audit);
-        var events=new ExtensionAuditService(audit);var owner=new ExtensionRegistryService(audit,events,limiter,new ExtensionRouter(audit));
+        var audit=mock(AuditPort.class);
+        var events=new ExtensionAuditService(audit);var owner=new ExtensionRegistryService(events);
         ProviderContributions registrations=owner;ExtensionQueries queries=owner;
         var first=binding("1.0.0");registrations.registerProviderExtension("test",first,ExtensionTrustLevel.FULLY_TRUSTED,"actor");
         var invalid=binding("2.0.0");when(invalid.resourceLimits()).thenThrow(new IllegalArgumentException("invalid limits"));
