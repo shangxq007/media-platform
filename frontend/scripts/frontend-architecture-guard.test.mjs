@@ -39,7 +39,17 @@ test('governed frontend passes with all authority counts at zero', () => {
   assert.equal(result.cleanForwardCounts.POST_H7_GOVERNED_PATH_MISSING_COUNT, 0)
   assert.equal(result.cleanForwardCounts.POST_H7_GOVERNED_PATH_UNEXPECTED_COUNT, 0)
   assert.equal(result.cleanForwardCounts.API_APP_RUNTIME_PATH_COUNT, API_APP_RUNTIME_ALLOWLIST.length)
-  assert.equal(result.cleanForwardCounts.API_APP_RUNTIME_PATH_EXPECTED_COUNT, 9)
+  assert.deepEqual(API_APP_RUNTIME_ALLOWLIST, [
+    'api/app/artifacts.client.ts',
+    'api/app/asset.gateway.ts',
+    'api/app/capability.gateway.ts',
+    'api/app/gateway-error.ts',
+    'api/app/index.ts',
+    'api/app/operation.gateway.ts',
+    'api/app/timeline-query.gateway.ts',
+    'api/app/versionless-api.ts',
+  ])
+  assert.equal(result.cleanForwardCounts.API_APP_RUNTIME_PATH_EXPECTED_COUNT, 8)
   assert.equal(result.cleanForwardCounts.API_APP_RUNTIME_PATH_MISSING_COUNT, 0)
   assert.equal(result.cleanForwardCounts.API_APP_RUNTIME_PATH_UNEXPECTED_COUNT, 0)
   assert.equal(result.cleanForwardCounts.LOCALIZATION_SOURCE_MANIFEST_INVALID_COUNT, 0)

@@ -24,6 +24,9 @@ if not module.source_failures(Path("negative-fixture.java"), negative):
 
 for statement in (
         'db.insertInto(Tables.MEDIA_STREAM)',
+        'var table = Tables.MEDIA_STREAM.as("track"); db.insertInto(table)',
+        'var table = MEDIA_STREAM; var other = table; db.update(other)',
+        'var alias = Tables.MEDIA_STREAM; db.deleteFrom(alias)',
         'db.deleteFrom(MEDIA_STREAM)',
         'jdbc.update("update media.media_stream set codec = ?")',
         'jdbc.update("delete from \\"media\\".\\"media_stream\\"")',
@@ -32,6 +35,23 @@ for statement in (
         raise SystemExit("stream persistence or registration survived retirement: " + statement)
 if module.source_failures(Path("Pin.java"), "class Pin { String kind = SourceKind.MEDIA_STREAM.name(); }"):
     raise SystemExit("valid stream pin definition rejected")
+
+bridge = {Path("Lookup.java"): "class Lookup implements Finder { ProductRepository repo; }",
+          Path("Middle.java"): "class Middle { Finder finder; }"}
+for endpoint in (
+        'class Renamed { Middle lookup; String mediaId; }',
+        '@RequestMapping("/api/preview") class Renamed { Middle middle; }',
+        'class Renamed { Middle middle; String renderJobId; void read(){ row.metadataJson(); } }'):
+    if not module.indirect_product_reads({**bridge, Path("Renamed.java"): endpoint}):
+        raise SystemExit("indirect Product preview or status lookup survived")
+if module.indirect_product_reads({**bridge, Path("Real.java"): "class Real { ArtifactScope scope; String preview; }"}):
+    raise SystemExit("unrelated Artifact preview rejected")
+if not module.source_failures(Path("Scan.java"), "class Scan { ProductRepository repo; void read(){repo.findLatest(id, kind);} }"):
+    raise SystemExit("unscoped Product scan survived")
+if not module.retired_surface(Path("helper.ts"), "return { productId: 'id-' + Date.now() }"):
+    raise SystemExit("simulated upload returned a client-generated identity")
+if module.retired_surface(Path("legitimate.ts"), "return { productId: response.productId }"):
+    raise SystemExit("unrelated product response rejected")
 
 for preview_fixture in (
         '@RestController @RequestMapping("/api/preview") class Renamed { @PostMapping("/media") void write() {} }',

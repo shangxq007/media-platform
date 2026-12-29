@@ -11,6 +11,7 @@ LEGACY_PROFILE = '@Profile("legacy-media-disabled")'
 SPRING_ROLES = ("@RestController", "@Controller", "@Service", "@Component", "@Repository", "@Bean")
 DELETED_LEGACY_TYPES = (
     "PreviewArtifactQueryService", "PreviewArtifactResponse",
+    "RenderJobStatusService", "RenderJobStatusResponse", "RenderJobResultResponse",
     "MediaStreamQueries", "MediaStreamRepository", "JooqMediaStreamRepository",
     "MediaAuthorization", "MediaAssetService", "MediaProbeService",
     "MediaProbes", "MediaProbePort", "MediaProbePortAdapter",
@@ -105,6 +106,45 @@ def schema_failures(runtime: dict) -> list[str]:
     return failures
 
 
+def stream_mutation(code: str) -> bool:
+    """Track direct table use, jOOQ aliases and local reassignments, not stream values."""
+    operation = r"\b(?:insertInto|update|deleteFrom|mergeInto|truncate)\s*\(\s*"
+    table = r"(?:\w+\.)*MEDIA_STREAM\b"
+    aliases = set(re.findall(r"\b(\w+)\s*=\s*" + table + r"(?=\s*(?:;|\.as\s*\())", code))
+    while aliases:
+        names = r"(?:" + "|".join(map(re.escape, aliases)) + r")\b"
+        if re.search(operation + names, code):
+            return True
+        more = set(re.findall(r"\b(\w+)\s*=\s*" + names + r"\s*(?:;|\.as\s*\()", code))
+        if more <= aliases:
+            break
+        aliases.update(more)
+    return bool(re.search(operation + table, code))
+
+
+def indirect_product_reads(units: dict[Path, str]) -> list[str]:
+    """Walk named Java dependencies, including interface-to-implementation links."""
+    consumers = {}
+    for path, code in units.items():
+        for token in set(re.findall(r"\b[A-Z]\w*\b", code)):
+            consumers.setdefault(token, set()).add(path)
+    pending = ["ProductRuntimeService", "ProductRepository"]
+    seen = set()
+    problems = []
+    while pending:
+        for path in consumers.get(pending.pop(), ()):
+            if path in seen:
+                continue
+            seen.add(path)
+            code = units[path]
+            pending.extend(re.findall(r"\b(?:class|interface|record|implements)\s+([A-Z]\w*)", code))
+            if (re.search(r'(?i)/preview\b|\b\w*preview\w*\b|\bmediaId\b', code)
+                    or re.search(r'\b(?:renderJobId|timelineRevisionId)\b', code)
+                    and re.search(r'\b(?:metadataJson|readTree|readValue)\s*\(', code)):
+                problems.append(f"preview or render state depends on media Product: {path}")
+    return problems
+
+
 def authority_violations(code: str) -> set[str]:
     findings = set()
     for contract in LEGACY_AUTHORITY_CONTRACTS:
@@ -119,13 +159,16 @@ def authority_violations(code: str) -> set[str]:
             or (re.search(r'@RequestMapping\b[^)]*"/api/preview/?"', routes)
                 and re.search(r'@(?:Post|Request)Mapping\b[^)]*"/?media/?"', routes))):
         findings.add("retired independent preview registration")
+    if (re.search(r'\b(?:ProductRuntimeService|ProductRepository)\b', code)
+            and re.search(r'\b(?:findByAsset|findLatest|findByProject|findBySourceTimelineRevisionId)\s*\(', code)):
+        findings.add("retired unscoped Product scan")
     if "legacy-media-disabled" in code:
         findings.add("retired profile")
     if re.search(r"\b(?:media_asset|media_assets|media_asset_versions|media_asset_artifact)\b", code, re.I):
         findings.add("legacy persistence")
     # The historical relation remains in applied migrations. Stream value objects and
     # Timeline's MEDIA_STREAM source kind do not confer persistence ownership.
-    if re.search(r"\b(?:insertInto|update|deleteFrom|mergeInto|truncate)\s*\(\s*(?:\w+\.)*MEDIA_STREAM\b", code) or re.search(
+    if stream_mutation(routes) or re.search(
             r'\b(?:insert\s+into|update|delete\s+from|merge\s+into|truncate(?:\s+table)?)\s+(?:media\.)?media_stream\b',
             code.replace('\\"', '').replace('"', ''), re.I):
         findings.add("retired stream writer")
@@ -338,6 +381,10 @@ def retired_surface(path: Path, text: str) -> list[str]:
     if path.parent.name == "media-module" and path.name in {"build.gradle", "build.gradle.kts"}:
         if re.search(r"""["']:?(?:identity-access|storage)-module["']|\bprojects\.(?:identityAccess|storage)Module\b""", text):
             return [f"retired media dependency: {path}"]
+    if path.suffix in {".tsx", ".ts", ".js", ".jsx"} and (
+            re.search(r"\b(?:createProductsClient|useUploadRawMediaMutation|UploadRawMediaResponse)\b", text)
+            or re.search(r"\bproductId\s*:\s*[^\n,]*(?:Date\.now|randomUUID|Math\.random)\s*\(", text)):
+        return [f"retired media Product client or fabricated identity: {path}"]
     match = RETIRED_SURFACE.search(text)
     return [f"retired platform surface: {path}:{match.group()}"] if match else []
 
@@ -345,13 +392,16 @@ def retired_surface(path: Path, text: str) -> list[str]:
 def find_failures(root: Path) -> list[str]:
     factories = []
     failures = []
+    units = {}
     for path in root.glob("**/src/main/java/**/*.java"):
         if not is_java_production_source(path):
             continue
         text = path.read_text()
+        units[path] = executable(text)
         failures.extend(source_failures(path, text))
         failures.extend(retired_surface(path, text))
         factories.extend(default_context_factories(path.relative_to(root), text))
+    failures.extend(indirect_product_reads(units))
     failures.extend(context_failures(factories))
     failures.extend(assembly_selection_failures(root))
     for path in [*root.glob("settings.gradle*"), *root.glob("gradle/*.toml"),
