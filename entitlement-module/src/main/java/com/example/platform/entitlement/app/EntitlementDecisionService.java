@@ -64,7 +64,20 @@ class EntitlementDecisionService implements EntitlementDecisionQuery {
         if ("USER".equalsIgnoreCase(request.subjectType()) && (request.userId() == null
                 || !request.userId().equals(request.subjectId())))
             return persistenceDenied(tier, matchedPolicies, "subject mismatch");
-        if (!pinned && collaborationAccessPort != null && isSharedResourceCheck(request)) {
+        if (request.workspaceId() != null) {
+            try {
+                if (!"USER".equalsIgnoreCase(request.subjectType()) || collaborationAccessPort == null
+                        || !collaborationAccessPort.canPreviewMember(request.tenantId(), request.workspaceId(), request.subjectId()))
+                    return persistenceDenied(tier, matchedPolicies, "workspace membership required");
+            } catch (RuntimeException unavailable) {
+                return persistenceDenied(tier, matchedPolicies, "workspace membership unavailable");
+            }
+        }
+        if ("api".equals(request.requestSource()) && request.resourceId() != null
+                && !("workspace".equalsIgnoreCase(request.resourceType()) && request.resourceId().equals(request.workspaceId()))
+                && (!isSharedResourceCheck(request) || request.featureKey() != null || pinned))
+            return persistenceDenied(tier, matchedPolicies, "unverified resource scope");
+        if (!pinned && request.featureKey() == null && collaborationAccessPort != null && isSharedResourceCheck(request)) {
             String userId = request.userId() != null ? request.userId() : request.subjectId();
             if (userId != null && collaborationAccessPort.hasSharedAccess(
                     request.tenantId(), userId, request.resourceType(), request.resourceId(), request.action())) {
@@ -77,37 +90,18 @@ class EntitlementDecisionService implements EntitlementDecisionQuery {
             }
         }
 
-        if (!pinned && overrideRepository != null && request.subjectId() != null) {
-            try {
-                List<EntitlementOverride> overrides = overrideRepository.findActiveBySubjectId(request.subjectId());
-                for (EntitlementOverride o : overrides) {
-                    if (isOverrideExpired(o, now)) continue;
-                    if (!o.subjectType().equalsIgnoreCase(request.subjectType())) continue;
-                    matchedPolicies.add("override:" + o.id());
-                    return new EntitlementDecision(
-                            true, "ALLOW", EntitlementDecisionReason.TENANT_OVERRIDE.name(),
-                            "Access granted by override", tier,
-                            matchedPolicies, null, o.id(), null, quotaRemaining(request),
-                            null, List.of(), o.expiresAt(), false);
-                }
-            } catch (Exception e) {
-                log.warn("Override check failed: {}", e.getMessage());
-            }
-        }
-
         if (request.subjectId() != null) {
             try {
                 PrincipalRef principal = new PrincipalRef(request.tenantId(),
                         principalType(request.subjectType()), request.subjectId(), request.workspaceId(), null);
                 var matches = EntitlementService.eligible(entitlementService.listGrants(principal), principal,
                         request.featureKey(), (String) selection, requiredVersion(request), now);
+                // Composition pins require the exact workspace principal, unlike a general feature read.
+                if (request.requirement() != null)
+                    matches = matches.stream().filter(g -> principal.equals(g.principal())).toList();
                 if (matches.size() > 1) return persistenceDenied(tier, matchedPolicies, "ambiguous active entitlement grants");
                 if (matches.size() == 1) {
                     EntitlementGrantView g = matches.getFirst();
-                    if (request.requirement() != null && (!principal.equals(g.principal())
-                            || !"ACTIVE".equals(g.status()) || g.effectiveAt() == null || g.effectiveAt().isAfter(now)
-                            || g.expiresAt() != null && !g.expiresAt().isAfter(now)))
-                        return persistenceDenied(tier, matchedPolicies, "INVALID_ENTITLEMENT_GRANT_SCOPE_OR_STATE");
                     matchedPolicies.add((g.workspaceGrant() ? "workspace-member-grant:" : "grant:") + g.grantId());
                     return new EntitlementDecision(true, "ALLOW", (g.workspaceGrant() ? EntitlementDecisionReason.WORKSPACE_MEMBER_GRANT : EntitlementDecisionReason.USER_GRANT).name(),
                             "Access granted by entitlement grant", tier, matchedPolicies, g.grantId(), null, null, quotaRemaining(request),
@@ -119,7 +113,43 @@ class EntitlementDecisionService implements EntitlementDecisionQuery {
             }
         }
 
-        if (poolRepository != null && request.workspaceId() != null && !pinned) {
+        // The override table carries no tenant column. Only a tenant itself can be
+        // unambiguously scoped, and only an explicit feature addition applies here.
+        if (!pinned && overrideRepository != null && request.featureKey() != null
+                && request.workspaceId() == null && "TENANT".equals(request.subjectType())
+                && request.tenantId().equals(request.subjectId())) {
+            try {
+                EntitlementOverride selected = null;
+                for (var row : overrideRepository.findActiveBySubjectId(request.tenantId())) {
+                    if (!"TENANT".equals(row.subjectType()) || !request.tenantId().equals(row.subjectId())
+                            || !"FEATURE_ADD".equals(row.overrideKind()) || !"ACTIVE".equals(row.status())
+                            || row.effectiveAt() == null || row.effectiveAt().isAfter(now) || isOverrideExpired(row, now)) continue;
+                    var payload = new com.fasterxml.jackson.databind.ObjectMapper()
+                            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+                            .readTree(row.overridePayload());
+                    if (!payload.isObject() || payload.size() != 1 || !payload.path("features").isArray()) continue;
+                    boolean applies = false;
+                    for (var key : payload.path("features")) {
+                        if (!key.isTextual()) return persistenceDenied(tier, matchedPolicies, "invalid override");
+                        applies |= request.featureKey().equals(key.textValue());
+                    }
+                    if (!applies) continue;
+                    if (selected != null) return persistenceDenied(tier, matchedPolicies, "ambiguous override");
+                    selected = row;
+                }
+                if (selected != null) {
+                    matchedPolicies.add("override:" + selected.id());
+                    return new EntitlementDecision(true, "ALLOW", EntitlementDecisionReason.TENANT_OVERRIDE.name(),
+                            "Access granted by tenant feature override", tier, matchedPolicies, null, selected.id(),
+                            null, quotaRemaining(request), null, List.of(), selected.expiresAt(), false);
+                }
+            } catch (Exception unavailable) {
+                return persistenceDenied(tier, matchedPolicies, "override unavailable");
+            }
+        }
+
+        if (poolRepository != null && request.workspaceId() != null && request.featureKey() != null && !pinned) {
             try {
                 var pool = poolRepository.findByWorkspaceAndFeature(request.workspaceId(), request.featureKey()).orElse(null);
                 if (pool != null) {

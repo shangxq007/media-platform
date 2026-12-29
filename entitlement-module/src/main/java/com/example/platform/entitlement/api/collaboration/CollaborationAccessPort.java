@@ -7,6 +7,9 @@ import com.example.platform.shared.authorization.*;
  */
 public interface CollaborationAccessPort {
 
+    /** Resolve membership through Identity before evaluating a workspace grant or pool. */
+    boolean canPreviewMember(String tenantId, String workspaceId, String userId);
+
     /**
      * @return true when the user has an active grant for the resource with sufficient permission
      */

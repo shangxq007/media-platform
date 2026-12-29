@@ -53,4 +53,16 @@ class MyCapabilitiesTest {
         assertThrows(PlatformException.class, () -> controller.getMyCapabilities(" "));
         verifyNoInteractions(snapshots, tiers);
     }
+
+    @Test
+    void userHeadersAndBodyCannotSelectAnotherMembership() {
+        TenantContext.set("t");
+        var other = new EntitlementController.AccessCheckBody("t", "other", "ws", "USER", "other",
+                "read", null, null, "render.job.create", null, null, null, java.util.Map.of());
+        assertThrows(PlatformException.class, () -> controller.accessCheck(null, other));
+        assertThrows(PlatformException.class, () -> controller.accessCheck("member", other));
+        assertThrows(PlatformException.class, () -> controller.snapshot("other", "member"));
+        assertThrows(PlatformException.class, () -> controller.validateExport(null, null));
+        verifyNoInteractions(snapshots, tiers);
+    }
 }

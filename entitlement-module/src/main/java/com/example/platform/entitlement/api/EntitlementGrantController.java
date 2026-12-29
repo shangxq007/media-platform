@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -30,7 +30,7 @@ public class EntitlementGrantController {
     @PostMapping
     public EntitlementCommandResult createGrant(
             @RequestBody CreateGrantRequest request,
-            @RequestHeader(value = "X-User-ID") String actor) {
+            @RequestAttribute(name = "jwt.subject") String actor) {
         PrincipalRef principal = principal(request.subjectType(), request.subjectId(), request.workspaceId());
         return entitlementService.execute(new EntitlementGrantCommand(
                 EntitlementCommandType.GRANT, principal, request.grantId(), request.bundleKey(),
@@ -59,7 +59,7 @@ public class EntitlementGrantController {
     @PostMapping("/{grantId}/revoke")
     public EntitlementCommandResult revokeGrant(
             @PathVariable String grantId, @RequestBody TransitionRequest request,
-            @RequestHeader(value = "X-User-ID") String actor) {
+            @RequestAttribute(name = "jwt.subject") String actor) {
         return transition(grantId, request, actor,
                 request.workspaceGrant() ? EntitlementCommandType.WORKSPACE_REVOKE
                         : EntitlementCommandType.REVOKE, null);
@@ -68,7 +68,7 @@ public class EntitlementGrantController {
     @PostMapping("/{grantId}/extend")
     public EntitlementCommandResult extendGrant(
             @PathVariable String grantId, @RequestBody TransitionRequest request,
-            @RequestHeader(value = "X-User-ID") String actor) {
+            @RequestAttribute(name = "jwt.subject") String actor) {
         return transition(grantId, request, actor,
                 request.workspaceGrant() ? EntitlementCommandType.WORKSPACE_EXTEND
                         : EntitlementCommandType.EXTEND, request.newExpiresAt());

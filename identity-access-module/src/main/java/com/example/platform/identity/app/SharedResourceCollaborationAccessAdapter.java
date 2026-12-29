@@ -12,9 +12,20 @@ public class SharedResourceCollaborationAccessAdapter implements CollaborationAc
     private final CanonicalActorResolver actors;
     private final AuthorizationDecisionPort authorization;
 
-    public SharedResourceCollaborationAccessAdapter(CanonicalActorResolver actors, AuthorizationDecisionPort authorization) {
+    private final WorkspaceService workspaces;
+
+    public SharedResourceCollaborationAccessAdapter(WorkspaceService workspaces, CanonicalActorResolver actors, AuthorizationDecisionPort authorization) {
+        this.workspaces = workspaces;
         this.actors = actors;
         this.authorization = authorization;
+    }
+
+    @Override
+    public boolean canPreviewMember(String tenantId, String workspaceId, String userId) {
+        if (tenantId == null || !tenantId.equals(TenantContext.get()) || userId == null || workspaceId == null)
+            return false;
+        workspaces.requireMemberPreview(workspaceId, userId);
+        return true;
     }
 
     @Override

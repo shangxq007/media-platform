@@ -117,7 +117,7 @@ public class EntitlementService implements com.example.platform.entitlement.api.
             return List.copyOf(result);
         } catch (RuntimeException unavailable) {
             cache.remove(cacheKey(principal));
-            return List.of();
+            throw unavailable;
         }
     }
 
@@ -162,9 +162,8 @@ public class EntitlementService implements com.example.platform.entitlement.api.
             String feature, String requestedId, String version, Instant now) {
         var general = PrincipalRef.tenantScoped(principal.tenantId(), principal.principalType(), principal.principalId());
         return rows.stream().filter(g -> g.principal() != null && g.grantId() != null && !g.grantId().isBlank()
-                && (principal.equals(g.principal()) || (!g.workspaceGrant() && principal.organizationId() == null
-                    && general.equals(g.principal())))
-                && (!g.workspaceGrant() || principal.workspaceId() != null)
+                && (g.workspaceGrant() ? principal.workspaceId() != null && principal.equals(g.principal())
+                        : principal.organizationId() == null && general.equals(g.principal()))
                 && feature != null && feature.equals(g.bundleCode())
                 && (requestedId == null || requestedId.equals(g.grantId()))
                 && (version == null || version.equals(Long.toString(g.version())))

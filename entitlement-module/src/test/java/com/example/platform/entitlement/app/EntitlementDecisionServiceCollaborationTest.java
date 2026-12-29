@@ -30,6 +30,8 @@ class EntitlementDecisionServiceCollaborationTest {
     void setUp() {
         policyService = new EntitlementPolicyService(java.util.Optional.empty());
         collaborationAccessPort = mock(CollaborationAccessPort.class);
+        when(collaborationAccessPort.canPreviewMember("tenant-1", "workspace-1", "user-2")).thenReturn(true);
+        when(collaborationAccessPort.canPreviewMember("t", "ws", "u")).thenReturn(true);
         entitlementService = mock(EntitlementService.class);
         quotaUsageAuthority = mock(QuotaUsageAuthority.class);
         when(quotaUsageAuthority.currentUsage(any(QuotaUsageQuery.class))).thenReturn(java.math.BigDecimal.ZERO);
@@ -58,14 +60,15 @@ class EntitlementDecisionServiceCollaborationTest {
     void directGrantPublishesRemainingQuota() {
         when(entitlementService.listGrants(any())).thenReturn(List.of(
                 new EntitlementGrantView("grant-1", new PrincipalRef("tenant-1", PrincipalType.USER, "user-2", "workspace-1", null),
-                        "render.job.create", null, "TEST", "test", "ACTIVE", java.time.Instant.parse("2026-01-01T00:00:00Z"), null, 7, false)));
+                        "render.job.create", null, "TEST", "test", "ACTIVE", java.time.Instant.parse("2026-01-01T00:00:00Z"), null, 7, true)));
         AccessCheckRequest request = new AccessCheckRequest("tenant-1", "workspace-1", "user-2", "USER", "user-2",
                 "composition.admit", "COMPOSITION", "composition-1", "render.job.create", null, null, "WEB", null, Map.of(),
                 new AccessCheckRequest.VersionedRequirement("render.job.create", "7", "composition",
                         java.time.Instant.parse("2026-09-01T00:00:00Z"), java.time.Instant.parse("2026-10-01T00:00:00Z")));
         EntitlementDecision decision = decisionService.evaluate(request);
         assertTrue(decision.allowed());
-        assertEquals("7", decision.matchedGrantId().equals("grant-1") ? "7" : "");
+        assertEquals("grant-1", decision.matchedGrantId());
+        assertEquals(7, decision.authoritativeGrant().version());
         assertTrue(decision.quotaRemaining().signum() > 0);
     }
 
@@ -118,5 +121,31 @@ class EntitlementDecisionServiceCollaborationTest {
     private static EntitlementGrantView grant(PrincipalRef member, String id, long version) {
         return new EntitlementGrantView(id, member, "render.job.create", null, "TEST", "source",
                 "ACTIVE", java.time.Instant.EPOCH, null, version, member.workspaceId() != null);
+    }
+
+    @Test
+    void failedReadOrMissingMembershipCannotUseAnAvailablePool() {
+        var pool = mock(com.example.platform.entitlement.infrastructure.WorkspaceEntitlementPoolRepository.class);
+        var checks = new EntitlementDecisionService(policyService, entitlementService, java.util.Optional.empty(),
+                java.util.Optional.of(pool), java.util.Optional.of(collaborationAccessPort),
+                java.util.Optional.of(new QuotaPolicyService()), java.util.Optional.of(quotaUsageAuthority));
+        when(pool.findByWorkspaceAndFeature("ws", "render.job.create")).thenReturn(java.util.Optional.of(
+                new com.example.platform.entitlement.domain.WorkspaceEntitlementPool(
+                        "p", "ws", "render.job.create", 10, 0, "month", null, null)));
+        when(collaborationAccessPort.canPreviewMember("t", "ws", "u")).thenReturn(false, true, true);
+        when(entitlementService.listGrants(any())).thenThrow(new IllegalStateException("offline")).thenReturn(List.of());
+        assertTrue(!checks.evaluate(query(Map.of())).allowed());
+        org.mockito.Mockito.verifyNoInteractions(entitlementService);
+        assertTrue(!checks.evaluate(query(Map.of())).allowed());
+        org.mockito.Mockito.verifyNoInteractions(pool);
+        assertEquals("p", checks.evaluate(query(Map.of())).matchedWorkspacePoolId());
+    }
+
+    @Test
+    void sharingAProjectDoesNotEnableCommercialFeatures() {
+        when(collaborationAccessPort.hasSharedAccess(any(), any(), any(), any(), any())).thenReturn(true);
+        var request = new AccessCheckRequest("t", null, "u", "USER", "u", "read", "project", "p",
+                "render.job.create", null, null, "api", null, Map.of());
+        assertTrue(!decisionService.evaluate(request).allowed());
     }
 }

@@ -27,7 +27,7 @@ class SharedResourceDiscoveryTest {
                 request -> AuthorizationDecision.allow("discovery-test"),
                 mock(com.example.platform.auditcontract.api.AuditPort.class));
         assertEquals(0, service.listSharedResources("t", "user").get("totalShared"));
-        assertFalse(new SharedResourceCollaborationAccessAdapter(Optional::empty, request -> fail("anonymous"))
+        assertFalse(new SharedResourceCollaborationAccessAdapter(org.mockito.Mockito.mock(com.example.platform.identity.app.WorkspaceService.class), Optional::empty, request -> fail("anonymous"))
                 .hasSharedAccess("t", "user", "project", "p", "read"));
     }
 

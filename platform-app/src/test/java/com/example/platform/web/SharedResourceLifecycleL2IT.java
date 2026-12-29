@@ -90,7 +90,7 @@ class SharedResourceLifecycleL2IT extends PostgresTestContainerSupport {
         spring.refresh();
         var service = spring.getBean(SharedResourceService.class);
         assertTrue(org.springframework.aop.support.AopUtils.isAopProxy(service));
-        access = new SharedResourceCollaborationAccessAdapter(actors, auth);
+        access = new SharedResourceCollaborationAccessAdapter(org.mockito.Mockito.mock(com.example.platform.identity.app.WorkspaceService.class), actors, auth);
         management = new SharedResourceAdminController(service, new AdminAuditHelper(publisher));
         var reads = new TimelineProjectAuthorizationService(auth, actors);
         renderReads = new RenderSurfaceAuthorization(auth, actors);

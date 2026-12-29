@@ -103,10 +103,10 @@ class CanonicalSharingDecisionTest {
 
     @Test
     void entitlementMatchCannotOverrideDenialOrHideFailure() {
-        var adapter = new SharedResourceCollaborationAccessAdapter(actors, deny);
+        var adapter = new SharedResourceCollaborationAccessAdapter(org.mockito.Mockito.mock(com.example.platform.identity.app.WorkspaceService.class), actors, deny);
         assertFalse(adapter.hasSharedAccess("t", "a", "project", "p", "read"));
         assertEquals(List.of(ShareOperation.MATCH), requests);
-        var outage = new SharedResourceCollaborationAccessAdapter(actors,
+        var outage = new SharedResourceCollaborationAccessAdapter(org.mockito.Mockito.mock(com.example.platform.identity.app.WorkspaceService.class), actors,
                 request -> AuthorizationDecision.deny("RBAC_ERROR", "test"));
         var error = assertThrows(PlatformException.class, () ->
                 outage.hasSharedAccess("t", "a", "project", "p", "read"));

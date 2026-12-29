@@ -125,13 +125,21 @@ public class EntitlementController {
         if (effectiveTenant == null || effectiveTenant.isBlank()) {
             throw new IllegalArgumentException("Tenant context is required");
         }
-        String effectiveUser = userId != null ? userId : body.userId();
+        if (userId == null || userId.isBlank())
+            throw new com.example.platform.shared.web.PlatformException(
+                    com.example.platform.shared.web.CommonErrorCode.AUTHENTICATION_REQUIRED);
+        if (body.tenantId() != null && !effectiveTenant.equals(body.tenantId())
+                || body.userId() != null && !userId.equals(body.userId())
+                || body.subjectId() != null && !userId.equals(body.subjectId())
+                || body.subjectType() != null && !"USER".equalsIgnoreCase(body.subjectType()))
+            throw new com.example.platform.shared.web.PlatformException(
+                    com.example.platform.shared.web.CommonErrorCode.INSUFFICIENT_PERMISSION);
+        String effectiveUser = userId;
         AccessCheckRequest request = new AccessCheckRequest(
                 effectiveTenant,
                 body.workspaceId(),
                 effectiveUser,
-                body.subjectType() != null ? body.subjectType() : "USER",
-                body.subjectId() != null ? body.subjectId() : effectiveUser,
+                "USER", effectiveUser,
                 body.action() != null ? body.action() : "read",
                 body.resourceType(),
                 body.resourceId(),
@@ -152,7 +160,10 @@ public class EntitlementController {
     }
 
     @GetMapping("/entitlements/subjects/{subjectId}")
-    public EntitlementSnapshot snapshot(@PathVariable String subjectId) {
+    public EntitlementSnapshot snapshot(@PathVariable String subjectId,
+            @RequestAttribute(name = "jwt.subject") String actor) {
+        if (!subjectId.equals(actor)) throw new com.example.platform.shared.web.PlatformException(
+                com.example.platform.shared.web.CommonErrorCode.INSUFFICIENT_PERMISSION);
         String tenantId = com.example.platform.shared.web.TenantContext.get();
         if (tenantId == null || tenantId.isBlank()) throw new IllegalArgumentException("Tenant context is required");
         return entitlementService.getSnapshot(
